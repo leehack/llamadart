@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 // ignore: avoid_relative_lib_imports
 import '../../../example/chat_app/lib/models/image_model_profile.dart';
 import '../../../example/chat_app/integration_test/support/image_evidence.dart';
+import '../../../example/chat_app/integration_test/support/image_log_evidence.dart';
 import '../../../example/chat_app/integration_test/support/image_settings_evidence.dart';
 
 /// The chat-app integration test an image-generation bundle compiles.
@@ -66,6 +67,7 @@ String imageProfileTestTarget(Map<dynamic, dynamic> profile) =>
 List<String> imageProfileDefines(Map<dynamic, dynamic> profile) => [
   if (isImageSettingsProfile(profile)) ...[
     'IMAGE_SETTINGS_VARIANTS=${(profile['variants'] as List).join(',')}',
+    if (profile['check_memory'] == false) 'IMAGE_SETTINGS_CHECK_MEMORY=false',
     if (profile['expected_refusals'] case final List refusals)
       'IMAGE_SETTINGS_EXPECTED_REFUSALS=${refusals.join(',')}',
     for (final (key, define) in _runSizeDefines)
@@ -158,6 +160,7 @@ void requireImageGenerationProfile(
         if (profile.containsKey('execution_path')) 'execution_path',
         for (final (key, _) in _runSizeDefines)
           if (settings && profile.containsKey(key)) key,
+        if (settings && profile.containsKey('check_memory')) 'check_memory',
         if (settings && profile.containsKey('expected_refusals'))
           'expected_refusals',
       ]) &&
@@ -170,7 +173,17 @@ void requireImageGenerationProfile(
       );
   final variants = profile['variants'];
   final refusals = profile['expected_refusals'];
+  final memoryCheckValid =
+      !profile.containsKey('check_memory') ||
+      (profile['check_memory'] == false &&
+          profile['id'] == 'image-settings-se3-turbo' &&
+          profile['backend'] == 'metal' &&
+          variants is List &&
+          variants.length == 1 &&
+          variants.single == 'sd_turbo_vae' &&
+          refusals == null);
   if (!shapeValid ||
+      !memoryCheckValid ||
       !(settings
           ? _locksAll(profile['models'], imageSettingsModelLocks()) &&
                 variants is List &&
@@ -258,13 +271,13 @@ String readStableDiffusionTag(String root) {
 /// Android evidence is the pulled `image_generation_e2e/run-*` (or
 /// `image_settings/run-*`) directory. iOS evidence is the XCTest attachments
 /// the runner adds from the app's cache directory, exported from `.xcresult`
-/// on macOS. Exactly one run's files must be present; anything else does not
-/// verify.
+/// on macOS. DDP iOS instead checks the completed transcript from system.log.
 bool gradeCollectedImageRun(
   Directory run,
   Map<dynamic, dynamic> profile,
-  Map<dynamic, dynamic> bundle,
-) {
+  Map<dynamic, dynamic> bundle, {
+  bool ddpIos = false,
+}) {
   final settings = isImageSettingsProfile(profile);
   final report = Directory(p.join(run.path, 'report'))
     ..createSync(recursive: true);
@@ -276,10 +289,11 @@ bool gradeCollectedImageRun(
     'backend': _imageBackends[profile['backend']]?.device,
     'runtime_tag': bundle['stable_diffusion_tag'],
     if (settings) 'variants': profile['variants'],
+    if (settings) 'check_memory': profile['check_memory'] ?? true,
     if (settings) 'expected_refusals': profile['expected_refusals'] ?? [],
     if (settings)
       for (final (key, _) in _runSizeDefines)
-        if (profile.containsKey(key)) key: profile[key],
+        if (profile.containsKey(key) || ddpIos) key: profile[key] ?? 2,
     if (settings)
       'model_locks': [
         for (final model in profile['models'] as List)
@@ -304,15 +318,26 @@ bool gradeCollectedImageRun(
         expected['runtime_tag'] is! String) {
       throw const FormatException('Bundle lacks a clean image build identity');
     }
-    final directory = _locateImageEvidence(
-      run,
-      report,
-      settings ? _settingsEvidence : _e2eEvidence,
-    );
-    location = p.relative(directory.path, from: run.path);
+    final layout = settings ? _settingsEvidence : _e2eEvidence;
+    final directory = ddpIos ? null : _locateImageEvidence(run, report, layout);
+    final log = ddpIos ? _locateDdpIosImageLog(run) : null;
+    location = p.relative((directory ?? log!).path, from: run.path);
+    final receipt = log == null
+        ? jsonDecode(
+                File(
+                  p.join(directory!.path, layout.manifest),
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>
+        : readImageLogEvidence(
+            log.readAsLinesSync(
+              encoding: const Utf8Codec(allowMalformed: true),
+            ),
+          );
     if (settings) {
-      final manifest = verifyImageSettingsEvidence(
-        directory,
+      final manifest = verifyImageSettingsReceipt(
+        receipt,
+        pngDirectory: directory,
         expectedCommit: expected['source_commit'] as String,
         expectedBackend: expected['backend'] as String,
         expectedRuntimeTag: expected['runtime_tag'] as String,
@@ -333,6 +358,26 @@ bool gradeCollectedImageRun(
           throw FormatException('Image settings $key mismatch');
         }
       }
+      final checkMemory = ddpIos
+          ? manifest['check_memory']
+          : (manifest['check_memory'] ?? true);
+      if (checkMemory != expected['check_memory']) {
+        throw const FormatException('Image settings memory check mismatch');
+      }
+      if (ddpIos &&
+          jsonEncode(manifest['expected_refusals']) !=
+              jsonEncode(expected['expected_refusals'])) {
+        throw const FormatException('Image settings refusal plan mismatch');
+      }
+      if (profile['id'] == 'image-settings-se3-default-refusal' &&
+          !(manifest['loads'] as List).any(
+            (load) =>
+                (load as Map)['variant'] == 'sd_turbo_vae' &&
+                load['status'] == 'refused' &&
+                load['error_type'] == 'LlamaImageMemoryException',
+          )) {
+        throw const FormatException('Expected a typed SD-Turbo memory refusal');
+      }
       // The loads stay in the receipt; the verdict carries the table.
       evidence = {
         for (final key in [
@@ -342,6 +387,7 @@ bool gradeCollectedImageRun(
           'runtime_tag',
           'runtime_version',
           'memory_source',
+          'check_memory',
           'variants',
           'rounds',
           'measured_per_load',
@@ -350,8 +396,9 @@ bool gradeCollectedImageRun(
           key: manifest[key],
       };
     } else {
-      evidence = verifyImageEvidence(
-        directory,
+      evidence = verifyImageReceipt(
+        receipt,
+        pngDirectory: directory,
         expectedCommit: expected['source_commit'] as String,
         expectedBackend: expected['backend'] as String,
         expectedRuntimeTag: expected['runtime_tag'] as String,
@@ -374,12 +421,41 @@ bool gradeCollectedImageRun(
       'evidence_verified': reason == null,
       'reason': ?reason,
       'expected': expected,
-      'evidence_directory': ?location,
+      'evidence_transport': ddpIos ? 'ddp-ios-system-log' : 'png-files',
+      if (ddpIos)
+        'evidence_file': ?location
+      else
+        'evidence_directory': ?location,
       'evidence': ?evidence,
     }),
     flush: true,
   );
   return reason == null;
+}
+
+File _locateDdpIosImageLog(Directory run) {
+  final sessions = Directory(p.join(run.path, 'remote-results'))
+      .listSync(followLinks: false)
+      .whereType<Directory>()
+      .where(
+        (entry) =>
+            RegExp(r'^session-[A-Za-z0-9-]+$').hasMatch(p.basename(entry.path)),
+      )
+      .toList();
+  if (sessions.length != 1) {
+    throw const FormatException('Expected one DDP iOS image execution');
+  }
+  final log = File(
+    p.join(sessions.single.path, 'job-000', 'execution-000', 'system.log'),
+  );
+  if (FileSystemEntity.typeSync(log.path, followLinks: false) !=
+          FileSystemEntityType.file ||
+      log.lengthSync() > 128 * 1024 * 1024) {
+    throw const FormatException(
+      'DDP iOS image system.log missing or oversized',
+    );
+  }
+  return log;
 }
 
 /// Where one image test's evidence lives and which files make it up:

@@ -364,10 +364,17 @@ void _loadAfterNotice((SendPort, String) message) {
   final (loading, modelPath) = message;
   final calls = StableDiffusionCalls.tryResolve()!;
   using((arena) {
-    final params = arena<sd.sd_ctx_params_t>();
-    calls.contextParamsInit(params);
-    applyStableDiffusionContextParams(params, _config(modelPath), arena);
-    loading.send(null);
-    calls.newContext(params);
+    final options = calls.contextOptionsCreate();
+    try {
+      applyStableDiffusionContextParams(
+        StableDiffusionNativeOptions(calls, options, arena, context: true),
+        _config(modelPath),
+      );
+      final out = arena<Pointer<sd.sd_ctx_t>>();
+      loading.send(null);
+      calls.newContext(options, out);
+    } finally {
+      calls.optionsFree(options);
+    }
   });
 }

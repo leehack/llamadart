@@ -98,6 +98,31 @@ void main() {
       expect(library.calls.where((c) => c.startsWith('marker:')), isEmpty);
     },
   );
+  test('probes v2 stable_diffusion exports and rejects missing creation', () {
+    for (final missing in [null, 'sd_dart_ctx_create_v2']) {
+      final library = FakeLibrary()..missing = missing;
+      final report = probeNativeDiagnostic(
+        'stable_diffusion',
+        target,
+        exists: (_) => true,
+        open: (_) => library,
+      );
+      expect(
+        report['code'],
+        missing == null ? 'SURFACE_OBSERVED' : 'SYMBOL_MISSING',
+      );
+      if (missing == null) {
+        expect(
+          library.calls,
+          containsAll([
+            'symbol:sd_dart_ctx_create_v2',
+            'symbol:sd_dart_generate_image_v2',
+          ]),
+        );
+      }
+    }
+  });
+
   test(
     'unknown marker versions fail their surface without inventing release identity',
     () {

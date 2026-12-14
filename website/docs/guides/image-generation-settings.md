@@ -218,7 +218,7 @@ final engine = await ImageGenerationEngine.load(
 | --- | --- | --- |
 | `textEncoderOnCpu` | Text encoders compute on the CPU, weights in system memory | 359 MB of weights moved to system memory. Pixels changed by at most 37, with a mean of 0.229 out of 255. |
 | `vaeOnCpu` | VAE or tiny autoencoder computes on the CPU, weights and decode memory in system memory | 160 MB of weights and the decode buffer moved to system memory. Generation took 7.17 s with the CPU VAE and 2.02 s with the Metal VAE. Pixels differed by at most 1 out of 255. |
-| `maxGpuMemoryGiB` | Per-GPU budget, in whole GiB, for weights and compute buffers. Weights can move to system memory, another GPU or disk and stream in when needed. | At 1 GiB, all 1.9 GB of weights were in system memory and the runtime retried the decode in tiles. Pixels differed by at most 86, with a mean of 2.474 out of 255. At 8 GiB, pixels matched the default. |
+| `maxGpuMemoryGiB` | Per-GPU budget, in whole GiB, for weights and compute buffers. Weights can move to system memory or another GPU. Apple platforms can also leave weights on disk and skip model read-ahead for that plan. | At 1 GiB, all 1.9 GB of weights were in system memory and the runtime retried the decode in tiles. Pixels differed by at most 86, with a mean of 2.474 out of 255. At 8 GiB, pixels matched the default. |
 | `autoFit: false` | No automatic fit: weights are allocated on the device their module computes on, and `ComputeDevice.auto` uses the first GPU (the CPU on macOS x86_64); a load the device cannot allocate fails with `LlamaModelException` instead of spilling | Identical pixels |
 
 `maxGpuMemoryGiB` must be 1 to `ImageModelPlacement.largestGpuMemoryGiB`;
@@ -319,20 +319,19 @@ probes the same way and does not block the caller either.
 
 ## Progress phases
 
-The runtime reports all progress as `(step, steps)` pairs with no phase, so
-the engine labels each report from the sequence:
+The native v0.5.0 runtime reports sampling as `(step, steps)` pairs.
+The engine adds the prompt and decoding transitions:
 
 1. `encodingPrompt` when the generation starts.
 2. `sampling` with `0/steps` when each image's first step starts, then one
    event per step. `imageIndex` says which image.
 3. `decoding` with `0/count` after the last image's last step, then the final
-   event. The runtime reports decoding progress only when it decodes in tiles.
+   event. The runtime emits no tiled-decode counts.
 
 A [hires fix](./image-generation-advanced#hires-fix) samples every image twice: the second pass's
 events have `pass` 1 and its own step total, and decoding follows it.
 
-`loading` appears only if the runtime loads weights lazily, which the engine
-avoids by loading them eagerly.
+The native runtime emits no weight-loading progress.
 
 The runtime records its reports and the engine reads them every 50 ms, so
 progress events arrive in groups, up to about 50 ms after the runtime made

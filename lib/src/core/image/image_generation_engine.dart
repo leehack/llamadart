@@ -576,7 +576,7 @@ class ImageGenerationEngine
       if (model is LocalImageSetModel ||
           model.components.isNotEmpty ||
           !driver.isLinuxX64 ||
-          !(backendName == 'CPU' || _isVulkan(backendName)) ||
+          backendName != 'CPU' ||
           !_isQualifiedRuntime(runtime) ||
           !runtime.supportsRequiredLorasV1) {
         throw _unsupportedLoras(backendName);
@@ -593,7 +593,7 @@ class ImageGenerationEngine
           params.vaeDirectConvolution != false ||
           !_isQualifiedRuntime(runtime)) {
         throw LlamaUnsupportedException(
-          'Local checkpoint sets require the pinned stable_diffusion v0.4.0 '
+          'Local checkpoint sets require the pinned stable_diffusion v0.5.0 '
           'runtime on macOS CPU with explicit flash attention and direct VAE '
           'convolution off.',
         );
@@ -772,7 +772,7 @@ class ImageGenerationEngine
         !vaeDirectConvolution;
     if (loadsControlNet && !controlNetRecipeVerified) {
       throw LlamaUnsupportedException(
-        'Loading a ControlNet requires the pinned stable_diffusion v0.4.0 '
+        'Loading a ControlNet requires the pinned stable_diffusion v0.5.0 '
         'runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
         'vaeDirectConvolution: false, and exactly an SD 1.x checkpoint with '
         'its embedded full VAE plus an SD 1.x ControlNet in the original '
@@ -1113,7 +1113,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for LoRA '
         'adapters. Load the model with them on the pinned stable_diffusion '
-        'v0.4.0 runtime with the supported Linux x64 SD 1.x recipe.',
+        'v0.5.0 runtime with the supported Linux x64 SD 1.x recipe.',
       );
     }
     validateSeamlessImageGenerationRecipe(
@@ -1141,7 +1141,7 @@ class ImageGenerationEngine
     if (resolved.hiresFix != null && !_supportsHiresFix(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for a hires '
-        'fix. Use the pinned stable_diffusion v0.4.0 runtime with the '
+        'fix. Use the pinned stable_diffusion v0.5.0 runtime with the '
         'supported macOS CPU or Metal SD 1.x or SD 2.x full-VAE recipe.',
       );
     }
@@ -1149,7 +1149,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report a loaded ControlNet. '
         'Load an SD 1.x ControlNet with its checkpoint on the pinned '
-        'stable_diffusion v0.4.0 runtime with the supported macOS CPU recipe.',
+        'stable_diffusion v0.5.0 runtime with the supported macOS CPU recipe.',
       );
     }
     if (resolved.initialImage != null &&
@@ -1160,7 +1160,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
         'owned RGB/mask image editing. Use the pinned stable_diffusion '
-        'v0.4.0 runtime with the supported macOS CPU SD 2.x full-VAE recipe.',
+        'v0.5.0 runtime with the supported macOS CPU SD 2.x full-VAE recipe.',
       );
     }
     if (resolved.vaeTiling != null &&
@@ -1170,7 +1170,7 @@ class ImageGenerationEngine
         }) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
-        'per-request VAE tiling. Use the pinned stable_diffusion v0.4.0 '
+        'per-request VAE tiling. Use the pinned stable_diffusion v0.5.0 '
         'runtime with a supported SD 2.x decoder recipe.',
       );
     }
@@ -1429,8 +1429,8 @@ class ImageGenerationEngine
 
   /// Source identities admitted for the bounded recipes other than Kontext.
   static bool _isQualifiedRuntime(StableDiffusionRuntimeStatus status) =>
-      status.commit == '5dcfa79' ||
-      status.commit == '5dcfa79801213f23e27b3e83617350ebb8ea93aa' ||
+      status.commit == 'da52b0f' ||
+      status.commit == 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed' ||
       _isQualifiedKontextRuntime(status);
 
   // The fixed Kontext seed fails its shape gate after the upstream Flux
@@ -1502,8 +1502,8 @@ class ImageGenerationEngine
     if (slower != null && required > slower.bytes) {
       LlamaLogger.instance.warning(
         '$needs, more than the ${_gib(slower.bytes)} GiB available '
-        '(${slower.source}). stable-diffusion.cpp keeps the part that does '
-        'not fit in system memory, so generation will be slower.',
+        '(${slower.source}). Automatic fit can stream weights from system '
+        'memory or another GPU, which slows generation.',
       );
     }
   }
@@ -1618,9 +1618,6 @@ class ImageGenerationEngine
     return _gpuDevicePrefixes.any(name.startsWith);
   }
 
-  static bool _isVulkan(String deviceName) =>
-      deviceName.toLowerCase().startsWith('vulkan');
-
   static bool _supportsLoras(ImageGenerationSession session) =>
       switch (session) {
         ImageLoraSession lora => lora.supportsLoras,
@@ -1629,10 +1626,10 @@ class ImageGenerationEngine
 
   static LlamaUnsupportedException _unsupportedLoras(String backendName) =>
       LlamaUnsupportedException(
-        'LoRA adapters require the pinned stable_diffusion v0.4.0 runtime '
-        '(stable-diffusion-native v0.4.0-2 or later, which fails a '
+        'LoRA adapters require the pinned stable_diffusion v0.5.0 runtime '
+        '(stable-diffusion-native v0.5.0 or later, which fails a '
         'generation whose adapter applies no tensor) on Linux x64 with '
-        'ComputeDevice.cpu or a Vulkan GPU, and exactly an SD 1.x checkpoint '
+        'ComputeDevice.cpu, and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
         'platforms are not qualified.',

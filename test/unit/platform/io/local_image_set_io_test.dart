@@ -657,7 +657,7 @@ class _RecordingSetDriver
   Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
       StableDiffusionRuntimeStatus.available(
         version: 'unknown',
-        commit: '5dcfa79',
+        commit: 'da52b0f',
         devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
       );
   @override

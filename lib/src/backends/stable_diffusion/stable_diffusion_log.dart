@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 
@@ -145,18 +146,37 @@ String readStableDiffusionLastError(StableDiffusionLogCalls log) =>
 String Function(String text) stableDiffusionPathRedactor(
   Map<String, String> files,
 ) {
-  final replacements = <String, String>{
-    for (final MapEntry(key: role, value: path) in files.entries)
-      if (path.isNotEmpty) path: '<${_roleName(role)} file>',
-  };
-  for (final path in files.values) {
-    final separator = path.lastIndexOf(RegExp(r'[/\\]'));
-    if (separator > 0) {
-      replacements.putIfAbsent(
-        path.substring(0, separator),
-        () => '<model directory>',
-      );
+  final replacements = <String, String>{};
+  final directories = <String>{};
+  final separator = RegExp(r'[/\\]');
+  void add(String path, String role) {
+    if (path.isEmpty) return;
+    replacements[path] = '<${_roleName(role)} file>';
+    final slash = path.lastIndexOf(separator);
+    if (slash > 0) directories.add(path.substring(0, slash));
+  }
+
+  for (final MapEntry(key: role, value: path) in files.entries) {
+    add(path, role);
+    if (path.isEmpty) continue;
+    try {
+      add(File(path).resolveSymbolicLinksSync(), role);
+    } on FileSystemException {
+      // A failed load can report paths under a symlink even if the file is missing.
+      final slash = path.lastIndexOf(separator);
+      if (slash <= 0) continue;
+      try {
+        final directory = Directory(
+          path.substring(0, slash),
+        ).resolveSymbolicLinksSync();
+        add('$directory${path.substring(slash)}', role);
+      } on FileSystemException {
+        // The configured path can still be redacted.
+      }
     }
+  }
+  for (final directory in directories) {
+    replacements.putIfAbsent(directory, () => '<model directory>');
   }
   // Longest first, so a path goes before the directory it starts with.
   final ordered = replacements.keys.toList()

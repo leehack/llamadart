@@ -31,23 +31,15 @@ Requalified on stable-diffusion-native `v0.3.0-1` (2026-10-27): every result bel
   ControlNet names only for SDXL, so SD 1.x Diffusers ControlNets are refused.
   An explicit role on a file whose header cannot be read (such as `.pth`) has
   no proof and is refused.
-- Native load: `control_net_path` goes through the existing guarded
-  `sd_dart_new_sd_ctx`. The worker then calls `sd_ctx_has_control_net` (a
-  pointer check that returns at once) and the engine refuses and frees the
-  context unless it reports a ControlNet and the runtime detects `SD 1.x`.
-  `sd_ctx_load_control_net` / `sd_ctx_unload_control_net` are not bound:
-  hot-swap needs guarded owner wrappers first.
-- Generation: `control_image` and `control_strength` are written into the
-  request arena that outlives the guarded `sd_dart_generate_image`, including
-  cancellation. Ordinary requests start from freshly initialized parameters.
-  Upstream `src/pipeline/diffusion_engine.cpp::compute_sample_controls` logs
-  `controlnet compute failed` and samples on without control; the worker reads
-  `sd_dart_last_error` after the call and fails such a generation instead of
-  returning an uncontrolled image. A runtime without the log functions cannot
-  detect this, so it reports `supportsControlNet: false`.
-- Preprocessing: none. The caller supplies the finished control map at the
-  output size; upstream's optional Canny preprocessing and resizing stay at
-  their defaults, which are identity for an exact-size image.
+- Native load uses `sd_dart_ctx_create_v2`. The engine refuses and frees the
+  context unless `sd_dart_ctx_has_control_net_v2` reports a loaded ControlNet
+  and the model reports the SD 1.x family.
+- Generation sets the `control_image` tensor and `control_strength` on fresh
+  options. v0.5.0 fails a generation whose ControlNet pass cannot return
+  residuals. The worker uses the failure status and runtime error to surface
+  a ControlNet `LlamaInferenceException`.
+- Callers supply the finished RGB control map at the output size. Native
+  v0.5.0 fits the input canvas to the output size before conditioning.
 
 ## Pipeline evidence on the pinned runtime (synthetic ControlNet)
 

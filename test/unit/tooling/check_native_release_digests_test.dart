@@ -64,26 +64,14 @@ String stableDiffusionSums(Map<String, String> digests) => sums(
   prefix: 'stable-diffusion-native-runtime',
 );
 
-const fp8Suffixes = [
-  '.token_embedding.weight',
-  '.shared.weight',
-  '.embed_tokens.weight',
-  '.relative_attention_bias.weight',
-  '.pos_embed.weight',
-  '.embed.weight',
-  '.addition_t_embedding.weight',
-  '.embed_image_indicator.weight',
-];
-const fp8InitializerStart = 'for (const char* suffix : {';
-final fp8Patch = [
-  'diff --git a/src/core/backend_fit.cpp b/src/core/backend_fit.cpp',
-  '--- a/src/core/backend_fit.cpp',
-  '+++ b/src/core/backend_fit.cpp',
-  '@@ -96,0 +97,10 @@',
-  '+    $fp8InitializerStart',
-  for (final suffix in fp8Suffixes) '+        "$suffix",',
-  '+    }) {',
-].join('\n');
+const fp8Patch = '''
+diff --git a/src/model/model_runtime.cpp b/src/model/model_runtime.cpp
+--- a/src/model/model_runtime.cpp
++++ b/src/model/model_runtime.cpp
+@@ -21,0 +22,2 @@
++    load_fp8_params_as_f16(component, tensors, compute_backend);
++    tensor->type = GGML_TYPE_F16;
+''';
 
 void main() {
   final linux = 'a' * 64;
@@ -332,7 +320,9 @@ void main() {
             'liteRtLmBundleSpecs matches $liteRtLmReleaseTag release asset '
             'digests',
           ),
-          contains('fp8LookupTableSuffixes matches $stableDiffusionReleaseTag'),
+          contains(
+            '$stableDiffusionReleaseTag carries patches/fp8_metal_f16_load.patch',
+          ),
         ),
       );
       expect(fetched.map((url) => '$url'), [
@@ -545,8 +535,8 @@ void main() {
 
     test('rejects drift in a local FP8 patch', () async {
       final patch = fp8Patch.replaceFirst(
-        '.token_embedding.weight',
-        '.changed_embedding.weight',
+        '+    load_fp8_params_as_f16',
+        '-    load_fp8_params_as_f16',
       );
       final local = write('fp8.patch', patch);
       expect(await runCli(['--stable-diffusion-fp8-patch', local]), 1);
@@ -557,8 +547,7 @@ void main() {
             'Could not verify leehack/stable-diffusion-native '
             '$stableDiffusionReleaseTag patches/fp8_metal_f16_load.patch',
           ),
-          contains('.changed_embedding.weight'),
-          contains('.token_embedding.weight'),
+          contains('does not add load_fp8_params_as_f16'),
         ),
       );
       expect(fetched, isNot(contains(Uri.parse(fp8PatchUrl))));
@@ -623,94 +612,29 @@ void main() {
     });
   });
 
-  group('stable-diffusion FP8 lookup-table suffixes', () {
-    Matcher formatError(Matcher message) => throwsA(
-      isA<FormatException>().having(
-        (error) => error.message,
-        'message',
-        message,
-      ),
-    );
-
-    test('matches the suffixes in a multiline initializer', () {
-      expect(
-        verifyStableDiffusionFp8LookupTableSuffixes(fp8Patch),
-        unorderedEquals(fp8Suffixes),
-      );
+  group('stable-diffusion Metal FP8 patch', () {
+    test('accepts an added F16 load implementation', () {
+      expect(() => verifyStableDiffusionFp8Patch(fp8Patch), returnsNormally);
     });
 
-    test('ignores a deleted suffix line', () {
-      final patch = fp8Patch.replaceFirst(
-        '+    }) {',
-        '-        ".removed.weight",\n+    }) {',
-      );
-      expect(
-        verifyStableDiffusionFp8LookupTableSuffixes(patch),
-        unorderedEquals(fp8Suffixes),
-      );
-    });
-
-    test('uses the replacement when the initializer line is deleted', () {
-      final original =
-          '$fp8InitializerStart${fp8Suffixes.map((suffix) => '"$suffix"').join(', ')}}) {';
-      final replacement = original.replaceFirst(
-        '.token_embedding.weight',
-        '.changed_embedding.weight',
-      );
-      final patch = [
-        'diff --git a/src/core/backend_fit.cpp b/src/core/backend_fit.cpp',
-        '--- a/src/core/backend_fit.cpp',
-        '+++ b/src/core/backend_fit.cpp',
-        '@@ -96,1 +96,1 @@',
-        '-$original',
-        '+$replacement',
-      ].join('\n');
-      expect(
-        () => verifyStableDiffusionFp8LookupTableSuffixes(patch),
-        formatError(
-          allOf(
-            contains('.changed_embedding.weight'),
-            contains('.token_embedding.weight'),
-          ),
-        ),
-      );
-    });
-
-    test('reports a suffix missing from Dart', () {
-      final patch = fp8Patch.replaceFirst(
-        '+    }) {',
-        '+        ".extra.weight",\n+    }) {',
-      );
-      expect(
-        () => verifyStableDiffusionFp8LookupTableSuffixes(patch),
-        formatError(contains('missing in Dart: .extra.weight')),
-      );
-    });
-
-    test('reports a Dart suffix missing from the native patch', () {
-      final patch = fp8Patch.replaceFirst(
-        '+        ".token_embedding.weight",\n',
-        '',
-      );
-      expect(
-        () => verifyStableDiffusionFp8LookupTableSuffixes(patch),
-        formatError(contains('extra in Dart: .token_embedding.weight')),
-      );
-    });
-
-    test('rejects a missing, unterminated or empty initializer', () {
-      for (final patch in [
-        '+        ".token_embedding.weight",',
-        '+$fp8InitializerStart".token_embedding.weight"',
-        '+$fp8InitializerStart}) {',
-      ]) {
-        expect(
-          () => verifyStableDiffusionFp8LookupTableSuffixes(patch),
-          formatError(contains('initializer')),
-          reason: patch,
+    for (final required in ['load_fp8_params_as_f16', 'GGML_TYPE_F16']) {
+      test('rejects a removed $required line', () {
+        final patch = fp8Patch.replaceFirstMapped(
+          RegExp(r'^\+    .*' + required + r'.*$', multiLine: true),
+          (match) => '-${match[0]!.substring(1)}',
         );
-      }
-    });
+        expect(
+          () => verifyStableDiffusionFp8Patch(patch),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              contains('does not add $required'),
+            ),
+          ),
+        );
+      });
+    }
   });
 
   group('OpenVINO archive inventory', () {

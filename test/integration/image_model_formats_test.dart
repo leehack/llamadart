@@ -218,7 +218,7 @@ void main() {
       'ControlNet support only when the runtime proves it', () async {
     driver
       ..operatingSystemOverride = 'macos'
-      ..runtimeCommit = '5dcfa79';
+      ..runtimeCommit = 'da52b0f';
     runtime.modelVersion = 'SD 1.x';
     final checkpoint = await file(
       'sd15.safetensors',

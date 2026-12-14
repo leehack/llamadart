@@ -100,7 +100,7 @@ class ImageGenerationModel {
   /// contiguous `model-00001-of-000NN.safetensors` set, with N from 1..16. Remote sources, Diffusers component layouts,
   /// symlinks, extra shards/indexes and ambiguous mappings are rejected.
   /// The bounded recipe is the qualified SD-Turbo F16/F32 tensor layout on
-  /// macOS CPU with the pinned SD v0.4.0 runtime, flash attention/direct VAE
+  /// macOS CPU with the pinned SD v0.5.0 runtime, flash attention/direct VAE
   /// convolution off. Other layouts/dtypes/devices are unsupported.
   ///
   /// [cacheDirectory] must be app-private and dedicated to owned sets. Files
@@ -149,8 +149,9 @@ class ImageGenerationModel {
   /// their path.
   ///
   /// The supported recipe is an SD 1.x checkpoint with its embedded full VAE
-  /// and no other component, on Linux x64 with `ComputeDevice.cpu` or a
-  /// Vulkan GPU. Use at most [maxLoras] plain LoRA adapters with unique ids and
+  /// and no other component, on Linux x64 with `ComputeDevice.cpu`. The
+  /// v0.5.0 runtime's Vulkan LoRA route awaits qualification.
+  /// Use at most [maxLoras] plain LoRA adapters with unique ids and
   /// files. Plain adapters use `lora_up`/`lora_down` or `lora_A`/`lora_B`
   /// tensors, including plain convolutional LoCon.
   ///

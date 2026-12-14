@@ -3,17 +3,43 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/isolate_shutdown_releases.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
     as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_params.dart';
+import 'package:llamadart/src/core/image/image_editing_request.dart';
+import 'package:llamadart/src/core/image/image_generation_driver.dart';
+
+final class RecordingStableDiffusionOptions
+    implements StableDiffusionOptionSink {
+  final values = <String, Object>{};
+
+  @override
+  void setBool(String key, bool value) => values[key] = value;
+  @override
+  void setInt(String key, int value) => values[key] = value;
+  @override
+  void setFloat(String key, double value) => values[key] = value;
+  @override
+  void setString(String key, String value) => values[key] = value;
+  @override
+  void setImage(String key, ImageEditingPixels image) => values[key] = image;
+  @override
+  void setImages(String key, List<ImageEditingPixels> images) =>
+      values[key] = images;
+  @override
+  void setLoras(String key, List<ImageGenerationSessionLora> loras) =>
+      values[key] = loras;
+}
 
 /// Resolves [lookup]'s image calls against a fake `sd_commit` export.
 StableDiffusionCalls? resolveFakeStableDiffusionExports(
   Pointer<NativeType> Function(String) lookup, {
-  String? commit = '5dcfa79',
+  String? commit = 'da52b0f',
   String? releaseTag,
 }) {
   final text = commit?.toNativeUtf8().cast<Char>() ?? nullptr;
@@ -118,11 +144,10 @@ const _hiresBytes = 40;
 const _referenceInput = _hires + _hiresBytes;
 const _recordedReferences = 2;
 const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
-// `ref_image_args`: its length as Int32 (-1 for a null pointer), then up to
-// [_referenceArgsBytes] UTF-8 bytes.
-const _referenceArgs = _referenceInput + _referenceInputBytes * 2;
-const _referenceArgsBytes = 64;
-const _stateBytes = _referenceArgs + 4 + _referenceArgsBytes;
+const _badResultSize = _referenceInput + _referenceInputBytes * 2;
+const _rejectPromptOption = _badResultSize + 1;
+const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
+const _stateBytes = _liveInputTensors + 4;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -182,6 +207,9 @@ final class FakeStableDiffusionRuntime {
   late final RawReceivePort _port;
   final List<(String, String)> _calls = [];
 
+  /// Live caller-owned handles from `sd_tensor_create`.
+  int get liveInputTensors => (_state + _liveInputTensors).cast<Int32>().value;
+
   /// Input dimensions and checksums at entry and after the held native start.
   /// Values are read in the worker from native pointers, not the Dart request.
   List<num> imageInputSnapshot({bool afterHold = false}) {
@@ -215,16 +243,12 @@ final class FakeStableDiffusionRuntime {
     ];
   }
 
-  /// The `ref_image_args` the guarded generation received last, or `null`
-  /// for a null pointer.
-  String? get lastReferenceArgs {
-    final length = _state.cast<Int32>()[_referenceArgs ~/ 4];
-    return length < 0
-        ? null
-        : utf8.decode((_state + _referenceArgs + 4).asTypedList(length));
-  }
+  set badResultSize(bool value) => _state[_badResultSize] = value ? 1 : 0;
 
-  /// Makes `sd_ctx_has_control_net` answer false although the load named a
+  set rejectPromptOption(bool value) =>
+      _state[_rejectPromptOption] = value ? 1 : 0;
+
+  /// Makes `sd_dart_ctx_has_control_net_v2` answer false although the load named a
   /// ControlNet, as a runtime that skipped it would.
   set hideControlNet(bool value) => _state[_hideControlNet] = value ? 1 : 0;
 
@@ -487,11 +511,53 @@ final class FakeStableDiffusionRuntime {
 }
 
 final class _FakeCalls {
-  const _FakeCalls(this._stateAddress, this._log, this._history);
+  _FakeCalls(this._stateAddress, this._log, this._history);
 
   final int _stateAddress;
   final SendPort _log;
   final int _history;
+
+  final _options = <int, Map<String, Object>>{};
+  final _tensors = <int, _FakeTensor>{};
+  final _results = <int, List<Pointer<sd.sd_tensor_t>>>{};
+
+  Pointer<sd.sd_opt_t> _optionsCreate(String name) {
+    _record('$name$_held');
+    final pointer = malloc<Uint8>().cast<sd.sd_opt_t>();
+    _options[pointer.address] = {};
+    return pointer;
+  }
+
+  int _set(Pointer<sd.sd_opt_t> pointer, Pointer<Char> key, Object value) {
+    final name = key.cast<Utf8>().toDartString();
+    if (name == 'prompt' && _state[_rejectPromptOption] != 0) return 2;
+    _options[pointer.address]![name] = value;
+    return 0;
+  }
+
+  Pointer<sd.sd_tensor_t> _tensor(List<int> shape, Uint8List pixels) {
+    final pointer = malloc<Uint8>().cast<sd.sd_tensor_t>();
+    final data = malloc<Uint8>(pixels.length);
+    data.asTypedList(pixels.length).setAll(0, pixels);
+    _tensors[pointer.address] = _FakeTensor(shape, data, pixels.length);
+    return pointer;
+  }
+
+  void _tensorFree(Pointer<sd.sd_tensor_t> pointer) {
+    final tensor = _tensors.remove(pointer.address)!;
+    malloc.free(tensor.data);
+    malloc.free(pointer);
+  }
+
+  _FakeImage _retainedImage(Pointer<sd.sd_tensor_t> pointer) {
+    final tensor = _tensors[pointer.address]!;
+    return _FakeImage(
+      tensor.shape[1],
+      tensor.shape[2],
+      tensor.shape[0],
+      Uint8List.fromList(tensor.data.asTypedList(tensor.size)),
+    );
+  }
 
   Pointer<Uint8> get _state => Pointer.fromAddress(_stateAddress);
   Pointer<Int32> get _ints => _state.cast();
@@ -620,39 +686,37 @@ final class _FakeCalls {
     return _ints[_gpuCount ~/ 4];
   }
 
-  Pointer<sd.sd_ctx_t> _newContext(Pointer<sd.sd_ctx_params_t> params) {
+  int _newContext(
+    Pointer<sd.sd_ctx_opt_t> options,
+    Pointer<Pointer<sd.sd_ctx_t>> out,
+  ) {
     _record(
       _state[_enabled] != 0
-          ? 'sd_dart_new_sd_ctx'
-          : 'sd_dart_new_sd_ctx:before-enable',
+          ? 'sd_dart_ctx_create_v2'
+          : 'sd_dart_ctx_create_v2:before-enable',
     );
-    _ints[_conditioningCacheSize ~/ 4] = params.ref.conditioning_cache_size;
-    final modelPath = params.ref.model_path == nullptr
-        ? ''
-        : params.ref.model_path.cast<Utf8>().toDartString();
-    final paths = [
-      params.ref.model_path,
-      params.ref.diffusion_model_path,
-      params.ref.vae_path,
-      params.ref.taesd_path,
-      params.ref.clip_l_path,
-      params.ref.clip_g_path,
-      params.ref.t5xxl_path,
-      params.ref.llm_path,
-      params.ref.control_net_path,
+    final values = _options[options.address]!;
+    _ints[_conditioningCacheSize ~/ 4] =
+        values['conditioning_cache_size'] as int? ?? 4;
+    final modelPath = values['model_path'] as String? ?? '';
+    const pathKeys = [
+      'model_path',
+      'diffusion_model_path',
+      'vae_path',
+      'taesd_path',
+      'clip_l_path',
+      'clip_g_path',
+      't5xxl_path',
+      'llm_path',
+      'control_net_path',
     ];
-    _state[_controlNetLoaded] = params.ref.control_net_path == nullptr ? 0 : 1;
-    for (final (index, path) in paths.indexed) {
+    _state[_controlNetLoaded] = values.containsKey('control_net_path') ? 1 : 0;
+    for (final (index, key) in pathKeys.indexed) {
       (_state + _modelPath + index * _modelPathBytes).asTypedList(
           _modelPathBytes,
         )
         ..fillRange(0, _modelPathBytes, 0)
-        ..setAll(
-          0,
-          path == nullptr
-              ? const <int>[]
-              : utf8.encode(path.cast<Utf8>().toDartString()),
-        );
+        ..setAll(0, utf8.encode(values[key] as String? ?? ''));
     }
     _ints[_lastErrorLength ~/ 4] = 0;
     _logText(
@@ -669,13 +733,14 @@ final class _FakeCalls {
         _ints[_lastErrorLength ~/ 4] = error.length;
         (_state + _lastError).asTypedList(error.length).setAll(0, error);
       }
-      return nullptr;
+      return 7;
     }
     final reports = _ints[_loadReports ~/ 4];
     for (var i = 1; i <= reports; i++) {
       _report(i, reports);
     }
-    return malloc<Uint8>(16).cast();
+    out.value = malloc<Uint8>(16).cast();
+    return 0;
   }
 
   void _report(int step, int steps) {
@@ -705,27 +770,20 @@ final class _FakeCalls {
       newContextIntrinsicTinyV1:
           _state[_intrinsicTinyPolicy] != 0 &&
               !(_inWorker && _state[_intrinsicTinyMissingWorker] != 0)
-          ? (params) {
-              _record('sd_dart_new_sd_ctx_intrinsic_tiny_v1');
-              return _newContext(params);
+          ? (options, out) {
+              _record('sd_dart_ctx_create_intrinsic_tiny_v2');
+              return _newContext(options, out);
             }
           : null,
-      generateImage: (context, params, imagesOut, countOut) => _generateImage(
-        'sd_dart_generate_image',
-        context,
-        params,
-        imagesOut,
-        countOut,
-      ),
+      generateImage: (context, options, out) =>
+          _generateImage('sd_dart_generate_image_v2', options, out),
       generateImageRequiredLorasV1: _state[_noRequiredLoras] != 0
           ? null
-          : (context, params, imagesOut, countOut) => _generateImage(
-              'sd_dart_generate_image_required_loras_v1'
-              ':${params.ref.lora_count}',
-              context,
-              params,
-              imagesOut,
-              countOut,
+          : (context, options, out) => _generateImage(
+              'sd_dart_generate_image_required_loras_v2'
+              ':${_options[options.address]!['loras']!}',
+              options,
+              out,
             ),
       cancelGeneration: (context) {
         _record('sd_dart_cancel_generation');
@@ -737,32 +795,65 @@ final class _FakeCalls {
         malloc.free(context);
       },
       exitFreeAddress: malloc.nativeFree,
-      contextParamsInit: (params) {
-        _record('sd_ctx_params_init');
-        // What sd_ctx_params_init leaves, whatever the caller wrote before.
-        params.ref.model_path = nullptr;
-        params.ref.conditioning_cache_size = 4;
-      },
       supportsImageGeneration: (context) {
         _record('sd_ctx_supports_image_generation$_held');
         return _state[_videoOnly] == 0;
       },
       hasControlNet: (context) {
-        _record('sd_ctx_has_control_net$_held');
+        _record('sd_dart_ctx_has_control_net_v2$_held');
         return _state[_controlNetLoaded] != 0 && _state[_hideControlNet] == 0;
       },
       modelVersionName: (context) {
         _record('sd_get_model_version_name$_held');
         return Pointer.fromAddress(_stateAddress + _modelVersion);
       },
-      imageGenerationParamsInit: (params) =>
-          _record('sd_img_gen_params_init$_held'),
-      freeImages: (images, count) {
-        _record('free_sd_images$_held');
-        for (var i = 0; i < count; i++) {
-          malloc.free(images[i].data);
+      contextOptionsCreate: () => _optionsCreate('sd_ctx_opt_create'),
+      imageOptionsCreate: () => _optionsCreate('sd_img_gen_opt_create'),
+      optionsFree: (options) {
+        _record('sd_opt_free$_held');
+        if (_options.remove(options.address) == null) {
+          throw StateError('Option handle was freed twice.');
         }
-        malloc.free(images);
+        malloc.free(options);
+      },
+      setBool: _set,
+      setInt: _set,
+      setFloat: _set,
+      setString: (options, key, value) =>
+          _set(options, key, value.cast<Utf8>().toDartString()),
+      setTensor: (options, key, value) =>
+          _set(options, key, _retainedImage(value)),
+      setTensors: (options, key, values, count) => _set(options, key, [
+        for (var i = 0; i < count; i++) _retainedImage(values[i]),
+      ]),
+      setLoras: (options, key, values, count) => _set(options, key, count),
+      tensorCreate: (type, rank, shape, data, size) {
+        if (type != sd.SD_TENSOR_U8 || rank != 3) {
+          throw StateError('Expected a rank-three byte tensor.');
+        }
+        final tensor = _tensor(
+          shape.asTypedList(rank),
+          data.cast<Uint8>().asTypedList(size),
+        );
+        _ints[_liveInputTensors ~/ 4]++;
+        return tensor;
+      },
+      tensorFree: (tensor) {
+        _tensorFree(tensor);
+        _ints[_liveInputTensors ~/ 4]--;
+      },
+      tensorDim: (tensor, axis) => _tensors[tensor.address]!.shape[axis],
+      tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
+      tensorByteSize: (tensor) =>
+          _tensors[tensor.address]!.size - _state[_badResultSize],
+      resultImageCount: (result) => _results[result.address]!.length,
+      resultImage: (result, index) => _results[result.address]![index],
+      resultFree: (result) {
+        _record('sd_result_free$_held');
+        for (final image in _results.remove(result.address)!) {
+          _tensorFree(image);
+        }
+        malloc.free(result);
       },
       loadsFp8AsF16OnMetal: _state[_loadsFp8AsF16OnMetal] != 0,
       log: _state[_olderRelease] != 0
@@ -848,104 +939,70 @@ final class _FakeCalls {
     }
   }
 
-  bool _generateImage(
+  int _generateImage(
     String call,
-    Pointer<sd.sd_ctx_t> context,
-    Pointer<sd.sd_img_gen_params_t> params,
-    Pointer<Pointer<sd.sd_image_t>> imagesOut,
-    Pointer<Int> countOut,
+    Pointer<sd.sd_img_gen_opt_t> options,
+    Pointer<Pointer<sd.sd_result_t>> out,
   ) {
     _record('$call$_held');
-    final tiling = params.ref.vae_tiling_params;
-    _state[_vaeTiling] = tiling.enabled ? 1 : 0;
-    _ints[(_vaeTiling + 4) ~/ 4] = tiling.tile_size_w;
-    _ints[(_vaeTiling + 8) ~/ 4] = tiling.tile_size_h;
-    (_state + _vaeTiling + 12).cast<Float>().value = tiling.target_overlap;
-    (_state + _vaeTiling + 16).cast<Float>().value = tiling.rel_size_w;
-    (_state + _vaeTiling + 20).cast<Float>().value = tiling.rel_size_h;
-    final hires = params.ref.hires;
-    _state[_hires] = hires.enabled ? 1 : 0;
-    _ints[(_hires + 4) ~/ 4] = hires.upscalerAsInt;
-    _ints[(_hires + 8) ~/ 4] = hires.target_width;
-    _ints[(_hires + 12) ~/ 4] = hires.target_height;
-    _ints[(_hires + 16) ~/ 4] = hires.steps;
-    (_state + _hires + 20).cast<Float>().value = hires.denoising_strength;
-    (_state + _hires + 24).cast<Float>().value = hires.scale;
-    _ints[(_hires + 28) ~/ 4] = hires.custom_sigmas_count;
-    (_state + _hires + 32).cast<Int64>().value = hires.model_path.address;
+    final values = _options[options.address]!;
+    int integer(String key) => values[key] as int? ?? 0;
+    double number(String key) => values[key] as double? ?? 0;
+    final tiling = values['vae_tiling.enabled'] == true;
+    _state[_vaeTiling] = tiling ? 1 : 0;
+    _ints[(_vaeTiling + 4) ~/ 4] = integer('vae_tiling.tile_size_w');
+    _ints[(_vaeTiling + 8) ~/ 4] = integer('vae_tiling.tile_size_h');
+    (_state + _vaeTiling + 12).cast<Float>().value = number(
+      'vae_tiling.target_overlap',
+    );
+    (_state + _vaeTiling + 16).cast<Float>().value = number(
+      'vae_tiling.rel_size_w',
+    );
+    (_state + _vaeTiling + 20).cast<Float>().value = number(
+      'vae_tiling.rel_size_h',
+    );
+    final hires = values['hires.enabled'] == true;
+    final hiresWidth = integer('hires.target_width');
+    final hiresHeight = integer('hires.target_height');
+    final hiresSteps = integer('hires.steps');
+    _state[_hires] = hires ? 1 : 0;
+    _ints[(_hires + 4) ~/ 4] = values['hires.upscaler'] == 'latent' ? 1 : 0;
+    _ints[(_hires + 8) ~/ 4] = hiresWidth;
+    _ints[(_hires + 12) ~/ 4] = hiresHeight;
+    _ints[(_hires + 16) ~/ 4] = hiresSteps;
+    (_state + _hires + 20).cast<Float>().value = number(
+      'hires.denoising_strength',
+    );
+    (_state + _hires + 24).cast<Float>().value = number('hires.scale');
     _logText(_sdLogDebug, 'stable-diffusion.cpp:3120 - sampling');
     _logText(_sdLogInfo, 'stable-diffusion.cpp:3391 - generating');
-    imagesOut.value = nullptr;
-    countOut.value = 0;
     _ints[_lastErrorLength ~/ 4] = 0;
     void recordImageInput(bool afterHold) {
       final offset = _imageInput + (afterHold ? _imageInputBytes : 0);
       var field = 0;
-      for (final image in [params.ref.init_image, params.ref.mask_image]) {
-        var sum = 0;
-        var weighted = 0;
-        if (image.data != nullptr) {
-          final length = image.width * image.height * image.channel;
-          final bytes = image.data.asTypedList(length);
-          for (var i = 0; i < length; i++) {
-            sum += bytes[i];
-            weighted += bytes[i] * (i + 1);
-          }
-        }
-        for (final value in [
-          image.width,
-          image.height,
-          image.channel,
-          sum,
-          weighted,
-        ]) {
+      for (final key in ['init_image', 'mask_image']) {
+        for (final value in _imageSnapshot(values[key] as _FakeImage?)) {
           (_state + offset + field++ * 8).cast<Int64>().value = value;
         }
       }
-      (_state + offset + 80).cast<Double>().value = params.ref.strength;
+      (_state + offset + 80).cast<Double>().value = number('strength');
       final controlOffset =
           _controlInput + (afterHold ? _controlInputBytes : 0);
-      final control = params.ref.control_image;
-      var sum = 0;
-      var weighted = 0;
-      if (control.data != nullptr) {
-        final length = control.width * control.height * control.channel;
-        final bytes = control.data.asTypedList(length);
-        for (var i = 0; i < length; i++) {
-          sum += bytes[i];
-          weighted += bytes[i] * (i + 1);
-        }
-      }
-      for (final (index, value) in [
-        control.width,
-        control.height,
-        control.channel,
-        sum,
-        weighted,
-      ].indexed) {
+      for (final (index, value) in _imageSnapshot(
+        values['control_image'] as _FakeImage?,
+      ).indexed) {
         (_state + controlOffset + index * 8).cast<Int64>().value = value;
       }
-      (_state + controlOffset + 40).cast<Double>().value =
-          params.ref.control_strength;
+      (_state + controlOffset + 40).cast<Double>().value = number(
+        'control_strength',
+      );
       final referenceOffset =
           _referenceInput + (afterHold ? _referenceInputBytes : 0);
-      final count = params.ref.ref_images_count;
-      (_state + referenceOffset).cast<Int64>().value = count;
+      final references = values['ref_images'] as List<_FakeImage>? ?? const [];
+      (_state + referenceOffset).cast<Int64>().value = references.length;
       for (var index = 0; index < _recordedReferences; index++) {
-        var values = const [0, 0, 0, 0, 0];
-        if (index < count) {
-          final image = params.ref.ref_images[index];
-          final length = image.width * image.height * image.channel;
-          final bytes = image.data.asTypedList(length);
-          var sum = 0;
-          var weighted = 0;
-          for (var i = 0; i < length; i++) {
-            sum += bytes[i];
-            weighted += bytes[i] * (i + 1);
-          }
-          values = [image.width, image.height, image.channel, sum, weighted];
-        }
-        for (final (field, value) in values.indexed) {
+        final image = index < references.length ? references[index] : null;
+        for (final (field, value) in _imageSnapshot(image).indexed) {
           (_state + referenceOffset + 8 + (index * 5 + field) * 8)
                   .cast<Int64>()
                   .value =
@@ -954,17 +1011,6 @@ final class _FakeCalls {
       }
     }
 
-    final args = params.ref.ref_image_args;
-    if (args == nullptr) {
-      _ints[_referenceArgs ~/ 4] = -1;
-    } else {
-      final bytes = utf8.encode(args.cast<Utf8>().toDartString());
-      final length = bytes.length.clamp(0, _referenceArgsBytes);
-      _ints[_referenceArgs ~/ 4] = length;
-      (_state + _referenceArgs + 4)
-          .asTypedList(length)
-          .setAll(0, bytes.take(length));
-    }
     recordImageInput(false);
     if (_state[_holdStart] != 0) _log.send(('signal', 'image-input-held'));
     _waitWhile(() => _state[_holdStart] != 0);
@@ -983,10 +1029,10 @@ final class _FakeCalls {
         _ints[_lastErrorLength ~/ 4] = errorLength;
         (_state + _lastError).asTypedList(errorLength).setAll(0, errors);
       }
-      if (_state[_returnImagesDespiteError] == 0) return false;
+      if (_state[_returnImagesDespiteError] == 0) return 8;
     }
-    final steps = params.ref.sample_params.sample_steps;
-    final images = params.ref.batch_count;
+    final steps = integer('sample.steps');
+    final images = integer('batch_count');
     final pauseAfter = _ints[_pauseAfter ~/ 4];
     var reported = 0;
     void pauseAt(int count) {
@@ -1008,51 +1054,75 @@ final class _FakeCalls {
       report(0, steps);
       for (var step = 1; step <= steps; step++) {
         if (_state[_cancelled] != 0) {
-          return false;
+          return 10;
         }
         report(step, steps);
       }
     }
-    final refines = hires.enabled && _state[_hires + 1] == 0;
+    final refines = hires && _state[_hires + 1] == 0;
     if (refines) {
       for (var image = 0; image < images; image++) {
         if (_state[_cancelled] != 0) {
-          return false;
+          return 10;
         }
-        report(0, hires.steps);
-        for (var step = 1; step <= hires.steps; step++) {
+        report(0, hiresSteps);
+        for (var step = 1; step <= hiresSteps; step++) {
           if (_state[_cancelled] != 0) {
-            return false;
+            return 10;
           }
-          report(step, hires.steps);
+          report(step, hiresSteps);
         }
       }
     }
     if (_state[_cancelled] != 0) {
-      return false;
+      return 10;
     }
     final tiles = _ints[_decodeReports ~/ 4];
     for (var tile = 1; tile <= tiles; tile++) {
       report(tile, tiles);
     }
 
-    final width = refines ? hires.target_width : params.ref.width;
-    final height = refines ? hires.target_height : params.ref.height;
-    final result = malloc<sd.sd_image_t>(images);
-    for (var image = 0; image < images; image++) {
-      final length = width * height * 3;
-      final data = malloc<Uint8>(length);
-      data.asTypedList(length).fillRange(0, length, image + 1);
-      result[image]
-        ..width = width
-        ..height = height
-        ..channel = 3
-        ..data = data;
-    }
-    imagesOut.value = result;
-    countOut.value = images;
-    return true;
+    final width = refines ? hiresWidth : integer('width');
+    final height = refines ? hiresHeight : integer('height');
+    final result = malloc<Uint8>().cast<sd.sd_result_t>();
+    final length = width * height * 3;
+    _results[result.address] = [
+      for (var i = 0; i < images; i++)
+        _tensor([
+          3,
+          width,
+          height,
+        ], Uint8List(length)..fillRange(0, length, i + 1)),
+    ];
+    out.value = result;
+    return 0;
   }
+
+  List<int> _imageSnapshot(_FakeImage? image) {
+    if (image == null) return const [0, 0, 0, 0, 0];
+    var sum = 0;
+    var weighted = 0;
+    for (final (i, byte) in image.pixels.indexed) {
+      sum += byte;
+      weighted += byte * (i + 1);
+    }
+    return [image.width, image.height, image.channels, sum, weighted];
+  }
+}
+
+final class _FakeTensor {
+  const _FakeTensor(this.shape, this.data, this.size);
+  final List<int> shape;
+  final Pointer<Uint8> data;
+  final int size;
+}
+
+final class _FakeImage {
+  const _FakeImage(this.width, this.height, this.channels, this.pixels);
+  final int width;
+  final int height;
+  final int channels;
+  final Uint8List pixels;
 }
 
 /// Records how the worker holds its context when the VM reports this error

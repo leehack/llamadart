@@ -12,53 +12,98 @@ import run as operator
 
 HEADER = r'''
 #pragma once
+#include <cstddef>
 #include <cstdint>
-struct sd_ctx_t {};
-struct sd_ctx_params_t {
- const char *model_path,*taesd_path,*backend,*flash_attn_mode,*conv_direct_mode;
- int n_threads,conditioning_cache_size;
- bool eager_load,batched_cfg,flash_attn,diffusion_flash_attn,diffusion_conv_direct,vae_conv_direct,auto_fit;
-};
-enum { EULER_SAMPLE_METHOD=0, DISCRETE_SCHEDULER=0 };
-struct sd_img_gen_params_t {
- const char* prompt; int width,height; int64_t seed;
- struct { int sample_steps,sample_method,scheduler; struct { float txt_cfg; } guidance; } sample_params;
-};
-struct sd_image_t { uint32_t width,height,channel; uint8_t* data; };
+struct sd_ctx_t;
+struct sd_opt_t;
+struct sd_tensor_t;
+struct sd_result_t;
+enum sd_status_t { SD_STATUS_OK=0, SD_STATUS_LOAD_FAILED=7, SD_STATUS_GENERATION_FAILED=8 };
+enum { SD_TENSOR_U8=1 };
 extern "C" {
-void sd_ctx_params_init(sd_ctx_params_t*);
-void sd_img_gen_params_init(sd_img_gen_params_t*);
-sd_ctx_t* sd_dart_new_sd_ctx(const sd_ctx_params_t*);
+sd_opt_t* sd_ctx_opt_create();
+sd_opt_t* sd_img_gen_opt_create();
+void sd_opt_free(sd_opt_t*);
+sd_status_t sd_opt_set_string(sd_opt_t*,const char*,const char*);
+sd_status_t sd_opt_set_int(sd_opt_t*,const char*,int64_t);
+sd_status_t sd_opt_set_float(sd_opt_t*,const char*,double);
+sd_status_t sd_opt_set_bool(sd_opt_t*,const char*,bool);
+sd_tensor_t* sd_tensor_create(int32_t,size_t,const int64_t*,const void*,size_t);
+void sd_tensor_free(sd_tensor_t*);
+int64_t sd_tensor_dim(const sd_tensor_t*,size_t);
+size_t sd_tensor_byte_size(const sd_tensor_t*);
+const void* sd_tensor_data(const sd_tensor_t*);
+size_t sd_result_get_image_count(const sd_result_t*);
+const sd_tensor_t* sd_result_get_image(const sd_result_t*,size_t);
+void sd_result_free(sd_result_t*);
+sd_status_t sd_dart_ctx_create_v2(const sd_opt_t*,sd_ctx_t**);
 const char* sd_get_model_version_name(sd_ctx_t*);
-bool sd_dart_generate_image(sd_ctx_t*,const sd_img_gen_params_t*,sd_image_t**,int*);
-void free_sd_images(sd_image_t*,int);
+sd_status_t sd_dart_generate_image_v2(sd_ctx_t*,const sd_opt_t*,sd_result_t**);
 void sd_dart_exit_free(sd_ctx_t*);
 }
 '''
 STUB = r'''
 #include "stable-diffusion.h"
-#include <cstdlib>
-#include <cstring>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <variant>
+#include <vector>
+struct sd_ctx_t {};
+struct sd_opt_t {
+ std::map<std::string,std::variant<std::string,int64_t,double,bool>> values;
+ template<class T> bool has(const char* key,T value) const {
+  auto entry=values.find(key);
+  return entry!=values.end() && std::holds_alternative<T>(entry->second)
+      && std::get<T>(entry->second)==value;
+ }
+};
+struct sd_tensor_t { std::vector<uint8_t> pixels; };
+struct sd_result_t { sd_tensor_t image; };
 extern "C" {
-void sd_ctx_params_init(sd_ctx_params_t*p){std::memset(p,0,sizeof(*p));p->conditioning_cache_size=4;}
-void sd_img_gen_params_init(sd_img_gen_params_t*p){std::memset(p,0,sizeof(*p));}
-sd_ctx_t* sd_dart_new_sd_ctx(const sd_ctx_params_t*p){
- bool orig=p->taesd_path!=nullptr;
- if(std::strcmp(p->backend,"cpu")||p->n_threads!=4||!p->eager_load||p->batched_cfg)return nullptr;
- if(p->conditioning_cache_size!=(orig?4:0)||std::strcmp(p->flash_attn_mode,orig?"off,diffusion=on":"off")||std::strcmp(p->conv_direct_mode,"off"))return nullptr;
- if(orig&&(!p->diffusion_flash_attn||p->vae_conv_direct||p->diffusion_conv_direct||!p->auto_fit||p->flash_attn))return nullptr;
- return std::getenv("FAIL_LOAD")?nullptr:new sd_ctx_t;
+sd_opt_t* sd_ctx_opt_create(){return new sd_opt_t;}
+sd_opt_t* sd_img_gen_opt_create(){return new sd_opt_t;}
+void sd_opt_free(sd_opt_t*p){delete p;}
+sd_status_t sd_opt_set_string(sd_opt_t*p,const char*k,const char*v){p->values[k]=std::string(v);return SD_STATUS_OK;}
+sd_status_t sd_opt_set_int(sd_opt_t*p,const char*k,int64_t v){p->values[k]=v;return SD_STATUS_OK;}
+sd_status_t sd_opt_set_float(sd_opt_t*p,const char*k,double v){p->values[k]=v;return SD_STATUS_OK;}
+sd_status_t sd_opt_set_bool(sd_opt_t*p,const char*k,bool v){p->values[k]=v;return SD_STATUS_OK;}
+sd_tensor_t* sd_tensor_create(int32_t,size_t,const int64_t*,const void*,size_t){return nullptr;}
+void sd_tensor_free(sd_tensor_t*p){delete p;}
+sd_status_t sd_dart_ctx_create_v2(const sd_opt_t*p,sd_ctx_t**out){
+ const bool orig=p->values.count("taesd_path");
+ const bool valid=p->has("backend",std::string("cpu")) && p->has("n_threads",int64_t(4))
+     && p->has("eager_load",true) && p->has("batched_cfg",false)
+     && p->has("conditioning_cache_size",int64_t(orig?4:0))
+     && p->has("flash_attn_mode",std::string(orig?"off,diffusion=on":"off"))
+     && p->has("conv_direct_mode",std::string("off"));
+ if(!valid || std::getenv("FAIL_LOAD")
+     || (orig && (!p->has("diffusion_flash_attn",true) || !p->has("vae_conv_direct",false)
+         || !p->has("auto_fit",true)))) return SD_STATUS_LOAD_FAILED;
+ *out=new sd_ctx_t;
+ return SD_STATUS_OK;
 }
 const char* sd_get_model_version_name(sd_ctx_t*){return "SD 2.x";}
-bool sd_dart_generate_image(sd_ctx_t*,const sd_img_gen_params_t*p,sd_image_t**out,int*n){
- if(std::strcmp(p->prompt,"a red fox in a green forest, watercolor painting")||p->width!=128||p->height!=128||p->seed!=42||p->sample_params.sample_steps!=1||p->sample_params.guidance.txt_cfg!=1||p->sample_params.sample_method!=EULER_SAMPLE_METHOD||p->sample_params.scheduler!=DISCRETE_SCHEDULER)return false;
- if(std::getenv("FAIL_GENERATE"))return false;
- *n=1;*out=new sd_image_t[1];**out={128,128,3,new uint8_t[128*128*3]};
- for(int i=0;i<128*128*3;++i)(*out)->data[i]=std::getenv("TRIVIAL")?0:i%256;
- return true;
+sd_status_t sd_dart_generate_image_v2(sd_ctx_t*,const sd_opt_t*p,sd_result_t**out){
+ const bool valid=p->has("prompt",std::string("a red fox in a green forest, watercolor painting"))
+     && p->has("width",int64_t(128)) && p->has("height",int64_t(128))
+     && p->has("seed",int64_t(42)) && p->has("sample.steps",int64_t(1))
+     && p->has("sample.guidance.txt_cfg",1.0) && p->has("sample.method",std::string("euler"))
+     && p->has("sample.scheduler",std::string("discrete"));
+ if(!valid || std::getenv("FAIL_GENERATE")) return SD_STATUS_GENERATION_FAILED;
+ *out=new sd_result_t;
+ auto& pixels=(*out)->image.pixels;
+ pixels.resize(128*128*3);
+ for(size_t i=0;i<pixels.size();++i) pixels[i]=std::getenv("TRIVIAL")?0:i%256;
+ return SD_STATUS_OK;
 }
-void free_sd_images(sd_image_t*p,int){delete[] p->data;delete[]p;}
+size_t sd_result_get_image_count(const sd_result_t*){return 1;}
+const sd_tensor_t* sd_result_get_image(const sd_result_t*p,size_t){return &p->image;}
+int64_t sd_tensor_dim(const sd_tensor_t*,size_t axis){return axis==0?3:128;}
+size_t sd_tensor_byte_size(const sd_tensor_t*p){return p->pixels.size();}
+const void* sd_tensor_data(const sd_tensor_t*p){return p->pixels.data();}
+void sd_result_free(sd_result_t*p){delete p;}
 void sd_dart_exit_free(sd_ctx_t*p){delete p;std::fputs("FIXTURE_CONTEXT_FREED\n",stderr);}
 }
 '''
@@ -85,7 +130,7 @@ class NativeChildTest(unittest.TestCase):
     @classmethod
     def build(cls, name, source):
         binary = cls.root / name
-        command = [cls.compiler, "-std=c++17", "-rdynamic", "-I" + str(cls.root), str(source), str(cls.root / "stub.cpp"), "-o", str(binary)]
+        command = [cls.compiler, "-std=c++17", "-rdynamic", "-I" + str(cls.root), "-I" + str(cls.source.parent), str(source), str(cls.root / "stub.cpp"), "-o", str(binary)]
         if sys.platform != "darwin": command.append("-ldl")
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
         if result.returncode: raise AssertionError(result.stderr[-8192:])
@@ -123,7 +168,7 @@ class NativeChildTest(unittest.TestCase):
         source = self.source.read_text()
         for i, (before, after) in enumerate([
                 ('original_mode ? 4 : 0', '0'),
-                ('context_params.diffusion_flash_attn = true;', 'context_params.diffusion_flash_attn = false;'),
+                ('"diffusion_flash_attn", true', '"diffusion_flash_attn", false'),
                 ('watercolor painting', 'oil painting')]):
             changed = self.root / ("mutant" + str(i) + ".cpp")
             self.assertIn(before, source)
@@ -141,8 +186,8 @@ class NativeChildTest(unittest.TestCase):
         expected.mkdir()
         redirected.mkdir()
         library_name = "libstable-diffusion.dylib" if sys.platform == "darwin" else "libstable-diffusion.so"
-        code = STUB.replace('bool orig=p->taesd_path!=nullptr;',
-            'if(const char* path=std::getenv("SD24_CONTEXT_MARKER")){if(FILE*f=std::fopen(path,"w")){std::fputs("CONTEXT_CALLED",f);std::fclose(f);}} bool orig=p->taesd_path!=nullptr;')
+        code = STUB.replace('const bool orig=p->values.count("taesd_path");',
+            'if(const char* path=std::getenv("SD24_CONTEXT_MARKER")){if(FILE*f=std::fopen(path,"w")){std::fputs("CONTEXT_CALLED",f);std::fclose(f);}} const bool orig=p->values.count("taesd_path");')
         for directory in (expected, redirected):
             source = directory / "stub.cpp"
             source.write_text(code)
@@ -152,8 +197,8 @@ class NativeChildTest(unittest.TestCase):
             subprocess.run(command, check=True, capture_output=True, timeout=120)
         def linked(name, source):
             binary = root / name
-            command = [self.compiler, "-std=c++17", "-I" + str(self.root), str(source),
-                       "-L" + str(expected), "-lstable-diffusion", "-Wl,-rpath," + str(expected), "-o", str(binary)]
+            command = [self.compiler, "-std=c++17", "-I" + str(self.root),
+                       "-I" + str(self.source.parent), str(source), "-L" + str(expected), "-lstable-diffusion", "-Wl,-rpath," + str(expected), "-o", str(binary)]
             if sys.platform != "darwin": command.append("-ldl")
             subprocess.run(command, check=True, capture_output=True, timeout=120)
             return binary

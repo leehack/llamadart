@@ -1,8 +1,8 @@
 name: Native Release Digests
 
 # Network check: compares the pinned llama.cpp, stable_diffusion and LiteRT-LM
-# archive digests, OpenVINO library name and FP8 lookup-table suffixes with
-# the pinned releases.
+# archive digests and OpenVINO library name with the pinned releases, and
+# checks that the stable_diffusion release carries the Metal FP8 load patch.
 on:
   pull_request:
     branches: [main, 'release/[0-9]+.[0-9]+.x']

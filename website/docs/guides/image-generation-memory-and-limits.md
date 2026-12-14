@@ -47,9 +47,10 @@ A discrete Vulkan GPU does not bound a model by itself. stable-diffusion.cpp
 plans where each part of a model goes when it loads (its automatic fit, which
 the engine leaves on): the diffusion model, the text encoders and the VAE
 each go to the GPU that computes when they fit its free memory with room to
-compute, otherwise to system memory, otherwise to another GPU, otherwise they
-stay on disk. A model larger than the GPU therefore loads and generates more
-slowly.
+compute. The rest can go to system memory or another GPU. On Apple platforms
+the runtime can also leave weights on disk and skips model read-ahead for
+such a plan. Linux, Windows and Android use memory-only placement in v0.5.0.
+Streaming weights slows generation.
 
 So the engine works with two figures:
 

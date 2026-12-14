@@ -31,6 +31,8 @@ import 'package:llamadart_chat_example/providers/image_generation_provider.dart'
 import 'package:llamadart_chat_example/screens/image_generation_screen.dart';
 
 import 'support/image_evidence.dart';
+import 'support/image_log_evidence.dart';
+import 'support/process_peak_memory.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -116,12 +118,16 @@ void main() {
       const ValueKey<String>('generate_image_button'),
     );
     await tester.ensureVisible(generateButton);
+    final memory = Platform.isIOS ? PeakMemoryProbe() : null;
+    if (memory != null) addTearDown(memory.stop);
+    memory?.start();
     await tester.tap(generateButton);
     await _pumpUntil(
       tester,
       () => provider.output != null || provider.error != null,
       timeout: const Duration(minutes: 5),
     );
+    final reading = memory?.stop();
     expect(provider.error, isNull);
     final output = provider.output!;
     expect(output.seed, 42);
@@ -175,6 +181,8 @@ void main() {
           defaultValue: true,
         ),
         'backend': provider.runtimeBackend,
+        'os': Platform.operatingSystem,
+        if (reading != null) 'memory': reading.toJson(),
         'runtime_tag': stableDiffusionReleaseTag,
         'model_lock': {
           'id': profile.id,
@@ -193,6 +201,7 @@ void main() {
       },
     );
     expect(manifest['artifacts'], hasLength(2));
+    if (Platform.isIOS) await writeImageLogEvidence(directory, manifest);
     debugPrint(
       'E2E image written: ${p.join(directory.path, 'image_generation_e2e.png')}',
     );

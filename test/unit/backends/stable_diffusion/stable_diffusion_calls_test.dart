@@ -20,14 +20,11 @@ import '../../../support/fake_stable_diffusion_runtime.dart';
 const _symbols = [
   'sd_dart_progress_enable',
   'sd_dart_progress_read',
-  'sd_dart_new_sd_ctx',
-  'sd_dart_generate_image',
+  'sd_dart_ctx_create_v2',
+  'sd_dart_generate_image_v2',
   'sd_dart_cancel_generation',
   'sd_dart_exit_free',
 ];
-
-const _abiMarker = 'sd_control_type_name';
-const _initializers = ['sd_ctx_params_init', 'sd_img_gen_params_init'];
 
 // The optional exports first shipped in stable-diffusion-native v0.2.0-2.
 const _logSymbols = [
@@ -42,8 +39,7 @@ const _deviceMemorySymbols = [
   'sd_dart_gpu_device_memory',
 ];
 
-// Upstream master-1017's, which v0.3.0-1 first ships.
-const _fp8MetalSymbols = ['free_sd_image_generation_result'];
+const _fp8MetalSymbols = ['sd_dart_ctx_create_v2'];
 
 // v0.3.0-4's Metal graph split; Dart reads only the threshold.
 const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
@@ -53,31 +49,21 @@ const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 // runtime's own export is checked against the real runtime by
 // example/basic_app/test/image_exit_teardown_e2e_test.dart.
 void main() {
-  test('matches the released 64-bit image generation parameter layout', () {
-    expect(sizeOf<sd.sd_ctx_params_t>(), 336);
-    expect(sizeOf<sd.sd_img_gen_params_t>(), 560);
-    using((arena) {
-      final params = arena<sd.sd_img_gen_params_t>();
-      expect(sd.sd_control_type_t.SD_CONTROL_TYPE_NONE.value, 0);
-      params.ref.control_type = sd.sd_control_type_t.SD_CONTROL_TYPE_CANNY;
-      expect(params.cast<Uint32>()[552 ~/ sizeOf<Uint32>()], 4);
-    });
-  });
-
   test('rejects old, unknown and missing native source identities before '
       'resolving any initializer or generation symbol', () {
     final error = isA<LlamaUnsupportedException>().having(
       (error) => error.message,
       'message',
-      allOf(contains('560-byte sd_img_gen_params_t'), contains('v0.4.0')),
+      allOf(contains('v2 image API'), contains('v0.5.0')),
     );
     for (final commit in [
       'be48649',
       'unknown',
       '',
       null,
-      '5dcfa7',
-      '5dcfa79801213f23e27b3e83617350ebb8ea93ab',
+      '5dcfa79',
+      'da52b0',
+      'da52b0f2ccd6310d0466acc3add1402bdde4d3ee',
     ]) {
       expect(
         () => resolveFakeStableDiffusionExports(
@@ -88,15 +74,13 @@ void main() {
         reason: '$commit',
       );
     }
-    final requested = <String>[];
     expect(
-      () => resolveFakeStableDiffusionExports((name) {
-        requested.add(name);
-        throw ArgumentError('missing $name');
-      }, commit: '5dcfa79801213f23e27b3e83617350ebb8ea93aa'),
-      throwsA(error),
+      resolveFakeStableDiffusionExports(
+        (_) => Pointer.fromAddress(0x1000),
+        commit: 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed',
+      ),
+      isNotNull,
     );
-    expect(requested, [_abiMarker]);
   });
 
   test('binds every sd_dart_ function through the lookup, and resolves '
@@ -108,24 +92,21 @@ void main() {
     }
 
     expect(resolveFakeStableDiffusionExports(exported), isNotNull);
-    expect(requested.first, _abiMarker);
     expect(
       requested,
       unorderedEquals([
         ..._symbols,
-        _abiMarker,
-        ..._initializers,
         ..._logSymbols,
         ..._deviceMemorySymbols,
         ..._fp8MetalSymbols,
         ..._graphSplitSymbols,
-        'sd_dart_new_sd_ctx_intrinsic_tiny_v1',
-        'sd_dart_generate_image_required_loras_v1',
+        'sd_dart_ctx_create_intrinsic_tiny_v2',
+        'sd_dart_generate_image_required_loras_v2',
       ]),
     );
     expect(StableDiffusionCalls.wrapperSymbols, unorderedEquals(_symbols));
 
-    for (final missing in [..._symbols, ..._initializers]) {
+    for (final missing in _symbols) {
       expect(
         resolveFakeStableDiffusionExports(
           (name) => name == missing
@@ -141,7 +122,7 @@ void main() {
   test('an admitted runtime without the log and device memory functions '
       'resolves with both absent', () {
     final calls = resolveFakeStableDiffusionExports(
-      (name) => [_abiMarker, ..._initializers, ..._symbols].contains(name)
+      (name) => _symbols.contains(name)
           ? Pointer.fromAddress(0x1000)
           : throw ArgumentError("Couldn't resolve native function '$name'"),
     );
@@ -183,7 +164,7 @@ void main() {
     'the intrinsic tiny-decoder contract is optional and versioned by its export',
     () {
       final absent = resolveFakeStableDiffusionExports(
-        (name) => name == 'sd_dart_new_sd_ctx_intrinsic_tiny_v1'
+        (name) => name == 'sd_dart_ctx_create_intrinsic_tiny_v2'
             ? throw ArgumentError('missing')
             : Pointer.fromAddress(0x1000),
       );
@@ -237,34 +218,16 @@ void main() {
       return resolveFakeStableDiffusionExports(symbol, releaseTag: releaseTag)!;
     }
 
-    test('holds for the pinned release when it exports the upstream 1017 '
-        'functions', () {
+    test('holds for the admitted runtime with the v2 create export', () {
       expect(StableDiffusionCalls.fp8MetalSymbols, _fp8MetalSymbols);
-      expect(StableDiffusionCalls.fp8MetalNativeRelease, 'v0.3.0-1');
+      expect(StableDiffusionCalls.fp8MetalNativeRelease, 'v0.5.0');
       expect(resolve().loadsFp8AsF16OnMetal, isTrue);
-      for (final tag in ['v0.3.0-1', 'v0.3.0-2', 'v0.3.0-10', 'v0.3.1']) {
-        expect(
-          resolve(releaseTag: tag).loadsFp8AsF16OnMetal,
-          isTrue,
-          reason: tag,
-        );
-      }
       expect(resolve(releaseTag: 'v1.0.0').loadsFp8AsF16OnMetal, isTrue);
     });
 
-    test('fails closed when an admitted runtime lacks the upstream 1017 '
-        'functions', () {
-      final calls = resolve(missing: _fp8MetalSymbols.toSet());
-
-      expect(calls.loadsFp8AsF16OnMetal, isFalse);
-      expect(calls.log, isNotNull);
-      expect(calls.gpu, isNotNull);
-    });
-
-    test('fails closed for a pin older than v0.3.0-1 or not a release tag, '
-        'even with the upstream 1017 functions', () {
+    test('fails closed for an older pin or invalid release tag', () {
       for (final tag in [
-        'v0.3.0',
+        'v0.4.0-5',
         'v0.2.0-4',
         'v0.2.9-9',
         'b1234',
@@ -288,14 +251,13 @@ void main() {
     final calls = resolveFakeStableDiffusionExports(exports.symbol)!;
 
     final members = <String, void Function()>{
-      'sd_ctx_params_init': () => calls.contextParamsInit(nullptr),
-      'sd_img_gen_params_init': () => calls.imageGenerationParamsInit(nullptr),
       'sd_dart_progress_enable': calls.progressEnable,
-      'sd_dart_new_sd_ctx': () => calls.newContext(nullptr),
-      'sd_dart_new_sd_ctx_intrinsic_tiny_v1': () =>
-          calls.newContextIntrinsicTinyV1!(nullptr),
-      'sd_dart_generate_image': () =>
-          calls.generateImage(nullptr, nullptr, nullptr, nullptr),
+      'sd_dart_ctx_create_v2': () =>
+          expect(calls.newContext(nullptr, nullptr), 7),
+      'sd_dart_ctx_create_intrinsic_tiny_v2': () =>
+          expect(calls.newContextIntrinsicTinyV1!(nullptr, nullptr), 9),
+      'sd_dart_generate_image_v2': () =>
+          expect(calls.generateImage(nullptr, nullptr, nullptr), 8),
       'sd_dart_cancel_generation': () => calls.cancelGeneration(nullptr),
       'sd_dart_exit_free': () => calls.exitFree(nullptr),
       'sd_dart_log_enable': calls.log!.enable,
@@ -353,7 +315,7 @@ void main() {
     for (final symbol in [..._logSymbols, ..._deviceMemorySymbols]) {
       expect(message, isNot(contains(symbol)));
     }
-    expect(message, contains('stable-diffusion-native v0.2.0-1 or later'));
+    expect(message, contains('stable-diffusion-native v0.5.0 or later'));
     expect(message, contains('pinned release $stableDiffusionReleaseTag'));
   });
 
@@ -396,53 +358,38 @@ final class _RecordingExports {
   int? deviceIndex;
 
   late final Map<String, NativeCallable<Function>> _functions = {
-    'sd_ctx_params_init':
-        NativeCallable<Void Function(Pointer<sd.sd_ctx_params_t>)>.isolateLocal(
-          (Pointer<sd.sd_ctx_params_t> _) {
-            _record('sd_ctx_params_init', null);
-          },
-        ),
-    'sd_img_gen_params_init':
-        NativeCallable<
-          Void Function(Pointer<sd.sd_img_gen_params_t>)
-        >.isolateLocal((Pointer<sd.sd_img_gen_params_t> _) {
-          _record('sd_img_gen_params_init', null);
-        }),
     'sd_dart_progress_enable': NativeCallable<Void Function()>.isolateLocal(
       () => _record('sd_dart_progress_enable', null),
     ),
-    'sd_dart_new_sd_ctx':
-        NativeCallable<
-          Pointer<sd.sd_ctx_t> Function(Pointer<sd.sd_ctx_params_t>)
-        >.isolateLocal(
-          (Pointer<sd.sd_ctx_params_t> _) =>
-              _record('sd_dart_new_sd_ctx', nullptr.cast<sd.sd_ctx_t>()),
-        ),
-    'sd_dart_new_sd_ctx_intrinsic_tiny_v1':
-        NativeCallable<
-          Pointer<sd.sd_ctx_t> Function(Pointer<sd.sd_ctx_params_t>)
-        >.isolateLocal(
-          (Pointer<sd.sd_ctx_params_t> _) => _record(
-            'sd_dart_new_sd_ctx_intrinsic_tiny_v1',
-            nullptr.cast<sd.sd_ctx_t>(),
+    for (final (name, status) in [
+      ('sd_dart_ctx_create_v2', 7),
+      ('sd_dart_ctx_create_intrinsic_tiny_v2', 9),
+    ])
+      name:
+          NativeCallable<
+            UnsignedInt Function(
+              Pointer<sd.sd_ctx_opt_t>,
+              Pointer<Pointer<sd.sd_ctx_t>>,
+            )
+          >.isolateLocal(
+            (Pointer<sd.sd_ctx_opt_t> _, Pointer<Pointer<sd.sd_ctx_t>> _) =>
+                _record(name, status),
+            exceptionalReturn: 1,
           ),
-        ),
-    'sd_dart_generate_image':
+    'sd_dart_generate_image_v2':
         NativeCallable<
-          Bool Function(
+          UnsignedInt Function(
             Pointer<sd.sd_ctx_t>,
-            Pointer<sd.sd_img_gen_params_t>,
-            Pointer<Pointer<sd.sd_image_t>>,
-            Pointer<Int>,
+            Pointer<sd.sd_img_gen_opt_t>,
+            Pointer<Pointer<sd.sd_result_t>>,
           )
         >.isolateLocal(
           (
             Pointer<sd.sd_ctx_t> _,
-            Pointer<sd.sd_img_gen_params_t> _,
-            Pointer<Pointer<sd.sd_image_t>> _,
-            Pointer<Int> _,
-          ) => _record('sd_dart_generate_image', false),
-          exceptionalReturn: false,
+            Pointer<sd.sd_img_gen_opt_t> _,
+            Pointer<Pointer<sd.sd_result_t>> _,
+          ) => _record('sd_dart_generate_image_v2', 8),
+          exceptionalReturn: 1,
         ),
     'sd_dart_cancel_generation':
         NativeCallable<
@@ -512,7 +459,6 @@ final class _RecordingExports {
   }
 
   Pointer<NativeType> symbol(String name) => switch (name) {
-    _abiMarker => Pointer.fromAddress(0x1000),
     'sd_dart_progress_read' => _memcpy,
     _ =>
       _functions[name]?.nativeFunction ??

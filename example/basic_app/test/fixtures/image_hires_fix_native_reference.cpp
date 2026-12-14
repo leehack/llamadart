@@ -5,8 +5,7 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "stable-diffusion.h"
-#include "sd_dart_wrapper.h"
+#include "stable_diffusion_v2_reference.h"
 
 struct Recipe {
     int steps;
@@ -30,51 +29,53 @@ int main(int argc, char** argv) {
     const Recipe recipe = recipes.at(argv[3]);
     const std::string mode = argv[4];
 
-    sd_ctx_params_t context_params;
-    sd_ctx_params_init(&context_params);
-    context_params.model_path = argv[1];
-    context_params.backend = argv[2];
-    context_params.eager_load = true;
-    context_params.batched_cfg = false;
-    context_params.flash_attn_mode = "off";
-    context_params.conv_direct_mode = "off";
+    ReferenceOptions context_options(sd_ctx_opt_create(), sd_opt_free);
+    if (!context_options) return 3;
+    check_option("model_path", sd_opt_set_string(context_options.get(), "model_path", argv[1]));
+    check_option("backend", sd_opt_set_string(context_options.get(), "backend", argv[2]));
+    check_option("eager_load", sd_opt_set_bool(context_options.get(), "eager_load", true));
+    check_option("batched_cfg", sd_opt_set_bool(context_options.get(), "batched_cfg", false));
+    check_option("flash_attn_mode", sd_opt_set_string(context_options.get(), "flash_attn_mode", "off"));
+    check_option("conv_direct_mode", sd_opt_set_string(context_options.get(), "conv_direct_mode", "off"));
     sd_dart_progress_enable();
     sd_dart_log_enable();
     sd_dart_log_set_level(2);
-    auto* context = sd_dart_new_sd_ctx(&context_params);
-    if (!context) return 3;
+    sd_ctx_t* context = nullptr;
+    const auto load_status = sd_dart_ctx_create_v2(context_options.get(), &context);
+    context_options.reset();
+    if (load_status != SD_STATUS_OK || !context) return 3;
     std::fprintf(stderr, "FAMILY=%s\n", sd_get_model_version_name(context));
 
-    sd_img_gen_params_t params;
-    sd_img_gen_params_init(&params);
-    params.prompt = "a red fox sitting in a snowy forest, photograph";
-    params.negative_prompt = "blurry";
-    params.width = mode == "final" ? 768 : 512;
-    params.height = params.width;
-    params.seed = 42;
-    params.batch_count = 1;
-    params.sample_params.sample_steps = recipe.steps;
-    params.sample_params.guidance.txt_cfg = recipe.cfg;
-    params.sample_params.sample_method = EULER_SAMPLE_METHOD;
-    params.sample_params.scheduler = DISCRETE_SCHEDULER;
+    ReferenceOptions options(sd_img_gen_opt_create(), sd_opt_free);
+    if (!options) { sd_dart_exit_free(context); return 4; }
+    check_option("prompt", sd_opt_set_string(options.get(), "prompt", "a red fox sitting in a snowy forest, photograph"));
+    check_option("negative_prompt", sd_opt_set_string(options.get(), "negative_prompt", "blurry"));
+    check_option("width", sd_opt_set_int(options.get(), "width", mode == "final" ? 768 : 512));
+    check_option("height", sd_opt_set_int(options.get(), "height", mode == "final" ? 768 : 512));
+    check_option("seed", sd_opt_set_int(options.get(), "seed", 42));
+    check_option("batch_count", sd_opt_set_int(options.get(), "batch_count", 1));
+    check_option("sample.steps", sd_opt_set_int(options.get(), "sample.steps", recipe.steps));
+    check_option("sample.guidance.txt_cfg", sd_opt_set_float(options.get(), "sample.guidance.txt_cfg", recipe.cfg));
+    check_option("sample.method", sd_opt_set_string(options.get(), "sample.method", "euler"));
+    check_option("sample.scheduler", sd_opt_set_string(options.get(), "sample.scheduler", "discrete"));
     if (mode == "hires") {
-        params.hires.enabled = true;
-        params.hires.upscaler = SD_HIRES_UPSCALER_LATENT;
-        params.hires.scale = 0;
-        params.hires.target_width = 768;
-        params.hires.target_height = 768;
-        params.hires.steps = recipe.hires_steps;
-        params.hires.denoising_strength = recipe.strength;
+        check_option("hires.enabled", sd_opt_set_bool(options.get(), "hires.enabled", true));
+        check_option("hires.upscaler", sd_opt_set_string(options.get(), "hires.upscaler", "latent"));
+        check_option("hires.target_width", sd_opt_set_int(options.get(), "hires.target_width", 768));
+        check_option("hires.target_height", sd_opt_set_int(options.get(), "hires.target_height", 768));
+        check_option("hires.steps", sd_opt_set_int(options.get(), "hires.steps", recipe.hires_steps));
+        check_option("hires.denoising_strength", sd_opt_set_float(options.get(), "hires.denoising_strength", recipe.strength));
     }
     uint64_t before = 0;
     sd_dart_progress_read(0, nullptr, 0, &before);
-    sd_image_t* images = nullptr;
-    int count = 0;
+    sd_result_t* raw_result = nullptr;
     const auto start = std::chrono::steady_clock::now();
-    const bool ok = sd_dart_generate_image(context, &params, &images, &count);
+    const auto status = sd_dart_generate_image_v2(context, options.get(), &raw_result);
+    ReferenceResult result_handle(raw_result, sd_result_free);
+    const auto image = single_image(raw_result);
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - start);
-    if (!ok || count != 1) {
+    if (status != SD_STATUS_OK || !image.data) {
         sd_dart_exit_free(context);
         return 4;
     }
@@ -92,17 +93,17 @@ int main(int argc, char** argv) {
     for (const auto& [total, reported] : totals) {
         std::fprintf(stderr, "REPORTS total=%d count=%d\n", total, reported);
     }
-    std::fprintf(stderr, "SIZE=%dx%d ELAPSED_MS=%lld\n", images[0].width, images[0].height,
+    std::fprintf(stderr, "SIZE=%dx%d ELAPSED_MS=%lld\n", image.width, image.height,
                  static_cast<long long>(elapsed.count()));
     auto* file = std::fopen(argv[5], "wb");
     if (!file) {
-        free_sd_images(images, count);
+
         sd_dart_exit_free(context);
         return 5;
     }
-    std::fprintf(file, "P6\n%d %d\n255\n", images[0].width, images[0].height);
-    std::fwrite(images[0].data, 1, images[0].width * images[0].height * 3, file);
+    std::fprintf(file, "P6\n%d %d\n255\n", image.width, image.height);
+    std::fwrite(image.data, 1, image.width * image.height * 3, file);
     std::fclose(file);
-    free_sd_images(images, count);
+
     sd_dart_exit_free(context);
 }

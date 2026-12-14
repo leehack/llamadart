@@ -3,7 +3,8 @@ import 'generated_image.dart';
 
 /// Stage of an image generation.
 enum ImageGenerationPhase {
-  /// The runtime is loading weights it did not load with the model.
+  /// The driver is reporting weight loading. The v0.5.0 native runtime
+  /// emits only sampling reports.
   loading,
 
   /// The text encoder is encoding the prompt.
@@ -29,10 +30,9 @@ class ImageGenerationProgressEvent extends ImageGenerationEvent {
 
   /// Completed units of the current phase. During
   /// [ImageGenerationPhase.sampling] these are sampling steps, and `0` means
-  /// sampling of [imageIndex] has started. During
-  /// [ImageGenerationPhase.loading] they are the tensors the runtime reports
-  /// loading. [ImageGenerationPhase.decoding] starts at `0` of [imageCount]
-  /// images and counts tiles if the runtime decodes in tiles.
+  /// sampling of [imageIndex] has started. The engine emits
+  /// [ImageGenerationPhase.decoding] at `0` of [imageCount] after sampling.
+  /// The v0.5.0 native runtime emits no weight-loading or tile counts.
   final int step;
 
   /// Total units of the current phase.

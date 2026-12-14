@@ -72,7 +72,7 @@ void main() {
       try {
         expect(driver.starts, 1);
         await runtime.flush();
-        expect(runtime.calls('worker'), contains('sd_dart_new_sd_ctx'));
+        expect(runtime.calls('worker'), contains('sd_dart_ctx_create_v2'));
       } finally {
         await engine.dispose();
       }

@@ -15,25 +15,6 @@ import 'dart:ffi' as ffi;
 
 @ffi.Native<
   ffi.Bool Function(
-    ffi.Pointer<adetailer_ctx_t>,
-    ffi.Pointer<sd_ctx_t>,
-    sd_image_t,
-    ffi.Pointer<sd_adetailer_params_t>,
-    ffi.Pointer<sd_img_gen_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>>,
-  )
->()
-external bool adetail_image(
-  ffi.Pointer<adetailer_ctx_t> adetailer_ctx,
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  sd_image_t input_image,
-  ffi.Pointer<sd_adetailer_params_t> adetailer_params,
-  ffi.Pointer<sd_img_gen_params_t> inpaint_params,
-  ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>> result_out,
-);
-
-@ffi.Native<
-  ffi.Bool Function(
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Char>,
@@ -140,147 +121,14 @@ external void disable_imatrix_collection();
 @ffi.Native<ffi.Void Function()>()
 external void enable_imatrix_collection();
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<adetailer_ctx_t>)>()
-external void free_adetailer_ctx(ffi.Pointer<adetailer_ctx_t> adetailer_ctx);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_audio_t>)>()
-external void free_sd_audio(ffi.Pointer<sd_audio_t> audio);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_ctx_t>)>()
-external void free_sd_ctx(ffi.Pointer<sd_ctx_t> sd_ctx);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_image_generation_result_t>)>()
-external void free_sd_image_generation_result(
-  ffi.Pointer<sd_image_generation_result_t> result,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_image_t>, ffi.Int)>()
-external void free_sd_images(
-  ffi.Pointer<sd_image_t> result_images,
-  int num_images,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_video_generation_result_t>)>()
-external void free_sd_video_generation_result(
-  ffi.Pointer<sd_video_generation_result_t> result,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<upscaler_ctx_t>)>()
-external void free_upscaler_ctx(ffi.Pointer<upscaler_ctx_t> upscaler_ctx);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<video_upscaler_ctx_t>)>()
-external void free_video_upscaler_ctx(ffi.Pointer<video_upscaler_ctx_t> ctx);
-
-@ffi.Native<
-  ffi.Bool Function(
-    ffi.Pointer<sd_ctx_t>,
-    ffi.Pointer<sd_img_gen_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>>,
-  )
->()
-external bool generate_image(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
-  ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>> result_out,
-);
-
-@ffi.Native<
-  ffi.Bool Function(
-    ffi.Pointer<sd_ctx_t>,
-    ffi.Pointer<sd_vid_gen_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_video_generation_result_t>>,
-  )
->()
-external bool generate_video(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  ffi.Pointer<sd_vid_gen_params_t> sd_vid_gen_params,
-  ffi.Pointer<ffi.Pointer<sd_video_generation_result_t>> result_out,
-);
-
-@ffi.Native<ffi.Int Function(ffi.Pointer<upscaler_ctx_t>)>()
-external int get_upscale_factor(ffi.Pointer<upscaler_ctx_t> upscaler_ctx);
-
-@ffi.Native<ffi.Int Function(ffi.Pointer<ffi.Char>)>()
-external int get_upscaler_model_scale(ffi.Pointer<ffi.Char> model_path);
-
 @ffi.Native<ffi.Bool Function(ffi.Pointer<ffi.Char>)>()
 external bool load_imatrix(ffi.Pointer<ffi.Char> imatrix_path);
-
-@ffi.Native<
-  ffi.Pointer<adetailer_ctx_t> Function(
-    ffi.Pointer<ffi.Char>,
-    ffi.Int,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-  )
->()
-external ffi.Pointer<adetailer_ctx_t> new_adetailer_ctx(
-  ffi.Pointer<ffi.Char> detector_path,
-  int n_threads,
-  ffi.Pointer<ffi.Char> backend,
-  ffi.Pointer<ffi.Char> params_backend,
-);
-
-@ffi.Native<ffi.Pointer<sd_ctx_t> Function(ffi.Pointer<sd_ctx_params_t>)>()
-external ffi.Pointer<sd_ctx_t> new_sd_ctx(
-  ffi.Pointer<sd_ctx_params_t> sd_ctx_params,
-);
-
-@ffi.Native<
-  ffi.Pointer<upscaler_ctx_t> Function(
-    ffi.Pointer<ffi.Char>,
-    ffi.Bool,
-    ffi.Int,
-    ffi.Int,
-    ffi.Pointer<ffi.Char>,
-    ffi.Pointer<ffi.Char>,
-  )
->()
-external ffi.Pointer<upscaler_ctx_t> new_upscaler_ctx(
-  ffi.Pointer<ffi.Char> esrgan_path,
-  bool direct,
-  int n_threads,
-  int tile_size,
-  ffi.Pointer<ffi.Char> backend,
-  ffi.Pointer<ffi.Char> params_backend,
-);
-
-@ffi.Native<
-  ffi.Pointer<video_upscaler_ctx_t> Function(
-    ffi.Pointer<sd_video_upscaler_ctx_params_t>,
-  )
->()
-external ffi.Pointer<video_upscaler_ctx_t> new_video_upscaler_ctx(
-  ffi.Pointer<sd_video_upscaler_ctx_params_t> params,
-);
-
-@ffi.Native<
-  ffi.Bool Function(
-    sd_image_t,
-    ffi.Float,
-    ffi.Float,
-    ffi.Float,
-    ffi.Float,
-    ffi.Bool,
-  )
->()
-external bool preprocess_canny(
-  sd_image_t image,
-  double high_threshold,
-  double low_threshold,
-  double weak,
-  double strong,
-  bool inverse,
-);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Char>)>()
 external void save_imatrix(ffi.Pointer<ffi.Char> imatrix_path);
 
 @ffi.Native<ffi.Bool Function(ffi.Pointer<ffi.Char>)>()
 external bool sd_add_rpc_servers(ffi.Pointer<ffi.Char> servers);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_cache_params_t>)>()
-external void sd_cache_params_init(ffi.Pointer<sd_cache_params_t> cache_params);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<sd_ctx_t>, ffi.UnsignedInt)>(
   symbol: 'sd_cancel_generation',
@@ -294,40 +142,136 @@ void sd_cancel_generation(ffi.Pointer<sd_ctx_t> sd_ctx, sd_cancel_mode_t mode) {
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> sd_commit();
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_control_type_name',
-)
-external ffi.Pointer<ffi.Char> _sd_control_type_name(int control_type);
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_ctx_t>>,
+  )
+>(symbol: 'sd_ctx_create')
+external int _sd_ctx_create(
+  ffi.Pointer<sd_ctx_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+);
 
-ffi.Pointer<ffi.Char> sd_control_type_name(sd_control_type_t control_type) {
-  return _sd_control_type_name(control_type.value);
+sd_status_t sd_ctx_create(
+  ffi.Pointer<sd_ctx_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+) {
+  return sd_status_t.fromValue(_sd_ctx_create(params, ctx_out));
 }
 
-@ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
-external bool sd_ctx_has_control_net(ffi.Pointer<sd_ctx_t> sd_ctx);
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_ctx_t>)>()
+external void sd_ctx_free(ffi.Pointer<sd_ctx_t> ctx);
 
-@ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>, ffi.Pointer<ffi.Char>)>()
-external bool sd_ctx_load_control_net(
+@ffi.Native<ffi.Pointer<sd_dgl_ctx_t> Function(ffi.Pointer<sd_ctx_t>)>()
+external ffi.Pointer<sd_dgl_ctx_t> sd_ctx_get_dgl_ctx(
+  ffi.Pointer<sd_ctx_t> ctx,
+);
+
+@ffi.Native<
+  ffi.Int Function(ffi.Pointer<sd_ctx_t>, ffi.Pointer<sd_ctx_opt_t>, ffi.Int)
+>()
+external int sd_ctx_get_video_frame_count(
   ffi.Pointer<sd_ctx_t> sd_ctx,
-  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<sd_ctx_opt_t> model_options,
+  int frames,
 );
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_ctx_params_t>)>()
-external void sd_ctx_params_init(ffi.Pointer<sd_ctx_params_t> sd_ctx_params);
+@ffi.Native<ffi.Pointer<sd_ctx_opt_t> Function()>()
+external ffi.Pointer<sd_ctx_opt_t> sd_ctx_opt_create();
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_ctx_params_t>)>()
-external ffi.Pointer<ffi.Char> sd_ctx_params_to_str(
-  ffi.Pointer<sd_ctx_params_t> sd_ctx_params,
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    sd_dgl_file_access_cb_t,
+    ffi.Pointer<ffi.Void>,
+  )
+>(symbol: 'sd_ctx_set_file_access_callback')
+external int _sd_ctx_set_file_access_callback(
+  ffi.Pointer<sd_ctx_t> ctx,
+  sd_dgl_file_access_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
 );
+
+sd_status_t sd_ctx_set_file_access_callback(
+  ffi.Pointer<sd_ctx_t> ctx,
+  sd_dgl_file_access_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+) {
+  return sd_status_t.fromValue(
+    _sd_ctx_set_file_access_callback(ctx, callback, userdata),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(ffi.Pointer<sd_ctx_t>, ffi.Pointer<sd_ctx_opt_t>)
+>(symbol: 'sd_ctx_set_model_options')
+external int _sd_ctx_set_model_options(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_ctx_opt_t> params,
+);
+
+sd_status_t sd_ctx_set_model_options(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_ctx_opt_t> params,
+) {
+  return sd_status_t.fromValue(_sd_ctx_set_model_options(ctx, params));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Pointer<sd_ctx_opt_t>,
+    ffi.UnsignedInt,
+  )
+>(symbol: 'sd_ctx_set_model_options_for_generation')
+external int _sd_ctx_set_model_options_for_generation(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_ctx_opt_t> params,
+  int kind,
+);
+
+sd_status_t sd_ctx_set_model_options_for_generation(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_ctx_opt_t> params,
+  sd_result_kind_t kind,
+) {
+  return sd_status_t.fromValue(
+    _sd_ctx_set_model_options_for_generation(ctx, params, kind.value),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    sd_generation_progress_cb_t,
+    ffi.Pointer<ffi.Void>,
+    ffi.Pointer<sd_progress_options_t>,
+  )
+>(symbol: 'sd_ctx_set_progress_callback')
+external int _sd_ctx_set_progress_callback(
+  ffi.Pointer<sd_ctx_t> ctx,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+);
+
+sd_status_t sd_ctx_set_progress_callback(
+  ffi.Pointer<sd_ctx_t> ctx,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+) {
+  return sd_status_t.fromValue(
+    _sd_ctx_set_progress_callback(ctx, callback, userdata, options),
+  );
+}
 
 @ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
 external bool sd_ctx_supports_image_generation(ffi.Pointer<sd_ctx_t> sd_ctx);
 
 @ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
 external bool sd_ctx_supports_video_generation(ffi.Pointer<sd_ctx_t> sd_ctx);
-
-@ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
-external bool sd_ctx_unload_control_net(ffi.Pointer<sd_ctx_t> sd_ctx);
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<sd_ctx_t>, ffi.UnsignedInt)>(
   symbol: 'sd_dart_cancel_generation',
@@ -344,6 +288,47 @@ void sd_dart_cancel_generation(
   return _sd_dart_cancel_generation(sd_ctx, mode.value);
 }
 
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_ctx_t>>,
+  )
+>(symbol: 'sd_dart_ctx_create_intrinsic_tiny_v2')
+external int _sd_dart_ctx_create_intrinsic_tiny_v2(
+  ffi.Pointer<sd_ctx_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+);
+
+sd_status_t sd_dart_ctx_create_intrinsic_tiny_v2(
+  ffi.Pointer<sd_ctx_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_ctx_create_intrinsic_tiny_v2(options, ctx_out),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_ctx_t>>,
+  )
+>(symbol: 'sd_dart_ctx_create_v2')
+external int _sd_dart_ctx_create_v2(
+  ffi.Pointer<sd_ctx_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+);
+
+sd_status_t sd_dart_ctx_create_v2(
+  ffi.Pointer<sd_ctx_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_ctx_t>> ctx_out,
+) {
+  return sd_status_t.fromValue(_sd_dart_ctx_create_v2(options, ctx_out));
+}
+
+@ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
+external bool sd_dart_ctx_has_control_net_v2(ffi.Pointer<sd_ctx_t> ctx);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Void>)>()
 external void sd_dart_exit_free(ffi.Pointer<ffi.Void> object);
 
@@ -354,34 +339,50 @@ external void sd_dart_exit_set_wait_ms(int wait_ms, int work_wait_ms);
 external int sd_dart_exit_tracked_count();
 
 @ffi.Native<
-  ffi.Bool Function(
+  ffi.UnsignedInt Function(
     ffi.Pointer<sd_ctx_t>,
-    ffi.Pointer<sd_img_gen_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_image_t>>,
-    ffi.Pointer<ffi.Int>,
+    ffi.Pointer<sd_img_gen_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
   )
->()
-external bool sd_dart_generate_image(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
-  ffi.Pointer<ffi.Pointer<sd_image_t>> images_out,
-  ffi.Pointer<ffi.Int> num_images_out,
+>(symbol: 'sd_dart_generate_image_required_loras_v2')
+external int _sd_dart_generate_image_required_loras_v2(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
 );
 
+sd_status_t sd_dart_generate_image_required_loras_v2(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_generate_image_required_loras_v2(ctx, options, result_out),
+  );
+}
+
 @ffi.Native<
-  ffi.Bool Function(
+  ffi.UnsignedInt Function(
     ffi.Pointer<sd_ctx_t>,
-    ffi.Pointer<sd_img_gen_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_image_t>>,
-    ffi.Pointer<ffi.Int>,
+    ffi.Pointer<sd_img_gen_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
   )
->()
-external bool sd_dart_generate_image_required_loras_v1(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
-  ffi.Pointer<ffi.Pointer<sd_image_t>> images_out,
-  ffi.Pointer<ffi.Int> num_images_out,
+>(symbol: 'sd_dart_generate_image_v2')
+external int _sd_dart_generate_image_v2(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
 );
+
+sd_status_t sd_dart_generate_image_v2(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_generate_image_v2(ctx, options, result_out),
+  );
+}
 
 @ffi.Native<ffi.Int32 Function()>()
 external int sd_dart_gpu_device_count();
@@ -432,16 +433,6 @@ external int sd_dart_log_read(
 @ffi.Native<ffi.Void Function(ffi.Int32)>()
 external void sd_dart_log_set_level(int level);
 
-@ffi.Native<ffi.Pointer<sd_ctx_t> Function(ffi.Pointer<sd_ctx_params_t>)>()
-external ffi.Pointer<sd_ctx_t> sd_dart_new_sd_ctx(
-  ffi.Pointer<sd_ctx_params_t> sd_ctx_params,
-);
-
-@ffi.Native<ffi.Pointer<sd_ctx_t> Function(ffi.Pointer<sd_ctx_params_t>)>()
-external ffi.Pointer<sd_ctx_t> sd_dart_new_sd_ctx_intrinsic_tiny_v1(
-  ffi.Pointer<sd_ctx_params_t> sd_ctx_params,
-);
-
 @ffi.Native<ffi.Void Function()>()
 external void sd_dart_progress_enable();
 
@@ -460,31 +451,395 @@ external int sd_dart_progress_read(
   ffi.Pointer<ffi.Uint64> latest,
 );
 
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_ctx_t>)>(
-  symbol: 'sd_get_default_sample_method',
-)
-external int _sd_get_default_sample_method(ffi.Pointer<sd_ctx_t> sd_ctx);
-
-sample_method_t sd_get_default_sample_method(ffi.Pointer<sd_ctx_t> sd_ctx) {
-  return sample_method_t.fromValue(_sd_get_default_sample_method(sd_ctx));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_ctx_t>, ffi.UnsignedInt)>(
-  symbol: 'sd_get_default_scheduler',
-)
-external int _sd_get_default_scheduler(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  int sample_method,
+@ffi.Native<
+  ffi.Bool Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Size>,
+    ffi.Pointer<ffi.Size>,
+  )
+>()
+external bool sd_device_memory(
+  ffi.Pointer<ffi.Char> device,
+  ffi.Pointer<ffi.Size> free_bytes,
+  ffi.Pointer<ffi.Size> total_bytes,
 );
 
-scheduler_t sd_get_default_scheduler(
-  ffi.Pointer<sd_ctx_t> sd_ctx,
-  sample_method_t sample_method,
+@ffi.Native<ffi.Pointer<ffi.Char> Function()>()
+external ffi.Pointer<ffi.Char> sd_dgl_builtin_catalog();
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>, ffi.Bool)>(
+  symbol: 'sd_dgl_check',
+)
+external int _sd_dgl_check(
+  ffi.Pointer<ffi.Char> source,
+  bool allow_tensor_inputs,
+);
+
+sd_status_t sd_dgl_check(
+  ffi.Pointer<ffi.Char> source,
+  bool allow_tensor_inputs,
 ) {
-  return scheduler_t.fromValue(
-    _sd_get_default_scheduler(sd_ctx, sample_method.value),
+  return sd_status_t.fromValue(_sd_dgl_check(source, allow_tensor_inputs));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_dgl_input_t>,
+    ffi.Size,
+  )
+>(symbol: 'sd_dgl_check_inputs')
+external int _sd_dgl_check_inputs(
+  ffi.Pointer<ffi.Char> source,
+  ffi.Pointer<sd_dgl_input_t> inputs,
+  int input_count,
+);
+
+sd_status_t sd_dgl_check_inputs(
+  ffi.Pointer<ffi.Char> source,
+  ffi.Pointer<sd_dgl_input_t> inputs,
+  int input_count,
+) {
+  return sd_status_t.fromValue(
+    _sd_dgl_check_inputs(source, inputs, input_count),
   );
 }
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_ctx_t>)>(
+  symbol: 'sd_dgl_ctx_cancel',
+)
+external int _sd_dgl_ctx_cancel(ffi.Pointer<sd_dgl_ctx_t> ctx);
+
+sd_status_t sd_dgl_ctx_cancel(ffi.Pointer<sd_dgl_ctx_t> ctx) {
+  return sd_status_t.fromValue(_sd_dgl_ctx_cancel(ctx));
+}
+
+@ffi.Native<ffi.Pointer<sd_dgl_ctx_t> Function()>()
+external ffi.Pointer<sd_dgl_ctx_t> sd_dgl_ctx_create();
+
+@ffi.Native<ffi.Pointer<sd_dgl_ctx_t> Function()>()
+external ffi.Pointer<sd_dgl_ctx_t> sd_dgl_ctx_create_once();
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_dgl_ctx_t>)>()
+external void sd_dgl_ctx_free(ffi.Pointer<sd_dgl_ctx_t> ctx);
+
+@ffi.Native<
+  ffi.Bool Function(
+    ffi.Pointer<sd_dgl_ctx_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external bool sd_dgl_ctx_set(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Char> value,
+);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_dgl_ctx_t>,
+    sd_dgl_file_access_cb_t,
+    ffi.Pointer<ffi.Void>,
+  )
+>(symbol: 'sd_dgl_ctx_set_file_access_callback')
+external int _sd_dgl_ctx_set_file_access_callback(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  sd_dgl_file_access_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+);
+
+sd_status_t sd_dgl_ctx_set_file_access_callback(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  sd_dgl_file_access_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+) {
+  return sd_status_t.fromValue(
+    _sd_dgl_ctx_set_file_access_callback(ctx, callback, userdata),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_dgl_ctx_t>,
+    sd_generation_progress_cb_t,
+    ffi.Pointer<ffi.Void>,
+    ffi.Pointer<sd_progress_options_t>,
+  )
+>(symbol: 'sd_dgl_ctx_set_progress_callback')
+external int _sd_dgl_ctx_set_progress_callback(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+);
+
+sd_status_t sd_dgl_ctx_set_progress_callback(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+) {
+  return sd_status_t.fromValue(
+    _sd_dgl_ctx_set_progress_callback(ctx, callback, userdata, options),
+  );
+}
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_ctx_t>)>(
+  symbol: 'sd_dgl_ctx_unload_models',
+)
+external int _sd_dgl_ctx_unload_models(ffi.Pointer<sd_dgl_ctx_t> ctx);
+
+sd_status_t sd_dgl_ctx_unload_models(ffi.Pointer<sd_dgl_ctx_t> ctx) {
+  return sd_status_t.fromValue(_sd_dgl_ctx_unload_models(ctx));
+}
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function()>()
+external ffi.Pointer<ffi.Char> sd_dgl_error();
+
+@ffi.Native<ffi.Size Function(ffi.Pointer<sd_dgl_result_t>)>()
+external int sd_dgl_result_count(ffi.Pointer<sd_dgl_result_t> result);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_dgl_result_t>)>()
+external void sd_dgl_result_free(ffi.Pointer<sd_dgl_result_t> result);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_dgl_result_t>, ffi.Size)
+>()
+external ffi.Pointer<ffi.Char> sd_dgl_result_name(
+  ffi.Pointer<sd_dgl_result_t> result,
+  int index,
+);
+
+@ffi.Native<
+  ffi.Pointer<sd_dgl_value_t> Function(ffi.Pointer<sd_dgl_result_t>)
+>()
+external ffi.Pointer<sd_dgl_value_t> sd_dgl_result_root(
+  ffi.Pointer<sd_dgl_result_t> result,
+);
+
+@ffi.Native<
+  ffi.Pointer<sd_tensor_t> Function(
+    ffi.Pointer<sd_dgl_result_t>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external ffi.Pointer<sd_tensor_t> sd_dgl_result_tensor(
+  ffi.Pointer<sd_dgl_result_t> result,
+  ffi.Pointer<ffi.Char> name,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_dgl_result_t>)>()
+external ffi.Pointer<ffi.Char> sd_dgl_result_type(
+  ffi.Pointer<sd_dgl_result_t> result,
+);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_dgl_ctx_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_dgl_input_t>,
+    ffi.Size,
+    ffi.Pointer<ffi.Pointer<sd_dgl_result_t>>,
+  )
+>(symbol: 'sd_dgl_run')
+external int _sd_dgl_run(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  ffi.Pointer<ffi.Char> source,
+  ffi.Pointer<sd_dgl_input_t> inputs,
+  int input_count,
+  ffi.Pointer<ffi.Pointer<sd_dgl_result_t>> result_out,
+);
+
+sd_status_t sd_dgl_run(
+  ffi.Pointer<sd_dgl_ctx_t> ctx,
+  ffi.Pointer<ffi.Char> source,
+  ffi.Pointer<sd_dgl_input_t> inputs,
+  int input_count,
+  ffi.Pointer<ffi.Pointer<sd_dgl_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dgl_run(ctx, source, inputs, input_count, result_out),
+  );
+}
+
+@ffi.Native<
+  ffi.Pointer<sd_dgl_value_t> Function(ffi.Pointer<sd_dgl_value_t>, ffi.Size)
+>()
+external ffi.Pointer<sd_dgl_value_t> sd_dgl_value_at(
+  ffi.Pointer<sd_dgl_value_t> value,
+  int index,
+);
+
+@ffi.Native<ffi.Size Function(ffi.Pointer<sd_dgl_value_t>)>()
+external int sd_dgl_value_count(ffi.Pointer<sd_dgl_value_t> value);
+
+@ffi.Native<
+  ffi.Pointer<sd_dgl_value_t> Function(
+    ffi.Pointer<sd_dgl_value_t>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external ffi.Pointer<sd_dgl_value_t> sd_dgl_value_field(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Char> name,
+);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_value_t>, ffi.Pointer<ffi.Bool>)
+>(symbol: 'sd_dgl_value_get_bool')
+external int _sd_dgl_value_get_bool(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Bool> out,
+);
+
+sd_status_t sd_dgl_value_get_bool(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Bool> out,
+) {
+  return sd_status_t.fromValue(_sd_dgl_value_get_bool(value, out));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_dgl_value_t>,
+    ffi.Pointer<ffi.Pointer<ffi.Void>>,
+    ffi.Pointer<ffi.Size>,
+  )
+>(symbol: 'sd_dgl_value_get_bytes')
+external int _sd_dgl_value_get_bytes(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Pointer<ffi.Void>> out,
+  ffi.Pointer<ffi.Size> size,
+);
+
+sd_status_t sd_dgl_value_get_bytes(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Pointer<ffi.Void>> out,
+  ffi.Pointer<ffi.Size> size,
+) {
+  return sd_status_t.fromValue(_sd_dgl_value_get_bytes(value, out, size));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_value_t>, ffi.Pointer<ffi.Int64>)
+>(symbol: 'sd_dgl_value_get_int')
+external int _sd_dgl_value_get_int(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Int64> out,
+);
+
+sd_status_t sd_dgl_value_get_int(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Int64> out,
+) {
+  return sd_status_t.fromValue(_sd_dgl_value_get_int(value, out));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_value_t>, ffi.Pointer<ffi.Double>)
+>(symbol: 'sd_dgl_value_get_number')
+external int _sd_dgl_value_get_number(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Double> out,
+);
+
+sd_status_t sd_dgl_value_get_number(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Double> out,
+) {
+  return sd_status_t.fromValue(_sd_dgl_value_get_number(value, out));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_dgl_value_t>,
+    ffi.Pointer<ffi.Pointer<ffi.Char>>,
+    ffi.Pointer<ffi.Size>,
+  )
+>(symbol: 'sd_dgl_value_get_string')
+external int _sd_dgl_value_get_string(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Pointer<ffi.Char>> out,
+  ffi.Pointer<ffi.Size> size,
+);
+
+sd_status_t sd_dgl_value_get_string(
+  ffi.Pointer<sd_dgl_value_t> value,
+  ffi.Pointer<ffi.Pointer<ffi.Char>> out,
+  ffi.Pointer<ffi.Size> size,
+) {
+  return sd_status_t.fromValue(_sd_dgl_value_get_string(value, out, size));
+}
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_dgl_value_t>)>(
+  symbol: 'sd_dgl_value_kind',
+)
+external int _sd_dgl_value_kind(ffi.Pointer<sd_dgl_value_t> value);
+
+sd_dgl_value_kind_t sd_dgl_value_kind(ffi.Pointer<sd_dgl_value_t> value) {
+  return sd_dgl_value_kind_t.fromValue(_sd_dgl_value_kind(value));
+}
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_dgl_value_t>)>()
+external ffi.Pointer<ffi.Char> sd_dgl_value_name(
+  ffi.Pointer<sd_dgl_value_t> value,
+);
+
+@ffi.Native<ffi.Pointer<sd_tensor_t> Function(ffi.Pointer<sd_dgl_value_t>)>()
+external ffi.Pointer<sd_tensor_t> sd_dgl_value_tensor(
+  ffi.Pointer<sd_dgl_value_t> value,
+);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Pointer<sd_img_gen_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_generate_image')
+external int _sd_generate_image(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+);
+
+sd_status_t sd_generate_image(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(_sd_generate_image(ctx, params, result_out));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Pointer<sd_vid_gen_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_generate_video')
+external int _sd_generate_video(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_vid_gen_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+);
+
+sd_status_t sd_generate_video(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_vid_gen_opt_t> params,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(_sd_generate_video(ctx, params, result_out));
+}
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)>()
+external ffi.Pointer<ffi.Char> sd_get_generation_metadata(
+  ffi.Pointer<ffi.Char> source,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function()>()
+external ffi.Pointer<ffi.Char> sd_get_last_error();
 
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_ctx_t>)>()
 external ffi.Pointer<ffi.Char> sd_get_model_version_name(
@@ -494,100 +849,362 @@ external ffi.Pointer<ffi.Char> sd_get_model_version_name(
 @ffi.Native<ffi.Int32 Function()>()
 external int sd_get_num_physical_cores();
 
-@ffi.Native<sd_preview_info_t Function()>()
-external sd_preview_info_t sd_get_preview_info();
-
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> sd_get_system_info();
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_hires_params_t>)>()
-external void sd_hires_params_init(ffi.Pointer<sd_hires_params_t> hires_params);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_hires_upscaler_name',
-)
-external ffi.Pointer<ffi.Char> _sd_hires_upscaler_name(int upscaler);
-
-ffi.Pointer<ffi.Char> sd_hires_upscaler_name(sd_hires_upscaler_t upscaler) {
-  return _sd_hires_upscaler_name(upscaler.value);
-}
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_img_gen_params_t>)>()
-external void sd_img_gen_params_init(
-  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
-);
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_img_gen_params_t>)>()
-external ffi.Pointer<ffi.Char> sd_img_gen_params_to_str(
-  ffi.Pointer<sd_img_gen_params_t> sd_img_gen_params,
-);
+@ffi.Native<ffi.Pointer<sd_img_gen_opt_t> Function()>()
+external ffi.Pointer<sd_img_gen_opt_t> sd_img_gen_opt_create();
 
 @ffi.Native<ffi.Size Function(ffi.Pointer<ffi.Char>, ffi.Size)>()
 external int sd_list_devices(ffi.Pointer<ffi.Char> buffer, int buffer_size);
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_lora_apply_mode_name',
-)
-external ffi.Pointer<ffi.Char> _sd_lora_apply_mode_name(int mode);
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_opt_t>)>()
+external void sd_opt_free(ffi.Pointer<sd_opt_t> params);
 
-ffi.Pointer<ffi.Char> sd_lora_apply_mode_name(lora_apply_mode_t mode) {
-  return _sd_lora_apply_mode_name(mode.value);
-}
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_prediction_name',
-)
-external ffi.Pointer<ffi.Char> _sd_prediction_name(int prediction);
-
-ffi.Pointer<ffi.Char> sd_prediction_name(prediction_t prediction) {
-  return _sd_prediction_name(prediction.value);
-}
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_preview_name',
-)
-external ffi.Pointer<ffi.Char> _sd_preview_name(int preview);
-
-ffi.Pointer<ffi.Char> sd_preview_name(preview_t preview) {
-  return _sd_preview_name(preview.value);
-}
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_rng_type_name',
-)
-external ffi.Pointer<ffi.Char> _sd_rng_type_name(int rng_type);
-
-ffi.Pointer<ffi.Char> sd_rng_type_name(rng_type_t rng_type) {
-  return _sd_rng_type_name(rng_type.value);
-}
-
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_sample_method_name',
-)
-external ffi.Pointer<ffi.Char> _sd_sample_method_name(int sample_method);
-
-ffi.Pointer<ffi.Char> sd_sample_method_name(sample_method_t sample_method) {
-  return _sd_sample_method_name(sample_method.value);
-}
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_sample_params_t>)>()
-external void sd_sample_params_init(
-  ffi.Pointer<sd_sample_params_t> sample_params,
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_audio_t>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_audios')
+external int _sd_opt_set_audios(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_audio_t> values,
+  int count,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_sample_params_t>)>()
-external ffi.Pointer<ffi.Char> sd_sample_params_to_str(
-  ffi.Pointer<sd_sample_params_t> sample_params,
+sd_status_t sd_opt_set_audios(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_audio_t> values,
+  int count,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_audios(params, key, values, count));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Bool,
+  )
+>(symbol: 'sd_opt_set_bool')
+external int _sd_opt_set_bool(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  bool value,
 );
 
-@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
-  symbol: 'sd_scheduler_name',
-)
-external ffi.Pointer<ffi.Char> _sd_scheduler_name(int scheduler);
-
-ffi.Pointer<ffi.Char> sd_scheduler_name(scheduler_t scheduler) {
-  return _sd_scheduler_name(scheduler.value);
+sd_status_t sd_opt_set_bool(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  bool value,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_bool(params, key, value));
 }
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_embedding_t>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_embeddings')
+external int _sd_opt_set_embeddings(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_embedding_t> values,
+  int count,
+);
+
+sd_status_t sd_opt_set_embeddings(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_embedding_t> values,
+  int count,
+) {
+  return sd_status_t.fromValue(
+    _sd_opt_set_embeddings(params, key, values, count),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Double,
+  )
+>(symbol: 'sd_opt_set_float')
+external int _sd_opt_set_float(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  double value,
+);
+
+sd_status_t sd_opt_set_float(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  double value,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_float(params, key, value));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Float>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_floats')
+external int _sd_opt_set_floats(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Float> values,
+  int count,
+);
+
+sd_status_t sd_opt_set_floats(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Float> values,
+  int count,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_floats(params, key, values, count));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Int64,
+  )
+>(symbol: 'sd_opt_set_int')
+external int _sd_opt_set_int(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  int value,
+);
+
+sd_status_t sd_opt_set_int(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  int value,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_int(params, key, value));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Int32>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_ints')
+external int _sd_opt_set_ints(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Int32> values,
+  int count,
+);
+
+sd_status_t sd_opt_set_ints(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Int32> values,
+  int count,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_ints(params, key, values, count));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_lora_t>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_loras')
+external int _sd_opt_set_loras(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_lora_t> values,
+  int count,
+);
+
+sd_status_t sd_opt_set_loras(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_lora_t> values,
+  int count,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_loras(params, key, values, count));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>(symbol: 'sd_opt_set_string')
+external int _sd_opt_set_string(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Char> value,
+);
+
+sd_status_t sd_opt_set_string(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Char> value,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_string(params, key, value));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_tensor_t>,
+  )
+>(symbol: 'sd_opt_set_tensor')
+external int _sd_opt_set_tensor(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_tensor_t> tensor,
+);
+
+sd_status_t sd_opt_set_tensor(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_tensor_t> tensor,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_tensor(params, key, tensor));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Pointer<sd_tensor_t>>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_tensors')
+external int _sd_opt_set_tensors(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> tensors,
+  int count,
+);
+
+sd_status_t sd_opt_set_tensors(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> tensors,
+  int count,
+) {
+  return sd_status_t.fromValue(
+    _sd_opt_set_tensors(params, key, tensors, count),
+  );
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_opt_t>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<sd_video_t>,
+    ffi.Size,
+  )
+>(symbol: 'sd_opt_set_videos')
+external int _sd_opt_set_videos(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_video_t> values,
+  int count,
+);
+
+sd_status_t sd_opt_set_videos(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+  ffi.Pointer<sd_video_t> values,
+  int count,
+) {
+  return sd_status_t.fromValue(_sd_opt_set_videos(params, key, values, count));
+}
+
+@ffi.Native<
+  ffi.UnsignedInt Function(ffi.Pointer<sd_opt_t>, ffi.Pointer<ffi.Char>)
+>(symbol: 'sd_opt_unset')
+external int _sd_opt_unset(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+);
+
+sd_status_t sd_opt_unset(
+  ffi.Pointer<sd_opt_t> params,
+  ffi.Pointer<ffi.Char> key,
+) {
+  return sd_status_t.fromValue(_sd_opt_unset(params, key));
+}
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Void>, ffi.Size, ffi.Bool)
+>()
+external ffi.Pointer<ffi.Char> sd_read_media_metadata(
+  ffi.Pointer<ffi.Void> data,
+  int size,
+  bool include_raw,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_result_t>)>()
+external void sd_result_free(ffi.Pointer<sd_result_t> result);
+
+@ffi.Native<ffi.Pointer<sd_audio_t> Function(ffi.Pointer<sd_result_t>)>()
+external ffi.Pointer<sd_audio_t> sd_result_get_audio(
+  ffi.Pointer<sd_result_t> result,
+);
+
+@ffi.Native<ffi.Int Function(ffi.Pointer<sd_result_t>)>()
+external int sd_result_get_fps(ffi.Pointer<sd_result_t> result);
+
+@ffi.Native<
+  ffi.Pointer<ffi.Char> Function(ffi.Pointer<sd_result_t>, ffi.Size)
+>()
+external ffi.Pointer<ffi.Char> sd_result_get_generation_info(
+  ffi.Pointer<sd_result_t> result,
+  int index,
+);
+
+@ffi.Native<
+  ffi.Pointer<sd_tensor_t> Function(ffi.Pointer<sd_result_t>, ffi.Size)
+>()
+external ffi.Pointer<sd_tensor_t> sd_result_get_image(
+  ffi.Pointer<sd_result_t> result,
+  int index,
+);
+
+@ffi.Native<ffi.Size Function(ffi.Pointer<sd_result_t>)>()
+external int sd_result_get_image_count(ffi.Pointer<sd_result_t> result);
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<sd_result_t>)>(
+  symbol: 'sd_result_get_kind',
+)
+external int _sd_result_get_kind(ffi.Pointer<sd_result_t> result);
+
+sd_result_kind_t sd_result_get_kind(ffi.Pointer<sd_result_t> result) {
+  return sd_result_kind_t.fromValue(_sd_result_get_kind(result));
+}
+
+@ffi.Native<ffi.Pointer<sd_video_t> Function(ffi.Pointer<sd_result_t>)>()
+external ffi.Pointer<sd_video_t> sd_result_get_video(
+  ffi.Pointer<sd_result_t> result,
+);
 
 @ffi.Native<
   ffi.Void Function(sd_graph_eval_callback_t, ffi.Pointer<ffi.Void>)
@@ -597,66 +1214,11 @@ external void sd_set_backend_eval_callback(
   ffi.Pointer<ffi.Void> data,
 );
 
-@ffi.Native<
-  ffi.Void Function(
-    ffi.Pointer<sd_ctx_t>,
-    sd_generation_progress_cb_t,
-    ffi.Pointer<ffi.Void>,
-  )
->()
-external void sd_set_generation_progress_callback(
-  ffi.Pointer<sd_ctx_t> ctx,
-  sd_generation_progress_cb_t cb,
-  ffi.Pointer<ffi.Void> data,
-);
-
-@ffi.Native<ffi.Void Function(sd_log_cb_t, ffi.Pointer<ffi.Void>)>()
+@ffi.Native<ffi.Void Function(sd_log_cb_t, ffi.Pointer<ffi.Void>, ffi.Bool)>()
 external void sd_set_log_callback(
   sd_log_cb_t sd_log_cb,
   ffi.Pointer<ffi.Void> data,
-);
-
-@ffi.Native<
-  ffi.Void Function(
-    sd_preview_cb_t,
-    ffi.UnsignedInt,
-    ffi.Int,
-    ffi.Bool,
-    ffi.Bool,
-    ffi.Pointer<ffi.Void>,
-  )
->(symbol: 'sd_set_preview_callback')
-external void _sd_set_preview_callback(
-  sd_preview_cb_t cb,
-  int mode,
-  int interval,
-  bool denoised,
-  bool noisy,
-  ffi.Pointer<ffi.Void> data,
-);
-
-void sd_set_preview_callback(
-  sd_preview_cb_t cb,
-  preview_t mode,
-  int interval,
-  bool denoised,
-  bool noisy,
-  ffi.Pointer<ffi.Void> data,
-) {
-  return _sd_set_preview_callback(
-    cb,
-    mode.value,
-    interval,
-    denoised,
-    noisy,
-    data,
-  );
-}
-
-@ffi.Native<ffi.Void Function(sd_progress_cb_t, ffi.Pointer<ffi.Void>)>()
-external void sd_set_progress_callback(
-  sd_progress_cb_t cb,
-  ffi.Pointer<ffi.Void> data,
+  bool use_output_thread,
 );
 
 @ffi.Native<
@@ -672,6 +1234,73 @@ external void sd_set_prompt_image_callback(
   ffi.Pointer<ffi.Void> data,
 );
 
+@ffi.Native<ffi.Size Function(ffi.Pointer<sd_tensor_t>)>()
+external int sd_tensor_byte_size(ffi.Pointer<sd_tensor_t> tensor);
+
+@ffi.Native<
+  ffi.Pointer<sd_tensor_t> Function(
+    sd_tensor_type_t,
+    ffi.Size,
+    ffi.Pointer<ffi.Int64>,
+    ffi.Pointer<ffi.Void>,
+    ffi.Size,
+  )
+>()
+external ffi.Pointer<sd_tensor_t> sd_tensor_create(
+  int type,
+  int rank,
+  ffi.Pointer<ffi.Int64> shape,
+  ffi.Pointer<ffi.Void> data,
+  int data_size,
+);
+
+@ffi.Native<
+  ffi.Pointer<sd_tensor_t> Function(
+    sd_tensor_type_t,
+    ffi.Size,
+    ffi.Pointer<ffi.Int64>,
+    ffi.Pointer<ffi.Pointer<ffi.Void>>,
+    ffi.Size,
+    ffi.Size,
+  )
+>()
+external ffi.Pointer<sd_tensor_t> sd_tensor_create_from_chunks(
+  int type,
+  int rank,
+  ffi.Pointer<ffi.Int64> shape,
+  ffi.Pointer<ffi.Pointer<ffi.Void>> chunks,
+  int chunk_count,
+  int chunk_bytes,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Void> Function(ffi.Pointer<sd_tensor_t>)>()
+external ffi.Pointer<ffi.Void> sd_tensor_data(ffi.Pointer<sd_tensor_t> tensor);
+
+@ffi.Native<ffi.Int64 Function(ffi.Pointer<sd_tensor_t>, ffi.Size)>()
+external int sd_tensor_dim(ffi.Pointer<sd_tensor_t> tensor, int axis);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_tensor_t>)>()
+external void sd_tensor_free(ffi.Pointer<sd_tensor_t> tensor);
+
+@ffi.Native<ffi.Size Function(ffi.Pointer<sd_tensor_t>)>()
+external int sd_tensor_rank(ffi.Pointer<sd_tensor_t> tensor);
+
+@ffi.Native<ffi.Pointer<sd_tensor_t> Function(ffi.Pointer<sd_tensor_t>)>()
+external ffi.Pointer<sd_tensor_t> sd_tensor_retain(
+  ffi.Pointer<sd_tensor_t> tensor,
+);
+
+@ffi.Native<
+  ffi.Bool Function(ffi.Pointer<sd_tensor_t>, ffi.Pointer<ffi.Char>)
+>()
+external bool sd_tensor_save(
+  ffi.Pointer<sd_tensor_t> tensor,
+  ffi.Pointer<ffi.Char> path,
+);
+
+@ffi.Native<sd_tensor_type_t Function(ffi.Pointer<sd_tensor_t>)>()
+external int sd_tensor_type(ffi.Pointer<sd_tensor_t> tensor);
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.UnsignedInt)>(
   symbol: 'sd_type_name',
 )
@@ -681,94 +1310,133 @@ ffi.Pointer<ffi.Char> sd_type_name(sd_type_t type) {
   return _sd_type_name(type.value);
 }
 
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_upscaler_t>,
+    ffi.Pointer<sd_upscale_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_upscale')
+external int _sd_upscale(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  ffi.Pointer<sd_upscale_opt_t> opt,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> out,
+);
+
+sd_status_t sd_upscale(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  ffi.Pointer<sd_upscale_opt_t> opt,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> out,
+) {
+  return sd_status_t.fromValue(_sd_upscale(upscaler, opt, out));
+}
+
+@ffi.Native<ffi.Pointer<sd_upscale_opt_t> Function()>()
+external ffi.Pointer<sd_upscale_opt_t> sd_upscale_opt_create();
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_upscaler_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_upscaler_t>>,
+  )
+>(symbol: 'sd_upscaler_create')
+external int _sd_upscaler_create(
+  ffi.Pointer<sd_upscaler_opt_t> opt,
+  ffi.Pointer<ffi.Pointer<sd_upscaler_t>> out,
+);
+
+sd_status_t sd_upscaler_create(
+  ffi.Pointer<sd_upscaler_opt_t> opt,
+  ffi.Pointer<ffi.Pointer<sd_upscaler_t>> out,
+) {
+  return sd_status_t.fromValue(_sd_upscaler_create(opt, out));
+}
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_upscaler_t>)>()
+external void sd_upscaler_free(ffi.Pointer<sd_upscaler_t> upscaler);
+
+@ffi.Native<ffi.Int Function(ffi.Pointer<sd_upscaler_t>)>()
+external int sd_upscaler_get_scale(ffi.Pointer<sd_upscaler_t> upscaler);
+
+@ffi.Native<ffi.Pointer<sd_upscaler_opt_t> Function()>()
+external ffi.Pointer<sd_upscaler_opt_t> sd_upscaler_opt_create();
+
+@ffi.Native<ffi.Int Function(ffi.Pointer<ffi.Char>)>()
+external int sd_upscaler_probe_scale(ffi.Pointer<ffi.Char> model_path);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_upscaler_t>,
+    sd_generation_progress_cb_t,
+    ffi.Pointer<ffi.Void>,
+    ffi.Pointer<sd_progress_options_t>,
+  )
+>(symbol: 'sd_upscaler_set_progress_callback')
+external int _sd_upscaler_set_progress_callback(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+);
+
+sd_status_t sd_upscaler_set_progress_callback(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  sd_generation_progress_cb_t callback,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<sd_progress_options_t> options,
+) {
+  return sd_status_t.fromValue(
+    _sd_upscaler_set_progress_callback(upscaler, callback, userdata, options),
+  );
+}
+
 @ffi.Native<ffi.Pointer<ffi.Char> Function()>()
 external ffi.Pointer<ffi.Char> sd_version();
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_vid_gen_params_t>)>()
-external void sd_vid_gen_params_init(
-  ffi.Pointer<sd_vid_gen_params_t> sd_vid_gen_params,
+@ffi.Native<ffi.Pointer<sd_vid_gen_opt_t> Function()>()
+external ffi.Pointer<sd_vid_gen_opt_t> sd_vid_gen_opt_create();
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<ffi.Void>,
+    ffi.Size,
+    ffi.Int,
+    ffi.Size,
+    ffi.Pointer<ffi.Pointer<sd_tensor_t>>,
+    ffi.Pointer<ffi.Pointer<sd_tensor_t>>,
+    ffi.Pointer<ffi.Uint32>,
+  )
+>(symbol: 'sd_video_decode')
+external int _sd_video_decode(
+  ffi.Pointer<ffi.Void> data,
+  int size,
+  int fps,
+  int max_frames,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> frames_out,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> samples_out,
+  ffi.Pointer<ffi.Uint32> sample_rate_out,
 );
 
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_video_upscale_params_t>)>()
-external void sd_video_upscale_params_init(
-  ffi.Pointer<sd_video_upscale_params_t> params,
-);
-
-@ffi.Native<ffi.Void Function(ffi.Pointer<sd_video_upscaler_ctx_params_t>)>()
-external void sd_video_upscaler_ctx_params_init(
-  ffi.Pointer<sd_video_upscaler_ctx_params_t> params,
-);
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_lora_apply_mode',
-)
-external int _str_to_lora_apply_mode(ffi.Pointer<ffi.Char> str);
-
-lora_apply_mode_t str_to_lora_apply_mode(ffi.Pointer<ffi.Char> str) {
-  return lora_apply_mode_t.fromValue(_str_to_lora_apply_mode(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_prediction',
-)
-external int _str_to_prediction(ffi.Pointer<ffi.Char> str);
-
-prediction_t str_to_prediction(ffi.Pointer<ffi.Char> str) {
-  return prediction_t.fromValue(_str_to_prediction(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_preview',
-)
-external int _str_to_preview(ffi.Pointer<ffi.Char> str);
-
-preview_t str_to_preview(ffi.Pointer<ffi.Char> str) {
-  return preview_t.fromValue(_str_to_preview(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_rng_type',
-)
-external int _str_to_rng_type(ffi.Pointer<ffi.Char> str);
-
-rng_type_t str_to_rng_type(ffi.Pointer<ffi.Char> str) {
-  return rng_type_t.fromValue(_str_to_rng_type(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_sample_method',
-)
-external int _str_to_sample_method(ffi.Pointer<ffi.Char> str);
-
-sample_method_t str_to_sample_method(ffi.Pointer<ffi.Char> str) {
-  return sample_method_t.fromValue(_str_to_sample_method(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_scheduler',
-)
-external int _str_to_scheduler(ffi.Pointer<ffi.Char> str);
-
-scheduler_t str_to_scheduler(ffi.Pointer<ffi.Char> str) {
-  return scheduler_t.fromValue(_str_to_scheduler(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_sd_control_type',
-)
-external int _str_to_sd_control_type(ffi.Pointer<ffi.Char> str);
-
-sd_control_type_t str_to_sd_control_type(ffi.Pointer<ffi.Char> str) {
-  return sd_control_type_t.fromValue(_str_to_sd_control_type(str));
-}
-
-@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
-  symbol: 'str_to_sd_hires_upscaler',
-)
-external int _str_to_sd_hires_upscaler(ffi.Pointer<ffi.Char> str);
-
-sd_hires_upscaler_t str_to_sd_hires_upscaler(ffi.Pointer<ffi.Char> str) {
-  return sd_hires_upscaler_t.fromValue(_str_to_sd_hires_upscaler(str));
+sd_status_t sd_video_decode(
+  ffi.Pointer<ffi.Void> data,
+  int size,
+  int fps,
+  int max_frames,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> frames_out,
+  ffi.Pointer<ffi.Pointer<sd_tensor_t>> samples_out,
+  ffi.Pointer<ffi.Uint32> sample_rate_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_video_decode(
+      data,
+      size,
+      fps,
+      max_frames,
+      frames_out,
+      samples_out,
+      sample_rate_out,
+    ),
+  );
 }
 
 @ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ffi.Char>)>(
@@ -780,425 +1448,58 @@ sd_type_t str_to_sd_type(ffi.Pointer<ffi.Char> str) {
   return sd_type_t.fromValue(_str_to_sd_type(str));
 }
 
-@ffi.Native<
-  ffi.Bool Function(
-    ffi.Pointer<upscaler_ctx_t>,
-    sd_image_t,
-    ffi.Uint32,
-    ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>>,
-  )
->()
-external bool upscale(
-  ffi.Pointer<upscaler_ctx_t> upscaler_ctx,
-  sd_image_t input_image,
-  int upscale_factor,
-  ffi.Pointer<ffi.Pointer<sd_image_generation_result_t>> result_out,
-);
-
-@ffi.Native<
-  ffi.Bool Function(
-    ffi.Pointer<video_upscaler_ctx_t>,
-    ffi.Pointer<sd_video_upscale_params_t>,
-    ffi.Pointer<ffi.Pointer<sd_video_generation_result_t>>,
-  )
->()
-external bool upscale_video(
-  ffi.Pointer<video_upscaler_ctx_t> ctx,
-  ffi.Pointer<sd_video_upscale_params_t> params,
-  ffi.Pointer<ffi.Pointer<sd_video_generation_result_t>> result_out,
-);
-
 const int SD_DART_GPU_DEFAULT_DEVICE = -1;
 
 const int SD_DART_LOG_TEXT_SIZE = 4096;
 
-final class adetailer_ctx_t extends ffi.Opaque {}
+const int SD_TENSOR_F32 = 4;
+
+const int SD_TENSOR_F64 = 5;
+
+const int SD_TENSOR_I32 = 2;
+
+const int SD_TENSOR_I64 = 3;
+
+const int SD_TENSOR_U8 = 1;
+
+final class UnnamedStruct extends ffi.Struct {
+  external ffi.Pointer<ffi.Void> data;
+
+  @ffi.Size()
+  external int size;
+
+  static ffi.Pointer<UnnamedStruct> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Void> data,
+    required int size,
+  }) => $allocator<UnnamedStruct>()
+    ..ref.data = data
+    ..ref.size = size;
+}
+
+final class UnnamedUnion extends ffi.Union {
+  external ffi.Pointer<sd_tensor_t> tensor;
+
+  external UnnamedStruct bytes;
+
+  external ffi.Pointer<ffi.Char> string;
+}
 
 final class ggml_tensor extends ffi.Opaque {}
-
-enum lora_apply_mode_t {
-  LORA_APPLY_AUTO(0),
-  LORA_APPLY_IMMEDIATELY(1),
-  LORA_APPLY_AT_RUNTIME(2),
-  LORA_APPLY_MODE_COUNT(3);
-
-  final int value;
-  const lora_apply_mode_t(this.value);
-
-  static lora_apply_mode_t fromValue(int value) => switch (value) {
-    0 => LORA_APPLY_AUTO,
-    1 => LORA_APPLY_IMMEDIATELY,
-    2 => LORA_APPLY_AT_RUNTIME,
-    3 => LORA_APPLY_MODE_COUNT,
-    _ => throw ArgumentError('Unknown value for lora_apply_mode_t: $value'),
-  };
-}
-
-enum prediction_t {
-  EPS_PRED(0),
-  V_PRED(1),
-  EDM_V_PRED(2),
-  FLOW_PRED(3),
-  FLUX_FLOW_PRED(4),
-  SEFI_FLOW_PRED(5),
-  MINIT2I_FLOW_PRED(6),
-  SENSENOVA_U1_FLOW_PRED(7),
-  FLUX3_FLOW_PRED(8),
-  H3_AV_FLOW_PRED(9),
-  MING_IMAGE_FLOW_PRED(10),
-  PREDICTION_COUNT(11);
-
-  final int value;
-  const prediction_t(this.value);
-
-  static prediction_t fromValue(int value) => switch (value) {
-    0 => EPS_PRED,
-    1 => V_PRED,
-    2 => EDM_V_PRED,
-    3 => FLOW_PRED,
-    4 => FLUX_FLOW_PRED,
-    5 => SEFI_FLOW_PRED,
-    6 => MINIT2I_FLOW_PRED,
-    7 => SENSENOVA_U1_FLOW_PRED,
-    8 => FLUX3_FLOW_PRED,
-    9 => H3_AV_FLOW_PRED,
-    10 => MING_IMAGE_FLOW_PRED,
-    11 => PREDICTION_COUNT,
-    _ => throw ArgumentError('Unknown value for prediction_t: $value'),
-  };
-}
-
-enum preview_t {
-  PREVIEW_NONE(0),
-  PREVIEW_PROJ(1),
-  PREVIEW_TAE(2),
-  PREVIEW_VAE(3),
-  PREVIEW_COUNT(4);
-
-  final int value;
-  const preview_t(this.value);
-
-  static preview_t fromValue(int value) => switch (value) {
-    0 => PREVIEW_NONE,
-    1 => PREVIEW_PROJ,
-    2 => PREVIEW_TAE,
-    3 => PREVIEW_VAE,
-    4 => PREVIEW_COUNT,
-    _ => throw ArgumentError('Unknown value for preview_t: $value'),
-  };
-}
-
-enum rng_type_t {
-  STD_DEFAULT_RNG(0),
-  CUDA_RNG(1),
-  CPU_RNG(2),
-  RNG_TYPE_COUNT(3);
-
-  final int value;
-  const rng_type_t(this.value);
-
-  static rng_type_t fromValue(int value) => switch (value) {
-    0 => STD_DEFAULT_RNG,
-    1 => CUDA_RNG,
-    2 => CPU_RNG,
-    3 => RNG_TYPE_COUNT,
-    _ => throw ArgumentError('Unknown value for rng_type_t: $value'),
-  };
-}
-
-enum sample_method_t {
-  EULER_SAMPLE_METHOD(0),
-  EULER_A_SAMPLE_METHOD(1),
-  HEUN_SAMPLE_METHOD(2),
-  DPM2_SAMPLE_METHOD(3),
-  DPMPP2S_A_SAMPLE_METHOD(4),
-  DPMPP2M_SAMPLE_METHOD(5),
-  DPMPP2Mv2_SAMPLE_METHOD(6),
-  IPNDM_SAMPLE_METHOD(7),
-  IPNDM_V_SAMPLE_METHOD(8),
-  LCM_SAMPLE_METHOD(9),
-  DDIM_TRAILING_SAMPLE_METHOD(10),
-  TCD_SAMPLE_METHOD(11),
-  RES_MULTISTEP_SAMPLE_METHOD(12),
-  RES_2S_SAMPLE_METHOD(13),
-  ER_SDE_SAMPLE_METHOD(14),
-  EULER_CFG_PP_SAMPLE_METHOD(15),
-  EULER_A_CFG_PP_SAMPLE_METHOD(16),
-  EULER_GE_SAMPLE_METHOD(17),
-  DPMPP2M_SDE_SAMPLE_METHOD(18),
-  DPMPP2M_SDE_BT_SAMPLE_METHOD(19),
-  LMS_SAMPLE_METHOD(20),
-  SAMPLE_METHOD_COUNT(21);
-
-  final int value;
-  const sample_method_t(this.value);
-
-  static sample_method_t fromValue(int value) => switch (value) {
-    0 => EULER_SAMPLE_METHOD,
-    1 => EULER_A_SAMPLE_METHOD,
-    2 => HEUN_SAMPLE_METHOD,
-    3 => DPM2_SAMPLE_METHOD,
-    4 => DPMPP2S_A_SAMPLE_METHOD,
-    5 => DPMPP2M_SAMPLE_METHOD,
-    6 => DPMPP2Mv2_SAMPLE_METHOD,
-    7 => IPNDM_SAMPLE_METHOD,
-    8 => IPNDM_V_SAMPLE_METHOD,
-    9 => LCM_SAMPLE_METHOD,
-    10 => DDIM_TRAILING_SAMPLE_METHOD,
-    11 => TCD_SAMPLE_METHOD,
-    12 => RES_MULTISTEP_SAMPLE_METHOD,
-    13 => RES_2S_SAMPLE_METHOD,
-    14 => ER_SDE_SAMPLE_METHOD,
-    15 => EULER_CFG_PP_SAMPLE_METHOD,
-    16 => EULER_A_CFG_PP_SAMPLE_METHOD,
-    17 => EULER_GE_SAMPLE_METHOD,
-    18 => DPMPP2M_SDE_SAMPLE_METHOD,
-    19 => DPMPP2M_SDE_BT_SAMPLE_METHOD,
-    20 => LMS_SAMPLE_METHOD,
-    21 => SAMPLE_METHOD_COUNT,
-    _ => throw ArgumentError('Unknown value for sample_method_t: $value'),
-  };
-}
-
-enum scheduler_t {
-  DISCRETE_SCHEDULER(0),
-  KARRAS_SCHEDULER(1),
-  EXPONENTIAL_SCHEDULER(2),
-  AYS_SCHEDULER(3),
-  GITS_SCHEDULER(4),
-  SGM_UNIFORM_SCHEDULER(5),
-  SIMPLE_SCHEDULER(6),
-  SMOOTHSTEP_SCHEDULER(7),
-  KL_OPTIMAL_SCHEDULER(8),
-  LCM_SCHEDULER(9),
-  BONG_TANGENT_SCHEDULER(10),
-  LTX2_SCHEDULER(11),
-  LOGIT_NORMAL_SCHEDULER(12),
-  FLUX2_SCHEDULER(13),
-  FLUX_SCHEDULER(14),
-  BETA_SCHEDULER(15),
-  LLADA_IMAGE_SCHEDULER(16),
-  SCHEDULER_COUNT(17);
-
-  final int value;
-  const scheduler_t(this.value);
-
-  static scheduler_t fromValue(int value) => switch (value) {
-    0 => DISCRETE_SCHEDULER,
-    1 => KARRAS_SCHEDULER,
-    2 => EXPONENTIAL_SCHEDULER,
-    3 => AYS_SCHEDULER,
-    4 => GITS_SCHEDULER,
-    5 => SGM_UNIFORM_SCHEDULER,
-    6 => SIMPLE_SCHEDULER,
-    7 => SMOOTHSTEP_SCHEDULER,
-    8 => KL_OPTIMAL_SCHEDULER,
-    9 => LCM_SCHEDULER,
-    10 => BONG_TANGENT_SCHEDULER,
-    11 => LTX2_SCHEDULER,
-    12 => LOGIT_NORMAL_SCHEDULER,
-    13 => FLUX2_SCHEDULER,
-    14 => FLUX_SCHEDULER,
-    15 => BETA_SCHEDULER,
-    16 => LLADA_IMAGE_SCHEDULER,
-    17 => SCHEDULER_COUNT,
-    _ => throw ArgumentError('Unknown value for scheduler_t: $value'),
-  };
-}
-
-final class sd_adetailer_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Char> prompt;
-
-  external ffi.Pointer<ffi.Char> negative_prompt;
-
-  external ffi.Pointer<ffi.Char> extra_ad_args;
-
-  static ffi.Pointer<sd_adetailer_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Char> prompt,
-    required ffi.Pointer<ffi.Char> negative_prompt,
-    required ffi.Pointer<ffi.Char> extra_ad_args,
-  }) => $allocator<sd_adetailer_params_t>()
-    ..ref.prompt = prompt
-    ..ref.negative_prompt = negative_prompt
-    ..ref.extra_ad_args = extra_ad_args;
-}
 
 final class sd_audio_t extends ffi.Struct {
   @ffi.Uint32()
   external int sample_rate;
 
-  @ffi.Uint32()
-  external int channels;
-
-  @ffi.Uint64()
-  external int sample_count;
-
-  external ffi.Pointer<ffi.Float> data;
+  external ffi.Pointer<sd_tensor_t> data;
 
   static ffi.Pointer<sd_audio_t> $allocate(
     ffi.Allocator $allocator, {
     required int sample_rate,
-    required int channels,
-    required int sample_count,
-    required ffi.Pointer<ffi.Float> data,
+    required ffi.Pointer<sd_tensor_t> data,
   }) => $allocator<sd_audio_t>()
     ..ref.sample_rate = sample_rate
-    ..ref.channels = channels
-    ..ref.sample_count = sample_count
     ..ref.data = data;
-}
-
-enum sd_cache_mode_t {
-  SD_CACHE_DISABLED(0),
-  SD_CACHE_EASYCACHE(1),
-  SD_CACHE_UCACHE(2),
-  SD_CACHE_DBCACHE(3),
-  SD_CACHE_TAYLORSEER(4),
-  SD_CACHE_CACHE_DIT(5),
-  SD_CACHE_SPECTRUM(6);
-
-  final int value;
-  const sd_cache_mode_t(this.value);
-
-  static sd_cache_mode_t fromValue(int value) => switch (value) {
-    0 => SD_CACHE_DISABLED,
-    1 => SD_CACHE_EASYCACHE,
-    2 => SD_CACHE_UCACHE,
-    3 => SD_CACHE_DBCACHE,
-    4 => SD_CACHE_TAYLORSEER,
-    5 => SD_CACHE_CACHE_DIT,
-    6 => SD_CACHE_SPECTRUM,
-    _ => throw ArgumentError('Unknown value for sd_cache_mode_t: $value'),
-  };
-}
-
-final class sd_cache_params_t extends ffi.Struct {
-  @ffi.UnsignedInt()
-  external int modeAsInt;
-
-  sd_cache_mode_t get mode => sd_cache_mode_t.fromValue(modeAsInt);
-  set mode(sd_cache_mode_t value) => modeAsInt = value.value;
-
-  @ffi.Float()
-  external double reuse_threshold;
-
-  @ffi.Float()
-  external double start_percent;
-
-  @ffi.Float()
-  external double end_percent;
-
-  @ffi.Float()
-  external double error_decay_rate;
-
-  @ffi.Bool()
-  external bool use_relative_threshold;
-
-  @ffi.Bool()
-  external bool reset_error_on_compute;
-
-  @ffi.Int()
-  external int Fn_compute_blocks;
-
-  @ffi.Int()
-  external int Bn_compute_blocks;
-
-  @ffi.Float()
-  external double residual_diff_threshold;
-
-  @ffi.Int()
-  external int max_warmup_steps;
-
-  @ffi.Int()
-  external int max_cached_steps;
-
-  @ffi.Int()
-  external int max_continuous_cached_steps;
-
-  @ffi.Int()
-  external int taylorseer_n_derivatives;
-
-  @ffi.Int()
-  external int taylorseer_skip_interval;
-
-  external ffi.Pointer<ffi.Char> scm_mask;
-
-  @ffi.Bool()
-  external bool scm_policy_dynamic;
-
-  @ffi.Float()
-  external double spectrum_w;
-
-  @ffi.Int()
-  external int spectrum_m;
-
-  @ffi.Float()
-  external double spectrum_lam;
-
-  @ffi.Int()
-  external int spectrum_window_size;
-
-  @ffi.Float()
-  external double spectrum_flex_window;
-
-  @ffi.Int()
-  external int spectrum_warmup_steps;
-
-  @ffi.Float()
-  external double spectrum_stop_percent;
-
-  static ffi.Pointer<sd_cache_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required sd_cache_mode_t mode,
-    required double reuse_threshold,
-    required double start_percent,
-    required double end_percent,
-    required double error_decay_rate,
-    required bool use_relative_threshold,
-    required bool reset_error_on_compute,
-    required int Fn_compute_blocks,
-    required int Bn_compute_blocks,
-    required double residual_diff_threshold,
-    required int max_warmup_steps,
-    required int max_cached_steps,
-    required int max_continuous_cached_steps,
-    required int taylorseer_n_derivatives,
-    required int taylorseer_skip_interval,
-    required ffi.Pointer<ffi.Char> scm_mask,
-    required bool scm_policy_dynamic,
-    required double spectrum_w,
-    required int spectrum_m,
-    required double spectrum_lam,
-    required int spectrum_window_size,
-    required double spectrum_flex_window,
-    required int spectrum_warmup_steps,
-    required double spectrum_stop_percent,
-  }) => $allocator<sd_cache_params_t>()
-    ..ref.mode = mode
-    ..ref.reuse_threshold = reuse_threshold
-    ..ref.start_percent = start_percent
-    ..ref.end_percent = end_percent
-    ..ref.error_decay_rate = error_decay_rate
-    ..ref.use_relative_threshold = use_relative_threshold
-    ..ref.reset_error_on_compute = reset_error_on_compute
-    ..ref.Fn_compute_blocks = Fn_compute_blocks
-    ..ref.Bn_compute_blocks = Bn_compute_blocks
-    ..ref.residual_diff_threshold = residual_diff_threshold
-    ..ref.max_warmup_steps = max_warmup_steps
-    ..ref.max_cached_steps = max_cached_steps
-    ..ref.max_continuous_cached_steps = max_continuous_cached_steps
-    ..ref.taylorseer_n_derivatives = taylorseer_n_derivatives
-    ..ref.taylorseer_skip_interval = taylorseer_skip_interval
-    ..ref.scm_mask = scm_mask
-    ..ref.scm_policy_dynamic = scm_policy_dynamic
-    ..ref.spectrum_w = spectrum_w
-    ..ref.spectrum_m = spectrum_m
-    ..ref.spectrum_lam = spectrum_lam
-    ..ref.spectrum_window_size = spectrum_window_size
-    ..ref.spectrum_flex_window = spectrum_flex_window
-    ..ref.spectrum_warmup_steps = spectrum_warmup_steps
-    ..ref.spectrum_stop_percent = spectrum_stop_percent;
 }
 
 enum sd_cancel_mode_t {
@@ -1217,306 +1518,7 @@ enum sd_cancel_mode_t {
   };
 }
 
-enum sd_control_type_t {
-  SD_CONTROL_TYPE_NONE(0),
-  SD_CONTROL_TYPE_OPENPOSE(1),
-  SD_CONTROL_TYPE_DEPTH(2),
-  SD_CONTROL_TYPE_SCRIBBLE(3),
-  SD_CONTROL_TYPE_CANNY(4),
-  SD_CONTROL_TYPE_NORMAL(5),
-  SD_CONTROL_TYPE_SEGMENT(6),
-  SD_CONTROL_TYPE_TILE(7),
-  SD_CONTROL_TYPE_REPAINT(8),
-  SD_CONTROL_TYPE_COUNT(9);
-
-  final int value;
-  const sd_control_type_t(this.value);
-
-  static sd_control_type_t fromValue(int value) => switch (value) {
-    0 => SD_CONTROL_TYPE_NONE,
-    1 => SD_CONTROL_TYPE_OPENPOSE,
-    2 => SD_CONTROL_TYPE_DEPTH,
-    3 => SD_CONTROL_TYPE_SCRIBBLE,
-    4 => SD_CONTROL_TYPE_CANNY,
-    5 => SD_CONTROL_TYPE_NORMAL,
-    6 => SD_CONTROL_TYPE_SEGMENT,
-    7 => SD_CONTROL_TYPE_TILE,
-    8 => SD_CONTROL_TYPE_REPAINT,
-    9 => SD_CONTROL_TYPE_COUNT,
-    _ => throw ArgumentError('Unknown value for sd_control_type_t: $value'),
-  };
-}
-
-final class sd_ctx_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Char> model_path;
-
-  external ffi.Pointer<ffi.Char> clip_l_path;
-
-  external ffi.Pointer<ffi.Char> clip_g_path;
-
-  external ffi.Pointer<ffi.Char> clip_vision_path;
-
-  external ffi.Pointer<ffi.Char> t5xxl_path;
-
-  external ffi.Pointer<ffi.Char> llm_path;
-
-  external ffi.Pointer<ffi.Char> llm_vision_path;
-
-  external ffi.Pointer<ffi.Char> diffusion_model_path;
-
-  external ffi.Pointer<ffi.Char> high_noise_diffusion_model_path;
-
-  external ffi.Pointer<ffi.Char> uncond_diffusion_model_path;
-
-  external ffi.Pointer<ffi.Char> embeddings_connectors_path;
-
-  external ffi.Pointer<ffi.Char> vae_path;
-
-  external ffi.Pointer<ffi.Char> audio_vae_path;
-
-  external ffi.Pointer<ffi.Char> audio_encoder_path;
-
-  external ffi.Pointer<ffi.Char> taesd_path;
-
-  external ffi.Pointer<ffi.Char> control_net_path;
-
-  external ffi.Pointer<ffi.Char> ip_adapter_path;
-
-  external ffi.Pointer<ffi.Char> motion_module_path;
-
-  external ffi.Pointer<sd_embedding_t> embeddings;
-
-  @ffi.Uint32()
-  external int embedding_count;
-
-  external ffi.Pointer<ffi.Char> photo_maker_path;
-
-  external ffi.Pointer<ffi.Char> pulid_weights_path;
-
-  external ffi.Pointer<ffi.Char> tensor_type_rules;
-
-  @ffi.Int()
-  external int n_threads;
-
-  @ffi.UnsignedInt()
-  external int wtypeAsInt;
-
-  sd_type_t get wtype => sd_type_t.fromValue(wtypeAsInt);
-  set wtype(sd_type_t value) => wtypeAsInt = value.value;
-
-  @ffi.UnsignedInt()
-  external int rng_typeAsInt;
-
-  rng_type_t get rng_type => rng_type_t.fromValue(rng_typeAsInt);
-  set rng_type(rng_type_t value) => rng_typeAsInt = value.value;
-
-  @ffi.UnsignedInt()
-  external int sampler_rng_typeAsInt;
-
-  rng_type_t get sampler_rng_type =>
-      rng_type_t.fromValue(sampler_rng_typeAsInt);
-  set sampler_rng_type(rng_type_t value) => sampler_rng_typeAsInt = value.value;
-
-  @ffi.UnsignedInt()
-  external int predictionAsInt;
-
-  prediction_t get prediction => prediction_t.fromValue(predictionAsInt);
-  set prediction(prediction_t value) => predictionAsInt = value.value;
-
-  @ffi.UnsignedInt()
-  external int lora_apply_modeAsInt;
-
-  lora_apply_mode_t get lora_apply_mode =>
-      lora_apply_mode_t.fromValue(lora_apply_modeAsInt);
-  set lora_apply_mode(lora_apply_mode_t value) =>
-      lora_apply_modeAsInt = value.value;
-
-  @ffi.Bool()
-  external bool enable_mmap;
-
-  @ffi.Bool()
-  external bool flash_attn;
-
-  @ffi.Bool()
-  external bool diffusion_flash_attn;
-
-  @ffi.Bool()
-  external bool tae_preview_only;
-
-  @ffi.Bool()
-  external bool diffusion_conv_direct;
-
-  @ffi.Bool()
-  external bool vae_conv_direct;
-
-  @ffi.Bool()
-  external bool force_sdxl_vae_conv_scale;
-
-  @ffi.Int()
-  external int vae_formatAsInt;
-
-  sd_vae_format_t get vae_format => sd_vae_format_t.fromValue(vae_formatAsInt);
-  set vae_format(sd_vae_format_t value) => vae_formatAsInt = value.value;
-
-  external ffi.Pointer<ffi.Char> max_vram;
-
-  @ffi.Bool()
-  external bool disable_prefetch;
-
-  @ffi.Bool()
-  external bool eager_load;
-
-  external ffi.Pointer<ffi.Char> backend;
-
-  external ffi.Pointer<ffi.Char> params_backend;
-
-  external ffi.Pointer<ffi.Char> split_mode;
-
-  @ffi.Bool()
-  external bool auto_fit;
-
-  external ffi.Pointer<ffi.Char> rpc_servers;
-
-  external ffi.Pointer<ffi.Char> model_args;
-
-  @ffi.Bool()
-  external bool disable_segmented_compute;
-
-  @ffi.Bool()
-  external bool batched_cfg;
-
-  @ffi.Float()
-  external double linear_scale;
-
-  @ffi.Float()
-  external double attn_scale;
-
-  external ffi.Pointer<ffi.Char> tokenizer;
-
-  @ffi.Bool()
-  external bool sage_attn;
-
-  @ffi.Int()
-  external int conditioning_cache_size;
-
-  external ffi.Pointer<ffi.Char> flash_attn_mode;
-
-  external ffi.Pointer<ffi.Char> conv_direct_mode;
-
-  static ffi.Pointer<sd_ctx_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Char> model_path,
-    required ffi.Pointer<ffi.Char> clip_l_path,
-    required ffi.Pointer<ffi.Char> clip_g_path,
-    required ffi.Pointer<ffi.Char> clip_vision_path,
-    required ffi.Pointer<ffi.Char> t5xxl_path,
-    required ffi.Pointer<ffi.Char> llm_path,
-    required ffi.Pointer<ffi.Char> llm_vision_path,
-    required ffi.Pointer<ffi.Char> diffusion_model_path,
-    required ffi.Pointer<ffi.Char> high_noise_diffusion_model_path,
-    required ffi.Pointer<ffi.Char> uncond_diffusion_model_path,
-    required ffi.Pointer<ffi.Char> embeddings_connectors_path,
-    required ffi.Pointer<ffi.Char> vae_path,
-    required ffi.Pointer<ffi.Char> audio_vae_path,
-    required ffi.Pointer<ffi.Char> audio_encoder_path,
-    required ffi.Pointer<ffi.Char> taesd_path,
-    required ffi.Pointer<ffi.Char> control_net_path,
-    required ffi.Pointer<ffi.Char> ip_adapter_path,
-    required ffi.Pointer<ffi.Char> motion_module_path,
-    required ffi.Pointer<sd_embedding_t> embeddings,
-    required int embedding_count,
-    required ffi.Pointer<ffi.Char> photo_maker_path,
-    required ffi.Pointer<ffi.Char> pulid_weights_path,
-    required ffi.Pointer<ffi.Char> tensor_type_rules,
-    required int n_threads,
-    required sd_type_t wtype,
-    required rng_type_t rng_type,
-    required rng_type_t sampler_rng_type,
-    required prediction_t prediction,
-    required lora_apply_mode_t lora_apply_mode,
-    required bool enable_mmap,
-    required bool flash_attn,
-    required bool diffusion_flash_attn,
-    required bool tae_preview_only,
-    required bool diffusion_conv_direct,
-    required bool vae_conv_direct,
-    required bool force_sdxl_vae_conv_scale,
-    required sd_vae_format_t vae_format,
-    required ffi.Pointer<ffi.Char> max_vram,
-    required bool disable_prefetch,
-    required bool eager_load,
-    required ffi.Pointer<ffi.Char> backend,
-    required ffi.Pointer<ffi.Char> params_backend,
-    required ffi.Pointer<ffi.Char> split_mode,
-    required bool auto_fit,
-    required ffi.Pointer<ffi.Char> rpc_servers,
-    required ffi.Pointer<ffi.Char> model_args,
-    required bool disable_segmented_compute,
-    required bool batched_cfg,
-    required double linear_scale,
-    required double attn_scale,
-    required ffi.Pointer<ffi.Char> tokenizer,
-    required bool sage_attn,
-    required int conditioning_cache_size,
-    required ffi.Pointer<ffi.Char> flash_attn_mode,
-    required ffi.Pointer<ffi.Char> conv_direct_mode,
-  }) => $allocator<sd_ctx_params_t>()
-    ..ref.model_path = model_path
-    ..ref.clip_l_path = clip_l_path
-    ..ref.clip_g_path = clip_g_path
-    ..ref.clip_vision_path = clip_vision_path
-    ..ref.t5xxl_path = t5xxl_path
-    ..ref.llm_path = llm_path
-    ..ref.llm_vision_path = llm_vision_path
-    ..ref.diffusion_model_path = diffusion_model_path
-    ..ref.high_noise_diffusion_model_path = high_noise_diffusion_model_path
-    ..ref.uncond_diffusion_model_path = uncond_diffusion_model_path
-    ..ref.embeddings_connectors_path = embeddings_connectors_path
-    ..ref.vae_path = vae_path
-    ..ref.audio_vae_path = audio_vae_path
-    ..ref.audio_encoder_path = audio_encoder_path
-    ..ref.taesd_path = taesd_path
-    ..ref.control_net_path = control_net_path
-    ..ref.ip_adapter_path = ip_adapter_path
-    ..ref.motion_module_path = motion_module_path
-    ..ref.embeddings = embeddings
-    ..ref.embedding_count = embedding_count
-    ..ref.photo_maker_path = photo_maker_path
-    ..ref.pulid_weights_path = pulid_weights_path
-    ..ref.tensor_type_rules = tensor_type_rules
-    ..ref.n_threads = n_threads
-    ..ref.wtype = wtype
-    ..ref.rng_type = rng_type
-    ..ref.sampler_rng_type = sampler_rng_type
-    ..ref.prediction = prediction
-    ..ref.lora_apply_mode = lora_apply_mode
-    ..ref.enable_mmap = enable_mmap
-    ..ref.flash_attn = flash_attn
-    ..ref.diffusion_flash_attn = diffusion_flash_attn
-    ..ref.tae_preview_only = tae_preview_only
-    ..ref.diffusion_conv_direct = diffusion_conv_direct
-    ..ref.vae_conv_direct = vae_conv_direct
-    ..ref.force_sdxl_vae_conv_scale = force_sdxl_vae_conv_scale
-    ..ref.vae_format = vae_format
-    ..ref.max_vram = max_vram
-    ..ref.disable_prefetch = disable_prefetch
-    ..ref.eager_load = eager_load
-    ..ref.backend = backend
-    ..ref.params_backend = params_backend
-    ..ref.split_mode = split_mode
-    ..ref.auto_fit = auto_fit
-    ..ref.rpc_servers = rpc_servers
-    ..ref.model_args = model_args
-    ..ref.disable_segmented_compute = disable_segmented_compute
-    ..ref.batched_cfg = batched_cfg
-    ..ref.linear_scale = linear_scale
-    ..ref.attn_scale = attn_scale
-    ..ref.tokenizer = tokenizer
-    ..ref.sage_attn = sage_attn
-    ..ref.conditioning_cache_size = conditioning_cache_size
-    ..ref.flash_attn_mode = flash_attn_mode
-    ..ref.conv_direct_mode = conv_direct_mode;
-}
+typedef sd_ctx_opt_t = sd_opt_t;
 
 final class sd_ctx_t extends ffi.Opaque {}
 
@@ -1615,6 +1617,103 @@ final class sd_dart_progress_t extends ffi.Struct {
     ..ref.time = time;
 }
 
+final class sd_dgl_ctx_t extends ffi.Opaque {}
+
+typedef sd_dgl_file_access_cb_t =
+    ffi.Pointer<ffi.NativeFunction<sd_dgl_file_access_cb_tFunction>>;
+typedef sd_dgl_file_access_cb_tFunction =
+    ffi.Bool Function(
+      ffi.Pointer<ffi.Char> path,
+      ffi.UnsignedInt access,
+      ffi.Pointer<ffi.Void> userdata,
+    );
+typedef Dartsd_dgl_file_access_cb_tFunction =
+    bool Function(
+      ffi.Pointer<ffi.Char> path,
+      sd_dgl_file_access_t access,
+      ffi.Pointer<ffi.Void> userdata,
+    );
+
+enum sd_dgl_file_access_t {
+  SD_DGL_FILE_READ(0),
+  SD_DGL_FILE_READ_MODEL(1),
+  SD_DGL_FILE_WRITE(2);
+
+  final int value;
+  const sd_dgl_file_access_t(this.value);
+
+  static sd_dgl_file_access_t fromValue(int value) => switch (value) {
+    0 => SD_DGL_FILE_READ,
+    1 => SD_DGL_FILE_READ_MODEL,
+    2 => SD_DGL_FILE_WRITE,
+    _ => throw ArgumentError('Unknown value for sd_dgl_file_access_t: $value'),
+  };
+}
+
+enum sd_dgl_input_kind_t {
+  SD_DGL_INPUT_TENSOR(0),
+  SD_DGL_INPUT_BYTES(1),
+  SD_DGL_INPUT_STRING(2);
+
+  final int value;
+  const sd_dgl_input_kind_t(this.value);
+
+  static sd_dgl_input_kind_t fromValue(int value) => switch (value) {
+    0 => SD_DGL_INPUT_TENSOR,
+    1 => SD_DGL_INPUT_BYTES,
+    2 => SD_DGL_INPUT_STRING,
+    _ => throw ArgumentError('Unknown value for sd_dgl_input_kind_t: $value'),
+  };
+}
+
+final class sd_dgl_input_t extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  @ffi.UnsignedInt()
+  external int kindAsInt;
+
+  sd_dgl_input_kind_t get kind => sd_dgl_input_kind_t.fromValue(kindAsInt);
+  set kind(sd_dgl_input_kind_t value) => kindAsInt = value.value;
+
+  external UnnamedUnion value;
+}
+
+final class sd_dgl_result_t extends ffi.Opaque {}
+
+enum sd_dgl_value_kind_t {
+  SD_DGL_VALUE_INVALID(0),
+  SD_DGL_VALUE_BOOL(1),
+  SD_DGL_VALUE_INT(2),
+  SD_DGL_VALUE_NUMBER(3),
+  SD_DGL_VALUE_STRING(4),
+  SD_DGL_VALUE_TENSOR(5),
+  SD_DGL_VALUE_LIST(6),
+  SD_DGL_VALUE_DICT(7),
+  SD_DGL_VALUE_OPAQUE(11),
+  SD_DGL_VALUE_VOID(12),
+  SD_DGL_VALUE_BYTES(13);
+
+  final int value;
+  const sd_dgl_value_kind_t(this.value);
+
+  static sd_dgl_value_kind_t fromValue(int value) => switch (value) {
+    0 => SD_DGL_VALUE_INVALID,
+    1 => SD_DGL_VALUE_BOOL,
+    2 => SD_DGL_VALUE_INT,
+    3 => SD_DGL_VALUE_NUMBER,
+    4 => SD_DGL_VALUE_STRING,
+    5 => SD_DGL_VALUE_TENSOR,
+    6 => SD_DGL_VALUE_LIST,
+    7 => SD_DGL_VALUE_DICT,
+    11 => SD_DGL_VALUE_OPAQUE,
+    12 => SD_DGL_VALUE_VOID,
+    13 => SD_DGL_VALUE_BYTES,
+    _ => throw ArgumentError('Unknown value for sd_dgl_value_kind_t: $value'),
+  };
+}
+
+final class sd_dgl_value_t extends ffi.Opaque {}
+
 final class sd_embedding_t extends ffi.Struct {
   external ffi.Pointer<ffi.Char> name;
 
@@ -1649,30 +1748,29 @@ final class sd_generation_progress_t extends ffi.Struct {
 
   external ffi.Pointer<ffi.Char> unit;
 
-  @ffi.Int()
-  external int sample_pass;
-
   @ffi.Int64()
   external int completed;
 
   @ffi.Int64()
   external int total;
 
+  external ffi.Pointer<ffi.Void> stage_data;
+
   static ffi.Pointer<sd_generation_progress_t> $allocate(
     ffi.Allocator $allocator, {
     required ffi.Pointer<ffi.Char> stage,
     required ffi.Pointer<ffi.Char> detail,
     required ffi.Pointer<ffi.Char> unit,
-    required int sample_pass,
     required int completed,
     required int total,
+    required ffi.Pointer<ffi.Void> stage_data,
   }) => $allocator<sd_generation_progress_t>()
     ..ref.stage = stage
     ..ref.detail = detail
     ..ref.unit = unit
-    ..ref.sample_pass = sample_pass
     ..ref.completed = completed
-    ..ref.total = total;
+    ..ref.total = total
+    ..ref.stage_data = stage_data;
 }
 
 typedef sd_graph_eval_callback_t =
@@ -1689,248 +1787,22 @@ typedef Dartsd_graph_eval_callback_tFunction =
       bool ask,
       ffi.Pointer<ffi.Void> user_data,
     );
+typedef sd_img_gen_opt_t = sd_opt_t;
 
-final class sd_guidance_params_t extends ffi.Struct {
-  @ffi.Float()
-  external double txt_cfg;
-
-  @ffi.Float()
-  external double img_cfg;
+final class sd_loading_progress_t extends ffi.Struct {
+  @ffi.Uint64()
+  external int bytes_processed;
 
   @ffi.Float()
-  external double distilled_guidance;
+  external double elapsed_seconds;
 
-  external sd_slg_params_t slg;
-}
-
-final class sd_hires_params_t extends ffi.Struct {
-  @ffi.Bool()
-  external bool enabled;
-
-  @ffi.UnsignedInt()
-  external int upscalerAsInt;
-
-  sd_hires_upscaler_t get upscaler =>
-      sd_hires_upscaler_t.fromValue(upscalerAsInt);
-  set upscaler(sd_hires_upscaler_t value) => upscalerAsInt = value.value;
-
-  external ffi.Pointer<ffi.Char> model_path;
-
-  @ffi.Float()
-  external double scale;
-
-  @ffi.Int()
-  external int target_width;
-
-  @ffi.Int()
-  external int target_height;
-
-  @ffi.Int()
-  external int steps;
-
-  @ffi.Float()
-  external double denoising_strength;
-
-  @ffi.Int()
-  external int upscale_tile_size;
-
-  external ffi.Pointer<ffi.Float> custom_sigmas;
-
-  @ffi.Int()
-  external int custom_sigmas_count;
-
-  static ffi.Pointer<sd_hires_params_t> $allocate(
+  static ffi.Pointer<sd_loading_progress_t> $allocate(
     ffi.Allocator $allocator, {
-    required bool enabled,
-    required sd_hires_upscaler_t upscaler,
-    required ffi.Pointer<ffi.Char> model_path,
-    required double scale,
-    required int target_width,
-    required int target_height,
-    required int steps,
-    required double denoising_strength,
-    required int upscale_tile_size,
-    required ffi.Pointer<ffi.Float> custom_sigmas,
-    required int custom_sigmas_count,
-  }) => $allocator<sd_hires_params_t>()
-    ..ref.enabled = enabled
-    ..ref.upscaler = upscaler
-    ..ref.model_path = model_path
-    ..ref.scale = scale
-    ..ref.target_width = target_width
-    ..ref.target_height = target_height
-    ..ref.steps = steps
-    ..ref.denoising_strength = denoising_strength
-    ..ref.upscale_tile_size = upscale_tile_size
-    ..ref.custom_sigmas = custom_sigmas
-    ..ref.custom_sigmas_count = custom_sigmas_count;
-}
-
-enum sd_hires_upscaler_t {
-  SD_HIRES_UPSCALER_NONE(0),
-  SD_HIRES_UPSCALER_LATENT(1),
-  SD_HIRES_UPSCALER_LATENT_NEAREST(2),
-  SD_HIRES_UPSCALER_LATENT_NEAREST_EXACT(3),
-  SD_HIRES_UPSCALER_LATENT_ANTIALIASED(4),
-  SD_HIRES_UPSCALER_LATENT_BICUBIC(5),
-  SD_HIRES_UPSCALER_LATENT_BICUBIC_ANTIALIASED(6),
-  SD_HIRES_UPSCALER_LANCZOS(7),
-  SD_HIRES_UPSCALER_NEAREST(8),
-  SD_HIRES_UPSCALER_MODEL(9),
-  SD_HIRES_UPSCALER_COUNT(10);
-
-  final int value;
-  const sd_hires_upscaler_t(this.value);
-
-  static sd_hires_upscaler_t fromValue(int value) => switch (value) {
-    0 => SD_HIRES_UPSCALER_NONE,
-    1 => SD_HIRES_UPSCALER_LATENT,
-    2 => SD_HIRES_UPSCALER_LATENT_NEAREST,
-    3 => SD_HIRES_UPSCALER_LATENT_NEAREST_EXACT,
-    4 => SD_HIRES_UPSCALER_LATENT_ANTIALIASED,
-    5 => SD_HIRES_UPSCALER_LATENT_BICUBIC,
-    6 => SD_HIRES_UPSCALER_LATENT_BICUBIC_ANTIALIASED,
-    7 => SD_HIRES_UPSCALER_LANCZOS,
-    8 => SD_HIRES_UPSCALER_NEAREST,
-    9 => SD_HIRES_UPSCALER_MODEL,
-    10 => SD_HIRES_UPSCALER_COUNT,
-    _ => throw ArgumentError('Unknown value for sd_hires_upscaler_t: $value'),
-  };
-}
-
-final class sd_image_generation_result_t extends ffi.Struct {
-  external ffi.Pointer<sd_image_result_t> items;
-
-  @ffi.Int()
-  external int count;
-
-  static ffi.Pointer<sd_image_generation_result_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<sd_image_result_t> items,
-    required int count,
-  }) => $allocator<sd_image_generation_result_t>()
-    ..ref.items = items
-    ..ref.count = count;
-}
-
-final class sd_image_preprocess_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Char> rules;
-
-  static ffi.Pointer<sd_image_preprocess_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Char> rules,
-  }) => $allocator<sd_image_preprocess_params_t>()..ref.rules = rules;
-}
-
-final class sd_image_result_t extends ffi.Struct {
-  external sd_image_t image;
-
-  external ffi.Pointer<ffi.Char> generation_info;
-}
-
-final class sd_image_t extends ffi.Struct {
-  @ffi.Uint32()
-  external int width;
-
-  @ffi.Uint32()
-  external int height;
-
-  @ffi.Uint32()
-  external int channel;
-
-  external ffi.Pointer<ffi.Uint8> data;
-
-  static ffi.Pointer<sd_image_t> $allocate(
-    ffi.Allocator $allocator, {
-    required int width,
-    required int height,
-    required int channel,
-    required ffi.Pointer<ffi.Uint8> data,
-  }) => $allocator<sd_image_t>()
-    ..ref.width = width
-    ..ref.height = height
-    ..ref.channel = channel
-    ..ref.data = data;
-}
-
-final class sd_img_gen_params_t extends ffi.Struct {
-  external ffi.Pointer<sd_lora_t> loras;
-
-  @ffi.Uint32()
-  external int lora_count;
-
-  external ffi.Pointer<ffi.Char> prompt;
-
-  external ffi.Pointer<ffi.Char> negative_prompt;
-
-  @ffi.Int()
-  external int clip_skip;
-
-  external sd_image_t init_image;
-
-  external ffi.Pointer<sd_image_t> ref_images;
-
-  @ffi.Int()
-  external int ref_images_count;
-
-  external ffi.Pointer<ffi.Char> ref_image_args;
-
-  external sd_image_t mask_image;
-
-  @ffi.Int()
-  external int width;
-
-  @ffi.Int()
-  external int height;
-
-  external sd_sample_params_t sample_params;
-
-  @ffi.Float()
-  external double strength;
-
-  @ffi.Int64()
-  external int seed;
-
-  @ffi.Int()
-  external int batch_count;
-
-  external sd_image_t control_image;
-
-  @ffi.Float()
-  external double control_strength;
-
-  external sd_image_t ip_adapter_image;
-
-  @ffi.Float()
-  external double ip_adapter_strength;
-
-  external sd_pm_params_t pm_params;
-
-  external sd_pulid_params_t pulid_params;
-
-  external sd_tiling_params_t vae_tiling_params;
-
-  external sd_cache_params_t cache;
-
-  external sd_hires_params_t hires;
-
-  @ffi.Int()
-  external int qwen_image_layers;
-
-  @ffi.Bool()
-  external bool circular_x;
-
-  @ffi.Bool()
-  external bool circular_y;
-
-  external sd_image_preprocess_params_t image_preprocess;
-
-  @ffi.UnsignedInt()
-  external int control_typeAsInt;
-
-  sd_control_type_t get control_type =>
-      sd_control_type_t.fromValue(control_typeAsInt);
-  set control_type(sd_control_type_t value) => control_typeAsInt = value.value;
+    required int bytes_processed,
+    required double elapsed_seconds,
+  }) => $allocator<sd_loading_progress_t>()
+    ..ref.bytes_processed = bytes_processed
+    ..ref.elapsed_seconds = elapsed_seconds;
 }
 
 typedef sd_log_cb_t = ffi.Pointer<ffi.NativeFunction<sd_log_cb_tFunction>>;
@@ -1987,228 +1859,140 @@ final class sd_lora_t extends ffi.Struct {
     ..ref.path = path;
 }
 
-final class sd_pm_params_t extends ffi.Struct {
-  external ffi.Pointer<sd_image_t> id_images;
+final class sd_opt extends ffi.Opaque {}
+
+typedef sd_opt_t = sd_opt;
+
+final class sd_preview_options_t extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> mode;
 
   @ffi.Int()
-  external int id_images_count;
+  external int interval;
 
-  external ffi.Pointer<ffi.Char> id_embed_path;
+  @ffi.Bool()
+  external bool denoised;
 
-  @ffi.Float()
-  external double style_strength;
+  @ffi.Bool()
+  external bool noisy;
 
-  static ffi.Pointer<sd_pm_params_t> $allocate(
+  static ffi.Pointer<sd_preview_options_t> $allocate(
     ffi.Allocator $allocator, {
-    required ffi.Pointer<sd_image_t> id_images,
-    required int id_images_count,
-    required ffi.Pointer<ffi.Char> id_embed_path,
-    required double style_strength,
-  }) => $allocator<sd_pm_params_t>()
-    ..ref.id_images = id_images
-    ..ref.id_images_count = id_images_count
-    ..ref.id_embed_path = id_embed_path
-    ..ref.style_strength = style_strength;
+    required ffi.Pointer<ffi.Char> mode,
+    required int interval,
+    required bool denoised,
+    required bool noisy,
+  }) => $allocator<sd_preview_options_t>()
+    ..ref.mode = mode
+    ..ref.interval = interval
+    ..ref.denoised = denoised
+    ..ref.noisy = noisy;
 }
 
-typedef sd_preview_cb_t =
-    ffi.Pointer<ffi.NativeFunction<sd_preview_cb_tFunction>>;
-typedef sd_preview_cb_tFunction =
-    ffi.Void Function(
-      ffi.Int step,
-      ffi.Int frame_count,
-      ffi.Pointer<sd_image_t> frames,
-      ffi.Bool is_noisy,
-      ffi.Pointer<ffi.Void> data,
-    );
-typedef Dartsd_preview_cb_tFunction =
-    void Function(
-      int step,
-      int frame_count,
-      ffi.Pointer<sd_image_t> frames,
-      bool is_noisy,
-      ffi.Pointer<ffi.Void> data,
-    );
-
-final class sd_preview_info_t extends ffi.Struct {
+final class sd_progress_frames_t extends ffi.Struct {
   @ffi.Int()
-  external int sample_pass;
+  external int frame_count;
 
-  @ffi.Int()
-  external int total_steps;
+  external ffi.Pointer<ffi.Pointer<sd_tensor_t>> frames;
 
-  static ffi.Pointer<sd_preview_info_t> $allocate(
+  static ffi.Pointer<sd_progress_frames_t> $allocate(
     ffi.Allocator $allocator, {
-    required int sample_pass,
-    required int total_steps,
-  }) => $allocator<sd_preview_info_t>()
-    ..ref.sample_pass = sample_pass
-    ..ref.total_steps = total_steps;
+    required int frame_count,
+    required ffi.Pointer<ffi.Pointer<sd_tensor_t>> frames,
+  }) => $allocator<sd_progress_frames_t>()
+    ..ref.frame_count = frame_count
+    ..ref.frames = frames;
 }
 
-typedef sd_progress_cb_t =
-    ffi.Pointer<ffi.NativeFunction<sd_progress_cb_tFunction>>;
-typedef sd_progress_cb_tFunction =
-    ffi.Void Function(
-      ffi.Int step,
-      ffi.Int steps,
-      ffi.Float time,
-      ffi.Pointer<ffi.Void> data,
-    );
-typedef Dartsd_progress_cb_tFunction =
-    void Function(int step, int steps, double time, ffi.Pointer<ffi.Void> data);
+final class sd_progress_options_t extends ffi.Struct {
+  @ffi.Bool()
+  external bool console_progress;
+
+  external sd_preview_options_t preview;
+}
+
 typedef sd_prompt_image_cb_t =
     ffi.Pointer<ffi.NativeFunction<sd_prompt_image_cb_tFunction>>;
 typedef sd_prompt_image_cb_tFunction =
     ffi.Bool Function(
       ffi.Pointer<ffi.Char> source,
       ffi.Pointer<ffi.Void> data,
-      ffi.Pointer<sd_image_t> image_out,
+      ffi.Pointer<ffi.Pointer<sd_tensor_t>> image_out,
     );
 typedef Dartsd_prompt_image_cb_tFunction =
     bool Function(
       ffi.Pointer<ffi.Char> source,
       ffi.Pointer<ffi.Void> data,
-      ffi.Pointer<sd_image_t> image_out,
+      ffi.Pointer<ffi.Pointer<sd_tensor_t>> image_out,
     );
 
-final class sd_pulid_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Char> id_embedding_path;
+final class sd_result extends ffi.Opaque {}
 
-  @ffi.Float()
-  external double id_weight;
+enum sd_result_kind_t {
+  SD_RESULT_INVALID(0),
+  SD_RESULT_IMAGE(1),
+  SD_RESULT_VIDEO(2);
 
-  static ffi.Pointer<sd_pulid_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Char> id_embedding_path,
-    required double id_weight,
-  }) => $allocator<sd_pulid_params_t>()
-    ..ref.id_embedding_path = id_embedding_path
-    ..ref.id_weight = id_weight;
+  final int value;
+  const sd_result_kind_t(this.value);
+
+  static sd_result_kind_t fromValue(int value) => switch (value) {
+    0 => SD_RESULT_INVALID,
+    1 => SD_RESULT_IMAGE,
+    2 => SD_RESULT_VIDEO,
+    _ => throw ArgumentError('Unknown value for sd_result_kind_t: $value'),
+  };
 }
 
-final class sd_ref_video_t extends ffi.Struct {
-  external ffi.Pointer<sd_image_t> frames;
+typedef sd_result_t = sd_result;
 
+final class sd_sampling_progress_t extends ffi.Struct {
   @ffi.Int()
-  external int frame_count;
+  external int sample_pass;
 
-  @ffi.Int()
-  external int fps;
+  @ffi.Float()
+  external double step_seconds;
 
-  external sd_audio_t audio;
+  external sd_progress_frames_t denoised;
+
+  external sd_progress_frames_t noisy;
 }
 
-final class sd_sample_params_t extends ffi.Struct {
-  external sd_guidance_params_t guidance;
+enum sd_status_t {
+  SD_STATUS_OK(0),
+  SD_STATUS_INVALID_ARGUMENT(1),
+  SD_STATUS_UNKNOWN_KEY(2),
+  SD_STATUS_TYPE_MISMATCH(3),
+  SD_STATUS_OUT_OF_RANGE(4),
+  SD_STATUS_UNSUPPORTED(5),
+  SD_STATUS_OUT_OF_MEMORY(6),
+  SD_STATUS_LOAD_FAILED(7),
+  SD_STATUS_GENERATION_FAILED(8),
+  SD_STATUS_BUSY(9),
+  SD_STATUS_CANCELLED(10);
 
-  @ffi.UnsignedInt()
-  external int schedulerAsInt;
+  final int value;
+  const sd_status_t(this.value);
 
-  scheduler_t get scheduler => scheduler_t.fromValue(schedulerAsInt);
-  set scheduler(scheduler_t value) => schedulerAsInt = value.value;
-
-  @ffi.UnsignedInt()
-  external int sample_methodAsInt;
-
-  sample_method_t get sample_method =>
-      sample_method_t.fromValue(sample_methodAsInt);
-  set sample_method(sample_method_t value) => sample_methodAsInt = value.value;
-
-  @ffi.Int()
-  external int sample_steps;
-
-  @ffi.Float()
-  external double eta;
-
-  @ffi.Int()
-  external int shifted_timestep;
-
-  external ffi.Pointer<ffi.Float> custom_sigmas;
-
-  @ffi.Int()
-  external int custom_sigmas_count;
-
-  @ffi.Float()
-  external double flow_shift;
-
-  external ffi.Pointer<ffi.Char> extra_sample_args;
+  static sd_status_t fromValue(int value) => switch (value) {
+    0 => SD_STATUS_OK,
+    1 => SD_STATUS_INVALID_ARGUMENT,
+    2 => SD_STATUS_UNKNOWN_KEY,
+    3 => SD_STATUS_TYPE_MISMATCH,
+    4 => SD_STATUS_OUT_OF_RANGE,
+    5 => SD_STATUS_UNSUPPORTED,
+    6 => SD_STATUS_OUT_OF_MEMORY,
+    7 => SD_STATUS_LOAD_FAILED,
+    8 => SD_STATUS_GENERATION_FAILED,
+    9 => SD_STATUS_BUSY,
+    10 => SD_STATUS_CANCELLED,
+    _ => throw ArgumentError('Unknown value for sd_status_t: $value'),
+  };
 }
 
-final class sd_slg_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Int> layers;
+final class sd_tensor_t extends ffi.Opaque {}
 
-  @ffi.Size()
-  external int layer_count;
-
-  @ffi.Float()
-  external double layer_start;
-
-  @ffi.Float()
-  external double layer_end;
-
-  @ffi.Float()
-  external double scale;
-
-  static ffi.Pointer<sd_slg_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Int> layers,
-    required int layer_count,
-    required double layer_start,
-    required double layer_end,
-    required double scale,
-  }) => $allocator<sd_slg_params_t>()
-    ..ref.layers = layers
-    ..ref.layer_count = layer_count
-    ..ref.layer_start = layer_start
-    ..ref.layer_end = layer_end
-    ..ref.scale = scale;
-}
-
-final class sd_tiling_params_t extends ffi.Struct {
-  @ffi.Bool()
-  external bool enabled;
-
-  @ffi.Bool()
-  external bool temporal_tiling;
-
-  @ffi.Int()
-  external int tile_size_w;
-
-  @ffi.Int()
-  external int tile_size_h;
-
-  @ffi.Float()
-  external double target_overlap;
-
-  @ffi.Float()
-  external double rel_size_w;
-
-  @ffi.Float()
-  external double rel_size_h;
-
-  external ffi.Pointer<ffi.Char> extra_tiling_args;
-
-  static ffi.Pointer<sd_tiling_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required bool enabled,
-    required bool temporal_tiling,
-    required int tile_size_w,
-    required int tile_size_h,
-    required double target_overlap,
-    required double rel_size_w,
-    required double rel_size_h,
-    required ffi.Pointer<ffi.Char> extra_tiling_args,
-  }) => $allocator<sd_tiling_params_t>()
-    ..ref.enabled = enabled
-    ..ref.temporal_tiling = temporal_tiling
-    ..ref.tile_size_w = tile_size_w
-    ..ref.tile_size_h = tile_size_h
-    ..ref.target_overlap = target_overlap
-    ..ref.rel_size_w = rel_size_w
-    ..ref.rel_size_h = rel_size_h
-    ..ref.extra_tiling_args = extra_tiling_args;
-}
+typedef sd_tensor_type_t = ffi.Int32;
+typedef Dartsd_tensor_type_t = int;
 
 enum sd_type_t {
   SD_TYPE_F32(0),
@@ -2296,213 +2080,19 @@ enum sd_type_t {
   };
 }
 
-enum sd_vae_format_t {
-  SD_VAE_FORMAT_AUTO(-1),
-  SD_VAE_FORMAT_FLUX(0),
-  SD_VAE_FORMAT_SD3(1),
-  SD_VAE_FORMAT_FLUX2(2),
-  SD_VAE_FORMAT_WAN(3),
-  SD_VAE_FORMAT_COUNT(4);
+typedef sd_upscale_opt_t = sd_opt_t;
 
-  final int value;
-  const sd_vae_format_t(this.value);
+final class sd_upscaler extends ffi.Opaque {}
 
-  static sd_vae_format_t fromValue(int value) => switch (value) {
-    -1 => SD_VAE_FORMAT_AUTO,
-    0 => SD_VAE_FORMAT_FLUX,
-    1 => SD_VAE_FORMAT_SD3,
-    2 => SD_VAE_FORMAT_FLUX2,
-    3 => SD_VAE_FORMAT_WAN,
-    4 => SD_VAE_FORMAT_COUNT,
-    _ => throw ArgumentError('Unknown value for sd_vae_format_t: $value'),
-  };
-}
+typedef sd_upscaler_opt_t = sd_opt_t;
+typedef sd_upscaler_t = sd_upscaler;
+typedef sd_vid_gen_opt_t = sd_opt_t;
 
-final class sd_vid_gen_params_t extends ffi.Struct {
-  external ffi.Pointer<sd_lora_t> loras;
-
-  @ffi.Uint32()
-  external int lora_count;
-
-  external ffi.Pointer<ffi.Char> prompt;
-
-  external ffi.Pointer<ffi.Char> negative_prompt;
-
-  @ffi.Int()
-  external int clip_skip;
-
-  external sd_image_t init_image;
-
-  external sd_image_t end_image;
-
-  external ffi.Pointer<sd_image_t> ref_images;
-
-  @ffi.Int()
-  external int ref_images_count;
-
-  external ffi.Pointer<sd_ref_video_t> ref_videos;
-
-  @ffi.Int()
-  external int ref_videos_count;
-
-  external ffi.Pointer<sd_audio_t> ref_audios;
-
-  @ffi.Int()
-  external int ref_audios_count;
-
-  external ffi.Pointer<sd_image_t> control_frames;
-
-  @ffi.Int()
-  external int control_frames_size;
-
-  @ffi.Int()
-  external int width;
-
-  @ffi.Int()
-  external int height;
-
-  external sd_sample_params_t sample_params;
-
-  external sd_sample_params_t high_noise_sample_params;
-
-  @ffi.Float()
-  external double moe_boundary;
-
-  @ffi.Float()
-  external double strength;
-
-  @ffi.Int64()
-  external int seed;
-
-  @ffi.Int()
-  external int video_frames;
+final class sd_video_t extends ffi.Struct {
+  external ffi.Pointer<sd_tensor_t> data;
 
   @ffi.Int()
   external int fps;
 
-  @ffi.Float()
-  external double vace_strength;
-
-  external sd_tiling_params_t vae_tiling_params;
-
-  external sd_cache_params_t cache;
-
-  external sd_hires_params_t hires;
-
-  @ffi.Bool()
-  external bool circular_x;
-
-  @ffi.Bool()
-  external bool circular_y;
-
-  external sd_image_preprocess_params_t image_preprocess;
-
-  external ffi.Pointer<ffi.Char> ref_image_args;
+  external sd_audio_t audio;
 }
-
-final class sd_video_generation_result_t extends ffi.Struct {
-  external ffi.Pointer<sd_image_t> frames;
-
-  @ffi.Int()
-  external int frame_count;
-
-  external ffi.Pointer<sd_audio_t> audio;
-
-  @ffi.Int()
-  external int fps;
-
-  external ffi.Pointer<ffi.Char> generation_info;
-
-  static ffi.Pointer<sd_video_generation_result_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<sd_image_t> frames,
-    required int frame_count,
-    required ffi.Pointer<sd_audio_t> audio,
-    required int fps,
-    required ffi.Pointer<ffi.Char> generation_info,
-  }) => $allocator<sd_video_generation_result_t>()
-    ..ref.frames = frames
-    ..ref.frame_count = frame_count
-    ..ref.audio = audio
-    ..ref.fps = fps
-    ..ref.generation_info = generation_info;
-}
-
-final class sd_video_upscale_params_t extends ffi.Struct {
-  external ffi.Pointer<sd_image_t> frames;
-
-  @ffi.Int()
-  external int frame_count;
-
-  @ffi.Int()
-  external int fps;
-
-  @ffi.Int64()
-  external int seed;
-
-  @ffi.Int()
-  external int window_size;
-
-  @ffi.Int()
-  external int temporal_chunk_size;
-
-  static ffi.Pointer<sd_video_upscale_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<sd_image_t> frames,
-    required int frame_count,
-    required int fps,
-    required int seed,
-    required int window_size,
-    required int temporal_chunk_size,
-  }) => $allocator<sd_video_upscale_params_t>()
-    ..ref.frames = frames
-    ..ref.frame_count = frame_count
-    ..ref.fps = fps
-    ..ref.seed = seed
-    ..ref.window_size = window_size
-    ..ref.temporal_chunk_size = temporal_chunk_size;
-}
-
-final class sd_video_upscaler_ctx_params_t extends ffi.Struct {
-  external ffi.Pointer<ffi.Char> diffusion_model_path;
-
-  external ffi.Pointer<ffi.Char> vae_path;
-
-  @ffi.Int()
-  external int upscale_factor;
-
-  @ffi.Int()
-  external int n_threads;
-
-  external ffi.Pointer<ffi.Char> backend;
-
-  external ffi.Pointer<ffi.Char> params_backend;
-
-  external ffi.Pointer<ffi.Char> flash_attn_mode;
-
-  external ffi.Pointer<ffi.Char> conv_direct_mode;
-
-  static ffi.Pointer<sd_video_upscaler_ctx_params_t> $allocate(
-    ffi.Allocator $allocator, {
-    required ffi.Pointer<ffi.Char> diffusion_model_path,
-    required ffi.Pointer<ffi.Char> vae_path,
-    required int upscale_factor,
-    required int n_threads,
-    required ffi.Pointer<ffi.Char> backend,
-    required ffi.Pointer<ffi.Char> params_backend,
-    required ffi.Pointer<ffi.Char> flash_attn_mode,
-    required ffi.Pointer<ffi.Char> conv_direct_mode,
-  }) => $allocator<sd_video_upscaler_ctx_params_t>()
-    ..ref.diffusion_model_path = diffusion_model_path
-    ..ref.vae_path = vae_path
-    ..ref.upscale_factor = upscale_factor
-    ..ref.n_threads = n_threads
-    ..ref.backend = backend
-    ..ref.params_backend = params_backend
-    ..ref.flash_attn_mode = flash_attn_mode
-    ..ref.conv_direct_mode = conv_direct_mode;
-}
-
-final class upscaler_ctx_t extends ffi.Opaque {}
-
-final class video_upscaler_ctx_t extends ffi.Opaque {}

@@ -70,7 +70,7 @@ void main() {
         final image = (await engine.generateImage(_request)).images.single;
         expect((image.width, image.height, image.channels), (128, 128, 3));
         final hash = sha256.convert(image.pixels).toString();
-        // Raw RGB from the independent direct-C fixture using v0.4.0.
+        // Raw RGB from the independent direct-C fixture against the pinned runtime.
         expect(
           hash,
           'bbc3a78965d7ff99dabb48323065d62623f1b7eaa1127e26b2d494829d1e9b9c',

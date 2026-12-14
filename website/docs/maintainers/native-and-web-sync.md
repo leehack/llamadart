@@ -281,16 +281,12 @@ Run it locally with
 the unauthenticated GitHub API rate limit is exhausted. Use `--openvino-archive`
 to check a local copy of the pinned archive.
 
-The verifier also compares the FP8 lookup-table suffix set in the
-`for (const char* suffix : { ... })` initializer of
-`patches/fp8_metal_f16_load.patch` at `stableDiffusionReleaseTag` in
-`leehack/stable-diffusion-native` with `fp8LookupTableSuffixes` in
-`lib/src/core/image/image_model_metal_preflight.dart`. The check fails closed
-if a pin bump renames or removes the patch, rewrites the initializer so the
-verifier cannot parse it, or changes the suffix set. Update the Dart list or
-the verifier as appropriate in the same PR. Pass
-`--stable-diffusion-fp8-patch <path>` to verify a local copy of the patch without
-fetching it.
+The verifier checks that the stable_diffusion release carries
+`patches/fp8_metal_f16_load.patch` at `stableDiffusionReleaseTag`, with the
+`load_fp8_params_as_f16` implementation and `GGML_TYPE_F16` conversion.
+Dart's lookup-table suffixes estimate memory use on Metal. The native runtime
+identifies tensors by their registered operators. Pass
+`--stable-diffusion-fp8-patch <path>` to verify a local copy of the patch.
 
 Re-syncing the exact current tag remains idempotent for recovery and validation;
 the owning native release workflow is responsible for rejecting publication
@@ -876,13 +872,13 @@ is not seed-reproducible on Metal; `applyStableDiffusionContextParams` always
 writes both modes from the legacy flags, and `batched_cfg=false`. Map any new
 field whose initializer selects automatic behavior the same way.
 
-SD `v0.3.0-1` moves upstream to master-1017 and carries the FP8-on-Metal load
+Historically, SD `v0.3.0-1` moved upstream to master-1017 and carries the FP8-on-Metal load
 fix as a patch. Upstream `generate_image` now returns owned results;
 `sd_dart_generate_image` keeps its image-array contract, and the removed
 `sd_ctx_supports_ref_image_conditioning` must not be bound. The patch adds no
 export and `sd_commit` names the upstream commit, so
-`StableDiffusionCalls.loadsFp8AsF16OnMetal` requires the hook-pinned tag at or
-after `fp8MetalNativeRelease` and the upstream-1017 `fp8MetalSymbols`. The
+`StableDiffusionCalls.loadsFp8AsF16OnMetal` now requires the v0.5.0 pin
+and v2 wrapper admission. Its verified archive carries the patch. The
 bounded image recipes gate on the upstream commit
 (`ImageGenerationEngine._isQualifiedRuntime`): a repin that moves it reruns
 their `run_local_e2e.dart` scenarios before moving that gate.

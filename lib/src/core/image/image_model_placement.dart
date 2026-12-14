@@ -38,8 +38,9 @@ final class ImageModelPlacement {
   /// The budget covers weights and the room the runtime's fit reserves for
   /// computing (2 GiB beside the diffusion model and the text encoders, 1 GiB
   /// beside the VAE, in the pinned runtime), so weights can move to system
-  /// memory, another GPU or disk even when they alone are below it. Moved
-  /// weights are streamed to the GPU when used, which is slower; compute
+  /// memory or another GPU even when they alone are below it. Apple platforms
+  /// can also leave weights on disk. These weights stream to the GPU when
+  /// used, which is slower; compute
   /// buffers above the budget can be split into segments. A budget below
   /// the VAE decode's working memory can make the runtime decode in tiles,
   /// which shows at their seams. SD-Turbo at 512x512 with 1 GiB changed by
@@ -60,9 +61,10 @@ final class ImageModelPlacement {
   /// With automatic fit and `ComputeDevice.auto`, the runtime prefers a
   /// discrete GPU with the most usable memory and can use an integrated GPU
   /// when no discrete GPU has a usable budget. It keeps the weights that fit
-  /// on the compute device and moves the rest to system memory, another GPU,
-  /// or disk, in that order. A model larger than the GPU loads and generates
-  /// more slowly.
+  /// on the compute device and moves the rest to system memory or another GPU.
+  /// On Apple platforms the runtime can also leave weights on disk and
+  /// disables model read-ahead for such a plan. Linux, Windows and Android
+  /// use memory-only placement. Streaming weights slows generation.
   ///
   /// When off, every module's weights are allocated at load on the device it
   /// computes on, and `ComputeDevice.auto` uses the first GPU (the CPU on

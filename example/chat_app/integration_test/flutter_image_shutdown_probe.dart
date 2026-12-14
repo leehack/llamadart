@@ -13,6 +13,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart' as native;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
     as sd;
 
+import '../../../test/fixtures/image_load_shutdown_witness.dart';
 import 'macos_quit_probe.dart' as macos;
 
 Future<ImageGenerationEngine>? _loading;
@@ -51,8 +52,13 @@ Future<void> main() async {
     ).cast(),
   );
   final work = env['FLUTTER_SHUTDOWN_WORK']!;
+  final model = env['MACOS_QUIT_CHAT_MODEL']!;
+  final witness = ImageLoadShutdownWitness(model);
+  if (work == 'image-loading') {
+    await LlamaLogging.configure(level: LlamaLogLevel.info, handler: (_) {});
+  }
   _loading = ImageGenerationEngine.load(
-    ImageGenerationModel(ModelSource.path(env['MACOS_QUIT_CHAT_MODEL']!)),
+    ImageGenerationModel(ModelSource.path(model)),
     params: ImageModelParams(
       device: Platform.isLinux ? ComputeDevice.cpu : ComputeDevice.gpu,
       threads: 4,
@@ -66,28 +72,7 @@ Future<void> main() async {
     }),
   );
   if (work == 'image-loading') {
-    // Read the maintained native recorder while the production worker loads.
-    // This installs no callback and does not consume the worker's cursor.
-    final reports = calloc<sd.sd_dart_progress_t>(1);
-    final latest = calloc<Uint64>();
-    var seen = false;
-    final timer = Timer.periodic(const Duration(milliseconds: 2), (_) {
-      final count = sd.sd_dart_progress_read(0, reports, 1, latest);
-      if (!seen && count > 0 && !_loadReturned) {
-        seen = true;
-        stdout.writeln(
-          'FLUTTER_SHUTDOWN_IMAGE_LOAD_PROGRESS sequence=${reports[0].sequence} step=${reports[0].step}/${reports[0].steps}',
-        );
-      }
-    });
-    _alive.add(timer);
-    unawaited(
-      _loading!.whenComplete(() {
-        timer.cancel();
-        calloc.free(reports);
-        calloc.free(latest);
-      }),
-    );
+    await witness.waitForCreate(() => _loadReturned);
   } else if (work == 'image-generating') {
     final engine = await _loading!;
     stdout.writeln(
@@ -127,12 +112,10 @@ Future<void> main() async {
   }
   stdin.transform(const SystemEncoding().decoder).listen((command) async {
     final path = command.trim();
+    if (work == 'image-loading') witness.requireCreateInFlight(_loadReturned);
     stderr.writeln(
       'FLUTTER_SHUTDOWN_IMAGE_QUIT_REQUEST loading=${!_loadReturned} generating=${_task != null && !_generationReturned}',
     );
-    if (work == 'image-loading' && _loadReturned) {
-      throw StateError('Image load finished before shutdown request.');
-    }
     if (work == 'image-generating' && _generationReturned) {
       throw StateError('Image generation finished before shutdown request.');
     }
@@ -169,4 +152,8 @@ Future<void> main() async {
       throw ArgumentError.value(path, 'quit path');
     }
   });
+  if (work == 'image-loading') {
+    stdout.writeln('FLUTTER_SHUTDOWN_IMAGE_CREATE_IN_FLIGHT');
+    await stdout.flush();
+  }
 }

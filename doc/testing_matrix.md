@@ -1345,8 +1345,10 @@ FLUTTER_SHUTDOWN_HEADERS=/path/to/extracted/native/headers \
 Run workspace and chat app dependency preparation first: this scenario uses
 `--no-pub` so launching an already prepared test cannot change dependencies.
 This local-only row drives the same five macOS and two Linux quit paths in
-debug/release, three times each. The loading request follows an actual native
-progress record while `ImageGenerationEngine.load` is pending. Sampling
+debug/release, three times each. The probe reads a model-family record for its
+checkpoint from inside native context creation. At the quit request, startup
+must still be pending and the native registry must still have zero contexts.
+The runtime registers a successful context before returning from create. Sampling
 requests follow an intermediate native sampling event while generation is
 still pending. The host awaits startup and repeated disposal before quitting;
 disposal cancels sampling and joins the worker. Native C observers require
@@ -1362,9 +1364,10 @@ SwiftPM linkage require their own evidence.
 The image row also launches a standalone Dart fixture for pending loading and
 sampling. It awaits repeated disposal and worker exit, returns naturally from
 `main`, and requires empty native registries and C output at process shutdown.
-Each state runs three times per platform. This qualifies cooperative natural
-VM termination; fatal errors with pending startup or forced termination that
-skips disposal remain outside this evidence.
+Each state runs three times per platform. The before-create negative control
+must reject a shutdown request before the loader starts. The evidence covers
+cooperative natural VM termination. Fatal errors with pending startup and
+forced termination that skips disposal need separate checks.
 
 ## OpenVINO NPU on Linux x64
 
@@ -1621,11 +1624,12 @@ SD 2.x/SDXL or Diffusers-layout ControlNet qualification is inferred.
 ### Bounded LoRA adapters
 
 `image-lora` runs the maintained local-only SD 1.x full-VAE checkpoint plus
-LoRA recipe on Linux x64 CPU or Vulkan (`LLAMADART_LORA_DEVICE=cpu` or `gpu`):
+LoRA recipe on Linux x64 CPU (`LLAMADART_LORA_DEVICE=cpu`):
 effect and scale, no adapter carried into later requests, two adapters, a
 refused adapter that applies no tensor, cancellation/reuse and reload. See
 [the recipe and measurements](image_lora.md). No other family, host or
-device is inferred.
+device is inferred. The GPU mode (`LLAMADART_LORA_DEVICE=gpu`) remains
+available for qualification candidates. v0.5.0 refuses Vulkan LoRA.
 
 ### Bounded hires fix
 

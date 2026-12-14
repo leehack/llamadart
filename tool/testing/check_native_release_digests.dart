@@ -11,7 +11,7 @@
 //   extracted libraries, not the runtime archives.
 //
 // The OpenVINO library name is checked against the digest-verified sidecar.
-// The FP8 lookup-table suffixes are checked against the pinned native patch.
+// The stable_diffusion release must carry the Metal FP8 load patch.
 // Pass a local copy of any source instead (see the usage message).
 // `GH_TOKEN` or `GITHUB_TOKEN`, when set, authenticates the GitHub API call.
 
@@ -24,7 +24,6 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart';
 import 'package:llamadart/src/core/engine/llama_cpp_openvino_report.dart';
-import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/hook/openvino_sidecar_manifest.dart';
@@ -110,57 +109,22 @@ Uri stableDiffusionFp8PatchUrl([String tag = stableDiffusionReleaseTag]) =>
       '$tag/$_stableDiffusionFp8PatchPath',
     );
 
-/// Returns the suffixes when the patch and the Dart Metal preflight agree.
-Set<String> verifyStableDiffusionFp8LookupTableSuffixes(
+/// Checks for the F16 load implementation in the pinned Metal FP8 patch.
+void verifyStableDiffusionFp8Patch(
   String patchText, {
   String source = _stableDiffusionFp8PatchPath,
 }) {
-  // A deleted line can also contain the opening or closing delimiter.
-  final postImage = const LineSplitter()
+  final additions = const LineSplitter()
       .convert(patchText)
-      .where(
-        (line) =>
-            line.startsWith(' ') ||
-            (line.startsWith('+') && !line.startsWith('+++ ')),
-      )
-      .map((line) => line.substring(1))
+      .where((line) => line.startsWith('+') && !line.startsWith('+++ '))
       .join('\n');
-  const initializer = 'for (const char* suffix : {';
-  final start = postImage.indexOf(initializer);
-  final end = start < 0 ? -1 : postImage.indexOf('})', start);
-  final label = '$source ($stableDiffusionReleaseTag)';
-  if (end < 0) {
-    throw FormatException(
-      '$label has no complete FP8 lookup-table initializer.',
-    );
+  for (final required in ['load_fp8_params_as_f16', 'GGML_TYPE_F16']) {
+    if (!additions.contains(required)) {
+      throw FormatException(
+        '$source ($stableDiffusionReleaseTag) does not add $required.',
+      );
+    }
   }
-  final nativeSuffixes = RegExp(r'"(\.[^"]+\.weight)"')
-      .allMatches(postImage.substring(start + initializer.length, end))
-      .map((match) => match.group(1)!)
-      .toSet();
-  if (nativeSuffixes.isEmpty) {
-    throw FormatException(
-      '$label has no suffixes in its FP8 lookup-table initializer.',
-    );
-  }
-  final dartSuffixes = fp8LookupTableSuffixes.toSet();
-  if (dartSuffixes.length != fp8LookupTableSuffixes.length) {
-    throw FormatException(
-      '$label: Dart lists duplicate FP8 lookup-table suffixes.',
-    );
-  }
-  final missing = nativeSuffixes.difference(dartSuffixes).toList()..sort();
-  final extra = dartSuffixes.difference(nativeSuffixes).toList()..sort();
-  if (missing.isNotEmpty || extra.isNotEmpty) {
-    final details = [
-      if (missing.isNotEmpty) 'missing in Dart: ${missing.join(', ')}',
-      if (extra.isNotEmpty) 'extra in Dart: ${extra.join(', ')}',
-    ];
-    throw FormatException(
-      '$label FP8 lookup-table suffixes differ: ${details.join('; ')}.',
-    );
-  }
-  return nativeSuffixes;
 }
 
 /// Returns one problem per pinned bundle whose digest is missing from, or
@@ -567,13 +531,12 @@ Future<int> run(
     final patchText = fp8PatchPath == null
         ? await (fetch?.call(fp8PatchUrl) ?? fetchSha256Sums(fp8PatchUrl))
         : File(fp8PatchPath).readAsStringSync();
-    final suffixes = verifyStableDiffusionFp8LookupTableSuffixes(
+    verifyStableDiffusionFp8Patch(
       patchText,
       source: fp8PatchPath ?? fp8PatchUrl.toString(),
     );
     out.writeln(
-      'fp8LookupTableSuffixes matches $stableDiffusionReleaseTag '
-      '$_stableDiffusionFp8PatchPath (${suffixes.length} suffixes).',
+      '$stableDiffusionReleaseTag carries $_stableDiffusionFp8PatchPath.',
     );
   } on Exception catch (error) {
     err.writeln(

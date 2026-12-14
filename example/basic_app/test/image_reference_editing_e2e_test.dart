@@ -42,7 +42,7 @@ void main() {
   final clipL = environment['LLAMADART_REFERENCE_EDIT_CLIP_L'];
   final t5xxl = environment['LLAMADART_REFERENCE_EDIT_T5XXL'];
   test(
-    'v0.4.0 refuses the historical FLUX.1 Kontext reference edit on Metal',
+    'v0.5.0 refuses the historical FLUX.1 Kontext reference edit on Metal',
     () async {
       final engine = await ImageGenerationEngine.load(
         ImageGenerationModel(

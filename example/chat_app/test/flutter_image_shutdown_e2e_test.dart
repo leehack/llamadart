@@ -12,7 +12,7 @@ import 'package:test/test.dart';
 
 /// Tests actual Flutter engine shutdown during a native load or an active
 /// generation. The native observer registers an ordinary host C exit callback
-/// and buffers C stdout. Its native load-progress callback never enters Dart.
+/// and buffers C stdout. Image load readiness comes from the runtime log.
 /// Set FLUTTER_SHUTDOWN_HEADERS to the exact runtime's extracted header bundle.
 void main() {
   final env = Platform.environment;
@@ -83,7 +83,11 @@ void main() {
       }
       observer = await _compileObserver(headers);
     });
-    for (final work in ['image-loading', 'image-generating']) {
+    for (final work in [
+      'image-loading',
+      'image-generating',
+      'image-loading-before-create',
+    ]) {
       test(work, () async {
         final dart = p.join(Platform.environment['FLUTTER_ROOT']!, 'bin/dart');
         for (var repeat = 0; repeat < runs; repeat++) {
@@ -103,6 +107,15 @@ void main() {
             model!,
             observer,
           ], environment);
+          if (work == 'image-loading-before-create') {
+            expect(result.exitCode, isNot(0));
+            expect(
+              result.stderr,
+              contains('Shutdown requested before native image create began.'),
+            );
+            expect(result.stdout, isNot(contains('IMAGE_VM_SHUTDOWN_REQUEST')));
+            continue;
+          }
           expect(
             result.exitCode,
             0,
@@ -318,7 +331,7 @@ Future<void> _run(
   try {
     final wait = Stopwatch()..start();
     final marker = (work == 'image-loading')
-        ? 'FLUTTER_SHUTDOWN_IMAGE_LOAD_PROGRESS'
+        ? 'FLUTTER_SHUTDOWN_IMAGE_CREATE_IN_FLIGHT'
         : 'FLUTTER_SHUTDOWN_READY image-generating';
     while (!output.toString().contains(marker)) {
       if (code != null ||

@@ -8,8 +8,6 @@ import 'dart:typed_data';
 
 import 'package:test/test.dart';
 
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
-    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_image_worker.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
@@ -73,8 +71,9 @@ List<String> _logReads(int messages) => [
 ];
 
 const _loadCalls = [
-  'sd_ctx_params_init',
-  'sd_dart_new_sd_ctx',
+  'sd_ctx_opt_create',
+  'sd_dart_ctx_create_v2',
+  'sd_opt_free+held',
   'sd_ctx_supports_image_generation+held',
   'sd_get_model_version_name+held',
 ];
@@ -103,10 +102,11 @@ final _reloadFailure = isA<LlamaInferenceException>().having(
 );
 
 const _generateCalls = [
-  'sd_img_gen_params_init+held',
-  'sd_dart_generate_image+held',
+  'sd_img_gen_opt_create+held',
+  'sd_dart_generate_image_v2+held',
   'sd_dart_last_error',
-  'free_sd_images+held',
+  'sd_result_free+held',
+  'sd_opt_free+held',
 ];
 
 // Real generation needs the opt-in runtime, which the root package does not
@@ -181,7 +181,7 @@ void main() {
         await runtime.flush();
         expect(
           runtime.calls('worker'),
-          contains('sd_dart_new_sd_ctx_intrinsic_tiny_v1'),
+          contains('sd_dart_ctx_create_intrinsic_tiny_v2'),
         );
         expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
       },
@@ -250,7 +250,7 @@ void main() {
         expect(
           runtime
               .calls('worker')
-              .any((call) => call.contains('sd_dart_new_sd_ctx')),
+              .any((call) => call.contains('sd_dart_ctx_create_v2')),
           isTrue,
         );
         await worker.dispose();
@@ -268,7 +268,7 @@ void main() {
           ),
         );
         await runtime.flush();
-        expect(runtime.calls('worker'), contains('sd_dart_new_sd_ctx'));
+        expect(runtime.calls('worker'), contains('sd_dart_ctx_create_v2'));
         await metal.dispose();
       },
       skip: !(Platform.isMacOS || Platform.isIOS),
@@ -302,7 +302,7 @@ void main() {
             await runtime.flush();
             expect(
               runtime.calls('worker'),
-              contains('sd_dart_new_sd_ctx'),
+              contains('sd_dart_ctx_create_v2'),
               reason: '$model $backend',
             );
             await worker.dispose();
@@ -413,6 +413,7 @@ void main() {
         timers.poll();
         runtime.resume();
         expect(await generation, isNull);
+        expect(runtime.liveInputTensors, 0);
         runtime.pauseAfter = -1;
         await worker.generate(_request(), (_, _) {});
         expect(runtime.imageInputSnapshot().take(10), everyElement(0));
@@ -421,7 +422,7 @@ void main() {
           runtime
               .calls('worker')
               .where((c) => c.startsWith('sd_dart_generate_image')),
-          everyElement('sd_dart_generate_image+held'),
+          everyElement('sd_dart_generate_image_v2+held'),
         );
       },
     );
@@ -479,8 +480,8 @@ void main() {
               .calls('worker')
               .where((c) => c.startsWith('sd_dart_generate_image')),
           [
-            'sd_dart_generate_image_required_loras_v1:2+held',
-            'sd_dart_generate_image+held',
+            'sd_dart_generate_image_required_loras_v2:2+held',
+            'sd_dart_generate_image_v2+held',
           ],
         );
       });
@@ -490,6 +491,15 @@ void main() {
         runtime.modelVersion = 'SD 1.x';
         final worker = await start(config: loraConfig);
         for (final (line, id) in [
+          for (final reason in [
+            'applied no tensor to the model',
+            'is a high-noise LoRA, which image generation does not apply',
+            'cannot be inspected',
+            'has no diffusion or text-encoder tensors',
+            'cannot be loaded',
+            'matches no model weight',
+          ])
+            ("required LoRA '/models/lcm.safetensors' $reason", 'lcm'),
           (
             'required LoRA applied no tensor to the model: '
                 '/models/style.safetensors',
@@ -671,8 +681,8 @@ void main() {
         expect(
           runtime.calls('worker'),
           containsAllInOrder([
-            'sd_dart_new_sd_ctx',
-            'sd_ctx_has_control_net+held',
+            'sd_dart_ctx_create_v2',
+            'sd_dart_ctx_has_control_net_v2+held',
           ]),
         );
         final rgb = Uint8List.fromList(
@@ -713,34 +723,41 @@ void main() {
         expect(runtime.controlInputSnapshot().take(5), everyElement(0));
       });
 
-      test('a ControlNet compute failure fails the generation instead of '
-          'returning an uncontrolled image', () async {
-        runtime.modelVersion = 'SD 1.x';
-        final worker = await start(config: controlConfig);
-        runtime
-          ..generationErrors =
-              'diffusion_engine.cpp:2392 - controlnet compute failed'
-          ..returnImagesDespiteError = true;
-        final image = ImageEditingPixels.rgb(
-          width: 64,
-          height: 64,
-          pixels: Uint8List(64 * 64 * 3),
-        );
-        await expectLater(
-          worker.generate(controlRequest(image), (_, _) {}),
-          throwsA(
-            isA<LlamaInferenceException>().having(
-              (error) => error.message,
-              'message',
-              allOf(contains('ControlNet'), contains('control image')),
+      test(
+        'a non-OK ControlNet residual failure surfaces only for control requests',
+        () async {
+          runtime.modelVersion = 'SD 1.x';
+          final worker = await start(config: controlConfig);
+          runtime.generationErrors = 'ControlNet did not return residuals';
+          final image = ImageEditingPixels.rgb(
+            width: 64,
+            height: 64,
+            pixels: Uint8List(64 * 64 * 3),
+          );
+          await expectLater(
+            worker.generate(controlRequest(image), (_, _) {}),
+            throwsA(
+              isA<LlamaInferenceException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('ControlNet'),
+                  contains('failed the generation'),
+                ),
+              ),
             ),
-          ),
-        );
-        runtime.generationErrors = null;
-        expect(await worker.generate(controlRequest(image), (_, _) {}), [
-          isA<GeneratedImage>(),
-        ]);
-      });
+          );
+          expect(await worker.generate(_request(), (_, _) {}), isNull);
+          runtime.returnImagesDespiteError = true;
+          expect(await worker.generate(controlRequest(image), (_, _) {}), [
+            isA<GeneratedImage>(),
+          ]);
+          runtime.generationErrors = null;
+          expect(await worker.generate(controlRequest(image), (_, _) {}), [
+            isA<GeneratedImage>(),
+          ]);
+        },
+      );
 
       test('direct worker refuses control input without a proven ControlNet, '
           'its log or the SD 1.x family, before generation', () async {
@@ -763,7 +780,7 @@ void main() {
           if (kind == 'no file') {
             expect(
               runtime.calls('worker'),
-              isNot(contains('sd_ctx_has_control_net+held')),
+              isNot(contains('sd_dart_ctx_has_control_net_v2+held')),
             );
           }
           runtime.clearCalls();
@@ -852,7 +869,6 @@ void main() {
         );
         await runtime.imageInputHeld();
         expect(runtime.referenceInputSnapshot(), original);
-        expect(runtime.lastReferenceArgs, 'preset=flux_kontext');
         rgb.fillRange(0, rgb.length, 0);
         reference.pixels.fillRange(0, rgb.length, 255);
         worker.cancel();
@@ -862,6 +878,7 @@ void main() {
         timers.poll();
         runtime.resume();
         expect(await generation, isNull);
+        expect(runtime.liveInputTensors, 0);
         runtime.pauseAfter = -1;
         final images = await worker.generate(
           referenceRequest([reference]),
@@ -871,15 +888,15 @@ void main() {
           [for (final image in images!) (image.width, image.height)],
           [(64, 128)],
         );
+        expect(runtime.liveInputTensors, 0);
         await worker.generate(_request(), (_, _) {});
         expect(runtime.referenceInputSnapshot(), everyElement(0));
-        expect(runtime.lastReferenceArgs, isNull);
         await runtime.flush();
         expect(
           runtime
               .calls('worker')
               .where((c) => c.startsWith('sd_dart_generate_image')),
-          everyElement('sd_dart_generate_image+held'),
+          everyElement('sd_dart_generate_image_v2+held'),
         );
       });
 
@@ -993,7 +1010,7 @@ void main() {
           (enabled, width, height, steps, scale, sigmas, modelPath),
           (true, 128, 192, 2, 0.0, 0, 0),
         );
-        expect(upscaler, sd.sd_hires_upscaler_t.SD_HIRES_UPSCALER_LATENT.value);
+        expect(upscaler, 1);
         expect(strength, closeTo(0.55, 0.000001));
         expect(progress, [
           ..._upstreamReports(steps: 3, count: 2),
@@ -1150,7 +1167,7 @@ void main() {
         expect(
           runtime
               .calls('worker')
-              .where((c) => c == 'sd_dart_generate_image+held')
+              .where((c) => c == 'sd_dart_generate_image_v2+held')
               .length,
           2,
         );
@@ -1510,9 +1527,10 @@ void main() {
         'sd_dart_progress_read',
       ]);
       expect(runtime.calls('worker'), [
-        'sd_img_gen_params_init+held',
-        'sd_dart_generate_image+held',
+        'sd_img_gen_opt_create+held',
+        'sd_dart_generate_image_v2+held',
         'sd_dart_last_error',
+        'sd_opt_free+held',
       ]);
       expect(progress, [(0, 4)]);
     });
@@ -1648,8 +1666,9 @@ void main() {
 
       expect(runtime.calls('caller'), _startCalls);
       expect(runtime.calls('worker'), [
-        'sd_ctx_params_init',
-        'sd_dart_new_sd_ctx',
+        'sd_ctx_opt_create',
+        'sd_dart_ctx_create_v2',
+        'sd_opt_free',
         'sd_dart_last_error',
       ]);
     });
@@ -1693,8 +1712,9 @@ void main() {
       await runtime.flush();
 
       expect(runtime.calls('worker'), [
-        'sd_ctx_params_init',
-        'sd_dart_new_sd_ctx',
+        'sd_ctx_opt_create',
+        'sd_dart_ctx_create_v2',
+        'sd_opt_free+held',
         'sd_ctx_supports_image_generation+held',
         'sd_dart_exit_free',
       ]);
@@ -1710,8 +1730,8 @@ void main() {
             'message',
             allOf(
               contains('sd_dart_progress_read'),
-              contains('sd_dart_new_sd_ctx'),
-              contains('stable-diffusion-native v0.2.0-1 or later'),
+              contains('sd_dart_ctx_create_v2'),
+              contains('stable-diffusion-native v0.5.0 or later'),
             ),
           ),
         ),
@@ -1734,7 +1754,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              contains('560-byte sd_img_gen_params_t ABI'),
+              contains('v2 image API'),
             ),
           ),
         );
@@ -1755,8 +1775,9 @@ void main() {
       await runtime.flush();
 
       expect(runtime.calls('worker'), [
-        'sd_img_gen_params_init+held',
-        'sd_dart_generate_image+held',
+        'sd_img_gen_opt_create+held',
+        'sd_dart_generate_image_v2+held',
+        'sd_opt_free+held',
         'uncaught generation error+held',
       ]);
     });
@@ -1780,8 +1801,9 @@ void main() {
       await runtime.flush();
 
       expect(runtime.calls('worker'), [
-        'sd_img_gen_params_init+held',
-        'sd_dart_generate_image+held',
+        'sd_img_gen_opt_create+held',
+        'sd_dart_generate_image_v2+held',
+        'sd_opt_free+held',
         'uncaught generation error+held',
       ]);
       expect(runtime.calls('caller'), ['sd_dart_progress_read:mark']);
@@ -1802,9 +1824,10 @@ void main() {
         );
         await runtime.flush();
         expect(runtime.calls('worker'), [
-          'sd_img_gen_params_init+held',
-          'sd_dart_generate_image+held',
+          'sd_img_gen_opt_create+held',
+          'sd_dart_generate_image_v2+held',
           'sd_dart_last_error',
+          'sd_opt_free+held',
         ]);
 
         runtime
@@ -1820,6 +1843,62 @@ void main() {
       });
     }
 
+    test(
+      'an invalid option names only its key and leaves the context usable',
+      () async {
+        final worker = await loaded();
+        runtime.rejectPromptOption = true;
+        await expectLater(
+          worker.generate(_request(), (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('prompt (SD_STATUS_UNKNOWN_KEY)'),
+                isNot(contains('a red fox')),
+              ),
+            ),
+          ),
+        );
+        await runtime.flush();
+        expect(runtime.calls('worker'), [
+          'sd_img_gen_opt_create+held',
+          'sd_opt_free+held',
+        ]);
+        runtime.rejectPromptOption = false;
+        expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+      },
+    );
+
+    test(
+      'rejects a result with the wrong byte length and frees it once',
+      () async {
+        final worker = await loaded();
+        runtime.badResultSize = true;
+        expect(await worker.generate(_request(), (_, _) {}), isNull);
+        await runtime.flush();
+        expect(runtime.calls('worker'), _generateCalls);
+      },
+    );
+
+    test('native cancellation wins over a recorded backend error', () async {
+      final worker = await loaded();
+      runtime
+        ..generationErrors = _backendInErrorState
+        ..returnImagesDespiteError = true
+        ..pauseAfter = 2;
+      final generation = worker.generate(_request(steps: 4), (_, _) {});
+      await runtime.pausedIn(generation);
+      worker.cancel();
+      runtime.resume();
+      expect(await generation, isNull);
+      runtime
+        ..generationErrors = null
+        ..pauseAfter = -1;
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+    });
+
     test('a generation that fails for another reason returns null, and the '
         'next one runs', () async {
       final worker = await loaded();
@@ -1830,9 +1909,10 @@ void main() {
       expect(await worker.generate(_request(), (_, _) {}), isNull);
       await runtime.flush();
       expect(runtime.calls('worker'), [
-        'sd_img_gen_params_init+held',
-        'sd_dart_generate_image+held',
+        'sd_img_gen_opt_create+held',
+        'sd_dart_generate_image_v2+held',
         'sd_dart_last_error',
+        'sd_opt_free+held',
       ]);
 
       runtime.generationErrors = null;
@@ -2132,8 +2212,9 @@ void main() {
         await runtime.flush();
 
         expect(runtime.calls('worker'), [
-          'sd_ctx_params_init',
-          'sd_dart_new_sd_ctx',
+          'sd_ctx_opt_create',
+          'sd_dart_ctx_create_v2',
+          'sd_opt_free',
           'sd_dart_last_error',
           ..._logReads(1),
         ]);
@@ -2157,8 +2238,9 @@ void main() {
         await runtime.flush();
 
         expect(runtime.calls('worker'), [
-          'sd_ctx_params_init',
-          'sd_dart_new_sd_ctx',
+          'sd_ctx_opt_create',
+          'sd_dart_ctx_create_v2',
+          'sd_opt_free+held',
           'sd_ctx_supports_image_generation+held',
           'sd_dart_exit_free',
           ..._logReads(1),
@@ -2177,8 +2259,9 @@ void main() {
         expect(await worker.generate(_request(), (_, _) {}), isNull);
         await runtime.flush();
         expect(runtime.calls('worker'), [
-          'sd_img_gen_params_init+held',
-          'sd_dart_generate_image+held',
+          'sd_img_gen_opt_create+held',
+          'sd_dart_generate_image_v2+held',
+          'sd_opt_free+held',
         ]);
       });
 
@@ -2228,8 +2311,9 @@ void main() {
         await runtime.flush();
 
         expect(runtime.calls('worker'), [
-          'sd_ctx_params_init',
-          'sd_dart_new_sd_ctx',
+          'sd_ctx_opt_create',
+          'sd_dart_ctx_create_v2',
+          'sd_opt_free',
         ]);
       });
     });

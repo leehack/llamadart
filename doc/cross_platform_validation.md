@@ -1169,10 +1169,13 @@ and must match the receipt, as must the optional `rounds` and
 `measured_per_load`. The optional `expected_refusals` lists the variants its
 devices may see refused by the load-time memory check
 (`IMAGE_SETTINGS_EXPECTED_REFUSALS`), for a device-specific profile whose
-expected outcome is a refusal. The shipped profiles list none: they run on
-phones that must measure every variant. The variants are split over several runs to stay
-inside a 20-minute Test Lab run on Android, and on iOS inside the few minutes
-an XCTest run tolerates before its first test case (see the chat app README). They live outside
+expected outcome is a refusal. The SE3 profiles isolate two SD-Turbo conditions.
+`image-settings-se3-turbo` turns the load-time memory estimate off for the
+iOS harness and measures two images per load.
+`image-settings-se3-default-refusal` keeps it on, verifies the typed SD-Turbo
+refusal, and measures SDXS as the positive control. The variants are split
+across runs to fit the Android Test Lab timeout and the iOS XCTest startup
+timeout (see the chat app README). They live outside
 `assets/profiles/` because that directory is bundled into the QA app and every
 file in it must parse as a text profile; an ID names one file in either
 directory. Each profile locks exactly the chat app's SDXS model (a settings profile
@@ -1203,15 +1206,24 @@ settings profile) instead of `files/validation`.
 iOS Test Lab does not collect the app cache directory the test writes to, so
 the XCTest runner attaches the latest `image_generation_e2e/run-*` and
 `image_settings/run-*` receipts, journals and PNGs (each at most 16 MiB) to
-the result; collection exports them on macOS.
-Collection then grades with the maintained image verifier
-(`verifyImageEvidence`) instead of the text report and writes
-`report/image-verdict.json`. It verifies only when exactly one run's evidence
-was collected and the receipt matches the bundle: its exact clean source
+the result. Collection exports them on macOS. For DDP iOS, XCTest logs the
+receipt only after the Dart harness has verified its PNG files on the phone.
+The collector reads the single execution's `system.log` and checks the
+ordered `LLAMADART_IMAGE_V1` receipt chunks, the SHA-256 of the reassembled
+receipt, one indexed SHA-256 per measured image (plus the screenshot for the
+image screen profile), positive process-footprint samples, and a final
+`ALL_STEPS_DONE` record. It rejects a missing, duplicate, partial or
+inconsistent transcript. The report identifies this transport as
+`ddp-ios-system-log`. The host verifies the logged digests against the
+receipt; the PNG byte checks for this transport run on the phone.
+
+Collection writes `report/image-verdict.json` after checking that exactly one
+run's evidence was collected and that the receipt matches its exact clean source
 commit, the profile's backend device (`CPU` or `MTL0`), the bundle's
-`stable_diffusion_tag`, the profile's model lock, seed 42 and 512x512, with
-both PNGs structurally valid and matching the receipt's sizes and SHA256.
-A settings receipt is graded by `verifyImageSettingsEvidence` against the
+`stable_diffusion_tag`, the profile's model lock, seed 42 and 512x512. On
+Android and iOS Test Lab the collector also rereads the PNG bytes and checks
+their structure, sizes, and SHA-256 against the receipt.
+A settings receipt is graded against the
 same identity and the profile's three model locks: its summary must be the one
 its per-load records give, every variant must have loaded each arm once per
 round with `measured_per_load` images per load, or been refused once by the

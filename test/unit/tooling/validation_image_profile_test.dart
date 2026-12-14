@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../example/chat_app/integration_test/support/image_evidence.dart';
+import '../../../example/chat_app/integration_test/support/image_log_evidence.dart';
 import '../../../example/chat_app/integration_test/support/image_settings_evidence.dart';
 import '../../../tool/testing/validation/bundle.dart';
 import '../../../tool/testing/validation/collect.dart';
@@ -140,6 +141,11 @@ void main() {
             )
             .toString(),
         'settings': {
+          if (target == 'ddp-ios') ...{
+            'device': 'iphonese3-26-3',
+            'test_timeout_minutes': 15,
+            'usd_per_minute': 0.083,
+          },
           'device_model': 'SC-51E',
           'device_version': '36',
           'quota': {
@@ -181,6 +187,43 @@ void main() {
         }
       }
     });
+
+    test(
+      'scopes the SE3 memory bypass and preserves the default refusal profile',
+      () {
+        final bypass = _profile('image-settings-se3-turbo');
+        expect(
+          () => requireImageGenerationProfile(bypass, 'ios'),
+          returnsNormally,
+        );
+        expect(
+          imageProfileDefines(bypass),
+          containsAll([
+            'IMAGE_SETTINGS_CHECK_MEMORY=false',
+            'IMAGE_SETTINGS_MEASURED=2',
+          ]),
+        );
+        expect(
+          () => requireImageGenerationProfile({
+            ..._profile('image-settings-metal-vae'),
+            'check_memory': false,
+          }, 'ios'),
+          throwsFormatException,
+        );
+        final normal = _profile('image-settings-se3-default-refusal');
+        expect(
+          () => requireImageGenerationProfile(normal, 'ios'),
+          returnsNormally,
+        );
+        expect(
+          imageProfileDefines(normal),
+          allOf(
+            contains('IMAGE_SETTINGS_EXPECTED_REFUSALS=sd_turbo_vae'),
+            isNot(contains('IMAGE_SETTINGS_CHECK_MEMORY=false')),
+          ),
+        );
+      },
+    );
 
     test('reject a changed lock, kind, backend or shape', () {
       final base = _profile('image-sdxs-cpu');
@@ -238,6 +281,8 @@ void main() {
         'image-settings-metal.json',
         'image-settings-metal-taesd.json',
         'image-settings-metal-vae.json',
+        'image-settings-se3-default-refusal.json',
+        'image-settings-se3-turbo.json',
       });
       expect(text.intersection(image), isEmpty);
       expect(
@@ -884,6 +929,48 @@ void main() {
       );
     });
 
+    test('grades the iOS app log spool without exported PNGs', () async {
+      const id = 'image-sdxs-metal';
+      await sealBundle(id);
+      final source = Directory(p.join(scratch.path, 'device-cache'));
+      final manifest = await writeImageEvidence(
+        directory: source,
+        generatedPng: png(512, 512),
+        screenPng: png(8, 14),
+        metadata: {
+          ...receipt(backend: 'MTL0'),
+          'os': 'ios',
+          'memory': {
+            'source': 'phys_footprint',
+            'baseline_bytes': 2,
+            'sampled_peak_bytes': 4,
+            'peak_bytes': 4,
+            'end_bytes': 3,
+            'samples': 10,
+          },
+        },
+      );
+      await writeImageLogEvidence(source, manifest);
+      final spool = File(p.join(source.path, 'ddp-image-evidence.log'));
+      final log = File(
+        p.join(
+          run.path,
+          'remote-results/session-test/job-000/execution-000/system.log',
+        ),
+      )..createSync(recursive: true);
+      final transcript = spool
+          .readAsLinesSync()
+          .map((line) => 'RunnerTests[42:7] $line')
+          .join('\n');
+      log.writeAsStringSync(transcript);
+      final selected = plan(id, target: 'ddp-ios');
+      expect(await assess(selected), isTrue);
+      expect(verdict()['evidence']['memory']['peak_bytes'], 4);
+      log.writeAsStringSync('$transcript\n$transcript');
+      expect(await assess(selected), isFalse, reason: 'duplicate transcript');
+      expect(verdict()['reason'], contains('Unexpected image log record'));
+    });
+
     test('rejects incomplete, repeated or mixed iOS attachments', () async {
       for (final (name, names, alsoPulled) in [
         (
@@ -1141,6 +1228,8 @@ void main() {
           receipt: {
             'source_commit': commit,
             'source_dirty': false,
+            'os': backend == 'MTL0' ? 'ios' : 'android',
+            'check_memory': true,
             'runtime_tag': stableDiffusionReleaseTag,
             'model_locks': [
               for (final model in _profile('image-settings-cpu')['models'])
@@ -1179,7 +1268,14 @@ void main() {
                       'generations': [
                         {'wall_ms': 3, 'sha256': hash},
                       ],
-                      'memory': {'peak_bytes': 4},
+                      'memory': {
+                        'source': 'phys_footprint',
+                        'baseline_bytes': 2,
+                        'sampled_peak_bytes': 4,
+                        'peak_bytes': 4,
+                        'end_bytes': 3,
+                        'samples': 10,
+                      },
                     },
             ],
           },
@@ -1213,6 +1309,70 @@ void main() {
                 ).readAsStringSync(),
               )
               as Map<String, dynamic>;
+
+      test('DDP iOS binds logged image digests, count, memory and completion '
+          'to the verified receipt', () async {
+        const id = 'image-settings-metal-vae';
+        await sealBundle(id);
+        final source = Directory(p.join(scratch.path, 'device-cache'));
+        await write(source, backend: 'MTL0', variants: ['sd_turbo_vae']);
+        final receipt = File(p.join(source.path, imageSettingsReceiptName));
+        final manifest = jsonDecode(receipt.readAsStringSync()) as Map;
+        final log = File(
+          p.join(
+            run.path,
+            'remote-results/session-test/job-000/execution-000/system.log',
+          ),
+        )..createSync(recursive: true);
+        final digest = sha256.convert(png).toString();
+        void emit(
+          List<String> digests, {
+          bool complete = true,
+          Map<Object?, Object?>? override,
+        }) {
+          final bytes = utf8.encode(jsonEncode(override ?? manifest));
+          final encoded = base64Encode(bytes);
+          log.writeAsStringSync(
+            [
+              'RunnerTests[42:7] LLAMADART_IMAGE_V1 BEGIN',
+              for (var i = 0; i < encoded.length; i += 480)
+                'RunnerTests[42:7] LLAMADART_IMAGE_V1 RECEIPT ${i ~/ 480} '
+                    '${encoded.substring(i, i + 480 > encoded.length ? encoded.length : i + 480)}',
+              for (final (i, hash) in digests.indexed)
+                'RunnerTests[42:7] LLAMADART_IMAGE_V1 IMAGE $i $hash',
+              if (complete)
+                'RunnerTests[42:7] LLAMADART_IMAGE_V1 ALL_STEPS_DONE '
+                    '${sha256.convert(bytes)}',
+            ].join('\n'),
+          );
+        }
+
+        final selected = plan(id, target: 'ddp-ios');
+        emit(List.filled(3, digest));
+        expect(await assess(selected), isTrue);
+        expect(verdict()['evidence_transport'], 'ddp-ios-system-log');
+        expect(verdict()['evidence']['summary'], hasLength(3));
+        expect(
+          await assess(plan(id)),
+          isFalse,
+          reason: 'file route needs PNGs',
+        );
+
+        for (final (digests, complete, message) in [
+          ([digest, '', digest], true, 'Invalid logged image digest'),
+          ([digest, digest], true, 'Logged image count mismatch'),
+          (List.filled(3, digest), false, 'missing ALL_STEPS_DONE'),
+          ([digest, 'e' * 64, digest], true, 'Logged image digest mismatch'),
+        ]) {
+          emit(digests, complete: complete);
+          expect(await assess(selected), isFalse, reason: message);
+          expect(verdict()['reason'], contains(message));
+        }
+        ((manifest['loads'] as List).first as Map).remove('memory');
+        emit(List.filled(3, digest), override: manifest);
+        expect(await assess(selected), isFalse);
+        expect(verdict()['reason'], contains('memory samples'));
+      });
 
       test('verifies a pulled Android receipt and records the table', () async {
         await sealBundle('image-settings-cpu');

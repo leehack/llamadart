@@ -186,9 +186,8 @@ bool _isFp8(ImageModelTensor tensor) =>
     tensor.ggufType == 43 ||
     tensor.ggufType == 44;
 
-/// Lookup-table suffixes from stable-diffusion-native's
-/// `patches/fp8_metal_f16_load.patch`, verified by
-/// `tool/testing/check_native_release_digests.dart`.
+/// Weight names used to estimate FP8 lookup-table promotion to F16 on Metal.
+/// The native runtime identifies these tensors by their registered operators.
 const List<String> fp8LookupTableSuffixes = [
   '.token_embedding.weight',
   '.shared.weight',

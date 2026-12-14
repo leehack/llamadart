@@ -61,6 +61,7 @@ import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/models/image_model_profile.dart';
 import 'package:llamadart_chat_example/services/image_model_service.dart';
 
+import 'support/image_log_evidence.dart';
 import 'support/image_settings_evidence.dart';
 import 'support/process_peak_memory.dart';
 
@@ -79,6 +80,10 @@ const _deviceDefine = String.fromEnvironment(
   defaultValue: 'auto',
 );
 const _variantsDefine = String.fromEnvironment('IMAGE_SETTINGS_VARIANTS');
+const _checkMemory = bool.fromEnvironment(
+  'IMAGE_SETTINGS_CHECK_MEMORY',
+  defaultValue: true,
+);
 const _expectedRefusalsDefine = String.fromEnvironment(
   'IMAGE_SETTINGS_EXPECTED_REFUSALS',
 );
@@ -97,6 +102,14 @@ void _log(Map<String, Object?> record) =>
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  if (!_checkMemory &&
+      (!Platform.isIOS ||
+          _deviceDefine != 'auto' ||
+          _variantsDefine != 'sd_turbo_vae')) {
+    throw StateError(
+      'The memory bypass is scoped to the iOS SD-Turbo diagnostic.',
+    );
+  }
 
   testWidgets('compares automatic image settings with overrides', (
     tester,
@@ -164,6 +177,7 @@ void main() {
       'runtime_devices': runtime.deviceNames,
       'runtime_backend': runtime.backendName,
       'device': _deviceDefine,
+      'check_memory': _checkMemory,
       'variants': variants,
       'expected_refusals': [
         if (_expectedRefusalsDefine.isNotEmpty)
@@ -266,6 +280,7 @@ void main() {
               model,
               params: ImageModelParams(
                 device: device,
+                checkMemory: _checkMemory,
                 flashAttention: settings.flashAttention,
                 vaeDirectConvolution: settings.vaeDirectConvolution,
               ),
@@ -351,6 +366,7 @@ void main() {
     for (final row in manifest['summary'] as List) {
       record({'type': 'summary', ...row as Map<String, dynamic>});
     }
+    if (Platform.isIOS) await writeImageLogEvidence(directory, manifest);
     record({'type': 'evidence', 'directory': directory.path});
   });
 }

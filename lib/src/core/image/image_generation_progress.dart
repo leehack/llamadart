@@ -3,8 +3,9 @@ import 'image_generation_events.dart';
 /// Labels stable-diffusion.cpp progress callbacks with a phase.
 ///
 /// The runtime reports every kind of progress through one
-/// `(step, steps)` callback with no phase: sampling steps, tensors loaded
-/// lazily, and VAE tiles. The labels are derived from the call sequence:
+/// `(step, steps)` callback with no phase. The v0.5.0 native runtime
+/// reports sampling steps; drivers can also report loading and tiles. The
+/// labels are derived from the call sequence:
 ///
 /// - Generation starts in [ImageGenerationPhase.encodingPrompt]; the runtime
 ///   reports nothing while it encodes the prompt.
@@ -13,7 +14,7 @@ import 'image_generation_events.dart';
 ///   starts and `k/steps` after step `k`.
 /// - When the last image's pass reports `steps/steps`, a
 ///   [ImageGenerationPhase.decoding] event follows with `0/imageCount`; the
-///   runtime reports no decoding progress unless it decodes in tiles.
+///   event marks the start of decoding.
 /// - Any other callback is [ImageGenerationPhase.decoding] once every image
 ///   is sampled (tiled VAE decode) and [ImageGenerationPhase.loading] before
 ///   that (lazy tensor loading, which reports tensor counts).
@@ -24,9 +25,8 @@ import 'image_generation_events.dart';
 /// derives from the hires steps and strength, and decoding follows the last
 /// image's second pass.
 ///
-/// The engine loads weights eagerly, so loading callbacks do not occur in
-/// practice. A lazily loaded tensor group whose size equals the step count
-/// would be mislabelled as sampling.
+/// A driver loading report whose total equals the step count is labelled
+/// as sampling.
 final class ImageGenerationProgressTracker {
   /// Resolved sampling steps per image.
   final int steps;

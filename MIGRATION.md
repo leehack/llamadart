@@ -2,6 +2,16 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.28.x` -> `0.29.0`: Stable Diffusion v2 runtime
+
+- Native image generation requires `stable-diffusion-native` `v0.5.0`.
+  Rebuild any app with a native runtime override. Upgrade the Apple SwiftPM
+  image companion with core.
+- The native runtime reports sampling steps. The engine emits a decoding
+  transition after sampling; native weight-loading and tile counts are gone.
+- A failed ControlNet pass fails generation. The required-LoRA path refuses
+  adapters containing only VAE or TAESD tensors and high-noise adapters.
+
 ## `0.27.x` -> `0.28.0`: Apple companions and native runtime updates
 
 - Upgrade core and all installed Apple SwiftPM companions together. The

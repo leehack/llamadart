@@ -1,8 +1,9 @@
 # Original SD24 load/generation diagnostic
 
 This private, local-only harness extends the maintained image-container
-qualification. It is a proposed PR41 diagnostic, not final-published-runtime
-qualification or evidence that SD24 is closed. No runtime/model download occurs.
+diagnostic. It admits the reviewed PR41 artifact and the exact published
+v0.5.0 release described below. A run requires local copies of the locked model
+files and runtime. The outcome is evidence for the six fixed cases.
 The patch-specific local-report exception is approved and merged. The upstream
 ZIP report stays local; this harness does not post it or change the general
 patch-retirement policy.
@@ -117,7 +118,7 @@ context construction; root prehashes that expected file. The operator also
 refuses loader search/preload override variables. Run it from a clean loader
 environment (unset DYLD/LD search/preload overrides).
 Public `dladdr` identifies the address of
-the actual default native-asset `sd_dart_new_sd_ctx` export before model load,
+the actual default native-asset context-creation export before model load,
 and its mapped-file SHA must match before runtime probing or model load. Native `dladdr` identifies its linked
 export; the operator verifies that exact path/file hash. Public CPU/family and
 runtime-version observations and native family logs are retained. This is
@@ -132,6 +133,29 @@ artifact 13249907568. Its raw macOS arm64 library SHA is
 `3c371373a9d91599c44a1301c3a3b8c3dca629c1b0cbfb3c1cf687bde4a3a5c8`.
 The independent static artifact review is accepted for separately admitted PR
 diagnostics only; it authorizes no model execution or final release claim.
+
+## Published v0.5.0 lane
+
+Use schema 2 with scope `published-v050-original-mode-diagnostic`.
+Set `ownerTag` to `v0.5.0` and `ownerCommit` to
+`fa19a7f98e26dc6f4900778589854e524577863d`. Replace the PR41
+`artifactRun` and `artifactId` fields with two path-and-SHA-256 bindings:
+
+- `releaseManifest` is the published `manifest.json` with SHA-256
+  `9fecba87104b8a52a495b065117f9ef8ccf2599e1bfdbc8a35cff734a8ebba55`.
+- `runtimeArchive` is the macOS arm64 runtime archive. The manifest entry
+  binds its size and SHA-256. Preflight hashes the dylib member directly from
+  that archive and requires both mapped libraries to match its bytes. Use
+  the extracted dylib directly for the public native-assets binding.
+
+Bind `artifactReview` to the JSON returned by
+`GH_HOST=github.com gh api repos/leehack/stable-diffusion-native/issues/comments/7677758729`
+and add its `url` field to the plan binding. Preflight checks the comment ID,
+author and body against the recorded owner audit. The archive and manifest
+provide the published byte identity. [PR #74 audit](https://github.com/leehack/stable-diffusion-native/pull/74#issuecomment-7677758729)
+
+The original model hashes, clean source check, settings, deadlines, and
+native/public pixel comparison apply to both schemas.
 
 ## Prepare and inspect
 
@@ -154,7 +178,7 @@ manifest, runtime/staging and resulting snapshot hashes. Do not invoke the
 hooks inside the six measured cases. The planned bindings/build receipts
 must be independently reviewed before execution.
 
-The local JSON plan has `schema:1`,
+The PR41 JSON plan has `schema:1`,
 `scope:"pr41-original-mode-diagnostic"`, exact `sourceCommit`, `ownerCommit`,
 `artifactRun`, `artifactId`, three ordered `models` (`id`, `path`, `sha256`,
 `bytes`), and `taesd` (`path`, `sha256`, `bytes`). Each required binding above
@@ -193,5 +217,5 @@ hashes, input substitution and continuing after a failed baseline.
 Aggregate tests exercise shared deadlines winning over per-case limits,
 prehash/grading/post timeout, no launch after expiry, late-result invalidation,
 unknown-cleanup blocking, real owned Git completion and a real cancelled but
-OS-pending alarm. Native/public child source bytes are unchanged from the
-separately reviewed and built `0e214a5d` revision.
+OS-pending alarm. The first PR41 diagnostic used native/public children from the independently
+reviewed and built `0e214a5d` revision.

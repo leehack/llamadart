@@ -16,6 +16,8 @@ description: >-
 
 llamadart applies LoRA adapters at inference time; it does not train them.
 
+A high-noise adapter or one containing only VAE or TAESD tensors fails image generation with `LlamaImageLoraException`.
+
 ## Guidelines
 
 - Produce adapters outside llamadart: fine-tune with an external stack (for
@@ -214,7 +216,8 @@ Future<void> steer(LlamaEngine engine) async {
   [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
   `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
   embedded full VAE and no other component loads them, on Linux x64 with
-  `ComputeDevice.cpu` or a Vulkan GPU. Use at most eight plain LoRAs, including
+  `ComputeDevice.cpu`. Vulkan LoRA is refused on v0.5.0 pending qualification.
+  Use at most eight plain LoRAs, including
   plain convolutional LoCon. LoHa, LoKr, DoRA, Tucker LoCon (`lora_mid`),
   full-difference adapters, and unsupported recipes throw
   `LlamaUnsupportedException` at load (`doc/image_lora.md`). Apply them per

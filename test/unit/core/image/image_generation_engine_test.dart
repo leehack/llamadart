@@ -715,7 +715,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              allOf(contains('hires fix'), contains('v0.4.0')),
+              allOf(contains('hires fix'), contains('v0.5.0')),
             ),
           ),
           reason: kind,
@@ -1471,14 +1471,26 @@ void main() {
       expect((await engine.capabilities).supportsLoras, isFalse);
     });
 
-    test('a Vulkan GPU is part of the recipe', () async {
+    test('Vulkan LoRA on v0.5.0 is refused before resolving files', () async {
       driver.status = _available('Vulkan0\tNVIDIA\nCPU\tHost CPU\n');
-      final engine = await load(
-        loraModel(),
-        params: const ImageModelParams(device: ComputeDevice.gpu),
+      await expectLater(
+        load(
+          loraModel(),
+          params: const ImageModelParams(device: ComputeDevice.gpu),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'supported backend',
+            allOf(
+              contains('Linux x64 with ComputeDevice.cpu'),
+              contains('Vulkan0'),
+            ),
+          ),
+        ),
       );
-      expect(driver.started.single.loraRecipeVerified, isTrue);
-      expect((await engine.capabilities).supportsLoras, isTrue);
+      expect(driver.readPaths, isEmpty);
+      expect(driver.started, isEmpty);
     });
 
     test('a model without adapters does not verify the recipe', () async {
@@ -3848,8 +3860,8 @@ void main() {
           'The image model needs about 8.00 GiB (6.00 GiB of weights plus '
           'working memory), more than the 6.00 GiB available (free GPU '
           'memory of Vulkan0 (NVIDIA L4), out of 22.5 GiB). '
-          'stable-diffusion.cpp keeps the part that does not fit in system '
-          'memory, so generation will be slower.',
+          'Automatic fit can stream weights from system memory or another GPU, '
+          'which slows generation.',
         );
       });
 
@@ -5031,7 +5043,7 @@ void main() {
 
 StableDiffusionRuntimeStatus _available(
   String devices, {
-  String commit = '5dcfa79',
+  String commit = 'da52b0f',
   bool loadsFp8AsF16OnMetal = false,
   bool supportsIntrinsicTinyDecoderV1 = true,
   bool splitsGraphsOnMetal = false,
