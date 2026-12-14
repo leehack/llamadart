@@ -373,10 +373,9 @@ description: >-
 
 MiniMax M2, MiniCPM5, Seed-OSS, Apriel, MiMo, Kimi K2 and Inkling tool
 grammars hold arguments to their types and string enums; free strings stay
-free. Kimi K2 also requires the required arguments first, in declared order,
-then the optional ones. Inkling takes arguments and nested object properties in
-any order, may repeat one, and requires required ones only in objects with at
-most six of them. Still validate a call before running it.
+free. Kimi K2 and Inkling take arguments and nested object properties in any
+order, may repeat one, and require required ones only in objects with at most
+six of them. Still validate a call before running it.
 
 ## Existing JSON schemas
 

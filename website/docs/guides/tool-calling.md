@@ -788,11 +788,9 @@ For MiniMax M2, MiniCPM5, Seed-OSS, Apriel, MiMo, Kimi K2 and Inkling, the
 tool-call grammar holds each tool's arguments to their types and string enums.
 An argument that may be any string stays free text in the XML formats.
 Kimi K2 and Inkling take each tool's arguments as one JSON object, so their
-grammar also requires the required ones. Kimi K2 writes them first, in declared
-order, then the optional ones. The Inkling templates show sorted keys, so the
-Inkling grammar takes arguments and nested object properties in any order; it
-may accept a repeated key, and in an object with more than six required
-properties it does not require them.
+grammar also requires the required ones. It takes arguments and nested object
+properties in any order; it may accept a repeated key, and in an object with
+more than six required properties it does not require them.
 Unlike llama.cpp's, the Inkling grammar checks arguments too; with
 `ToolChoice.auto` it still takes any arguments for an undeclared name. A schema
 whose rule llama.cpp could not load is left unconstrained. The grammar does not

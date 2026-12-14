@@ -300,7 +300,8 @@ class KimiK2Handler extends ChatTemplateHandler {
     }
 
     final literal = ToolCallGrammarUtils.literal;
-    final values = ToolArgumentRules();
+    // The template shows declared order, which puts optional arguments anywhere.
+    final values = ToolArgumentRules(anyPropertyOrder: true);
     final calls = <String>[];
     final rules = <String>[];
     for (final (index, tool) in tools.indexed) {
