@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dinja/dinja.dart';
 
 import '../../exceptions.dart';
@@ -196,6 +198,35 @@ void appendJsonRules(StringBuffer buffer, JsonSchemaConverter converter) {
   for (final entry in rules) {
     buffer.writeln('${entry.key} ::= ${entry.value}');
   }
+}
+
+/// The GBNF alternatives for the strings that `const` or `enum` of a string
+/// [schema] allows, or null when the value is not limited to them.
+///
+/// [raw] takes a string as is and [json] as a JSON string. A spelling that the
+/// parse would end early at [end] is left out; with none left, the result is
+/// null.
+String? stringChoicesRule(
+  Map<String, dynamic> schema, {
+  String? end,
+  bool raw = true,
+  bool json = false,
+}) {
+  if (!schemaResolvesToString(schema)) return null;
+  final values = schema.containsKey('const')
+      ? [schema['const']]
+      : schema['enum'];
+  if (values is! List) return null;
+  final strings = values.whereType<String>();
+  final alternatives = [
+    for (final text in [
+      if (raw) ...strings,
+      if (json) ...strings.map(jsonEncode),
+    ])
+      if (end == null || '$text$end'.indexOf(end) == text.length)
+        ToolCallGrammarUtils.literal(text),
+  ];
+  return alternatives.isEmpty ? null : '(${alternatives.join(' | ')})';
 }
 
 /// Adds rules accepting content up to, but excluding, a delimiter.

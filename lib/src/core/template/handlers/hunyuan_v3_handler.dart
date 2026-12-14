@@ -11,6 +11,7 @@ import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
 import '../tool_schema_utils.dart';
+import 'specialized_handler_utils.dart';
 
 /// Handler for Tencent Hunyuan V3's namespaced chat and tool-call format.
 class HunyuanV3Handler extends ChatTemplateHandler
@@ -333,17 +334,13 @@ class HunyuanV3Handler extends ChatTemplateHandler
 
   static String _valueRule(String name, Map<String, dynamic> schema) {
     final type = schema['type'];
-    final enumValues = schema['enum'];
-    if (type == 'string') {
-      if (enumValues is List && enumValues.isNotEmpty) {
-        final rawValues = enumValues
-            .whereType<String>()
-            .map(_literal)
-            .join(' | ');
-        return '$name ::= $rawValues | string';
-      }
-      return '$name ::= raw-string | string';
-    }
+    final choices = stringChoicesRule(
+      schema,
+      end: _argValueEnd,
+      json: true,
+    );
+    if (choices != null) return '$name ::= $choices';
+    if (type == 'string') return '$name ::= raw-string | string';
     if (type == 'integer') {
       return '$name ::= integer';
     }

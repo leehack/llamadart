@@ -15,6 +15,7 @@ import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
 import '../tool_schema_utils.dart';
+import 'specialized_handler_utils.dart';
 
 /// Handler for Command R7B format.
 ///
@@ -493,8 +494,10 @@ class CommandR7BHandler extends ChatTemplateHandler {
           ? ''
           : '${ToolCallGrammarUtils.literal(', ')} space ';
       first = false;
-      final propType = (entry.value as Map<String, dynamic>)['type'] as String?;
-      final valueRule = _typeToGbnf(propType);
+      final property = entry.value as Map<String, dynamic>;
+      final valueRule =
+          stringChoicesRule(property, raw: false, json: true) ??
+          _typeToGbnf(property['type'] as String?);
       final key = ToolCallGrammarUtils.literal('${jsonEncode(entry.key)}: ');
       parts.add('$separator$key space $valueRule');
     }

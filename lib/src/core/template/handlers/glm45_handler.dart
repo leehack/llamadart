@@ -11,6 +11,7 @@ import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
 import '../tool_schema_utils.dart';
+import 'specialized_handler_utils.dart';
 
 /// Handler for GLM 4.5 format.
 ///
@@ -272,22 +273,14 @@ class Glm45Handler extends ChatTemplateHandler
     required Map<String, dynamic> schema,
   }) {
     final type = schema['type'];
-    final enumValues = schema['enum'];
 
-    if (type == 'string') {
-      if (enumValues is List && enumValues.isNotEmpty) {
-        final rawEnum = enumValues
-            .whereType<String>()
-            .map((value) => '"${_escapeLiteral(value)}"')
-            .join(' | ');
-        final jsonEnum = enumValues
-            .whereType<String>()
-            .map((value) => '"\\"${_escapeLiteral(value)}\\""')
-            .join(' | ');
-        return ['$valueRuleName ::= $rawEnum | $jsonEnum'];
-      }
-      return ['$valueRuleName ::= glm-string-raw-0'];
-    }
+    final choices = stringChoicesRule(
+      schema,
+      end: '</arg_value>',
+      json: true,
+    );
+    if (choices != null) return ['$valueRuleName ::= $choices'];
+    if (type == 'string') return ['$valueRuleName ::= glm-string-raw-0'];
 
     if (type == 'integer') {
       return ['$valueRuleName ::= integer'];

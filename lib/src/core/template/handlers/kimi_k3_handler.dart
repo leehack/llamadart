@@ -394,11 +394,12 @@ class _KimiK3GrammarBuilder {
         final typeName = _kimiTypeName(entry.value);
         const close = '<|close|>argument<|sep|>';
         final valueRule = typeName == 'string'
-            ? (stringValueRule ??= addUntilRules(
-                _rules,
-                'kimi-string-value',
-                close,
-              ))
+            ? stringChoicesRule(entry.value, end: close) ??
+                  (stringValueRule ??= addUntilRules(
+                    _rules,
+                    'kimi-string-value',
+                    close,
+                  ))
             : _converter.visit(entry.value, '$argumentRule-value');
         final opening =
             '<|open|>argument key="${escapeAttribute(entry.key)}" '

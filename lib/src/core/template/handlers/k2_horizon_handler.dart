@@ -249,7 +249,10 @@ class K2HorizonHandler extends DirectJinjaHandler
           );
         }
         final argumentRule = 'k2-arg-$i-${j++}';
-        final valueRule = mayBeString(value)
+        final choices = stringChoicesRule(value, end: _valueEnd);
+        final valueRule = choices != null
+            ? '$choices ${literal(_valueEnd)}'
+            : mayBeString(value)
             ? stringValue
             : '${valueEnds.visit(value, '$argumentRule-schema')} '
                   '${literal(_valueEnd)}';
@@ -591,11 +594,10 @@ class K2HorizonHandler extends DirectJinjaHandler
       final close = output.indexOf(_valueEnd, position);
       if (close < 0) return _Argument.incomplete;
       final text = output.substring(position, close);
-      return _Argument(
-        name,
-        _textValue(text, schema),
-        close + _valueEnd.length,
-      );
+      final value = validateToolSchemaValue(_textValue(text, schema), schema);
+      return value.valid
+          ? _Argument(name, value.value, close + _valueEnd.length)
+          : _Argument.failed;
     }
     final scanner = JsonValueScanner();
     final jsonEnd = scanner.consume(output, position);

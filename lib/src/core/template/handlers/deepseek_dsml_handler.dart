@@ -168,7 +168,8 @@ class _DsmlGrammarBuilder {
         final isString = schemaResolvesToString(entry.value);
         const close = '</｜DSML｜parameter>';
         final valueRule = isString
-            ? addUntilRules(_rules, '$argumentRule-string', close)
+            ? stringChoicesRule(entry.value, end: close) ??
+                  addUntilRules(_rules, '$argumentRule-string', close)
             : _converter.visit(entry.value, '$argumentRule-value');
         final opening =
             '<｜DSML｜parameter name="${escapeAttribute(entry.key)}" '
