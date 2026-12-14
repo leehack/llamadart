@@ -1,3 +1,8 @@
+## 0.29.0
+
+- Require core `0.29.x`.
+- Keep the Apple SwiftPM native pin at `leehack/litert-lm-native@v0.20.2`.
+
 ## 0.28.0
 
 - Require core `0.28.x`.

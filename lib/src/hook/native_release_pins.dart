@@ -223,7 +223,7 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
 const stableDiffusionReleaseTag = 'v0.5.0';
 
 /// First Apple companion release containing [stableDiffusionReleaseTag], when known.
-const String? stableDiffusionAppleCompanionVersion = null;
+const stableDiffusionAppleCompanionVersion = '0.29.0';
 
 /// Explicitly qualified older Apple SD pins that preserve existing app locks.
 ///
