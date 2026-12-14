@@ -347,7 +347,8 @@ class InklingHandler extends ChatTemplateHandler {
     final header = literal(_model);
     final invoke = literal(_invoke);
     final end = literal(_end);
-    final values = ToolArgumentRules();
+    // The templates show specs and history with sorted keys.
+    final values = ToolArgumentRules(anyPropertyOrder: true);
     final names = [for (final tool in tools) tool.name];
     final otherName = required
         ? null

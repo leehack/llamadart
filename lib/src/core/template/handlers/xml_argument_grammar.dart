@@ -70,8 +70,16 @@ final class ValueEndRules {
 /// Value rules for the tool arguments of grammars that fall back to free text
 /// for a schema they cannot enforce, rather than refuse the request.
 final class ToolArgumentRules {
+  /// Creates rules; see [JsonSchemaConverter.anyPropertyOrder].
+  ToolArgumentRules({this.anyPropertyOrder = false});
+
+  /// Whether objects take their properties in any order.
+  final bool anyPropertyOrder;
+
   /// The converter that holds the rules.
-  final JsonSchemaConverter converter = JsonSchemaConverter();
+  late final JsonSchemaConverter converter = JsonSchemaConverter(
+    anyPropertyOrder: anyPropertyOrder,
+  );
 
   late final ValueEndRules _valueEnds = ValueEndRules(converter);
 
@@ -82,7 +90,7 @@ final class ToolArgumentRules {
   /// schema cannot be converted or llama.cpp would refuse to load the rule.
   String? value(Map<String, dynamic> schema, String name) {
     try {
-      final probe = JsonSchemaConverter()
+      final probe = JsonSchemaConverter(anyPropertyOrder: anyPropertyOrder)
         ..resolveRefs(schema, schema)
         ..visit(schema, name);
       if (llamaCppRepetitionRejection(probe.formatGrammar()) != null) {

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
 import 'package:llamadart/src/core/grammar/llama_cpp_grammar_limits.dart';
 import 'package:llamadart/src/core/template/chat_template_handler.dart';
 import 'package:llamadart/src/core/template/handlers/apriel15_handler.dart';
@@ -379,6 +380,163 @@ void main() {
 
     expect(grammar.accepts(call('{"z": 2}')), isTrue);
     expect(grammar.accepts(call('{"z": "two"}')), isFalse);
+  });
+
+  group('Inkling argument order', () {
+    final handler = InklingHandler();
+
+    // Both required and auto calls, which bind arguments separately.
+    List<GbnfRecognizer> grammars(List<ToolDefinition> tools) => [
+      _grammar(handler, tools),
+      GbnfRecognizer(
+        ChatTemplateEngine.render(
+          templateSource:
+              '<|message_user|>{# <|content_image|> #}<|message_model|>',
+          messages: const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'go'),
+          ],
+          metadata: const {},
+          tools: tools,
+          toolChoice: ToolChoice.required,
+        ).grammar!,
+      ),
+    ];
+
+    String call(String arguments) =>
+        '<|content_invoke_tool_json|>{"name": "probe", "args": $arguments}'
+        '<|end_message|>';
+
+    void check(
+      List<ToolDefinition> tools, {
+      List<String> accepted = const [],
+      List<String> rejected = const [],
+    }) {
+      for (final grammar in grammars(tools)) {
+        for (final arguments in accepted) {
+          expect(grammar.accepts(call(arguments)), isTrue, reason: arguments);
+        }
+        for (final arguments in rejected) {
+          expect(grammar.accepts(call(arguments)), isFalse, reason: arguments);
+        }
+      }
+    }
+
+    test('takes the sorted order its template shows', () {
+      check(
+        [
+          _tool('probe', [
+            ToolParam.string('query', required: true),
+            ToolParam.integer('limit', required: true),
+          ]),
+        ],
+        accepted: ['{"limit":5,"query":"x"}', '{"query":"x","limit":5}'],
+        rejected: [
+          '{}',
+          '{"limit":5}',
+          '{"query":"x"}',
+          '{"limit":"5","query":"x"}',
+          '{"limit":5,"query":"x","other":1}',
+          '{"limit":5,"query":"x",}',
+        ],
+      );
+    });
+
+    test('takes optional arguments between required ones', () {
+      check(
+        [
+          _tool('probe', [
+            ToolParam.string('c', required: true),
+            ToolParam.integer('a', required: true),
+            ToolParam.boolean('b'),
+            ToolParam.boolean('d'),
+          ]),
+        ],
+        accepted: [
+          '{"a":1,"b":true,"c":"x","d":false}',
+          '{"d":false,"c":"x","b":true,"a":1}',
+          '{"a": 1, "c": "x"}',
+        ],
+        rejected: ['{"a":1,"b":true,"d":false}', '{"a":1,"b":1,"c":"x"}'],
+      );
+    });
+
+    test('takes nested object properties in any order', () {
+      final point = [
+        ToolParam.integer('y', required: true),
+        ToolParam.integer('x', required: true),
+        ToolParam.string('label'),
+      ];
+      check(
+        [
+          _tool('probe', [
+            ToolParam.object('point', properties: point, required: true),
+            ToolParam.array(
+              'points',
+              itemType: ToolParam.object('item', properties: point),
+              required: true,
+            ),
+          ]),
+        ],
+        accepted: [
+          '{"point":{"label":"a","x":1,"y":2},"points":[{"x":1,"y":2}]}',
+          '{"points":[],"point":{"y":2,"x":1}}',
+        ],
+        rejected: [
+          '{"point":{"label":"a","x":1},"points":[]}',
+          '{"point":{"x":1,"y":2},"points":[{"x":"1","y":2}]}',
+        ],
+      );
+    });
+
+    test('keeps typed additional properties in any position', () {
+      final converter = JsonSchemaConverter(anyPropertyOrder: true)
+        ..visit({
+          'type': 'object',
+          'properties': {
+            'b': {'type': 'string'},
+          },
+          'required': ['b'],
+          'additionalProperties': {'type': 'integer'},
+        }, 'root');
+      final grammar = GbnfRecognizer(converter.formatGrammar());
+
+      expect(grammar.accepts('{"a":1,"b":"x","c":2}'), isTrue);
+      expect(grammar.accepts('{"a":"1","b":"x"}'), isFalse);
+      expect(grammar.accepts('{"a":1}'), isFalse);
+    });
+
+    test('drops requiredness, not order, beyond six required arguments', () {
+      final tools = [
+        _tool('probe', [
+          for (var i = 0; i < 60; i++)
+            ToolParam.integer('a$i', required: true),
+        ]),
+      ];
+      final source = handler.buildGrammar(tools)!;
+
+      expect(source.length, lessThan(20000));
+      check(
+        tools,
+        accepted: ['{"a59":1,"a0":2}', '{}'],
+        rejected: ['{"a0":"1"}', '{"z":1}'],
+      );
+    });
+
+    test('bounds the states of six required arguments', () {
+      final tools = [
+        _tool('probe', [
+          for (var i = 0; i < 6; i++)
+            ToolParam.integer('r$i', required: true),
+          for (var i = 0; i < 60; i++) ToolParam.integer('o$i'),
+        ]),
+      ];
+      final grammar = _grammar(handler, tools);
+
+      expect(handler.buildGrammar(tools)!.length, lessThan(40000));
+      final all = [for (var i = 5; i >= 0; i--) '"r$i":1'].join(',');
+      expect(grammar.accepts(call('{"o59":1,$all,"o0":1}')), isTrue);
+      expect(grammar.accepts(call('{"r0":1}')), isFalse);
+    });
   });
 
   test('auto Inkling keeps unknown tool names, as upstream does', () {

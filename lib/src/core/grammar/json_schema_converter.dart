@@ -181,10 +181,19 @@ class JsonSchemaConverter {
   }
 
   /// Creates a converter; see [convert] for [innerQuoteStrings].
-  JsonSchemaConverter({this.innerQuoteStrings = false});
+  JsonSchemaConverter({
+    this.innerQuoteStrings = false,
+    this.anyPropertyOrder = false,
+  });
 
   /// Whether unconstrained `string` schemas accept raw inner quotes.
   final bool innerQuoteStrings;
+
+  /// Whether objects take their properties in any order.
+  ///
+  /// Declared properties may then repeat, and an object with more than six
+  /// required ones does not require them.
+  final bool anyPropertyOrder;
 
   final Map<String, String> _rules = {'space': _spaceRule};
   final Map<String, dynamic> _refs = {};
@@ -1000,6 +1009,14 @@ class JsonSchemaConverter {
       optionalProps.add(extraKey);
     }
 
+    if (anyPropertyOrder) {
+      return _anyOrderObjectRule(
+        name,
+        [for (final k in requiredProps) propKvRuleNames[k]!],
+        [for (final k in optionalProps) propKvRuleNames[k]!],
+      );
+    }
+
     var rule = '"{" space ';
     rule += requiredProps.map((k) => propKvRuleNames[k]).join(' "," space ');
 
@@ -1068,6 +1085,50 @@ class JsonSchemaConverter {
 
     rule += ' "}" space';
     return rule;
+  }
+
+  // One state per set of required members still to come, so their number is
+  // capped. Repeated members are accepted: excluding them would take a state
+  // per set of all members.
+  String _anyOrderObjectRule(
+    String name,
+    List<String> required,
+    List<String> optional,
+  ) {
+    const maxTracked = 6;
+    final tracked = required.length > maxTracked ? const <String>[] : required;
+    final free = tracked.isEmpty ? [...required, ...optional] : optional;
+    final prefix = name.isNotEmpty ? '$name-' : '';
+    final member = free.isEmpty
+        ? null
+        : _addRule('${prefix}any-member', free.join(' | '));
+    final tail = member == null ? '' : ' ( "," space $member )*';
+    if (tracked.isEmpty) {
+      return member == null
+          ? '"{" space "}" space'
+          : '"{" space ( $member$tail )? "}" space';
+    }
+
+    final states = <String>[];
+    for (var mask = 1; mask < 1 << tracked.length; mask++) {
+      var state = '${prefix}any-order-$mask'.replaceAll(
+        RegExp(r'[^\dA-Za-z-]+'),
+        '-',
+      );
+      while (_rules.containsKey(state)) {
+        state = '$state-';
+      }
+      states.add(state);
+      _rules[state] = [
+        for (var i = 0; i < tracked.length; i++)
+          if (mask & (1 << i) != 0)
+            mask == 1 << i
+                ? '${tracked[i]}$tail'
+                : '${tracked[i]} "," space ${states[(mask ^ (1 << i)) - 1]}',
+        if (member != null) '$member "," space $state',
+      ].join(' | ');
+    }
+    return '"{" space ${states.last} "}" space';
   }
 }
 
