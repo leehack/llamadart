@@ -413,6 +413,7 @@ void main() {
         timers.poll();
         runtime.resume();
         expect(await generation, isNull);
+        expect(runtime.liveInputTensors, 0);
         runtime.pauseAfter = -1;
         await worker.generate(_request(), (_, _) {});
         expect(runtime.imageInputSnapshot().take(10), everyElement(0));
@@ -877,6 +878,7 @@ void main() {
         timers.poll();
         runtime.resume();
         expect(await generation, isNull);
+        expect(runtime.liveInputTensors, 0);
         runtime.pauseAfter = -1;
         final images = await worker.generate(
           referenceRequest([reference]),
@@ -886,6 +888,7 @@ void main() {
           [for (final image in images!) (image.width, image.height)],
           [(64, 128)],
         );
+        expect(runtime.liveInputTensors, 0);
         await worker.generate(_request(), (_, _) {});
         expect(runtime.referenceInputSnapshot(), everyElement(0));
         await runtime.flush();

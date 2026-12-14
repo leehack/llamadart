@@ -146,7 +146,8 @@ const _recordedReferences = 2;
 const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
 const _badResultSize = _referenceInput + _referenceInputBytes * 2;
 const _rejectPromptOption = _badResultSize + 1;
-const _stateBytes = _rejectPromptOption + 1;
+const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
+const _stateBytes = _liveInputTensors + 4;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -205,6 +206,9 @@ final class FakeStableDiffusionRuntime {
   final Pointer<Uint8> _state;
   late final RawReceivePort _port;
   final List<(String, String)> _calls = [];
+
+  /// Live caller-owned handles from `sd_tensor_create`.
+  int get liveInputTensors => (_state + _liveInputTensors).cast<Int32>().value;
 
   /// Input dimensions and checksums at entry and after the held native start.
   /// Values are read in the worker from native pointers, not the Dart request.
@@ -827,12 +831,17 @@ final class _FakeCalls {
         if (type != sd.SD_TENSOR_U8 || rank != 3) {
           throw StateError('Expected a rank-three byte tensor.');
         }
-        return _tensor(
+        final tensor = _tensor(
           shape.asTypedList(rank),
           data.cast<Uint8>().asTypedList(size),
         );
+        _ints[_liveInputTensors ~/ 4]++;
+        return tensor;
       },
-      tensorFree: _tensorFree,
+      tensorFree: (tensor) {
+        _tensorFree(tensor);
+        _ints[_liveInputTensors ~/ 4]--;
+      },
       tensorDim: (tensor, axis) => _tensors[tensor.address]!.shape[axis],
       tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
       tensorByteSize: (tensor) =>
