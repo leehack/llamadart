@@ -23,7 +23,14 @@ import 'package:llamadart/src/core/template/tool_call_grammar_utils.dart';
 
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/core/template/handlers/apriel15_handler.dart';
 import 'package:llamadart/src/core/template/handlers/command_r7b_handler.dart';
+import 'package:llamadart/src/core/template/handlers/inkling_handler.dart';
+import 'package:llamadart/src/core/template/handlers/kimi_k2_handler.dart';
+import 'package:llamadart/src/core/template/handlers/minicpm5_handler.dart';
+import 'package:llamadart/src/core/template/handlers/minimax_m2_handler.dart';
+import 'package:llamadart/src/core/template/handlers/seed_oss_handler.dart';
+import 'package:llamadart/src/core/template/handlers/xiaomi_mimo_handler.dart';
 import 'package:llamadart/src/core/template/handlers/deepseek_r1_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gemma4_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gpt_oss_handler.dart';
@@ -111,6 +118,56 @@ void main() {
       );
     });
   }
+
+  test('per-argument tool grammars enforce argument types', () {
+    final tools = [
+      ToolDefinition(
+        name: 'probe',
+        description: 'Probe.',
+        parameters: [
+          ToolParam.integer('n', required: true),
+          ToolParam.enumType('e', values: ['on', '1']),
+        ],
+        handler: (_) async => null,
+      ),
+    ];
+    String minimax(String n) =>
+        '<minimax:tool_call>\n<invoke name="probe">\n'
+        '<parameter name="n">$n</parameter>\n</invoke>\n</minimax:tool_call>';
+    String seed(String n) =>
+        '<seed:tool_call>\n<function=probe>\n<parameter=n>$n</parameter>\n'
+        '</function>\n</seed:tool_call>\n';
+    String apriel(String n) =>
+        '<tool_calls>[{"name": "probe", "arguments": {"n": $n}}]</tool_calls>';
+    String mimo(String n) =>
+        '<tool_call>\n{"name": "probe", "arguments": {"n": $n}\n</tool_call>';
+    String minicpm(String n) =>
+        '<function name="probe"><param name="n">$n</param></function>';
+    String kimi(String n) =>
+        '<|tool_calls_section_begin|><|tool_call_begin|>functions.probe:0'
+        '<|tool_call_argument_begin|>{"n": $n}<|tool_call_end|>'
+        '<|tool_calls_section_end|>';
+    String inkling(String n) =>
+        '<|content_invoke_tool_json|>{"name": "probe", "args": {"n": $n}}'
+        '<|end_message|>';
+
+    for (final (handler, reply) in [
+      (MinimaxM2Handler(), minimax),
+      (SeedOssHandler(), seed),
+      (Apriel15Handler(), apriel),
+      (XiaomiMimoHandler(), mimo),
+      (MiniCpm5Handler(), minicpm),
+      (KimiK2Handler(), kimi),
+      (InklingHandler(), inkling),
+    ]) {
+      _expectGrammar(
+        validator,
+        handler.buildGrammar(tools)!,
+        valid: [reply('4')],
+        invalid: [reply('four'), reply('4.5')],
+      );
+    }
+  });
 
   test('negative maximum grammars reject leading-zero JSON integers', () {
     for (final bounds in <Map<String, dynamic>>[

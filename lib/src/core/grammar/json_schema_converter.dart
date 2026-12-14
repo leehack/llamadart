@@ -265,6 +265,11 @@ class JsonSchemaConverter {
     return target;
   }
 
+  /// Adds a rule for any JSON string other than [strings], or returns null
+  /// when [strings] is empty.
+  String? visitStringExcept(List<String> strings, String name) =>
+      strings.isEmpty ? null : _notStrings(strings, name);
+
   /// Access accumulated rules (for multi-tool grammar assembly).
   Map<String, String> get rules => _rules;
 

@@ -10,6 +10,7 @@ import '../chat_template_handler.dart';
 import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
+import 'xml_argument_grammar.dart';
 
 /// Handler for Kimi K2 format.
 ///
@@ -298,30 +299,27 @@ class KimiK2Handler extends ChatTemplateHandler {
       return null;
     }
 
-    final toolNames = tools
-        .map((tool) => ToolCallGrammarUtils.literal(tool.name))
-        .toSet()
-        .toList(growable: false);
-    final toolNameRule = toolNames.join(' | ');
-
-    return '''
-root ::= "<|tool_calls_section_begin|>" tool-call+ "<|tool_calls_section_end|>"
-tool-call ::= "<|tool_call_begin|>" "functions." tool-name ":" [0-9]+ "<|tool_call_argument_begin|>" obj "<|tool_call_end|>"
-tool-name ::= $toolNameRule
-${_commonGbnfRules()}
-''';
-  }
-
-  String _commonGbnfRules() {
-    return r'''
-space ::= " "?
-string ::= "\"" ([^"\\] | "\\\\" .)* "\""
-number ::= "-"? ([0-9] | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [-+]? [0-9]+)?
-boolean ::= "true" | "false"
-null ::= "null"
-value ::= string | number | boolean | null | arr | obj
-arr ::= "[" space (value ("," space value)*)? space "]"
-obj ::= "{" space (string ":" space value ("," space string ":" space value)*)? space "}"''';
+    final literal = ToolCallGrammarUtils.literal;
+    final values = ToolArgumentRules();
+    final calls = <String>[];
+    final rules = <String>[];
+    for (final (index, tool) in tools.indexed) {
+      final arguments = values.object(tool.toJsonSchema(), 'args-$index');
+      calls.add('tool-call-$index');
+      rules.add(
+        'tool-call-$index ::= ${literal(_callStart)} "functions." '
+        '${literal(tool.name)} ":" [0-9]+ ${literal(_argStart)} $arguments '
+        '${literal(_callEnd)}',
+      );
+    }
+    final grammar = StringBuffer()
+      ..writeln(
+        'root ::= ${literal(_scopeStart)} tool-call+ ${literal(_scopeEnd)}',
+      )
+      ..writeln('tool-call ::= ${calls.join(' | ')}');
+    rules.forEach(grammar.writeln);
+    values.writeTo(grammar);
+    return grammar.toString();
   }
 }
 

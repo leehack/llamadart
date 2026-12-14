@@ -1,4 +1,5 @@
 import '../../grammar/json_schema_converter.dart';
+import '../../grammar/llama_cpp_grammar_limits.dart';
 
 /// JSON value rules that end where llama.cpp's argument value parsers end,
 /// for the XML argument grammars of Qwen3-Coder and Ling 3.
@@ -64,6 +65,50 @@ final class ValueEndRules {
 
     _visited.forEach(writeAtEnd);
   }
+}
+
+/// Value rules for the tool arguments of grammars that fall back to free text
+/// for a schema they cannot enforce, rather than refuse the request.
+final class ToolArgumentRules {
+  /// The converter that holds the rules.
+  final JsonSchemaConverter converter = JsonSchemaConverter();
+
+  late final ValueEndRules _valueEnds = ValueEndRules(converter);
+
+  /// Any JSON value.
+  String get anyValue => _valueEnds.visit(const {'title': ''}, 'any-value');
+
+  /// The rule for a value of [schema], named from [name], or null when the
+  /// schema cannot be converted or llama.cpp would refuse to load the rule.
+  String? value(Map<String, dynamic> schema, String name) {
+    try {
+      final probe = JsonSchemaConverter()
+        ..resolveRefs(schema, schema)
+        ..visit(schema, name);
+      if (llamaCppRepetitionRejection(probe.formatGrammar()) != null) {
+        return null;
+      }
+      converter.resolveRefs(schema, schema);
+      return _valueEnds.visit(schema, name);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The rule for the JSON object of arguments that [schema] declares.
+  ///
+  /// It takes any object when [schema] declares no properties or cannot be
+  /// enforced.
+  String object(Map<String, dynamic> schema, String name) {
+    final properties = schema['properties'];
+    final rule = properties is Map && properties.isNotEmpty
+        ? value(schema, name)
+        : null;
+    return rule ?? _valueEnds.visit(const {'type': 'object'}, 'any-arguments');
+  }
+
+  /// Writes the rules to [sink].
+  void writeTo(StringSink sink) => _valueEnds.writeTo(sink);
 }
 
 /// [body] with the `space` that ends each of its alternatives removed, and

@@ -778,6 +778,18 @@ Return text or JSON as `LlamaToolResultContent.result`. Structured
 `LlamaToolResultContent.content`, including images, is unavailable for
 Inkling and throws `LlamaUnsupportedException`.
 
+### Argument types in tool grammars
+
+For MiniMax M2, MiniCPM5, Seed-OSS, Apriel, MiMo, Kimi K2 and Inkling, the
+tool-call grammar holds each tool's arguments to their types and string enums.
+An argument that may be any string stays free text in the XML formats.
+Kimi K2 and Inkling take each tool's arguments as one JSON object, so their
+grammar also requires the required ones and writes them in declared order.
+Unlike llama.cpp's, the Inkling grammar checks arguments too; with
+`ToolChoice.auto` it still takes any arguments for an undeclared name. A schema
+whose rule llama.cpp could not load is left unconstrained. The grammar does not
+replace validating the call before you run it.
+
 ## Tool choice semantics
 
 - `ToolChoice.none`: disable tool calls for that request. Qwen XML templates
