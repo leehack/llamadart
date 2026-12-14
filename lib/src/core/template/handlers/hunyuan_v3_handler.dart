@@ -334,11 +334,7 @@ class HunyuanV3Handler extends ChatTemplateHandler
 
   static String _valueRule(String name, Map<String, dynamic> schema) {
     final type = schema['type'];
-    final choices = stringChoicesRule(
-      schema,
-      end: _argValueEnd,
-      json: true,
-    );
+    final choices = stringChoicesRule(schema, end: _argValueEnd, json: true);
     if (choices != null) return '$name ::= $choices';
     if (type == 'string') return '$name ::= raw-string | string';
     if (type == 'integer') {

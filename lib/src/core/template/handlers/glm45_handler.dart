@@ -274,11 +274,7 @@ class Glm45Handler extends ChatTemplateHandler
   }) {
     final type = schema['type'];
 
-    final choices = stringChoicesRule(
-      schema,
-      end: '</arg_value>',
-      json: true,
-    );
+    final choices = stringChoicesRule(schema, end: '</arg_value>', json: true);
     if (choices != null) return ['$valueRuleName ::= $choices'];
     if (type == 'string') return ['$valueRuleName ::= glm-string-raw-0'];
 
