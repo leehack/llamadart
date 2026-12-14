@@ -1055,11 +1055,63 @@ void main() {
       },
     );
 
+    test('ignores companion tags newer than the core candidate', () async {
+      const otherPackage = 'llamadart_litert_lm_flutter';
+      final future = repo.commit({
+        path: '## 1.2.10\n\n- Later patch.\n\n$recent$older',
+        'packages/$otherPackage/CHANGELOG.md': '## 1.3.0\n\n- Later minor.\n',
+      });
+      repo.git(['tag', '$package-v1.2.10', future]);
+      repo.git(['tag', '$otherPackage-v1.3.0', future]);
+      repo.git(['checkout', '-q', '--detach', repo.base]);
+
+      final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+      expect(await repo.check(candidate, prep: true), isEmpty);
+      expect(checkReleasePrepTrees(repo.root, repo.base, candidate), isEmpty);
+    });
+
+    test(
+      'requires a tag at the core candidate version to contain its section',
+      () async {
+        repo.git(['tag', '$package-v1.2.4', '$package-v1.2.3']);
+        final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+        final error = contains('must contain its published section 1.2.4');
+        expect(await repo.check(candidate, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+      },
+    );
+
+    for (final otherPackage in [
+      'llamadart_litert_lm_flutter',
+      'llamadart_stable_diffusion_flutter',
+    ]) {
+      test('checks the published history of $otherPackage', () async {
+        final otherPath = 'packages/$otherPackage/CHANGELOG.md';
+        final shipped = repo.commit({otherPath: recent});
+        repo.git(['tag', '$otherPackage-v1.2.3', shipped]);
+        repo.git(['checkout', '-q', '--detach', repo.base]);
+
+        final candidate = repo.prep(
+          edits: {path: '$newSection$recent$older', otherPath: newSection},
+        );
+        final error = contains(
+          '$otherPath must preserve section 1.2.3 from $otherPackage-v1.2.3',
+        );
+        expect(await repo.check(candidate, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+      });
+    }
+
     for (final (name, history, error) in [
       ('missing', older, 'must preserve section 1.2.3'),
       (
         'rewritten',
         '${recent.replaceFirst('Shipped', 'Edited')}$older',
+        'must match $package-v1.2.3 exactly',
+      ),
+      (
+        'changed only by trailing whitespace',
+        '$recent\n$older',
         'must match $package-v1.2.3 exactly',
       ),
       (

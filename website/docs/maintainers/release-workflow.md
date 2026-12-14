@@ -225,10 +225,10 @@ version alignment:
   publishable package contents changed, move their accumulated `Unreleased`
   notes into the new version section, and keep unchanged companion package
   versions as-is.
-- Keep every tagged Apple companion changelog section byte-for-byte in
-  descending version order. Import sections from published companion patch
-  tags when they are absent from `main`. The release-prep check reads the
-  package-specific tags from the full tag history.
+- Keep every tagged Apple companion changelog section through the candidate's
+  core version byte-for-byte in descending version order. Import sections from
+  published companion patch tags when they are absent from `main`. The
+  release-prep check reads the package-specific tags from the full tag history.
 - Companion packages publish only after the release-prep PR is merged. The
   release-prep PR merge is the approval boundary; automation pushes the relevant
   package-specific tags, and the publish workflow skips a companion package

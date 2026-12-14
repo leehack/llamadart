@@ -1401,13 +1401,23 @@ List<String> _checkTrees(
       'Docs changelog must preserve the retained published sections exactly.',
     ];
   }
-  return _checkPublishedCompanionSections(git, head);
+  return _checkPublishedCompanionSections(git, head, version);
 }
 
-List<String> _checkPublishedCompanionSections(_Git git, String candidate) {
+List<String> _checkPublishedCompanionSections(
+  _Git git,
+  String candidate,
+  String candidateVersion,
+) {
   for (final package in _appleCompanionPackages) {
     final prefix = '$package-v';
-    final tags = LineSplitter.split(git.run(['tag', '--list', '$prefix*']));
+    final tags = LineSplitter.split(git.run(['tag', '--list', '$prefix*']))
+        .map((tag) => (tag: tag, version: tag.substring(prefix.length)))
+        .where(
+          (entry) =>
+              !coreReleaseVersion.hasMatch(entry.version) ||
+              !_versionIncreases(candidateVersion, entry.version),
+        );
     if (tags.isEmpty) continue;
 
     final path = 'packages/$package/CHANGELOG.md';
@@ -1420,8 +1430,7 @@ List<String> _checkPublishedCompanionSections(_Git git, String candidate) {
         allowUnreleased: true,
       ).sections;
       final published = <String>{};
-      for (final tag in tags) {
-        final version = tag.substring(prefix.length);
+      for (final (:tag, :version) in tags) {
         final reference = ChangelogHistory.parse(
           git.blob('refs/tags/$tag', path),
           allowUnreleased: true,

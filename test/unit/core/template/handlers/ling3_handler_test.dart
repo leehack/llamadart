@@ -121,7 +121,7 @@ void main() {
       expect(rendered.grammarLazy, isFalse);
       expect(
         rendered.grammar,
-        contains('root ::= ling3-thought "</think>"? ling3-content? '),
+        contains('root ::= ling3-thought ("</think>" ling3-content)? '),
       );
     });
 
