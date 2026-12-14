@@ -187,7 +187,7 @@ void main() {
     });
 
     test('the bundled API reports FP8-as-F16 on Metal only for a runtime '
-        'that resolves the upstream 1017 functions', () {
+        'that resolves the v2 wrapper exports', () {
       StableDiffusionCalls? resolve({
         String releaseTag = StableDiffusionCalls.fp8MetalNativeRelease,
         Set<String> missing = const {},
@@ -246,7 +246,7 @@ void main() {
           contains('does not export the sd_dart_ functions'),
           contains('sd_dart_progress_read'),
           contains('sd_dart_exit_free'),
-          contains('stable-diffusion-native v0.2.0-1 or later'),
+          contains('stable-diffusion-native v0.5.0 or later'),
         ),
       );
     });
@@ -779,17 +779,32 @@ StableDiffusionCalls _callsWith(StableDiffusionGraphSplitCalls? graphSplit) =>
     StableDiffusionCalls(
       progressEnable: () {},
       progressRead: (after, reports, capacity, latest) => 0,
-      newContext: (params) => nullptr,
-      generateImage: (context, params, result, failure) => false,
+      newContext: (_, _) => 7,
+      generateImage: (_, _, _) => 8,
       cancelGeneration: (context) {},
       exitFree: (context) {},
       exitFreeAddress: nullptr,
-      contextParamsInit: (params) {},
       supportsImageGeneration: (context) => true,
       hasControlNet: (context) => false,
       modelVersionName: (context) => nullptr,
-      imageGenerationParamsInit: (params) {},
-      freeImages: (images, count) {},
+      contextOptionsCreate: () => nullptr,
+      imageOptionsCreate: () => nullptr,
+      optionsFree: (_) {},
+      setBool: (_, _, _) => 0,
+      setInt: (_, _, _) => 0,
+      setFloat: (_, _, _) => 0,
+      setString: (_, _, _) => 0,
+      setTensor: (_, _, _) => 0,
+      setTensors: (_, _, _, _) => 0,
+      setLoras: (_, _, _, _) => 0,
+      tensorCreate: (_, _, _, _, _) => nullptr,
+      tensorFree: (_) {},
+      tensorDim: (_, _) => 0,
+      tensorData: (_) => nullptr,
+      tensorByteSize: (_) => 0,
+      resultImageCount: (_) => 0,
+      resultImage: (_, _) => nullptr,
+      resultFree: (_) {},
       graphSplit: graphSplit,
     );
 

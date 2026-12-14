@@ -49,7 +49,7 @@ Future<void> main(List<String> args) async {
       >('dladdr');
   final info = calloc<_DlInfo>();
   try {
-    final symbol = StableDiffusionCalls.symbolAddress('sd_dart_new_sd_ctx');
+    final symbol = StableDiffusionCalls.symbolAddress('sd_dart_ctx_create_v2');
     if (dladdr(symbol.cast(), info) == 0 || info.ref.filename == nullptr) {
       throw StateError('default native-asset binding could not be identified');
     }

@@ -353,9 +353,7 @@ final class StableDiffusionImageWorker
       if (reply.controlNetFailed) {
         throw LlamaInferenceException(
           'stable-diffusion.cpp could not compute the ControlNet conditioning, '
-          'so the image would have ignored the control image; it was '
-          'discarded. The model stays loaded; causes include running out of '
-          'memory.',
+          'so the runtime failed the generation. The model stays loaded.',
         );
       }
       return reply.images == null
@@ -424,7 +422,7 @@ final class StableDiffusionImageWorker
   }
 
   static Object? _unwrap(Object? reply) => switch (reply) {
-    _LoadFailure(:final error) => throw error,
+    _RequestFailure(:final error) => throw error,
     null => throw LlamaStateException(
       'The image-generation worker exited unexpectedly.',
     ),
@@ -559,10 +557,10 @@ final class _Loaded {
   );
 }
 
-final class _LoadFailure {
+final class _RequestFailure {
   final LlamaException error;
 
-  const _LoadFailure(this.error);
+  const _RequestFailure(this.error);
 }
 
 final class _Generate {
@@ -628,8 +626,7 @@ LlamaImageLoraException stableDiffusionLoraRefused(
 ) => LlamaImageLoraException(
   '${id == null ? 'A LoRA adapter of the request' : "The LoRA adapter '$id'"} '
   'applied no tensor to the model, so no image was returned: '
-  'stable-diffusion.cpp could not read it, found no LoRA tensors in it, or '
-  'matched none of them to a weight of the model. The model stays loaded.',
+  'stable-diffusion.cpp could not read or apply its weights. The model stays loaded.',
   loraId: id,
 );
 
@@ -664,7 +661,8 @@ bool stableDiffusionLoraRefusalLogged(String lastError) =>
 /// graph until the backend is created again.
 bool stableDiffusionBackendInErrorState(String lastError) =>
     lastError.contains('backend is in error state') ||
-    lastError.contains('ggml_metal_synchronize: error: command buffer');
+    lastError.contains('ggml_metal_synchronize: error: command buffer') ||
+    lastError.contains('Metal backend failed; discard the image result');
 
 /// The runtime's log in the worker isolate: nothing on a runtime that has no
 /// recorder.
@@ -762,17 +760,17 @@ void _workerMain(
   try {
     resolvedCalls = resolveCalls();
   } on LlamaUnsupportedException catch (error) {
-    replies.send(_LoadFailure(error));
+    replies.send(_RequestFailure(error));
     return;
   }
   final calls = resolvedCalls;
   if (calls == null) {
-    replies.send(_LoadFailure(stableDiffusionWrapperUnsupported()));
+    replies.send(_RequestFailure(stableDiffusionWrapperUnsupported()));
     return;
   }
   if (config.requiresIntrinsicTinyDecoderV1 &&
       calls.newContextIntrinsicTinyV1 == null) {
-    replies.send(_LoadFailure(_intrinsicTinyDecoderUnsupported()));
+    replies.send(_RequestFailure(_intrinsicTinyDecoderUnsupported()));
     return;
   }
   final log = _WorkerLog(calls.log, logLevel, replies, {
@@ -781,13 +779,20 @@ void _workerMain(
       'LoRA $id': path,
   });
 
-  final context = _newContext(calls, config);
+  final Pointer<sd.sd_ctx_t> context;
+  try {
+    context = _newContext(calls, config);
+  } on LlamaException catch (error) {
+    log.forward(logPosition);
+    replies.send(_RequestFailure(error));
+    return;
+  }
   if (context == nullptr) {
     // The errors of the load belong to this thread until its next load.
     final reason = log.failureReason();
     log.forward(logPosition);
     replies.send(
-      _LoadFailure(
+      _RequestFailure(
         stableDiffusionModelLoadFailure(
           config.files,
           reason: reason,
@@ -802,7 +807,7 @@ void _workerMain(
     calls.exitFree(context.cast());
     log.forward(logPosition);
     replies.send(
-      _LoadFailure(
+      _RequestFailure(
         LlamaModelException(
           'The loaded model does not support image generation.',
         ),
@@ -827,13 +832,16 @@ void _workerMain(
   commands.listen((command) {
     switch (command) {
       case _Generate(:final request, :final logPosition):
-        // An error here ends this isolate with the context still held, so
-        // its shutdown frees it; a later cancel from the calling isolate
-        // does nothing for a freed context.
-        // The generation's errors belong to this thread until its next call.
-        final generated = _generate(calls, context, request, log);
+        final Object reply;
+        try {
+          reply = _generate(calls, context, request, log);
+        } on LlamaException catch (error) {
+          log.forward(logPosition);
+          replies.send(_RequestFailure(error));
+          return;
+        }
         log.forward(logPosition);
-        replies.send(generated);
+        replies.send(reply);
       case _Dispose(:final logPosition):
         IsolateShutdownReleases.current.release(context);
         calls.exitFree(context.cast());
@@ -856,19 +864,34 @@ Pointer<sd.sd_ctx_t> _newContext(
   ImageGenerationSessionConfig config,
 ) {
   return using((arena) {
-    final params = arena<sd.sd_ctx_params_t>();
-    calls.contextParamsInit(params);
-    applyStableDiffusionContextParams(params, config, arena);
-    final create = config.requiresIntrinsicTinyDecoderV1
-        ? calls.newContextIntrinsicTinyV1
-        : calls.newContext;
-    final context = create!(params);
-    IsolateShutdownReleases.current.hold(
-      ShutdownStage.model,
-      calls.exitFreeAddress,
-      context,
-    );
-    return context;
+    final options = calls.contextOptionsCreate();
+    if (options == nullptr) {
+      throw LlamaModelException(
+        'stable_diffusion could not create model options.',
+      );
+    }
+    try {
+      applyStableDiffusionContextParams(
+        StableDiffusionNativeOptions(calls, options, arena, context: true),
+        config,
+      );
+      final create = config.requiresIntrinsicTinyDecoderV1
+          ? calls.newContextIntrinsicTinyV1!
+          : calls.newContext;
+      final out = arena<Pointer<sd.sd_ctx_t>>();
+      if (create(options, out) != sd.sd_status_t.SD_STATUS_OK.value) {
+        return nullptr;
+      }
+      final context = out.value;
+      IsolateShutdownReleases.current.hold(
+        ShutdownStage.model,
+        calls.exitFreeAddress,
+        context,
+      );
+      return context;
+    } finally {
+      calls.optionsFree(options);
+    }
   });
 }
 
@@ -879,35 +902,42 @@ _Generated _generate(
   _WorkerLog log,
 ) {
   return using((arena) {
-    final params = arena<sd.sd_img_gen_params_t>();
-    calls.imageGenerationParamsInit(params);
-    applyStableDiffusionGenerationParams(params, request, arena);
-
-    final imagesOut = arena<Pointer<sd.sd_image_t>>();
-    final countOut = arena<Int>();
-    // Every adapter must change the model: the plain call would warn and
-    // generate without one that does not.
-    final generate = request.loras.isEmpty
-        ? calls.generateImage
-        : calls.generateImageRequiredLorasV1!;
-    final ok = generate(context, params, imagesOut, countOut);
-    // Older wrappers can return images after a failed Metal command buffer.
-    // Read the calling thread's error window before any further native call,
-    // asynchronous gap or pixel copy, independently of display logging.
-    final errors = log.generationErrors();
-    final backendFailed = stableDiffusionBackendInErrorState(errors);
-    // Upstream logs a failed ControlNet pass and samples on without it.
-    final controlNetFailed =
-        request.controlImage != null &&
-        errors.contains('controlnet compute failed');
-    final loraRefused =
-        !ok &&
-        request.loras.isNotEmpty &&
-        stableDiffusionLoraRefusalLogged(errors);
-    final images = imagesOut.value;
-    final count = countOut.value;
+    final options = calls.imageOptionsCreate();
+    if (options == nullptr) {
+      throw LlamaInferenceException(
+        'stable_diffusion could not create generation options.',
+      );
+    }
+    final resultOut = arena<Pointer<sd.sd_result_t>>();
     try {
-      if (!ok || images == nullptr || backendFailed || controlNetFailed) {
+      applyStableDiffusionGenerationParams(
+        StableDiffusionNativeOptions(calls, options, arena, context: false),
+        request,
+      );
+      final generate = request.loras.isEmpty
+          ? calls.generateImage
+          : calls.generateImageRequiredLorasV1!;
+      final status = generate(context, options, resultOut);
+      // The error window belongs to this thread and must be read before any
+      // other native call, independently of display logging.
+      final errors = log.generationErrors();
+      if (status == sd.sd_status_t.SD_STATUS_CANCELLED.value) {
+        return const _Generated(null);
+      }
+      final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
+      final backendFailed = stableDiffusionBackendInErrorState(errors);
+      if (!ok || backendFailed || resultOut.value == nullptr) {
+        final controlNetFailed =
+            !ok &&
+            request.controlImage != null &&
+            (errors.contains('ControlNet did not return residuals') ||
+                errors.contains(
+                  'ControlNet hint size or batch does not match',
+                ));
+        final loraRefused =
+            !ok &&
+            request.loras.isNotEmpty &&
+            stableDiffusionLoraRefusalLogged(errors);
         return _Generated(
           null,
           backendFailed: backendFailed,
@@ -918,24 +948,43 @@ _Generated _generate(
               : null,
         );
       }
-      return _Generated([
-        for (var i = 0; i < count; i++)
-          if (images[i].data != nullptr) _copy(images[i]),
-      ]);
-    } finally {
-      if (images != nullptr) {
-        calls.freeImages(images, count);
+      final result = resultOut.value;
+      final images = <_ImagePayload>[];
+      final count = calls.resultImageCount(result);
+      for (var i = 0; i < count; i++) {
+        final image = _copy(calls, calls.resultImage(result, i));
+        if (image == null) return const _Generated(null);
+        images.add(image);
       }
+      return _Generated(images);
+    } finally {
+      if (resultOut.value != nullptr) calls.resultFree(resultOut.value);
+      calls.optionsFree(options);
     }
   });
 }
 
-_ImagePayload _copy(sd.sd_image_t image) {
-  final length = image.width * image.height * image.channel;
+_ImagePayload? _copy(
+  StableDiffusionCalls calls,
+  Pointer<sd.sd_tensor_t> image,
+) {
+  if (image == nullptr) return null;
+  final channels = calls.tensorDim(image, 0);
+  final width = calls.tensorDim(image, 1);
+  final height = calls.tensorDim(image, 2);
+  final length = calls.tensorByteSize(image);
+  final data = calls.tensorData(image).cast<Uint8>();
+  if (channels <= 0 ||
+      width <= 0 ||
+      height <= 0 ||
+      length != width * height * channels ||
+      data == nullptr) {
+    return null;
+  }
   return _ImagePayload(
-    image.width,
-    image.height,
-    image.channel,
-    TransferableTypedData.fromList([image.data.asTypedList(length)]),
+    width,
+    height,
+    channels,
+    TransferableTypedData.fromList([data.asTypedList(length)]),
   );
 }

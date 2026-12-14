@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:test/test.dart';
@@ -235,6 +236,32 @@ void main() {
   });
 
   group('stableDiffusionPathRedactor', () {
+    test(
+      'redacts canonical paths when a configured directory is a symlink',
+      () {
+        final scratch = Directory.systemTemp.createTempSync('sd-path-');
+        addTearDown(() => scratch.deleteSync(recursive: true));
+        final actual = Directory('${scratch.path}/actual')..createSync();
+        final realPath = actual.resolveSymbolicLinksSync();
+        final alias = Link('${scratch.path}/link')..createSync(actual.path);
+        File('${actual.path}/exists.gguf').createSync();
+        final redact = stableDiffusionPathRedactor({
+          'model': '${alias.path}/exists.gguf',
+          'vae': '${alias.path}/missing.gguf',
+        });
+
+        expect(
+          redact("cannot read '$realPath/exists.gguf'"),
+          "cannot read '<checkpoint file>'",
+        );
+        expect(
+          redact("cannot read '$realPath/missing.gguf'"),
+          "cannot read '<vae file>'",
+        );
+      },
+      skip: Platform.isWindows ? 'POSIX symlink fixture' : false,
+    );
+
     final redact = stableDiffusionPathRedactor({
       'model': '/Users/ada/models/sd/sdxs.gguf',
       'taesd': '/Users/ada/models/taesd.safetensors',

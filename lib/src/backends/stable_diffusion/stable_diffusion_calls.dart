@@ -9,9 +9,6 @@ import 'stable_diffusion_bindings.dart' as sd;
 const _stableDiffusionAsset = 'package:llamadart/stable_diffusion';
 
 typedef _CommitNative = Pointer<Char> Function();
-typedef _ControlTypeNameNative = Pointer<Char> Function(UnsignedInt);
-typedef _ContextParamsInitNative = Void Function(Pointer<sd.sd_ctx_params_t>);
-typedef _ImageParamsInitNative = Void Function(Pointer<sd.sd_img_gen_params_t>);
 typedef _ProgressEnableNative = Void Function();
 typedef _ProgressReadNative =
     Size Function(
@@ -21,13 +18,27 @@ typedef _ProgressReadNative =
       Pointer<Uint64>,
     );
 typedef _NewContextNative =
-    Pointer<sd.sd_ctx_t> Function(Pointer<sd.sd_ctx_params_t>);
+    UnsignedInt Function(
+      Pointer<sd.sd_ctx_opt_t>,
+      Pointer<Pointer<sd.sd_ctx_t>>,
+    );
 typedef _GenerateImageNative =
-    Bool Function(
+    UnsignedInt Function(
       Pointer<sd.sd_ctx_t>,
-      Pointer<sd.sd_img_gen_params_t>,
-      Pointer<Pointer<sd.sd_image_t>>,
-      Pointer<Int>,
+      Pointer<sd.sd_img_gen_opt_t>,
+      Pointer<Pointer<sd.sd_result_t>>,
+    );
+
+/// The status and output-parameter contract for a guarded context load.
+typedef StableDiffusionContextCall =
+    int Function(Pointer<sd.sd_ctx_opt_t>, Pointer<Pointer<sd.sd_ctx_t>>);
+
+/// The status and output-parameter contract for guarded generation.
+typedef StableDiffusionGenerateCall =
+    int Function(
+      Pointer<sd.sd_ctx_t>,
+      Pointer<sd.sd_img_gen_opt_t>,
+      Pointer<Pointer<sd.sd_result_t>>,
     );
 typedef _CancelGenerationNative =
     Void Function(Pointer<sd.sd_ctx_t>, UnsignedInt);
@@ -42,14 +53,11 @@ typedef _LogReadNative =
     Uint64 Function(Uint64, Pointer<Char>, Size, Pointer<Int32>, Pointer<Size>);
 typedef _LogDroppedNative = Uint64 Function();
 typedef _LastErrorNative = Size Function(Pointer<Char>, Size);
-typedef _FreeImageGenerationResultNative =
-    Void Function(Pointer<sd.sd_image_generation_result_t>);
 
 /// Every native call an image worker makes.
 ///
 /// The `sd_dart_` members are stable-diffusion-native's wrapper functions
-/// (`src/sd_dart_wrapper.h` there), which exist from
-/// [minimumNativeRelease] on:
+/// (`src/sd_dart_wrapper.h` there):
 ///
 /// - The library records progress reports itself and [progressRead] copies
 ///   them out, so Dart gives stable-diffusion.cpp no callback. A callback
@@ -63,9 +71,8 @@ typedef _FreeImageGenerationResultNative =
 ///   [exitFree]: any other native call on a context that is in flight when
 ///   the process exits is freed under (`doc/llama_cpp_exit_teardown.md`).
 ///
-/// [tryResolve] first checks the runtime's source identity and layout-specific
-/// export. After admission it binds both parameter initializers and the six
-/// required wrapper functions through addresses from the same lookup.
+/// [tryResolve] checks the runtime's source identity before binding the
+/// v2 wrapper functions from the same lookup.
 ///
 /// [log] and [gpu] are the functions [optionalNativeRelease]
 /// added. Each group is bound only when the runtime exports all of it, and is
@@ -91,12 +98,27 @@ final class StableDiffusionCalls {
     required this.cancelGeneration,
     required this.exitFree,
     required this.exitFreeAddress,
-    required this.contextParamsInit,
     required this.supportsImageGeneration,
     required this.hasControlNet,
     required this.modelVersionName,
-    required this.imageGenerationParamsInit,
-    required this.freeImages,
+    required this.contextOptionsCreate,
+    required this.imageOptionsCreate,
+    required this.optionsFree,
+    required this.setBool,
+    required this.setInt,
+    required this.setFloat,
+    required this.setString,
+    required this.setTensor,
+    required this.setTensors,
+    required this.setLoras,
+    required this.tensorCreate,
+    required this.tensorFree,
+    required this.tensorDim,
+    required this.tensorData,
+    required this.tensorByteSize,
+    required this.resultImageCount,
+    required this.resultImage,
+    required this.resultFree,
     this.log,
     this.gpu,
     this.graphSplit,
@@ -105,26 +127,18 @@ final class StableDiffusionCalls {
     this.generateImageRequiredLorasV1,
   });
 
-  /// The oldest `stable-diffusion-native` release that exports the `sd_dart_`
-  /// functions.
-  static const String minimumNativeRelease = 'v0.2.0-1';
+  /// The owner release that introduced the opaque v2 image API.
+  static const String runtimeAbiRelease = 'v0.5.0';
 
-  /// The first owner release with the 560-byte image parameter ABI.
-  static const String imageParamsAbiRelease = 'v0.4.0';
-
-  // sd_commit() reports the upstream checkout's abbreviated SHA, not the
-  // owner release tag. The hook verifies the actual owner archive separately.
-  static const _imageParamsAbiCommit =
-      '5dcfa79801213f23e27b3e83617350ebb8ea93aa';
-  static const _contextParamsBytes = 336;
-  static const _imageParamsBytes = 560;
+  // The owner pin verifies the archive separately from this upstream SHA.
+  static const _runtimeAbiCommit = 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
 
   /// The `sd_dart_` functions [tryResolve] needs the runtime to export.
   static const List<String> wrapperSymbols = [
     'sd_dart_progress_enable',
     'sd_dart_progress_read',
-    'sd_dart_new_sd_ctx',
-    'sd_dart_generate_image',
+    'sd_dart_ctx_create_v2',
+    'sd_dart_generate_image_v2',
     'sd_dart_cancel_generation',
     'sd_dart_exit_free',
   ];
@@ -159,30 +173,20 @@ final class StableDiffusionCalls {
   ];
 
   /// The first `stable-diffusion-native` release that exports
-  /// `sd_dart_generate_image_required_loras_v1`
+  /// `sd_dart_generate_image_required_loras_v2`
   /// ([generateImageRequiredLorasV1]).
-  static const String requiredLorasNativeRelease = 'v0.4.0-2';
+  static const String requiredLorasNativeRelease = runtimeAbiRelease;
 
-  /// The first `stable-diffusion-native` release that loads FP8 weights a
-  /// Metal backend computes with as F16 instead of aborting the process
-  /// (leehack/stable-diffusion-native#29).
-  static const String fp8MetalNativeRelease = 'v0.3.0-1';
+  /// The admitted release carries the FP8-to-F16 Metal patch.
+  static const String fp8MetalNativeRelease = runtimeAbiRelease;
 
-  /// Functions that runtimes from [fp8MetalNativeRelease] on export and no
-  /// earlier release does.
-  ///
-  /// The FP8 fix is a carried patch with no export of its own, and
-  /// `sd_commit` names the upstream commit, which a build without the patch
-  /// shares. These are upstream master-1017's, which [fp8MetalNativeRelease]
-  /// first ships, so they tell an older runtime apart from the pinned one.
-  static const List<String> fp8MetalSymbols = [
-    'free_sd_image_generation_result',
-  ];
+  /// Identifies the wrapper ABI shipped with that carried patch.
+  static const List<String> fp8MetalSymbols = ['sd_dart_ctx_create_v2'];
 
   /// Resolves the calls from the bundled runtime, or returns `null` if the
   /// library or required wrapper functions could not be resolved. Throws
   /// [LlamaUnsupportedException] if the loaded source or its ABI exports do
-  /// not match [imageParamsAbiRelease]. [log], [gpu] and
+  /// not match [runtimeAbiRelease]. [log], [gpu] and
   /// [graphSplit] are `null` when it does not export theirs
   /// ([logSymbols], [deviceMemorySymbols], [graphSplitSymbols]).
   ///
@@ -195,10 +199,6 @@ final class StableDiffusionCalls {
     Pointer<NativeType> Function(String name)? symbol,
     String releaseTag = stableDiffusionReleaseTag,
   }) {
-    if (sizeOf<sd.sd_ctx_params_t>() != _contextParamsBytes ||
-        sizeOf<sd.sd_img_gen_params_t>() != _imageParamsBytes) {
-      throw stableDiffusionAbiUnsupported();
-    }
     try {
       final lookup = symbol ?? symbolAddress;
       final readCommit = lookup(
@@ -208,14 +208,7 @@ final class StableDiffusionCalls {
       final commit = commitPointer == nullptr
           ? ''
           : commitPointer.cast<Utf8>().toDartString();
-      if (commit.length < 7 || !_imageParamsAbiCommit.startsWith(commit)) {
-        throw stableDiffusionAbiUnsupported();
-      }
-      try {
-        // The upstream change that added control_type to the image params
-        // added this export. A symbol check does not call into an initializer.
-        lookup('sd_control_type_name');
-      } on ArgumentError {
+      if (commit.length < 7 || !_runtimeAbiCommit.startsWith(commit)) {
         throw stableDiffusionAbiUnsupported();
       }
       return StableDiffusionCalls._fromSymbols(lookup, releaseTag);
@@ -230,18 +223,6 @@ final class StableDiffusionCalls {
     'sd_commit' => Native.addressOf<NativeFunction<_CommitNative>>(
       sd.sd_commit,
     ),
-    'sd_control_type_name' =>
-      Native.addressOf<NativeFunction<_ControlTypeNameNative>>(
-        _controlTypeName,
-      ),
-    'sd_ctx_params_init' =>
-      Native.addressOf<NativeFunction<_ContextParamsInitNative>>(
-        sd.sd_ctx_params_init,
-      ),
-    'sd_img_gen_params_init' =>
-      Native.addressOf<NativeFunction<_ImageParamsInitNative>>(
-        sd.sd_img_gen_params_init,
-      ),
     'sd_dart_progress_enable' =>
       Native.addressOf<NativeFunction<_ProgressEnableNative>>(
         sd.sd_dart_progress_enable,
@@ -250,20 +231,17 @@ final class StableDiffusionCalls {
       Native.addressOf<NativeFunction<_ProgressReadNative>>(
         sd.sd_dart_progress_read,
       ),
-    'sd_dart_new_sd_ctx' => Native.addressOf<NativeFunction<_NewContextNative>>(
-      sd.sd_dart_new_sd_ctx,
-    ),
-    'sd_dart_new_sd_ctx_intrinsic_tiny_v1' =>
+    'sd_dart_ctx_create_v2' =>
+      Native.addressOf<NativeFunction<_NewContextNative>>(_newContext),
+    'sd_dart_ctx_create_intrinsic_tiny_v2' =>
       Native.addressOf<NativeFunction<_NewContextNative>>(
         _newContextIntrinsicTinyV1,
       ),
-    'sd_dart_generate_image' =>
+    'sd_dart_generate_image_v2' =>
+      Native.addressOf<NativeFunction<_GenerateImageNative>>(_generateImage),
+    'sd_dart_generate_image_required_loras_v2' =>
       Native.addressOf<NativeFunction<_GenerateImageNative>>(
-        sd.sd_dart_generate_image,
-      ),
-    'sd_dart_generate_image_required_loras_v1' =>
-      Native.addressOf<NativeFunction<_GenerateImageNative>>(
-        sd.sd_dart_generate_image_required_loras_v1,
+        _generateImageRequiredLorasV1,
       ),
     'sd_dart_cancel_generation' =>
       Native.addressOf<NativeFunction<_CancelGenerationNative>>(
@@ -301,10 +279,6 @@ final class StableDiffusionCalls {
       Native.addressOf<NativeFunction<_GraphSplitThresholdNative>>(
         sd.sd_dart_graph_split_threshold,
       ),
-    'free_sd_image_generation_result' =>
-      Native.addressOf<NativeFunction<_FreeImageGenerationResultNative>>(
-        sd.free_sd_image_generation_result,
-      ),
     _ => throw ArgumentError.value(name, 'name', 'not bound'),
   };
 
@@ -338,35 +312,46 @@ final class StableDiffusionCalls {
         'sd_dart_progress_read',
       ).asFunction(isLeaf: true),
       newContext: function<_NewContextNative>(
-        'sd_dart_new_sd_ctx',
+        'sd_dart_ctx_create_v2',
       ).asFunction(),
       newContextIntrinsicTinyV1: optional(
         () => function<_NewContextNative>(
-          'sd_dart_new_sd_ctx_intrinsic_tiny_v1',
+          'sd_dart_ctx_create_intrinsic_tiny_v2',
         ).asFunction(),
       ),
       generateImage: function<_GenerateImageNative>(
-        'sd_dart_generate_image',
+        'sd_dart_generate_image_v2',
       ).asFunction(),
       generateImageRequiredLorasV1: optional(
         () => function<_GenerateImageNative>(
-          'sd_dart_generate_image_required_loras_v1',
+          'sd_dart_generate_image_required_loras_v2',
         ).asFunction(),
       ),
       cancelGeneration: (context) =>
           cancelGeneration(context, sd.sd_cancel_mode_t.SD_CANCEL_ALL.value),
       exitFree: exitFree.asFunction(),
       exitFreeAddress: exitFree.cast(),
-      contextParamsInit: function<_ContextParamsInitNative>(
-        'sd_ctx_params_init',
-      ).asFunction(),
       supportsImageGeneration: sd.sd_ctx_supports_image_generation,
-      hasControlNet: sd.sd_ctx_has_control_net,
+      hasControlNet: sd.sd_dart_ctx_has_control_net_v2,
       modelVersionName: sd.sd_get_model_version_name,
-      imageGenerationParamsInit: function<_ImageParamsInitNative>(
-        'sd_img_gen_params_init',
-      ).asFunction(),
-      freeImages: sd.free_sd_images,
+      contextOptionsCreate: sd.sd_ctx_opt_create,
+      imageOptionsCreate: sd.sd_img_gen_opt_create,
+      optionsFree: sd.sd_opt_free,
+      setBool: _setBool,
+      setInt: _setInt,
+      setFloat: _setFloat,
+      setString: _setString,
+      setTensor: _setTensor,
+      setTensors: _setTensors,
+      setLoras: _setLoras,
+      tensorCreate: sd.sd_tensor_create,
+      tensorFree: sd.sd_tensor_free,
+      tensorDim: sd.sd_tensor_dim,
+      tensorData: sd.sd_tensor_data,
+      tensorByteSize: sd.sd_tensor_byte_size,
+      resultImageCount: sd.sd_result_get_image_count,
+      resultImage: sd.sd_result_get_image,
+      resultFree: sd.sd_result_free,
       log: optional(
         () => StableDiffusionLogCalls(
           enable: function<_LogEnableNative>('sd_dart_log_enable').asFunction(),
@@ -428,39 +413,17 @@ final class StableDiffusionCalls {
   /// The number of reports [progressRead] keeps.
   static const int progressHistory = 4095;
 
-  /// `sd_dart_new_sd_ctx`: `new_sd_ctx` that tracks the context before it
-  /// returns; `nullptr` on failure.
-  final Pointer<sd.sd_ctx_t> Function(Pointer<sd.sd_ctx_params_t> params)
-  newContext;
+  /// Creates and tracks a context. The output is null on failure.
+  final StableDiffusionContextCall newContext;
 
-  /// Creates a tracked context whose intrinsic SDXS tiny decoder remains
-  /// required across every native source refresh, before runner probes or
-  /// image/video decoding. Null on runtimes without the version 1 contract.
-  final Pointer<sd.sd_ctx_t> Function(Pointer<sd.sd_ctx_params_t>)?
-  newContextIntrinsicTinyV1;
+  /// Creates a tracked context that requires the intrinsic SDXS decoder.
+  final StableDiffusionContextCall? newContextIntrinsicTinyV1;
 
-  /// `sd_dart_generate_image`: `generate_image` as a call exit teardown
-  /// cancels and waits for.
-  final bool Function(
-    Pointer<sd.sd_ctx_t> context,
-    Pointer<sd.sd_img_gen_params_t> params,
-    Pointer<Pointer<sd.sd_image_t>> imagesOut,
-    Pointer<Int> countOut,
-  )
-  generateImage;
+  /// Generates images under the exit teardown guard.
+  final StableDiffusionGenerateCall generateImage;
 
-  /// `sd_dart_generate_image_required_loras_v1`: [generateImage] that fails,
-  /// with no images, when one of the request's LoRA adapters changes no
-  /// model weight (it cannot be read, has no LoRA tensors, or matches no
-  /// weight), its path in `sd_dart_last_error`. `null` before
-  /// [requiredLorasNativeRelease].
-  final bool Function(
-    Pointer<sd.sd_ctx_t> context,
-    Pointer<sd.sd_img_gen_params_t> params,
-    Pointer<Pointer<sd.sd_image_t>> imagesOut,
-    Pointer<Int> countOut,
-  )?
-  generateImageRequiredLorasV1;
+  /// Fails the generation if any requested adapter applies no tensor.
+  final StableDiffusionGenerateCall? generateImageRequiredLorasV1;
 
   /// `sd_dart_cancel_generation` with `SD_CANCEL_ALL`: callable from any
   /// thread while another generates, and does nothing for a context that was
@@ -474,13 +437,10 @@ final class StableDiffusionCalls {
   /// The address of [exitFree], for `IsolateShutdownReleases`.
   final Pointer<NativeFinalizerFunction> exitFreeAddress;
 
-  /// `sd_ctx_params_init`.
-  final void Function(Pointer<sd.sd_ctx_params_t> params) contextParamsInit;
-
   /// `sd_ctx_supports_image_generation`.
   final bool Function(Pointer<sd.sd_ctx_t> context) supportsImageGeneration;
 
-  /// `sd_ctx_has_control_net`: whether the load built a ControlNet. Only
+  /// `sd_dart_ctx_has_control_net_v2`: whether the load built a ControlNet. Only
   /// called after a load that named one, which only the pinned runtime the
   /// ControlNet recipe requires receives.
   final bool Function(Pointer<sd.sd_ctx_t> context) hasControlNet;
@@ -488,12 +448,85 @@ final class StableDiffusionCalls {
   /// `sd_get_model_version_name`: a static string, or `nullptr`.
   final Pointer<Char> Function(Pointer<sd.sd_ctx_t> context) modelVersionName;
 
-  /// `sd_img_gen_params_init`.
-  final void Function(Pointer<sd.sd_img_gen_params_t> params)
-  imageGenerationParamsInit;
+  /// Allocates context options owned by the caller.
+  final Pointer<sd.sd_ctx_opt_t> Function() contextOptionsCreate;
 
-  /// `free_sd_images`.
-  final void Function(Pointer<sd.sd_image_t> images, int count) freeImages;
+  /// Allocates image options owned by the caller.
+  final Pointer<sd.sd_img_gen_opt_t> Function() imageOptionsCreate;
+
+  /// Frees options and releases any retained tensors.
+  final void Function(Pointer<sd.sd_opt_t>) optionsFree;
+
+  /// Sets a native boolean option.
+  final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, bool) setBool;
+
+  /// Sets a 64-bit integer option.
+  final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, int) setInt;
+
+  /// Sets a double-precision option.
+  final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, double) setFloat;
+
+  /// Sets a string option by copying its value.
+  final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Pointer<Char>)
+  setString;
+
+  /// Sets a tensor option and retains the tensor.
+  final int Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<sd.sd_tensor_t>,
+  )
+  setTensor;
+
+  /// Sets an ordered list of tensors and retains each tensor.
+  final int Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<Pointer<sd.sd_tensor_t>>,
+    int,
+  )
+  setTensors;
+
+  /// Sets adapters by copying the array and paths.
+  final int Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<sd.sd_lora_t>,
+    int,
+  )
+  setLoras;
+
+  /// Copies shape and data into a tensor owned by the caller.
+  final Pointer<sd.sd_tensor_t> Function(
+    int,
+    int,
+    Pointer<Int64>,
+    Pointer<Void>,
+    int,
+  )
+  tensorCreate;
+
+  /// Releases a tensor reference.
+  final void Function(Pointer<sd.sd_tensor_t>) tensorFree;
+
+  /// Reads a dimension in contiguous-first order.
+  final int Function(Pointer<sd.sd_tensor_t>, int) tensorDim;
+
+  /// Borrows tensor data for the lifetime of the tensor.
+  final Pointer<Void> Function(Pointer<sd.sd_tensor_t>) tensorData;
+
+  /// Returns the size of the contiguous tensor data.
+  final int Function(Pointer<sd.sd_tensor_t>) tensorByteSize;
+
+  /// Returns the number of images in the result.
+  final int Function(Pointer<sd.sd_result_t>) resultImageCount;
+
+  /// Borrows an image tensor for the lifetime of the result.
+  final Pointer<sd.sd_tensor_t> Function(Pointer<sd.sd_result_t>, int)
+  resultImage;
+
+  /// Frees a generation result and all its tensors.
+  final void Function(Pointer<sd.sd_result_t>) resultFree;
 
   /// The runtime's log recorder, or `null` if it lacks [logSymbols].
   final StableDiffusionLogCalls? log;
@@ -616,11 +649,11 @@ final class StableDiffusionLogCalls {
 LlamaUnsupportedException stableDiffusionWrapperUnsupported() =>
     LlamaUnsupportedException(
       'The stable_diffusion runtime does not export the sd_dart_ functions '
-      'or parameter initializers image generation needs for progress '
+      'image generation needs for progress '
       'without a Dart callback and for '
       'freeing its contexts at process exit '
       '(${StableDiffusionCalls.wrapperSymbols.join(', ')}): '
-      'stable-diffusion-native ${StableDiffusionCalls.minimumNativeRelease} '
+      'stable-diffusion-native ${StableDiffusionCalls.runtimeAbiRelease} '
       'or later is required. Bundle the package-pinned release '
       '$stableDiffusionReleaseTag.',
     );
@@ -628,18 +661,10 @@ LlamaUnsupportedException stableDiffusionWrapperUnsupported() =>
 /// The error for a loaded runtime with an unrecognized image parameter ABI.
 LlamaUnsupportedException
 stableDiffusionAbiUnsupported() => LlamaUnsupportedException(
-  'The loaded stable_diffusion runtime and Dart bindings must share the '
-  '560-byte sd_img_gen_params_t ABI introduced in stable-diffusion-native '
-  '${StableDiffusionCalls.imageParamsAbiRelease}. Bundle the package-pinned '
-  'release $stableDiffusionReleaseTag and rebuild.',
+  'The loaded stable_diffusion runtime does not match the v2 image API '
+  'from stable-diffusion-native ${StableDiffusionCalls.runtimeAbiRelease}. '
+  'Bundle the package-pinned release $stableDiffusionReleaseTag and rebuild.',
 );
-
-// The generated binding takes the enum, so it has no address of its own.
-@Native<_ControlTypeNameNative>(
-  symbol: 'sd_control_type_name',
-  assetId: _stableDiffusionAsset,
-)
-external Pointer<Char> _controlTypeName(int type);
 
 @Native<_CancelGenerationNative>(
   symbol: 'sd_dart_cancel_generation',
@@ -670,9 +695,121 @@ bool _releaseAtLeast(String tag, String floor) {
 }
 
 @Native<_NewContextNative>(
-  symbol: 'sd_dart_new_sd_ctx_intrinsic_tiny_v1',
+  symbol: 'sd_dart_ctx_create_v2',
   assetId: _stableDiffusionAsset,
 )
-external Pointer<sd.sd_ctx_t> _newContextIntrinsicTinyV1(
-  Pointer<sd.sd_ctx_params_t> params,
+external int _newContext(
+  Pointer<sd.sd_ctx_opt_t> options,
+  Pointer<Pointer<sd.sd_ctx_t>> out,
+);
+
+@Native<_NewContextNative>(
+  symbol: 'sd_dart_ctx_create_intrinsic_tiny_v2',
+  assetId: _stableDiffusionAsset,
+)
+external int _newContextIntrinsicTinyV1(
+  Pointer<sd.sd_ctx_opt_t> options,
+  Pointer<Pointer<sd.sd_ctx_t>> out,
+);
+
+@Native<_GenerateImageNative>(
+  symbol: 'sd_dart_generate_image_v2',
+  assetId: _stableDiffusionAsset,
+)
+external int _generateImage(
+  Pointer<sd.sd_ctx_t> context,
+  Pointer<sd.sd_img_gen_opt_t> options,
+  Pointer<Pointer<sd.sd_result_t>> out,
+);
+
+@Native<_GenerateImageNative>(
+  symbol: 'sd_dart_generate_image_required_loras_v2',
+  assetId: _stableDiffusionAsset,
+)
+external int _generateImageRequiredLorasV1(
+  Pointer<sd.sd_ctx_t> context,
+  Pointer<sd.sd_img_gen_opt_t> options,
+  Pointer<Pointer<sd.sd_result_t>> out,
+);
+
+@Native<UnsignedInt Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Bool)>(
+  symbol: 'sd_opt_set_bool',
+  assetId: _stableDiffusionAsset,
+)
+external int _setBool(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  bool value,
+);
+
+@Native<UnsignedInt Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Int64)>(
+  symbol: 'sd_opt_set_int',
+  assetId: _stableDiffusionAsset,
+)
+external int _setInt(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  int value,
+);
+
+@Native<UnsignedInt Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Double)>(
+  symbol: 'sd_opt_set_float',
+  assetId: _stableDiffusionAsset,
+)
+external int _setFloat(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  double value,
+);
+
+@Native<
+  UnsignedInt Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Pointer<Char>)
+>(symbol: 'sd_opt_set_string', assetId: _stableDiffusionAsset)
+external int _setString(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  Pointer<Char> value,
+);
+
+@Native<
+  UnsignedInt Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<sd.sd_tensor_t>,
+  )
+>(symbol: 'sd_opt_set_tensor', assetId: _stableDiffusionAsset)
+external int _setTensor(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  Pointer<sd.sd_tensor_t> value,
+);
+
+@Native<
+  UnsignedInt Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<Pointer<sd.sd_tensor_t>>,
+    Size,
+  )
+>(symbol: 'sd_opt_set_tensors', assetId: _stableDiffusionAsset)
+external int _setTensors(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  Pointer<Pointer<sd.sd_tensor_t>> value,
+  int count,
+);
+
+@Native<
+  UnsignedInt Function(
+    Pointer<sd.sd_opt_t>,
+    Pointer<Char>,
+    Pointer<sd.sd_lora_t>,
+    Size,
+  )
+>(symbol: 'sd_opt_set_loras', assetId: _stableDiffusionAsset)
+external int _setLoras(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  Pointer<sd.sd_lora_t> value,
+  int count,
 );

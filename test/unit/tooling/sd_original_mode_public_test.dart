@@ -1,14 +1,10 @@
 @TestOn('vm')
 library;
 
-import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
-    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_params.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
@@ -16,6 +12,7 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 import '../../../example/basic_app/test/fixtures/image_original_container_model.dart';
+import '../../support/fake_stable_diffusion_runtime.dart';
 import '../../support/image_model_headers.dart';
 import '../../support/native_image_file_resolution.dart';
 
@@ -38,26 +35,21 @@ void main() {
         engine = await loadOriginalContainer(model.path, taesd.path);
         final config = driver.started.single;
         expect(config.files, {'model': model.path, 'taesd': taesd.path});
-        using((arena) {
-          final params = arena<sd.sd_ctx_params_t>();
-          params.ref.auto_fit = false;
-          applyStableDiffusionContextParams(params, config, arena);
-          expect(params.ref.backend.cast<Utf8>().toDartString(), 'cpu');
-          expect(params.ref.n_threads, 4);
-          expect(params.ref.conditioning_cache_size, 4);
-          expect(params.ref.auto_fit, isTrue);
-          expect(params.ref.eager_load, isTrue);
-          expect(params.ref.batched_cfg, isFalse);
-          expect(params.ref.diffusion_flash_attn, isTrue);
-          expect(params.ref.vae_conv_direct, isFalse);
-          expect(
-            params.ref.flash_attn_mode.cast<Utf8>().toDartString(),
-            'off,diffusion=on',
-          );
-          expect(
-            params.ref.conv_direct_mode.cast<Utf8>().toDartString(),
-            'off',
-          );
+        final options = RecordingStableDiffusionOptions();
+        applyStableDiffusionContextParams(options, config);
+        expect(options.values, {
+          'model_path': model.path,
+          'taesd_path': taesd.path,
+          'backend': 'cpu',
+          'n_threads': 4,
+          'conditioning_cache_size': 4,
+          'auto_fit': true,
+          'eager_load': true,
+          'batched_cfg': false,
+          'diffusion_flash_attn': true,
+          'vae_conv_direct': false,
+          'flash_attn_mode': 'off,diffusion=on',
+          'conv_direct_mode': 'off',
         });
         await expectLater(
           ImageGenerationEngine.load(

@@ -27,14 +27,13 @@ void main() {
       status['version'],
       isA<String>().having((v) => v, 'version', isNotEmpty),
     );
-    expect(status['commit'], '5dcfa79');
+    expect(status['commit'], 'da52b0f');
     expect(status['abi'], {
-      'size': 560,
-      'controlType': 0,
-      'controlTypeAt552': 0,
-      'width': 512,
-      'height': 512,
-      'canariesIntact': true,
+      'steps': 0,
+      'flowShift': 4,
+      'wrongType': 3,
+      'unsupportedKey': 2,
+      'fp8LoadsAsF16': true,
     });
     final devices = (status['devices'] as List).cast<String>();
     expect(devices, contains(startsWith('CPU')));
@@ -103,8 +102,6 @@ import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
-    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime.dart';
 
@@ -124,26 +121,21 @@ void main() {
 
 Map<String, Object?> checkImageParams(StableDiffusionCalls calls) =>
   using((arena) {
-    const paramsSize = 560;
-    const guardSize = 32;
-    const sentinel = 0xA5;
-    final storage = arena<Uint8>(paramsSize + 2 * guardSize);
-    final bytes = storage.asTypedList(paramsSize + 2 * guardSize);
-    bytes.fillRange(0, bytes.length, sentinel);
-    final params = (storage + guardSize).cast<sd.sd_img_gen_params_t>();
-    calls.imageGenerationParamsInit(params);
-    return {
-      'size': sizeOf<sd.sd_img_gen_params_t>(),
-      'controlType': params.ref.control_type.value,
-      'controlTypeAt552': params.cast<Uint32>()[552 ~/ sizeOf<Uint32>()],
-      'width': params.ref.width,
-      'height': params.ref.height,
-      'canariesIntact': [
-        ...bytes.take(guardSize),
-        ...bytes.skip(guardSize + paramsSize),
-      ].every((byte) => byte == sentinel),
-    };
+    final options = calls.imageOptionsCreate();
+    Pointer<Char> key(String value) => value.toNativeUtf8(allocator: arena).cast();
+    try {
+      return {
+        'steps': calls.setInt(options, key('sample.steps'), 2),
+        'flowShift': calls.setFloat(options, key('sample.flow_shift'), double.infinity),
+        'wrongType': calls.setString(options, key('width'), key('512')),
+        'unsupportedKey': calls.setInt(options, key('ref_image_args'), 1),
+        'fp8LoadsAsF16': calls.loadsFp8AsF16OnMetal,
+      };
+    } finally {
+      calls.optionsFree(options);
+    }
   });
+
 ''');
 
   await _expectSuccess(Platform.resolvedExecutable, [
