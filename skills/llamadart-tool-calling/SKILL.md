@@ -267,7 +267,8 @@ description: >-
   a forced-open thought, a call is `<tool_call>name` with `<arg_key>` and
   `<arg_value>` pairs (a string value up to `</arg_value>`, any other JSON), and
   a Hermes JSON call stays content. With `ToolChoice.required`, a thought and
-  text may precede the calls, so leave room in `maxTokens`.
+  text may precede the calls, so leave room in `maxTokens`. The required
+  grammar rejects a doubled `<tool_call>` opener.
 - Consume all parsed Solar Open content-channel segments, preserving the
   whitespace between them. Parsed and streamed completions remove channel
   framing while retaining the accepted content.

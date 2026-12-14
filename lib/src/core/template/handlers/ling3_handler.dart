@@ -157,6 +157,11 @@ class Ling3Handler extends DirectJinjaHandler
     }
 
     final oneCall = '(${toolRules.join(' | ')})';
+    // Require the closer before switching to content, so a tool opener cannot
+    // be split across the thought and content rules.
+    final requiredPrefix = thoughtOpen
+        ? 'ling3-thought (${literal(_thoughtEnd)} ling3-content)? '
+        : 'ling3-content? ';
     final buffer = StringBuffer()
       ..writeln(
         'ling3-tool-call ::= $oneCall'
@@ -164,8 +169,7 @@ class Ling3Handler extends DirectJinjaHandler
         'space ling3-tail? ${literal(_roleEnd)}?',
       )
       ..writeln(
-        'root ::= ${required ? '${thoughtOpen ? 'ling3-thought ${literal(_thoughtEnd)}? ' : ''}'
-                  'ling3-content? ling3-tool-call ling3-tail? '
+        'root ::= ${required ? '${requiredPrefix}ling3-tool-call ling3-tail? '
                   '${literal(_roleEnd)}?' : 'ling3-tool-call'}',
       )
       ..writeln(r'space ::= | " " | "\n"{1,2} [ \t]{0,20}');
