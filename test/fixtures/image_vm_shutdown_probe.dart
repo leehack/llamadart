@@ -11,6 +11,8 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart' as native;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
     as sd;
 
+import 'image_load_shutdown_witness.dart';
+
 Future<void> main(List<String> args) async {
   final [work, model, observerPath] = args;
   final observer = DynamicLibrary.open(observerPath);
@@ -38,7 +40,17 @@ Future<void> main(List<String> args) async {
       sd.sd_dart_exit_tracked_count,
     ).cast(),
   );
+  final witness = ImageLoadShutdownWitness(model);
   var loadReturned = false;
+  void requestLoadShutdown() {
+    witness.requireCreateInFlight(loadReturned);
+    stdout.writeln('IMAGE_VM_SHUTDOWN_REQUEST loading');
+  }
+
+  if (work == 'image-loading-before-create') requestLoadShutdown();
+  if (work == 'image-loading') {
+    await LlamaLogging.configure(level: LlamaLogLevel.info, handler: (_) {});
+  }
   final loading = ImageGenerationEngine.load(
     ImageGenerationModel(ModelSource.path(model)),
     params: ImageModelParams(
@@ -54,23 +66,8 @@ Future<void> main(List<String> args) async {
   ImageGenerationTask? task;
   StreamSubscription<ImageGenerationEvent>? subscription;
   if (work == 'image-loading') {
-    final reports = calloc<sd.sd_dart_progress_t>(1);
-    final latest = calloc<Uint64>();
-    try {
-      while (sd.sd_dart_progress_read(0, reports, 1, latest) == 0) {
-        if (loadReturned) {
-          throw StateError('Load finished before shutdown request.');
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 2));
-      }
-      if (loadReturned) {
-        throw StateError('Load finished before shutdown request.');
-      }
-      stdout.writeln('IMAGE_VM_SHUTDOWN_REQUEST loading');
-    } finally {
-      calloc.free(reports);
-      calloc.free(latest);
-    }
+    await witness.waitForCreate(() => loadReturned);
+    requestLoadShutdown();
   }
   final engine = await loading;
   stdout.writeln('IMAGE_VM_BACKEND ${(await engine.capabilities).backendName}');

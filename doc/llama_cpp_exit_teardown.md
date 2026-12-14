@@ -799,9 +799,10 @@ the reports in a ring, and Dart reads them:
   request but stable-diffusion.cpp falls back to when a decode fails with
   `GGML_STATUS_ALLOC_FAILED`. The effect is at most that warning and a gap
   in the progress events.
-- Reports are process-wide, loads included. The engine's one-operation guard
-  keeps one isolate from mixing two operations; two isolates that generate at
-  once each see both runs' reports.
+- Reports are process-wide. The v0.5.0 wrapper attaches its recorder after
+  context creation, so it cannot signal that creation is in flight. The
+  engine's one-operation guard keeps one isolate from mixing two operations;
+  two isolates that generate at once each see both runs' reports.
 - stable-diffusion.cpp clears a cancel request when a generation starts. A
   cancel that arrived before then is applied again by each poll until the
   generation ends, so it lands at most one poll interval after the runtime
