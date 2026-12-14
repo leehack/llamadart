@@ -1,6 +1,22 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.29.0
+
+- Reject zero- and one-token embedding inputs and unsupported autoregressive generation and scoring on Clef decision-only GGUF models with LlamaUnsupportedException.
+- Keep GigaChat V3 tool calls with arguments before the name as reply text.
+- K2 Horizon and Ling 3 thinking budgets follow the prompt's reasoning effort and stop counting at a tool-call opening, which a paused tool grammar then receives.
+- Reject doubled Ling 3 tool-call openers when a tool call is required.
+- Native image generation now requires the stable-diffusion-native v0.5.0 v2 wrapper (stable-diffusion.cpp master-1236). Older runtimes throw `LlamaUnsupportedException`.
+- A failed ControlNet pass now fails image generation.
+- The runtime reports sampling steps only and no longer reports loading or tiled-decode progress.
+- LoRAs containing only VAE or TAESD tensors, and high-noise LoRAs, are refused with LlamaImageLoraException.
+- Native diffusion LoRA on Linux x64 requires `ComputeDevice.cpu`. Vulkan LoRA throws `LlamaUnsupportedException` during load pending qualification.
+- Document Apple-only disk placement for ImageModelPlacement.autoFit (#3157).
+- Keep the default WebGPU bridge assets at `v0.1.103` (unchanged from 0.28.0).
+
+Runtime baseline: native llama.cpp `v1.1.1-4` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.20.1`. Manifest SHA-256: `9101e202ba22f31019a32a643e7f714bb6b87b5176401d3b1aba0df6ebe28a70`.
+
 ## 0.28.0
 
 - Identify the shard when a split GGUF load fails and report its file size.
