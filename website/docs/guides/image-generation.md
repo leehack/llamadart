@@ -41,7 +41,7 @@ incomplete ones, and respects an existing backslash escape.
 Bounded image-to-image and binary-mask editing are available through
 `ImageEditingRequest` on the [CPU recipe](./image-generation-advanced#image-editing), and an
 SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
-[bounded CPU recipe](./image-generation-advanced#controlnet). The v0.4.0 runtime reports
+[bounded CPU recipe](./image-generation-advanced#controlnet). The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
 [FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing). LoRA adapters
 apply through `LoraImageGenerationRequest` on the
@@ -229,8 +229,8 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.4.0` runtime admits full-VAE recipes through Metal
-graph splitting. Device qualification on v0.4.0 is pending. External
+On iOS, the pinned `v0.5.0` runtime admits full-VAE recipes through Metal
+graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure
 surfaces as an error. A runtime without the split refuses full VAE and

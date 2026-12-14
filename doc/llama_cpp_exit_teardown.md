@@ -672,12 +672,11 @@ ggml and tear down independently. The native contract is
 native call an image worker makes, so a worker can run on a recording
 stand-in:
 
-- `sd_dart_new_sd_ctx` creates the context and tracks it inside the call.
-  `sd_dart_generate_image` is the generation teardown cancels and waits for.
-  `sd_dart_cancel_generation` cancels from the calling isolate and does
-  nothing for a context that was already freed. `sd_dart_exit_free` frees a
-  tracked context once; it is also the free function of the worker's
-  `IsolateShutdownReleases` hold.
+- `sd_dart_ctx_create_v2` loads and tracks a context in one guarded call.
+  `sd_dart_generate_image_v2` returns a status and an owned result.
+  `sd_dart_cancel_generation` can cancel from another isolate.
+  `sd_dart_exit_free` releases the tracked context once and is the worker's
+  `IsolateShutdownReleases` entry.
 - `sd_dart_progress_enable` and `sd_dart_progress_read`: see "Image
   progress".
 - `sd_dart_log_enable`, `sd_dart_log_set_level`, `sd_dart_log_read`,
@@ -687,23 +686,15 @@ stand-in:
   read the memory of every GPU for the memory check of Vulkan GPUs. They run
   in a short-lived isolate of their own (`readStableDiffusionGpuMemory`), not
   in a worker.
-- Upstream calls that return at once: `sd_ctx_params_init`,
-  `sd_ctx_supports_image_generation`, `sd_ctx_has_control_net` and
-  `sd_get_model_version_name` right after the load, `sd_img_gen_params_init`
-  and `free_sd_images`.
+- The worker reads result tensors before freeing their result; the options own
+  references to any input tensors set on them. The ControlNet registry query
+  and the model-family queries return within the post-load settle period.
 
-`StableDiffusionCalls.tryResolve` checks the runtime's source identity and
-requires the `sd_control_type_name` export before binding the context and image
-initializers through the same lookup. The published v0.4.0 library reports
-`5dcfa79`. Its image parameter structure is 560 bytes on the supported
-64-bit targets, with `control_type` at offset 552. The v0.3.x structure was
-552 bytes. Both the runtime probe and the image worker require ABI admission
-before passing a Dart-allocated structure to native code.
-
-The six required wrapper functions provide tracked context creation, generation,
-cancellation, disposal and callback-free progress. The worker reports a typed
-unsupported error if these exports are unavailable. The hook verifies archive
-checksums and requires the Apple companion to pin the same runtime.
+`StableDiffusionCalls.tryResolve` admits the published v0.5.0 library (upstream
+`da52b0f`) using its commit and the v2 wrapper exports. Context, image,
+tensor and result handles are opaque. Guarded creation and generation return
+`SD_STATUS_BUSY` after exit teardown begins. The hook also verifies the
+archive checksums and matching Apple companion pin.
 
 On an admitted runtime, `StableDiffusionCalls.log` resolves the five optional
 logging functions as a group, and `gpu` resolves both device queries. An
@@ -719,7 +710,7 @@ runtime's default waits apply.
 ### What teardown waits for
 
 - With no call in flight it frees the tracked contexts at once.
-- While `sd_dart_new_sd_ctx` or `sd_dart_generate_image` is in flight it
+- While `sd_dart_ctx_create_v2` or `sd_dart_generate_image_v2` is in flight it
   waits up to 15 seconds and asks the generation to cancel every 20 ms.
   stable-diffusion.cpp reads a cancel only before a sampling step and before
   the decode of each image, and a load cannot be cancelled, so the wait is as

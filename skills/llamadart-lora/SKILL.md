@@ -16,6 +16,8 @@ description: >-
 
 llamadart applies LoRA adapters at inference time; it does not train them.
 
+A high-noise adapter or one containing only VAE or TAESD tensors fails image generation with `LlamaImageLoraException`.
+
 ## Guidelines
 
 - Produce adapters outside llamadart: fine-tune with an external stack (for

@@ -371,7 +371,11 @@ final class _RecordingExports {
               Pointer<sd.sd_ctx_opt_t>,
               Pointer<Pointer<sd.sd_ctx_t>>,
             )
-          >.isolateLocal((_, _) => _record(name, status), exceptionalReturn: 1),
+          >.isolateLocal(
+            (Pointer<sd.sd_ctx_opt_t> _, Pointer<Pointer<sd.sd_ctx_t>> _) =>
+                _record(name, status),
+            exceptionalReturn: 1,
+          ),
     'sd_dart_generate_image_v2':
         NativeCallable<
           UnsignedInt Function(
@@ -380,7 +384,11 @@ final class _RecordingExports {
             Pointer<Pointer<sd.sd_result_t>>,
           )
         >.isolateLocal(
-          (_, _, _) => _record('sd_dart_generate_image_v2', 8),
+          (
+            Pointer<sd.sd_ctx_t> _,
+            Pointer<sd.sd_img_gen_opt_t> _,
+            Pointer<Pointer<sd.sd_result_t>> _,
+          ) => _record('sd_dart_generate_image_v2', 8),
           exceptionalReturn: 1,
         ),
     'sd_dart_cancel_generation':

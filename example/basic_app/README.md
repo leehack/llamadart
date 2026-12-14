@@ -433,13 +433,10 @@ exits with code 130. It runs on macOS, Linux and Windows x64 hosts (x64 CPUs nee
 FMA, F16C and BMI2); elsewhere, or when the runtime is not bundled, it exits
 with code 2 and the reason.
 
-For Flutter iOS consumers, use CPU generation or
-`ImageModelPlacement(vaeOnCpu: true)` to keep diffusion on Metal, including
-with SDXS. Metal VAE decoding requires the intrinsic tiny-decoder v1 native
-context policy so automatic model refresh cannot switch to a full VAE. The
-current pinned runtime lacks that policy and is refused before native
-creation. Tiling does not bypass this restriction; full-VAE iPhone watchdog
-avoidance remains unqualified.
+For Flutter iOS consumers, SDXS on Metal requires the runtime's intrinsic
+tiny-decoder context policy. The v0.5.0 pin supplies it through the v2
+wrapper. Full-VAE Metal paths use the runtime's graph split. CPU generation
+and `ImageModelPlacement(vaeOnCpu: true)` remain available.
 
 The local-only `test/image_ios_decoder_policy_e2e_test.dart` uses existing
 `LLAMADART_SDXS_MODEL` and `LLAMADART_SD_TURBO_MODEL` GGUF paths. On a Metal
@@ -511,7 +508,7 @@ To compare containers without downloading models, supply comma-separated local
 files with **identical tensor values**, baseline first:
 
 - FP8 image weights load as F16 on Metal with the pinned
-  stable-diffusion-native v0.4.0 runtime. The engine checks the runtime ABI
+  stable-diffusion-native v0.5.0 runtime. The engine checks the runtime ABI
   before creating a context for any device. CPU selection preserves
   native dtype admission and does not qualify every FP8 model
   ([#1446](https://github.com/leehack/llamadart/issues/1446)). To check Metal

@@ -132,8 +132,7 @@ LLAMADART_LOCAL_SET_REFERENCE="$PWD/build/local-image-set-reference.ppm" \
   --scenario image-local-checkpoint-sets --model-path "$complete_safe"
 ```
 
-The C fixture directly fills upstream structs and uses the existing guarded
-wrapper; it shares no Dart parameter helper. CPU settings are 128 square,
+The C fixture sets native options directly and uses the guarded v2 wrapper. CPU settings are 128 square,
 Euler/discrete, one step, CFG 1, seed 42, conditioning cache zero and explicit
 flash/direct off. Native/public output must match exactly. The maintained
 suite also removes only its script-created source directory while an engine

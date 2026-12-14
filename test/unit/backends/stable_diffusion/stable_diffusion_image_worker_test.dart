@@ -1879,6 +1879,23 @@ void main() {
       },
     );
 
+    test('native cancellation wins over a recorded backend error', () async {
+      final worker = await loaded();
+      runtime
+        ..generationErrors = _backendInErrorState
+        ..returnImagesDespiteError = true
+        ..pauseAfter = 2;
+      final generation = worker.generate(_request(steps: 4), (_, _) {});
+      await runtime.pausedIn(generation);
+      worker.cancel();
+      runtime.resume();
+      expect(await generation, isNull);
+      runtime
+        ..generationErrors = null
+        ..pauseAfter = -1;
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+    });
+
     test('a generation that fails for another reason returns null, and the '
         'next one runs', () async {
       final worker = await loaded();

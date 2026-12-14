@@ -1,8 +1,9 @@
 # Original SD24 load/generation diagnostic
 
 This private, local-only harness extends the maintained image-container
-qualification. It is a proposed PR41 diagnostic, not final-published-runtime
-qualification or evidence that SD24 is closed. No runtime/model download occurs.
+diagnostic. It admits the reviewed PR41 artifact and the exact published
+v0.5.0 release described below. A run requires local copies of the locked model
+files and runtime. The outcome is evidence for the six fixed cases.
 The patch-specific local-report exception is approved and merged. The upstream
 ZIP report stays local; this harness does not post it or change the general
 patch-retirement policy.

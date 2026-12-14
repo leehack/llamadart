@@ -715,7 +715,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              allOf(contains('hires fix'), contains('v0.4.0')),
+              allOf(contains('hires fix'), contains('v0.5.0')),
             ),
           ),
           reason: kind,
@@ -3848,8 +3848,8 @@ void main() {
           'The image model needs about 8.00 GiB (6.00 GiB of weights plus '
           'working memory), more than the 6.00 GiB available (free GPU '
           'memory of Vulkan0 (NVIDIA L4), out of 22.5 GiB). '
-          'stable-diffusion.cpp keeps the part that does not fit in system '
-          'memory, so generation will be slower.',
+          'Automatic fit can stream weights from system memory or another GPU, '
+          'which slows generation.',
         );
       });
 
@@ -5031,7 +5031,7 @@ void main() {
 
 StableDiffusionRuntimeStatus _available(
   String devices, {
-  String commit = '5dcfa79',
+  String commit = 'da52b0f',
   bool loadsFp8AsF16OnMetal = false,
   bool supportsIntrinsicTinyDecoderV1 = true,
   bool splitsGraphsOnMetal = false,

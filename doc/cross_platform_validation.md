@@ -1169,10 +1169,13 @@ and must match the receipt, as must the optional `rounds` and
 `measured_per_load`. The optional `expected_refusals` lists the variants its
 devices may see refused by the load-time memory check
 (`IMAGE_SETTINGS_EXPECTED_REFUSALS`), for a device-specific profile whose
-expected outcome is a refusal. The shipped profiles list none: they run on
-phones that must measure every variant. The variants are split over several runs to stay
-inside a 20-minute Test Lab run on Android, and on iOS inside the few minutes
-an XCTest run tolerates before its first test case (see the chat app README). They live outside
+expected outcome is a refusal. The SE3 profiles isolate two SD-Turbo conditions.
+`image-settings-se3-turbo` turns the load-time memory estimate off for the
+iOS harness and measures two images per load.
+`image-settings-se3-default-refusal` keeps it on, verifies the typed SD-Turbo
+refusal, and measures SDXS as the positive control. The variants are split
+across runs to fit the Android Test Lab timeout and the iOS XCTest startup
+timeout (see the chat app README). They live outside
 `assets/profiles/` because that directory is bundled into the QA app and every
 file in it must parse as a text profile; an ID names one file in either
 directory. Each profile locks exactly the chat app's SDXS model (a settings profile
@@ -1203,7 +1206,9 @@ settings profile) instead of `files/validation`.
 iOS Test Lab does not collect the app cache directory the test writes to, so
 the XCTest runner attaches the latest `image_generation_e2e/run-*` and
 `image_settings/run-*` receipts, journals and PNGs (each at most 16 MiB) to
-the result; collection exports them on macOS.
+the result. Collection exports them on macOS. DDP iOS currently has no pull
+path for image evidence and supplies no XCTest result bundle, so its image
+profiles cannot be graded through this collector.
 Collection then grades with the maintained image verifier
 (`verifyImageEvidence`) instead of the text report and writes
 `report/image-verdict.json`. It verifies only when exactly one run's evidence

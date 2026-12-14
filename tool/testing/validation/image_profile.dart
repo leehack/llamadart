@@ -66,6 +66,7 @@ String imageProfileTestTarget(Map<dynamic, dynamic> profile) =>
 List<String> imageProfileDefines(Map<dynamic, dynamic> profile) => [
   if (isImageSettingsProfile(profile)) ...[
     'IMAGE_SETTINGS_VARIANTS=${(profile['variants'] as List).join(',')}',
+    if (profile['check_memory'] == false) 'IMAGE_SETTINGS_CHECK_MEMORY=false',
     if (profile['expected_refusals'] case final List refusals)
       'IMAGE_SETTINGS_EXPECTED_REFUSALS=${refusals.join(',')}',
     for (final (key, define) in _runSizeDefines)
@@ -158,6 +159,7 @@ void requireImageGenerationProfile(
         if (profile.containsKey('execution_path')) 'execution_path',
         for (final (key, _) in _runSizeDefines)
           if (settings && profile.containsKey(key)) key,
+        if (settings && profile.containsKey('check_memory')) 'check_memory',
         if (settings && profile.containsKey('expected_refusals'))
           'expected_refusals',
       ]) &&
@@ -170,7 +172,17 @@ void requireImageGenerationProfile(
       );
   final variants = profile['variants'];
   final refusals = profile['expected_refusals'];
+  final memoryCheckValid =
+      !profile.containsKey('check_memory') ||
+      (profile['check_memory'] == false &&
+          profile['id'] == 'image-settings-se3-turbo' &&
+          profile['backend'] == 'metal' &&
+          variants is List &&
+          variants.length == 1 &&
+          variants.single == 'sd_turbo_vae' &&
+          refusals == null);
   if (!shapeValid ||
+      !memoryCheckValid ||
       !(settings
           ? _locksAll(profile['models'], imageSettingsModelLocks()) &&
                 variants is List &&
@@ -276,6 +288,7 @@ bool gradeCollectedImageRun(
     'backend': _imageBackends[profile['backend']]?.device,
     'runtime_tag': bundle['stable_diffusion_tag'],
     if (settings) 'variants': profile['variants'],
+    if (settings) 'check_memory': profile['check_memory'] ?? true,
     if (settings) 'expected_refusals': profile['expected_refusals'] ?? [],
     if (settings)
       for (final (key, _) in _runSizeDefines)
@@ -333,6 +346,18 @@ bool gradeCollectedImageRun(
           throw FormatException('Image settings $key mismatch');
         }
       }
+      if ((manifest['check_memory'] ?? true) != expected['check_memory']) {
+        throw const FormatException('Image settings memory check mismatch');
+      }
+      if (profile['id'] == 'image-settings-se3-default-refusal' &&
+          !(manifest['loads'] as List).any(
+            (load) =>
+                (load as Map)['variant'] == 'sd_turbo_vae' &&
+                load['status'] == 'refused' &&
+                load['error_type'] == 'LlamaImageMemoryException',
+          )) {
+        throw const FormatException('Expected a typed SD-Turbo memory refusal');
+      }
       // The loads stay in the receipt; the verdict carries the table.
       evidence = {
         for (final key in [
@@ -342,6 +367,7 @@ bool gradeCollectedImageRun(
           'runtime_tag',
           'runtime_version',
           'memory_source',
+          'check_memory',
           'variants',
           'rounds',
           'measured_per_load',

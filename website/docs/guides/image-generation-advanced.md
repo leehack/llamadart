@@ -80,7 +80,7 @@ identified by all 1,323 tensor names, dtypes and shapes. The fingerprint is a
 versioned recipe boundary, not a generic architecture-completeness detector or
 weight authenticity check. Its measured source is the complete local checkpoint
 derived for the format qualification; other matching weights are unmeasured.
-Only macOS CPU with pinned SD v0.4.0/upstream `5dcfa79`, explicit
+Only macOS CPU with pinned SD v0.5.0/upstream `da52b0f`, explicit
 `flashAttention: false` and `vaeDirectConvolution: false` is admitted. A loaded
 engine reports `supportsLocalSafetensorsSets`; it is false before load/after
 disposal. Editing, VAE tiling and seamless opt-ins remain refused for this path.
@@ -163,7 +163,7 @@ PNG/JPEG, applies orientation, resizes and composites alpha before submission.
 No such transformations happen implicitly.
 
 Check `(await engine.capabilities).supportsImageEditing` after loading. The
-bounded recipe requires stable-diffusion-native `v0.4.0` (upstream `5dcfa79`),
+bounded recipe requires stable-diffusion-native `v0.5.0` (upstream `da52b0f`),
 a native-detected SD 2.x single checkpoint with a header-detected embedded full
 VAE on macOS CPU, `flashAttention: false` and `vaeDirectConvolution: false`.
 Component overrides, tiny decoders, other families, platforms/devices, VAE
@@ -241,8 +241,8 @@ if ((await engine.capabilities).supportsControlNet) {
 }
 ```
 
-The bounded recipe requires stable-diffusion-native `v0.4.0` (upstream
-`5dcfa79`) on macOS with `ComputeDevice.cpu`, `flashAttention: false` and
+The bounded recipe requires stable-diffusion-native `v0.5.0` (upstream
+`da52b0f`) on macOS with `ComputeDevice.cpu`, `flashAttention: false` and
 `vaeDirectConvolution: false`, and exactly an SD 1.x checkpoint with its
 embedded full VAE plus an SD 1.x ControlNet in the original (lllyasviel)
 layout, as Safetensors or GGUF. The headers must show a 768-wide text context
@@ -293,8 +293,8 @@ if ((await engine.capabilities).supportsLoras) {
 }
 ```
 
-The bounded recipe requires stable-diffusion-native `v0.4.0-2` (upstream
-`5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan GPU, and exactly
+The bounded recipe requires stable-diffusion-native `v0.5.0` (upstream
+`da52b0f`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan GPU, and exactly
 an SD 1.x checkpoint with its embedded full VAE and no other component. At
 most eight plain LoRA adapters (`lora_up`/`lora_down` or `lora_A`/`lora_B`
 tensors) in Safetensors or GGUF, including plain convolutional LoCon. Loading
@@ -366,13 +366,13 @@ and `height` (`ImageHiresFix.size`), never both:
   are not offered.
 
 Out-of-range values throw `LlamaImageGenerationException` before the task
-starts. The bounded recipe requires stable-diffusion-native `v0.4.0`
-(upstream `5dcfa79`) on macOS with `ComputeDevice.cpu` or Metal, and a
+starts. The bounded recipe requires stable-diffusion-native `v0.5.0`
+(upstream `da52b0f`) on macOS with `ComputeDevice.cpu` or Metal, and a
 native-detected SD 1.x or SD 2.x checkpoint with its embedded full VAE and no
 component overrides. Other families, decoders, hosts and devices report
 `supportsHiresFix: false`, and a hires-fix request throws
 `LlamaUnsupportedException`. The request type cannot carry image editing,
-ControlNet, VAE tiling or circular axes. The v0.4.0 qualification used SD-Turbo.
+ControlNet, VAE tiling or circular axes. The v0.5.0 qualification used SD-Turbo.
 
 Progress reports both passes: `ImageGenerationProgressEvent.pass` is 0 for
 the first pass and 1 for the second, with `passCount` 2 and the second
@@ -386,7 +386,7 @@ the task fails with `LlamaInferenceException`. Run
 
 ## Reference image editing
 
-On v0.4.0 this capability stays disabled until the fixed Kontext recipe is
+On v0.5.0 this capability stays disabled until the fixed Kontext recipe is
 requalified ([#1222](https://github.com/leehack/llamadart/issues/1222)). The
 following recipe records the earlier runtime contract.
 

@@ -5,11 +5,11 @@ text-to-image generation: the runtime samples the request's size, enlarges
 each latent bilinearly (`ImageHiresUpscaler.latent`) to the `ImageHiresFix`
 final size, adds noise for `denoisingStrength` and samples again at the final
 size, then decodes the final latents. The admitted recipe uses the pinned
-stable-diffusion-native v0.4.0 runtime on macOS with the CPU or Metal and
+stable-diffusion-native v0.5.0 runtime on macOS with the CPU or Metal and
 one native-detected SD 1.x or SD 2.x checkpoint with a header-detected
 embedded full VAE and no component overrides.
 
-The v0.4.0 qualification uses SD-Turbo with its embedded full VAE on macOS
+The v0.5.0 qualification uses SD-Turbo with its embedded full VAE on macOS
 arm64. The v0.3.0-1 measurements covered SD 1.5 and SD-Turbo on the same host.
 
 ## Contract
@@ -34,7 +34,7 @@ Validation errors (`LlamaImageGenerationException`) and recipe refusals
 ## Admission and runtime path
 
 - Load: `hiresFixRecipeVerified` needs macOS, a CPU or Metal backend, the
-  pinned runtime commit (`5dcfa79`), and the header proof the image-editing
+  pinned runtime commit (`da52b0f`), and the header proof the image-editing
   recipe uses: one checkpoint with four latent channels and
   `first_stage_model.decoder.conv_in.weight`, no tiny autoencoder and no
   other component. `ImageGenerationCapabilities.supportsHiresFix` also needs

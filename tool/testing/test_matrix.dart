@@ -864,7 +864,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only',
     covers:
         'Original SD24 Safetensors/flat/nested CPU4 external-TAESD native/public '
-        'RGB parity with cache4 and diffusion flash; PR41 diagnostic only',
+        'RGB parity with cache4 and diffusion flash; PR41 or published v0.5.0 original-mode diagnostic',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
         'image-original-containers --model-path <admitted-plan.json>',

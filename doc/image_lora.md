@@ -2,8 +2,10 @@
 
 `ImageGenerationModel.loras` loads LoRA adapters with an image model, each
 under an id, and a `LoraImageGenerationRequest` applies the ones it names with
-a scale. The admitted recipe is the pinned stable-diffusion-native `v0.4.0-5`
-runtime (upstream `5dcfa79`) on Linux x64 with `ComputeDevice.cpu` or a Vulkan
+a scale. An adapter containing only VAE or TAESD tensors or marked for a
+high-noise pass fails with `LlamaImageLoraException`. The bounded recipe uses
+stable-diffusion-native `v0.5.0` (upstream `da52b0f`) on Linux x64 with
+`ComputeDevice.cpu` or a Vulkan
 GPU, exactly one SD 1.x checkpoint with a header-detected embedded full VAE and
 no other component, and at most eight plain LoRA adapters. Everything else is
 refused when the model loads.
@@ -24,18 +26,12 @@ tests. Only this recipe is qualified.
   refused. Duplicates are found by path, not by file identity. The checkpoint must be the only
   role, with its full VAE and no tiny decoder; after the native load the
   runtime must report `SD 1.x`, or the context is freed and the load refused.
-- Runtime: `sd_dart_generate_image_required_loras_v1` and the log functions
-  must be exported (`StableDiffusionRuntimeStatus.supportsRequiredLorasV1`).
-  The plain `sd_dart_generate_image` warns and generates without an adapter
-  that applies no tensor; the required call fails the generation, returns no
-  image and names the adapter's path in `sd_dart_last_error`. The worker
-  matches that path to the adapter's id for `LlamaImageLoraException.loraId`
-  (null when the runtime names none, as for "N of M resolved").
-- Generation: the request's adapters are written as `sd_lora_t` entries
-  (`multiplier` = scale, `is_high_noise` false) in the model's order, in the
-  request arena that outlives the guarded call, including cancellation.
-  Requests without adapters go through the plain call with no LoRA fields
-  set, so nothing carries over. Upstream's apply mode stays `auto`.
+- Runtime: `sd_dart_generate_image_required_loras_v2` fails a generation when
+  an adapter applies no tensor. The worker uses the runtime error to match
+  the path to `LlamaImageLoraException.loraId`.
+- Generation options copy the adapters in model order and set
+  `is_high_noise` to false. Requests without adapters use the plain call
+  with fresh options. The upstream apply mode stays `auto`.
 
 ## Reproduce
 

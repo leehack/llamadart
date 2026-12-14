@@ -182,6 +182,43 @@ void main() {
       }
     });
 
+    test(
+      'scopes the SE3 memory bypass and preserves the default refusal profile',
+      () {
+        final bypass = _profile('image-settings-se3-turbo');
+        expect(
+          () => requireImageGenerationProfile(bypass, 'ios'),
+          returnsNormally,
+        );
+        expect(
+          imageProfileDefines(bypass),
+          containsAll([
+            'IMAGE_SETTINGS_CHECK_MEMORY=false',
+            'IMAGE_SETTINGS_MEASURED=2',
+          ]),
+        );
+        expect(
+          () => requireImageGenerationProfile({
+            ..._profile('image-settings-metal-vae'),
+            'check_memory': false,
+          }, 'ios'),
+          throwsFormatException,
+        );
+        final normal = _profile('image-settings-se3-default-refusal');
+        expect(
+          () => requireImageGenerationProfile(normal, 'ios'),
+          returnsNormally,
+        );
+        expect(
+          imageProfileDefines(normal),
+          allOf(
+            contains('IMAGE_SETTINGS_EXPECTED_REFUSALS=sd_turbo_vae'),
+            isNot(contains('IMAGE_SETTINGS_CHECK_MEMORY=false')),
+          ),
+        );
+      },
+    );
+
     test('reject a changed lock, kind, backend or shape', () {
       final base = _profile('image-sdxs-cpu');
       final mutations = <String, void Function(Map<String, dynamic>)>{
@@ -238,6 +275,8 @@ void main() {
         'image-settings-metal.json',
         'image-settings-metal-taesd.json',
         'image-settings-metal-vae.json',
+        'image-settings-se3-default-refusal.json',
+        'image-settings-se3-turbo.json',
       });
       expect(text.intersection(image), isEmpty);
       expect(
