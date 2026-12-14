@@ -385,7 +385,8 @@ class _MinimaxM3GrammarBuilder {
     required String schemaPath,
   }) {
     if (schemaResolvesToString(schema)) {
-      return addUntilRules(_rules, '$prefix-string', closingText);
+      return stringChoicesRule(schema, end: closingText) ??
+          addUntilRules(_rules, '$prefix-string', closingText);
     }
     if (schema['type'] == 'object') {
       return _members(schema, '$prefix-member', schemaPath: schemaPath);

@@ -29,8 +29,8 @@ description: >-
 
 - K2 Horizon uses legacy `ToolParam`. Set `reasoning_effort` to `high`,
   `medium` or `low` and `tool_call_format` to `xml`, `xml_typed` or `json`
-  through `chatTemplateKwargs`. XML strings are returned as written, including
-  enums. Use `json` for tool names with line breaks or a leading `{` after
+  through `chatTemplateKwargs`. XML strings are returned as written; a call
+  with a value outside a string enum stays in `content`. Use `json` for tool names with line breaks or a leading `{` after
   whitespace, or parameter names containing `</ifm|arg_key>`.
 
 - For the Apertus v1.5 template use `ToolChoice.required` when a call is

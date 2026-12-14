@@ -691,7 +691,7 @@ void main() {
               '<ifm|arg_key>ratio</ifm|arg_key>\n'
               '<ifm|arg_value>1.5</ifm|arg_value>\n'
               '<ifm|arg_key>mode</ifm|arg_key>\n'
-              '<ifm|arg_value>other</ifm|arg_value>\n'
+              '<ifm|arg_value>slow</ifm|arg_value>\n'
               '</ifm|tool_call>\n'
               '<ifm|tool_call>save_note\n'
               '<ifm|arg_key>text</ifm|arg_key>\n'
@@ -707,7 +707,7 @@ void main() {
             calls: [
               'configure {"meta":{"k":${_encode(hostile)}},'
                   '"tags":[${_encode(hostile)},"b"],"verbose":true,'
-                  '"ratio":1.5,"mode":"other"}',
+                  '"ratio":1.5,"mode":"slow"}',
               'save_note {"text":"a</ifm|tool_call>$_close$_think b"}',
             ],
           );
@@ -1432,10 +1432,7 @@ void main() {
             final v = [for (var i = random.nextInt(3); i > 0; i--) text()];
             return (jsonEncode(v), v);
           case 'enum':
-            // XML takes any text for a string; JSON follows the schema.
-            final v = xml && random.nextBool()
-                ? text()
-                : ['fast', 'slow'][random.nextInt(2)];
+            final v = ['fast', 'slow'][random.nextInt(2)];
             return (v, v);
           default:
             final v = text();

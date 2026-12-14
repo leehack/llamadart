@@ -96,7 +96,7 @@ void main() {
     expect(grammar, contains('<arg_key:opensource>city'));
   });
 
-  test('emits enum values as raw GBNF literals', () {
+  test('limits an enum value to its raw or JSON spelling', () {
     final tool = ToolDefinition(
       name: 'get_weather',
       description: 'Get weather',
@@ -115,9 +115,11 @@ void main() {
 
     expect(
       grammar,
-      contains('$toolRule-units-arg-value ::= "metric" | "imperial" | string'),
+      contains(
+        '$toolRule-units-arg-value ::= '
+        r'("metric" | "imperial" | "\"metric\"" | "\"imperial\"")',
+      ),
     );
-    expect(grammar, isNot(contains(r'\"metric\"')));
   });
 
   test('collision-free rules preserve Hunyuan tool and argument names', () {

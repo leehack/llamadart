@@ -13,6 +13,7 @@ import '../thinking_utils.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
 import '../tool_schema_utils.dart';
+import 'specialized_handler_utils.dart';
 
 /// Handler for Hermes 2 Pro / Qwen 2.5 / Qwen 3 format.
 ///
@@ -650,8 +651,10 @@ class HermesHandler extends ChatTemplateHandler
           ? ''
           : '${ToolCallGrammarUtils.literal(', ')} space ';
       first = false;
-      final propType = (entry.value as Map<String, dynamic>)['type'] as String?;
-      final valueRule = _typeToGbnf(propType);
+      final property = entry.value as Map<String, dynamic>;
+      final valueRule =
+          stringChoicesRule(property, raw: false, json: true) ??
+          _typeToGbnf(property['type'] as String?);
       final key = ToolCallGrammarUtils.literal('${jsonEncode(entry.key)}: ');
       parts.add('$separator$key space $valueRule');
     }

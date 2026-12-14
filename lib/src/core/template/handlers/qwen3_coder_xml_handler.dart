@@ -383,8 +383,9 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
   /// Each call is in its own `<tool_call>` scope, only one without
   /// [parallelToolCalls], and framed by line breaks as the parser reads it:
   /// the required arguments first, in any order up to six of them, then the
-  /// optional ones, in any order and possibly repeated. A value that may be a
-  /// string is any text up to the first `\n</parameter>\n`; any other is
+  /// optional ones, in any order and possibly repeated. A string `enum` or
+  /// `const` is one of its values, unlike llama.cpp; any other value that may
+  /// be a string is any text up to the first `\n</parameter>\n`; any other is
   /// JSON for its schema. With [textBeforeCalls], text without a call opening
   /// precedes the calls, as llama.cpp's grammar scans for the first
   /// `<tool_call>` itself rather than waiting for a trigger. With
@@ -419,7 +420,10 @@ class Qwen3CoderXmlHandler extends ChatTemplateHandler
       var argumentIndex = 0;
       for (final MapEntry(:key, :value) in schemaProperties(schema).entries) {
         final argumentRule = 'tool-$toolIndex-arg-${argumentIndex++}';
-        final valueRule = mayBeString(value)
+        final choices = stringChoicesRule(value, end: valueEnd);
+        final valueRule = choices != null
+            ? '$choices ${literal(valueEnd)}'
+            : mayBeString(value)
             ? stringValue ??= addThroughRules(rules, 'xml-arg-string', valueEnd)
             : '${valueEnds.visit(value, '$argumentRule-schema')} '
                   '${literal(valueEnd)}';

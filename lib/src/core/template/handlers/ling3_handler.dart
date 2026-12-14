@@ -101,8 +101,9 @@ class Ling3Handler extends DirectJinjaHandler
 
   /// llama.cpp's Ling 3 call grammar for [tools].
   ///
-  /// A string value is any text up to `</arg_value>`; another value is JSON for
-  /// its schema, and one that may be either tries the JSON first. The required
+  /// A string `enum` or `const` is one of its values, unlike llama.cpp; any
+  /// other string value is any text up to `</arg_value>`; another value is JSON
+  /// for its schema, and one that may be either tries the JSON first. The required
   /// arguments come first, in any order up to six of them, then the optional
   /// ones, in any order and possibly repeated. With [required], text and,
   /// after a forced-open [thoughtOpen], the thought precede the calls.
@@ -130,7 +131,10 @@ class Ling3Handler extends DirectJinjaHandler
       var argumentIndex = 0;
       for (final MapEntry(:key, :value) in schemaProperties(schema).entries) {
         final argumentRule = 'ling3-arg-$toolIndex-${argumentIndex++}';
-        final valueRule = mayBeString(value)
+        final choices = stringChoicesRule(value, end: _valueEnd);
+        final valueRule = choices != null
+            ? '$choices ${literal(_valueEnd)}'
+            : mayBeString(value)
             ? stringValue
             : '${valueEnds.visit(value, '$argumentRule-schema')} '
                   '${literal(_valueEnd)}';
