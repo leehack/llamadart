@@ -970,6 +970,27 @@ void main() {
     });
   }
 
+  for (final prefix in ['', 'Plan ', 'Plan</think>', 'Plan</think>Visible ']) {
+    test('required Ling 3 rejects a doubled tool opener after "$prefix"', () {
+      final rendered = ChatTemplateEngine.render(
+        templateSource: File(_template).readAsStringSync(),
+        messages: const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Ping?'),
+        ],
+        metadata: const {},
+        tools: ling3Tools,
+        toolChoice: ToolChoice.required,
+      );
+      expect(rendered.thinkingForcedOpen, isTrue);
+      expect(rendered.grammarLazy, isFalse);
+      final grammar = GbnfRecognizer(rendered.grammar!);
+      const call = '<tool_call>ping</tool_call>';
+      expect(grammar.accepts('$prefix$call'), isTrue);
+      expect(grammar.accepts('$prefix<tool_call$call'), isTrue);
+      expect(grammar.accepts('$prefix<tool_call>$call'), isFalse);
+    });
+  }
+
   test('the handler builds the parallel auto grammar for its tools', () {
     final grammar = GbnfRecognizer(Ling3Handler().buildGrammar(ling3Tools)!);
     for (final (reply, _, parallelCalls) in _autoReplies) {
