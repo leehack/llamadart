@@ -1563,6 +1563,36 @@ void main() {
       );
     });
 
+    test('token scoring and literal tokenization send requests', () async {
+      final prompt = [1, 2];
+      final scoring = backend.scoreNextTokenFromTokens(
+        22,
+        prompt,
+        candidates: const [5],
+        topK: 3,
+        reusePromptPrefix: false,
+      );
+      prompt.clear();
+      expect((await scoring).promptTokens, 2);
+      final request = harness.received
+          .whereType<ScoreNextTokenFromTokensRequest>()
+          .last;
+      expect(request.contextHandle, 22);
+      expect(request.promptTokens, [1, 2]);
+      expect(request.candidates, [5]);
+      expect(request.topK, 3);
+      expect(request.reusePromptPrefix, isFalse);
+
+      await backend.tokenizeLiteral(1, 'x', addSpecial: false);
+      final literal = harness.received.whereType<TokenizeRequest>().last;
+      expect((literal.addSpecial, literal.parseSpecial), (false, false));
+      await backend.tokenize(1, 'x');
+      expect(
+        harness.received.whereType<TokenizeRequest>().last.parseSpecial,
+        isTrue,
+      );
+    });
+
     test('chat template and lora methods map responses and errors', () async {
       expect(
         await backend.applyChatTemplate(1, const <Map<String, dynamic>>[]),
@@ -3635,6 +3665,16 @@ class _FakeWorkerHarness {
           }
         case TextToSpeechCancelRequest():
           break;
+        case ScoreNextTokenFromTokensRequest():
+          message.sendPort.send(
+            ScoreNextTokenResponse(
+              LlamaNextTokenScores(
+                candidates: const [],
+                top: const [],
+                promptTokens: message.promptTokens.length,
+              ),
+            ),
+          );
         case ScoreNextTokenRequest():
           if (message.prompt == 'range') {
             message.sendPort.send(

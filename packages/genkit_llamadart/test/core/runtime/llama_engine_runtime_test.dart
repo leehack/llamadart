@@ -322,7 +322,11 @@ class _InspectionEngine extends _RecordingEngine {
   }
 
   @override
-  Future<List<int>> tokenize(String text, {bool addSpecial = true}) async {
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = true,
+    bool parseSpecial = true,
+  }) async {
     lastText = text;
     lastAddSpecial = addSpecial;
     return [3, 4];

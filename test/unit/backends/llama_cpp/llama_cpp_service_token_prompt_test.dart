@@ -239,4 +239,97 @@ void main() {
       expectPrefill(_ids.sublist(decoded), offset: decoded);
     },
   );
+
+  LlamaNextTokenScores score(List<int> ids, {bool reuse = false}) =>
+      service.scoreNextTokenFromTokens(
+        context,
+        ids,
+        candidates: const [100, 101],
+        topK: 0,
+        reusePromptPrefix: reuse,
+      );
+
+  List<double> logprobs(LlamaNextTokenScores scores) => [
+    for (final token in scores.candidates) token.logprob,
+  ];
+
+  test('scores exactly the supplied IDs and reuses them by ID', () {
+    final first = score(_ids);
+    expect(batches.expand((b) => b).map((entry) => entry.id), _ids);
+    expect(first.promptTokens, _ids.length);
+
+    batches.clear();
+    final extended = score([..._ids, 103], reuse: true);
+    expect(batches.expand((b) => b).map((entry) => entry.id), [103]);
+    expect(extended.promptTokens, _ids.length + 1);
+
+    batches.clear();
+    expect(logprobs(score([..._ids, 103])), [
+      for (final value in logprobs(extended)) closeTo(value, 1e-5),
+    ]);
+    expect(batches.expand((b) => b), hasLength(_ids.length + 1));
+  });
+
+  test('matches text scoring for the IDs a text tokenizes to', () {
+    final text = service.scoreNextToken(
+      context,
+      'ab',
+      candidates: const [100, 101],
+      topK: 0,
+      reusePromptPrefix: false,
+    );
+    final ids = score(service.tokenize(model, 'ab', true));
+    expect(ids.promptTokens, text.promptTokens);
+    expect(logprobs(ids), logprobs(text));
+  });
+
+  test('a rejected token prompt leaves the KV prefix intact', () async {
+    await generate(_ids).drain<void>();
+    batches.clear();
+    for (final ids in [
+      <int>[],
+      [100, -1],
+      [100, 259],
+      [100, 0x100000064],
+    ]) {
+      expect(() => score(ids), throwsA(isA<LlamaArgumentException>()));
+    }
+    expect(
+      () => score(List.filled(service.getContextSize(context) + 1, 100)),
+      throwsA(isA<LlamaContextException>()),
+    );
+    expect(batches, isEmpty);
+
+    await generate([..._ids, 103], _reuse).drain<void>();
+    expectPrefill([103], offset: _ids.length);
+  });
+
+  test('refuses token scoring without a decoder', () {
+    final file = writeSyntheticT5EncoderGguf('${directory.path}/encoder.gguf');
+    final encoder = service.loadModel(file.path, _modelParams);
+    context = service.createContext(encoder, _modelParams);
+    expect(() => score(_ids), throwsA(isA<LlamaUnsupportedException>()));
+    expect(batches, isEmpty);
+  });
+
+  test('tokenizes control-token text literally on request', () {
+    expect(service.tokenize(model, '<s>a', false), [
+      1,
+      ...service.tokenize(model, 'a', false),
+    ]);
+
+    final literal = service.tokenize(model, '<s>a', false, parseSpecial: false);
+    expect(literal, isNot(contains(1)));
+    expect(service.detokenize(model, literal, true), contains('<s>a'));
+
+    // Literal BOS text does not stand in for the BOS token.
+    expect(service.tokenize(model, '<s>a', true, parseSpecial: false), [
+      1,
+      ...literal,
+    ]);
+    expect(
+      service.tokenize(model, '<s>a', true).where((id) => id == 1),
+      hasLength(1),
+    );
+  });
 }

@@ -1893,6 +1893,38 @@ abstract class BackendNextTokenScoringSupport {
   bool get supportsNextTokenScoring;
 }
 
+/// Optional backend capability for [BackendNextTokenScoring] on a prompt
+/// supplied as exact token IDs.
+abstract interface class BackendTokenPromptScoring {
+  /// Whether [scoreNextTokenFromTokens] works on the active runtime.
+  bool get supportsTokenPromptScoring;
+
+  /// Scores like [BackendNextTokenScoring.scoreNextToken], using each of
+  /// [promptTokens] as supplied, without tokenization or inserting special
+  /// tokens. Validate the IDs and context capacity before modifying KV state.
+  Future<LlamaNextTokenScores> scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  });
+}
+
+/// Optional backend capability for tokenizing control-token text literally.
+abstract interface class BackendLiteralTokenization {
+  /// Whether [tokenizeLiteral] works on the active runtime.
+  bool get supportsLiteralTokenization;
+
+  /// Tokenizes [text] like [LlamaBackend.tokenize], but does not parse the
+  /// text of a control token as that token.
+  Future<List<int>> tokenizeLiteral(
+    int modelHandle,
+    String text, {
+    required bool addSpecial,
+  });
+}
+
 /// Result of [BackendStatePersistence.stateLoadFile]. Contains the token
 /// sequence saved alongside the native KV-cache state.
 ///

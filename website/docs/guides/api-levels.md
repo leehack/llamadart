@@ -50,7 +50,8 @@ tool calling and chat history management.
 The engine also provides:
 
 - **Embedding APIs**: `embed(...)` and `embedBatch(...)` on the same engine.
-- **Next-token scores**: `scoreNextToken(...)` returns next-token
+- **Next-token scores**: `scoreNextToken(...)` and, for token ID prompts on
+  native llama.cpp, `scoreNextTokenFromTokens(...)` return next-token
   log-probabilities; see
   [Next-token scores](./generation-and-streaming#next-token-scores).
 - **State persistence**: `stateSaveFile(...)` / `stateLoadFile(...)`, and

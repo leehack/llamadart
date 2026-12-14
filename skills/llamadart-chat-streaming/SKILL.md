@@ -56,11 +56,11 @@ modalities and speculative strategies before offering them.
     user turn through the bundle's template (`@litert-lm/core@0.20.1` has no
     raw streaming route), so never pass it a `chatTemplate()`-rendered prompt.
   - `engine.generateFromTokens(ids)` for exact vocabulary IDs on native
-    llama.cpp decoder-only GGUFs. Check `supportsTokenPromptGeneration`. The
-    caller supplies any BOS or other special IDs. For an exact prefill
-    measurement, set `GenerationParams(maxTokens: 0, reusePromptPrefix: false)`,
-    drain the stream, and read `getPerformanceContext().promptEvalTokens`.
-    Speculation, Web and LiteRT-LM throw `LlamaUnsupportedException`.
+    llama.cpp decoder-only GGUFs (`supportsTokenPromptGeneration`); add any BOS
+    yourself and tokenize untrusted text with `parseSpecial: false`. To measure
+    prefill, set `GenerationParams(maxTokens: 0, reusePromptPrefix: false)` and
+    read `getPerformanceContext().promptEvalTokens` after draining. Speculation,
+    Web and LiteRT-LM throw `LlamaUnsupportedException` for both.
   - `engine.generateInfill(prefix:, suffix:)` for FIM completion on native
     llama.cpp decoder-only FIM GGUFs (`supportsInfill`). Speculation, Mirostat,
     `GenerationParams.grammar`, Web and LiteRT-LM throw

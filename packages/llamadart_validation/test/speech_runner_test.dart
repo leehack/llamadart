@@ -785,8 +785,11 @@ class LimitedRecognitionEngine extends FakeSpeechEngine {
   Future<int> getContextSize() async => _contextSize;
 
   @override
-  Future<List<int>> tokenize(String text, {bool addSpecial = true}) async =>
-      List.filled(text.split(' ').length, 1);
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = true,
+    bool parseSpecial = true,
+  }) async => List.filled(text.split(' ').length, 1);
 
   @override
   Stream<LlamaCompletionChunk> create(

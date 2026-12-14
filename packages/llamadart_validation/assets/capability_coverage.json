@@ -814,6 +814,22 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.scoreNextTokenFromTokens",
+        "api:LlamaEngine.supportsTokenPromptScoring",
+        "api:LlamaEngine.supportsLiteralTokenization",
+        "capability:LlamaEngineCapabilities.supportsTokenPromptScoring",
+        "capability:LlamaEngineCapabilities.supportsLiteralTokenization",
+        "matrix:Token prompt scores",
+        "matrix:Literal tokenization"
+      ],
+      "exemption": {
+        "id": "token-scoring-literal-tokenize",
+        "reason": "The next_token_scoring and tokenization packs pass strings with default parsing. Synthetic GGUF tests check exact IDs at native decode, parity with text scoring, KV reuse by ID, rejected prompts and literal control-token text; a local Stories15M test (test/integration/next_token_scoring_test.dart) checks the same on a real model. VM and Chrome fake backends check the unsupported routing. There is no versioned token-ID validation profile.",
+        "issue": "https://github.com/leehack/llamadart/issues/3167"
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.detokenize",
         "api:LlamaEngine.getTokenCount",
         "api:LlamaEngine.tokenize"

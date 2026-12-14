@@ -239,7 +239,11 @@ class CaptureEngine implements LlamaEngine {
   @override
   bool get supportsNextTokenScoring => true;
   @override
-  Future<List<int>> tokenize(String text, {bool addSpecial = true}) async {
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = true,
+    bool parseSpecial = true,
+  }) async {
     prompt = text;
     special = addSpecial;
     return [9];

@@ -93,6 +93,8 @@ export 'src/backends/backend.dart'
         BackendTextToSpeechResult,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendTokenPromptScoring,
+        BackendLiteralTokenization,
         BackendInfillGeneration,
         BackendToolResultMedia,
         StateLoadResult;

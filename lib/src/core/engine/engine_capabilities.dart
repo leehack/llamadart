@@ -76,6 +76,12 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Whether `LlamaEngine.scoreNextToken` is available.
   final bool supportsNextTokenScoring;
 
+  /// Whether `LlamaEngine.scoreNextTokenFromTokens` is available.
+  final bool supportsTokenPromptScoring;
+
+  /// Whether `LlamaEngine.tokenize` accepts `parseSpecial: false`.
+  final bool supportsLiteralTokenization;
+
   /// Whether the model sees the whole conversation passed to
   /// `LlamaEngine.create`.
   ///
@@ -233,6 +239,8 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsAudio = false,
     this.supportsEmbeddings = false,
     this.supportsNextTokenScoring = false,
+    this.supportsTokenPromptScoring = false,
+    this.supportsLiteralTokenization = false,
     this.supportsMultiTurnChat = false,
     this.supportsToolCalling = false,
     this.supportsStructuredOutput = false,
