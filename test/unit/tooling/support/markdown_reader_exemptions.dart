@@ -105,7 +105,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/carry_readiness_evidence.dart': 'git cat-file @92eec982',
   'tool/testing/check_platform_boundaries.dart': 'listSync @7566111a',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @389636c1',
+      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @23a5480a',
   'tool/testing/check_webgpu_bridge_tag.dart':
       '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @a2703668',
   'tool/testing/classify_high_risk_changes.dart':
@@ -145,7 +145,7 @@ const Map<String, String> _releaseToolFiles = {
   'tool/release/pub_content_limits.dart':
       '.md | CHANGELOG | README | doc/ @ad59ecc9',
   'tool/testing/check_released_changelog_sections.dart':
-      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @389636c1',
+      '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @23a5480a',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @abdd1367',
   'tool/testing/verify_release_docs_versions.dart':
