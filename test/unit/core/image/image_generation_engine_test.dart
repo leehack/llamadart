@@ -1471,14 +1471,26 @@ void main() {
       expect((await engine.capabilities).supportsLoras, isFalse);
     });
 
-    test('a Vulkan GPU is part of the recipe', () async {
+    test('Vulkan LoRA on v0.5.0 is refused before resolving files', () async {
       driver.status = _available('Vulkan0\tNVIDIA\nCPU\tHost CPU\n');
-      final engine = await load(
-        loraModel(),
-        params: const ImageModelParams(device: ComputeDevice.gpu),
+      await expectLater(
+        load(
+          loraModel(),
+          params: const ImageModelParams(device: ComputeDevice.gpu),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'supported backend',
+            allOf(
+              contains('Linux x64 with ComputeDevice.cpu'),
+              contains('Vulkan0'),
+            ),
+          ),
+        ),
       );
-      expect(driver.started.single.loraRecipeVerified, isTrue);
-      expect((await engine.capabilities).supportsLoras, isTrue);
+      expect(driver.readPaths, isEmpty);
+      expect(driver.started, isEmpty);
     });
 
     test('a model without adapters does not verify the recipe', () async {

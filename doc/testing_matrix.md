@@ -1624,11 +1624,12 @@ SD 2.x/SDXL or Diffusers-layout ControlNet qualification is inferred.
 ### Bounded LoRA adapters
 
 `image-lora` runs the maintained local-only SD 1.x full-VAE checkpoint plus
-LoRA recipe on Linux x64 CPU or Vulkan (`LLAMADART_LORA_DEVICE=cpu` or `gpu`):
+LoRA recipe on Linux x64 CPU (`LLAMADART_LORA_DEVICE=cpu`):
 effect and scale, no adapter carried into later requests, two adapters, a
 refused adapter that applies no tensor, cancellation/reuse and reload. See
 [the recipe and measurements](image_lora.md). No other family, host or
-device is inferred.
+device is inferred. The GPU mode (`LLAMADART_LORA_DEVICE=gpu`) remains
+available for qualification candidates. v0.5.0 refuses Vulkan LoRA.
 
 ### Bounded hires fix
 

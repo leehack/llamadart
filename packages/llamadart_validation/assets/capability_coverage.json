@@ -992,7 +992,7 @@
       "exemption": {
         "id": "bounded-image-lora",
         "issue": "https://github.com/leehack/llamadart/issues/1223",
-        "reason": "Load-time SD 1.x LoRA admission, adapter header checks, request validation and ordering, the worker's required-LoRA call and refusal parsing, and sd_lora_t mapping have maintained unit tests plus the local-only image-lora Linux x64 CPU/Vulkan scenario on SD 1.5 with LCM-LoRA (doc/image_lora.md); a versioned validation-pack profile is not yet defined. Inventory presence is not platform/model qualification."
+        "reason": "Load-time SD 1.x LoRA admission, adapter header checks, request validation and ordering, the worker's required-LoRA call and refusal parsing, and sd_lora_t mapping have maintained unit tests plus the local-only image-lora Linux x64 CPU scenario on SD 1.5 with LCM-LoRA (doc/image_lora.md). Unit tests cover the Vulkan refusal on v0.5.0. A versioned validation-pack profile is not yet defined."
       }
     },
     {

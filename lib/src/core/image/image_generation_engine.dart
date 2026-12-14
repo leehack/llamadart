@@ -576,7 +576,7 @@ class ImageGenerationEngine
       if (model is LocalImageSetModel ||
           model.components.isNotEmpty ||
           !driver.isLinuxX64 ||
-          !(backendName == 'CPU' || _isVulkan(backendName)) ||
+          backendName != 'CPU' ||
           !_isQualifiedRuntime(runtime) ||
           !runtime.supportsRequiredLorasV1) {
         throw _unsupportedLoras(backendName);
@@ -1618,9 +1618,6 @@ class ImageGenerationEngine
     return _gpuDevicePrefixes.any(name.startsWith);
   }
 
-  static bool _isVulkan(String deviceName) =>
-      deviceName.toLowerCase().startsWith('vulkan');
-
   static bool _supportsLoras(ImageGenerationSession session) =>
       switch (session) {
         ImageLoraSession lora => lora.supportsLoras,
@@ -1632,7 +1629,7 @@ class ImageGenerationEngine
         'LoRA adapters require the pinned stable_diffusion v0.5.0 runtime '
         '(stable-diffusion-native v0.5.0 or later, which fails a '
         'generation whose adapter applies no tensor) on Linux x64 with '
-        'ComputeDevice.cpu or a Vulkan GPU, and exactly an SD 1.x checkpoint '
+        'ComputeDevice.cpu, and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
         'platforms are not qualified.',

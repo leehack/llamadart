@@ -23,7 +23,7 @@ description: >-
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
   FLUX.1 Kontext reference editing uses `ReferenceImageEditingRequest`.
-  SD 1.x LoRA adapters on Linux x64 use `LoraImageGenerationRequest`.
+  SD 1.x LoRA adapters on Linux x64 CPU use `LoraImageGenerationRequest`.
 - The app must bundle the runtime (about 40 to 70 MB per target); it is never
   included by default. In the app's `pubspec.yaml`:
 

@@ -75,7 +75,7 @@ image runtime and disables Image Studio with the returned reason.
 The table’s phone, Linux and Windows image-generation measurements predate v0.4.0.
 Per-platform requirements, validated
 models, memory figures and the bounded recipes for tiling, editing, ControlNet,
-LoRA adapters, hires fix, reference editing, seamless textures, module
+LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support). On iOS, the pinned
 `v0.4.0` runtime splits Metal graphs, so full-VAE decoding is admitted;

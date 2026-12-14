@@ -5,14 +5,14 @@ under an id, and a `LoraImageGenerationRequest` applies the ones it names with
 a scale. An adapter containing only VAE or TAESD tensors or marked for a
 high-noise pass fails with `LlamaImageLoraException`. The bounded recipe uses
 stable-diffusion-native `v0.5.0` (upstream `da52b0f`) on Linux x64 with
-`ComputeDevice.cpu` or a Vulkan
-GPU, exactly one SD 1.x checkpoint with a header-detected embedded full VAE and
+`ComputeDevice.cpu`, exactly one SD 1.x checkpoint with a header-detected embedded full VAE and
 no other component, and at most eight plain LoRA adapters. Everything else is
 refused when the model loads.
 
-**Status: SD 1.5 with LCM-LoRA is measured on Linux x64 CPU and Vulkan**
-(below). The admission rules, mapping and refusals are also covered by unit
-tests. Only this recipe is qualified.
+SD 1.5 with LCM-LoRA passed on Linux x64 CPU with v0.5.0. A Vulkan LoRA
+load throws `LlamaUnsupportedException` on this release pending qualification.
+The table below records the earlier v0.4.0-2 CPU and Vulkan measurements.
+Unit tests cover admission, mapping and refusals.
 
 ## Admission and runtime path
 
@@ -43,10 +43,10 @@ dart run tool/testing/run_local_e2e.dart --list
 LLAMADART_SD15_LORA="$lora" LLAMADART_LORA_DEVICE=cpu \
   dart run tool/testing/run_local_e2e.dart --scenario image-lora \
   --model-path "$sd15"
-LLAMADART_SD15_LORA="$lora" LLAMADART_LORA_DEVICE=gpu \
-  dart run tool/testing/run_local_e2e.dart --scenario image-lora \
-  --model-path "$sd15"
 ```
+
+The harness also accepts `LLAMADART_LORA_DEVICE=gpu` for a Vulkan
+qualification candidate whose gate admits that backend.
 
 The suite generates 256 square, LCM sampler, discrete schedule, 4 steps,
 CFG 1, seed 42, threads 4: no adapter; LCM-LoRA at 1, 0.5 and 0; 1 again; no
