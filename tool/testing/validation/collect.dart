@@ -76,7 +76,12 @@ Future<bool> assessCollectedRun(
           profile['id'] == plan.profile &&
           bundle['profile'] == plan.profile &&
           bundle['target'] == plan.mobilePlatform &&
-          gradeCollectedImageRun(run, profile, bundle);
+          gradeCollectedImageRun(
+            run,
+            profile,
+            bundle,
+            ddpIos: plan.target == 'ddp-ios',
+          );
     }
   }
   final files = <File>[];

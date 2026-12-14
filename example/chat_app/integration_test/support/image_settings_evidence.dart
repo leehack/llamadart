@@ -261,6 +261,30 @@ Map<String, dynamic> verifyImageSettingsEvidence(
             ).readAsStringSync(),
           )
           as Map<String, dynamic>;
+  return verifyImageSettingsReceipt(
+    manifest,
+    pngDirectory: directory,
+    expectedCommit: expectedCommit,
+    expectedBackend: expectedBackend,
+    expectedRuntimeTag: expectedRuntimeTag,
+    expectedModelLocks: expectedModelLocks,
+    expectedVariants: expectedVariants,
+    expectedRefusals: expectedRefusals,
+  );
+}
+
+/// Checks build identity, planned loads, and artifact metadata for both
+/// file and DDP iOS log receipts.
+Map<String, dynamic> verifyImageSettingsReceipt(
+  Map<String, dynamic> manifest, {
+  required Directory? pngDirectory,
+  String? expectedCommit,
+  String? expectedBackend,
+  String? expectedRuntimeTag,
+  List<Map<String, dynamic>>? expectedModelLocks,
+  List<String>? expectedVariants,
+  List<String>? expectedRefusals,
+}) {
   if (manifest['schema_version'] != 1 ||
       manifest['scenario'] != imageSettingsScenario) {
     throw const FormatException('Invalid image settings receipt');
@@ -399,25 +423,38 @@ Map<String, dynamic> verifyImageSettingsEvidence(
     );
     expectedArtifacts.add(name);
     final expected = artifacts[name];
-    final file = File(p.join(directory.path, name));
-    if (expected is! Map ||
-        FileSystemEntity.typeSync(file.path, followLinks: false) !=
-            FileSystemEntityType.file) {
+    if (expected is! Map) {
       throw FormatException('Image settings artifact missing: $name');
     }
-    final bytes = file.readAsBytesSync();
-    final dimensions = inspectEvidencePng(bytes);
-    final digest = sha256.convert(bytes).toString();
-    if (expected['bytes'] != bytes.length ||
-        expected['sha256'] != digest ||
-        digest != row['sha256'] ||
-        dimensions['width'] != 512 ||
-        dimensions['height'] != 512) {
+    if (expected['bytes'] is! int ||
+        (expected['bytes'] as int) <= 0 ||
+        !isImageSha256(expected['sha256']) ||
+        expected['sha256'] != row['sha256'] ||
+        expected['width'] != 512 ||
+        expected['height'] != 512) {
       throw FormatException('Image settings PNG identity mismatch: $name');
     }
   }
   if (artifacts.length != expectedArtifacts.length) {
     throw const FormatException('Image settings receipt lists extra artifacts');
+  }
+  if (pngDirectory != null) {
+    final pngArtifacts = manifest['artifacts'] as Map;
+    for (final MapEntry(key: name, value: expected) in pngArtifacts.entries) {
+      final file = File(p.join(pngDirectory.path, name as String));
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw FormatException('Image settings artifact missing: $name');
+      }
+      final bytes = file.readAsBytesSync();
+      final dimensions = inspectEvidencePng(bytes);
+      if ((expected as Map)['bytes'] != bytes.length ||
+          expected['sha256'] != sha256.convert(bytes).toString() ||
+          dimensions['width'] != 512 ||
+          dimensions['height'] != 512) {
+        throw FormatException('Image settings PNG identity mismatch: $name');
+      }
+    }
   }
   return manifest;
 }

@@ -61,6 +61,7 @@ import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/models/image_model_profile.dart';
 import 'package:llamadart_chat_example/services/image_model_service.dart';
 
+import 'support/image_log_evidence.dart';
 import 'support/image_settings_evidence.dart';
 import 'support/process_peak_memory.dart';
 
@@ -365,6 +366,7 @@ void main() {
     for (final row in manifest['summary'] as List) {
       record({'type': 'summary', ...row as Map<String, dynamic>});
     }
+    if (Platform.isIOS) await writeImageLogEvidence(directory, manifest);
     record({'type': 'evidence', 'directory': directory.path});
   });
 }

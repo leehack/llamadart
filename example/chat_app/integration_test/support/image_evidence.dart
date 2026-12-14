@@ -208,6 +208,25 @@ Map<String, dynamic> verifyImageEvidence(
             ).readAsStringSync(),
           )
           as Map<String, dynamic>;
+  return verifyImageReceipt(
+    manifest,
+    pngDirectory: directory,
+    expectedCommit: expectedCommit,
+    expectedBackend: expectedBackend,
+    expectedRuntimeTag: expectedRuntimeTag,
+    expectedModelLock: expectedModelLock,
+  );
+}
+
+/// Checks the receipt shared by the file verifier and the DDP iOS log route.
+Map<String, dynamic> verifyImageReceipt(
+  Map<String, dynamic> manifest, {
+  required Directory? pngDirectory,
+  String? expectedCommit,
+  String? expectedBackend,
+  String? expectedRuntimeTag,
+  Map<String, dynamic>? expectedModelLock,
+}) {
   if (manifest['schema_version'] != 1 ||
       manifest['scenario'] != 'image-generation-e2e') {
     throw const FormatException('Invalid image evidence manifest');
@@ -248,24 +267,44 @@ Map<String, dynamic> verifyImageEvidence(
     );
   }
   for (final name in _artifactNames) {
-    final expected = artifacts[name] as Map<String, dynamic>;
-    final file = File(p.join(directory.path, name));
-    if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
-        FileSystemEntityType.file) {
-      throw const FormatException(
-        'Image evidence artifact missing or not a regular file',
-      );
-    }
-    final bytes = file.readAsBytesSync();
-    final dimensions = _inspectArtifact(name, bytes);
-    if (expected['bytes'] != bytes.length ||
-        expected['sha256'] != sha256.convert(bytes).toString() ||
-        expected['width'] != dimensions['width'] ||
-        expected['height'] != dimensions['height'] ||
+    final expected = artifacts[name];
+    if (expected is! Map ||
+        expected['bytes'] is! int ||
+        (expected['bytes'] as int) <= 0 ||
+        !isImageSha256(expected['sha256']) ||
+        expected['width'] is! int ||
+        (expected['width'] as int) <= 0 ||
+        expected['height'] is! int ||
+        (expected['height'] as int) <= 0 ||
         name == _artifactNames.first &&
-            (dimensions['width'] != 512 || dimensions['height'] != 512)) {
+            (expected['width'] != 512 || expected['height'] != 512)) {
       throw const FormatException('Image evidence PNG identity mismatch');
+    }
+  }
+  if (pngDirectory != null) {
+    final pngArtifacts = manifest['artifacts'] as Map;
+    for (final name in _artifactNames) {
+      final expected = pngArtifacts[name] as Map;
+      final file = File(p.join(pngDirectory.path, name));
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const FormatException(
+          'Image evidence artifact missing or not a regular file',
+        );
+      }
+      final bytes = file.readAsBytesSync();
+      final dimensions = _inspectArtifact(name, bytes);
+      if (expected['bytes'] != bytes.length ||
+          expected['sha256'] != sha256.convert(bytes).toString() ||
+          expected['width'] != dimensions['width'] ||
+          expected['height'] != dimensions['height']) {
+        throw const FormatException('Image evidence PNG identity mismatch');
+      }
     }
   }
   return manifest;
 }
+
+/// A digest recorded by the PNG evidence writer.
+bool isImageSha256(Object? digest) =>
+    digest is String && RegExp(r'^[0-9a-f]{64}$').hasMatch(digest);
