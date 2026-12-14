@@ -249,10 +249,11 @@ final List<(String, bool, bool)> _autoReplies = [
     true,
     true,
   ),
+  // Unlike llama.cpp, a string enum is one of its values (#3168).
   (
     '<tool_call>misc\n<arg_key>mode</arg_key>\n<arg_value>zzz</arg_value>\n</tool_call>',
-    true,
-    true,
+    false,
+    false,
   ),
   (
     '<tool_call>get_time\n<arg_key>tz</arg_key>\n<arg_value>UTC</arg_value>\n<arg_key>days</arg_key>\n<arg_value> 3 </arg_value>\n</tool_call>',
