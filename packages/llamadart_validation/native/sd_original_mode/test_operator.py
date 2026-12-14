@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
 
@@ -37,6 +38,100 @@ class OperatorTest(unittest.TestCase):
             plan[key] = {"path": str(self.executable), "sha256": operator.digest(self.executable)}
         plan["publicSnapshot"] = {"path": str(self.snapshot), "sha256": operator.digest(self.snapshot)}
         return plan
+
+    def published_plan(self):
+        plan = self.plan()
+        del plan["artifactRun"], plan["artifactId"]
+        plan.update(
+            schema=2,
+            scope="published-v050-original-mode-diagnostic",
+            ownerTag="v0.5.0",
+            ownerCommit="fa19a7f98e26dc6f4900778589854e524577863d",
+            releaseManifest={
+                **self.bound,
+                "sha256": "9fecba87104b8a52a495b065117f9ef8ccf2599e1bfdbc8a35cff734a8ebba55",
+            },
+            runtimeArchive=dict(self.bound),
+        )
+        plan["nativeLibrary"] = dict(self.bound)
+        plan["artifactReview"] = {
+            **self.bound,
+            "url": "https://github.com/leehack/stable-diffusion-native/pull/74#issuecomment-7677758729",
+        }
+        return plan
+
+    def test_accepts_only_the_published_release_identity(self):
+        operator.validate_plan(self.published_plan())
+        for key, value, reason in (
+            ("ownerTag", "latest", "published owner tag"),
+            ("ownerCommit", "a" * 40, "published owner commit"),
+            ("releaseManifest", self.bound, "published release manifest digest"),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
+                operator.validate_plan({**self.published_plan(), key: value})
+
+    def test_rejects_a_missing_or_substituted_published_audit_receipt(self):
+        plan = self.published_plan()
+        del plan["artifactReview"]
+        with self.assertRaisesRegex(ValueError, "missing audit receipt"):
+            operator.validate_plan(plan)
+
+        plan = self.published_plan()
+        plan["artifactReview"]["url"] = "https://github.com/leehack/stable-diffusion-native/pull/74"
+        with self.assertRaisesRegex(ValueError, "published audit receipt"):
+            operator.validate_plan(plan)
+
+    def test_published_preflight_binds_both_dylibs_to_the_manifest_archive(self):
+        def binding(path):
+            return {"path": str(path), "sha256": operator.digest(path), "bytes": path.stat().st_size}
+
+        archive = self.root / "runtime.tar.gz"
+        with tarfile.open(archive, "w:gz") as bundle:
+            bundle.add(self.library, arcname="lib/libstable-diffusion.dylib")
+        manifest = self.root / "manifest.json"
+        manifest.write_text(json.dumps({
+            "tag": "v0.5.0",
+            "source": {
+                "repository": "leehack/stable-diffusion-native",
+                "commit": "fa19a7f98e26dc6f4900778589854e524577863d",
+            },
+            "artifacts": [{
+                "kind": "runtime",
+                "target": "macos-arm64",
+                "library": "libstable-diffusion.dylib",
+                "sha256": operator.digest(archive),
+                "size": archive.stat().st_size,
+            }],
+        }))
+        receipt = self.root / "receipt.json"
+        body = "synthetic review"
+        receipt.write_text(json.dumps({
+            "id": 7677758729,
+            "html_url": "https://github.com/leehack/stable-diffusion-native/pull/74#issuecomment-7677758729",
+            "user": {"login": "leehack"},
+            "body": body,
+        }))
+        identities = {
+            "releaseManifest": binding(manifest),
+            "runtimeArchive": binding(archive),
+            "artifactReview": binding(receipt),
+            "nativeLibrary": binding(self.library),
+            "publicLibrary": binding(self.library),
+        }
+        with patch.object(operator, "PUBLISHED_REVIEW_BODY", hashlib.sha256(body.encode()).hexdigest()):
+            result = operator.verify_published_release(identities)
+            self.assertEqual(result["sha256"], operator.digest(self.library))
+            for key, reason in (
+                ("runtimeArchive", "archive differs from the published manifest"),
+                ("nativeLibrary", "nativeLibrary differs from the published archive member"),
+                ("publicLibrary", "publicLibrary differs from the published archive member"),
+            ):
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, reason):
+                    substituted = {**identities[key], "sha256": "0" * 64}
+                    operator.verify_published_release({**identities, key: substituted})
+            receipt.write_text(receipt.read_text().replace(body, "substituted review body"))
+            with self.assertRaisesRegex(ValueError, "published audit receipt content differs"):
+                operator.verify_published_release({**identities, "artifactReview": binding(receipt)})
 
     def fixture(self, name, route="native", load_ms=3, pixels=None, stages=None):
         directory = self.root / name

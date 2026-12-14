@@ -9,6 +9,7 @@ import re
 import shutil
 import time
 import sys
+import tarfile
 
 from owned_capture import CaptureInterrupted, capture, digest
 
@@ -16,6 +17,19 @@ REPO = Path(__file__).resolve().parents[4]
 OWNER = "6f54ed2d257faa0ed27d2a93cc5d89ea268e622d"
 LIBRARY = "3c371373a9d91599c44a1301c3a3b8c3dca629c1b0cbfb3c1cf687bde4a3a5c8"
 ARTIFACT_REVIEW = "6470c09fafb5458b8ed08415292ea85947d992c8608e22247703c2a2479eb364"
+PUBLISHED_SCOPE = "published-v050-original-mode-diagnostic"
+PUBLISHED_REPOSITORY = "leehack/stable-diffusion-native"
+PUBLISHED_TAG = "v0.5.0"
+PUBLISHED_OWNER = "fa19a7f98e26dc6f4900778589854e524577863d"
+PUBLISHED_MANIFEST = "9fecba87104b8a52a495b065117f9ef8ccf2599e1bfdbc8a35cff734a8ebba55"
+PUBLISHED_REVIEW = "https://github.com/leehack/stable-diffusion-native/pull/74#issuecomment-7677758729"
+PUBLISHED_REVIEW_BODY = "b455fdd773710ffeb3b86f7de37ffdadfcf00e183a7a1e701b206ccac45cd80d"
+BINDINGS = (
+    "nativeExecutable", "dartExecutable", "publicSnapshot", "nativeLibrary", "publicLibrary",
+    "artifactReview", "sourceAdmission", "nativeAssets", "nativeBuildReceipt", "publicBuildReceipt",
+    "runtimeStagingReceipt",
+)
+PUBLISHED_BINDINGS = ("releaseManifest", "runtimeArchive")
 MODELS = [
     ("safetensors", "4505ca3da482f3e01679f6301bf23cde136e0cb3ffeb66b7e809038f619a19b4", 2612796864),
     ("flat", "05e2a2fef17ef03962c522374c01c373a71d5cbde20380f7800678c3ae99a75d", 2613072319),
@@ -36,15 +50,28 @@ def require(condition, message):
 
 
 def validate_plan(plan):
-    keys = {"schema", "scope", "ownerCommit", "sourceCommit", "artifactRun", "artifactId", "models", "taesd",
-            "nativeExecutable", "dartExecutable", "publicSnapshot", "nativeLibrary", "publicLibrary",
-            "artifactReview", "sourceAdmission", "nativeAssets", "nativeBuildReceipt", "publicBuildReceipt", "runtimeStagingReceipt"}
+    published = plan.get("schema") == 2 and plan.get("scope") == PUBLISHED_SCOPE
+    keys = {"schema", "scope", "ownerCommit", "sourceCommit", "models", "taesd", *BINDINGS}
+    if published:
+        require("artifactReview" in plan, "missing audit receipt")
+        keys.update(("ownerTag", *PUBLISHED_BINDINGS))
+    else:
+        keys.update(("artifactRun", "artifactId"))
     require(set(plan) == keys, "missing or unknown plan configuration")
-    require(plan["schema"] == 1 and plan["scope"] == "pr41-original-mode-diagnostic", "diagnostic scope required")
-    require(plan["ownerCommit"] == OWNER, "exact reviewed owner source required")
-    require(plan["artifactRun"] == 41673639935 and plan["artifactId"] == 13249907568, "exact diagnostic artifact required")
-    require(plan["nativeLibrary"]["sha256"] == LIBRARY, "exact PR41 Mac dylib required")
-    require(plan["artifactReview"]["sha256"] == ARTIFACT_REVIEW, "accepted diagnostic artifact review required")
+
+    if published:
+        require(plan["ownerTag"] == PUBLISHED_TAG, "exact published owner tag required")
+        require(plan["ownerCommit"] == PUBLISHED_OWNER, "exact published owner commit required")
+        require(plan["releaseManifest"].get("sha256") == PUBLISHED_MANIFEST,
+                "exact published release manifest digest required")
+        require(plan["artifactReview"].get("url") == PUBLISHED_REVIEW, "exact published audit receipt required")
+    else:
+        require(plan["schema"] == 1 and plan["scope"] == "pr41-original-mode-diagnostic", "diagnostic scope required")
+        require(plan["ownerCommit"] == OWNER, "exact reviewed owner source required")
+        require(plan["artifactRun"] == 41673639935 and plan["artifactId"] == 13249907568, "exact diagnostic artifact required")
+        require(plan["nativeLibrary"]["sha256"] == LIBRARY, "exact PR41 Mac dylib required")
+        require(plan["artifactReview"]["sha256"] == ARTIFACT_REVIEW, "accepted diagnostic artifact review required")
+
     require(re.fullmatch("[0-9a-f]{40}", plan["sourceCommit"]) is not None, "frozen consumer source required")
     require(len(plan["models"]) == 3, "exactly three original inputs required")
     for model, (name, sha, size) in zip(plan["models"], MODELS):
@@ -52,7 +79,7 @@ def validate_plan(plan):
         require(Path(model["path"]).is_absolute(), "absolute original model path required")
     require(plan["taesd"]["sha256"] == TAESD and plan["taesd"]["bytes"] == 9793292, "exact external full TAESD required")
     require(Path(plan["taesd"]["path"]).is_absolute(), "absolute decoder path required")
-    for key in ("nativeExecutable", "dartExecutable", "publicSnapshot", "nativeLibrary", "publicLibrary", "artifactReview", "sourceAdmission", "nativeAssets", "nativeBuildReceipt", "publicBuildReceipt", "runtimeStagingReceipt"):
+    for key in (*BINDINGS, *(PUBLISHED_BINDINGS if published else ())):
         item = plan[key]
         require(Path(item["path"]).is_absolute() and re.fullmatch("[0-9a-f]{64}", item["sha256"]) is not None, "complete binding required: " + key)
 
@@ -65,6 +92,43 @@ def verify(item):
     actual = digest(path)
     require(actual == item["sha256"], "file hash differs: " + str(path))
     return {"path": str(path), "sha256": actual, "bytes": path.stat().st_size}
+
+
+def verify_published_release(identities):
+    manifest = json.loads(Path(identities["releaseManifest"]["path"]).read_bytes())
+    require(manifest["tag"] == PUBLISHED_TAG and manifest["source"] == {
+        "repository": PUBLISHED_REPOSITORY, "commit": PUBLISHED_OWNER,
+    }, "published release manifest source differs")
+    runtimes = [
+        artifact for artifact in manifest["artifacts"]
+        if artifact["kind"] == "runtime" and artifact["target"] == "macos-arm64"
+    ]
+    require(len(runtimes) == 1, "one published macOS arm64 runtime required")
+    runtime = runtimes[0]
+    archive = identities["runtimeArchive"]
+    require((archive["sha256"], archive["bytes"]) == (runtime["sha256"], runtime["size"]),
+            "runtime archive differs from the published manifest")
+
+    receipt = json.loads(Path(identities["artifactReview"]["path"]).read_bytes())
+    require(receipt["id"] == 7677758729 and receipt["html_url"] == PUBLISHED_REVIEW
+            and receipt["user"]["login"] == "leehack"
+            and hashlib.sha256(receipt["body"].encode()).hexdigest() == PUBLISHED_REVIEW_BODY,
+            "published audit receipt content differs")
+
+    library = "lib/" + runtime["library"]
+    with tarfile.open(archive["path"], "r:gz") as bundle:
+        entries = [entry for entry in bundle.getmembers() if entry.name == library]
+        require(len(entries) == 1 and entries[0].isfile(), "published dylib member missing or ambiguous")
+        checksum = hashlib.sha256()
+        with bundle.extractfile(entries[0]) as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                checksum.update(chunk)
+    expected = (checksum.hexdigest(), entries[0].size)
+    for key in ("nativeLibrary", "publicLibrary"):
+        artifact = identities[key]
+        require((artifact["sha256"], artifact["bytes"]) == expected,
+                key + " differs from the published archive member")
+    return {"pathInArchive": library, "sha256": expected[0], "bytes": expected[1]}
 
 
 def commands(plan, output):
@@ -139,7 +203,7 @@ def grade(directory, row, plan, baseline, paired):
         require(rgb == baseline, "original same-weight baseline RGB differs")
     if row["route"] == "public":
         require(paired is not None and rgb == paired, "public/native RGB differs")
-    result = {"passed": True, "scope": "PR41 diagnostic only; not final-published runtime qualification",
+    result = {"passed": True, "scope": plan.get("scope", "pr41-original-mode-diagnostic"),
               "loadMs": load, "rgbSha256": hashlib.sha256(rgb).hexdigest(), "binding": bindings[0]}
     (directory / "grade.json").write_text(json.dumps(result, indent=2) + "\n")
     return rgb
@@ -198,8 +262,11 @@ def run_owned(command, directory, identity, *, seconds, budget):
 
 def verify_payloads(plan, output):
     identities = {}
-    for key in ("nativeExecutable", "dartExecutable", "publicSnapshot", "nativeLibrary", "publicLibrary", "artifactReview", "sourceAdmission", "nativeAssets", "nativeBuildReceipt", "publicBuildReceipt", "runtimeStagingReceipt", "taesd"):
+    published = plan["scope"] == PUBLISHED_SCOPE
+    for key in (*BINDINGS, "taesd", *(PUBLISHED_BINDINGS if published else ())):
         identities[key] = verify(plan[key])
+    if published:
+        identities["publishedArchiveLibrary"] = verify_published_release(identities)
     for key in ("nativeExecutable", "dartExecutable"):
         with Path(plan[key]["path"]).open("rb") as stream:
             require(stream.read(4) in (bytes.fromhex("cffaedfe"), bytes.fromhex("cafebabe"), bytes.fromhex("cafebabf")),
@@ -292,7 +359,7 @@ def execute(plan, output):
             state["status"] = "RUNNING"
             save()
             directory = output / row["id"]
-            run_owned(row["argv"], directory, {"case": row["id"], "model": row["model"], "ownerCommit": OWNER,
+            run_owned(row["argv"], directory, {"case": row["id"], "model": row["model"], "ownerCommit": plan["ownerCommit"],
                       "planSha256": summary["planSha256"], "identitiesSha256": summary["identitiesSha256"], "model_inference": True}, seconds=177, budget=case)
             run_owned(worker_command("grade", plan_path, output, summary["planSha256"], row["id"]), output / ("_grade-" + row["id"]),
                       {"phase": "grade", "case": row["id"], "model_inference": False}, seconds=7, budget=case)
