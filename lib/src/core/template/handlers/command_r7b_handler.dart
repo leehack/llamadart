@@ -525,7 +525,7 @@ class CommandR7BHandler extends ChatTemplateHandler {
     return r'''
 space ::= " "?
 string ::= "\"" ([^"\\] | "\\\\" .)* "\""
-number ::= "-"? ([0-9] | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [-+]? [0-9]+)?
+number ::= "-"? ([0-9] | [1-9] [0-9]{0,199}) ("." [0-9]+)? ([eE] [-+]? [0-9]{1,2})?
 boolean ::= "true" | "false"
 null ::= "null"
 value ::= string | number | boolean | null | arr | obj

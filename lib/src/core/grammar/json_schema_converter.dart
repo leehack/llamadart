@@ -39,8 +39,9 @@ final _primitiveRules = <String, _BuiltinRule>{
   'boolean': _BuiltinRule('("true" | "false") space', []),
   'decimal-part': _BuiltinRule('[0-9]{1,16}', []),
   'integral-part': _BuiltinRule('[0] | [1-9] [0-9]{0,15}', []),
+  // At most 16 integer and 2 exponent digits: every accepted number is finite.
   'number': _BuiltinRule(
-    '("-"? integral-part) ("." decimal-part)? ([eE] [-+]? integral-part)? space',
+    '("-"? integral-part) ("." decimal-part)? ([eE] [-+]? ([0] | [1-9] [0-9]?))? space',
     ['integral-part', 'decimal-part'],
   ),
   'integer': _BuiltinRule('("-"? integral-part) space', ['integral-part']),

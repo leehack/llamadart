@@ -148,8 +148,8 @@ final class _PythonGrammar {
     'canonical-json-char':
         r'[^"\\\x7F\x00-\x1F] | [\\] (["\\bfnrt] | "u" [0-9a-fA-F]{4})',
     'canonical-json-string': r'''"\"" canonical-json-char* "\""''',
-    'integer': r'"-"? ("0" | [1-9] [0-9]*)',
-    'number': r'integer ("." [0-9]+)? ([eE] [+-]? [0-9]+)?',
+    'integer': r'"-"? ("0" | [1-9] [0-9]{0,199})',
+    'number': r'integer ("." [0-9]+)? ([eE] [+-]? [0-9]{1,2})?',
     'boolean': r'"True" | "False" | "true" | "false"',
     'null': r'"None" | "null"',
   };

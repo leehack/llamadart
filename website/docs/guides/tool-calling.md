@@ -484,6 +484,10 @@ the native runtime ships (upstream `v0.9.0`) rejects a repetition count above
 2000 and silently drops a larger upper bound. The schema factory rejects bounds
 above 2000 so those constraints cannot be lost.
 
+Numbers in tool-call and response grammars are limited so that each decodes to
+a finite value: at most two exponent digits, and at most 200 integer digits (16
+in rules converted from a schema).
+
 The grammar for all tools in a request is checked again before generation on
 runtimes that support grammar constraints. It throws `LlamaUnsupportedException` when llama.cpp
 would refuse to load it: a repeated group whose symbols times its repetition

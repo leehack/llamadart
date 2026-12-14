@@ -169,6 +169,32 @@ void main() {
     }
   });
 
+  test('number rules load and accept only finite numbers', () {
+    final tool = ToolDefinition(
+      name: 'probe',
+      description: 'Probe.',
+      parameters: [ToolParam.number('n', required: true)],
+      handler: (_) async => null,
+    );
+    _expectGrammar(
+      validator,
+      HermesHandler().buildGrammar([tool])!,
+      valid: [
+        '<tool_call>{"name": "probe", "arguments": {"n": 1e99}}</tool_call>',
+      ],
+      invalid: [
+        '<tool_call>{"name": "probe", "arguments": {"n": 1e309}}</tool_call>',
+        '<tool_call>{"name": "probe", "arguments": {"n": ${'9' * 201}}}</tool_call>',
+      ],
+    );
+    _expectGrammar(
+      validator,
+      responseFormatGrammar({'type': 'number'}),
+      valid: ['1e99', '9' * 16],
+      invalid: ['1e309', '9' * 17],
+    );
+  });
+
   test('negative maximum grammars reject leading-zero JSON integers', () {
     for (final bounds in <Map<String, dynamic>>[
       {'exclusiveMaximum': 0},
@@ -656,7 +682,7 @@ void main() {
         tools: [measurement],
         toolChoice: ToolChoice.required,
       );
-      const numbers = {'1.25': 1.25, '1e308': 1e308};
+      const numbers = {'1.25': 1.25, '1e99': 1e99};
       final numberedCalls = {
         for (final MapEntry(key: lexeme, value: number) in numbers.entries)
           '$prefix$toolsHeader<toolcalls>'
