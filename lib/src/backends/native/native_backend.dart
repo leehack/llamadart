@@ -94,6 +94,8 @@ class NativeAutoBackend
         BackendLiteRtLmNpuPlacementReporting,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendTokenPromptScoring,
+        BackendLiteralTokenization,
         BackendInfillGeneration,
         BackendRuntimePromptTokenization,
         BackendDartLogLevel {
@@ -575,6 +577,33 @@ class NativeAutoBackend
     bool addSpecial = true,
   }) {
     return _requireDelegate().tokenize(
+      modelHandle,
+      text,
+      addSpecial: addSpecial,
+    );
+  }
+
+  @override
+  bool get supportsLiteralTokenization {
+    final delegate = _delegate;
+    return delegate is BackendLiteralTokenization &&
+        (delegate as BackendLiteralTokenization).supportsLiteralTokenization;
+  }
+
+  @override
+  Future<List<int>> tokenizeLiteral(
+    int modelHandle,
+    String text, {
+    required bool addSpecial,
+  }) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendLiteralTokenization) {
+      throw LlamaUnsupportedException(
+        'The selected native runtime does not support literal tokenization '
+        '(parseSpecial: false). Load a native llama.cpp model.',
+      );
+    }
+    return (delegate as BackendLiteralTokenization).tokenizeLiteral(
       modelHandle,
       text,
       addSpecial: addSpecial,
@@ -1212,6 +1241,37 @@ class NativeAutoBackend
     }
     throw LlamaUnsupportedException(
       'The selected native runtime does not support reranking.',
+    );
+  }
+
+  @override
+  bool get supportsTokenPromptScoring {
+    final delegate = _delegate;
+    return delegate is BackendTokenPromptScoring &&
+        (delegate as BackendTokenPromptScoring).supportsTokenPromptScoring;
+  }
+
+  @override
+  Future<LlamaNextTokenScores> scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  }) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendTokenPromptScoring) {
+      throw LlamaUnsupportedException(
+        'The selected native runtime does not score token prompts. '
+        'Load a native llama.cpp decoder-only model.',
+      );
+    }
+    return (delegate as BackendTokenPromptScoring).scoreNextTokenFromTokens(
+      contextHandle,
+      promptTokens,
+      candidates: candidates,
+      topK: topK,
+      reusePromptPrefix: reusePromptPrefix,
     );
   }
 

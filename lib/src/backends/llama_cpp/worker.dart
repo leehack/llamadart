@@ -912,11 +912,28 @@ void runLlamaWorkerForTesting(
               );
             }
 
+          case ScoreNextTokenFromTokensRequest():
+            try {
+              final scores = service.scoreNextTokenFromTokens(
+                message.contextHandle,
+                message.promptTokens,
+                candidates: message.candidates,
+                topK: message.topK,
+                reusePromptPrefix: message.reusePromptPrefix,
+              );
+              message.sendPort.send(ScoreNextTokenResponse(scores));
+            } on RangeError catch (error) {
+              message.sendPort.send(
+                ErrorResponse(error.toString(), kind: WorkerErrorKind.range),
+              );
+            }
+
           case TokenizeRequest():
             final tokens = service.tokenize(
               message.modelHandle,
               message.text,
               message.addSpecial,
+              parseSpecial: message.parseSpecial,
             );
             message.sendPort.send(TokenizeResponse(tokens));
 

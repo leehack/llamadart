@@ -6822,6 +6822,36 @@ class LlamaCppService {
     }
   }
 
+  void _checkTokenPrompt(
+    _LlamaModelWrapper model,
+    List<int> tokenIds,
+    int nCtx, {
+    required String argument,
+  }) {
+    if (tokenIds.isEmpty) {
+      throw LlamaArgumentException(
+        'The token prompt must contain at least one ID.',
+        name: argument,
+      );
+    }
+    if (tokenIds.length > nCtx) {
+      throw LlamaContextException(
+        'The token prompt has ${tokenIds.length} IDs but the context holds at '
+        'most $nCtx tokens. Shorten the prompt or use a larger context.',
+      );
+    }
+    for (final (index, id) in tokenIds.indexed) {
+      if (id < 0 || id > 0x7fffffff || id >= model.vocabSize) {
+        throw LlamaArgumentException(
+          'Token ID at index $index must be between 0 and '
+          '${model.vocabSize - 1}.',
+          name: argument,
+          invalidValue: id,
+        );
+      }
+    }
+  }
+
   Stream<List<int>> _generate(
     int contextHandle,
     String? prompt,
@@ -7002,29 +7032,7 @@ class LlamaCppService {
                       'Disable it in GenerationParams.',
           );
         }
-        if (tokenIds.isEmpty) {
-          throw LlamaArgumentException(
-            'The token prompt must contain at least one ID.',
-            name: 'tokenIds',
-          );
-        }
-        if (tokenIds.length > nCtx) {
-          throw LlamaContextException(
-            'The token prompt has ${tokenIds.length} IDs but the context '
-            'holds at most $nCtx tokens. Shorten the prompt or use a larger '
-            'context.',
-          );
-        }
-        for (final (index, id) in tokenIds.indexed) {
-          if (id < 0 || id > 0x7fffffff || id >= model.vocabSize) {
-            throw LlamaArgumentException(
-              'Token ID at index $index must be between 0 and '
-              '${model.vocabSize - 1}.',
-              name: 'tokenIds',
-              invalidValue: id,
-            );
-          }
-        }
+        _checkTokenPrompt(model, tokenIds, nCtx, argument: 'tokenIds');
       }
       final hasMediaParts =
           parts?.any((p) => p is LlamaImageContent || p is LlamaAudioContent) ??
@@ -7513,6 +7521,42 @@ class LlamaCppService {
     required List<int> candidates,
     required int topK,
     required bool reusePromptPrefix,
+  }) => _scoreNextToken(
+    contextHandle,
+    prompt,
+    null,
+    candidates: candidates,
+    topK: topK,
+    reusePromptPrefix: reusePromptPrefix,
+  );
+
+  /// Scores like [scoreNextToken] from IDs in the model's vocabulary.
+  ///
+  /// Throws [LlamaArgumentException] for an empty prompt or an ID outside the
+  /// vocabulary and [LlamaContextException] for a prompt longer than the
+  /// context, before the context's memory changes.
+  LlamaNextTokenScores scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  }) => _scoreNextToken(
+    contextHandle,
+    null,
+    promptTokens,
+    candidates: candidates,
+    topK: topK,
+    reusePromptPrefix: reusePromptPrefix,
+  );
+
+  LlamaNextTokenScores _scoreNextToken(
+    int contextHandle,
+    String? prompt,
+    List<int>? tokenIds, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
   }) {
     var ctx = _contexts[contextHandle];
     if (ctx == null) throw Exception('Invalid context handle');
@@ -7539,6 +7583,21 @@ class LlamaCppService {
       RangeError.checkValueInInterval(token, 0, vocabSize - 1, 'candidates');
     }
     RangeError.checkValueInInterval(topK, 0, vocabSize, 'topK');
+    if (tokenIds != null) {
+      if (model.vocabSize <= 0 ||
+          !_calls.supportsTokenPromptGeneration(model.pointer)) {
+        throw LlamaUnsupportedException(
+          'Token prompt scoring requires a llama.cpp decoder-only model with '
+          'a token vocabulary.',
+        );
+      }
+      _checkTokenPrompt(
+        model,
+        tokenIds,
+        _calls.contextSequenceCapacity(ctx.pointer),
+        argument: 'promptTokens',
+      );
+    }
 
     final vocab = llama_model_get_vocab(model.pointer);
     final modelParams = _contextParams[contextHandle]!;
@@ -7549,12 +7608,17 @@ class LlamaCppService {
     var pieceCapacity = 256;
     var pieceBuf = malloc<Uint8>(pieceCapacity);
     try {
-      final promptTokens = _ingestTextPrompt(
+      final int tokenCount;
+      if (tokenIds == null) {
+        tokenCount = _tokenizeTextPrompt(vocab, prompt!, tokensPtr, nCtx);
+      } else {
+        tokenCount = tokenIds.length;
+        tokensPtr.asTypedList(tokenCount).setAll(0, tokenIds);
+      }
+      final promptTokens = _ingestTokenBuffer(
         _batches[contextHandle]!.batch,
-        vocab,
-        prompt,
         tokensPtr,
-        nCtx,
+        tokenCount,
         ctx,
         sequence: ctx.primarySequence,
         maxBatchTokens: modelParams.n_batch,
@@ -10363,14 +10427,20 @@ class LlamaCppService {
   }
 
   /// Tokenizes the given [text].
-  List<int> tokenize(int modelHandle, String text, bool addSpecial) {
+  List<int> tokenize(
+    int modelHandle,
+    String text,
+    bool addSpecial, {
+    bool parseSpecial = true,
+  }) {
     final model = _models[modelHandle];
     if (model == null) return [];
     _ensureModelUsable(model);
     final vocab = llama_model_get_vocab(model.pointer);
     final (textPtr, textLength) = _toNativeUtf8WithLength(text);
+    // Literal BOS text is not the BOS token, so it does not replace it.
     final shouldAddSpecial =
-        addSpecial && !_promptStartsWithBosToken(vocab, text);
+        addSpecial && !(parseSpecial && _promptStartsWithBosToken(vocab, text));
     Pointer<Int32> tokensPtr = nullptr;
     try {
       final n = -_calls.tokenize(
@@ -10380,7 +10450,7 @@ class LlamaCppService {
         nullptr,
         0,
         shouldAddSpecial,
-        true,
+        parseSpecial,
       );
       tokensPtr = malloc<Int32>(n);
       final actual = _calls.tokenize(
@@ -10390,7 +10460,7 @@ class LlamaCppService {
         tokensPtr,
         n,
         shouldAddSpecial,
-        true,
+        parseSpecial,
       );
       return List.generate(actual, (i) => tokensPtr[i]);
     } finally {

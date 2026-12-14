@@ -469,6 +469,44 @@ void main() {
       }
     });
 
+    test('routes token scoring and literal tokenize requests', () async {
+      final service = _ScoringService();
+      final worker = await _startWorkerInCurrentIsolate(service);
+
+      try {
+        final response = await _sendRequest(
+          worker.sendPort,
+          (sendPort) => ScoreNextTokenFromTokensRequest(
+            3,
+            [1, 2],
+            [4],
+            2,
+            false,
+            sendPort,
+          ),
+        );
+        expect((response as ScoreNextTokenResponse).scores.promptTokens, 2);
+        final (handle, prompt, candidates, topK, reuse) =
+            service.tokenCalls.single;
+        expect((handle, topK, reuse), (3, 2, false));
+        expect(prompt, [1, 2]);
+        expect(candidates, [4]);
+
+        await _sendRequest(
+          worker.sendPort,
+          (sendPort) =>
+              TokenizeRequest(1, 'x', true, sendPort, parseSpecial: false),
+        );
+        await _sendRequest(
+          worker.sendPort,
+          (sendPort) => TokenizeRequest(1, 'x', true, sendPort),
+        );
+        expect(service.literalRequests, [true, false]);
+      } finally {
+        await _disposeWorker(worker);
+      }
+    });
+
     test('preserves next-token scoring error categories', () async {
       final cases = <(Object, WorkerErrorKind)>[
         (RangeError.range(9, 0, 4, 'candidates'), WorkerErrorKind.range),
@@ -2333,6 +2371,8 @@ class _ScoringService extends LlamaCppService {
 
   final Object? error;
   final List<(int, String, List<int>, int, bool)> calls = [];
+  final List<(int, List<int>, List<int>, int, bool)> tokenCalls = [];
+  final List<bool> literalRequests = [];
 
   @override
   void initializeBackend() {}
@@ -2341,9 +2381,38 @@ class _ScoringService extends LlamaCppService {
   void setLogLevel(LlamaLogLevel level) {}
 
   @override
-  List<int> tokenize(int modelHandle, String text, bool addSpecial) {
+  List<int> tokenize(
+    int modelHandle,
+    String text,
+    bool addSpecial, {
+    bool parseSpecial = true,
+  }) {
     if (error case final error?) throw error;
+    literalRequests.add(!parseSpecial);
     return const [];
+  }
+
+  @override
+  LlamaNextTokenScores scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  }) {
+    if (error case final error?) throw error;
+    tokenCalls.add((
+      contextHandle,
+      promptTokens,
+      candidates,
+      topK,
+      reusePromptPrefix,
+    ));
+    return LlamaNextTokenScores(
+      candidates: const [],
+      top: const [],
+      promptTokens: promptTokens.length,
+    );
   }
 
   @override

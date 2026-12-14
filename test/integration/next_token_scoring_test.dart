@@ -133,6 +133,47 @@ void main() {
     expect((await scored.future).top, hasLength(1));
   });
 
+  test('scores token IDs like the text they tokenize from', () async {
+    final ids = await engine.tokenize(prompt);
+    final text = await engine.scoreNextToken(
+      prompt,
+      topK: 5,
+      reusePromptPrefix: false,
+    );
+    final tokens = await engine.scoreNextTokenFromTokens(
+      ids,
+      topK: 5,
+      reusePromptPrefix: false,
+    );
+
+    expect(tokens.promptTokens, ids.length);
+    expect(tokens.top.map((t) => t.token), text.top.map((t) => t.token));
+    for (var i = 0; i < 5; i++) {
+      expect(tokens.top[i].logprob, closeTo(text.top[i].logprob, 1e-5));
+    }
+  });
+
+  test('adds no BOS to token IDs', () async {
+    final ids = await engine.tokenize(prompt, addSpecial: false);
+    final scores = await engine.scoreNextTokenFromTokens(ids, topK: 1);
+
+    expect(scores.promptTokens, ids.length);
+    expect((await engine.tokenize(prompt)).length, ids.length + 1);
+  });
+
+  test('tokenizes control-token text literally', () async {
+    final parsed = await engine.tokenize('</s>', addSpecial: false);
+    final literal = await engine.tokenize(
+      '</s>',
+      addSpecial: false,
+      parseSpecial: false,
+    );
+
+    expect(parsed, [2]);
+    expect(literal, isNot(contains(2)));
+    expect((await engine.detokenize(literal)).trim(), '</s>');
+  });
+
   test('rejects arguments outside the vocabulary', () async {
     await expectLater(
       engine.scoreNextToken(prompt, candidates: [vocabSize]),

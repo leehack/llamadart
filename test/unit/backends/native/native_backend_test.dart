@@ -1458,6 +1458,22 @@ void main() {
         ),
         throwsUnsupportedError,
       );
+      expect(backend.supportsTokenPromptScoring, isFalse);
+      expect(backend.supportsLiteralTokenization, isFalse);
+      expect(
+        () => backend.scoreNextTokenFromTokens(
+          1,
+          const [1],
+          candidates: const [1],
+          topK: 0,
+          reusePromptPrefix: true,
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        () => backend.tokenizeLiteral(1, 'x', addSpecial: true),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
       await expectLater(
         backend.embedBatch(1, const ['hello']),
         throwsUnsupportedError,
@@ -1522,6 +1538,22 @@ void main() {
       );
       expect(scores.candidates.map((t) => t.token), [8, 9]);
       expect(llama.scoreCalls.single, (4, 'Answer:', 2, false));
+      expect(backend.supportsTokenPromptScoring, isTrue);
+      expect(backend.supportsLiteralTokenization, isTrue);
+      await backend.scoreNextTokenFromTokens(
+        4,
+        const [1, 2],
+        candidates: const [8],
+        topK: 2,
+        reusePromptPrefix: false,
+      );
+      final (handle, prompt, candidates, topK, reuse) =
+          llama.tokenScoreCalls.single;
+      expect((handle, topK, reuse), (4, 2, false));
+      expect(prompt, [1, 2]);
+      expect(candidates, [8]);
+      expect(await backend.tokenizeLiteral(7, 'x', addSpecial: false), [9]);
+      expect(llama.literalCalls.single, (7, 'x', false));
     } finally {
       await backend.dispose();
     }
@@ -3056,7 +3088,9 @@ class _CapabilityFakeBackend extends _FakeBackend
         BackendStatePersistenceSupport,
         BackendStateIdentity,
         BackendNextTokenScoring,
-        BackendNextTokenScoringSupport {
+        BackendNextTokenScoringSupport,
+        BackendTokenPromptScoring,
+        BackendLiteralTokenization {
   _CapabilityFakeBackend({required super.handle});
 
   final List<(int, String, int, bool)> scoreCalls = [];
@@ -3070,6 +3104,47 @@ class _CapabilityFakeBackend extends _FakeBackend
 
   @override
   bool get supportsNextTokenScoring => true;
+
+  final List<(int, List<int>, List<int>, int, bool)> tokenScoreCalls = [];
+  final List<(int, String, bool)> literalCalls = [];
+
+  @override
+  bool get supportsTokenPromptScoring => true;
+
+  @override
+  bool get supportsLiteralTokenization => true;
+
+  @override
+  Future<LlamaNextTokenScores> scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  }) async {
+    tokenScoreCalls.add((
+      contextHandle,
+      promptTokens,
+      candidates,
+      topK,
+      reusePromptPrefix,
+    ));
+    return LlamaNextTokenScores(
+      candidates: const [],
+      top: const [],
+      promptTokens: promptTokens.length,
+    );
+  }
+
+  @override
+  Future<List<int>> tokenizeLiteral(
+    int modelHandle,
+    String text, {
+    required bool addSpecial,
+  }) async {
+    literalCalls.add((modelHandle, text, addSpecial));
+    return [9];
+  }
 
   @override
   Future<LlamaNextTokenScores> scoreNextToken(

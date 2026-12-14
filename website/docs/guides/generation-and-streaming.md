@@ -859,6 +859,31 @@ final count = await engine.getTokenCount('hello world');
 
 These helpers are useful for context budgeting and prompt diagnostics.
 
+By default, text that spells a special token becomes that token. For untrusted
+or quoted text inside a prompt, pass `parseSpecial: false` so a control token
+such as `<|im_end|>` is tokenized as its characters. Tokens the model declares
+as user-defined rather than control are still matched.
+
+```dart
+final ids = [
+  ...await engine.tokenize('<|im_start|>user\n', addSpecial: false),
+  ...await engine.tokenize(
+    userText,
+    addSpecial: false,
+    parseSpecial: false,
+  ),
+  ...await engine.tokenize(
+    '<|im_end|>\n<|im_start|>assistant\n',
+    addSpecial: false,
+  ),
+];
+```
+
+`addSpecial: false` also leaves out BOS; add it to the first part if the model
+needs one. `parseSpecial: false` needs native llama.cpp; check
+`engine.supportsLiteralTokenization`. WebGPU and LiteRT-LM throw
+`LlamaUnsupportedException`.
+
 ## Next-token scores
 
 `engine.scoreNextToken(...)` evaluates a prompt and returns the
@@ -891,6 +916,19 @@ prompt is reused unless `reusePromptPrefix` is false. Check
 `engine.supportsNextTokenScoring` first: native llama.cpp and WebGPU bridge
 assets that support it; LiteRT-LM and other bridge assets report false
 and throw `LlamaUnsupportedException`.
+
+`engine.scoreNextTokenFromTokens(...)` takes the prompt as token IDs, with the
+same `candidates`, `topK` and `reusePromptPrefix`. As with
+`generateFromTokens`, the IDs are used as given: no BOS is added and nothing is
+tokenized.
+
+```dart
+final scores = await engine.scoreNextTokenFromTokens(ids, topK: 5);
+```
+
+It needs native llama.cpp with a decoder-only model; check
+`engine.supportsTokenPromptScoring`. WebGPU and LiteRT-LM throw
+`LlamaUnsupportedException`.
 
 Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream and RND1)
 throw `LlamaUnsupportedException` for text generation and next-token scoring.

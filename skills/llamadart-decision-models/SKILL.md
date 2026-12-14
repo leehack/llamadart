@@ -125,6 +125,12 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   one token, and renormalize the candidate probabilities, which are a softmax
   over the whole vocabulary. Keep the variable input last in the prompt so
   `reusePromptPrefix` (on by default) skips the cached instructions.
+  If the variable input is untrusted, native llama.cpp can keep its special
+  token text literal: tokenize it with `engine.tokenize(text, addSpecial:
+  false, parseSpecial: false)`, join it with the template's IDs and call
+  `engine.scoreNextTokenFromTokens(ids, candidates: letterTokens)`. Check
+  `supportsLiteralTokenization` and `supportsTokenPromptScoring`; Web and
+  LiteRT-LM have neither.
 - To read the probabilities of a generated answer instead, set
   `GenerationParams(topLogprobs: n)` on native llama.cpp (check
   `supportsTokenLogprobs`): each generated token reports its raw-distribution

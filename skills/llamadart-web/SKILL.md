@@ -263,6 +263,8 @@ Future<void> printBrowserSetupReport() async {
 - WebGPU and LiteRT-LM Web reject `GenerationParams.topLogprobs` with
   `LlamaUnsupportedException`; `supportsTokenLogprobs` is false. Use
   `scoreNextToken` on WebGPU to read next-token probabilities.
+- Web has no `scoreNextTokenFromTokens` or `tokenize(parseSpecial: false)`;
+  both throw `LlamaUnsupportedException`.
 - For LiteRT-LM MTP, use WebGPU with `@litert-lm/core` 0.20.0+ and a
   drafter-bearing bundle (standard Gemma 4 E2B; Artisan `-gpu` and `-web`
   bundles have no drafter). Set `loadMtp: true` on load, then check

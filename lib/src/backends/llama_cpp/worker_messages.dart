@@ -364,6 +364,34 @@ class ScoreNextTokenRequest extends WorkerRequest {
   );
 }
 
+/// Request to score the token that would follow a token prompt.
+class ScoreNextTokenFromTokensRequest extends WorkerRequest {
+  /// The handle of the context.
+  final int contextHandle;
+
+  /// The token ids to evaluate, as given.
+  final List<int> promptTokens;
+
+  /// Token ids to report, in order.
+  final List<int> candidates;
+
+  /// How many of the most probable tokens to report.
+  final int topK;
+
+  /// Whether a matching prompt prefix in the context is reused.
+  final bool reusePromptPrefix;
+
+  /// Creates a new [ScoreNextTokenFromTokensRequest].
+  ScoreNextTokenFromTokensRequest(
+    this.contextHandle,
+    this.promptTokens,
+    this.candidates,
+    this.topK,
+    this.reusePromptPrefix,
+    super.sendPort,
+  );
+}
+
 /// Request to tokenize text.
 class TokenizeRequest extends WorkerRequest {
   @override
@@ -378,8 +406,17 @@ class TokenizeRequest extends WorkerRequest {
   /// Whether to add special tokens.
   final bool addSpecial;
 
+  /// Whether control-token text becomes that token.
+  final bool parseSpecial;
+
   /// Creates a new [TokenizeRequest].
-  TokenizeRequest(this.modelHandle, this.text, this.addSpecial, super.sendPort);
+  TokenizeRequest(
+    this.modelHandle,
+    this.text,
+    this.addSpecial,
+    super.sendPort, {
+    this.parseSpecial = true,
+  });
 }
 
 /// Request to count the tokens in a rendered prompt with projected media.

@@ -269,6 +269,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final runtime = this.runtime;
     final embeddings = supportsEmbeddings;
     final nextTokenScoring = supportsNextTokenScoring;
+    final tokenPromptScoring = supportsTokenPromptScoring;
+    final literalTokenization = supportsLiteralTokenization;
     final chatScope = candidate is BackendChatScope
         ? candidate as BackendChatScope
         : null;
@@ -324,6 +326,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsAudio: media.audio,
       supportsEmbeddings: embeddings,
       supportsNextTokenScoring: nextTokenScoring,
+      supportsTokenPromptScoring: tokenPromptScoring,
+      supportsLiteralTokenization: literalTokenization,
       supportsMultiTurnChat: multiTurnChat,
       supportsToolCalling: toolCalling,
       supportsStructuredOutput: grammar || nativeSchema,
@@ -3490,11 +3494,47 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   // TOKENIZATION
   // ============================================================
 
+  /// Whether the active backend accepts `parseSpecial: false` in [tokenize].
+  bool get supportsLiteralTokenization {
+    final candidate = backend;
+    return candidate is BackendLiteralTokenization &&
+        (candidate as BackendLiteralTokenization).supportsLiteralTokenization;
+  }
+
   /// Encodes the given [text] into a list of token IDs.
-  Future<List<int>> tokenize(String text, {bool addSpecial = true}) async {
+  ///
+  /// [addSpecial] adds the tokens the model's tokenizer puts around a prompt,
+  /// such as BOS. With [parseSpecial], text that spells a special token
+  /// becomes that token's ID. Set it to false for untrusted or quoted text, so
+  /// that a control token such as an end-of-turn marker is tokenized as the
+  /// characters it is written with. Tokens the model declares as user-defined,
+  /// not control, are still matched.
+  ///
+  /// `parseSpecial: false` needs native llama.cpp. Throws
+  /// [LlamaUnsupportedException] when [supportsLiteralTokenization] is false.
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = true,
+    bool parseSpecial = true,
+  }) async {
     _ensureReady(requireContext: false);
     try {
-      return await backend.tokenize(
+      if (parseSpecial) {
+        return await backend.tokenize(
+          _modelHandle!,
+          text,
+          addSpecial: addSpecial,
+        );
+      }
+      final candidate = backend;
+      if (!supportsLiteralTokenization) {
+        throw LlamaUnsupportedException(
+          'The active backend does not support literal tokenization '
+          '(tokenize with parseSpecial: false). Built-in support requires '
+          'native llama.cpp.',
+        );
+      }
+      return await (candidate as BackendLiteralTokenization).tokenizeLiteral(
         _modelHandle!,
         text,
         addSpecial: addSpecial,
@@ -3897,17 +3937,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (prompt.isEmpty) {
       throw ArgumentError.value(prompt, 'prompt', 'must not be empty');
     }
-    for (final token in candidates) {
-      if (token < 0) {
-        throw ArgumentError.value(token, 'candidates', 'must not be negative');
-      }
-    }
-    if (topK < 0) {
-      throw ArgumentError.value(topK, 'topK', 'must not be negative');
-    }
-    if (candidates.isEmpty && topK == 0) {
-      throw ArgumentError('Pass candidates, a positive topK, or both.');
-    }
+    _checkScoringRequest(candidates, topK);
     final candidate = backend;
     final context = _contextHandle!;
     final epoch = _modelEpoch;
@@ -3932,6 +3962,86 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       );
     } on UnsupportedError catch (error) {
       throw _unsupportedBackendOperation('Next-token scoring', error);
+    }
+  }
+
+  /// Whether the active backend reports [scoreNextTokenFromTokens] support.
+  ///
+  /// Only native llama.cpp supports it among the built-in backends.
+  bool get supportsTokenPromptScoring {
+    final candidate = backend;
+    return candidate is BackendTokenPromptScoring &&
+        (candidate as BackendTokenPromptScoring).supportsTokenPromptScoring;
+  }
+
+  /// Scores like [scoreNextToken], but evaluates exactly [promptTokens].
+  ///
+  /// The IDs are copied when called and must belong to the loaded model's
+  /// vocabulary. Supply any BOS or other special IDs the prompt needs: none is
+  /// added, and no text is tokenized. [candidates], [topK] and
+  /// [reusePromptPrefix] work as in [scoreNextToken]; a reused prefix is
+  /// matched by ID.
+  ///
+  /// Throws [LlamaArgumentException] for empty [promptTokens] or an ID outside
+  /// the vocabulary, [LlamaContextException] when the prompt exceeds the
+  /// context, the [scoreNextToken] errors for [candidates] and [topK], and
+  /// [LlamaUnsupportedException] when [supportsTokenPromptScoring] is false,
+  /// the model is not a decoder-only model, or it has a Clef decision head.
+  Future<LlamaNextTokenScores> scoreNextTokenFromTokens(
+    List<int> promptTokens, {
+    List<int> candidates = const [],
+    int topK = 0,
+    bool reusePromptPrefix = GenerationParams.defaultReusePromptPrefix,
+  }) async {
+    _ensureReady();
+    if (promptTokens.isEmpty) {
+      throw LlamaArgumentException(
+        'The token prompt must contain at least one ID.',
+        name: 'promptTokens',
+      );
+    }
+    _checkScoringRequest(candidates, topK);
+    final candidate = backend;
+    final context = _contextHandle!;
+    final epoch = _modelEpoch;
+    final prompt = List<int>.of(promptTokens);
+    final snapshot = List<int>.of(candidates);
+    try {
+      final decisionModel = await _decisionOnlyModelRequirements();
+      _ensureDecisionProbeEpoch(epoch);
+      decisionModel?.rejectAutoregressiveDecoding('Next-token scoring');
+      if (!supportsTokenPromptScoring) {
+        throw LlamaUnsupportedException(
+          'The active backend does not support token prompt scoring '
+          '(scoreNextTokenFromTokens). Built-in support requires native '
+          'llama.cpp with a decoder-only model.',
+        );
+      }
+      return await _contextCall(
+        () => (candidate as BackendTokenPromptScoring).scoreNextTokenFromTokens(
+          context,
+          prompt,
+          candidates: snapshot,
+          topK: topK,
+          reusePromptPrefix: reusePromptPrefix,
+        ),
+      );
+    } on UnsupportedError catch (error) {
+      throw _unsupportedBackendOperation('Token prompt scoring', error);
+    }
+  }
+
+  void _checkScoringRequest(List<int> candidates, int topK) {
+    for (final token in candidates) {
+      if (token < 0) {
+        throw ArgumentError.value(token, 'candidates', 'must not be negative');
+      }
+    }
+    if (topK < 0) {
+      throw ArgumentError.value(topK, 'topK', 'must not be negative');
+    }
+    if (candidates.isEmpty && topK == 0) {
+      throw ArgumentError('Pass candidates, a positive topK, or both.');
     }
   }
 

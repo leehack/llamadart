@@ -70,6 +70,8 @@ class NativeLlamaBackend
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
+        BackendTokenPromptScoring,
+        BackendLiteralTokenization,
         BackendInfillGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
@@ -1061,11 +1063,34 @@ class NativeLlamaBackend
     int modelHandle,
     String text, {
     bool addSpecial = true,
+  }) => _tokenize(modelHandle, text, addSpecial, parseSpecial: true);
+
+  @override
+  bool get supportsLiteralTokenization => true;
+
+  @override
+  Future<List<int>> tokenizeLiteral(
+    int modelHandle,
+    String text, {
+    required bool addSpecial,
+  }) => _tokenize(modelHandle, text, addSpecial, parseSpecial: false);
+
+  Future<List<int>> _tokenize(
+    int modelHandle,
+    String text,
+    bool addSpecial, {
+    required bool parseSpecial,
   }) async {
     final rp = _openResponsePort();
     _dispatchRequest(
       rp,
-      TokenizeRequest(modelHandle, text, addSpecial, rp.sendPort),
+      TokenizeRequest(
+        modelHandle,
+        text,
+        addSpecial,
+        rp.sendPort,
+        parseSpecial: parseSpecial,
+      ),
     );
     final res = await _receiveResponse(rp);
     if (res is TokenizeResponse) return res.tokens;
@@ -1267,20 +1292,52 @@ class NativeLlamaBackend
     required List<int> candidates,
     required int topK,
     required bool reusePromptPrefix,
-  }) async {
-    await _ensureIsolate();
-    final rp = _openResponsePort();
-    _dispatchRequest(
-      rp,
-      ScoreNextTokenRequest(
+  }) => _scoreNextToken(
+    contextHandle,
+    (sendPort) => ScoreNextTokenRequest(
+      contextHandle,
+      prompt,
+      List<int>.from(candidates),
+      topK,
+      reusePromptPrefix,
+      sendPort,
+    ),
+  );
+
+  @override
+  bool get supportsTokenPromptScoring => true;
+
+  @override
+  Future<LlamaNextTokenScores> scoreNextTokenFromTokens(
+    int contextHandle,
+    List<int> promptTokens, {
+    required List<int> candidates,
+    required int topK,
+    required bool reusePromptPrefix,
+  }) {
+    // Copied before _scoreNextToken awaits the isolate.
+    final prompt = List<int>.of(promptTokens);
+    final reported = List<int>.of(candidates);
+    return _scoreNextToken(
+      contextHandle,
+      (sendPort) => ScoreNextTokenFromTokensRequest(
         contextHandle,
         prompt,
-        List<int>.from(candidates),
+        reported,
         topK,
         reusePromptPrefix,
-        rp.sendPort,
+        sendPort,
       ),
     );
+  }
+
+  Future<LlamaNextTokenScores> _scoreNextToken(
+    int contextHandle,
+    WorkerRequest Function(SendPort sendPort) request,
+  ) async {
+    await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(rp, request(rp.sendPort));
     final res = await _receiveResponse(rp);
     if (res is ScoreNextTokenResponse) {
       _stalePerformanceContexts.remove(contextHandle);

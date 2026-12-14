@@ -468,6 +468,8 @@ void main() {
       'BackendTextToSpeechResult',
       'BackendTokenLogprobsReporting',
       'BackendTokenPromptGeneration',
+      'BackendTokenPromptScoring',
+      'BackendLiteralTokenization',
       'BackendInfillGeneration',
       'BackendToolResultMedia',
       'StateLoadResult',
