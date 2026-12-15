@@ -1,6 +1,7 @@
-## Unreleased
+## 0.30.0
 
-- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.1.1-5`.
+- Require core `0.30.x`.
+- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.1.1-5` for native load-log path redaction and the KleidiAI F16 matmul fix.
 
 ## 0.29.0
 
