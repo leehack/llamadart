@@ -351,6 +351,11 @@ output and grammars, sampling controls and speculative decoding. Guides:
 Device, OS and driver limits on iOS, macOS, Android, Linux, Windows and the
 web are on [Known platform issues](./known-platform-issues).
 
+On macOS arm64 with `llamadart-native@v1.1.1-5`, LFM2.5 1.2B Instruct
+Q4_K_M runs target-only on CPU and Metal. DSpark with the 5-layer Q8_0 draft
+fails when the target must roll back a rejected draft.
+[LFM2.5 DSpark validation](../maintainers/feature-validation#lfm25-dspark).
+
 LiteRT-LM `v0.19.1-7` passed Qwen3-0.6B hello and arithmetic on CPU and
 OpenCL on Galaxy S24 (SC-51E, API 36). The corrected model stayed on GPU
 across both automatic-selection lifetimes.
