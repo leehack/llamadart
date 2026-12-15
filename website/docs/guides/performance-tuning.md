@@ -491,6 +491,10 @@ selected automatically, and support still depends on the target, draft and
 backend. If speculative initialization fails, the `LlamaUnsupportedException`
 names the minimum native tag, `b10356`.
 
+Use target-only generation for LFM2.5 1.2B Instruct Q4_K_M on macOS CPU and
+Metal with this pin. The 5-layer Q8_0 DSpark draft fails at target rollback.
+[LFM2.5 DSpark validation](../maintainers/feature-validation#lfm25-dspark).
+
 ### DFlash draft models
 
 DFlash drafts must use upstream-compatible GGUF metadata:
