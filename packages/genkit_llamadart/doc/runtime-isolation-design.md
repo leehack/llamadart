@@ -110,8 +110,8 @@ same-process handles remain non-exportable by default and can work without a
 native build identity. Export-enabled pools probe `LlamaEngine.stateIdentity()`
 during owner initialization and dispose the context if the probe fails.
 
-The source package's `llamadart: '>=0.21.0 <0.28.0'` constraint
-includes the state identity API shipped in core 0.17.0. Cross-process
+Every llamadart version supported by the adapter includes the state identity
+API shipped in core 0.17.0. Cross-process
 compatibility requires an exact `LlamaStateIdentity.matches` result across
 native build, session format, measured context capacity and context
 configuration digest. Native build identity requires a non-empty

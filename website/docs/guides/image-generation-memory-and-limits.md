@@ -10,7 +10,7 @@ Part of the [on-device image generation guide](./image-generation) (Preview).
 
 Before loading, the engine estimates the model's peak memory as its file
 sizes plus a quarter, plus 512 MiB, and compares that with the memory of the
-device the model loads on:
+device the model loads on.
 
 | Platform and device | Compared with |
 | --- | --- |
@@ -32,6 +32,15 @@ offer a smaller model. Use `source` as a display label. Its wording can change.
 Set `ImageModelParams(checkMemory: false)` to try loading without the check
 or its warning.
 
+On iOS and macOS Metal, the pinned v0.5.0 runtime can stream weights from
+disk with automatic fit. When every module computes on Metal, the
+engine refuses only if the working-memory estimate (a quarter of the weight
+bytes plus 512 MiB) exceeds the budget. If the full estimate exceeds the
+budget, the engine warns and lets the native planner decide which weights
+can stay on disk. The runtime skips model read-ahead for that plan. CPU
+loads, explicit CPU module placement and loads with automatic fit disabled
+count the full estimate.
+
 Before downloading, pass the combined model and component file sizes to
 `estimateImageGenerationMemoryBytes`. It returns a planning estimate in bytes.
 The load check counts some weights at their runtime size. It counts more for
@@ -47,10 +56,9 @@ A discrete Vulkan GPU does not bound a model by itself. stable-diffusion.cpp
 plans where each part of a model goes when it loads (its automatic fit, which
 the engine leaves on): the diffusion model, the text encoders and the VAE
 each go to the GPU that computes when they fit its free memory with room to
-compute. The rest can go to system memory or another GPU. On Apple platforms
-the runtime can also leave weights on disk and skips model read-ahead for
-such a plan. Linux, Windows and Android use memory-only placement in v0.5.0.
-Streaming weights slows generation.
+compute. The rest can go to system memory or another GPU. Linux, Windows
+and Android use memory-only placement in v0.5.0. Streaming weights slows
+generation.
 
 So the engine works with two figures:
 
