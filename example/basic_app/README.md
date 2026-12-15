@@ -201,6 +201,15 @@ Reasoning is off by default so small reasoning models answer within the token
 budget. Add `--thinking` to let the model reason first; the reasoning prints
 ahead of the answer.
 
+For Liquid AI's LFM3-1.7B Q4_K_M GGUF, try a reasoning prompt with the
+embedded template:
+
+```bash
+dart run bin/llamadart_basic_example.dart \
+  -m /models/LFM3-1.7B-Q4_K_M.gguf --thinking --temp 0 \
+  -p 'What is 17 + 25? Give only the number.'
+```
+
 ### 5. Embedding Example
 
 Generate one or more embedding vectors from text input.

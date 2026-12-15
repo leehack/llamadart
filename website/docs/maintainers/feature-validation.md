@@ -93,6 +93,52 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
   transcribed both clips. Its `/apply-template` fixture covers audio marker
   parity for E2B, Gemma 4 31B interleaved, Qwen3-VL Hermes and Qwen3.5 XML.
 
+## Native LFM3 chat
+
+The [local-only LFM3 suite](https://github.com/leehack/llamadart/blob/main/test/e2e/template/lfm3_native_chat_e2e_test.dart)
+runs on the native llama.cpp worker with the embedded chat templates. The
+qualification used a Mac with an M4 Max (macOS 27.2.1 arm64) and
+[llamadart-native v1.1.1-5](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-5)
+with llama.cpp `1579b025`. The engine reported CPU. Both decode and batch
+used two threads, context was 4096, and sampling used temperature 0, repeat
+penalty 1.0, seed 1, and at most 256 generated tokens.
+
+| Input | Published revision | SHA-256 |
+| --- | --- | --- |
+| `LFM3-1.7B-Q4_K_M.gguf` | [LiquidAI/LFM3-1.7B-GGUF at bad5729b](https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/tree/bad5729bba61d076fff20d2548e62526665af215) | `3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4` |
+| `LFM3-VL-2B-Q4_K_M.gguf` | [LiquidAI/LFM3-VL-2B-GGUF at b36554cf](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/tree/b36554cfd35854b06429900131730cd80f092cdb) | `56dac2e192ff0d9ab8507f4f1aeb4aed0463449bbbefaac79497f041c95f21eb` |
+| `mmproj-LFM3-VL-2B-Q8_0.gguf` | [Same VL-2B revision](https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/blob/b36554cfd35854b06429900131730cd80f092cdb/mmproj-LFM3-VL-2B-Q8_0.gguf) | `c5c5b58d544a18da919172d2d0368090ea1a4a351b6feb7f8a326a264a5918ab` |
+| `test-1.jpeg` | [llama.cpp newspaper fixture at 1579b025](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/tools/mtmd/test-1.jpeg) | `2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3` |
+
+On LFM3-1.7B, the default prompt opened `<think>` and the engine returned
+separate reasoning and the answer `42`. With thinking off, the prompt
+ended in `<think></think>` and the visible answer was
+`Paris</think>Paris`. The streaming and full-output parsers both read
+`get_weather` with `{"city":"Paris"}` from the generated XML. A separate
+JSON-schema request decoded to `{"capital":"Paris"}`. The same CPU
+settings and requests produced those answers on llama-server at `1579b025`.
+
+LFM3-VL-2B read `MEN WALK ON MOON` from the newspaper fixture with thinking
+off. With default thinking, both runtimes reached the 256-token limit with
+reasoning and no visible answer. Unloading the projector cleared vision
+capability and the same image request threw `LlamaUnsupportedException`.
+Qualification is limited to these GGUFs and this CPU path. Omni remains tracked in
+[#1616](https://github.com/leehack/llamadart/issues/1616).
+
+From the repository root, with the pinned SDK and local copies of the files:
+
+```bash
+LLAMADART_LFM3_MODEL=/models/LFM3-1.7B-Q4_K_M.gguf \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+  --plain-name LFM3-1.7B test/e2e/template/lfm3_native_chat_e2e_test.dart
+
+LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
+  LLAMADART_LFM3_VL_MMPROJ=/models/mmproj-LFM3-VL-2B-Q8_0.gguf \
+  LLAMADART_LFM3_VL_IMAGE=/fixtures/test-1.jpeg \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+  --plain-name LFM3-VL-2B test/e2e/template/lfm3_native_chat_e2e_test.dart
+```
+
 ## Studio Android model downloads
 
 Use an Android 16 Pixel 9 Pro emulator and a model with a SHA-256-pinned

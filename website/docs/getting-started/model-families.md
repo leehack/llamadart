@@ -73,6 +73,13 @@ GGUF and `.litertlm`, see the [Chat app example](../examples/chat-app).
 
 Key format-specific behavior and exceptions:
 
+- **LFM3:** LFM3-1.7B Q4_K_M was qualified on macOS arm64 CPU for text,
+  reasoning, XML tool calls declared with `ToolParam` and JSON-schema
+  responses. Thinking is enabled by default. Setting `enableThinking: false`
+  closes the thought in the prompt. If the model emits a stray `</think>`
+  anyway, that tag stays in the visible reply, as in llama-server.
+  LFM3-VL-2B Q4_K_M with its Q8_0 projector was qualified for
+  [still-image chat](../guides/multimodal#lfm3-vl).
 - **Harmony XML (Reflection Beam):** Templates with `<|constrain|>xml` and
   `rfl:parameter` are detected before GPT-OSS, as in `llama.cpp`. Chat and
   reasoning work; tool calling throws `LlamaUnsupportedException` until

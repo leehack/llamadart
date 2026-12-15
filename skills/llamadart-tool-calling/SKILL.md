@@ -238,7 +238,12 @@ description: >-
   set `chatTemplateKwargs: {'reasoning_effort': 'low'}` for low effort, or
   use `high` (the default) or `xhigh`. Use `enableThinking: false` to turn
   thinking off. The template rejects `reasoning_effort: off` with thinking enabled.
-- LFM3 replays ordinary tool results inside `<tool_response>`. Its template
+- LFM3-1.7B Q4_K_M produced a parsed `get_weather` call with a legacy
+  `ToolParam` declaration on macOS arm64 CPU with llamadart-native v1.1.1-5.
+  LFM3's embedded template opens `<think>` by default. Set
+  `enableThinking: false` to close the thought in the prompt. A stray
+  `</think>` from the model can still appear in the reply, as in llama-server.
+  LFM3 replays ordinary tool results inside `<tool_response>`. Its template
   takes deferred tools: `ToolDefinition(deferLoading: true)` stays out of the
   prompt until a result names it in `LlamaToolResultContent.toolReferences`
   (or a handler's `LlamaToolOutput.toolReferences`), which render after the

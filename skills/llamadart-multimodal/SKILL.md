@@ -138,6 +138,10 @@ speculative strategies before offering them.
   `Qwen3AsrAdapter` or your own `SpeechToTextPromptAdapter` (llamadart-speech
   skill).
 
+- LFM3-VL-2B Q4_K_M still-image OCR is qualified on macOS arm64 CPU with
+  llamadart-native v1.1.1-5 and Liquid AI's matching Q8_0 projector. Check
+  `engine.supportsVision` after loading the pair, put the image in the user
+  message, and use `enableThinking: false` for the tested OCR route.
 - Inkling 2 has template-tested still-image input. Pair the text GGUF with
   its matching `inkling2v` BF16 projector and send images in user messages.
   Audio, video and typed tool-result content are unavailable for Inkling.
