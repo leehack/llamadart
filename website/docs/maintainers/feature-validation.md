@@ -95,7 +95,7 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
 
 ## Native LFM3 chat
 
-The [local-only LFM3 suite](https://github.com/leehack/llamadart/blob/main/test/e2e/template/lfm3_native_chat_e2e_test.dart)
+The [local-only LFM3 suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/lfm3_native_chat_e2e_test.dart)
 runs on the native llama.cpp worker with the embedded chat templates. The
 qualification used a Mac with an M4 Max (macOS 27.2.1 arm64) and
 [llamadart-native v1.1.1-5](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-5)
@@ -130,13 +130,13 @@ From the repository root, with the pinned SDK and local copies of the files:
 ```bash
 LLAMADART_LFM3_MODEL=/models/LFM3-1.7B-Q4_K_M.gguf \
   TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
-  --plain-name LFM3-1.7B test/e2e/template/lfm3_native_chat_e2e_test.dart
+  --plain-name LFM3-1.7B test/e2e/backends/lfm3_native_chat_e2e_test.dart
 
 LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
   LLAMADART_LFM3_VL_MMPROJ=/models/mmproj-LFM3-VL-2B-Q8_0.gguf \
   LLAMADART_LFM3_VL_IMAGE=/fixtures/test-1.jpeg \
   TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
-  --plain-name LFM3-VL-2B test/e2e/template/lfm3_native_chat_e2e_test.dart
+  --plain-name LFM3-VL-2B test/e2e/backends/lfm3_native_chat_e2e_test.dart
 ```
 
 ## Studio Android model downloads
