@@ -734,7 +734,7 @@ Future<_Recovery?> _proveRecovery(
       marker?.mode == '100644' &&
           !footprint.containsKey(changelogCutover) &&
           _recoveryChanges(footprint).isEmpty
-      ? _corePrepVersions(git, before, prep)
+      ? _changedCoreVersions(git, before, prep)
       : null;
   if (versions == null) {
     throw const FormatException(
@@ -1198,6 +1198,13 @@ Future<String> _readProcess(
 }
 
 (String, String)? _corePrepVersions(_Git git, String base, String head) {
+  final versions = _changedCoreVersions(git, base, head);
+  return versions != null && _versionIncreases(versions.$1, versions.$2)
+      ? versions
+      : null;
+}
+
+(String, String)? _changedCoreVersions(_Git git, String base, String head) {
   final paths = git
       .run(['diff', '--no-renames', '--name-only', '-z', base, head])
       .split('\x00');
@@ -1411,13 +1418,18 @@ List<String> _checkPublishedCompanionSections(
 ) {
   for (final package in _appleCompanionPackages) {
     final prefix = '$package-v';
-    final tags = LineSplitter.split(git.run(['tag', '--list', '$prefix*']))
-        .map((tag) => (tag: tag, version: tag.substring(prefix.length)))
-        .where(
-          (entry) =>
-              !coreReleaseVersion.hasMatch(entry.version) ||
-              !_versionIncreases(candidateVersion, entry.version),
-        );
+    final tags = <({String tag, String version})>[];
+    for (final tag in LineSplitter.split(
+      git.run(['tag', '--list', '$prefix*']),
+    )) {
+      final version = tag.substring(prefix.length);
+      if (!coreReleaseVersion.hasMatch(version)) {
+        return ['Malformed Apple companion tag $tag.'];
+      }
+      if (!_versionIncreases(candidateVersion, version)) {
+        tags.add((tag: tag, version: version));
+      }
+    }
     if (tags.isEmpty) continue;
 
     final path = 'packages/$package/CHANGELOG.md';
@@ -1435,7 +1447,7 @@ List<String> _checkPublishedCompanionSections(
           git.blob('refs/tags/$tag', path),
           allowUnreleased: true,
         ).sections[version];
-        if (reference == null || !coreReleaseVersion.hasMatch(version)) {
+        if (reference == null) {
           return ['$tag:$path must contain its published section $version.'];
         }
         if (!proposed.containsKey(version)) {

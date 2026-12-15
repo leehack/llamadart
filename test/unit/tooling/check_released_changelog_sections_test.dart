@@ -1055,6 +1055,29 @@ void main() {
       },
     );
 
+    test(
+      'rejects a core version downgrade that drops companion history',
+      () async {
+        final candidate = repo.prep(version: '1.2.0', edits: {path: older});
+        expect(await repo.check(candidate, prep: true), [
+          contains('written only by core release prep'),
+          contains('written only by core release prep'),
+        ]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [
+          contains('must bump the root version'),
+        ]);
+      },
+    );
+
+    test('reports a malformed companion tag as a validation error', () async {
+      const malformed = '$package-v1.2.3-rc.1';
+      repo.git(['tag', malformed, '$package-v1.2.3']);
+      final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+      final error = 'Malformed Apple companion tag $malformed.';
+      expect(await repo.check(candidate, prep: true), [error]);
+      expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+    });
+
     test('ignores companion tags newer than the core candidate', () async {
       const otherPackage = 'llamadart_litert_lm_flutter';
       final future = repo.commit({
