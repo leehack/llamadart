@@ -1824,13 +1824,17 @@ void main() {
     }
 
     test(
-      'Voxtral discards the tokenizer probe after projector replacement',
+      'Voxtral skips detokenization if its projector changes during tokenization',
       () async {
         backend.voxtralMarkerPiece = '';
         await loadWithProjector({'clip.audio.projector_type': 'voxtral'});
         final projectorPath = backend.lastProjectorPath!;
         backend.onVoxtralTokenize = () async {
           await llamaEngine.loadMultimodalProjector(projectorPath);
+        };
+        var detokenizations = 0;
+        backend.onVoxtralDetokenize = (_) async {
+          detokenizations++;
         };
         final recognizer = SpeechToTextEngine.attach(
           llamaEngine,
@@ -1839,7 +1843,31 @@ void main() {
         addTearDown(recognizer.dispose);
 
         expect((await recognizer.capabilities).isSupported, isFalse);
+        expect(detokenizations, 0);
         backend.onVoxtralTokenize = null;
+        expect((await recognizer.capabilities).isSupported, isTrue);
+      },
+    );
+
+    test(
+      'Voxtral discards the probe if its projector changes during detokenization',
+      () async {
+        backend.voxtralMarkerPiece = '';
+        await loadWithProjector({'clip.audio.projector_type': 'voxtral'});
+        final projectorPath = backend.lastProjectorPath!;
+        backend.onVoxtralDetokenize = (special) async {
+          if (special) {
+            await llamaEngine.loadMultimodalProjector(projectorPath);
+          }
+        };
+        final recognizer = SpeechToTextEngine.attach(
+          llamaEngine,
+          adapter: const VoxtralAsrAdapter(),
+        );
+        addTearDown(recognizer.dispose);
+
+        expect((await recognizer.capabilities).isSupported, isFalse);
+        backend.onVoxtralDetokenize = null;
         expect((await recognizer.capabilities).isSupported, isTrue);
       },
     );
@@ -2129,6 +2157,7 @@ class _SpeechBackend
   String? voxtralMarkerPiece;
   String voxtralMarkerSpecialPiece = '[TRANSCRIBE]';
   Future<void> Function()? onVoxtralTokenize;
+  Future<void> Function(bool special)? onVoxtralDetokenize;
   List<String>? generationChunks;
   Object? generationError;
   Stream<List<int>>? generationStream;
@@ -2276,9 +2305,13 @@ class _SpeechBackend
     int modelHandle,
     List<int> tokens, {
     bool special = false,
-  }) async => tokens.length == 1 && tokens.single == 32000
-      ? (special ? voxtralMarkerSpecialPiece : voxtralMarkerPiece!)
-      : utf8.decode(tokens);
+  }) async {
+    if (tokens.length == 1 && tokens.single == 32000) {
+      await onVoxtralDetokenize?.call(special);
+      return special ? voxtralMarkerSpecialPiece : voxtralMarkerPiece!;
+    }
+    return utf8.decode(tokens);
+  }
 
   @override
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) =>
