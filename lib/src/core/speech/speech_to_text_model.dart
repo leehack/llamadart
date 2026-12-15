@@ -1,5 +1,6 @@
 import '../../backends/litert_lm/litert_lm_asr_types.dart';
 import '../models/model_source.dart';
+import '../template/media_placeholders.dart';
 import 'qwen_windowed_asr.dart';
 import 'speech_to_text.dart';
 
@@ -77,9 +78,10 @@ class SpeechToTextTranscript {
 /// Recognizes speech with a multimodal chat model on `LlamaEngine`, by
 /// sending the audio with an instruction and parsing the generated text.
 ///
-/// `SpeechToTextEngine` sends one user turn: the text from [promptFor]
-/// followed by the audio. Natively the turn goes through the model's chat
-/// template with thinking disabled; on the web the bridge takes the text as
+/// `SpeechToTextEngine` sends one user turn with the instruction from
+/// [promptFor] and the audio. Natively the turn goes through the model's chat
+/// template with thinking disabled, except [VoxtralAsrAdapter], which supplies
+/// a complete transcription prompt. On the web the bridge takes the text as
 /// the raw prompt with the audio bytes. Generation is greedy and stops at
 /// `SpeechToTextRequest.maxOutputTokens`.
 ///
@@ -117,7 +119,7 @@ abstract class SpeechToTextPromptAdapter extends SpeechToTextAdapter {
   /// false.
   bool get supportsLanguageDetection => false;
 
-  /// The instruction sent before the audio for [request].
+  /// The instruction or model-specific prompt sent with the audio for [request].
   String promptFor(SpeechToTextRequest request);
 
   /// The transcript in the model's complete [output].
@@ -166,6 +168,55 @@ class Qwen3AsrAdapter extends SpeechToTextPromptAdapter {
       prefix == null ? output.trim() : output.substring(prefix.end).trim(),
     );
   }
+}
+
+/// Whole-file transcription for Voxtral Mini on native llama.cpp, with its
+/// `voxtral` audio projector and a tokenizer with the `[TRANSCRIBE]` control
+/// token.
+///
+/// Accepts complete encoded audio. Language hints and context prompts are
+/// unsupported. For Voxtral Realtime, use [LlamaCppLiveAsrAdapter].
+final class VoxtralAsrAdapter extends SpeechToTextPromptAdapter {
+  /// Creates the whole-file Voxtral adapter.
+  const VoxtralAsrAdapter();
+
+  @override
+  String get name => 'Voxtral';
+
+  @override
+  bool get supportsContextPrompt => false;
+
+  @override
+  String promptFor(SpeechToTextRequest request) =>
+      '<s>[INST]$mtmdMediaMarker[/INST][TRANSCRIBE]';
+
+  @override
+  SpeechToTextTranscript parseTranscript(String output) =>
+      SpeechToTextTranscript(output.trim());
+}
+
+/// Whole-file transcription for Granite Speech on native llama.cpp, with its
+/// `granite_speech` audio projector.
+///
+/// Accepts complete encoded audio. Language hints and context prompts are
+/// unsupported.
+final class GraniteSpeechAsrAdapter extends SpeechToTextPromptAdapter {
+  /// Creates the Granite Speech adapter.
+  const GraniteSpeechAsrAdapter();
+
+  @override
+  String get name => 'Granite Speech';
+
+  @override
+  bool get supportsContextPrompt => false;
+
+  @override
+  String promptFor(SpeechToTextRequest request) =>
+      'Transcribe this audio file.';
+
+  @override
+  SpeechToTextTranscript parseTranscript(String output) =>
+      SpeechToTextTranscript(output.trim());
 }
 
 /// Opt-in windowed live PCM speech recognition for Qwen3-ASR on native

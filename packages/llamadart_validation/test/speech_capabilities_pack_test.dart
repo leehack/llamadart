@@ -203,12 +203,20 @@ void main() {
     }
     expect(speechCapabilityCaseForPack, {
       'stt': 'A01.stt_capabilities',
+      'voxtral-stt': 'A01.stt_capabilities',
+      'granite-speech-stt': 'A01.stt_capabilities',
       'litert-asr': 'A01.stt_capabilities',
       'tts': 'A02.tts_capabilities',
     });
     expect(
       speechCapabilityExpectations.keys,
-      unorderedEquals(['stt', 'litert-asr', 'tts']),
+      unorderedEquals([
+        'stt',
+        'voxtral-stt',
+        'granite-speech-stt',
+        'litert-asr',
+        'tts',
+      ]),
     );
     expect(speechCapabilityExpectations['stt']!.keys, [
       'unloaded',
@@ -755,11 +763,15 @@ void main() {
   test('the pack contracts pin backends and locked artifacts', () {
     expect(speechCapabilityBackends, {
       'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'voxtral-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'granite-speech-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'litert-asr': ['cpu'],
     });
     expect(speechLockedArtifacts, {
       'stt': ['model', 'projector'],
+      'voxtral-stt': ['model', 'projector'],
+      'granite-speech-stt': ['model', 'projector'],
       'tts': ['model', 'projector'],
       'litert-asr': ['model', 'tokenizer'],
     });

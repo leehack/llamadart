@@ -93,7 +93,12 @@ runtimes could keep about 2 GB resident, so a later load failed the memory check
 [#2004](https://github.com/leehack/llamadart/issues/2004)).
 
 GGUF Qwen3-ASR accepts WAV, MP3 and FLAC; real-model checks cover all three on
-native macOS and in headless Chromium. Opt-in windowed live PCM for Qwen3-ASR
+native macOS and in headless Chromium. Voxtral Mini and Granite Speech accept
+complete encoded audio through their native llama.cpp adapters. Voxtral
+Mini 3B 2507 Q4_K_M and Granite Speech 4.1 2B Q4_K_M transcribed the reference
+WAV from both a file and bytes on macOS arm64 Metal. See the
+[speech-to-text guide](../guides/speech-to-text#transcribe-a-file-with-voxtral-or-granite-speech)
+for matching projectors and model files. Opt-in windowed live PCM for Qwen3-ASR
 (`Qwen3WindowedAsrAdapter`) is native-only, requires a verified `qwen3a`
 projector via `SpeechToTextEngine.load`, and re-decodes 2/4/6 s uncommitted
 prefixes in a bounded 8 s ring. The first window commits after 8 s of audio

@@ -212,14 +212,27 @@ Catalogs 28 and earlier retain their original placement results. See the
 
 ## Speech and image capability packs
 
-Speech capability catalog 1 adds `A01.stt_capabilities` to the `stt` and
-`litert-asr` speech packs and `A02.tts_capabilities` to `tts`. Right after the
+Speech capability catalog 1 runs `A01.stt_capabilities` in the `stt`,
+`voxtral-stt`, `granite-speech-stt` and `litert-asr` packs, and
+`A02.tts_capabilities` in `tts`. Right after the
 model loads, the check records every `SpeechToTextCapabilities` or
 `TextToSpeechCapabilities` member for a fresh unloaded `LlamaEngine` (GGUF
 packs), the loaded model and the disposed speech engine, and compares each with
 the pinned snapshot in `lib/src/speech_catalog.dart`. The speech CLIs re-read
 the written `speech-results.json` against the pack's `assets/speech/` lock and
 exit 1 when the case is missing or does not verify again.
+
+Run the Voxtral and Granite Speech packs separately from this package. Each
+locks its published model and projector by revision, size and SHA-256 and
+requires a zero word error rate on the JFK WAV with both file and byte inputs.
+
+```sh
+TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack voxtral-stt --backend cpu --out /tmp/voxtral-stt-report
+TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack granite-speech-stt --backend cpu --out /tmp/granite-speech-stt-report
+```
+
+Each output directory must be new. Use `--model` and `--projector` to reuse
+local GGUF files. The pack verifies their bytes against the lock.
 
 Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and
 `image-sdxs-metal` profiles on the host with `bin/image.dart`.

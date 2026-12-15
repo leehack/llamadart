@@ -1097,7 +1097,13 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
         ),
       ],
     ),
-    for (final pack in ['stt', 'tts', 'litert-asr'])
+    for (final pack in [
+      'stt',
+      'voxtral-stt',
+      'granite-speech-stt',
+      'tts',
+      'litert-asr',
+    ])
       LocalE2eScenario(
         name: 'validation-speech-$pack',
         group: LocalE2eScenarioGroup.dartLocalOnly,

@@ -2,7 +2,7 @@
 name: llamadart-speech
 description: >-
   Use when adding speech to a llamadart app: transcribing audio files with
-  Qwen3-ASR through SpeechToTextEngine, streaming live PCM with native
+  Qwen3-ASR, Voxtral or Granite Speech through SpeechToTextEngine, streaming live PCM with native
   llama.cpp or LiteRT-LM, synthesizing speech with Qwen3-TTS, LFM3-Audio, Soprano,
   Chatterbox, Pocket TTS, Kokoro or VoxCPM2 through TextToSpeechEngine, selecting predefined voices, saving WAV output, handling LlamaAudioFormatException or
   LlamaSpeechTranscriptTruncatedException, or checking speech support on
@@ -60,6 +60,12 @@ description: >-
     `source` and its mmproj as `projector`. Native llama.cpp, or WebGPU
     (pinned bridge assets). Returns one final transcript with one untimed
     segment.
+  - Voxtral Mini and Granite Speech (whole file): `VoxtralAsrAdapter` with a
+    `voxtral` projector and a `[TRANSCRIBE]` control token, or
+    `GraniteSpeechAsrAdapter` with a `granite_speech`
+    projector. Native llama.cpp only. Pass an encoded file or bytes and
+    leave `languageHint` and `contextPrompt` unset. Voxtral Realtime takes
+    `LlamaCppLiveAsrAdapter`.
   - Qwen3-ASR (opt-in windowed live PCM): `Qwen3WindowedAsrAdapter` with
     `SpeechToTextEngine.load` on native llama.cpp and a verified `qwen3a`
     `projector` (`attach` and Web throw `LlamaUnsupportedException`). Accepts
@@ -172,7 +178,7 @@ description: >-
   `SpeechAudioBytesInput(bytes)` and `SpeechAudioPcmInput(Float32List)`, each
   with optional `SpeechAudioFormat(sampleRateHz, channelCount, encoding,
   mimeType)`.
-  - Qwen3-ASR takes encoded WAV, MP3 or FLAC files or bytes; raw PCM throws
+  - Whole-file adapters take encoded WAV, MP3 or FLAC files or bytes. Raw PCM throws
     `LlamaUnsupportedException`.
   - On Web, file paths are rejected; pass bytes with
     `SpeechAudioFormat(encoding: 'wav' | 'mp3' | 'flac')`. Missing or other

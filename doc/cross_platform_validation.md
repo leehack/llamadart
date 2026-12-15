@@ -3574,6 +3574,7 @@ extra, malformed or different value fails the case.
 | Case | Profile | Required observation |
 | --- | --- | --- |
 | `A01.stt_capabilities` | `assets/speech/stt.json` | `SpeechToTextEngine.attach` with `Qwen3AsrAdapter` reports the pinned snapshot on a fresh unloaded `LlamaEngine`, on the loaded Qwen3-ASR model (complete encoded input, `streamingInputUnsupportedReason` naming the windowed and live adapters, backend `CPU` or `Metal`, matching `LlamaEngine.getBackendName`) and after the recognizer is disposed. |
+| `A01.stt_capabilities` | `assets/speech/voxtral-stt.json`, `assets/speech/granite-speech-stt.json` | The matching whole-file adapter reports the unloaded, loaded and disposed snapshots. Both file and byte inputs must transcribe the locked reference with zero word errors. |
 | `A01.stt_capabilities` | `assets/speech/litert-asr.json` | The dedicated Moonshine Tiny recognizer reports `LiteRT-LM ASR CPU` with float PCM streaming input, partial results, input backpressure and cancellation; a second recognizer reports the disposed snapshot. |
 | `A02.tts_capabilities` | `assets/speech/tts.json` | `TextToSpeechEngine.attach` with `Qwen3TtsAdapter` reports the pinned snapshot on a fresh unloaded `LlamaEngine` (backend `Native auto`), on the loaded Qwen3-TTS model (24 kHz mono, ten languages, speaker reference, incremental audio, no predefined voices) and after the synthesizer is disposed. |
 | `I01.capabilities` | `image-sdxs-cpu`, `image-sdxs-metal` | `ImageGenerationEngine.checkRuntime` before load (`MTL0`, devices `MTL0`, `BLAS`, `CPU`, runtime version `unknown`), the loaded engine (`CPU` or `MTL0`, model `SDXS (512-DS)`) and the disposed engine match the macOS arm64 pins. |
@@ -3581,6 +3582,8 @@ extra, malformed or different value fails the case.
 
 ```sh
 dart run tool/testing/validation.dart speech --pack stt --backend cpu --out <new-directory>
+dart run tool/testing/validation.dart speech --pack voxtral-stt --backend cpu --out <new-directory>
+dart run tool/testing/validation.dart speech --pack granite-speech-stt --backend cpu --out <new-directory>
 dart run tool/testing/validation.dart speech --pack tts --backend cpu --out <new-directory>
 dart run tool/testing/validation.dart speech --pack litert-asr --backend cpu --model <moonshine_tiny_5s_i8.tflite> --tokenizer <moonshine_tokenizer.json> --out <new-directory>
 (cd packages/llamadart_validation && dart run bin/image.dart --profile image-sdxs-cpu --out <new-directory>)

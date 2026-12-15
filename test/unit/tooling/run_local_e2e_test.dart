@@ -4883,6 +4883,8 @@ dev_dependencies:
       'validation-harness',
       'validation-voice-round-trip',
       'validation-speech-stt',
+      'validation-speech-voxtral-stt',
+      'validation-speech-granite-speech-stt',
       'validation-speech-tts',
       'validation-speech-litert-asr',
     ]) {
