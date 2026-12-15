@@ -1109,34 +1109,40 @@ String describeLibraryProbeError(Object error, String candidate) {
   return 'open failed';
 }
 
+@Native<Void Function(Int)>(
+  assetId: _llamadartWrapperAssetId,
+  symbol: 'llama_dart_set_log_level',
+)
+external void _wrapperSetLogLevel(int level);
+
 extension _LlamaCppLibraryLoading on LlamaCppService {
   void _applyConfiguredLogLevel() {
     var applied = false;
+    final level = _configuredLogLevel.index;
     try {
-      llama_dart_set_log_level(_configuredLogLevel.index);
+      // The setter and load wrappers must use the same DLL's redaction scope.
+      if (Platform.isWindows) {
+        _wrapperSetLogLevel(level);
+      } else {
+        llama_dart_set_log_level(level);
+      }
       applied = true;
     } on ArgumentError {
-      // Continue with explicit fallback lookup below.
-    }
-
-    // Apply via explicit wrapper lookup as well. On Windows split bundles the
-    // primary @DefaultAsset can resolve to a different loaded copy than the
-    // runtime backend modules, so applying to both keeps log-level state in
-    // sync across module-loading layouts.
-    _resolveLogLevelFallbackFunction();
-    final fallback = _llamaDartSetLogLevelFallback;
-    if (fallback != null) {
-      try {
-        fallback(_configuredLogLevel.index);
-        applied = true;
-      } catch (_) {
-        // Ignore fallback invocation errors and preserve existing behavior.
+      _resolveLogLevelFallbackFunction();
+      final fallback = _llamaDartSetLogLevelFallback;
+      if (fallback != null) {
+        try {
+          fallback(level);
+          applied = true;
+        } catch (_) {
+          // Ignore fallback invocation errors and preserve existing behavior.
+        }
       }
     }
 
-    if (!applied && fallback == null) {
+    if (!applied && _llamaDartSetLogLevelFallback == null) {
       _recordStartupDiagnostic(
-        '`llama_dart_set_log_level` is unavailable: the primary FFI asset '
+        '`llama_dart_set_log_level` is unavailable: the linked FFI asset '
         'does not export it and no wrapper candidate provided it '
         '(${_logLevelProbeOutcome ?? 'no wrapper candidate probed'}).',
       );

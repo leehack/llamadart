@@ -9,6 +9,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
+import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -440,6 +441,21 @@ void main() {
       #candidates: candidates,
       #open: open,
     });
+
+    test(
+      'sets the level on the linked runtime without probing another copy',
+      () {
+        final service = LlamaCppService()..initializeBackend();
+        addTearDown(service.dispose);
+
+        service.setLogLevel(LlamaLogLevel.error);
+
+        expect(
+          _read<bool>(service, '_logLevelFallbackLookupAttempted'),
+          isFalse,
+        );
+      },
+    );
 
     test('a wrapper without the export names the candidate', () {
       final service = LlamaCppService();

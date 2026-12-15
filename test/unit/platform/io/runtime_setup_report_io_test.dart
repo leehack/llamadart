@@ -77,7 +77,7 @@ void main() {
           'stable_diffusion',
         ]);
         expect(report.runtimes.map((runtime) => runtime.expectedReleaseTag), [
-          'v1.1.1-4',
+          'v1.1.1-5',
           'v0.20.2',
           'v0.5.0',
         ]);

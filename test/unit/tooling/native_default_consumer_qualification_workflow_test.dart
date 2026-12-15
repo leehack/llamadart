@@ -65,6 +65,7 @@ void main() {
         'v1.1.1-2',
         'v1.1.1-3',
         'v1.1.1-4',
+        'v1.1.1-5',
       ]);
       final guard = qualification()['if'] as String;
       expect(guard, startsWith(r'${{'));

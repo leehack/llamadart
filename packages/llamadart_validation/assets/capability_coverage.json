@@ -553,7 +553,7 @@
       ],
       "exemption": {
         "id": "administrative-and-pure-helpers",
-        "reason": "Pure synchronous helpers (hasPersistentCacheSensitiveUrlParts, resolveModelContextBatchSizes), dependency-injection accessors (backend, modelDownloadManager, modelResolver) and Dart/native log-level setters and getters perform no model load or inference. Deterministic VM and Chrome unit tests cover them; a model-backed validation pack adds no behavioral signal, so this exemption is permanent by design. Runtime diagnostics stay tracked on the same diagnostics issue.",
+        "reason": "Pure synchronous helpers (hasPersistentCacheSensitiveUrlParts, resolveModelContextBatchSizes), dependency-injection accessors (backend, modelDownloadManager, modelResolver) and Dart/native log-level setters and getters perform no model load or inference. Deterministic VM and Chrome unit tests cover them; a model-backed validation pack adds no behavioral signal, so this exemption is permanent by design. Native load-log privacy is separately covered by subprocess stderr checks on a synthetic GGUF and invalid model, LoRA, projector and bitmap inputs (https://github.com/leehack/llamadart/issues/3136). These checks exercise the bundled logger without a model-backed validation pack.",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },
