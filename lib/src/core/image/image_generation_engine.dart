@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import '../../hook/native_release_pins.dart';
 import '../engine/engine_capabilities.dart';
 import '../engine/llamadart_engine.dart';
 import '../exceptions.dart';
@@ -385,9 +386,14 @@ class ImageGenerationEngine
   /// available: on Android the larger of `MemAvailable` and half of physical
   /// memory less what the app already holds, `MemAvailable` on Linux, the
   /// app's remaining memory limit on iOS, and physical memory on macOS,
-  /// capped on Metal by the GPU's recommended working set. A model that
-  /// refused by this check throws [LlamaImageMemoryException] with the
-  /// estimate and budget.
+  /// capped on Metal by the GPU's recommended working set. A refusal throws
+  /// [LlamaImageMemoryException] with the estimate and budget.
+  ///
+  /// On iOS and macOS Metal with the pinned stable-diffusion-native v0.5.0
+  /// runtime, auto-fit can leave weights on disk. With auto-fit on and no
+  /// modules assigned to the CPU, the check uses the working-memory estimate
+  /// alone for refusal. It warns when keeping all weights resident would
+  /// exceed the budget. The runtime decides which weights can stream.
   ///
   /// A Vulkan GPU does not bound a model by itself: the runtime keeps the
   /// weights that do not fit it in host memory, or on another GPU. A GPU's
@@ -405,8 +411,6 @@ class ImageGenerationEngine
   /// [placement] moves the text encoders or the VAE to the CPU, caps the GPU
   /// memory the runtime uses and turns its automatic fit off; see
   /// [ImageModelPlacement]. The default leaves all of it to the runtime.
-  /// The memory check above counts every weight against the device either
-  /// way.
   ///
   /// [download]'s cancel token stops a download at once and is checked again
   /// after classification and after the native load; the native load itself
@@ -828,6 +832,18 @@ class ImageGenerationEngine
               params.device == ComputeDevice.auto && placement.autoFit,
           gpus: gpus,
         ),
+        // The v0.5.0 RunPlan carry can stream automatic GPU components on
+        // Apple. CPU-assigned weights cannot use that fallback, and a single
+        // checkpoint can contain both CPU and GPU components.
+        mayStreamWeightsFromDisk:
+            memoryDevice == ImageGenerationComputeDevice.metal &&
+            (driver.operatingSystem == 'ios' ||
+                driver.operatingSystem == 'macos') &&
+            stableDiffusionReleaseTag == 'v0.5.0' &&
+            _isV2RuntimeSource(runtime) &&
+            placement.autoFit &&
+            !placement.textEncoderOnCpu &&
+            !placement.vaeOnCpu,
       );
     }
     final files = <String, String>{
@@ -1429,9 +1445,11 @@ class ImageGenerationEngine
 
   /// Source identities admitted for the bounded recipes other than Kontext.
   static bool _isQualifiedRuntime(StableDiffusionRuntimeStatus status) =>
+      _isV2RuntimeSource(status) || _isQualifiedKontextRuntime(status);
+
+  static bool _isV2RuntimeSource(StableDiffusionRuntimeStatus status) =>
       status.commit == 'da52b0f' ||
-      status.commit == 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed' ||
-      _isQualifiedKontextRuntime(status);
+      status.commit == 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
 
   // The fixed Kontext seed fails its shape gate after the upstream Flux
   // scheduler change. Keep the recipe tied to its qualified source (#1222).
@@ -1480,16 +1498,24 @@ class ImageGenerationEngine
 
   static void _checkMemory(
     int weightBytes,
-    ImageGenerationMemoryLimits limits,
-  ) {
-    final required = estimateImageGenerationMemoryBytes(weightBytes);
+    ImageGenerationMemoryLimits limits, {
+    required bool mayStreamWeightsFromDisk,
+  }) {
+    final residentRequired = estimateImageGenerationMemoryBytes(weightBytes);
+    final required = mayStreamWeightsFromDisk
+        ? residentRequired - weightBytes
+        : residentRequired;
     final needs =
-        'The image model needs about ${_gib(required)} GiB '
+        'The image model needs about ${_gib(residentRequired)} GiB '
         '(${_gib(weightBytes)} GiB of weights plus working memory)';
     final refuse = limits.refuse;
     if (refuse != null && required > refuse.bytes) {
+      final refusal = mayStreamWeightsFromDisk
+          ? 'The image model needs about ${_gib(required)} GiB of working '
+                'memory even when weights stream from disk'
+          : needs;
       throw LlamaImageMemoryException(
-        '$needs, but only ${_gib(refuse.bytes)} GiB is available '
+        '$refusal, but only ${_gib(refuse.bytes)} GiB is available '
         '(${refuse.source}). Use a smaller or more quantized model, free '
         'memory, or set ImageModelParams.checkMemory to false to try anyway.',
         requiredBytes: required,
@@ -1498,8 +1524,17 @@ class ImageGenerationEngine
         source: refuse.source,
       );
     }
+    if (mayStreamWeightsFromDisk &&
+        refuse != null &&
+        residentRequired > refuse.bytes) {
+      LlamaLogger.instance.warning(
+        '$needs with all weights resident, more than the '
+        '${_gib(refuse.bytes)} GiB available (${refuse.source}). Metal '
+        'auto-fit can stream weights from disk, which slows generation.',
+      );
+    }
     final slower = limits.slower;
-    if (slower != null && required > slower.bytes) {
+    if (slower != null && residentRequired > slower.bytes) {
       LlamaLogger.instance.warning(
         '$needs, more than the ${_gib(slower.bytes)} GiB available '
         '(${slower.source}). Automatic fit can stream weights from system '

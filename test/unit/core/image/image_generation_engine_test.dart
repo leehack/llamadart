@@ -3716,7 +3716,10 @@ void main() {
       downloads.remoteSizes['sdxs.gguf'] = 2 * _gib;
 
       await expectLater(
-        load(_sdxs(_remote)),
+        load(
+          _sdxs(_remote),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+        ),
         throwsA(
           isA<LlamaImageMemoryException>()
               .having(
@@ -3740,8 +3743,161 @@ void main() {
   });
 
   group('memory preflight', () {
+    group('Apple Metal disk fallback', () {
+      const weightMiB = 1936;
+      const residentMiB = 2932;
+      const workingMiB = 996;
+      const iosBudget = 2098;
+      const source = "the app's remaining iOS memory limit";
+      const devices = 'MTL0\tApple GPU\nCPU\tApple CPU\n';
+
+      setUp(() {
+        driver
+          ..operatingSystem = 'ios'
+          ..status = _available(devices, splitsGraphsOnMetal: true)
+          ..sizes[_model] = weightMiB << 20
+          ..budget = (bytes: iosBudget << 20, source: source);
+      });
+
+      for (final (os, device, backend) in [
+        ('ios', ComputeDevice.auto, null),
+        ('macos', ComputeDevice.gpu, 'gpu'),
+      ]) {
+        test(
+          'lets the runtime fit SD-Turbo on $os with ${device.name}',
+          () async {
+            driver.operatingSystem = os;
+            final records = <LlamaLogRecord>[];
+            final logger = LlamaLogger.instance;
+            final level = logger.level;
+            logger
+              ..setLevel(LlamaLogLevel.warn)
+              ..setHandler(records.add);
+            addTearDown(() {
+              logger
+                ..setLevel(level)
+                ..setHandler(null);
+            });
+
+            await load(_sdxs(), params: ImageModelParams(device: device));
+
+            expect(driver.budgetDevices, [ImageGenerationComputeDevice.metal]);
+            expect(driver.started.single.autoFit, isTrue);
+            expect(driver.started.single.backend, backend);
+            expect(records.single.level, LlamaLogLevel.warn);
+            expect(records.single.message, contains('weights from disk'));
+
+            records.clear();
+            driver.budget = (bytes: residentMiB << 20, source: source);
+            await load(_sdxs(), params: ImageModelParams(device: device));
+            expect(records, isEmpty);
+          },
+        );
+      }
+
+      test('still refuses below the working-memory estimate', () async {
+        driver.budget = (bytes: (workingMiB << 20) - 1, source: source);
+
+        await expectLater(
+          load(_sdxs()),
+          throwsA(
+            isA<LlamaImageMemoryException>()
+                .having(
+                  (e) => e.requiredBytes,
+                  'requiredBytes',
+                  workingMiB << 20,
+                )
+                .having((e) => e.weightBytes, 'weightBytes', weightMiB << 20)
+                .having(
+                  (e) => e.availableBytes,
+                  'availableBytes',
+                  (workingMiB << 20) - 1,
+                ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+
+        driver.budget = (bytes: workingMiB << 20, source: source);
+        await load(_sdxs());
+        expect(driver.started, hasLength(1));
+      });
+
+      for (final (name, os, commit, device, placement) in [
+        (
+          'auto-fit disabled',
+          'ios',
+          'da52b0f',
+          ComputeDevice.auto,
+          const ImageModelPlacement(autoFit: false),
+        ),
+        (
+          'CPU execution',
+          'ios',
+          'da52b0f',
+          ComputeDevice.cpu,
+          const ImageModelPlacement(),
+        ),
+        (
+          'CPU text encoder',
+          'ios',
+          'da52b0f',
+          ComputeDevice.auto,
+          const ImageModelPlacement(textEncoderOnCpu: true),
+        ),
+        (
+          'CPU decoder',
+          'ios',
+          'da52b0f',
+          ComputeDevice.auto,
+          const ImageModelPlacement(vaeOnCpu: true),
+        ),
+        (
+          'a different runtime',
+          'ios',
+          'be48649',
+          ComputeDevice.auto,
+          const ImageModelPlacement(),
+        ),
+        (
+          'Linux Vulkan',
+          'linux',
+          'da52b0f',
+          ComputeDevice.auto,
+          const ImageModelPlacement(),
+        ),
+      ]) {
+        test('keeps the resident estimate for $name', () async {
+          driver
+            ..operatingSystem = os
+            ..status = _available(
+              os == 'linux' ? 'Vulkan0\tDiscrete GPU\nCPU\tHost\n' : devices,
+              commit: commit,
+              splitsGraphsOnMetal: true,
+            );
+
+          await expectLater(
+            load(
+              _sdxs(),
+              params: ImageModelParams(device: device),
+              placement: placement,
+            ),
+            throwsA(
+              isA<LlamaImageMemoryException>().having(
+                (e) => e.requiredBytes,
+                'requiredBytes',
+                residentMiB << 20,
+              ),
+            ),
+          );
+          expect(driver.started, isEmpty);
+        });
+      }
+    });
+
     test('refuses a model whose estimate exceeds the budget', () async {
       const source = 'MemAvailable in /proc/meminfo';
+      driver.operatingSystem = 'linux';
+      driver.status = _available('CPU\tHost\n');
       driver.sizes[_model] = 2 * _gib;
       driver.budget = (bytes: 2 * _gib, source: source);
 
@@ -3989,13 +4145,14 @@ void main() {
     });
 
     test('counts every file toward the estimate', () async {
+      const params = ImageModelParams(device: ComputeDevice.cpu);
       driver.sizes[_model] = _gib;
       driver.sizes[_taesd] = _gib;
       final required = estimateImageGenerationMemoryBytes(2 * _gib);
       driver.budget = (bytes: required - 1, source: 'physical memory');
 
       await expectLater(
-        load(_sdxs(_local(_model), _local(_taesd))),
+        load(_sdxs(_local(_model), _local(_taesd)), params: params),
         throwsA(
           isA<LlamaImageMemoryException>()
               .having((error) => error.requiredBytes, 'requiredBytes', required)
@@ -4010,7 +4167,7 @@ void main() {
       );
 
       driver.budget = (bytes: required, source: 'physical memory');
-      await load(_sdxs(_local(_model), _local(_taesd)));
+      await load(_sdxs(_local(_model), _local(_taesd)), params: params);
     });
 
     for (final (devices, device, budgetDevice) in [
@@ -4086,7 +4243,11 @@ void main() {
           loadsFp8AsF16OnMetal: loadsFp8,
         );
         driver.budget = (bytes: budget, source: 'physical memory');
-        final loading = load(_sdxs(), params: ImageModelParams(device: device));
+        final loading = load(
+          _sdxs(),
+          params: ImageModelParams(device: device),
+          placement: ImageModelPlacement(autoFit: device == ComputeDevice.cpu),
+        );
         if (refused) {
           await expectLater(
             loading,
@@ -4143,10 +4304,11 @@ void main() {
         ImageGenerationModel model,
         int weightBytes,
       ) async {
+        const params = ImageModelParams(device: ComputeDevice.cpu);
         final required = estimateImageGenerationMemoryBytes(weightBytes);
         driver.budget = (bytes: required - 1, source: 'physical memory');
         await expectLater(
-          load(model),
+          load(model, params: params),
           throwsA(
             isA<LlamaImageMemoryException>()
                 .having((e) => e.weightBytes, 'weightBytes', weightBytes)
@@ -4154,7 +4316,7 @@ void main() {
           ),
         );
         driver.budget = (bytes: required, source: 'physical memory');
-        await load(model);
+        await load(model, params: params);
       }
 
       setUp(() {
