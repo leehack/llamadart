@@ -1002,17 +1002,26 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-controlnet'));
     expect(row.command, contains('LLAMADART_SD15_CONTROLNET='));
   });
-  test('LoRA matrix identifies its bounded Linux qualification', () {
+  test('LoRA matrix advertises only Linux x64 CPU qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-lora');
     expect(row.tier, 'targeted');
     expect(row.mode, 'local-only');
-    expect(row.covers, allOf(contains('Linux x64'), contains('Vulkan')));
+    expect(
+      row.covers,
+      allOf(contains('Linux x64 CPU'), isNot(contains('Vulkan'))),
+    );
     final scenario = buildLocalE2eScenarios().singleWhere(
       (s) => s.name == row.id,
     );
     expect(scenario.requiresDevice, isFalse);
     expect(row.command, contains('--scenario image-lora'));
     expect(row.command, contains('LLAMADART_SD15_LORA='));
+    expect(
+      row.command
+          .split(' ')
+          .where((argument) => argument.startsWith('LLAMADART_LORA_DEVICE=')),
+      ['LLAMADART_LORA_DEVICE=cpu'],
+    );
   });
   test('image editing matrix identifies its bounded CPU qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');

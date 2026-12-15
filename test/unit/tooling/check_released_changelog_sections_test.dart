@@ -1055,6 +1055,28 @@ void main() {
       },
     );
 
+    test(
+      'rejects a core version downgrade that drops companion history',
+      () async {
+        final candidate = repo.prep(version: '1.2.0', edits: {path: older});
+        expect(await repo.check(candidate, prep: true), [
+          'Core release prep cannot lower the root version from 1.2.3 to 1.2.0.',
+        ]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [
+          contains('must bump the root version'),
+        ]);
+      },
+    );
+
+    test('reports a malformed companion tag as a validation error', () async {
+      const malformed = '$package-v1.2.3-rc.1';
+      repo.git(['tag', malformed, '$package-v1.2.3']);
+      final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+      final error = 'Malformed Apple companion tag $malformed.';
+      expect(await repo.check(candidate, prep: true), [error]);
+      expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+    });
+
     test('ignores companion tags newer than the core candidate', () async {
       const otherPackage = 'llamadart_litert_lm_flutter';
       final future = repo.commit({
@@ -1069,6 +1091,56 @@ void main() {
       expect(await repo.check(candidate, prep: true), isEmpty);
       expect(checkReleasePrepTrees(repo.root, repo.base, candidate), isEmpty);
     });
+
+    test(
+      'replays a landed core prep before a lagging companion shipped',
+      () async {
+        final historical = repo.prep(
+          version: '1.2.5',
+          edits: {path: '$recent$older'},
+        );
+        repo.git(['tag', 'v1.2.5', historical]);
+        final shipped = repo.commit({
+          'pubspec.yaml': 'name: llamadart\nversion: 1.2.6\n',
+          path: '$newSection$recent$older',
+        });
+        repo.git(['tag', 'v1.2.6', shipped]);
+        repo.git(['tag', '-a', '$package-v1.2.4', shipped, '-m', 'Published']);
+
+        expect(await repo.check(historical, prep: true), isEmpty);
+        expect(
+          checkReleasePrepTrees(repo.root, repo.base, historical),
+          isEmpty,
+        );
+
+        repo.git(['checkout', '-q', '--detach', repo.base]);
+        final current = repo.prep(
+          version: '1.2.6',
+          edits: {path: '$recent$older'},
+        );
+        final error = contains('$path must preserve section 1.2.4');
+        expect(await repo.check(current, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, current), [error]);
+      },
+    );
+
+    test(
+      'requires a stable shipping core version in an eligible companion tag',
+      () async {
+        final shipped = repo.commit({
+          'pubspec.yaml': 'name: llamadart\nversion: 1.2.4-rc.1\n',
+          path: '$newSection$recent$older',
+        });
+        const tag = '$package-v1.2.4';
+        repo.git(['tag', tag, shipped]);
+        repo.git(['checkout', '-q', '--detach', repo.base]);
+        final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+        final error =
+            '$tag:pubspec.yaml must identify its stable shipping core version.';
+        expect(await repo.check(candidate, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+      },
+    );
 
     test(
       'requires a tag at the core candidate version to contain its section',
@@ -1749,6 +1821,21 @@ exec "$REAL_GIT" "$@"
       expect(await repo.check(head, prep: true), [
         contains('pub.dev size limit'),
       ]);
+    },
+  );
+
+  test(
+    'event mode rejects a routed prep that only lowers pubspec.yaml',
+    () async {
+      final head = repo.commit({
+        'pubspec.yaml': 'name: llamadart\nversion: 1.2.2\n',
+      });
+      const problems = [
+        'Core release prep cannot lower the root version from 1.2.3 to 1.2.2.',
+      ];
+      expect(await repo.check(head), isEmpty);
+      expect(await repo.check(head, prep: true), problems);
+      expect(await repo.check(head, headRef: 'release/prep-1.2.2'), problems);
     },
   );
 
