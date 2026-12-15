@@ -29,14 +29,14 @@ Source for this package lives in
 
 ## Install
 
-Companion `0.29.x` pairs with core `0.29.x`. The published `0.20.x` companion
+Companion `0.30.x` pairs with core `0.30.x`. The published `0.20.x` companion
 uses the `v0.19.1` runtime line. Earlier pairings are in the
 [changelog](https://github.com/leehack/llamadart/blob/main/CHANGELOG.md).
 
 ```yaml
 dependencies:
-  llamadart: ^0.29.0
-  llamadart_litert_lm_flutter: ^0.29.0
+  llamadart: ^0.30.0
+  llamadart_litert_lm_flutter: ^0.30.0
 ```
 
 The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.2`.

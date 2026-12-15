@@ -2,6 +2,24 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.29.x` to `0.30.0`
+
+- Upgrade core and all installed Apple SwiftPM companions together. The
+  `0.30.0` companions require `llamadart: '>=0.30.0 <0.31.0'`. The llama.cpp
+  companion moves to `llamadart-native` `v1.1.1-5`.
+- Classes with an `implements LlamaEngine` clause, including fakes and proxies,
+  must accept the named `bool parseSpecial = true` parameter in `tokenize` and
+  implement `scoreNextTokenFromTokens`, `supportsTokenPromptScoring` and
+  `supportsLiteralTokenization`. Overrides of `tokenize` also need the new
+  parameter. Existing calls keep parsing special tokens by default. Built-in
+  literal tokenization and token-ID scoring require native llama.cpp (#3170).
+- Tool-call grammars enforce string `enum` and `const` choices and argument
+  types in more templates. Kimi K2 and Inkling enforce required arguments in
+  objects with up to six required keys. K2 Horizon returns calls with
+  schema-invalid string arguments as reply text. Tool-call and response
+  grammars reject numbers that decode to infinity. Recheck tool schemas
+  and fixtures that relied on looser validation (#3169, #3172).
+
 ## `0.28.x` -> `0.29.0`: Stable Diffusion v2 runtime
 
 - Native image generation requires `stable-diffusion-native` `v0.5.0`.
