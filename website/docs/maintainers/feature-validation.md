@@ -373,3 +373,71 @@ causal ZIP fix.
 Flint's `\x` escape repair does not qualify the architecture for the pinned
 native runtime; see
 [llamadart-native#112](https://github.com/leehack/llamadart-native/issues/112).
+
+## LFM2.5 DSpark
+
+On macOS 27.2.1 arm64 (Apple M4 Max, 64 GiB), the default
+`llamadart-native@v1.1.1-5` archive ran LFM2.5 1.2B Instruct target-only on
+CPU and Metal. DSpark failed during target rollback on both backends
+([#344](https://github.com/leehack/llamadart/issues/344)). The archive
+SHA-256 was
+`27d72199eecbf336a65c4e2270f1103f2dddcae60c446e12bb06678e76ac77b3`.
+It embeds llama.cpp `1579b02545274244eb159d204218d8dfab37baf0`. The Dart
+checkout was `54536978e60c77911117f8742768fb791ad0f6a0` (Dart 3.13.1).
+
+| Model revision | GGUF | Bytes | Verified SHA-256 |
+| --- | --- | ---: | --- |
+| [LiquidAI/LFM2.5-1.2B-Instruct-GGUF at `6767265`](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/tree/6767265158422fb8a19c62ceb45f16f05363615b) | `LFM2.5-1.2B-Instruct-Q4_K_M.gguf` | 730895168 | `b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5` |
+| [LiquidAI/LFM2.5-1.2B-Instruct-DSpark-GGUF at `9235d67`](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-DSpark-GGUF/tree/9235d674d3bbda8a775ca42a4275d11a8c0ab008) | `LFM2.5-1.2B-Instruct-DSpark-Q8_0.gguf` (5 layers) | 316669472 | `9f2fd36f4ea26e66b2732cefead2586d90220d829d70e63de8030e3878d49ef5` |
+
+Run with an isolated `TMPDIR` and `TARGET` and `DRAFT` pointing to the files
+above. Use `BACKEND=cpu LAYERS=0` or `BACKEND=metal LAYERS=99`. First run
+with `CASES=baseline`, then with `CASES=baseline,draft-dspark`.
+
+```sh
+dart run tool/testing/llama_cpp_speculative_benchmark.dart \
+  --model "$TARGET" --draft-model "$DRAFT" --cases "$CASES" \
+  --backend "$BACKEND" --gpu-layers "$LAYERS" --context-size 2048 \
+  --threads 2 --threads-batch 2 --flash-attention enabled \
+  --max-tokens 128 --draft-token-max 2,9 --repeat-penalty 1 \
+  --warmups 1 --runs 3
+```
+
+The target-only runs used the benchmark's default essay prompt through the
+GGUF chat template, temperature 0, seed 7, top-k 40, top-p 0.95 and min-p
+0.05. Each run used a fresh context. Latencies and throughput are medians
+of three warmed runs. First output measures the first nonempty stream chunk
+with the runner's default batching.
+
+| Backend | Output hash (3/3) | First output | Total | Wall tok/s | Target-only process peak RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| CPU | `430c6fe0` | 259 ms | 1538 ms | 83.2 | 2.13 GiB |
+| Metal | `2147d7ad` | 17 ms | 347 ms | 367.9 | 1.46 GiB |
+
+The mixed run requests nine rollback snapshots. `LlamaUnsupportedException`
+rejects that reservation at context creation on both backends. A separate
+`LlamaEngine.generate` probe used the default zero reservation and compared
+target-only and DSpark with the same ChatML-wrapped user message, “Write a
+continuous technical essay of at least 400 words about why fast local
+inference matters for private, offline, user-facing applications.” The probe
+used the benchmark's context, threads, backends, token limit, temperature,
+seed, top-k and repeat penalty, with top-p 0.9, min-p 0 and one-token stream
+batching for both cases. At depths 1, 2 and 9, the first batch proposed
+1, 2 and 9 tokens respectively and accepted zero. Each stream emitted one
+text chunk before `LlamaUnsupportedException` reported that target rollback
+failed. These failed requests provide no completed-output parity,
+acceptance rate or throughput measurement.
+
+In those public API probe processes, initial target load and first plain
+request took 893 ms and 1558 ms on CPU, and 158 ms and 391 ms on Metal.
+Process peak RSS across both success and failure cases was 4.23 GiB on CPU
+and 2.63 GiB on Metal. This includes the incompatible-draft control and
+cannot isolate the draft's memory cost.
+
+A missing draft path raised `LlamaModelException`. Using the target file as
+the draft raised `LlamaInferenceException` with a draft architecture error.
+On both backends the same engine reproduced its plain output after each
+failure, after cancelling a DSpark task on its first text chunk, and after
+unloading and reloading the model. The recovery requests used the default
+`reusePromptPrefix: true`. Cancellation after an accepted draft and memory
+behavior across successful DSpark turns remain unverified.
