@@ -24,7 +24,10 @@ const llamaCppAppleCompanionVersion = '0.30.1';
 ///
 /// Native pin sync clears this map on a pin change, so earlier tags need new
 /// compatibility proof.
-const llamaCppCompatibleAppleCompanionTags = <String, String>{};
+const llamaCppCompatibleAppleCompanionTags = <String, String>{
+  'v1.1.1-5':
+      'session-file and n-gram cache path redaction and VoxCPM2 PCM streaming',
+};
 
 /// Exact XCFramework checksums for [llamaCppTag] and any admitted earlier
 /// [llamaCppCompatibleAppleCompanionTags] entries.
@@ -32,6 +35,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
+  'v1.1.1-5':
+      '6d093ce09d8ccea95cb052453db8fe4c93926d293656deed94fc32b0c4b01677',
   'v1.1.1-6':
       '66d2edc486102be0fce7cab930b982c06257a5ae5f75abe7bf7be76fa077c52d',
 };
