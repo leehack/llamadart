@@ -27,7 +27,7 @@ class LlamaModelException extends LlamaException {
 
 /// An image model load refused because its memory estimate exceeds the budget.
 class LlamaImageMemoryException extends LlamaModelException {
-  /// Estimated bytes needed for the weights and working memory.
+  /// Estimated bytes needed for the load, accounting for weight placement.
   final int requiredBytes;
 
   /// Memory budget in bytes used for the refusal.
