@@ -18,9 +18,8 @@ embedding model. See [runtime support](https://github.com/leehack/llamadart/blob
 
 ## Install
 
-Requires Dart 3.12 or newer, Genkit 1.x and llamadart 0.21.0 or newer.
-The supported range is `>=0.21.0 <0.31.0`. Published genkit_llamadart 3.17.0
-requires llamadart below 0.28.0.
+Requires Dart 3.12 or newer, Genkit 1.x and llamadart 0.21.0 or newer within
+the supported range `>=0.21.0 <0.31.0`.
 
 ```bash
 dart pub add genkit genkit_llamadart
@@ -30,11 +29,11 @@ For Flutter apps, use `flutter pub add` instead. Follow the
 [llamadart installation guide](https://llamadart.leehack.com/) for runtime and
 platform setup. Apple apps using Swift Package Manager need the runtime
 companion for their model family at the same minor version as llamadart. For
-llamadart 0.27.x, use these commands.
+llamadart 0.30.x, use these commands.
 
 ```bash
-flutter pub add 'llamadart_llama_cpp_flutter:^0.27.0'
-flutter pub add 'llamadart_litert_lm_flutter:^0.27.0'
+flutter pub add 'llamadart_llama_cpp_flutter:^0.30.0'
+flutter pub add 'llamadart_litert_lm_flutter:^0.30.0'
 ```
 
 Choose the GGUF companion, the LiteRT-LM companion, or both if your app uses
@@ -45,11 +44,10 @@ llamadart supports Android, iOS, macOS, Linux, Windows and Web. Backend features
 and setup differ by platform.
 
 Try the [DartPad Preview example](https://preview.dartpad.dev/?package=genkit_llamadart&root=example/dartpad&file=example/dartpad/lib/main.dart), available starting in genkit_llamadart 3.10.0.
-The published playground through genkit_llamadart 3.17.0 uses llamadart 0.21.x.
-GGUF sessions can choose
-between SmolLM2 135M (default), Qwen3.5 0.8B, and Gemma 4 E2B (desktop Chrome
-with WebAssembly memory64). GGUF and Gemini support multi-turn chat. LiteRT-LM
-runs single-turn in Chrome with WebGPU and offers Qwen3 0.6B (default)
+GGUF sessions can choose between SmolLM2 135M (default), Qwen3.5 0.8B, and
+Gemma 4 E2B (desktop Chrome with WebAssembly memory64). GGUF and Gemini support
+multi-turn chat. LiteRT-LM runs single-turn in Chrome with WebGPU and offers
+Qwen3 0.6B (default)
 and Gemma 4 E2B. Gemini sends prompts to Google's API using the key
 you enter for the session. See the
 [example instructions](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/example/dartpad/README.md).
