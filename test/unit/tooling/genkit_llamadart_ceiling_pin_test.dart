@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 import 'support/genkit_dependency_ceiling.dart';
 
 /// Raise together with the adapter's tested llamadart range, docs and changelog.
-const _expectedCeiling = '0.28.0';
+const _expectedCeiling = '0.31.0';
 
 void main() {
   final ceiling = genkitLlamadartCeiling(
@@ -41,12 +41,19 @@ void main() {
     expect(ceiling, Version.parse(_expectedCeiling));
   });
 
-  for (final (path, claim) in <(String, String)>[
-    ('website/docs/integrations/genkit.md', 'excluding, $ceiling'),
-    ('website/docs/integrations/choosing-an-api.md', '<$ceiling'),
+  test('DartPad example uses the same llamadart upper bound', () {
+    final example = File(
+      'packages/genkit_llamadart/example/dartpad/pubspec.yaml',
+    ).readAsStringSync();
+    expect(genkitLlamadartCeiling(example), ceiling);
+  });
+
+  for (final path in [
+    'website/docs/integrations/genkit.md',
+    'website/docs/integrations/choosing-an-api.md',
   ]) {
     test('$path names the llamadart upper bound $ceiling', () {
-      expect(File(path).readAsStringSync(), contains(claim));
+      expect(File(path).readAsStringSync(), contains('>=0.21.0 <$ceiling'));
     });
   }
 }
