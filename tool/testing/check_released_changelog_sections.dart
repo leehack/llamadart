@@ -1418,25 +1418,36 @@ List<String> _checkPublishedCompanionSections(
 ) {
   for (final package in _appleCompanionPackages) {
     final prefix = '$package-v';
-    final tags = <({String tag, String version})>[];
-    for (final tag in LineSplitter.split(
-      git.run(['tag', '--list', '$prefix*']),
-    )) {
-      final version = tag.substring(prefix.length);
-      if (!coreReleaseVersion.hasMatch(version)) {
-        return ['Malformed Apple companion tag $tag.'];
-      }
-      if (!_versionIncreases(candidateVersion, version)) {
-        tags.add((tag: tag, version: version));
-      }
-    }
-    if (tags.isEmpty) continue;
-
     final path = 'packages/$package/CHANGELOG.md';
-    if (git.entry(candidate, path)?.mode != '100644') {
-      return ['$path must be a regular file to preserve published sections.'];
-    }
     try {
+      final tags = <({String tag, String version})>[];
+      for (final tag in LineSplitter.split(
+        git.run(['tag', '--list', '$prefix*']),
+      )) {
+        final version = tag.substring(prefix.length);
+        if (!coreReleaseVersion.hasMatch(version)) {
+          return ['Malformed Apple companion tag $tag.'];
+        }
+        if (_versionIncreases(candidateVersion, version)) continue;
+
+        const pubspec = 'pubspec.yaml';
+        final ref = 'refs/tags/$tag';
+        final shippingCore = git.entry(ref, pubspec)?.mode == '100644'
+            ? coreVersionFromPubspec(git.blob(ref, pubspec))
+            : null;
+        if (shippingCore == null) {
+          return [
+            '$tag:$pubspec must identify its stable shipping core version.',
+          ];
+        }
+        if (!_versionIncreases(candidateVersion, shippingCore)) {
+          tags.add((tag: tag, version: version));
+        }
+      }
+      if (tags.isEmpty) continue;
+      if (git.entry(candidate, path)?.mode != '100644') {
+        return ['$path must be a regular file to preserve published sections.'];
+      }
       final proposed = ChangelogHistory.parse(
         git.blob(candidate, path),
         allowUnreleased: true,

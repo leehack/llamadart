@@ -1094,6 +1094,56 @@ void main() {
     });
 
     test(
+      'replays a landed core prep before a lagging companion shipped',
+      () async {
+        final historical = repo.prep(
+          version: '1.2.5',
+          edits: {path: '$recent$older'},
+        );
+        repo.git(['tag', 'v1.2.5', historical]);
+        final shipped = repo.commit({
+          'pubspec.yaml': 'name: llamadart\nversion: 1.2.6\n',
+          path: '$newSection$recent$older',
+        });
+        repo.git(['tag', 'v1.2.6', shipped]);
+        repo.git(['tag', '-a', '$package-v1.2.4', shipped, '-m', 'Published']);
+
+        expect(await repo.check(historical, prep: true), isEmpty);
+        expect(
+          checkReleasePrepTrees(repo.root, repo.base, historical),
+          isEmpty,
+        );
+
+        repo.git(['checkout', '-q', '--detach', repo.base]);
+        final current = repo.prep(
+          version: '1.2.6',
+          edits: {path: '$recent$older'},
+        );
+        final error = contains('$path must preserve section 1.2.4');
+        expect(await repo.check(current, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, current), [error]);
+      },
+    );
+
+    test(
+      'requires a stable shipping core version in an eligible companion tag',
+      () async {
+        final shipped = repo.commit({
+          'pubspec.yaml': 'name: llamadart\nversion: 1.2.4-rc.1\n',
+          path: '$newSection$recent$older',
+        });
+        const tag = '$package-v1.2.4';
+        repo.git(['tag', tag, shipped]);
+        repo.git(['checkout', '-q', '--detach', repo.base]);
+        final candidate = repo.prep(edits: {path: '$newSection$recent$older'});
+        final error =
+            '$tag:pubspec.yaml must identify its stable shipping core version.';
+        expect(await repo.check(candidate, prep: true), [error]);
+        expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [error]);
+      },
+    );
+
+    test(
       'requires a tag at the core candidate version to contain its section',
       () async {
         repo.git(['tag', '$package-v1.2.4', '$package-v1.2.3']);
