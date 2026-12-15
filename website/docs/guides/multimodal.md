@@ -125,6 +125,17 @@ Saved metadata can override either bound on some of these types.
 - `LlamaModelException` means the runtime could not read, check, or load
   the projector.
 
+### LFM3-VL
+
+Load `LFM3-VL-2B-Q4_K_M.gguf` with
+`mmproj-LFM3-VL-2B-Q8_0.gguf` from the same Liquid AI release. Pass the
+projector in `LlamaModel`, check `await engine.supportsVision`, and send the
+still image as `LlamaImageContent` in a user message. Qualified on macOS
+arm64 CPU with llamadart-native v1.1.1-5 and `enableThinking: false`. In the
+newspaper check, the default thinking mode used all 256 generated tokens
+before producing a visible answer.
+[Model and projector revisions](../maintainers/feature-validation#native-lfm3-chat).
+
 ### Inkling 2
 
 For Inkling 2 still-image prompts, pair the text GGUF with the matching

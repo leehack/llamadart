@@ -609,6 +609,16 @@
     },
     {
       "surfaces": [
+        "matrix:LFM3 text and still-image chat"
+      ],
+      "exemption": {
+        "id": "lfm3-native-chat",
+        "issue": "https://github.com/leehack/llamadart/issues/1616",
+        "reason": "The existing packs use other model families. The local-only lfm3_native_chat_e2e_test.dart pins LiquidAI's LFM3-1.7B and LFM3-VL-2B Q4_K_M model bytes and the matching Q8_0 projector. It checks text, thinking, XML tool parsing, JSON-schema output, image OCR and refusal without the projector on the native CPU path."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Projector image-token budget"
       ],
       "exemption": {
