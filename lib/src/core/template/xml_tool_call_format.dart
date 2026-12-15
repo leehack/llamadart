@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import '../models/tools/tool_definition.dart';
 import '../models/chat/completion_chunk.dart';
 import 'chat_parse_result.dart';
+import 'handlers/specialized_handler_utils.dart';
+import 'handlers/xml_argument_grammar.dart';
 import 'thinking_utils.dart';
 import 'tool_call_parsing_utils.dart';
 import 'tool_schema_utils.dart';
@@ -210,6 +214,9 @@ class XmlToolCallFormat {
 
 /// Builds a simple XML-style tool-call grammar for [format].
 ///
+/// Each tool has its own arguments, and each argument the values its schema
+/// allows. An argument that may be any string stays free text.
+///
 /// The root of a format that [XmlToolCallFormat.repeatsScope] admits one tool
 /// call per scope, in consecutive scopes, as llama.cpp's grammar does; when
 /// [parallelToolCalls] is false, exactly one. Other formats ignore it.
@@ -222,21 +229,104 @@ String? buildXmlToolCallGrammar(
     return null;
   }
 
-  final toolNames = tools
-      .map((tool) => tool.name)
-      .toSet()
-      .toList(growable: false);
-  final paramNames = <String>{};
-  for (final tool in tools) {
-    for (final parameter in tool.parameters) {
-      paramNames.add(parameter.name);
-    }
+  final values = ToolArgumentRules();
+  final jsonValues = format.rawArgval == false;
+  final anyValue = values.anyValue;
+  final String freeValue;
+  final String freeValueRules;
+  if (jsonValues) {
+    freeValue = anyValue;
+    freeValueRules = '';
+  } else if (format.rawArgval == true) {
+    freeValue = 'raw-text';
+    freeValueRules = 'raw-text ::= ([^<])*';
+  } else {
+    freeValue = format.repeatsScope
+        ? 'xml-value'
+        : format == XmlToolCallFormat.minicpm5
+        ? 'minicpm-value'
+        : 'argument-value';
+    freeValueRules =
+        '$freeValue ::= raw-text | $anyValue\nraw-text ::= ([^<])*';
   }
 
-  final toolNameRule = toolNames.map(_literal).join(' | ');
-  final paramNameRule = paramNames.isEmpty
-      ? 'identifier'
-      : paramNames.map(_literal).join(' | ');
+  String valueRule(Map<String, dynamic> schema, String name) {
+    if (!jsonValues) {
+      final choices = stringChoicesRule(
+        schema,
+        end: format.valEnd,
+        spellings: (value) => _enumSpellings(value, format),
+      );
+      if (choices != null) return choices;
+      if (mayBeString(schema)) return freeValue;
+    }
+    return values.value(schema, name) ?? freeValue;
+  }
+
+  final rules = <String>[];
+  final calls = <String>[];
+  final lastCalls = <String>[];
+  for (var index = 0; index < tools.length; index++) {
+    final tool = tools[index];
+    final properties = schemaProperties(tool.toJsonSchema());
+    final arguments = properties.isEmpty
+        ? [(key: 'identifier', value: freeValue)]
+        : [
+            for (final (position, MapEntry(:key, :value))
+                in properties.entries.indexed)
+              (
+                key: _literal(key),
+                value: valueRule(value, 'value-$index-$position'),
+              ),
+          ];
+    final params = [
+      for (final (:key, :value) in arguments)
+        '${_literal(format.keyStart)} $key ${_literal(format.keyValSep)} $value',
+    ];
+    final param = 'param-$index';
+    final open =
+        '${_literal(format.toolStart)} ${_literal(tool.name)} '
+        '${_literal(format.toolSep)}';
+    calls.add('tool-call-$index');
+
+    if (format.repeatsScope) {
+      rules
+        ..add(
+          'tool-call-$index ::= $open xml-space $param* '
+          '${_literal(format.toolEnd)} xml-space',
+        )
+        ..add(
+          '$param ::= ${params.map((body) => '$body ${_literal(format.valEnd)} xml-space').join(' | ')}',
+        );
+    } else if (format == XmlToolCallFormat.minicpm5) {
+      rules
+        ..add('tool-call-$index ::= $open $param* ${_literal(format.toolEnd)}')
+        ..add(
+          '$param ::= ${params.map((body) => '$body ${_literal(format.valEnd)}').join(' | ')}',
+        );
+    } else {
+      final valEnd = _literal(format.valEnd);
+      final argumentList = switch (format.lastValEnd) {
+        null => '($param $valEnd)*',
+        '' => '($param ($valEnd $param)*)?',
+        final last => '($param ($valEnd $param)*)? ${_literal(last)}',
+      };
+      rules
+        ..add(
+          'tool-call-$index ::= $open arguments-$index '
+          '${_literal(format.toolEnd)}',
+        )
+        ..add('arguments-$index ::= $argumentList')
+        ..add('$param ::= ${params.join(' | ')}');
+      if (format.lastToolEnd case final lastToolEnd?) {
+        lastCalls.add('last-tool-call-$index');
+        rules.add(
+          'last-tool-call-$index ::= $open arguments-$index '
+          '${_literal(lastToolEnd)}',
+        );
+      }
+    }
+  }
 
   final scopeStart = format.scopeStart.isEmpty
       ? ''
@@ -244,83 +334,53 @@ String? buildXmlToolCallGrammar(
   final scopeEnd = format.scopeEnd.isEmpty
       ? ''
       : ' ${_literal(format.scopeEnd)}';
-  const jsonValueRules = r'''
-identifier ::= [A-Za-z_] [A-Za-z0-9_-]*
-space ::= " "?
-string ::= "\"" ([^"\\] | "\\\\" .)* "\""
-number ::= "-"? ([0-9] | [1-9] [0-9]*) ("." [0-9]+)? ([eE] [-+]? [0-9]+)?
-boolean ::= "true" | "false"
-null ::= "null"
-value ::= string | number | boolean | null | arr | obj
-arr ::= "[" space (value ("," space value)*)? space "]"
-obj ::= "{" space (string ":" space value ("," space string ":" space value)*)? space "}"
-''';
-
+  final grammar = StringBuffer();
   if (format.repeatsScope) {
     // Seed-OSS emits the XML envelope with line breaks between tags. Lazy grammar
     // activation replays that exact trigger text, so whitespace must be valid
     // in the grammar rather than relying on eager constrained decoding to
     // remove it.
     final scope = 'xml-space tool-call ${_literal(format.scopeEnd)} xml-space';
-    return '''
-root ::= ${parallelToolCalls ? 'tool-call-scope+' : 'tool-call-scope'}
-tool-call-scope ::= ${_literal(format.scopeStart)} $scope
-tool-call ::= ${_literal(format.toolStart)} tool-name ${_literal(format.toolSep)} xml-space param* ${_literal(format.toolEnd)} xml-space
-param ::= ${_literal(format.keyStart)} param-name ${_literal(format.keyValSep)} xml-value ${_literal(format.valEnd)} xml-space
-tool-name ::= $toolNameRule
-param-name ::= $paramNameRule
-xml-value ::= raw-text | value
-raw-text ::= ([^<])*
-xml-space ::= [ \\t\\n\\r]*
-$jsonValueRules
-''';
+    grammar
+      ..writeln(
+        'root ::= ${parallelToolCalls ? 'tool-call-scope+' : 'tool-call-scope'}',
+      )
+      ..writeln('tool-call-scope ::= ${_literal(format.scopeStart)} $scope')
+      ..writeln(r'xml-space ::= [ \t\n\r]*');
+  } else {
+    grammar.writeln(
+      lastCalls.isEmpty
+          ? 'root ::= ${scopeStart}tool-call+$scopeEnd'
+          : 'root ::= ${scopeStart}tool-call* last-tool-call$scopeEnd',
+    );
   }
-
-  if (format == XmlToolCallFormat.minicpm5) {
-    return '''
-root ::= ${scopeStart}tool-call+$scopeEnd
-tool-call ::= ${_literal(format.toolStart)} tool-name ${_literal(format.toolSep)} param* ${_literal(format.toolEnd)}
-param ::= ${_literal(format.keyStart)} param-name ${_literal(format.keyValSep)} minicpm-value ${_literal(format.valEnd)}
-tool-name ::= $toolNameRule
-param-name ::= $paramNameRule
-minicpm-value ::= raw-text | value
-raw-text ::= ([^<])*
-$jsonValueRules
-''';
+  grammar.writeln('tool-call ::= ${calls.join(' | ')}');
+  if (lastCalls.isNotEmpty) {
+    grammar.writeln('last-tool-call ::= ${lastCalls.join(' | ')}');
   }
+  rules.forEach(grammar.writeln);
+  grammar.writeln('identifier ::= [A-Za-z_] [A-Za-z0-9_-]*');
+  if (freeValueRules.isNotEmpty) grammar.writeln(freeValueRules);
+  values.writeTo(grammar);
+  return grammar.toString();
+}
 
-  final argumentValueRule = switch (format.rawArgval) {
-    true => 'raw-text',
-    false => 'value',
-    null => 'argument-value',
-  };
-  final argumentsRule = format.lastValEnd == null
-      ? '(param ${_literal(format.valEnd)})*'
-      : format.lastValEnd!.isEmpty
-      ? '(param (${_literal(format.valEnd)} param)*)?'
-      : '(param (${_literal(format.valEnd)} param)*)? ${_literal(format.lastValEnd!)}';
-  final toolCallRule =
-      '${_literal(format.toolStart)} tool-name ${_literal(format.toolSep)} arguments ${_literal(format.toolEnd)}';
-  final rootRule = format.lastToolEnd == null
-      ? '${scopeStart}tool-call+$scopeEnd'
-      : '${scopeStart}tool-call* last-tool-call$scopeEnd';
-  final lastToolCallRule = format.lastToolEnd == null
-      ? ''
-      : '\nlast-tool-call ::= ${_literal(format.toolStart)} tool-name ${_literal(format.toolSep)} arguments ${_literal(format.lastToolEnd!)}';
-  final rawTextRule = format.rawArgval == false ? '' : '\nraw-text ::= ([^<])*';
-  final eitherValueRule = format.rawArgval == null
-      ? '\nargument-value ::= raw-text | value'
-      : '';
-
-  return '''
-root ::= $rootRule
-tool-call ::= $toolCallRule$lastToolCallRule
-arguments ::= $argumentsRule
-param ::= ${_literal(format.keyStart)} param-name ${_literal(format.keyValSep)} $argumentValueRule
-tool-name ::= $toolNameRule
-param-name ::= $paramNameRule$rawTextRule$eitherValueRule
-$jsonValueRules
-''';
+/// How a reply in [format] may write the enum value [value] so that the parser
+/// returns it as that string.
+Iterable<String> _enumSpellings(String value, XmlToolCallFormat format) {
+  // The Seed-OSS parser keeps the text of a string argument.
+  if (format == XmlToolCallFormat.seedOss) return [value];
+  final plain = ToolCallParsingUtils.decodeJsonValueOrString(value) == value
+      ? value
+      : jsonEncode(value);
+  return [
+    plain,
+    // MiniCPM5 templates wrap such values in CDATA.
+    if (format == XmlToolCallFormat.minicpm5 &&
+        value.contains(RegExp(r'[<&\n]')) &&
+        !value.contains(']]>'))
+      '<![CDATA[$value]]>',
+  ];
 }
 
 String _literal(String value) {

@@ -76,7 +76,10 @@ void main() {
       expect(result.format, ChatFormat.minicpm5.index);
       expect(result.prompt, contains('<function name="get_weather">'));
       expect(result.prompt, contains('<param name="location">Seoul</param>'));
-      expect(result.grammar, contains('minicpm-value ::= raw-text | value'));
+      expect(
+        result.grammar,
+        contains('minicpm-value ::= raw-text | any-value-at-value-end'),
+      );
       expect(result.grammar, contains('raw-text ::= ([^<])*'));
       expect(result.grammarTriggers.map((trigger) => trigger.value), [
         '<function name="',

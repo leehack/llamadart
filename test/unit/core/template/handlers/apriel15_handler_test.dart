@@ -39,7 +39,7 @@ void main() {
     expect(grammar, contains('"<tool_calls>["'));
     expect(grammar, contains('"]</tool_calls>"'));
     expect(grammar, contains('last-tool-call ::='));
-    expect(grammar, contains('arguments ::= (param (", " param)*)? "}"'));
+    expect(grammar, contains('arguments-0 ::= (param-0 (", " param-0)*)? "}"'));
   });
 
   test('parses nested JSON values and multiple tool calls', () {

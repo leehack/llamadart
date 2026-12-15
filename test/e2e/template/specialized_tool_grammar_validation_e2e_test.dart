@@ -23,7 +23,14 @@ import 'package:llamadart/src/core/template/tool_call_grammar_utils.dart';
 
 import 'package:llamadart/src/core/models/tools/tool_definition.dart';
 import 'package:llamadart/src/core/models/tools/tool_param.dart';
+import 'package:llamadart/src/core/template/handlers/apriel15_handler.dart';
 import 'package:llamadart/src/core/template/handlers/command_r7b_handler.dart';
+import 'package:llamadart/src/core/template/handlers/inkling_handler.dart';
+import 'package:llamadart/src/core/template/handlers/kimi_k2_handler.dart';
+import 'package:llamadart/src/core/template/handlers/minicpm5_handler.dart';
+import 'package:llamadart/src/core/template/handlers/minimax_m2_handler.dart';
+import 'package:llamadart/src/core/template/handlers/seed_oss_handler.dart';
+import 'package:llamadart/src/core/template/handlers/xiaomi_mimo_handler.dart';
 import 'package:llamadart/src/core/template/handlers/deepseek_r1_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gemma4_handler.dart';
 import 'package:llamadart/src/core/template/handlers/gpt_oss_handler.dart';
@@ -111,6 +118,82 @@ void main() {
       );
     });
   }
+
+  test('per-argument tool grammars enforce argument types', () {
+    final tools = [
+      ToolDefinition(
+        name: 'probe',
+        description: 'Probe.',
+        parameters: [
+          ToolParam.integer('n', required: true),
+          ToolParam.enumType('e', values: ['on', '1']),
+        ],
+        handler: (_) async => null,
+      ),
+    ];
+    String minimax(String n) =>
+        '<minimax:tool_call>\n<invoke name="probe">\n'
+        '<parameter name="n">$n</parameter>\n</invoke>\n</minimax:tool_call>';
+    String seed(String n) =>
+        '<seed:tool_call>\n<function=probe>\n<parameter=n>$n</parameter>\n'
+        '</function>\n</seed:tool_call>\n';
+    String apriel(String n) =>
+        '<tool_calls>[{"name": "probe", "arguments": {"n": $n}}]</tool_calls>';
+    String mimo(String n) =>
+        '<tool_call>\n{"name": "probe", "arguments": {"n": $n}\n</tool_call>';
+    String minicpm(String n) =>
+        '<function name="probe"><param name="n">$n</param></function>';
+    String kimi(String n) =>
+        '<|tool_calls_section_begin|><|tool_call_begin|>functions.probe:0'
+        '<|tool_call_argument_begin|>{"n": $n}<|tool_call_end|>'
+        '<|tool_calls_section_end|>';
+    String inkling(String n) =>
+        '<|content_invoke_tool_json|>{"name": "probe", "args": {"n": $n}}'
+        '<|end_message|>';
+
+    for (final (handler, reply) in [
+      (MinimaxM2Handler(), minimax),
+      (SeedOssHandler(), seed),
+      (Apriel15Handler(), apriel),
+      (XiaomiMimoHandler(), mimo),
+      (MiniCpm5Handler(), minicpm),
+      (KimiK2Handler(), kimi),
+      (InklingHandler(), inkling),
+    ]) {
+      _expectGrammar(
+        validator,
+        handler.buildGrammar(tools)!,
+        valid: [reply('4')],
+        invalid: [reply('four'), reply('4.5')],
+      );
+    }
+  });
+
+  test('number rules load and accept only finite numbers', () {
+    final tool = ToolDefinition(
+      name: 'probe',
+      description: 'Probe.',
+      parameters: [ToolParam.number('n', required: true)],
+      handler: (_) async => null,
+    );
+    _expectGrammar(
+      validator,
+      HermesHandler().buildGrammar([tool])!,
+      valid: [
+        '<tool_call>{"name": "probe", "arguments": {"n": 1e99}}</tool_call>',
+      ],
+      invalid: [
+        '<tool_call>{"name": "probe", "arguments": {"n": 1e309}}</tool_call>',
+        '<tool_call>{"name": "probe", "arguments": {"n": ${'9' * 201}}}</tool_call>',
+      ],
+    );
+    _expectGrammar(
+      validator,
+      responseFormatGrammar({'type': 'number'}),
+      valid: ['1e99', '9' * 16],
+      invalid: ['1e309', '9' * 17],
+    );
+  });
 
   test('negative maximum grammars reject leading-zero JSON integers', () {
     for (final bounds in <Map<String, dynamic>>[
@@ -599,7 +682,7 @@ void main() {
         tools: [measurement],
         toolChoice: ToolChoice.required,
       );
-      const numbers = {'1.25': 1.25, '1e308': 1e308};
+      const numbers = {'1.25': 1.25, '1e99': 1e99};
       final numberedCalls = {
         for (final MapEntry(key: lexeme, value: number) in numbers.entries)
           '$prefix$toolsHeader<toolcalls>'
