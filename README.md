@@ -26,6 +26,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Tool calling | Function calls driven by the model's chat template | [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling) |
 | Vision and audio input | Images and audio with multimodal models | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | LFM3 GGUF | LFM3-1.7B text and LFM3-VL-2B still-image OCR checked on macOS arm64 CPU | [Support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix#features-by-runtime) |
+| Inkling 2 Mini GGUF | Text and still-image OCR checked on macOS arm64 CPU | [Support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix#features-by-runtime) |
 | Projector image-token budget | Minimum and maximum resize budgets for supported native llama.cpp vision projectors | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | Embeddings and reranking | Vectors for search and retrieval (RAG) | [Embeddings](https://llamadart.leehack.com/docs/guides/embeddings) |
 | Speech | Whole-file transcription with Qwen3-ASR, Voxtral and Granite Speech, plus live transcription and text to speech | [Speech to text](https://llamadart.leehack.com/docs/guides/speech-to-text), [Text to speech](https://llamadart.leehack.com/docs/guides/text-to-speech) |

@@ -139,6 +139,54 @@ LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
   --plain-name LFM3-VL-2B test/e2e/backends/lfm3_native_chat_e2e_test.dart
 ```
 
+## Native Inkling 2 Mini chat
+
+The [local-only Inkling 2 Mini suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/inkling2_native_chat_e2e_test.dart)
+passed on an M4 Max Mac (64 GiB, macOS 27.2.1 arm64) using the model's
+embedded chat template. The published
+[llamadart-native v1.1.1-5](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-5)
+macOS arm64 bundle has SHA-256
+`27d72199eecbf336a65c4e2270f1103f2dddcae60c446e12bb06678e76ac77b3` and
+contains llama.cpp `1579b02545274244eb159d204218d8dfab37baf0`. The engine
+reported CPU and zero resolved GPU layers. Decode and batch used two threads
+each, context was 4096, and sampling used temperature 0, repeat penalty
+1.0, seed 1, and a 256-token generation limit.
+
+| Input | Published revision | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `Inkling-2-Mini-AD-IQ1_S.gguf` (`inkling2_loop`) | [AtomicChat/Inkling-2-Mini-GGUF at 412917a4](https://huggingface.co/AtomicChat/Inkling-2-Mini-GGUF/blob/412917a4dbf42232b5366e00e5913926e63f2973/Inkling-2-Mini-AD-IQ1_S.gguf) | 6,881,463,904 | `4d3cab7e88016548136e13f7ec465db7fc49ab8cf9559a60f3daad1f3f15c9d5` |
+| `mmproj-Inkling-2-Mini-Q8_0.gguf` (`inkling2v`) | [Same model revision](https://huggingface.co/AtomicChat/Inkling-2-Mini-GGUF/blob/412917a4dbf42232b5366e00e5913926e63f2973/mmproj-Inkling-2-Mini-Q8_0.gguf) | 345,911,008 | `f0c269cdbffdeb2d8bdabd9d859d1ea0874f58e7783913d7ce75028eb9425d97` |
+| `test-1.jpeg` | [llama.cpp newspaper fixture at 1579b025](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/tools/mtmd/test-1.jpeg) | 124,071 | `2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3` |
+
+Both llamadart and llama-server returned `42` with separate reasoning for
+the arithmetic prompt and read `MEN WALK ON MOON` from an image-first user
+message with the default reasoning effort, ending with `stop`. Llamadart
+also answered the arithmetic prompt after cancelling a streamed completion.
+Unloading the projector cleared vision capability and the same image request
+threw `LlamaUnsupportedException`.
+
+The CPU reference was llama-server at `1579b025`, with `--device none`,
+`--gpu-layers 0`, `--no-mmproj-offload`, `-t 2`, `-tb 2`, `-c 4096`,
+`--parallel 1`, and the same model, projector and sampling settings.
+At reasoning effort zero, Dart reached the 256-token limit without a visible
+reply. The raw output was the same unfinished reasoning block with
+`enableThinking: false` or with thinking enabled and
+`chatTemplateKwargs: {'reasoning_effort': 'none'}`. The block contained the
+headline. At effort zero, llama-server returned it with `stop`.
+Qualification covers default thinking with this exact model and projector.
+Inkling 2 Metal and Web remain tracked in
+[#2021](https://github.com/leehack/llamadart/issues/2021).
+
+From the repository root, with the pinned SDK and local copies of the files:
+
+```bash
+LLAMADART_INKLING2_MODEL=/models/Inkling-2-Mini-AD-IQ1_S.gguf \
+  LLAMADART_INKLING2_MMPROJ=/models/mmproj-Inkling-2-Mini-Q8_0.gguf \
+  LLAMADART_INKLING2_IMAGE=/fixtures/test-1.jpeg \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+  test/e2e/backends/inkling2_native_chat_e2e_test.dart
+```
+
 ## Studio Android model downloads
 
 Use an Android 16 Pixel 9 Pro emulator and a model with a SHA-256-pinned

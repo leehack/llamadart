@@ -619,6 +619,16 @@
     },
     {
       "surfaces": [
+        "matrix:Inkling 2 Mini text and still-image chat"
+      ],
+      "exemption": {
+        "id": "inkling2-native-chat",
+        "issue": "https://github.com/leehack/llamadart/issues/2021",
+        "reason": "The existing packs use other model families. The local-only inkling2_native_chat_e2e_test.dart pins the Inkling 2 Mini AD-IQ1_S GGUF and matching Q8_0 projector. It checks text with separate reasoning, cancellation and reuse, still-image OCR, and refusal after projector unload on macOS arm64 CPU."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:Projector image-token budget"
       ],
       "exemption": {

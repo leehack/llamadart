@@ -142,10 +142,11 @@ speculative strategies before offering them.
   llamadart-native v1.1.1-5 and Liquid AI's matching Q8_0 projector. Check
   `engine.supportsVision` after loading the pair, put the image in the user
   message, and use `enableThinking: false` for the tested OCR route.
-- Inkling 2 has template-tested still-image input. Pair the text GGUF with
-  its matching `inkling2v` BF16 projector and send images in user messages.
-  Audio, video and typed tool-result content are unavailable for Inkling.
-  Real-model qualification is pending.
+- AtomicChat's Inkling 2 Mini AD-IQ1_S GGUF and matching Q8_0 `inkling2v`
+  projector passed still-image OCR on macOS arm64 CPU with llamadart-native
+  v1.1.1-5. Put the image in the user message and keep default thinking for
+  the tested route. Metal and Web qualification is pending. Audio, video and
+  typed tool-result content are unavailable for Inkling.
 
 ## Examples
 
