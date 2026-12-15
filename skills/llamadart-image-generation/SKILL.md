@@ -259,18 +259,18 @@ description: >-
   SD-Turbo is measured, other accepted SD 2.x artifacts and phones are unmeasured.
   Unknown proof, other families/backends, external full VAE/component overrides
   and tiling combined with either circular axis throw `LlamaUnsupportedException`.
-- `load` checks all files exist. Unless `ImageModelParams(checkMemory: false)`,
-  it throws `LlamaImageMemoryException` (a `LlamaModelException`) when the
-  estimate exceeds the refusal budget. Read `requiredBytes`, `availableBytes`
-  and `weightBytes` for the figures and `source` for display.
-  Before downloading, use `estimateImageGenerationMemoryBytes` with the
-  combined file sizes. At load, UNet checkpoint F32 convolution weights
-  (e.g. in an F32-heavy Q8 conversion) count at F16 runtime size, so `weightBytes`
-  can be lower. Actual memory use varies by model, backend and settings.
+- `load` checks that files exist. With `checkMemory: true` (default), it throws
+  `LlamaImageMemoryException` (a `LlamaModelException`) when the estimate
+  exceeds the budget. Read `requiredBytes`, `availableBytes`, `weightBytes`
+  and the display label `source`. Before downloading, use
+  `estimateImageGenerationMemoryBytes` with combined file sizes. UNet F32
+  convolutions count at F16 runtime size during load. With the pinned v0.5.0
+  runtime, auto-fit and all modules on Metal, iOS and macOS check working
+  memory for refusal and warn when the resident estimate exceeds the budget.
+  The native planner decides which weights can stream from disk.
   See [Memory check](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check)
-  for platform budgets and Vulkan warning and refusal rules.
-  SD-Turbo usually loads on 8 GB Android phones when no chat model is loaded,
-  and is usually refused on 6 GB ones; offer SDXS there.
+  for platform budgets and Vulkan rules. SD-Turbo usually loads on 8 GB Android
+  phones without a loaded chat model. Offer SDXS on 6 GB phones.
 - `ImageModelParams(device: ComputeDevice.auto | cpu | gpu, threads: 0)`.
   `gpu` without a GPU (Android, CPU builds) and `npu` throw
   `LlamaUnsupportedException`. `auto` uses the CPU on macOS x86_64.
