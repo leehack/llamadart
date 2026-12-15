@@ -2,7 +2,7 @@
 
 This document covers the major breaking upgrade paths.
 
-## `0.29.x` to `0.30.0`
+## `0.29.x` -> `0.30.0`: Engine interface and tool-call grammars
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
   `0.30.0` companions require `llamadart: '>=0.30.0 <0.31.0'`. The llama.cpp
@@ -16,9 +16,24 @@ This document covers the major breaking upgrade paths.
 - Tool-call grammars enforce string `enum` and `const` choices and argument
   types in more templates. Kimi K2 and Inkling enforce required arguments in
   objects with up to six required keys. K2 Horizon returns calls with
-  schema-invalid string arguments as reply text. Tool-call and response
-  grammars reject numbers that decode to infinity. Recheck tool schemas
-  and fixtures that relied on looser validation (#3169, #3172).
+  schema-invalid string arguments as reply text. Recheck tool schemas and
+  fixtures that relied on looser validation (#3169, #3172).
+- MiniMax M2, Seed-OSS, Apriel 1.5, Xiaomi MiMo and MiniCPM5 grammars disallow
+  extra whitespace around typed JSON values. Seed-OSS history renders a
+  boolean as `True` or `False`, while its grammar requires `true` or `false`.
+- Those five formats plus Kimi K2 and Inkling accept only an empty object
+  (`{}`) for a `ToolParam.object` with no declared properties. These formats
+  reject raw JSON Schema tools, so declare the nested properties. For a
+  free-form object, switch to a format that supports
+  `ToolDefinition.fromJsonSchema`, such as Hermes, and set
+  `"additionalProperties": true` on the object schema.
+- Typed integer and number arguments in those formats allow at most 16 digits
+  in the integer part. Declare long IDs as strings. The numeric rules in
+  tool-call and response grammars allow at most two exponent digits, rejecting
+  even finite values such as `1e100`.
+- For an untyped `{"const": "x"}`, MiniMax M2, Seed-OSS and MiniCPM5 use the
+  unquoted value `x`. Apriel 1.5, Xiaomi MiMo, Kimi K2 and Inkling require the
+  JSON string `"x"`.
 
 ## `0.28.x` -> `0.29.0`: Stable Diffusion v2 runtime
 
