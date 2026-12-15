@@ -484,6 +484,10 @@ the native runtime ships (upstream `v0.9.0`) rejects a repetition count above
 2000 and silently drops a larger upper bound. The schema factory rejects bounds
 above 2000 so those constraints cannot be lost.
 
+Numbers in tool-call and response grammars are limited so that each decodes to
+a finite value: at most two exponent digits, and at most 200 integer digits (16
+in rules converted from a schema).
+
 The grammar for all tools in a request is checked again before generation on
 runtimes that support grammar constraints. It throws `LlamaUnsupportedException` when llama.cpp
 would refuse to load it: a repeated group whose symbols times its repetition
@@ -777,6 +781,20 @@ request for `responseFormat` when you also need Inkling tool calls.
 Return text or JSON as `LlamaToolResultContent.result`. Structured
 `LlamaToolResultContent.content`, including images, is unavailable for
 Inkling and throws `LlamaUnsupportedException`.
+
+### Argument types in tool grammars
+
+For MiniMax M2, MiniCPM5, Seed-OSS, Apriel, MiMo, Kimi K2 and Inkling, the
+tool-call grammar holds each tool's arguments to their types and string enums.
+An argument that may be any string stays free text in the XML formats.
+Kimi K2 and Inkling take each tool's arguments as one JSON object, so their
+grammar also requires the required ones. It takes arguments and nested object
+properties in any order; it may accept a repeated key, and in an object with
+more than six required properties it does not require them.
+Unlike llama.cpp's, the Inkling grammar checks arguments too; with
+`ToolChoice.auto` it still takes any arguments for an undeclared name. A schema
+whose rule llama.cpp could not load is left unconstrained. The grammar does not
+replace validating the call before you run it.
 
 ## Tool choice semantics
 

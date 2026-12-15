@@ -124,12 +124,11 @@ void main() {
       ),
     ], format);
 
-    expect(grammar, contains('param-name ::= "value"\nraw-text ::= ([^<])*'));
+    expect(grammar, contains('param-0 ::= "<arg=" "value" ">" argument-value'));
     expect(
       grammar,
-      contains('param ::= "<arg=" param-name ">" argument-value'),
+      contains('argument-value ::= raw-text | any-value-at-value-end'),
     );
-    expect(grammar, contains('argument-value ::= raw-text | value'));
   });
 
   test('accept-either parsing preserves a JSON null value', () {
@@ -193,7 +192,10 @@ void main() {
       ),
     ], XmlToolCallFormat.qwen3Coder);
 
-    expect(grammar, contains('xml-value ::= raw-text | value'));
+    expect(
+      grammar,
+      contains('xml-value ::= raw-text | any-value-at-value-end'),
+    );
     expect(grammar, contains('root ::= tool-call-scope+'));
     expect(
       grammar,
@@ -205,7 +207,7 @@ void main() {
     expect(
       grammar,
       contains(
-        'param ::= "<parameter=" param-name ">" xml-value "</parameter>" xml-space',
+        'param-0 ::= "<parameter=" "city" ">" xml-value "</parameter>" xml-space',
       ),
     );
   });
@@ -314,7 +316,7 @@ void main() {
     expect(grammar, contains('raw-text ::= ([^<])*'));
     expect(
       grammar,
-      contains('arguments ::= (param ("</arg>" param)*)? "</last>"'),
+      contains('arguments-0 ::= (param-0 ("</arg>" param-0)*)? "</last>"'),
     );
   });
 
@@ -328,8 +330,11 @@ void main() {
       ),
     ], XmlToolCallFormat.xiaomiMimo);
 
-    expect(grammar, contains('arguments ::= (param (", " param)*)?'));
-    expect(grammar, isNot(contains('arguments ::= (param (", " param)*)? ""')));
+    expect(grammar, contains('arguments-0 ::= (param-0 (", " param-0)*)?'));
+    expect(
+      grammar,
+      isNot(contains('arguments-0 ::= (param-0 (", " param-0)*)? ""')),
+    );
   });
 
   test('parallelToolCalls only changes the root of repeated scopes', () {

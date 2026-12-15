@@ -203,14 +203,15 @@ void appendJsonRules(StringBuffer buffer, JsonSchemaConverter converter) {
 /// The GBNF alternatives for the strings that `const` or `enum` of a string
 /// [schema] allows, or null when the value is not limited to them.
 ///
-/// [raw] takes a string as is and [json] as a JSON string. A spelling that the
-/// parse would end early at [end] is left out; with none left, the result is
-/// null.
+/// [raw] takes a string as is and [json] as a JSON string; [spellings]
+/// replaces both. A spelling that the parse would end early at [end] is left
+/// out; with none left, the result is null.
 String? stringChoicesRule(
   Map<String, dynamic> schema, {
   String? end,
   bool raw = true,
   bool json = false,
+  Iterable<String> Function(String value)? spellings,
 }) {
   if (!schemaResolvesToString(schema)) return null;
   final values = schema.containsKey('const')
@@ -220,8 +221,12 @@ String? stringChoicesRule(
   final strings = values.whereType<String>();
   final alternatives = [
     for (final text in [
-      if (raw) ...strings,
-      if (json) ...strings.map(jsonEncode),
+      if (spellings != null)
+        ...strings.expand(spellings)
+      else ...[
+        if (raw) ...strings,
+        if (json) ...strings.map(jsonEncode),
+      ],
     ])
       if (end == null || '$text$end'.indexOf(end) == text.length)
         ToolCallGrammarUtils.literal(text),

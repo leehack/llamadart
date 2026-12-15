@@ -62,7 +62,7 @@ void main() {
       ),
     ]) {
       final grammar = Glm45Handler().buildGrammar([tool])!;
-      expect(grammar, contains('integer ::= "-"? ("0" | [1-9] [0-9]*)'));
+      expect(grammar, contains('integer ::= "-"? ("0" | [1-9] [0-9]{0,199})'));
       expect(
         grammar,
         contains(RegExp(r'-arg-count-value ::= integer$', multiLine: true)),

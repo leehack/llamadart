@@ -4,7 +4,6 @@ import 'dart:math';
 import 'package:dinja/dinja.dart';
 
 import '../../exceptions.dart';
-import '../../grammar/json_schema_converter.dart';
 import '../../models/chat/chat_message.dart';
 import '../../models/chat/chat_role.dart';
 import '../../models/chat/chat_template_result.dart';
@@ -20,6 +19,7 @@ import '../response_format.dart';
 import '../template_internal_metadata.dart';
 import '../tool_call_grammar_utils.dart';
 import '../tool_call_parsing_utils.dart';
+import 'xml_argument_grammar.dart';
 
 const _model = '<|message_model|>';
 const _user = '<|message_user|>';
@@ -347,7 +347,25 @@ class InklingHandler extends ChatTemplateHandler {
     final header = literal(_model);
     final invoke = literal(_invoke);
     final end = literal(_end);
-    final jsonGrammar = JsonSchemaConverter.convert(const {});
+    // The templates show specs and history with sorted keys.
+    final values = ToolArgumentRules(anyPropertyOrder: true);
+    final names = [for (final tool in tools) tool.name];
+    final otherName = required
+        ? null
+        : values.converter.visitStringExcept(names, 'inkling-other-name');
+    final argsRules = [
+      for (final (index, tool) in tools.indexed)
+        _argsRule(
+          'inkling-args-$index',
+          values.object(tool.toJsonSchema(), 'args-$index'),
+        ),
+    ];
+    final body = otherName == null
+        ? 'inkling-json-string inkling-args'
+        : '(${[for (final (index, name) in names.indexed) '${literal(jsonEncode(name))} inkling-args-$index', '$otherName inkling-args'].join(' | ')})';
+    final jsonRules = StringBuffer();
+    final anyArguments = values.object(const {}, 'any');
+    values.writeTo(jsonRules);
     final grammar = [
       if (required) ...[
         'root ::= ${_beforeLastBlock('inkling-block', prefilled: prefilled)}'
@@ -357,13 +375,13 @@ class InklingHandler extends ChatTemplateHandler {
         'inkling-call ::= ${List.generate(tools.length, (i) => 'inkling-tool-$i').join(' | ')}',
         for (final (index, tool) in tools.indexed)
           'inkling-tool-$index ::= ${literal(tool.name)}? $invoke inkling-name-key '
-              '${literal(jsonEncode(tool.name))} inkling-args $end',
+              '${literal(jsonEncode(tool.name))} inkling-args-$index $end',
       ] else ...[
         // The trigger is part of the eager grammar, so even free text cannot
         // bypass validation after it has emitted the tool token.
         'root ::= inkling-before-call ($invoke inkling-body'
             '${parallel ? ' ($header inkling-before-call $invoke inkling-body)*' : ''})?',
-        'inkling-body ::= inkling-name-key inkling-json-string inkling-args $end',
+        'inkling-body ::= inkling-name-key $body $end',
         ...ToolCallGrammarUtils.excludingRules('inkling-before-call', [
           _invoke,
         ]),
@@ -371,12 +389,17 @@ class InklingHandler extends ChatTemplateHandler {
       ],
       r'inkling-ws ::= [ \t\r\n]*',
       r'inkling-name-key ::= "{" inkling-ws "\"name\"" inkling-ws ":" inkling-ws',
-      r'inkling-args ::= inkling-ws "," inkling-ws "\"args\"" inkling-ws ":" inkling-ws inkling-json inkling-ws "}"',
-      jsonGrammar.replaceFirst('root ::= ', 'inkling-json ::= ').trimRight(),
+      if (!required) _argsRule('inkling-args', anyArguments),
+      ...argsRules,
+      jsonRules.toString().trimRight(),
       '',
     ];
     return grammar.join('\n');
   }
+
+  static String _argsRule(String name, String json) =>
+      '$name ::= inkling-ws "," inkling-ws "\\"args\\"" inkling-ws ":" '
+      'inkling-ws $json inkling-ws "}"';
 
   static String _beforeLastBlock(String rule, {required bool prefilled}) {
     final header = ToolCallGrammarUtils.literal(_model);

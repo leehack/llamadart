@@ -369,6 +369,14 @@ description: >-
   `supportsStructuredOutput` and `supportsLazyGrammar` report these per
   loaded model. Test tool flows on every target runtime.
 
+## Argument types in tool grammars
+
+MiniMax M2, MiniCPM5, Seed-OSS, Apriel, MiMo, Kimi K2 and Inkling tool
+grammars hold arguments to their types and string enums; free strings stay
+free. Kimi K2 and Inkling take arguments and nested object properties in any
+order, may repeat one, and require required ones only in objects with at most
+six of them. Still validate a call before running it.
+
 ## Existing JSON schemas
 
 Use `ToolDefinition.fromJsonSchema(name: ..., description: ..., schema: ...,
