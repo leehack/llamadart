@@ -31,6 +31,13 @@ PCM incrementally and renders confirmed deltas plus replaceable pending text.
 Pass `-` in place of `<audio.f32le>` to read PCM from stdin. Ctrl-C cancels the
 session.
 
+For whole-file transcription on native llama.cpp, run
+`dart run bin/llamadart_whole_file_asr_example.dart voxtral <model.gguf>
+<mmproj.gguf> <audio.wav>` or select `granite-speech` with the corresponding
+model and projector. See the
+[speech-to-text guide](https://llamadart.leehack.com/docs/guides/speech-to-text#transcribe-a-file-with-voxtral-or-granite-speech)
+for the model pairs.
+
 ## Features
 
 - **Interactive Mode**: Have a back-and-forth conversation with an LLM in your terminal.

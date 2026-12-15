@@ -50,6 +50,38 @@ void main() {
     await engine.dispose();
   });
 
+  for (final adapter in [
+    const VoxtralAsrAdapter(),
+    const GraniteSpeechAsrAdapter(),
+  ]) {
+    test('${adapter.name} requires the native chat template path', () async {
+      final engine = await _loadedEngine(promptSpeechToTextSupported: true);
+      addTearDown(engine.dispose);
+      final recognizer = SpeechToTextEngine.attach(engine, adapter: adapter);
+      addTearDown(recognizer.dispose);
+
+      final capabilities = await recognizer.capabilities;
+      expect(capabilities.isSupported, isFalse);
+      expect(capabilities.unsupportedReason, contains('native llama.cpp'));
+      await expectLater(
+        SpeechToTextEngine.load(
+          SpeechToTextModel(
+            ModelSource.parse('https://example.com/model.gguf'),
+            projector: ModelSource.parse('https://example.com/mmproj.gguf'),
+            adapter: adapter,
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('native llama.cpp'),
+          ),
+        ),
+      );
+    });
+  }
+
   for (final (encoding, magic) in <(String, List<int>)>[
     ('wav', <int>[0x52, 0x49, 0x46, 0x46]),
     ('MP3', <int>[0x49, 0x44, 0x33, 0x04]),

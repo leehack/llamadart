@@ -148,6 +148,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Speech model/backend validation; diagnostic results do not qualify GPU placement or listening quality.',
   ),
   TestMatrixRow(
+    id: 'validation-whole-file-asr',
+    tier: 'platform',
+    mode: 'opt-in; local model-backed',
+    covers:
+        'Locked Voxtral Mini and Granite Speech native whole-file adapters, '
+        'projector admission, WAV file and bytes, reference WER and lifecycle',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-voxtral-stt; '
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-granite-speech-stt',
+    useWhen:
+        'Whole-file Voxtral or Granite Speech changes. Run one model at a time.',
+  ),
+  TestMatrixRow(
     id: 'gguf-stop-sequences',
     tier: 'targeted',
     mode: 'local-only',

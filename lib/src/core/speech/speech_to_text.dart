@@ -897,6 +897,13 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
           rethrow;
         }
       case final SpeechToTextPromptAdapter adapter:
+        final unsupportedReason = _promptPlatformUnsupportedReason(adapter);
+        if (unsupportedReason != null) {
+          await _rejectLoad(
+            backend,
+            LlamaUnsupportedException(unsupportedReason),
+          );
+        }
         if (model.tokenizer != null) {
           await _rejectLoad(
             backend,
@@ -1170,13 +1177,11 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
   /// Discovers speech recognition support for the configured runtime and
   /// model; unsupported once disposed.
   ///
-  /// With a [Qwen3AsrAdapter], it also reads the loaded projector's GGUF
-  /// header and reports a projector whose audio projector type is not
-  /// Qwen3-ASR's `qwen3a`, such as Qwen3-TTS's `qwen3tts_spkenc`, as
-  /// unsupported. When the type cannot be read (on the web, or for a file
-  /// that is unreadable or names no type) the model stays supported, and an
-  /// empty transcript's [LlamaSpeechException.details] names a possible
-  /// model mismatch.
+  /// For built-in whole-file prompt adapters, it reads the loaded projector's
+  /// GGUF header and reports a known mismatched audio projector type as
+  /// unsupported. When the type cannot be read, an otherwise supported
+  /// runtime can proceed and an empty transcript's
+  /// [LlamaSpeechException.details] names a possible model mismatch.
   @override
   Future<SpeechToTextCapabilities> get capabilities async {
     if (_disposal != null) {
@@ -1341,6 +1346,14 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
         maxConcurrentTasks: 1,
       );
     }
+    final promptAdapter = _promptAdapter;
+    final unsupportedReason = _promptPlatformUnsupportedReason(promptAdapter);
+    if (unsupportedReason != null) {
+      return SpeechToTextCapabilities(
+        isSupported: false,
+        unsupportedReason: unsupportedReason,
+      );
+    }
     if (speechToTextRequiresBackendCapability) {
       final backend = engine.backend;
       final speechBackend = backend is BackendPromptSpeechToTextSupport
@@ -1404,19 +1417,30 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
       );
     }
 
-    final promptAdapter = _promptAdapter;
-    if (promptAdapter is Qwen3AsrAdapter) {
+    final expectedProjectorType = _expectedPromptProjectorType(promptAdapter);
+    if (expectedProjectorType != null) {
       final projectorType = await _loadedAudioProjectorType(engine);
-      if (projectorType != null && projectorType != _qwen3AsrProjectorType) {
+      if (projectorType != null && projectorType != expectedProjectorType) {
         return SpeechToTextCapabilities(
           isSupported: false,
           unsupportedReason:
               "The loaded audio projector's type is '$projectorType', not "
-              "${promptAdapter.name}'s '$_qwen3AsrProjectorType'. Load a "
+              "${promptAdapter.name}'s '$expectedProjectorType'. Load a "
               '${promptAdapter.name} model with its own projector.',
           backendName: backendName,
         );
       }
+    }
+    if (promptAdapter is VoxtralAsrAdapter &&
+        !await _supportsVoxtralTranscription(engine)) {
+      return SpeechToTextCapabilities(
+        isSupported: false,
+        unsupportedReason:
+            'Voxtral whole-file speech recognition requires the [TRANSCRIBE] '
+            'control token. Load a compatible Voxtral GGUF with its audio '
+            'projector.',
+        backendName: backendName,
+      );
     }
     return SpeechToTextCapabilities(
       isSupported: true,
@@ -1771,6 +1795,48 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
       'attach a new SpeechToTextEngine.';
 
   static const String _qwen3AsrProjectorType = 'qwen3a';
+
+  static String? _expectedPromptProjectorType(
+    SpeechToTextPromptAdapter adapter,
+  ) => switch (adapter) {
+    Qwen3AsrAdapter() => _qwen3AsrProjectorType,
+    VoxtralAsrAdapter() => 'voxtral',
+    GraniteSpeechAsrAdapter() => 'granite_speech',
+    _ => null,
+  };
+
+  static String? _promptPlatformUnsupportedReason(
+    SpeechToTextPromptAdapter adapter,
+  ) =>
+      speechToTextRequiresBackendCapability &&
+          (adapter is VoxtralAsrAdapter || adapter is GraniteSpeechAsrAdapter)
+      ? '${adapter.name} whole-file speech recognition requires native '
+            'llama.cpp. The pinned Web bridge does not expose this adapter.'
+      : null;
+
+  static Future<bool> _supportsVoxtralTranscription(LlamaEngine engine) async {
+    final projector = loadedMultimodalProjector(engine);
+    if (projector == null) return false;
+    try {
+      const marker = '[TRANSCRIBE]';
+      final tokens = await engine.tokenize(marker, addSpecial: false);
+      if (tokens.length != 1 ||
+          !identical(projector, loadedMultimodalProjector(engine))) {
+        return false;
+      }
+      final [plain, control] = await Future.wait([
+        engine.detokenize(tokens),
+        engine.detokenize(tokens, special: true),
+      ]);
+      return plain.isEmpty &&
+          control == marker &&
+          identical(projector, loadedMultimodalProjector(engine));
+    } on LlamaModelUnloadedException {
+      rethrow;
+    } catch (_) {
+      return false;
+    }
+  }
 
   // The synchronous parse runs on the caller's isolate, so it is capped far
   // below the generic header limit; real projector metadata takes a few KiB.
@@ -2175,8 +2241,9 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
   /// why an empty transcript may not mean silence.
   Future<String?> _unverifiedModelHint() async {
     final adapter = _promptAdapter;
-    if (adapter is Qwen3AsrAdapter &&
-        await _loadedAudioProjectorType(_engine!) == _qwen3AsrProjectorType) {
+    final expectedProjectorType = _expectedPromptProjectorType(adapter);
+    if (expectedProjectorType != null &&
+        await _loadedAudioProjectorType(_engine!) == expectedProjectorType) {
       return null;
     }
     return 'The audio may be silent, or the loaded model may not be a '
@@ -2194,9 +2261,8 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
 
   /// Streams transcript text for the prompt adapter.
   ///
-  /// Native Qwen3-ASR needs the audio turn wrapped by the model chat template,
-  /// so it goes through [LlamaEngine.create]. The Web bridge speech contract is
-  /// validated against raw prompt generation with bytes-only audio parts.
+  /// Voxtral requires its transcription token after the audio-only user turn,
+  /// so its prompt bypasses the GGUF chat template.
   Stream<String> _promptAdapterTokens(
     SpeechToTextRequest request, {
     required void Function(BackendGenerationLimit limit) onLimit,
@@ -2212,7 +2278,7 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
       seed: 1,
       streamBatchTokenThreshold: 1,
     );
-    if (!speechToTextUsesChatTemplate) {
+    if (!speechToTextUsesChatTemplate || _promptAdapter is VoxtralAsrAdapter) {
       final generation = engine.generate(
         _promptAdapter.promptFor(request),
         parts: <LlamaContentPart>[_contentFor(request.audio)],
@@ -2221,6 +2287,8 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
       return _rawPromptAdapterTokens(generation, onLimit);
     }
     final referencePrompt = windowPrompt == QwenWindowPrompt.reference;
+    final audio = _contentFor(request.audio);
+    final mediaFirst = _promptAdapter is GraniteSpeechAsrAdapter;
     return engine
         .create(
           <LlamaChatMessage>[
@@ -2232,9 +2300,10 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
             LlamaChatMessage.withContent(
               role: LlamaChatRole.user,
               content: <LlamaContentPart>[
+                if (mediaFirst) audio,
                 if (!referencePrompt)
                   LlamaTextContent(_promptAdapter.promptFor(request)),
-                _contentFor(request.audio),
+                if (!mediaFirst) audio,
               ],
             ),
           ],

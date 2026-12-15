@@ -182,6 +182,13 @@ abstract interface class SpeechCapabilityAdapter {
 
 const _maxOutputTokens = 512;
 
+/// Whole-file ASR adapters selected by the locked GGUF speech packs.
+const ggufSpeechTranscriptionAdapters = <String, SpeechToTextPromptAdapter>{
+  'stt': Qwen3AsrAdapter(),
+  'voxtral-stt': VoxtralAsrAdapter(),
+  'granite-speech-stt': GraniteSpeechAsrAdapter(),
+};
+
 /// Public GGUF speech adapter used by the portable speech runner.
 class PublicSpeechValidationAdapter
     implements
@@ -230,14 +237,17 @@ class PublicSpeechValidationAdapter
   /// Public diagnostics are selector hints, not accelerator execution proof.
   Map<String, Object?> observedRuntime = {};
 
+  SpeechToTextPromptAdapter? get _transcriptionAdapter =>
+      ggufSpeechTranscriptionAdapters[pack];
+
   @override
   Future<void> load() => _load(contextSize: 4096);
 
   Future<void> _load({required int contextSize}) async {
-    if (!['stt', 'tts'].contains(pack)) {
+    if (_transcriptionAdapter == null && pack != 'tts') {
       throw ArgumentError('Unknown speech pack');
     }
-    if (pack == 'stt' &&
+    if (_transcriptionAdapter != null &&
         (audio == null ||
             reference == null ||
             audioSeconds == null ||
@@ -252,6 +262,7 @@ class PublicSpeechValidationAdapter
 
   Future<void> _loadInto(LlamaEngine engine, {int contextSize = 4096}) async {
     await LlamaLogging.configure(level: LlamaLogLevel.info);
+    final threads = pack == 'stt' || pack == 'tts' ? 0 : 2;
     await engine.setModel(
       LlamaModel(
         ModelSource.path(model),
@@ -261,6 +272,8 @@ class PublicSpeechValidationAdapter
         contextSize: contextSize,
         preferredBackend: backend,
         gpuLayers: backend == GpuBackend.cpu ? 0 : 99,
+        numberOfThreads: threads,
+        numberOfThreadsBatch: threads,
       ),
     );
     observedRuntime = {
@@ -286,11 +299,8 @@ class PublicSpeechValidationAdapter
     LlamaEngine engine, {
     required bool dispose,
   }) async {
-    if (pack == 'stt') {
-      final recognizer = SpeechToTextEngine.attach(
-        engine,
-        adapter: const Qwen3AsrAdapter(),
-      );
+    if (_transcriptionAdapter case final adapter?) {
+      final recognizer = SpeechToTextEngine.attach(engine, adapter: adapter);
       final snapshot = sttCapabilitySnapshot(await recognizer.capabilities);
       if (!dispose) return snapshot;
       await recognizer.dispose();
@@ -479,11 +489,8 @@ class PublicSpeechValidationAdapter
     }
     final engine = _engine ?? (throw StateError('Speech engine is not loaded'));
     final watch = _newStopwatch()..start();
-    if (pack == 'stt') {
-      final recognizer = SpeechToTextEngine.attach(
-        engine,
-        adapter: const Qwen3AsrAdapter(),
-      );
+    if (_transcriptionAdapter case final adapter?) {
+      final recognizer = SpeechToTextEngine.attach(engine, adapter: adapter);
       final capability = await recognizer.capabilities;
       if (!capability.isSupported) {
         throw StateError(capability.unsupportedReason ?? 'Speech unsupported');

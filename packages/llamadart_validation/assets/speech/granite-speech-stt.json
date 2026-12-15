@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "pack": "granite-speech-stt",
+  "model": {
+    "kind": "raw",
+    "filename": "granite-speech-4.1-2b-Q4_K_M.gguf",
+    "bytes": 1139247200,
+    "sha256": "d18e3e79826c4f0fa6734eb05d2db3f06baccbcd5791a83653f946b3178b35d8",
+    "revision": "fdca4ddfcaa411953e693942540e3235f4e3bb4e",
+    "url": "https://huggingface.co/ibm-granite/granite-speech-4.1-2b-GGUF/resolve/fdca4ddfcaa411953e693942540e3235f4e3bb4e/granite-speech-4.1-2b-Q4_K_M.gguf"
+  },
+  "projector": {
+    "kind": "raw",
+    "filename": "mmproj-model-f16.gguf",
+    "bytes": 1159354752,
+    "sha256": "0d3615076cbe1d35c3f60c43a60a4047b3e2eeee1b2c233580be60186faab5c5",
+    "revision": "fdca4ddfcaa411953e693942540e3235f4e3bb4e",
+    "url": "https://huggingface.co/ibm-granite/granite-speech-4.1-2b-GGUF/resolve/fdca4ddfcaa411953e693942540e3235f4e3bb4e/mmproj-model-f16.gguf"
+  },
+  "fixture": {
+    "filename": "jfk.wav",
+    "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "bytes": 352078,
+    "reference": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country",
+    "wer_threshold": 0
+  }
+}

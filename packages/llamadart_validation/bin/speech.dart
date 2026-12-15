@@ -23,9 +23,12 @@ Future<void> main(List<String> args) async {
       'out',
       'cache',
     });
-    final pack = options['pack'];
-    if (!['stt', 'tts'].contains(pack)) {
-      throw ArgumentError('--pack must be stt or tts');
+    final pack = options['pack'] ?? '';
+    final isTranscription = ggufSpeechTranscriptionAdapters.containsKey(pack);
+    if (!isTranscription && pack != 'tts') {
+      throw ArgumentError(
+        "--pack must be ${[...ggufSpeechTranscriptionAdapters.keys, 'tts'].join(', ')}",
+      );
     }
     final backend = GpuBackend.values.byName(options['backend'] ?? 'cpu');
     if (!speechCapabilityBackends[pack]!.contains(backend.name)) {
@@ -74,7 +77,7 @@ Future<void> main(List<String> args) async {
         suppliedPath: options[name],
       );
     }
-    final fixture = pack == 'stt'
+    final fixture = isTranscription
         ? lock['fixture'] as Map<String, dynamic>
         : null;
     final audio = fixture == null
@@ -92,7 +95,7 @@ Future<void> main(List<String> args) async {
       model: prepared['model']!.path,
       projector: prepared['projector']!.path,
       backend: backend,
-      pack: pack!,
+      pack: pack,
       audio: audio,
       audioSeconds: audio == null ? null : speechFixtureSeconds(audio),
       audioPath: fixture == null
@@ -105,12 +108,12 @@ Future<void> main(List<String> args) async {
         ).writeAsBytes(bytes);
       },
     );
-    final edgeFixtures = audio == null
-        ? const <SpeechEdgeFixture>[]
-        : buildSpeechEdgeFixtures(audio);
+    final edgeFixtures = audio != null && pack == 'stt'
+        ? buildSpeechEdgeFixtures(audio)
+        : const <SpeechEdgeFixture>[];
     final result = await runSpeechValidation(
       adapter,
-      checkBytes: pack == 'stt',
+      checkBytes: isTranscription,
       edgeFixtures: edgeFixtures,
       checkTranscriptLimits: pack == 'stt',
       checkSynthesisInterrupts: pack == 'tts',

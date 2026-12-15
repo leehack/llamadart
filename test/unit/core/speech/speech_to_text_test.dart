@@ -1480,7 +1480,7 @@ void main() {
     });
   });
 
-  group('Qwen3-ASR projector type', () {
+  group('Whole-file ASR projector type', () {
     late _SpeechBackend backend;
     late LlamaEngine llamaEngine;
     late SpeechToTextEngine recognizer;
@@ -1704,6 +1704,145 @@ void main() {
         'Bracket-ASR model: its projector type could not be checked.',
       );
     });
+
+    for (final (adapter, projectorType, mismatchedType, prompt) in [
+      (
+        const VoxtralAsrAdapter(),
+        'voxtral',
+        'voxtral_rt',
+        '<s>[INST]<__media__>[/INST][TRANSCRIBE]',
+      ),
+      (
+        const GraniteSpeechAsrAdapter(),
+        'granite_speech',
+        'voxtral',
+        '<__media__>Transcribe this audio file.',
+      ),
+    ]) {
+      test('${adapter.name} transcribes with its matching projector', () async {
+        final isVoxtral = adapter is VoxtralAsrAdapter;
+        if (isVoxtral) backend.voxtralMarkerPiece = '';
+        final recognizer = SpeechToTextEngine.attach(
+          llamaEngine,
+          adapter: adapter,
+        );
+        addTearDown(recognizer.dispose);
+        await loadWithProjector({'clip.audio.projector_type': projectorType});
+        final capabilities = await recognizer.capabilities;
+        expect(capabilities.isSupported, isTrue);
+        expect(capabilities.inputMode, SpeechToTextInputMode.wholeInput);
+        expect(capabilities.supportsLanguageHints, isFalse);
+        expect(capabilities.supportsLanguageDetection, isFalse);
+
+        const audio = SpeechAudioFileInput('/tmp/a.wav');
+        for (final request in [
+          const SpeechToTextRequest(audio: audio, languageHint: 'en'),
+          const SpeechToTextRequest(audio: audio, contextPrompt: 'context'),
+        ]) {
+          await expectLater(
+            recognizer.transcribe(request),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+        backend.generationText = '  Transcript.  ';
+        final result = await recognizer.transcribeOnce(
+          const SpeechToTextRequest(audio: audio),
+        );
+        expect(result.text, 'Transcript.');
+        expect(result.language, isNull);
+        expect(
+          backend.lastGenerationPrompt,
+          isVoxtral ? equals(prompt) : contains(prompt),
+        );
+        expect(backend.lastParts, [
+          isA<LlamaAudioContent>(),
+          if (!isVoxtral) isA<LlamaTextContent>(),
+        ]);
+      });
+
+      test('${adapter.name} refuses the $mismatchedType projector', () async {
+        final modelPath = p.join(directory.path, 'model.gguf');
+        final projectorPath = p.join(directory.path, 'mmproj.gguf');
+        await File(modelPath).writeAsBytes(<int>[1, 2, 3]);
+        await File(
+          projectorPath,
+        ).writeAsBytes(_ggufHeader({'clip.projector_type': mismatchedType}));
+        await expectLater(
+          SpeechToTextEngine.load(
+            SpeechToTextModel(
+              ModelSource.path(modelPath),
+              projector: ModelSource.path(projectorPath),
+              adapter: adapter,
+            ),
+            backend: backend,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains("'$mismatchedType'"),
+                contains("'$projectorType'"),
+              ),
+            ),
+          ),
+        );
+        expect(backend.disposeCalls, 1);
+      });
+    }
+
+    for (final (literalPiece, specialPiece) in [
+      (null, '[TRANSCRIBE]'),
+      ('[TRANSCRIBE]', '[TRANSCRIBE]'),
+      ('', '<unk>'),
+    ]) {
+      test(
+        'Voxtral rejects a missing or non-control marker ($literalPiece, $specialPiece)',
+        () async {
+          backend.voxtralMarkerPiece = literalPiece;
+          backend.voxtralMarkerSpecialPiece = specialPiece;
+          await loadWithProjector({'clip.audio.projector_type': 'voxtral'});
+          final recognizer = SpeechToTextEngine.attach(
+            llamaEngine,
+            adapter: const VoxtralAsrAdapter(),
+          );
+          addTearDown(recognizer.dispose);
+          final capabilities = await recognizer.capabilities;
+          expect(capabilities.isSupported, isFalse);
+          expect(capabilities.unsupportedReason, contains('[TRANSCRIBE]'));
+          await expectLater(
+            recognizer.transcribe(
+              const SpeechToTextRequest(
+                audio: SpeechAudioFileInput('/tmp/a.wav'),
+              ),
+            ),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(backend.lastGenerationPrompt, isNull);
+        },
+      );
+    }
+
+    test(
+      'Voxtral discards the tokenizer probe after projector replacement',
+      () async {
+        backend.voxtralMarkerPiece = '';
+        await loadWithProjector({'clip.audio.projector_type': 'voxtral'});
+        final projectorPath = backend.lastProjectorPath!;
+        backend.onVoxtralTokenize = () async {
+          await llamaEngine.loadMultimodalProjector(projectorPath);
+        };
+        final recognizer = SpeechToTextEngine.attach(
+          llamaEngine,
+          adapter: const VoxtralAsrAdapter(),
+        );
+        addTearDown(recognizer.dispose);
+
+        expect((await recognizer.capabilities).isSupported, isFalse);
+        backend.onVoxtralTokenize = null;
+        expect((await recognizer.capabilities).isSupported, isTrue);
+      },
+    );
   });
 
   group('Qwen3WindowedAsrAdapter routing and capabilities', () {
@@ -1987,6 +2126,9 @@ class _SpeechBackend
   Object? projectorLoadError;
   String backendName = 'CPU';
   String generationText = 'transcript';
+  String? voxtralMarkerPiece;
+  String voxtralMarkerSpecialPiece = '[TRANSCRIBE]';
+  Future<void> Function()? onVoxtralTokenize;
   List<String>? generationChunks;
   Object? generationError;
   Stream<List<int>>? generationStream;
@@ -2121,7 +2263,22 @@ class _SpeechBackend
     int modelHandle,
     String text, {
     bool addSpecial = true,
-  }) async => utf8.encode(text);
+  }) async {
+    if (!addSpecial && text == '[TRANSCRIBE]' && voxtralMarkerPiece != null) {
+      await onVoxtralTokenize?.call();
+      return [32000];
+    }
+    return utf8.encode(text);
+  }
+
+  @override
+  Future<String> detokenize(
+    int modelHandle,
+    List<int> tokens, {
+    bool special = false,
+  }) async => tokens.length == 1 && tokens.single == 32000
+      ? (special ? voxtralMarkerSpecialPiece : voxtralMarkerPiece!)
+      : utf8.decode(tokens);
 
   @override
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) =>

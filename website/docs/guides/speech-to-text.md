@@ -1,7 +1,7 @@
 ---
 title: On-device speech to text
 sidebar_label: Speech to text
-description: Transcribe encoded audio with Qwen3-ASR or stream live PCM with native llama.cpp or LiteRT-LM.
+description: Transcribe encoded audio with Qwen3-ASR, Voxtral or Granite Speech, or stream live PCM with native llama.cpp or LiteRT-LM.
 ---
 
 `SpeechToTextEngine` is the typed, experimental API for speech recognition. It
@@ -18,6 +18,7 @@ adapter that drives it. The adapter picks the runtime.
 | Approach | API | Runtimes | Input | Output |
 | --- | --- | --- | --- | --- |
 | Qwen3-ASR, whole file | `SpeechToTextEngine.load` with `Qwen3AsrAdapter`, or `attach` | Native llama.cpp; WebGPU (pinned bridge assets) | A complete WAV, MP3, or FLAC file or bytes; bytes only on Web | One final transcript |
+| Voxtral Mini or Granite Speech, whole file | `load` or `attach` with `VoxtralAsrAdapter` or `GraniteSpeechAsrAdapter` | Native llama.cpp | A complete WAV, MP3, or FLAC file or bytes | One final transcript |
 | Qwen3-ASR, windowed live (opt-in) | `SpeechToTextEngine.load` with `Qwen3WindowedAsrAdapter` | Native llama.cpp (`qwen3a` projector required) | Mono 16 kHz finite normalized float32 PCM, pushed incrementally or as one buffer | Replaceable `pendingText` at 2/4/6 s, committed windows in `confirmedText`, then final |
 | Another audio chat model, whole file | `load` or `attach` with your own `SpeechToTextPromptAdapter` | As Qwen3-ASR | As Qwen3-ASR | One final transcript |
 | llama.cpp, live streaming | `SpeechToTextEngine.load` with `LlamaCppLiveAsrAdapter` | Native llama.cpp (`llamadart-native@v1.0.0-1`+) | Mono 16 kHz finite normalized float32 PCM, pushed incrementally or as one buffer | Cumulative `confirmedText`, empty `pendingText`, then final |
@@ -106,12 +107,12 @@ try {
 `LlamaUnsupportedException` with the reason when they cannot recognize speech.
 Projector load success alone does not prove audio support.
 
-With `Qwen3AsrAdapter` on native platforms, `capabilities` also reads the
-projector's GGUF header and reports unsupported when its audio projector type
-is not Qwen3-ASR's `qwen3a`, such as the `qwen3tts_spkenc` projector of a
-Qwen3-TTS model. When the type cannot be read, on Web or for a projector file
-without one, the model stays supported, and an empty transcript's
-`LlamaSpeechException.details` says the model may not match the adapter.
+On native platforms, the built-in whole-file adapters read the projector's
+GGUF header and report a known mismatch as unsupported. Qwen3-ASR expects
+`qwen3a`, Voxtral Mini expects `voxtral`, and Granite Speech expects
+`granite_speech`. If the type is unreadable, the runtime audio check still
+applies and an empty transcript's `LlamaSpeechException.details` names a
+possible model mismatch.
 
 `load` rethrows what the projector load throws. On native llama.cpp that is
 `LlamaModelException` for a projector the runtime rejects, such as the
@@ -169,6 +170,42 @@ reports the same outcome as a `SpeechToTextCompletion` and never throws.
 `task.cancel()` stops only its request. With the pinned Web bridge assets this
 also holds when the speech request is queued behind another active request. Await `task.done` before
 reusing a speech context; `engine.cancelGeneration()` is global cancellation.
+
+## Transcribe a file with Voxtral or Granite Speech
+
+Select the model GGUF, its matching audio projector, and the adapter. This
+example downloads the published Voxtral pair on demand.
+
+```dart
+final recognizer = await SpeechToTextEngine.load(
+  SpeechToTextModel(
+    ModelSource.parse(
+      'hf://ggml-org/Voxtral-Mini-3B-2507-GGUF/Voxtral-Mini-3B-2507-Q4_K_M.gguf',
+    ),
+    projector: ModelSource.parse(
+      'hf://ggml-org/Voxtral-Mini-3B-2507-GGUF/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf',
+    ),
+    adapter: const VoxtralAsrAdapter(),
+  ),
+);
+try {
+  final result = await recognizer.transcribeOnce(
+    const SpeechToTextRequest(audio: SpeechAudioFileInput('speech.wav')),
+  );
+  print(result.text);
+} finally {
+  await recognizer.dispose();
+}
+```
+
+For [Granite Speech 4.1 2B](https://huggingface.co/ibm-granite/granite-speech-4.1-2b-GGUF),
+use `granite-speech-4.1-2b-Q4_K_M.gguf`, `mmproj-model-f16.gguf`, and
+`const GraniteSpeechAsrAdapter()`. Both adapters reject Web, live PCM,
+language hints and context prompts with `LlamaUnsupportedException`.
+Voxtral also requires the tokenizer's `[TRANSCRIBE]` control token so the
+adapter can use Mistral's dedicated transcription prompt. Use
+`LlamaCppLiveAsrAdapter` for Voxtral Realtime and `LlamaAudioContent` for
+generic audio chat.
 
 ## Add a model family
 

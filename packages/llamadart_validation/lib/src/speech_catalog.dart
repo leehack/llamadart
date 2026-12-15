@@ -22,21 +22,29 @@ const speechCapabilityCases = [
 /// The capability case each locked speech pack records.
 const speechCapabilityCaseForPack = {
   'stt': 'A01.stt_capabilities',
+  'voxtral-stt': 'A01.stt_capabilities',
+  'granite-speech-stt': 'A01.stt_capabilities',
   'litert-asr': 'A01.stt_capabilities',
   'tts': 'A02.tts_capabilities',
 };
 
+const _ggufBackends = ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'];
+
 /// The backends each locked speech pack's CLI admits; the dedicated
 /// LiteRT-LM recognizer runs only on its locked CPU backend.
 const speechCapabilityBackends = {
-  'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
-  'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+  'stt': _ggufBackends,
+  'voxtral-stt': _ggufBackends,
+  'granite-speech-stt': _ggufBackends,
+  'tts': _ggufBackends,
   'litert-asr': ['cpu'],
 };
 
 /// The locked artifacts whose preparation a speech pack's journal records.
 const speechLockedArtifacts = {
   'stt': ['model', 'projector'],
+  'voxtral-stt': ['model', 'projector'],
+  'granite-speech-stt': ['model', 'projector'],
   'tts': ['model', 'projector'],
   'litert-asr': ['model', 'tokenizer'],
 };
@@ -149,47 +157,61 @@ Map<String, Object?> _unavailable(
   'backendName': backendName,
 });
 
+Map<String, Map<String, Object?>> _wholeInputSttExpectations(
+  String streamingReason,
+) => {
+  'unloaded': _unavailable(
+    _sttUnavailable,
+    'Load a model and its audio-capable multimodal projector first.',
+  ),
+  'loaded': {
+    'isSupported': true,
+    'unsupportedReason': null,
+    'backendName': speechEngineBackendName,
+    'implementation': 'multimodalPromptAdapter',
+    'inputKinds': ['encodedBytes', 'file'],
+    'encodedAudioFormats': ['flac', 'mp3', 'wav'],
+    'supportsPartialResults': false,
+    'supportsStreamingInput': false,
+    'streamingInputUnsupportedReason': streamingReason,
+    'supportsTimestamps': false,
+    'supportsSegmentTimestamps': false,
+    'supportsWordTimestamps': false,
+    'supportsConfidence': false,
+    'supportsSpeakerDiarization': false,
+    'supportsLanguageDetection': false,
+    'supportsLanguageHints': false,
+    'supportsCancellation': true,
+    'supportsOutputBackpressure': false,
+    'supportsInputBackpressure': false,
+    'maxConcurrentTasks': 1,
+  },
+  'disposed': _unavailable(
+    _sttUnavailable,
+    'The SpeechToTextEngine is disposed.',
+  ),
+};
+
 /// Exact capability snapshots each locked speech pack must report: before a
 /// model is loaded (`unloaded`, a fresh `LlamaEngine`), with the locked model
 /// (`loaded`) and after the speech engine is disposed (`disposed`). Sets are
 /// recorded sorted. The dedicated LiteRT-LM recognizer has no unloaded state.
 final speechCapabilityExpectations = <String, Map<String, Map<String, Object?>>>{
-  'stt': {
-    'unloaded': _unavailable(
-      _sttUnavailable,
-      'Load a model and its audio-capable multimodal projector first.',
+  'stt': _wholeInputSttExpectations(
+    'The Qwen3-ASR prompt adapter accepts complete encoded audio only. '
+    'Use Qwen3WindowedAsrAdapter for opt-in windowed live PCM on '
+    'Qwen3-ASR, or LlamaCppLiveAsrAdapter / LiteRtLmAsrAdapter for '
+    'stateful incremental PCM streaming.',
+  ),
+  for (final (pack, name) in [
+    ('voxtral-stt', 'Voxtral'),
+    ('granite-speech-stt', 'Granite Speech'),
+  ])
+    pack: _wholeInputSttExpectations(
+      'The $name prompt adapter accepts complete encoded audio only. '
+      'Use LlamaCppLiveAsrAdapter or LiteRtLmAsrAdapter for incremental PCM '
+      'streaming.',
     ),
-    'loaded': {
-      'isSupported': true,
-      'unsupportedReason': null,
-      'backendName': speechEngineBackendName,
-      'implementation': 'multimodalPromptAdapter',
-      'inputKinds': ['encodedBytes', 'file'],
-      'encodedAudioFormats': ['flac', 'mp3', 'wav'],
-      'supportsPartialResults': false,
-      'supportsStreamingInput': false,
-      'streamingInputUnsupportedReason':
-          'The Qwen3-ASR prompt adapter accepts complete encoded audio only. '
-          'Use Qwen3WindowedAsrAdapter for opt-in windowed live PCM on '
-          'Qwen3-ASR, or LlamaCppLiveAsrAdapter / LiteRtLmAsrAdapter for '
-          'stateful incremental PCM streaming.',
-      'supportsTimestamps': false,
-      'supportsSegmentTimestamps': false,
-      'supportsWordTimestamps': false,
-      'supportsConfidence': false,
-      'supportsSpeakerDiarization': false,
-      'supportsLanguageDetection': false,
-      'supportsLanguageHints': false,
-      'supportsCancellation': true,
-      'supportsOutputBackpressure': false,
-      'supportsInputBackpressure': false,
-      'maxConcurrentTasks': 1,
-    },
-    'disposed': _unavailable(
-      _sttUnavailable,
-      'The SpeechToTextEngine is disposed.',
-    ),
-  },
   'litert-asr': {
     'loaded': {
       'isSupported': true,

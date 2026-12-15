@@ -25,7 +25,7 @@ Future<void> main(List<String> arguments) async {
         '  coverage [--platform <id>] [--backend <id>] [--use-case chat|stt|tts|decision]\n'
         '  aggregate --runs <directory-of-runs> --out <new-directory> [--platform <id>] [--backend <id>] [--use-case <id>]\n'
         '  voice --out <new-directory> [--chat-profile <primary-cpu-profile>] [--chat-model <file>]\n'
-        '  speech --pack stt|tts|litert-asr --backend cpu|metal|vulkan|cuda --out <new-directory> [--model <file>] [--projector <file>]\n'
+        '  speech --pack stt|voxtral-stt|granite-speech-stt|tts|litert-asr --backend cpu|metal|vulkan|cuda|opencl --out <new-directory> [--model <file>] [--projector <file>]\n'
         '  build --target desktop|android|web|ios|ios-inputs --out <new-directory> [--profile <id>] [--internal-diagnostic-run-id <new-id>]\n'
         '    Android LiteRT or GGUF (cpu, vulkan) chat staging: --model <private-local-file>\n'
         '    DDP iOS LiteRT or GGUF (cpu, metal) chat staging: --model <private-local-file>\n'

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "pack": "voxtral-stt",
+  "model": {
+    "kind": "raw",
+    "filename": "Voxtral-Mini-3B-2507-Q4_K_M.gguf",
+    "bytes": 2473001920,
+    "sha256": "4705be8ec22ca23d12632f4b4a3691faa95917d90a06d3cf3c3ec0e91958f1a8",
+    "revision": "20616573013f28229fff61de74359d3eeff61f6a",
+    "url": "https://huggingface.co/ggml-org/Voxtral-Mini-3B-2507-GGUF/resolve/20616573013f28229fff61de74359d3eeff61f6a/Voxtral-Mini-3B-2507-Q4_K_M.gguf"
+  },
+  "projector": {
+    "kind": "raw",
+    "filename": "mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf",
+    "bytes": 715714080,
+    "sha256": "4f24c4ef3ce929d02ed9d1cfb050ae9a7365f057c0ddec0d489580982ebe0d02",
+    "revision": "20616573013f28229fff61de74359d3eeff61f6a",
+    "url": "https://huggingface.co/ggml-org/Voxtral-Mini-3B-2507-GGUF/resolve/20616573013f28229fff61de74359d3eeff61f6a/mmproj-Voxtral-Mini-3B-2507-Q8_0.gguf"
+  },
+  "fixture": {
+    "filename": "jfk.wav",
+    "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "bytes": 352078,
+    "reference": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country",
+    "wer_threshold": 0
+  }
+}

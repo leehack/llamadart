@@ -661,9 +661,11 @@ void main() {
     );
     expect(speech['cases'], ['A01.stt_capabilities', 'A02.tts_capabilities']);
     expect(speech['profiles'], [
+      'assets/speech/granite-speech-stt.json',
       'assets/speech/litert-asr.json',
       'assets/speech/stt.json',
       'assets/speech/tts.json',
+      'assets/speech/voxtral-stt.json',
     ]);
     expect(image['cases'], ['I01.capabilities', 'I02.generate']);
     expect(image['profiles'], [
@@ -816,8 +818,9 @@ void main() {
         'assets/image_profiles/image-sdxs-metal.json';
     const speechFamily =
         'speech_capabilities: profiles must be exactly '
+        'assets/speech/granite-speech-stt.json, '
         'assets/speech/litert-asr.json, assets/speech/stt.json, '
-        'assets/speech/tts.json';
+        'assets/speech/tts.json, assets/speech/voxtral-stt.json';
     expect(
       errorsWith('image_capabilities', [
         'assets/image_profiles/image-sdxs-cpu.json',
