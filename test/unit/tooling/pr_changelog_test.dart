@@ -141,8 +141,7 @@ void main() {
     expect(workflow['on']['push'], {
       'branches': ['main', patchBranch],
     });
-    expect(workflow['on']['workflow_run']['workflows'], ['Docs Version Cut']);
-    expect(workflow['on']['workflow_run']['types'], ['completed']);
+    expect((workflow['on'] as YamlMap).keys, ['pull_request', 'push']);
     expect(verify['needs'], ['changelog', 'open-preps']);
     expect(
       verify['strategy']['matrix']['number'],

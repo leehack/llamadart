@@ -1394,16 +1394,11 @@ void main() {
           ),
           reason: path,
         );
-        if (path == '.github/workflows/docs_version_cut.yml') {
-          expect(content, contains('git push origin HEAD:main'));
-          expect(RegExp(r'\bgit\s+push\b').allMatches(content).length, 1);
-        } else {
-          expect(
-            content,
-            isNot(matches(RegExp(r'\bgit\s+push\b'))),
-            reason: '$path contains an unregistered direct push',
-          );
-        }
+        expect(
+          content,
+          isNot(matches(RegExp(r'\bgit\s+push\b'))),
+          reason: '$path contains an unregistered direct push',
+        );
         if (path != 'tool/git/safe_pr_head_update.dart') {
           expect(
             content,
