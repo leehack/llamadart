@@ -321,7 +321,8 @@ and the model's stop head ends the utterance, so use a sentence or more: a
 very short prompt can run on until `maxFrames`, which caps it and marks the
 result truncated. `seed` seeds the flow noise; `topK`, `topP`, `minP` and
 `temperature` are validated but unused, and the flow settings are the
-model's. It cannot stream PCM yet
+model's. It streams PCM with llamadart-native `v1.1.1-6` or later; earlier
+runtimes refuse `streamAudio`
 ([llamadart-native#300](https://github.com/leehack/llamadart-native/issues/300)).
 
 The files total about 3.6 GB, and the projector runs a second llama.cpp
@@ -492,8 +493,8 @@ the final event, about twice the audio, when `streamAudio` is true).
 | Qwen3-TTS | Yes | 72 frames, about 5.76 s of audio; shorter speech arrives as one chunk at the end |
 | Pocket TTS | Yes | 8 frames, about 0.64 s |
 | LFM3-Audio | Yes | 1 frame, about 0.08 s |
+| VoxCPM2 | Yes, with llamadart-native `v1.1.1-6` or later | 2 frames, about 0.32 s; streamed and plain PCM are identical for the same seed |
 | Soprano, Chatterbox, Kokoro | No | Decode the whole utterance at the end |
-| VoxCPM2 | No | Disabled until streamed PCM matches plain synthesis ([llamadart-native#300](https://github.com/leehack/llamadart-native/issues/300)) |
 
 Native streaming needs llamadart-native `v1.0.0-1` or later; an older runtime
 or a backend without a positive `sampleRateHz` and `channelCount` reports

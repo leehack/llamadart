@@ -98,8 +98,8 @@ interface does not establish backend/model support; read `await engine.capabilit
 - Await `dispose()` before shutdown. Worker kills bypass cooperative cancellation.
   Owner API v1 (included in `v1.1.1-5`) reclaims models and contexts on a forced
   kill. Other raw allocations have separate limits.
-- Native `v1.1.1-5` keeps basenames in [load logs](https://llamadart.leehack.com/docs/configuration/logging)
-  and strips directories. The logging guide lists remaining path disclosures.
+- Native `v1.1.1-6` [logs](https://llamadart.leehack.com/docs/configuration/logging)
+  hide directories of model, session and n-gram cache paths; others can leak.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
   files load; a header contradicting the extension throws
