@@ -325,8 +325,13 @@ model's. It cannot stream PCM yet
 ([llamadart-native#300](https://github.com/leehack/llamadart-native/issues/300)).
 
 The files total about 3.6 GB, and the projector runs a second llama.cpp
-context, so a load needs about 4 GB of memory. Run it on a GPU: a pure-CPU
-voice clone ran for over 20 minutes without audio in the upstream control.
+context, so a load needs about 4 GB of memory. On a desktop run it on a GPU: a
+pure-CPU voice clone ran for over 20 minutes without audio in the upstream
+control. On a Pixel 9 Pro (Android 15) the process peaked at about 5.8 GB of
+resident memory, and 3.2 to 3.4 seconds of default-voice speech took about 3 to
+5 minutes on the CPU and over 5 minutes on its Mali Vulkan device. A voice
+clone on Vulkan was stopped unfinished after about 4.5 minutes, and none was
+tried on the CPU.
 
 ## Synthesize and save WAV
 
@@ -506,11 +511,13 @@ The [chat app](../examples/chat-app) has a Qwen3-TTS mode built on this API.
   [Streaming audio](#streaming-audio)).
 - Qwen3-TTS, LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 and llama.cpp audio
   generation are experimental. The models other than Qwen3-TTS were checked on
-  macOS arm64 (CPU) with an ASR round trip, and VoxCPM2 on Metal only; other
-  hosts are unqualified. Voice
-  quality,
-  latency, supported reference formats, and accelerator behavior remain
-  model/device dependent.
+  macOS arm64 (CPU) with an ASR round trip, and VoxCPM2 on Metal only. Kokoro
+  (CPU and Vulkan) and VoxCPM2's default voice (CPU and Vulkan) were also
+  checked on an Android arm64 Pixel 9 Pro, the CPU paths with llamadart-native
+  v1.1.1-2 and v1.1.1-4 and the Vulkan paths with v1.1.1-4
+  ([#2978](https://github.com/leehack/llamadart/issues/2978)). Other hosts are
+  unqualified. Voice quality, latency, supported reference formats, and
+  accelerator behavior remain model/device dependent.
 - Web requires the pinned bridge assets, WebAssembly memory64 for the
   roughly 1.48 GB model/projector pair, and a browser/device with enough
   memory. Older assets fail capability discovery clearly

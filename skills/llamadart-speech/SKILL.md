@@ -146,7 +146,8 @@ description: >-
     reference it designs a voice, guided by a `(description)` prefix in the
     text; speaker reference only with the speaker encoder; `maxFrames` caps
     runaway short prompts (160 ms per frame); request sampling validated but
-    unused; cannot stream PCM. 48 kHz, about 3.6 GB of files: use a GPU.
+    unused; cannot stream PCM. 48 kHz, about 3.6 GB of files: use a desktop
+    GPU; on a Pixel 9 Pro one sentence took minutes and about 5.8 GB of memory.
   - All but Qwen3-TTS are native llama.cpp only. LFM3-Audio and Soprano need
     llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0, and
     Kokoro and VoxCPM2 v1.1.1-2. An older custom runtime can still run
