@@ -544,7 +544,8 @@ Future<List<String>> checkReleasedChangelogSections(
     headRepository: headRepository,
     repository: repository,
   );
-  final prep = routedPrep && _corePrepVersions(git, fork, head) != null;
+  final versions = routedPrep ? _changedCoreVersions(git, fork, head) : null;
+  final prep = versions != null;
   log?.call('Core release prep: $prep');
   final records = _recoveryChanges(git.changes(fork, head));
   if (records.isNotEmpty) {
@@ -587,6 +588,14 @@ Future<List<String>> checkReleasedChangelogSections(
     } on StateError catch (error) {
       return [error.message];
     }
+  }
+  if (versions case (
+    final before,
+    final after,
+  ) when !_versionIncreases(before, after)) {
+    return [
+      'Core release prep cannot lower the root version from $before to $after.',
+    ];
   }
   final trees = _changelogTrees(git, fork, head, includePubspec: prep);
   if (prep) await git.prefetchBlobs([trees.$1, trees.$2]);

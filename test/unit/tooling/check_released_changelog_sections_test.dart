@@ -1060,8 +1060,7 @@ void main() {
       () async {
         final candidate = repo.prep(version: '1.2.0', edits: {path: older});
         expect(await repo.check(candidate, prep: true), [
-          contains('written only by core release prep'),
-          contains('written only by core release prep'),
+          'Core release prep cannot lower the root version from 1.2.3 to 1.2.0.',
         ]);
         expect(checkReleasePrepTrees(repo.root, repo.base, candidate), [
           contains('must bump the root version'),
@@ -1822,6 +1821,21 @@ exec "$REAL_GIT" "$@"
       expect(await repo.check(head, prep: true), [
         contains('pub.dev size limit'),
       ]);
+    },
+  );
+
+  test(
+    'event mode rejects a routed prep that only lowers pubspec.yaml',
+    () async {
+      final head = repo.commit({
+        'pubspec.yaml': 'name: llamadart\nversion: 1.2.2\n',
+      });
+      const problems = [
+        'Core release prep cannot lower the root version from 1.2.3 to 1.2.2.',
+      ];
+      expect(await repo.check(head), isEmpty);
+      expect(await repo.check(head, prep: true), problems);
+      expect(await repo.check(head, headRef: 'release/prep-1.2.2'), problems);
     },
   );
 
