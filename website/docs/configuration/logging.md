@@ -53,17 +53,17 @@ unaffected.
 
 ## Paths in native llama.cpp logs
 
-With llamadart-native `v1.1.1-5` or later, the wrapper's stderr logger
-redacts directory components from model, LoRA adapter, multimodal projector
-and bitmap load messages. The basenames remain visible whenever the configured
-native log level emits those messages.
+With llamadart-native `v1.1.1-6` or later, the wrapper's stderr logger
+redacts directory components from model, LoRA adapter, multimodal projector,
+bitmap and session-file load and save messages, and replaces speculative
+n-gram cache paths with `<ngram-cache-path>`. The basenames of the first five
+remain visible whenever the configured native log level emits those messages.
+`v1.1.1-5` redacts only model, LoRA adapter, projector and bitmap messages.
 
-Session and n-gram cache paths can still appear in native logs
-([llamadart-native#339](https://github.com/leehack/llamadart-native/issues/339)).
 Custom native log callbacks receive the original messages and need their own
 filtering. Dart-side `LlamaLogger` records and `LlamaModelException` messages
 can also contain local paths. Older custom runtimes and older Apple companion
-frameworks can still log the complete load paths.
+frameworks can still log the complete paths.
 
 ## Image generation runtime
 

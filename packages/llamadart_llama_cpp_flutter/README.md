@@ -33,7 +33,7 @@ dependencies:
   llamadart_llama_cpp_flutter: ^0.30.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.1.1-5`.
+The Apple SwiftPM manifest pins `leehack/llamadart-native@v1.1.1-6`.
 
 ## Requirements and limits
 

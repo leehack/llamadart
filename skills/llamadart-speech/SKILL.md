@@ -152,7 +152,7 @@ description: >-
     reference it designs a voice, guided by a `(description)` prefix in the
     text; speaker reference only with the speaker encoder; `maxFrames` caps
     runaway short prompts (160 ms per frame); request sampling validated but
-    unused; cannot stream PCM. 48 kHz, about 3.6 GB of files: use a desktop
+    unused; streams PCM from v1.1.1-6. 48 kHz, about 3.6 GB of files: use a desktop
     GPU; on a Pixel 9 Pro one sentence took minutes and about 5.8 GB of memory.
   - All but Qwen3-TTS are native llama.cpp only. LFM3-Audio and Soprano need
     llamadart-native v0.8.0 or later, Chatterbox and Pocket TTS v0.9.0, and
@@ -254,7 +254,7 @@ description: >-
     to `result.samples`. Use each chunk's `sampleRateHz` and `channelCount`
     for playback. Check `capabilities.supportsIncrementalAudio` first:
     `synthesize` throws `LlamaUnsupportedException` without it (Soprano,
-    Chatterbox, Kokoro, VoxCPM2, Web, native runtimes before llamadart-native `v1.0.0-1`, or
+    Chatterbox, Kokoro, VoxCPM2 before `v1.1.1-6`, Web, native runtimes before llamadart-native `v1.0.0-1`, or
     backends without a positive sample rate and channel count; see
     `incrementalAudioUnsupportedReason`). Qwen3-TTS chunks are about 5.76 s
     apart. Match events with `is`, not an exhaustive `switch`. No output

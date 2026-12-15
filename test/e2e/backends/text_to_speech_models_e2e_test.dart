@@ -149,6 +149,7 @@ const _specs = <_Spec>[
     adapter: VoxCpm2TtsAdapter(),
     sampleRateHz: 48000,
     supportsSpeakerReference: true,
+    streamsAudio: true,
   ),
 ];
 

@@ -1032,6 +1032,20 @@ symbols across all five architecture slices. The hook warns that the older
 framework lacks both fixes. Release preparation bumps the companion and sets
 its core floor to the first core release that accepts the new pin.
 
+The [`v1.1.1-6` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-6)
+keeps the same upstream commit and binding declarations. It strips directories
+from session-file paths, replaces speculative n-gram cache paths with
+`<ngram-cache-path>`, and reports VoxCPM2 PCM streaming. The published `v1.1.1-5`
+Apple companion (`0.30.0`) stays admitted through
+`llamaCppCompatibleAppleCompanionTags` with its exact XCFramework checksum. The
+two XCFrameworks export the same symbols in all five architecture slices
+(iOS arm64, iOS simulator arm64 and x86_64, macOS arm64 and x86_64), and the
+header archives differ only in comments. The hook warns that the older
+framework lacks the redaction and streaming, and VoxCPM2 `streamAudio` is
+refused with `LlamaUnsupportedException` there. Release preparation bumps the
+companion and sets its core floor to the first core release that accepts the
+new pin.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

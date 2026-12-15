@@ -13333,8 +13333,8 @@ class LlamaCppService {
     }
     if (capabilityFlags & _ttsCapabilityStreamingPcm == 0) {
       if (model == BackendTextToSpeechModel.voxCpm2) {
-        return 'VoxCPM2 streaming is disabled in llamadart-native: its '
-            'streamed PCM differs from plain synthesis '
+        return 'VoxCPM2 streaming is disabled in llamadart-native before '
+            'v1.1.1-6: its streamed PCM differs from plain synthesis '
             '(llamadart-native#300).';
       }
       return '${_ttsModelName(model)} decodes its audio only when synthesis '
