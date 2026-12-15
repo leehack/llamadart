@@ -26,7 +26,7 @@ class PreparationTest(unittest.TestCase):
         self.assertRegex(build_probe.HEADERS_SHA, r"^[a-f0-9]{64}$")
         self.assertEqual(
             build_probe.HEADERS_SHA,
-            "dac8c0427aae9ec3791aec89e98afc472a336ff7346cf74cc49859f8343e5724",
+            "a2ccfeba0e217f6a6b4b2b4140f31d6d147b99116bf35e673875c3600fe0598c",
         )
 
     def test_archive_traversal_and_links_fail(self):

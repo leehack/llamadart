@@ -51,6 +51,20 @@ above `debug` are never capped. An error thrown by the handler on a forwarded
 record is printed, not thrown. Web backends run on the main isolate and are
 unaffected.
 
+## Paths in native llama.cpp logs
+
+With llamadart-native `v1.1.1-5` or later, the wrapper's stderr logger
+redacts directory components from model, LoRA adapter, multimodal projector
+and bitmap load messages. The basenames remain visible whenever the configured
+native log level emits those messages.
+
+Session and n-gram cache paths can still appear in native logs
+([llamadart-native#339](https://github.com/leehack/llamadart-native/issues/339)).
+Custom native log callbacks receive the original messages and need their own
+filtering. Dart-side `LlamaLogger` records and `LlamaModelException` messages
+can also contain local paths. Older custom runtimes and older Apple companion
+frameworks can still log the complete load paths.
+
 ## Image generation runtime
 
 The opt-in `stable_diffusion` runtime logs through the same handler.

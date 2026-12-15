@@ -167,7 +167,7 @@ void main() {
       if (probePath != null) {
         final controlPath = '$probePath.control'.toNativeUtf8();
         try {
-          // Prove that native logging would expose the path through the old API.
+          // The bitmap API logs its basename, so stderr capture is exercised.
           expect(
             llama_dart_mtmd_bitmap_init_from_file(nullptr, controlPath.cast()),
             nullptr,
@@ -197,12 +197,10 @@ void main() {
         environment: {_nativeLogProbePath: mediaPath},
       );
       final nativeLog = result.stderr as String;
-      expect(nativeLog, contains('$mediaPath.control'));
-      expect(
-        nativeLog.replaceAll('$mediaPath.control', ''),
-        isNot(contains(mediaPath)),
-      );
       expect(result.exitCode, 0, reason: '${result.stdout}\n$nativeLog');
+      expect(nativeLog, contains('private.png.control'));
+      expect(nativeLog, isNot(contains(dir.path)));
+      expect(nativeLog, isNot(contains('private.png:')));
     }, skip: !Platform.isMacOS);
 
     Future<String> chatPromptAtMtmd(String prompt, int images) async {

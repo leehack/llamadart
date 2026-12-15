@@ -1022,6 +1022,16 @@ from its diagnostics. The regenerated bindings include
 and SwiftPM companion use the new artifact checksums. Companion version and
 dependency-floor changes are deferred to release preparation.
 
+The [`v1.1.1-5` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.1.1-5)
+keeps the same upstream commit and binding declarations. The wrapper's stderr
+logger strips directories from model, LoRA, projector and bitmap load paths.
+Carried patch 0011 rejects unsupported four-dimensional F16 matmuls in KleidiAI
+so the generic CPU kernel handles them. The published `v1.1.1-4` Apple companion
+remains ABI-compatible with the core. The two XCFrameworks export the same
+symbols across all five architecture slices. The hook warns that the older
+framework lacks both fixes. Release preparation bumps the companion and sets
+its core floor to the first core release that accepts the new pin.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

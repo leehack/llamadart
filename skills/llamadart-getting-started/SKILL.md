@@ -95,10 +95,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   Caller-owned cancel tokens remain unchanged; transfers stop cooperatively
   at their next checkpoint. Custom resolvers/managers must poll the linked
   token they receive, even though disposal no longer waits for their work.
-- Await `dispose()` before host shutdown. Killing a worker is not cooperative
-  cancellation. Reclaiming models/contexts created during a forced kill needs
-  owner API v1, supplied by the pinned `v1.1.1-4` runtime. Custom runtimes
-  without it retain that gap. Other raw allocations have separate limits.
+- Await `dispose()` before shutdown. Worker kills bypass cooperative cancellation.
+  Owner API v1 (included in `v1.1.1-5`) reclaims models and contexts on a forced
+  kill. Other raw allocations have separate limits.
+- Native `v1.1.1-5` keeps basenames in [load logs](https://llamadart.leehack.com/docs/configuration/logging)
+  and strips directories. The logging guide lists remaining path disclosures.
 - `LlamaBackend()` routes by model format: LiteRT-LM bundles run on LiteRT-LM
   and GGUF on llama.cpp. Native targets read the file header, so extensionless
   files load; a header contradicting the extension throws
