@@ -141,9 +141,10 @@ Key format-specific behavior and exceptions:
   `.litertlm` bundles support thinking.
 
 Inkling 1 and 2 have template fixtures for text, thinking and tool calling.
-Inkling 2 user-image prompt layout also has upstream parity fixtures. See
-the [multimodal guide](../guides/multimodal#inkling-2) for projector pairing.
-Real-model and backend qualification is pending.
+Inkling 2 Mini AD-IQ1_S passed text with separate reasoning on macOS arm64
+CPU with llamadart-native v1.1.1-5. The same model passed still-image OCR
+with its [matching Q8_0 projector](../guides/multimodal#inkling-2).
+Inkling 2 Metal and Web qualification is pending.
 
 ## Vision and audio
 

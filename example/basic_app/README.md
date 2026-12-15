@@ -210,6 +210,9 @@ dart run bin/llamadart_basic_example.dart \
   -p 'What is 17 + 25? Give only the number.'
 ```
 
+For Inkling 2 Mini text and still-image examples on macOS arm64 CPU, see
+the [pinned GGUF pair and runnable checks](https://llamadart.leehack.com/docs/maintainers/feature-validation#native-inkling-2-mini-chat).
+
 ### 5. Embedding Example
 
 Generate one or more embedding vectors from text input.

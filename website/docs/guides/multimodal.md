@@ -138,12 +138,16 @@ before producing a visible answer.
 
 ### Inkling 2
 
-For Inkling 2 still-image prompts, pair the text GGUF with the matching
-`inkling2v` BF16 projector for the same model variant. NVFP4 and MXFP8
-describe checkpoint or quantization variants of that family. Pass images as
-`LlamaImageContent` in a user message. Inkling rejects audio, video and typed
-tool-result content. The templates are tested against llama.cpp v1.1.1.
-Real-model CPU, Metal and Web qualification is pending.
+Pair the Inkling 2 text GGUF with an `inkling2v` projector for the same model
+variant. AtomicChat's `Inkling-2-Mini-AD-IQ1_S.gguf` and
+`mmproj-Inkling-2-Mini-Q8_0.gguf` passed still-image OCR on macOS arm64 CPU
+with llamadart-native v1.1.1-5. Pass the image as `LlamaImageContent` in a
+user message and keep default thinking for the tested route. See the
+[artifact hashes and runnable check](../maintainers/feature-validation#native-inkling-2-mini-chat).
+
+NVFP4 and MXFP8 describe checkpoint or quantization variants of the family.
+Inkling rejects audio, video and typed tool-result content. Metal and Web
+qualification is pending.
 
 ## LiteRT-LM bundle flow
 
