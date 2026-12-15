@@ -14,12 +14,12 @@ local fixtures.
 | `tool/git/safe_pr_head_update.dart` | Caller-supplied, validated `writer` identifier | Explicit CLI invocation | Required full SHA; all-zero means the ref must be absent | Validates exact ref and ancestry, then performs a normal push with an in-connection advertised-OID guard and exact-ref read-back |
 | `tool/testing/carry_readiness_evidence.dart refresh` | Caller-supplied, validated `writer` identifier | Explicit CLI invocation from `main` | Live PR head must equal the evidence head | Proves the clean merge against fetched `main`, then calls `SafePrHeadUpdate` |
 | `.github/workflows/sync_native_bindings.yml` | `github-actions-native-sync` using `GITHUB_TOKEN` | Maintainer `workflow_dispatch` | Exact automation ref from `git ls-remote`, rechecked by the helper | Builds on current `main`; fast-forwards either line when already integrated or performs a real merge that retains both lines and fails on conflicts, then invokes the guarded helper before using `gh pr` |
+| `.github/workflows/docs_version_cut.yml` | `github-actions-docs-cut` using `GITHUB_TOKEN` | Core release tag push | All-zero for `docscut-vX.Y.Z` branch creation | Uses the guarded helper to create the branch, then opens a PR to `main`. A retry can reuse an orphaned branch with the same parent and tree. |
 | `AGENTS.md` and `doc/testing_matrix.md` | Maintainer, contributor, or authorized agent named in `writer` | Manual PR creation or follow-up task | Exact verified PR head at the start of the mutation | Required to invoke the guarded helper; ordinary blind `git push` is not an authorized open-PR update path |
 | `CONTRIBUTING.md` | Contributor named in `writer`, using a credentialed fork remote | Initial fork-branch publication, then any update after the PR opens | All-zero for initial branch creation; exact verified fork-branch head for an open PR | Initial publication may invoke the helper with the all-zero expectation; every later open-PR update must invoke the helper with the observed full SHA |
 | `.github/dependabot.yml` | GitHub Dependabot | Weekly GitHub-managed schedule | Managed inside GitHub; not exposed to checkout-local code | Server-side creation/update of Dependabot PR branches; bounded but not enforced by the local helper |
 
-The repository also contains a direct HEAD-to-main push in
-`.github/workflows/docs_version_cut.yml`, tag creation in `release_on_prep_merge.yml` and
+The repository also contains tag creation in `release_on_prep_merge.yml` and
 `release_genkit_on_prep_merge.yml` (the latter creates only
 `genkit_llamadart-vX.Y.Z` tags),
 `tool/release/nonpublishing_auth_probe.py` diagnostic tag creation and cleanup,

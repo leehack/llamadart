@@ -473,11 +473,23 @@ rsync -a --delete \
   archives. CI's companion publish dry-run points the same override at the
   checkout; the real publish drops it.
 
-- `docs_version_cut.yml` reads the docs from the core release tag and
-  commits only the snapshot files in a worktree based on current `main`.
-  It pushes with `GITHUB_TOKEN`, which starts no CI or demo deployment.
-- `docs_pages.yml`: deploys docs to GitHub Pages after successful
-  `docs_version_cut.yml` runs (and can be manually triggered).
+- `docs_version_cut.yml` reads the docs from the core release tag and opens
+  a `docscut-vX.Y.Z` PR to `main` with only the generated snapshot files.
+  The Actions setting **Allow GitHub Actions to create and approve pull
+  requests** must be enabled. The workflow uses `GITHUB_TOKEN`, so GitHub
+  queues the PR's workflow runs for approval. Review the snapshot and select
+  **Approve workflows to run** on the PR. Then verify **Select affected
+  checks**, **Analyze & Lint** (which CI can skip for a docs-only diff),
+  **PR changelog**, and any other required checks before squashing.
+  [GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs) describe the approval step.
+- Use **Squash and merge** with the default subject
+  `docs: cut version X.Y.Z (#N)` and retain the PR body's `## Changelog` N/A
+  so the collector can account for the commit. This is a maintainer merge.
+  `docs_pages.yml` deploys on pushes to `main` that change the snapshot files
+  or `website/versions.json`. It can also be run manually on `main`.
+- Backport the PR-based snapshot writer to any active patch line before the
+  next patch release and before requiring PRs on `main`. GitHub runs the
+  snapshot workflow from the pushed tag, including tags on patch branches.
 - `ci.yml` (`deploy-chat-app`) and `laya_tetris_hf_static_deploy.yml`: the
   release-prep merge commit redeploys the hosted chat app and Laya Tetris
   demos. Each upload is skipped, without failing, only when a newer `main`
@@ -497,6 +509,7 @@ rsync -a --delete \
 - Verify `release_on_prep_merge.yml`, `publish_pubdev.yml`,
   `publish_companion_pubdev.yml` when relevant, `docs_version_cut.yml`, and
   `docs_pages.yml` all completed successfully.
+- Confirm the docs snapshot PR landed on `main`.
 - Verify pub.dev package page and API docs for the new version.
 - Verify the GitHub Release exists and is marked latest.
 - Verify docs version selector includes the new release.
@@ -587,8 +600,14 @@ must independently establish the actual previous target tip and review a
 case-specific repair and its collector impact. Keep the marker absent and the
 protected-changelog policy active during that review.
 
-If the docs snapshot workflow cannot push directly to `main`, create a PR
-branch in a worktree at current `origin/main`. From `website/` in a separate
+### Manual docs snapshot recovery
+
+Rerun the cut if PR creation failed after the branch was pushed. The cut
+reuses an orphaned branch if its parent and tree still match the generated
+snapshot, and reports the URL if a PR is already open. If the existing branch
+is stale or the PR conflicts after another cut lands, inspect and close the
+stale PR if present. Create a fresh PR branch in a worktree at current
+`origin/main`. From `website/` in a separate
 worktree at the release tag, run
 `dart run tool/cut_version.dart VERSION /absolute/path/to/main-worktree/website`.
 Commit `website/versions.json`, `website/versioned_docs/` and
@@ -667,8 +686,8 @@ same-repository PR recheck the protected changelogs. After removing
 `release-prep` from an ordinary branch, later title or label changes continue
 to apply the ordinary PR rules.
 
-A push to a target branch rechecks its open core release preps. Completion
-of **Docs Version Cut** rechecks open preps targeting `main`. Find
+A push to a target branch rechecks its open core release preps, including
+the push when a docs snapshot PR lands. Find
 **Verify release prep (#PR)** in the **PR changelog** run. Its log records the
 PR head and the tested base.
 GitHub Actions cache access is disabled for the verifier job, which runs

@@ -168,14 +168,13 @@ Writing docs:
 
 How changes reach GitHub Pages:
 
-- Ordinary pushes or merges to `main` do **not** deploy GitHub Pages.
-- **Tag-triggered release deployment:** Pushing a core `v*` tag triggers
-  `docs_version_cut.yml`, which snapshots the tag's `docs/` and `sidebars.json`
-  into a worktree based on `main` and pushes the snapshot to `main`.
-  `/docs/...` serves the highest released version. When
-  `docs_version_cut.yml` completes successfully
-  (`workflow_run`), `docs_pages.yml` builds the site with
-  `./tool/docs/build_site.sh` and deploys it to GitHub Pages.
+- **Release deployment** begins with a core release tag.
+  `docs_version_cut.yml` opens a PR with the tag's docs snapshot.
+  After the maintainer approves the PR workflows and squashes the PR,
+  the change to `website/versions.json` on `main` triggers `docs_pages.yml`.
+  It builds with `./tool/docs/build_site.sh` and deploys to GitHub Pages.
+  `/docs/...` serves the highest released version. Follow the
+  [release checklist](./release-workflow) for the approval and merge steps.
 - **Manual deployment:** Triggering `docs_pages.yml` via `workflow_dispatch` on
   `main` builds and deploys the current default branch to GitHub Pages,
   publishing `/docs/next/...` from `website/docs/` alongside existing

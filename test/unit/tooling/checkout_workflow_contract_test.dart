@@ -124,13 +124,25 @@ void main() {
     );
   });
 
-  test('workflow-run docs checkout cannot select triggering fork code', () {
+  test('Pages builds only from main after a docs snapshot lands', () {
     final config = workflow('docs_pages');
-    expect(config['on']['workflow_run']['workflows'], ['Docs Version Cut']);
+    expect(config['on'], {
+      'push': {
+        'branches': ['main'],
+        'paths': [
+          'website/versions.json',
+          'website/versioned_docs/**',
+          'website/versioned_sidebars/**',
+        ],
+      },
+      'workflow_dispatch': null,
+    });
+    expect(config['jobs']['build']['if'], "github.ref == 'refs/heads/main'");
     final inputs = checkouts(config).single['with'] as YamlMap;
     expect(inputs.containsKey('ref'), isFalse);
     expect(inputs.containsKey('repository'), isFalse);
     expect(inputs['fetch-depth'], 0);
+    expect(inputs['persist-credentials'], isFalse);
   });
 
   test('all checkouts use v7 without opting out of the unsafe fork guard', () {

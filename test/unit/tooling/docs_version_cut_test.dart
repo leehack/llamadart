@@ -7,11 +7,14 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../../tool/release/pr_changelog.dart';
+
 const _script = 'tool/release/reopen_unreleased_changelog.dart';
 const _workflow = '.github/workflows/docs_version_cut.yml';
 const _docsChangelog = 'website/docs/changelog/recent-releases.md';
 const _versionedDocs = 'website/versioned_docs';
 const _versions = 'website/versions.json';
+const _branch = 'docscut-v1.0.0';
 const _posixOnly = 'runs the workflow step under a POSIX Bash runtime';
 
 const _released = '## 1.0.0\n\n- Shipped.\n\n## 0.9.0\n\n- Older.\n';
@@ -35,27 +38,54 @@ void main() {
       expect(source, isNot(contains('git add CHANGELOG.md')));
     });
 
+    test('the Actions token opens a PR eligible for the required checks', () {
+      final config = loadYaml(_read(_workflow)) as YamlMap;
+      expect(config['permissions'], {
+        'contents': 'write',
+        'pull-requests': 'write',
+      });
+      final steps = config['jobs']['cut-version']['steps'] as YamlList;
+      expect(steps.last['env'], {'GH_TOKEN': r'${{ github.token }}'});
+      for (final entry in {
+        'ci': {
+          'changes': 'Select affected checks',
+          'analyze': 'Analyze & Lint',
+        },
+        'pr_changelog': {'changelog': 'PR changelog'},
+      }.entries) {
+        final source =
+            loadYaml(_read('.github/workflows/${entry.key}.yml')) as YamlMap;
+        final pr = source['on']['pull_request'] as YamlMap;
+        expect(pr['branches'], contains('main'));
+        expect(pr['types'], contains('opened'));
+        for (final job in entry.value.entries) {
+          expect(source['jobs'][job.key]['name'], job.value);
+        }
+      }
+    });
+
     group('snapshot steps', () {
       late Directory root;
       late _Origin origin;
       setUp(() {
-        root = Directory.systemTemp.createTempSync('docs-cut-step-');
+        root = Directory.systemTemp.createTempSync('docscut-step-');
         origin = _Origin.create(root);
       });
       tearDown(() => root.deleteSync(recursive: true));
 
-      test('cuts only versioned docs in one commit', () {
+      test('opens a PR with one snapshot commit and leaves main intact', () {
         final before = origin.mainSha();
         final result = origin.runSteps();
         expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
 
-        expect(origin.git(['rev-parse', 'main~1']), before);
+        expect(origin.mainSha(), before);
+        expect(origin.git(['rev-parse', '$_branch^']), before);
         expect(
-          origin.git(['log', '-1', '--format=%s', 'main']),
+          origin.git(['log', '-1', '--format=%s', _branch]),
           'docs: cut version 1.0.0',
         );
         expect(
-          origin.git(['show', '--name-only', '--format=', 'main']).split('\n'),
+          origin.git(['show', '--name-only', '--format=', _branch]).split('\n'),
           unorderedEquals([
             '$_versionedDocs/version-1.0.0/index.md',
             '$_versionedDocs/version-1.0.0/changelog/recent-releases.md',
@@ -64,29 +94,87 @@ void main() {
           ]),
         );
         expect(
-          origin.mainFile('$_versionedDocs/version-1.0.0/index.md'),
+          origin.branchFile(_branch, '$_versionedDocs/version-1.0.0/index.md'),
           '# 1.0.0\n',
         );
-        expect(origin.mainFile(_versions), '[\n  "1.0.0",\n  "0.9.0"\n]\n');
         expect(
-          origin.mainFile(
+          origin.branchFile(_branch, _versions),
+          '[\n  "1.0.0",\n  "0.9.0"\n]\n',
+        );
+        expect(
+          origin.branchFile(
+            _branch,
             'website/versioned_sidebars/version-1.0.0-sidebars.json',
           ),
           '{\n  "docsSidebar": [\n    "index"\n  ]\n}\n',
         );
-        expect(origin.mainFile('CHANGELOG.md'), _released);
-        expect(origin.mainFile(_docsChangelog), '$_docsIntro$_released');
+        expect(origin.branchFile(_branch, 'CHANGELOG.md'), _released);
+        expect(
+          origin.branchFile(_branch, _docsChangelog),
+          '$_docsIntro$_released',
+        );
+        final body = origin.pullRequestBody(_branch).readAsStringSync();
+        expect(body, contains('`v1.0.0`'));
+        expect(parsePrChangelog(body).reason, isNotEmpty);
+        expect(
+          root.listSync().whereType<Directory>().where(
+            (item) => item.path.startsWith('${root.path}/docscut-'),
+          ),
+          isEmpty,
+        );
       });
 
-      test('a rerun after the cut pushes nothing', () {
+      test('a rerun reuses the existing PR without moving its head', () {
         expect(origin.runSteps().exitCode, 0);
-        final cut = origin.mainSha();
-
+        final cut = origin.git(['rev-parse', _branch]);
+        origin.commitToMain({'README.md': 'Later main commit.\n'});
+        final before = origin.mainSha();
         final rerun = origin.runSteps();
         expect(rerun.exitCode, 0, reason: '${rerun.stdout}${rerun.stderr}');
-        expect(rerun.stdout, contains('Nothing to push.'));
+        expect(rerun.stdout, contains('Docs snapshot PR already open:'));
+        expect(origin.git(['rev-parse', _branch]), cut);
+        expect(origin.mainSha(), before);
+      });
+
+      test('a rerun after the cut lands pushes nothing', () {
+        expect(origin.runSteps().exitCode, 0);
+        origin.landSnapshot(_branch);
+        final cut = origin.mainSha();
+        final landed = origin.git(['show', '-s', '--format=%b', cut]);
+        expect(parseLandedPrChangelog(landed).reason, isNotEmpty);
+        final rerun = origin.runSteps();
+        expect(rerun.exitCode, 0, reason: '${rerun.stdout}${rerun.stderr}');
+        expect(rerun.stdout, contains('Docs snapshot 1.0.0 already exists'));
         expect(origin.mainSha(), cut);
       });
+
+      for (final advanceMain in [false, true]) {
+        test('retries an orphaned branch when main advanced: $advanceMain', () {
+          final failed = origin.runSteps(failPrCreate: true);
+          expect(failed.exitCode, isNonZero);
+          expect(failed.stderr, contains('Simulated PR creation failure'));
+          expect(origin.pullRequestBody(_branch).existsSync(), isFalse);
+          final orphan = origin.git(['rev-parse', _branch]);
+          if (advanceMain) {
+            origin.commitToMain({'README.md': 'Later main commit.\n'});
+          }
+          final before = origin.mainSha();
+          final retried = origin.runSteps();
+          if (advanceMain) {
+            expect(retried.exitCode, isNonZero);
+            expect(retried.stderr, contains('differs from the snapshot'));
+          } else {
+            expect(
+              retried.exitCode,
+              0,
+              reason: '${retried.stdout}${retried.stderr}',
+            );
+          }
+          expect(origin.pullRequestBody(_branch).existsSync(), !advanceMain);
+          expect(origin.git(['rev-parse', _branch]), orphan);
+          expect(origin.mainSha(), before);
+        });
+      }
 
       test(
         'the frozen release workflow still invokes a zero-write command',
@@ -117,18 +205,22 @@ void main() {
         final result = origin.runSteps();
         expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
 
-        expect(origin.git(['rev-parse', 'main~1']), before);
+        expect(origin.mainSha(), before);
+        expect(origin.git(['rev-parse', '$_branch^']), before);
         expect(
-          origin.git(['show', '--name-only', '--format=', 'main']),
+          origin.git(['show', '--name-only', '--format=', _branch]),
           isNot(contains('CHANGELOG.md')),
         );
-        expect(origin.mainFile('CHANGELOG.md'), pending);
-        expect(origin.mainFile(_docsChangelog), '$_docsIntro$pending');
+        expect(origin.branchFile(_branch, 'CHANGELOG.md'), pending);
+        expect(
+          origin.branchFile(_branch, _docsChangelog),
+          '$_docsIntro$pending',
+        );
       });
 
       for (final rewrite in [false, true]) {
         final action = rewrite ? 'is rewritten' : 'advances';
-        test('refuses to push when main $action after fetch', () {
+        test('publishes no branch when main $action during the cut', () {
           final replacement = origin.git([
             'commit-tree',
             'main^{tree}',
@@ -141,12 +233,15 @@ void main() {
           final result = origin.runSteps(moveMainTo: replacement);
 
           expect(result.exitCode, isNonZero);
-          expect(result.stderr, contains('[rejected]'));
+          expect(result.stderr, contains('main moved while cutting docs'));
           expect(origin.mainSha(), replacement);
+          expect(origin.git(['branch', '--list', _branch]), isEmpty);
+          expect(origin.pullRequestBody(_branch).existsSync(), isFalse);
         });
       }
 
       test('cuts a diverged patch into current main from the tag bytes', () {
+        const branch = 'docscut-v0.9.1';
         const patch = '## 0.9.1\n\n- Patched.\n';
         origin.tagPatch('v0.9.1', {
           'CHANGELOG.md': patch,
@@ -160,13 +255,14 @@ void main() {
 
         final result = origin.runSteps(tag: 'v0.9.1');
         expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-        expect(origin.git(['rev-parse', 'main~1']), before);
+        expect(origin.mainSha(), before);
+        expect(origin.git(['rev-parse', '$branch^']), before);
         expect(
-          origin.git(['log', '-1', '--format=%s', 'main']),
+          origin.git(['log', '-1', '--format=%s', branch]),
           'docs: cut version 0.9.1',
         );
         expect(
-          origin.git(['show', '--name-only', '--format=', 'main']).split('\n'),
+          origin.git(['show', '--name-only', '--format=', branch]).split('\n'),
           unorderedEquals([
             '$_versionedDocs/version-0.9.1/index.md',
             '$_versionedDocs/version-0.9.1/changelog/recent-releases.md',
@@ -174,23 +270,28 @@ void main() {
             _versions,
           ]),
         );
-        expect(origin.mainFile('pubspec.yaml'), 'version: 1.0.0\n');
-        expect(origin.mainFile('CHANGELOG.md'), _released);
-        expect(origin.mainFile(_docsChangelog), '$_docsIntro$_released');
-        expect(origin.mainFile('website/docs/index.md'), '# 1.0.0\n');
+        expect(origin.branchFile(branch, 'pubspec.yaml'), 'version: 1.0.0\n');
+        expect(origin.branchFile(branch, 'CHANGELOG.md'), _released);
         expect(
-          origin.mainFile('$_versionedDocs/version-0.9.1/index.md'),
+          origin.branchFile(branch, _docsChangelog),
+          '$_docsIntro$_released',
+        );
+        expect(origin.branchFile(branch, 'website/docs/index.md'), '# 1.0.0\n');
+        expect(
+          origin.branchFile(branch, '$_versionedDocs/version-0.9.1/index.md'),
           '# Patch tag\n',
         );
         expect(
-          origin.mainFile(
+          origin.branchFile(
+            branch,
             '$_versionedDocs/version-0.9.1/changelog/recent-releases.md',
           ),
           '$_docsIntro$patch',
         );
         expect(
           jsonDecode(
-            origin.mainFile(
+            origin.branchFile(
+              branch,
               'website/versioned_sidebars/version-0.9.1-sidebars.json',
             ),
           ),
@@ -198,15 +299,11 @@ void main() {
             'docsSidebar': ['patch'],
           },
         );
-        expect(jsonDecode(origin.mainFile(_versions)), [
+        expect(jsonDecode(origin.branchFile(branch, _versions)), [
           '1.0.0',
           '0.9.1',
           '0.9.0',
         ]);
-        final cut = origin.mainSha();
-        final rerun = origin.runSteps(tag: 'v0.9.1');
-        expect(rerun.exitCode, 0, reason: '${rerun.stdout}${rerun.stderr}');
-        expect(origin.mainSha(), cut);
       });
 
       test('refuses a half-written snapshot on main', () {
@@ -311,6 +408,7 @@ class _Origin {
       for (final path in [
         'website/tool/cut_version.dart',
         'website/lib/src/tooling/version_cut.dart',
+        'tool/git/safe_pr_head_update.dart',
       ])
         path: _read(path),
     });
@@ -336,7 +434,24 @@ class _Origin {
 
   String mainSha() => git(['rev-parse', 'main']);
 
-  String mainFile(String path) => git(['show', 'main:$path'], trim: false);
+  String branchFile(String branch, String path) =>
+      git(['show', '$branch:$path'], trim: false);
+
+  File pullRequestBody(String branch) => File('${root.path}/$branch.md');
+
+  void landSnapshot(String branch) {
+    seed.git(['fetch', '-q', 'origin', branch]);
+    seed.git(['merge', '--squash', 'FETCH_HEAD']);
+    seed.git([
+      'commit',
+      '-q',
+      '-m',
+      'docs: cut version 1.0.0 (#1)',
+      '-m',
+      pullRequestBody(branch).readAsStringSync(),
+    ]);
+    seed.git(['push', '-q', 'origin', 'main']);
+  }
 
   void commitToMain(Map<String, String> files) {
     seed.commit(files);
@@ -351,7 +466,11 @@ class _Origin {
     seed.git(['checkout', '-q', 'main']);
   }
 
-  ProcessResult runSteps({String tag = 'v1.0.0', String? moveMainTo}) {
+  ProcessResult runSteps({
+    String tag = 'v1.0.0',
+    String? moveMainTo,
+    bool failPrCreate = false,
+  }) {
     final checkout = _Repo(
       Directory('${root.path}/run${_runs++}'),
       seed.environment,
@@ -368,14 +487,38 @@ class _Origin {
     final dart = File('${bin.path}/dart')
       ..writeAsStringSync(r'''#!/usr/bin/env bash
 set -euo pipefail
-[[ "$1" == run ]]
-shift
-if [[ -n "${MOVE_MAIN_TO:-}" ]]; then
-  git --git-dir="$ORIGIN_GIT_DIR" update-ref refs/heads/main "$MOVE_MAIN_TO"
+if [[ "$1" == run ]]; then
+  shift
+  if [[ -n "${MOVE_MAIN_TO:-}" ]]; then
+    git --git-dir="$ORIGIN_GIT_DIR" update-ref refs/heads/main "$MOVE_MAIN_TO"
+  fi
 fi
 exec "$REAL_DART" --packages="$PACKAGE_CONFIG" "$@"
 ''');
-    final chmod = Process.runSync('chmod', ['+x', dart.path]);
+    final gh = File('${bin.path}/gh')
+      ..writeAsStringSync(r'''#!/usr/bin/env bash
+set -euo pipefail
+branch="docscut-$GITHUB_REF_NAME"
+body="$RUNNER_TEMP/$branch.md"
+case "$*" in
+  "api --method GET repos/owner/repo/pulls -f base=main -f state=open -f head=owner:$branch --jq .[0].html_url // empty")
+    if [[ -f "$body" ]]; then
+      printf '%s\n' 'https://github.com/owner/repo/pull/1'
+    fi
+    ;;
+  "pr create --repo owner/repo --base main --head $branch --title docs: cut version ${GITHUB_REF_NAME#v} --body-file -")
+    git --git-dir="$ORIGIN_GIT_DIR" show-ref --verify --quiet "refs/heads/$branch"
+    [[ ! -e "$body" ]]
+    if [[ "$FAIL_PR_CREATE" == 'true' ]]; then
+      echo 'Simulated PR creation failure' >&2
+      exit 1
+    fi
+    cat > "$body"
+    ;;
+  *) echo "Unexpected gh arguments: $*" >&2; exit 64 ;;
+esac
+''');
+    final chmod = Process.runSync('chmod', ['+x', dart.path, gh.path]);
     expect(chmod.exitCode, 0, reason: '${chmod.stderr}');
 
     final steps =
@@ -401,14 +544,18 @@ exec "$REAL_DART" --packages="$PACKAGE_CONFIG" "$@"
       environment: {
         ...seed.environment,
         'GITHUB_REF_NAME': tag,
+        'GITHUB_REPOSITORY': 'owner/repo',
+        'GITHUB_RUN_ID': '123',
+        'GITHUB_RUN_ATTEMPT': '$_runs',
+        'GITHUB_WORKSPACE': checkout.directory.path,
         'PATH': '${bin.path}:${Platform.environment['PATH']}',
         'REAL_DART': Platform.resolvedExecutable,
         'PACKAGE_CONFIG': config.path,
         'TMPDIR': root.path,
-        if (moveMainTo != null) ...{
-          'MOVE_MAIN_TO': moveMainTo,
-          'ORIGIN_GIT_DIR': '${root.path}/origin.git',
-        },
+        'RUNNER_TEMP': root.path,
+        'ORIGIN_GIT_DIR': '${root.path}/origin.git',
+        'FAIL_PR_CREATE': '$failPrCreate',
+        'MOVE_MAIN_TO': ?moveMainTo,
       },
     );
   }
