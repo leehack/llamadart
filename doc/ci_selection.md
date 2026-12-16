@@ -589,7 +589,7 @@ compares its tip with the artifact's commit:
 | `main` since the artifact's commit | Outcome |
 |---|---|
 | Unchanged | Upload and verify. |
-| Only commits that would not select Web Chat on their own, such as a docs version cut | Upload and verify; a notice names `main`'s tip. |
+| Only commits that would not select Web Chat on their own, such as a docs-only change | Upload and verify; a notice names `main`'s tip. |
 | Web Chat inputs differ at `main`'s tip | Superseded: upload and verification are skipped, the job passes, and a notice plus the job summary name `main`'s tip and the changed inputs. |
 | Web Chat inputs changed and then restored | Upload and verify; the artifact matches `main`'s inputs. Git records no push boundaries, so this holds even when the change had its own deploy run. |
 | `main` no longer contains the commit, or the fetch fails | The job fails. |
@@ -627,8 +627,7 @@ below to rebuild, test and deploy it.
 that changes chat app inputs starts its own run, whose upload waits for the
 current deployment to finish. The Laya Tetris deploy keeps its separate
 cancelling group. An input change pushed with `GITHUB_TOKEN` starts no workflow
-and stays undeployed until the next run; today only the docs version cut pushes
-that way, and it changes no demo input.
+and stays undeployed until the next run.
 
 CI retains each `main` run when a newer push arrives. A later push that does
 not select Web Chat leaves the earlier run eligible to finish and deploy,

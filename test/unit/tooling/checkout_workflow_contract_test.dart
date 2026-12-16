@@ -124,20 +124,30 @@ void main() {
     );
   });
 
-  test('Pages builds only from main after a docs snapshot lands', () {
+  test('Pages builds main after a publish or a website change', () {
     final config = workflow('docs_pages');
     expect(config['on'], {
+      'workflow_run': {
+        'workflows': ['Publish to pub.dev'],
+        'types': ['completed'],
+      },
       'push': {
         'branches': ['main'],
         'paths': [
-          'website/versions.json',
-          'website/versioned_docs/**',
-          'website/versioned_sidebars/**',
+          'website/**',
+          'tool/docs/**',
+          '.github/workflows/docs_pages.yml',
         ],
       },
       'workflow_dispatch': null,
     });
-    expect(config['jobs']['build']['if'], "github.ref == 'refs/heads/main'");
+    expect(
+      config['jobs']['build']['if'],
+      "github.ref == 'refs/heads/main' && "
+      "(github.event_name != 'workflow_run' || "
+      "(github.event.workflow_run.conclusion == 'success' && "
+      "github.event.workflow_run.event == 'push'))",
+    );
     final inputs = checkouts(config).single['with'] as YamlMap;
     expect(inputs.containsKey('ref'), isFalse);
     expect(inputs.containsKey('repository'), isFalse);

@@ -10,14 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tool/ci'))
 import deploy_guard as guard
 
-DOCS_CUT = ['website/versions.json', 'website/versioned_docs/version-1.2.3/intro.md',
-            'website/versioned_sidebars/version-1.2.3-sidebars.json']
+DOCS_ONLY = ['website/docs/intro.md', 'website/sidebars.json',
+             'website/version_overrides/1.2.3/sidebars.json']
 
 
 class InputTest(unittest.TestCase):
-    def test_docs_cut_and_root_tests_change_no_demo_inputs(self):
+    def test_docs_and_root_tests_change_no_demo_inputs(self):
         for demo in guard.DEMOS:
-            for path in [*DOCS_CUT, 'CHANGELOG.md', 'test/unit/core/some_test.dart']:
+            for path in [*DOCS_ONLY, 'CHANGELOG.md', 'test/unit/core/some_test.dart']:
                 self.assertFalse(guard.is_input(demo, path), (demo, path))
 
     def test_each_demo_follows_its_own_deploy_trigger(self):
@@ -105,20 +105,20 @@ class HistoryTest(unittest.TestCase):
             self.assertNotIn('::', result.stdout)
             self.assertIn(self.deploy_sha, summary)
 
-    def test_release_commit_still_deploys_after_the_docs_cut(self):
-        cut = self.commit({name: 'snapshot' for name in DOCS_CUT})
+    def test_release_commit_still_deploys_after_a_docs_only_commit(self):
+        docs = self.commit({name: 'snapshot' for name in DOCS_ONLY})
         for demo in guard.DEMOS:
             # The stand-in token must not disturb a fetch from another host.
             result, output, summary = self.run_guard(demo, GH_TOKEN='not-a-real-token')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(output, 'deploy=true\n')
             self.assertIn('::notice title=Deploying behind main::', result.stdout)
-            self.assertIn(cut, result.stdout)
-            self.assertIn(cut, summary)
+            self.assertIn(docs, result.stdout)
+            self.assertIn(docs, summary)
             self.assertNotIn('not-a-real-token', result.stdout + result.stderr + summary)
 
     def test_newer_demo_input_supersedes_without_failing(self):
-        self.commit({name: 'snapshot' for name in DOCS_CUT})
+        self.commit({name: 'snapshot' for name in DOCS_ONLY})
         newer = self.commit({'lib/llamadart.dart': 'new'})
         for demo in guard.DEMOS:
             result, output, summary = self.run_guard(demo)

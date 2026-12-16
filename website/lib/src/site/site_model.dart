@@ -61,7 +61,8 @@ class DocVersion {
 
 /// Every docs version the site serves, loaded from the Docusaurus-compatible
 /// layout: `docs/` + `sidebars.json` for the next release, and
-/// `versioned_docs/`, `versioned_sidebars/` and `versions.json` for releases.
+/// `versioned_docs/`, `versioned_sidebars/` and `versions.json` for releases,
+/// which `tool/materialize_versions.dart` builds from the release tags.
 class SiteModel {
   SiteModel(this.versions)
     : _byPrefixLength = [...versions]
@@ -94,8 +95,14 @@ class SiteModel {
   /// newest n archived releases, for faster local iteration.
   factory SiteModel.load(String root, {int? archivedLimit}) {
     archivedLimit ??= int.tryParse(Platform.environment['DOCS_ARCHIVED'] ?? '');
-    final names = (_readJson(p.join(root, 'versions.json')) as List)
-        .cast<String>();
+    final versionsPath = p.join(root, 'versions.json');
+    if (!File(versionsPath).existsSync()) {
+      throw StateError(
+        '$versionsPath is missing. It is built from the release tags: run '
+        '`dart run tool/materialize_versions.dart` in website/.',
+      );
+    }
+    final names = (_readJson(versionsPath) as List).cast<String>();
     if (names.isEmpty) {
       throw const FormatException('versions.json lists no released version.');
     }

@@ -24,6 +24,15 @@ void main() {
       expect(fixture.calls, fixture.expectedCalls());
     });
 
+    test('requires DOCS_REQUIRE_VERSION from the materializer', () async {
+      final result = await fixture.run(
+        const [],
+        environment: {'DOCS_REQUIRE_VERSION': '1.2.3'},
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      expect(fixture.calls, fixture.expectedCalls(require: '1.2.3'));
+    });
+
     for (final port in ['1', '43831', '65535']) {
       test('forwards port $port only to the Jaspr build', () async {
         final result = await fixture.run(['--port', port]);
@@ -100,19 +109,24 @@ class _BuildSiteFixture {
   late final File script;
   late final File log;
 
-  Future<ProcessResult> run(List<String> args) => Process.run(
+  Future<ProcessResult> run(
+    List<String> args, {
+    Map<String, String> environment = const {},
+  }) => Process.run(
     'bash',
     [script.path, ...args],
     workingDirectory: root.path,
     environment: {
       'PATH': '${bin.path}:${Platform.environment['PATH']}',
       'CALL_LOG': log.path,
+      'DOCS_REQUIRE_VERSION': '',
+      ...environment,
     },
   );
 
   List<String> get calls => log.readAsLinesSync();
 
-  List<String> expectedCalls({String? port}) => [
+  List<String> expectedCalls({String? port, String? require}) => [
     ..._call('dart', observability, ['pub', 'get']),
     ..._call('dart', observability, [
       'format',
@@ -123,6 +137,11 @@ class _BuildSiteFixture {
     ..._call('dart', observability, ['analyze', '--fatal-infos']),
     ..._call('dart', observability, ['test', '-p', 'vm']),
     ..._call('dart', website, ['pub', 'get']),
+    ..._call('dart', website, [
+      'run',
+      'tool/materialize_versions.dart',
+      if (require != null) ...['--require', require],
+    ]),
     ..._call('dart', website, [
       'run',
       'jaspr_cli:jaspr',

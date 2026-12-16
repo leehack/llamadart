@@ -18,7 +18,7 @@ Minor plan [#NNN](<URL>).
   `dart tool/release/patch_branch.dart parity --line M.m --branch origin/release/M.m.x --main origin/main`.
 - [ ] Prep PR against `release/M.m.x` [#N](<URL>).
 - [ ] Verify core and applicable companion packages on pub.dev, the GitHub
-  Release, the docs cut on `main`, and the deployed docs.
+  Release and the deployed docs.
 - [ ] Record whether Genkit needs a new core floor on `main`. Link the PR if needed.
 
 ### Deferred fixes

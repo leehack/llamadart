@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Jaspr docs site into website/build/jaspr and fails on broken
-# internal links. Needs Dart (the pinned Flutter SDK) and Node.js for npx.
+# internal links. Needs Dart (the pinned Flutter SDK), Node.js for npx and every
+# release tag (`git fetch --tags`). DOCS_REQUIRE_VERSION fails the build when
+# that released version is missing.
 set -euo pipefail
 
 usage() {
@@ -39,6 +41,10 @@ cd "$WEBSITE_DIR"
 
 echo "[docs] Resolving website dependencies"
 dart pub get
+
+echo "[docs] Building released docs from the release tags"
+dart run tool/materialize_versions.dart \
+  ${DOCS_REQUIRE_VERSION:+--require "$DOCS_REQUIRE_VERSION"}
 
 echo "[docs] Building Jaspr site"
 dart run jaspr_cli:jaspr build "$@"

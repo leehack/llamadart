@@ -1,6 +1,6 @@
 ---
 title: Release checklist
-description: Use this checklist to cut a llamadart release, snapshot docs, and verify the published artifacts afterward.
+description: Use this checklist to cut a llamadart release and verify the published artifacts afterward.
 ---
 
 Use this checklist when releasing `llamadart`. The independently versioned
@@ -11,8 +11,7 @@ companion and is not released by this checklist.
 
 **Rollout status.** Before the first patch from a branch cut before this
 rollout, backport the [patch guards](https://github.com/leehack/llamadart/pull/2252),
-[branch-aware changelog collector](https://github.com/leehack/llamadart/pull/2258),
-[docs cut](https://github.com/leehack/llamadart/pull/2259), and
+[branch-aware changelog collector](https://github.com/leehack/llamadart/pull/2258), and
 [workflow wiring](https://github.com/leehack/llamadart/pull/2265) to
 `release/M.m.x`. The
 [patch changelog import](https://github.com/leehack/llamadart/pull/2266)
@@ -303,6 +302,7 @@ or use a versioned release-prep branch name such as `release/prep-0.8.12` or
 repository secret containing a fine-scoped PAT or GitHub App token that can push
 tags and trigger tag-based workflows. Do not use the default `GITHUB_TOKEN` for
 this step because GitHub suppresses most workflow runs caused by that token.
+The tag push starts `publish_pubdev.yml`, whose success also deploys the docs.
 Prefer a GitHub App token or fine-scoped PAT with only the repository permissions
 needed to create tags, and rotate it on a regular maintainer cadence. Never echo
 the token or derived credential-bearing URLs in workflow logs.
@@ -473,27 +473,18 @@ rsync -a --delete \
   archives. CI's companion publish dry-run points the same override at the
   checkout; the real publish drops it.
 
-- `docs_version_cut.yml` reads the docs from the core release tag and opens
-  a `docscut-vX.Y.Z` PR to `main` with only the generated snapshot files.
-  The Actions setting **Allow GitHub Actions to create and approve pull
-  requests** must be enabled. The workflow uses `GITHUB_TOKEN`, so GitHub
-  queues the PR's workflow runs for approval. Review the snapshot and select
-  **Approve workflows to run** on the PR. Then verify **Select affected
-  checks**, **Analyze & Lint** (which CI can skip for a docs-only diff),
-  **PR changelog**, and any other required checks before squashing.
-  [GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs) describe the approval step.
-- Use **Squash and merge** with the default subject
-  `docs: cut version X.Y.Z (#N)` and retain the PR body's `## Changelog` N/A
-  so the collector can account for the commit. This is a maintainer merge.
-  `docs_pages.yml` deploys on pushes to `main` that change the snapshot files
-  or `website/versions.json`. It can also be run manually on `main`.
-- Backport the PR-based snapshot writer to any active patch line before the
-  next patch release and before requiring PRs on `main`. GitHub runs the
-  snapshot workflow from the pushed tag, including tags on patch branches.
+- `docs_pages.yml` builds `main` and deploys the docs after a successful
+  `publish_pubdev.yml` run, on pushes to `main` that change `website/**`,
+  `tool/docs/**` or the workflow, and by hand. Released versions come from the
+  release tags, so a release needs no docs commit or PR. After a publish it
+  fails instead of deploying without the published version.
+- A tag from a branch that still has `docs_version_cut.yml` starts that
+  workflow. It fails, because `main` no longer commits `versions.json`; ignore
+  the run, or delete the workflow from the patch branch.
 - `ci.yml` (`deploy-chat-app`) and `laya_tetris_hf_static_deploy.yml`: the
   release-prep merge commit redeploys the hosted chat app and Laya Tetris
   demos. Each upload is skipped, without failing, only when a newer `main`
-  commit changes that demo's inputs; the docs snapshot commit does not.
+  commit changes that demo's inputs.
 - `release_on_prep_merge.yml` runs after a release-prep PR is merged into
   `main` or `release/M.m.x`. It validates the version, pushes the core tag,
   waits for pub.dev, publishes any missing companion versions, and confirms
@@ -507,9 +498,8 @@ rsync -a --delete \
 ## 4. Post-release verification
 
 - Verify `release_on_prep_merge.yml`, `publish_pubdev.yml`,
-  `publish_companion_pubdev.yml` when relevant, `docs_version_cut.yml`, and
-  `docs_pages.yml` all completed successfully.
-- Confirm the docs snapshot PR landed on `main`.
+  `publish_companion_pubdev.yml` when relevant, and `docs_pages.yml` all
+  completed successfully.
 - Verify pub.dev package page and API docs for the new version.
 - Verify the GitHub Release exists and is marked latest.
 - Verify docs version selector includes the new release.
@@ -600,20 +590,6 @@ must independently establish the actual previous target tip and review a
 case-specific repair and its collector impact. Keep the marker absent and the
 protected-changelog policy active during that review.
 
-### Manual docs snapshot recovery
-
-Rerun the cut if PR creation failed after the branch was pushed. The cut
-reuses an orphaned branch if its parent and tree still match the generated
-snapshot, and reports the URL if a PR is already open. If the existing branch
-is stale or the PR conflicts after another cut lands, inspect and close the
-stale PR if present. Create a fresh PR branch in a worktree at current
-`origin/main`. From `website/` in a separate
-worktree at the release tag, run
-`dart run tool/cut_version.dart VERSION /absolute/path/to/main-worktree/website`.
-Commit `website/versions.json`, `website/versioned_docs/` and
-`website/versioned_sidebars/` in the PR worktree. Open a PR to `main` with
-a specific changelog N/A.
-
 ## Collect and review core release notes
 
 Use the approved release version, its previous core tag and the exact
@@ -686,8 +662,7 @@ same-repository PR recheck the protected changelogs. After removing
 `release-prep` from an ordinary branch, later title or label changes continue
 to apply the ordinary PR rules.
 
-A push to a target branch rechecks its open core release preps, including
-the push when a docs snapshot PR lands. Find
+A push to a target branch rechecks its open core release preps. Find
 **Verify release prep (#PR)** in the **PR changelog** run. Its log records the
 PR head and the tested base.
 GitHub Actions cache access is disabled for the verifier job, which runs

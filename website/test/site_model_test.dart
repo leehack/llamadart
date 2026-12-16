@@ -84,6 +84,21 @@ void main() {
     expect(docs['b']!.navLabel, 'B title');
   });
 
+  test('names the materializer when versions.json is missing', () {
+    final root = Directory.systemTemp.createTempSync('site_model_test');
+    addTearDown(() => root.deleteSync(recursive: true));
+    expect(
+      () => SiteModel.load(root.path),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('tool/materialize_versions.dart'),
+        ),
+      ),
+    );
+  });
+
   test('reads flat frontmatter and strips quotes', () {
     expect(readFrontmatter('---\ntitle: "A: b"\nunlisted: true\n---\n# Body'), {
       'title': 'A: b',

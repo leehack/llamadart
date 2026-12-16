@@ -16,8 +16,9 @@ import 'check_released_changelog_sections.dart';
 import 'release_metadata_readiness.dart';
 
 // Keep these maps in sync when adding companion packages or moving the current
-// installation docs. Historical website/versioned_docs pages are intentionally
-// excluded so archived release docs can keep their original package versions.
+// installation docs. Released versions (release tags plus
+// website/version_overrides) are intentionally excluded so archived release
+// docs can keep their original package versions.
 //
 // During release-prep PRs, current install docs are expected to track the
 // in-repository package versions being prepared. Publishing still happens only
@@ -119,7 +120,7 @@ final List<(String, RegExp)> _currentNativePins = [
 
 /// Current docs whose prose calls a specific native tag the default runtime.
 ///
-/// Release notes and `website/versioned_docs` pages are excluded because they
+/// Release notes and released versions are excluded because they
 /// describe the pin that was current when they were written. The WebGPU pages
 /// are excluded too: bridge assets deliberately trail the native pin, and
 /// `tool/testing/check_webgpu_bridge_tag.dart` owns that divergence.
