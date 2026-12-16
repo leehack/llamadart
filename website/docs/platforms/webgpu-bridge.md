@@ -355,10 +355,11 @@ JavaScript-backed staging moves the download buffer out of Wasm linear memory.
 Split GGUFs and projectors stage data in 64 MiB JavaScript chunks and release the
 staged files after load. An eligible single-file GGUF on a staging ABI v4 core
 can keep weights in one mapped Wasm heap block when mmap is enabled, mlock is
-off, and at most one GPU layer is effective. The download and native tensor
-load still require memory. Budget for both JavaScript and Wasm memory, plus
-GPU allocations when offloading. The wasm32 path still enforces a 4 GiB tensor
-payload limit.
+off, and at most one GPU layer is effective. With `v0.1.104+` assets, a load
+that finds no WebGPU device has no effective GPU layers. The download and native
+tensor load still require memory. Budget for both JavaScript and Wasm memory,
+plus GPU allocations when offloading. The wasm32 path still enforces a 4 GiB
+tensor payload limit.
 
 An explicit projector load stops on a typed transfer-length failure. Restoring
 a previously loaded projector after a worker restart can still trigger another
@@ -605,11 +606,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.103`, which include the
+This llamadart version pins bridge assets `v0.1.104`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.103` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
+- The pinned `v0.1.104` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
   The bridge asset tag differs from the native runtime tag.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
@@ -620,6 +621,7 @@ staging capability flag, API-version-1 media embedding contract, and
   `fullVaeDecode` in its capability probe.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
+- The four llama.cpp Wasm cores are about 13% smaller than in `v0.1.103`.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective
   add-BOS setting, so chat templates render the model's own tokens. See
   [BOS and EOS in llama.cpp templates](../guides/chat-template-and-parsing#bos-and-eos-in-llamacpp-templates).
@@ -642,7 +644,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.103 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.104 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -650,7 +652,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.103';
+  window.__llamadartBridgeAssetsTag = 'v0.1.104';
 </script>
 ```
 

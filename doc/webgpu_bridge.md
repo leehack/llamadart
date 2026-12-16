@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.103`.
+Default pinned tag in the example is `v0.1.104`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.103 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.104 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.103';
+  window.__llamadartBridgeAssetsTag = 'v0.1.104';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-6`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.103` differs from the native runtime tag
-`v1.1.1-6`. Provenance for this immutable consumer artifact: release `477673013`,
-tag commit `d1519a886c5bcd37eacfb005efebf984f22f20b9`, bridge source
-`ee74f475bb4ed97c1d465686caa1211650f24136`, and manifest SHA-256
-`9101e202ba22f31019a32a643e7f714bb6b87b5176401d3b1aba0df6ebe28a70`.
+even though the bridge asset tag `v0.1.104` differs from the native runtime tag
+`v1.1.1-6`. Provenance for this immutable consumer artifact: release `484077528`,
+tag commit `e42e5a2177a94d60f697568b76b5c7325ce9742a`, bridge source
+`3517280990d62a6ffe46986dacffa7a681be993b`, and manifest SHA-256
+`4b47c2e6c8688f509aff626675cdb72e5615c9cf9bf19916702a41269387e6b6`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -325,7 +325,7 @@ physical playback, intelligibility or speaker-reference fidelity.
   retrying the projector. Dart matches the error name and code and throws
   `LlamaUnsupportedException`. Older assets without these fields still surface
   the rejection as `LlamaModelException`.
-- `v0.1.103+`: `getStateIdentity()` reads the active context on every call in
+- `v0.1.104+`: `getStateIdentity()` reads the active context on every call in
   direct and worker mode. `LlamaEngine.stateIdentity()` reports the Wasm core
   build and the Web context digest. An older bridge, worker, or core that
   cannot report an identity surfaces `LlamaUnsupportedException`.
@@ -664,7 +664,7 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `detokenize(tokens, special)`
 - `stateSaveFile(path, tokens)`
 - `stateLoadFile(path, tokenCapacity)`
-- `getStateIdentity()` (assets v0.1.103+)
+- `getStateIdentity()` (assets v0.1.104+)
 - `getEmbeddingCapabilities()` (API version 1, assets v0.1.64+)
 - `embed(input, { normalize })` (string or ordered content parts)
 - `embedBatch(inputs, { normalize })`
@@ -778,7 +778,7 @@ gates against real assets and models; its header lists the setup.
 `test/e2e/webgpu/bridge_runtime_fixes_e2e_test.dart` (local-only) checks the
 `v0.1.67+` state-file, relative-URL and reload behavior, the `v0.1.69+`
 truncated-snapshot rejection, the `v0.1.73+` string embedding rejections,
-and the `v0.1.103+` state identity across model reloads in both runtimes.
+and the `v0.1.104+` state identity across model reloads in both runtimes.
 
 ## Notes
 
