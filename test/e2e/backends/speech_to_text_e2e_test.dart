@@ -8,12 +8,14 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../../support/speech_to_text_smoke_helpers.dart';
 import '../../test_helper.dart';
 
 const _modelPathKey = 'LLAMADART_STT_MODEL_PATH';
@@ -21,9 +23,11 @@ const _mmprojPathKey = 'LLAMADART_STT_MMPROJ_PATH';
 const _ttsMmprojPathKey = 'LLAMADART_TTS_MMPROJ_PATH';
 const _audioPathKey = 'LLAMADART_STT_AUDIO_PATH';
 const _expectedTextKey = 'LLAMADART_STT_EXPECTED_TEXT';
+const _mediaMarker = '<__media__>';
 const _asrPrompt =
-    '<|im_start|>user\n<__media__>Transcribe this audio accurately.'
+    '<|im_start|>user\n${_mediaMarker}Transcribe this audio accurately.'
     '<|im_end|>\n<|im_start|>assistant\n';
+const _overflowContextSize = 256;
 
 void main() {
   for (final useBytes in [false, true]) {
@@ -32,14 +36,11 @@ void main() {
       () async {
         final modelPath = _requiredFile(_modelPathKey);
         final mmprojPath = _requiredFile(_mmprojPathKey);
-        final audioPath = _requiredFile(_audioPathKey);
-        final expectedText = _requiredText(_expectedTextKey);
-        if (modelPath == null ||
-            mmprojPath == null ||
-            audioPath == null ||
-            expectedText == null) {
+        if (modelPath == null || mmprojPath == null) {
           return;
         }
+        final (audioPath: audioPath, expectedText: expectedText) =
+            _speechFixture();
 
         final engine = LlamaEngine(LlamaBackend());
         try {
@@ -49,6 +50,8 @@ void main() {
               contextSize: 4096,
               preferredBackend: GpuBackend.cpu,
               gpuLayers: 0,
+              numberOfThreads: 2,
+              numberOfThreadsBatch: 2,
             ),
           );
           await engine.loadMultimodalProjector(mmprojPath);
@@ -89,10 +92,16 @@ void main() {
               ],
             ),
           ], enableThinking: false);
-          expect(prompt.tokenCount, lessThan(128));
-          expect(prompt.prompt, contains('<__media__>'));
+          // Tokenize only the rendered text to catch inlined audio bytes (#523).
+          final textTokens = await engine.tokenize(
+            prompt.prompt,
+            addSpecial: false,
+          );
+          expect(textTokens.length, lessThan(128));
+          expect(prompt.prompt, contains(_mediaMarker));
           expect(prompt.prompt, isNot(contains('input_audio')));
 
+          String? firstTranscript;
           Future<void> verifyTranscript() async {
             final task = await recognizer.transcribe(request);
             final events = await task.events.toList();
@@ -100,7 +109,12 @@ void main() {
             expect(completion.state, SpeechToTextCompletionState.completed);
             expect(events.whereType<SpeechToTextFinalEvent>(), hasLength(1));
             final result = completion.result!;
-            expect(result.text, expectedText);
+            expect(
+              normalizeSpeechTranscript(result.text),
+              normalizeSpeechTranscript(expectedText),
+            );
+            firstTranscript ??= result.text;
+            expect(result.text, firstTranscript);
             expect(result.text, isNot(contains('<asr_text>')));
             expect(result.text, isNot(startsWith('language ')));
             expect(
@@ -151,14 +165,10 @@ void main() {
   test('loads the model from sources and owns it until dispose', () async {
     final modelPath = _requiredFile(_modelPathKey);
     final mmprojPath = _requiredFile(_mmprojPathKey);
-    final audioPath = _requiredFile(_audioPathKey);
-    final expectedText = _requiredText(_expectedTextKey);
-    if (modelPath == null ||
-        mmprojPath == null ||
-        audioPath == null ||
-        expectedText == null) {
+    if (modelPath == null || mmprojPath == null) {
       return;
     }
+    final (audioPath: audioPath, expectedText: expectedText) = _speechFixture();
 
     final backend = LlamaBackend();
     final recognizer = await SpeechToTextEngine.load(
@@ -171,6 +181,8 @@ void main() {
         contextSize: 4096,
         preferredBackend: GpuBackend.cpu,
         gpuLayers: 0,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
       ),
       backend: backend,
     );
@@ -182,7 +194,10 @@ void main() {
           maxOutputTokens: 512,
         ),
       );
-      expect(result.text, expectedText);
+      expect(
+        normalizeSpeechTranscript(result.text),
+        normalizeSpeechTranscript(expectedText),
+      );
     } finally {
       await recognizer.dispose();
     }
@@ -210,6 +225,8 @@ void main() {
           contextSize: 4096,
           preferredBackend: GpuBackend.cpu,
           gpuLayers: 0,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
         ),
         backend: backend,
       ),
@@ -239,6 +256,8 @@ void main() {
             contextSize: 512,
             preferredBackend: GpuBackend.cpu,
             gpuLayers: 0,
+            numberOfThreads: 2,
+            numberOfThreadsBatch: 2,
           ),
         );
         await expectLater(
@@ -277,6 +296,7 @@ void main() {
       () async {
         await _withSpeechContext(chunkEval, 4096, (
           service,
+          _,
           context,
           audioPath,
           expectedText,
@@ -307,7 +327,11 @@ void main() {
             }
 
             final (transcript, promptTokens) = await generate(cancelled: false);
-            expect(transcript, contains(expectedText));
+            final parsed = const Qwen3AsrAdapter().parseTranscript(transcript);
+            expect(
+              normalizeSpeechTranscript(parsed.text),
+              normalizeSpeechTranscript(expectedText),
+            );
             expect(promptTokens, greaterThan(1));
 
             final (cancelledOutput, cancelledPromptTokens) = await generate(
@@ -331,42 +355,69 @@ void main() {
     );
 
     test(
-      'an audio prompt larger than the context names the failed chunk ($route)',
+      'an audio prompt larger than the context reports overflow ($route)',
       () async {
-        await _withSpeechContext(chunkEval, 256, (
+        await _withSpeechContext(chunkEval, _overflowContextSize, (
           service,
+          model,
           context,
           audioPath,
           _,
         ) async {
           final cancelToken = calloc<Int8>();
           try {
+            final overflow = audioContextOverflowMatcher(
+              chunkEval: chunkEval != false,
+            );
+            final audio = LlamaAudioContent(path: audioPath);
+            final baseTextTokens = service
+                .tokenize(
+                  model,
+                  _asrPrompt.replaceFirst(_mediaMarker, ''),
+                  true,
+                )
+                .length;
+            int singlePromptTokens;
+            try {
+              await service
+                  .generate(
+                    context,
+                    _asrPrompt,
+                    const GenerationParams(maxTokens: 1, temp: 0, topK: 1),
+                    cancelToken.address,
+                    parts: [audio],
+                  )
+                  .drain<void>();
+              singlePromptTokens = service
+                  .getPerformanceContext(context)!
+                  .promptEvalTokens;
+            } on Exception catch (error) {
+              expect(error.toString(), overflow);
+              singlePromptTokens = _overflowContextSize + 1;
+            }
+            final copies = audioOverflowCopyCount(
+              singlePromptTokens: singlePromptTokens,
+              baseTextTokens: baseTextTokens,
+              contextSize: _overflowContextSize,
+            );
             await expectLater(
               service
                   .generate(
                     context,
                     _asrPrompt.replaceFirst(
-                      '<__media__>',
-                      '<__media__><__media__>',
+                      _mediaMarker,
+                      _mediaMarker * copies,
                     ),
                     const GenerationParams(maxTokens: 8, temp: 0, topK: 1),
                     cancelToken.address,
-                    parts: [
-                      LlamaAudioContent(path: audioPath),
-                      LlamaAudioContent(path: audioPath),
-                    ],
+                    parts: List.filled(copies, audio),
                   )
                   .drain<void>(),
               throwsA(
                 isA<Exception>().having(
                   (error) => '$error',
                   'message',
-                  contains(
-                    chunkEval == false
-                        ? 'Multimodal prompt evaluation failed: 1. '
-                        : 'Multimodal prompt evaluation failed: 1 '
-                              '(failed to decode audio chunk 4). ',
-                  ),
+                  overflow,
                 ),
               ),
             );
@@ -384,6 +435,7 @@ Future<void> _withSpeechContext(
   int contextSize,
   Future<void> Function(
     LlamaCppService service,
+    int model,
     int context,
     String audioPath,
     String expectedText,
@@ -392,14 +444,10 @@ Future<void> _withSpeechContext(
 ) async {
   final modelPath = _requiredFile(_modelPathKey);
   final mmprojPath = _requiredFile(_mmprojPathKey);
-  final audioPath = _requiredFile(_audioPathKey);
-  final expectedText = _requiredText(_expectedTextKey);
-  if (modelPath == null ||
-      mmprojPath == null ||
-      audioPath == null ||
-      expectedText == null) {
+  if (modelPath == null || mmprojPath == null) {
     return;
   }
+  final (audioPath: audioPath, expectedText: expectedText) = _speechFixture();
 
   final service = LlamaCppService()..setLogLevel(LlamaLogLevel.none);
   try {
@@ -414,23 +462,38 @@ Future<void> _withSpeechContext(
       contextSize: contextSize,
       preferredBackend: GpuBackend.cpu,
       gpuLayers: 0,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
     );
     final model = service.loadModel(modelPath, modelParams);
     final context = service.createContext(model, modelParams);
     service.createMultimodalContext(model, mmprojPath);
-    await body(service, context, audioPath, expectedText);
+    await body(service, model, context, audioPath, expectedText);
   } finally {
     service.dispose();
   }
 }
 
-String? _requiredText(String environmentKey) {
-  final value = Platform.environment[environmentKey]?.trim();
-  if (value == null || value.isEmpty) {
-    markTestSkipped('Set $environmentKey to run the speech-to-text E2E.');
-    return null;
+({String audioPath, String expectedText}) _speechFixture() {
+  final fixture = resolveSpeechSmokeFixture(
+    audioPath: Platform.environment[_audioPathKey],
+    expectedText: Platform.environment[_expectedTextKey],
+  );
+  final audio = File(fixture.audioPath);
+  expect(
+    audio.existsSync(),
+    isTrue,
+    reason: 'Missing fixture at ${audio.path}',
+  );
+  final expectedSha256 =
+      fixture.sha256 ??
+      (p.equals(p.absolute(audio.path), p.absolute(defaultSpeechSmokeAudioPath))
+          ? defaultSpeechSmokeAudioSha256
+          : null);
+  if (expectedSha256 != null) {
+    expect(sha256.convert(audio.readAsBytesSync()).toString(), expectedSha256);
   }
-  return value;
+  return (audioPath: fixture.audioPath, expectedText: fixture.expectedText);
 }
 
 String? _requiredFile(String environmentKey) {

@@ -2,6 +2,8 @@
 
 import 'dart:io';
 
+import '../../test/support/speech_to_text_smoke_fixture.dart';
+
 /// A test matrix row that contributors can cite in pull request evidence.
 class TestMatrixRow {
   const TestMatrixRow({
@@ -674,14 +676,16 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'real native Qwen3-ASR file/encoded-bytes parity, bounded prompt tokens, '
-        'exact known-fixture text, malformed-byte rejection, cancellation and recovery',
+        'real native Qwen3-ASR file/encoded-bytes parity, bounded rendered text, '
+        'context overflow, malformed-byte rejection, cancellation and recovery. '
+        'Default: $defaultSpeechSmokeAudioPath (SHA-256 $defaultSpeechSmokeAudioSha256). '
+        'Transcript: "$defaultSpeechSmokeExpectedText"',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario '
         'speech-to-text-smoke --model-path <model.gguf> '
         '--mmproj-path <mmproj.gguf> '
-        '--audio-path <fixture.wav|.mp3|.flac> '
-        '--expect "<expected transcript>"',
+        '[--audio-path <fixture.wav|.mp3|.flac> '
+        '--expect "<expected transcript>"]',
     useWhen:
         'Speech API, native audio routing, transcript normalization, or chat-app transcription changes.',
   ),

@@ -1422,6 +1422,35 @@ with TemporaryDirectory() as directory:
       expect(web.covers, contains('microphone transcription for a WAV'));
     });
 
+    test('native speech-to-text row identifies its default fixture', () {
+      final row = testMatrixRows.singleWhere(
+        (row) => row.id == 'speech-to-text-smoke',
+      );
+      expect(
+        row.command,
+        contains(
+          '[--audio-path <fixture.wav|.mp3|.flac> --expect "<expected transcript>"]',
+        ),
+      );
+      expect(
+        row.covers,
+        contains('test/fixtures/librispeech_dev_clean/1272-128104-0000.wav'),
+      );
+      expect(
+        row.covers,
+        contains(
+          '799f78ed4beb4de7ceae3a809262d4ce242394342ccd1d58cef7d49dbc2def46',
+        ),
+      );
+      expect(
+        row.covers,
+        contains(
+          'Mr. Quilter is the apostle of the middle classes, and we are glad '
+          'to welcome his gospel.',
+        ),
+      );
+    });
+
     test('speech-to-text-stream-smoke row is registered in testMatrixRows', () {
       final row = testMatrixRows.singleWhere(
         (row) => row.id == 'speech-to-text-stream-smoke',

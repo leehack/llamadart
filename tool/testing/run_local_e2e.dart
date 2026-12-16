@@ -9,6 +9,11 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 import 'package:path/path.dart' as p;
 
+import '../../test/support/speech_to_text_smoke_fixture.dart';
+
+const defaultSpeechToTextSmokeAudioPath = defaultSpeechSmokeAudioPath;
+const defaultSpeechToTextSmokeExpectedText = defaultSpeechSmokeExpectedText;
+
 /// Result returned by [runLocalE2e].
 class LocalE2eResult {
   const LocalE2eResult(this.exitCode, {this.stdout = '', this.stderr = ''});
@@ -1144,7 +1149,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'speech-to-text-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Run typed native Qwen3-ASR file/bytes transcription, cancellation and recovery against a known fixture.',
+          'Run native Qwen3-ASR transcription, cancellation and recovery '
+          'with the default LibriSpeech clip or a paired audio/transcript override.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -1160,9 +1166,11 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           environment: {
             'LLAMADART_STT_MODEL_PATH': context.modelPath!,
             'LLAMADART_STT_MMPROJ_PATH': context.mmprojPath!,
-            'LLAMADART_STT_AUDIO_PATH': context.audioPath!,
-            if (context.expectProvided)
-              'LLAMADART_STT_EXPECTED_TEXT': context.expect,
+            'LLAMADART_STT_AUDIO_PATH':
+                context.audioPath ?? defaultSpeechToTextSmokeAudioPath,
+            'LLAMADART_STT_EXPECTED_TEXT': context.expectProvided
+                ? context.expect
+                : defaultSpeechToTextSmokeExpectedText,
           },
           description: 'Typed speech-to-text real-model smoke',
         ),
@@ -4489,18 +4497,29 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: '--audio-path is not supported by ${scenario.name}.\n',
     );
   }
-  if (scenario.name == 'speech-to-text-smoke' &&
-      (parsed.modelPath == null ||
-          parsed.mmprojPath == null ||
-          parsed.audioPath == null ||
-          !parsed.expectProvided ||
-          parsed.expect.trim().isEmpty)) {
-    return const LocalE2eResult(
-      64,
-      stderr:
-          '--model-path, --mmproj-path, --audio-path, and a nonempty --expect '
-          'are required for speech-to-text-smoke.\n',
-    );
+  if (scenario.name == 'speech-to-text-smoke') {
+    final hasAudioPath = parsed.audioPath?.trim().isNotEmpty ?? false;
+    if (parsed.audioPath != null &&
+        (!parsed.expectProvided || parsed.expect.trim().isEmpty)) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--audio-path requires a nonempty --expect.\n',
+      );
+    }
+    if (!hasAudioPath && parsed.expectProvided) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'For speech-to-text-smoke, pass --audio-path with --expect or omit both.\n',
+      );
+    }
+    if (parsed.modelPath == null || parsed.mmprojPath == null) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path and --mmproj-path are required for speech-to-text-smoke.\n',
+      );
+    }
   }
   if (_webSpeechToTextScenarios.contains(scenario.name) &&
       (parsed.audioPath == null ||
