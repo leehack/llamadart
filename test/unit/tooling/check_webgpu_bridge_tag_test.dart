@@ -1857,6 +1857,25 @@ void main() {
     );
   });
 
+  test('released docs and their overrides keep old tags', () {
+    const pin = 'Uses `leehack/llama-web-bridge-assets@v0.1.36`.\n';
+    const livePath = 'website/docs/page.md';
+    final root = _fakeRepo(
+      'v9.9.9',
+      files: const {
+        'website/versioned_docs/version-0.1.0/page.md': pin,
+        'website/version_overrides/0.1.0/docs/page.md': pin,
+        livePath: pin,
+      },
+    );
+    Process.runSync('git', ['init', '--quiet'], workingDirectory: root.path);
+    Process.runSync('git', ['add', '-A'], workingDirectory: root.path);
+
+    final unregistered = findUnregisteredTagSites(root, 'v9.9.9');
+    expect(unregistered, hasLength(1));
+    expect(unregistered.single, startsWith('$livePath:1:'));
+  });
+
   test('frozen validation journals do not exempt adjacent live tag sites', () {
     const historyPaths = <String>[
       'packages/llamadart_validation/test/fixtures/windows_native_log/chat.events.jsonl',

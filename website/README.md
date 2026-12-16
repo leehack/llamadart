@@ -29,6 +29,10 @@ The build fails on any broken internal link or anchor.
 - `docs/` and `sidebars.json`: docs for the next release (`/docs/next`).
 - `versioned_docs/`, `versioned_sidebars/`, `versions.json`: released
   snapshots; the first version is the latest and is served at `/docs`.
+- `version_overrides/<version>/`: edits to a released snapshot (`docs/` files
+  and `sidebars.json`) on top of its `v<version>` tag. Change the snapshot and
+  its override together; CI requires that
+  `dart run tool/materialize_versions.dart` reproduces the snapshots.
 - `web/`: static assets. Put images in `web/img/` and link them as
   `/img/<name>`.
 

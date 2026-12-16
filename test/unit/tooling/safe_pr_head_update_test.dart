@@ -1492,7 +1492,8 @@ void main() {
             path,
             matches(
               RegExp(
-                r'^website/versioned_docs/version-[^/]+/maintainers/release-workflow\.md$',
+                r'^website/(versioned_docs/version-[^/]+|version_overrides/[^/]+/docs)'
+                r'/maintainers/release-workflow\.md$',
               ),
             ),
             reason: '$path documents an unregistered push',
