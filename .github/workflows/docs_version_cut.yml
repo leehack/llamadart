@@ -37,8 +37,17 @@ jobs:
       - name: Open docs snapshot pull request
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_TOKEN: ${{ secrets.RELEASE_AUTOMATION_TOKEN }}
         run: |
           set -euo pipefail
+          # A PR opened or merged with the Actions token starts no workflows.
+          # Unexported so that the cutter and git never inherit the token.
+          pr_token="${PR_TOKEN:-}"
+          unset PR_TOKEN
+          if [[ -z "$pr_token" ]]; then
+            echo "Missing RELEASE_AUTOMATION_TOKEN." >&2
+            exit 1
+          fi
           version="${GITHUB_REF_NAME#v}"
           branch="docscut-v$version"
 
@@ -61,6 +70,7 @@ jobs:
             --jq '.[0].html_url // empty')"
           if [[ -n "$open_pr" ]]; then
             echo "Docs snapshot PR already open: $open_pr"
+            GH_TOKEN="$pr_token" gh pr merge --auto --squash "$open_pr"
             exit 0
           fi
 
@@ -78,10 +88,11 @@ jobs:
             git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "$title"
+            head_sha="$(git rev-parse HEAD)"
             dart tool/git/safe_pr_head_update.dart \
               --remote origin --branch "$branch" \
               --expected-sha 0000000000000000000000000000000000000000 \
-              --proposed-sha "$(git rev-parse HEAD)" --writer github-actions-docs-cut \
+              --proposed-sha "$head_sha" --writer github-actions-docs-cut \
               --correlation-id "docscut-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           else
             # Reuse an orphan only when it matches the freshly generated cut.
@@ -91,16 +102,20 @@ jobs:
               echo "Existing $branch differs from the snapshot on current main. Inspect the branch and use the manual docs snapshot recovery." >&2
               exit 1
             fi
+            head_sha="$(git rev-parse FETCH_HEAD)"
           fi
 
-          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+          pr_url="$(GH_TOKEN="$pr_token" gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
             --title "$title" --body-file - <<EOF
           ## Summary
 
           Snapshot the documentation from core release tag \`v$version\`.
-          Approve the pending workflows, then squash after the checks pass.
+          Auto-merge squashes this pull request after the required checks pass.
 
           ## Changelog
 
           N/A: Publishes the versioned copy of the existing release documentation.
           EOF
+          )"
+          GH_TOKEN="$pr_token" gh pr merge --auto --squash \
+            --match-head-commit "$head_sha" "$pr_url"

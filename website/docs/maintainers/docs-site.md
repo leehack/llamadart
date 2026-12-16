@@ -170,11 +170,11 @@ How changes reach GitHub Pages:
 
 - **Release deployment** begins with a core release tag.
   `docs_version_cut.yml` opens a PR with the tag's docs snapshot.
-  After the maintainer approves the PR workflows and squashes the PR,
+  Once auto-merge squashes the PR after its required checks,
   the change to `website/versions.json` on `main` triggers `docs_pages.yml`.
   It builds with `./tool/docs/build_site.sh` and deploys to GitHub Pages.
   `/docs/...` serves the highest released version. Follow the
-  [release checklist](./release-workflow) for the approval and merge steps.
+  [release checklist](./release-workflow) for the token and recovery details.
 - **Manual deployment:** Triggering `docs_pages.yml` via `workflow_dispatch` on
   `main` builds and deploys the current default branch to GitHub Pages,
   publishing `/docs/next/...` from `website/docs/` alongside existing

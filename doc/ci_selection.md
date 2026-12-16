@@ -233,14 +233,16 @@ The inventory, shard selector, discovery engine, exemption evidence and
 contract test have explicit CODEOWNERS assignments. Owner approval depends on
 repository rules.
 
-**Branch protection as of 2026-12-03.** The active "Copilot review for default
+**Branch protection as of 2026-12-16.** The active "Copilot review for default
 branch" ruleset (16193138) on `main` blocks deletion and non-fast-forward pushes
-and requests Copilot review. The branch has no required checks or code-owner
-approval rule. The active "Patch release branches" ruleset (28124005) requires
+and requests Copilot review. Ruleset 29575042 on `main` requires a squash-merged
+pull request with resolved review threads and the checks `Select affected
+checks`, `Analyze & Lint`, `PR changelog` and `Docs Build Check`; it has no
+code-owner approval rule. The active "Patch release branches" ruleset (28124005) requires
 `Test Linux & Web (with Coverage)`, `PR changelog` and `Backport` on
 `release/*.x`. Code-owner approval is optional on those branches.
-For `main`, the repository owner can require `Test Linux & Web (with Coverage)`
-and `PR changelog` in repository settings after the bounded macOS rerun workflow
+For `main`, the repository owner can also require
+`Test Linux & Web (with Coverage)` after the bounded macOS rerun workflow
 lands. The aggregate covers both Markdown jobs according to selection.
 Requiring code-owner approval is a separate owner setting and needs a bypass
 if the sole owner is also to merge their own PRs.

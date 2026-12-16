@@ -304,7 +304,8 @@ repository secret containing a fine-scoped PAT or GitHub App token that can push
 tags and trigger tag-based workflows. Do not use the default `GITHUB_TOKEN` for
 this step because GitHub suppresses most workflow runs caused by that token.
 Prefer a GitHub App token or fine-scoped PAT with only the repository permissions
-needed to create tags, and rotate it on a regular maintainer cadence. Never echo
+needed to create tags (contents write) and to open and auto-merge the docs
+snapshot PR (pull requests write), and rotate it on a regular maintainer cadence. Never echo
 the token or derived credential-bearing URLs in workflow logs.
 
 Release automation and publication-sensitive files are covered by
@@ -475,16 +476,17 @@ rsync -a --delete \
 
 - `docs_version_cut.yml` reads the docs from the core release tag and opens
   a `docscut-vX.Y.Z` PR to `main` with only the generated snapshot files.
-  The Actions setting **Allow GitHub Actions to create and approve pull
-  requests** must be enabled. The workflow uses `GITHUB_TOKEN`, so GitHub
-  queues the PR's workflow runs for approval. Review the snapshot and select
-  **Approve workflows to run** on the PR. Then verify **Select affected
+  `GITHUB_TOKEN` pushes the branch. `RELEASE_AUTOMATION_TOKEN` opens the PR
+  and enables squash auto-merge, because a PR opened or merged with
+  `GITHUB_TOKEN` does not start the workflows it needs
+  ([GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)).
+  The repository setting **Allow auto-merge** must be on, and the run fails if
+  the token is missing or auto-merge cannot be enabled.
+- No maintainer step is needed. Auto-merge squashes once **Select affected
   checks**, **Analyze & Lint** (which CI can skip for a docs-only diff),
-  **PR changelog**, and any other required checks before squashing.
-  [GitHub's token event rules](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs) describe the approval step.
-- Use **Squash and merge** with the default subject
-  `docs: cut version X.Y.Z (#N)` and retain the PR body's `## Changelog` N/A
-  so the collector can account for the commit. This is a maintainer merge.
+  **PR changelog**, **Docs Build Check** and any other merge requirements
+  pass. The default squash message keeps the `docs: cut version X.Y.Z (#N)`
+  subject and the `## Changelog` N/A that the collector needs.
   `docs_pages.yml` deploys on pushes to `main` that change the snapshot files
   or `website/versions.json`. It can also be run manually on `main`.
 - Backport the PR-based snapshot writer to any active patch line before the
@@ -509,7 +511,8 @@ rsync -a --delete \
 - Verify `release_on_prep_merge.yml`, `publish_pubdev.yml`,
   `publish_companion_pubdev.yml` when relevant, `docs_version_cut.yml`, and
   `docs_pages.yml` all completed successfully.
-- Confirm the docs snapshot PR landed on `main`.
+- Confirm the docs snapshot PR landed on `main`. If it is still open, resolve
+  its failed check or unresolved review thread.
 - Verify pub.dev package page and API docs for the new version.
 - Verify the GitHub Release exists and is marked latest.
 - Verify docs version selector includes the new release.
@@ -604,7 +607,8 @@ protected-changelog policy active during that review.
 
 Rerun the cut if PR creation failed after the branch was pushed. The cut
 reuses an orphaned branch if its parent and tree still match the generated
-snapshot, and reports the URL if a PR is already open. If the existing branch
+snapshot. If a PR is already open, it reports the URL and enables auto-merge
+again, so a rerun also recovers a failed auto-merge. If the existing branch
 is stale or the PR conflicts after another cut lands, inspect and close the
 stale PR if present. Create a fresh PR branch in a worktree at current
 `origin/main`. From `website/` in a separate

@@ -15,6 +15,15 @@ const _docsChangelog = 'website/docs/changelog/recent-releases.md';
 const _versionedDocs = 'website/versioned_docs';
 const _versions = 'website/versions.json';
 const _branch = 'docscut-v1.0.0';
+const _actionsToken = 'actions-token';
+const _releaseToken = 'release-token';
+const _prUrl = 'https://github.com/owner/repo/pull/1';
+const _listCall =
+    '$_actionsToken|api --method GET repos/owner/repo/pulls -f base=main '
+    '-f state=open -f head=owner:$_branch --jq .[0].html_url // empty';
+const _createCall =
+    '$_releaseToken|pr create --repo owner/repo --base main --head $_branch '
+    '--title docs: cut version 1.0.0 --body-file -';
 const _posixOnly = 'runs the workflow step under a POSIX Bash runtime';
 
 const _released = '## 1.0.0\n\n- Shipped.\n\n## 0.9.0\n\n- Older.\n';
@@ -38,18 +47,22 @@ void main() {
       expect(source, isNot(contains('git add CHANGELOG.md')));
     });
 
-    test('the Actions token opens a PR eligible for the required checks', () {
+    test('the release token opens a PR eligible for auto-merge', () {
       final config = loadYaml(_read(_workflow)) as YamlMap;
       expect(config['permissions'], {
         'contents': 'write',
         'pull-requests': 'write',
       });
       final steps = config['jobs']['cut-version']['steps'] as YamlList;
-      expect(steps.last['env'], {'GH_TOKEN': r'${{ github.token }}'});
+      expect(steps.last['env'], {
+        'GH_TOKEN': r'${{ github.token }}',
+        'PR_TOKEN': r'${{ secrets.RELEASE_AUTOMATION_TOKEN }}',
+      });
       for (final entry in {
         'ci': {
           'changes': 'Select affected checks',
           'analyze': 'Analyze & Lint',
+          'docs-check': 'Docs Build Check',
         },
         'pr_changelog': {'changelog': 'PR changelog'},
       }.entries) {
@@ -116,6 +129,13 @@ void main() {
         final body = origin.pullRequestBody(_branch).readAsStringSync();
         expect(body, contains('`v1.0.0`'));
         expect(parsePrChangelog(body).reason, isNotEmpty);
+        expect(body, contains('Auto-merge squashes'));
+        expect(body, isNot(contains('Approve')));
+        expect(origin.ghCalls(), [
+          _listCall,
+          _createCall,
+          _armCall(origin.git(['rev-parse', _branch])),
+        ]);
         expect(
           root.listSync().whereType<Directory>().where(
             (item) => item.path.startsWith('${root.path}/docscut-'),
@@ -129,9 +149,14 @@ void main() {
         final cut = origin.git(['rev-parse', _branch]);
         origin.commitToMain({'README.md': 'Later main commit.\n'});
         final before = origin.mainSha();
+        origin.clearGhCalls();
         final rerun = origin.runSteps();
         expect(rerun.exitCode, 0, reason: '${rerun.stdout}${rerun.stderr}');
         expect(rerun.stdout, contains('Docs snapshot PR already open:'));
+        expect(origin.ghCalls(), [
+          _listCall,
+          '$_releaseToken|pr merge --auto --squash $_prUrl',
+        ]);
         expect(origin.git(['rev-parse', _branch]), cut);
         expect(origin.mainSha(), before);
       });
@@ -159,6 +184,7 @@ void main() {
             origin.commitToMain({'README.md': 'Later main commit.\n'});
           }
           final before = origin.mainSha();
+          origin.clearGhCalls();
           final retried = origin.runSteps();
           if (advanceMain) {
             expect(retried.exitCode, isNonZero);
@@ -169,12 +195,31 @@ void main() {
               0,
               reason: '${retried.stdout}${retried.stderr}',
             );
+            expect(origin.ghCalls().last, _armCall(orphan));
           }
           expect(origin.pullRequestBody(_branch).existsSync(), !advanceMain);
           expect(origin.git(['rev-parse', _branch]), orphan);
           expect(origin.mainSha(), before);
         });
       }
+
+      test('a failed auto-merge fails the run and leaves the PR open', () {
+        final before = origin.mainSha();
+        final result = origin.runSteps(failAutoMerge: true);
+        expect(result.exitCode, isNonZero);
+        expect(result.stderr, contains('Simulated auto-merge failure'));
+        expect(origin.pullRequestBody(_branch).existsSync(), isTrue);
+        expect(origin.git(['branch', '--list', _branch]), isNotEmpty);
+        expect(origin.mainSha(), before);
+      });
+
+      test('a missing release token fails before anything is pushed', () {
+        final result = origin.runSteps(releaseToken: '');
+        expect(result.exitCode, isNonZero);
+        expect(result.stderr, contains('RELEASE_AUTOMATION_TOKEN'));
+        expect(origin.git(['branch', '--list', _branch]), isEmpty);
+        expect(origin.ghCalls(), isEmpty);
+      });
 
       test(
         'the frozen release workflow still invokes a zero-write command',
@@ -320,6 +365,10 @@ void main() {
   });
 }
 
+String _armCall(String headSha) =>
+    '$_releaseToken|pr merge --auto --squash --match-head-commit $headSha '
+    '$_prUrl';
+
 String _read(String path) =>
     File(path).readAsStringSync().replaceAll('\r\n', '\n');
 
@@ -439,6 +488,14 @@ class _Origin {
 
   File pullRequestBody(String branch) => File('${root.path}/$branch.md');
 
+  File get _ghLog => File('${root.path}/gh.log');
+
+  /// Each `gh` call as `GH_TOKEN|arguments`.
+  List<String> ghCalls() =>
+      _ghLog.existsSync() ? _ghLog.readAsLinesSync() : const [];
+
+  void clearGhCalls() => _ghLog.deleteSync();
+
   void landSnapshot(String branch) {
     seed.git(['fetch', '-q', 'origin', branch]);
     seed.git(['merge', '--squash', 'FETCH_HEAD']);
@@ -470,6 +527,8 @@ class _Origin {
     String tag = 'v1.0.0',
     String? moveMainTo,
     bool failPrCreate = false,
+    bool failAutoMerge = false,
+    String releaseToken = _releaseToken,
   }) {
     final checkout = _Repo(
       Directory('${root.path}/run${_runs++}'),
@@ -487,6 +546,10 @@ class _Origin {
     final dart = File('${bin.path}/dart')
       ..writeAsStringSync(r'''#!/usr/bin/env bash
 set -euo pipefail
+if [[ -n "${PR_TOKEN:-}${pr_token:-}" ]]; then
+  echo 'The release token leaked into a child process' >&2
+  exit 65
+fi
 if [[ "$1" == run ]]; then
   shift
   if [[ -n "${MOVE_MAIN_TO:-}" ]]; then
@@ -500,10 +563,16 @@ exec "$REAL_DART" --packages="$PACKAGE_CONFIG" "$@"
 set -euo pipefail
 branch="docscut-$GITHUB_REF_NAME"
 body="$RUNNER_TEMP/$branch.md"
+url='https://github.com/owner/repo/pull/1'
+if [[ -n "${PR_TOKEN:-}${pr_token:-}" ]]; then
+  echo 'The release token leaked into a child process' >&2
+  exit 65
+fi
+printf '%s|%s\n' "${GH_TOKEN:-}" "$*" >> "$RUNNER_TEMP/gh.log"
 case "$*" in
   "api --method GET repos/owner/repo/pulls -f base=main -f state=open -f head=owner:$branch --jq .[0].html_url // empty")
     if [[ -f "$body" ]]; then
-      printf '%s\n' 'https://github.com/owner/repo/pull/1'
+      printf '%s\n' "$url"
     fi
     ;;
   "pr create --repo owner/repo --base main --head $branch --title docs: cut version ${GITHUB_REF_NAME#v} --body-file -")
@@ -514,6 +583,14 @@ case "$*" in
       exit 1
     fi
     cat > "$body"
+    printf '%s\n' "$url"
+    ;;
+  "pr merge --auto --squash $url" | \
+  "pr merge --auto --squash --match-head-commit $(git --git-dir="$ORIGIN_GIT_DIR" rev-parse "refs/heads/$branch") $url")
+    if [[ "$FAIL_AUTO_MERGE" == 'true' ]]; then
+      echo 'Simulated auto-merge failure' >&2
+      exit 1
+    fi
     ;;
   *) echo "Unexpected gh arguments: $*" >&2; exit 64 ;;
 esac
@@ -555,6 +632,9 @@ esac
         'RUNNER_TEMP': root.path,
         'ORIGIN_GIT_DIR': '${root.path}/origin.git',
         'FAIL_PR_CREATE': '$failPrCreate',
+        'FAIL_AUTO_MERGE': '$failAutoMerge',
+        'GH_TOKEN': _actionsToken,
+        'PR_TOKEN': releaseToken,
         'MOVE_MAIN_TO': ?moveMainTo,
       },
     );
