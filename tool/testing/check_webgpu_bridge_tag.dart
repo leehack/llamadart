@@ -4,7 +4,8 @@
 // Only sites that pin the tag in use are listed. Capability floors
 // (`v0.1.30+ bridge assets opt into ...`) and changelog entries naming past
 // releases legitimately hold older values and are deliberately absent, as is
-// website/versioned_docs/**, which is a frozen archive.
+// website/versioned_docs/** and website/version_overrides/**, which are frozen
+// archives.
 
 import 'dart:async';
 import 'dart:convert';
@@ -1239,6 +1240,9 @@ const List<String> tagHistoryFiles = <String>[
 /// Frozen documentation snapshots.
 const String versionedDocsPrefix = 'website/versioned_docs/';
 
+/// Post-release edits to those snapshots, frozen with them.
+const String versionOverridesPrefix = 'website/version_overrides/';
+
 /// Returns one message per live occurrence of [expectedTag] that no pin covers.
 ///
 /// Without this the gate would only protect sites someone remembered to
@@ -1265,6 +1269,7 @@ List<String> findUnregisteredTagSites(Directory repoRoot, String expectedTag) {
   for (final path in const LineSplitter().convert(listed.stdout as String)) {
     if (path.isEmpty ||
         path.startsWith(versionedDocsPrefix) ||
+        path.startsWith(versionOverridesPrefix) ||
         tagHistoryFiles.contains(path) ||
         _selfPaths.contains(path)) {
       continue;

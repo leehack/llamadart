@@ -107,7 +107,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @24d275c5',
   'tool/testing/check_webgpu_bridge_tag.dart':
-      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @a2703668',
+      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @7bc29ec2',
   'tool/testing/classify_high_risk_changes.dart':
       '.md | AGENTS | CONTRIBUTING | doc/ | git diff @3cbdb94d',
   'tool/testing/high_risk_readiness.dart':

@@ -682,6 +682,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -703,6 +705,26 @@ jobs:
 
       - name: Test documentation site
         run: (cd website && dart test)
+
+      # Temporary: the tags plus website/version_overrides/ must reproduce the
+      # committed snapshots until those are removed.
+      - name: Check docs versions built from tags
+        working-directory: website
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/docs-versions"
+          dart run tool/materialize_versions.dart --output "$out"
+          # A new tag has no committed snapshot until its docs cut merges.
+          for docs in "$out"/versioned_docs/version-*; do
+            version="${docs##*/version-}"
+            [[ -e "versioned_docs/version-$version" ]] && continue
+            echo "::notice::Docs $version has no committed snapshot yet."
+            rm -r "$docs" "$out/versioned_sidebars/version-$version-sidebars.json"
+          done
+          diff -r versioned_docs "$out/versioned_docs"
+          diff -r versioned_sidebars "$out/versioned_sidebars"
+          diff versions.json <(jq --slurpfile committed versions.json \
+            '. - (. - $committed[0])' "$out/versions.json")
 
       - name: Build documentation site
         run: ./tool/docs/build_site.sh
