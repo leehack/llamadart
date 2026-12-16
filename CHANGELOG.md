@@ -1,6 +1,19 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.31.0
+
+- Let Stable Diffusion auto-fit try disk-backed weights on Apple Metal when the load fits the working-memory estimate.
+- Add native whole-file speech-to-text adapters for Voxtral Mini and Granite Speech.
+- Document the LFM2.5 1.2B DSpark rollback limitation on macOS CPU and Metal.
+- Document macOS arm64 CPU qualification for LFM3-1.7B text, reasoning, XML tools and JSON-schema output, and for LFM3-VL-2B still-image OCR with its Q8_0 projector and thinking off.
+- Document macOS arm64 CPU qualification for Inkling 2 Mini AD-IQ1_S text and still-image OCR with the matching Q8_0 projector and default thinking.
+- Pin llamadart-native to `v1.1.1-6` to remove session-file and speculative n-gram cache directories from native logs and stream VoxCPM2 speech with PCM identical to plain synthesis.
+- Aligned the default WebGPU bridge assets to `v0.1.104`, making the llama.cpp Wasm cores about 13% smaller.
+- With the default bridge assets, a Web load that finds no WebGPU device now counts no effective GPU layers, so eligible single-file JS-backed loads stage into one Wasm heap block.
+
+Runtime baseline: native llama.cpp `v1.1.1-6` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.20.1`. Manifest SHA-256: `4b47c2e6c8688f509aff626675cdb72e5615c9cf9bf19916702a41269387e6b6`.
+
 ## 0.30.0
 
 - Tool-call grammars now limit string `enum` and `const` arguments to their values for K2 Horizon, Muse Glimmer/Spark, DeepSeek DSML, MiniMax M3, Kimi K3, Qwen3-Coder XML, Ling 3, Hunyuan V3, Hermes and Command R7B templates.

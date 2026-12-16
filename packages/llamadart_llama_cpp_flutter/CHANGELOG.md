@@ -1,6 +1,7 @@
-## Unreleased
+## 0.31.0
 
-- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.1.1-6`.
+- Require core `0.31.x`.
+- Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.1.1-6` for session and n-gram cache path redaction and VoxCPM2 PCM streaming.
 
 ## 0.30.0
 
