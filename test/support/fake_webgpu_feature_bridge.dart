@@ -21,8 +21,8 @@ const List<String> fakeSpeculativeStrategies = <String>[
   'ngram-cache',
 ];
 
-/// State identity reported by the threaded wasm32 core in release 477673013 (v0.1.103)
-/// for a default Stories15M load with a 1024-token context.
+/// State identity captured from the v0.1.103 threaded wasm32 core, which
+/// introduced the probe, using Stories15M with a 1024-token context.
 JSObject fakeWebGpuStateIdentity() =>
     <String, Object>{
           'runtimeBuild':

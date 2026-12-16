@@ -31,7 +31,7 @@ after load. The bridge ignores negative `mainGpu` values, including with
 
 | Browser | Minimum | Notes |
 | --- | --- | --- |
-| Chrome, Chromium, Edge | 128 | Best-supported path. |
+| Chrome, Chromium, Edge | 128 | Assets `v0.1.105+` fix a WebGPU shader abort on Chromium 134–143. Chromium 144+ can use subgroup shaders on supported adapters. |
 | Firefox | 129 | WebGPU can depend on browser configuration. |
 | Safari | 17.4 | GPU generation can be unstable with older bridge assets. |
 
@@ -606,11 +606,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.104`, which include the
+This llamadart version pins bridge assets `v0.1.105`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.104` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
+- The pinned `v0.1.105` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
   The bridge asset tag differs from the native runtime tag.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
@@ -644,7 +644,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.104 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.105 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -652,7 +652,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.104';
+  window.__llamadartBridgeAssetsTag = 'v0.1.105';
 </script>
 ```
 

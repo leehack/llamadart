@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.104`.
+Default pinned tag in the example is `v0.1.105`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.104 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.105 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.104';
+  window.__llamadartBridgeAssetsTag = 'v0.1.105';
 </script>
 ```
 
 That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
 (`v1.1.1-6`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.104` differs from the native runtime tag
-`v1.1.1-6`. Provenance for this immutable consumer artifact: release `484077528`,
-tag commit `e42e5a2177a94d60f697568b76b5c7325ce9742a`, bridge source
-`3517280990d62a6ffe46986dacffa7a681be993b`, and manifest SHA-256
-`4b47c2e6c8688f509aff626675cdb72e5615c9cf9bf19916702a41269387e6b6`.
+even though the bridge asset tag `v0.1.105` differs from the native runtime tag
+`v1.1.1-6`. Provenance for this immutable consumer artifact: release `485263035`,
+tag commit `5c259dca67d99b495f52c7926eebc1c7f699e2ab`, bridge source
+`5c11148b2009d86471914206d3e678e1de5d1373`, and manifest SHA-256
+`90941ffbf61ccce062fdb4f8c351f9378dd892a0ab666a3a2091e102fb6f68c3`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -329,6 +329,9 @@ physical playback, intelligibility or speaker-reference fidelity.
   direct and worker mode. `LlamaEngine.stateIdentity()` reports the Wasm core
   build and the Web context digest. An older bridge, worker, or core that
   cannot report an identity surfaces `LlamaUnsupportedException`.
+- `v0.1.105+`: ggml-webgpu requires the WGSL `subgroup_id` language feature
+  before selecting subgroup shaders. On Chromium 134–143, affected WebGPU
+  generation paths can abort with assets through `v0.1.104`.
 - `v0.1.84+`: `getCompletionCapabilities()` reports
   `thinkingBudgetPauseGrammar`, and `thinkingBudget.pauseGrammar: false` keeps a
   grammar applied while the model reasons
@@ -454,7 +457,8 @@ The Dart backend always sends an explicit layer count, including zero for CPU.
 
 ## Browser compatibility targets
 
-- Chrome 128+
+- Chrome 128+ with the pinned assets. Chrome 144+ can use subgroup shaders
+  when the WebGPU adapter supports subgroups.
 - Firefox 129+
 - Safari 17.4+
 
