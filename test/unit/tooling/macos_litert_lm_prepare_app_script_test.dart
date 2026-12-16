@@ -25,12 +25,7 @@ void main() {
       expect(project, isNot(contains('macos_litert_lm_prepare_app.sh')));
     });
 
-    final versions =
-        jsonDecode(File('website/versions.json').readAsStringSync()) as List;
-    for (final docs in [
-      ..._installationDocs,
-      'website/versioned_docs/version-${versions.first}/platforms/apple-setup.md',
-    ]) {
+    for (final docs in _installationDocs) {
       // Only macOS can run the documented script, so its text may change only
       // together with this fixture, which selects the macOS tests.
       test('$docs build phase is the reviewed script', () {
@@ -509,7 +504,7 @@ void main() {
 
 const _installationDocs = [
   'website/docs/platforms/apple-setup.md',
-  'website/versioned_docs/version-0.12.0/getting-started/installation.md',
+  'website/version_overrides/0.12.0/docs/getting-started/installation.md',
 ];
 
 const _reviewedBuildPhase = 'test/fixtures/macos_litert_lm_build_phase.sh';

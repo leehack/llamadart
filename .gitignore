@@ -1,3 +1,9 @@
+# Released docs, built from the release tags by
+# website/tool/materialize_versions.dart.
+/website/versions.json
+/website/versioned_docs/
+/website/versioned_sidebars/
+
 # Dart / Flutter
 .dart_tool/
 .packages

@@ -28,11 +28,10 @@ The build fails on any broken internal link or anchor.
 
 - `docs/` and `sidebars.json`: docs for the next release (`/docs/next`).
 - `versioned_docs/`, `versioned_sidebars/`, `versions.json`: released
-  snapshots; the first version is the latest and is served at `/docs`.
-- `version_overrides/<version>/`: edits to a released snapshot (`docs/` files
-  and `sidebars.json`) on top of its `v<version>` tag. Change the snapshot and
-  its override together; CI requires that
-  `dart run tool/materialize_versions.dart` reproduces the snapshots.
+  versions, generated from the release tags and gitignored; the first version is
+  the latest and is served at `/docs`.
+- `version_overrides/<version>/`: edits to a released version (`docs/` files
+  and `sidebars.json`) on top of its `v<version>` tag.
 - `web/`: static assets. Put images in `web/img/` and link them as
   `/img/<name>`.
 
@@ -40,12 +39,14 @@ API references link to https://pub.dev/documentation/llamadart/latest/.
 
 ## Versioning
 
-Release tags run `.github/workflows/docs_version_cut.yml`. To cut a version by
-hand:
+Release tags are the released docs; nothing is committed for a new version.
+Before `dart test` or `jaspr serve`, build them (the build script does this
+itself):
 
 ```bash
+git fetch --tags
 cd website
-dart run tool/cut_version.dart <version>
+dart run tool/materialize_versions.dart
 ```
 
 See `docs/maintainers/docs-site.md` for the full maintainer guide.

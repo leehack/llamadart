@@ -1273,7 +1273,7 @@ void main() {
           'README.md',
           'doc/pr_branch_writer_inventory.md',
           'website/docs/maintainers/release-workflow.md',
-          'website/versioned_docs/version-0.8.22/maintainers/release-workflow.md',
+          'website/version_overrides/0.8.0/docs/maintainers/release-workflow.md',
         ]) {
           expect(isMaintainedMarkdown(path), isTrue, reason: path);
         }

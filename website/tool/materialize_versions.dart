@@ -34,5 +34,11 @@ void main(List<String> args) {
   } on StateError catch (error) {
     stderr.writeln('[docs] ${error.message}');
     exit(1);
+  } on ProcessException catch (error) {
+    stderr.writeln(
+      '[docs] `${error.executable} ${error.arguments.join(' ')}` failed: '
+      '${error.message.trim()}',
+    );
+    exit(1);
   }
 }

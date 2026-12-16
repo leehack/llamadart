@@ -336,19 +336,6 @@ Future<List<String>> _verifyManifestJson(
   );
 }
 
-String _publishedReleaseNotes(String path) {
-  final section = currentReleaseNotesSection(
-    File(path).readAsStringSync(),
-    '0.20.2',
-  );
-  expect(
-    section,
-    isNotNull,
-    reason: '$path has no current release-notes section',
-  );
-  return section!;
-}
-
 const _preparedNativePins =
     "const llamaCppTag = 'v1.0.0-3';\n"
     "const liteRtLmReleaseTag = 'v0.19.1-5';\n"
@@ -1419,28 +1406,6 @@ void main() {
     );
   });
 
-  test(
-    'v0.20.2 release notes keep exact Web provenance and LiteRT separation',
-    () {
-      const path =
-          'website/versioned_docs/version-0.20.2/changelog/recent-releases.md';
-      final shipped = _publishedReleaseNotes(path);
-      expect(shipped, contains('`v0.1.86`'));
-      expect(
-        shipped,
-        contains('v1.0.0@b1b770d90d94cad9e9ea5b993bdbc383a522fb28'),
-      );
-      expect(shipped, contains('native llama.cpp `v1.0.0-3`'));
-      expect(shipped, contains('@litert-lm/core@0.19.0'));
-      expect(
-        shipped,
-        contains(
-          'd589fbe3c334e4fcb0ccbac3efc4500209358a010b6662ee8523e598a433a0f2',
-        ),
-      );
-    },
-  );
-
   test('Web consumers and smoke tests use the chat app LiteRT-LM module', () {
     List<String> moduleUrls(String path) => RegExp(
       r"'(https://cdn\.jsdelivr\.net/npm/@litert-lm/core@[^/']+/\+esm)'",
@@ -2258,7 +2223,7 @@ void main() {
         expect(findRuntimeBaselineDrift(root), isEmpty);
       });
 
-      test('after the docs cut the frozen baseline is not checked', () {
+      test('after a release the frozen baseline is not checked', () {
         final root = cycleRepo(released: paragraph());
         expect(findRuntimeBaselineDrift(root), isEmpty);
       });

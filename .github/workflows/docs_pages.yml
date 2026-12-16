@@ -1,12 +1,17 @@
 name: Docs Pages
 
 on:
+  # Core release tags run publish_pubdev.yml; this then rebuilds main with the
+  # new tag's docs.
+  workflow_run:
+    workflows: ['Publish to pub.dev']
+    types: [completed]
   push:
     branches: [main]
     paths:
-      - website/versions.json
-      - 'website/versioned_docs/**'
-      - 'website/versioned_sidebars/**'
+      - 'website/**'
+      - 'tool/docs/**'
+      - .github/workflows/docs_pages.yml
   workflow_dispatch:
 
 permissions:
@@ -15,13 +20,18 @@ permissions:
   id-token: write
 
 concurrency:
-  group: docs-pages
+  # A run the build job skips must not cancel a deploy.
+  group: docs-pages${{ github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && '-skipped' || '' }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: Build docs site
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -45,7 +55,13 @@ jobs:
           node-version: '20'
 
       - name: Build documentation site
-        run: ./tool/docs/build_site.sh
+        env:
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          # Prerelease tags get no docs version.
+          [[ "$version" == *[-+]* ]] && version=
+          DOCS_REQUIRE_VERSION="$version" ./tool/docs/build_site.sh
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6

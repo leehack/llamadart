@@ -256,7 +256,7 @@ bool _isReleaseAutomation(String path) {
       name.contains('release') ||
       name.contains('deploy') ||
       name.contains('sync') ||
-      name == 'docs_version_cut.yml' ||
+      name == 'docs_pages.yml' ||
       name == 'pr_changelog.yml';
 }
 

@@ -272,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), 'bc4e0823afc4e456f789a48791b52c74cc76481efe0684bdb6166b8575737798',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '6ca53cb0a62b8420457625731040564993325e33f2fb660e3059b4134e69b23e',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
@@ -331,7 +331,7 @@ class SelectionTest(unittest.TestCase):
         for path in ('AGENTS.md', 'CONTRIBUTING.md', 'doc/testing_matrix.md',
                      'doc/pr_branch_writer_inventory.md', 'README.md', 'CHANGELOG.md',
                      'website/docs/guides/embeddings.md',
-                     'website/versioned_docs/version-0.15.2/intro.md',
+                     'website/version_overrides/0.12.0/docs/getting-started/installation.md',
                      'packages/llamadart_validation/README.md',
                      'packages/llamadart_stable_diffusion_flutter/README.md',
                      'example/chat_app/README.md', 'example/dartpad_gguf/README.md'):

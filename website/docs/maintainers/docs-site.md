@@ -116,11 +116,12 @@ package with its own analyze and test lane; the root analyzer skips it.
 | Path | Purpose |
 | --- | --- |
 | `docs/`, `sidebars.json` | Next-release docs and their sidebars (`docsSidebar`, `maintainersSidebar`) |
-| `versioned_docs/`, `versioned_sidebars/`, `versions.json` | Released snapshots; the first entry of `versions.json` is the latest release |
+| `version_overrides/<version>/` | Edits to a released version on top of its tag |
+| `versioned_docs/`, `versioned_sidebars/`, `versions.json` | Released versions, generated from the release tags and gitignored; the first entry of `versions.json` is the latest release |
 | `content/` | Homepage, 404 page and the `/api` redirect |
 | `lib/` | Loaders, layouts, components and syntax highlighting |
 | `web/` | Static assets copied as-is (`styles.css`, `site.js`, `img/`, `robots.txt`, `CNAME`) |
-| `tool/` | Post-build finalizer, preview server, and version cut |
+| `tool/` | Version materializer, post-build finalizer and preview server |
 
 URLs: the latest release is served at `/docs/...`, the next release at
 `/docs/next/...`, and each older release at `/docs/<version>/...`.
@@ -130,7 +131,8 @@ build resolves, formats-checks, analyzes and tests it; it is excluded from the
 site analyzer until its own dependencies are resolved. Regenerate its lockfile
 with pub when the core version changes.
 
-`./tool/docs/build_site.sh` validates that example and runs `jaspr build`, then `tool/finalize_site.dart`,
+`./tool/docs/build_site.sh` validates that example, builds the released
+versions, and runs `jaspr build`, then `tool/finalize_site.dart`,
 which writes `route.html` files, `404.html` and `sitemap.xml` and fails on any
 broken internal link or anchor, then indexes search with Pagefind (via `npx`).
 
@@ -144,6 +146,37 @@ a free port for static generation:
 The override applies only to the temporary Jaspr build server. All example,
 link and search-index checks still run. `--port` accepts decimal integers from
 1 to 65535 without leading zeros; `--help` prints usage without starting a build.
+
+### Released versions
+
+`tool/materialize_versions.dart` writes `versioned_docs/`,
+`versioned_sidebars/` and `versions.json` from every `vMAJOR.MINOR.PATCH` tag
+from 0.6.2 up to the root `pubspec.yaml` minor: the tag's `website/docs` and
+`sidebars.json`, then `version_overrides/<version>/` on top. A local checkout
+therefore needs every tag:
+
+```bash
+git fetch --tags
+cd website
+dart pub get
+dart run tool/materialize_versions.dart
+```
+
+`build_site.sh` runs it for you. Run it yourself before `dart test` or
+`jaspr serve` in `website/`, and again after a new tag or override.
+`DOCS_CANDIDATE=1` also builds an untagged, newer `pubspec.yaml` version from
+the working-tree docs, as CI does for a release-prep PR.
+
+To change a released page, including a
+[Genkit page](./genkit-package) refresh for an already released version:
+
+1. Add or edit `version_overrides/<version>/docs/<path>`. It replaces the
+   tag's file whole, so start from the generated
+   `versioned_docs/version-<version>/<path>`.
+2. To change navigation, add `version_overrides/<version>/sidebars.json`.
+3. Materialize again, review the generated page, and commit only the override.
+   An override cannot delete a page, and one without a matching tag fails the
+   build.
 
 Preview the result as GitHub Pages serves it:
 
@@ -168,17 +201,14 @@ Writing docs:
 
 How changes reach GitHub Pages:
 
-- **Release deployment** begins with a core release tag.
-  `docs_version_cut.yml` opens a PR with the tag's docs snapshot.
-  After the maintainer approves the PR workflows and squashes the PR,
-  the change to `website/versions.json` on `main` triggers `docs_pages.yml`.
-  It builds with `./tool/docs/build_site.sh` and deploys to GitHub Pages.
-  `/docs/...` serves the highest released version. Follow the
-  [release checklist](./release-workflow) for the approval and merge steps.
-- **Manual deployment:** Triggering `docs_pages.yml` via `workflow_dispatch` on
-  `main` builds and deploys the current default branch to GitHub Pages,
-  publishing `/docs/next/...` from `website/docs/` alongside existing
-  snapshots.
+`docs_pages.yml` builds `main` with `./tool/docs/build_site.sh` and deploys it:
+
+- **After a release:** a successful `publish_pubdev.yml` run for a core tag.
+  `/docs/...` serves the highest released version. The run fails when that
+  version cannot be built from the tags.
+- **After a docs change:** a push to `main` under `website/**`, `tool/docs/**`
+  or the workflow itself. `/docs/next/...` serves `website/docs/`.
+- **By hand:** `workflow_dispatch` on `main`.
 
 ## Package READMEs
 
@@ -235,6 +265,6 @@ the prose; they do not replace it.
   site search.
 - The header version menu lists the next docs and every published version in
   `website/versions.json`, and keeps the reader on the same page when the
-  target version has it. After a docs cut, verify it opens the matching latest
+  target version has it. After a release, verify it opens the matching latest
   and archived installation pages without changing their package pins or the
   latest-stable default route.

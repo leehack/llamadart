@@ -65,11 +65,11 @@ const Map<String, String> _ciToolFiles = {
   'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
   'scripts/build_chat_app_web.sh': 'git diff @cc11519e',
   'test/ci/test_deploy_guard.py':
-      '.md | CHANGELOG | README | git checkout | git diff | website/ @f604ca72',
+      '.md | CHANGELOG | README | git checkout | git diff | website/ @ae7df188',
   'test/ci/test_nonpublishing_auth_probe.py': 'listdir @c212c748',
   'test/ci/test_preview_guard.py': '.md | README @c2f91a74',
   'test/ci/test_select_jobs.py':
-      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @43628199',
+      '.md | AGENTS | CHANGELOG | CONTRIBUTING | README | SKILL | doc/ | git checkout | glob | ls-files | skills/ | website/ @6b75396f',
   'test/ci/test_supervise_chrome_test.py': 'glob | listdir @8b831446',
   'test/ci/test_web_deployment.py': '.md | README | doc/ | glob @d631302c',
   'test/fixtures/native_default_consumer_qualification/qualify.py':
@@ -131,6 +131,8 @@ const Map<String, String> _ciToolFiles = {
   'website/lib/src/site/sidebar.dart': 'doc/ @96c2c58c',
   'website/lib/src/site/site_model.dart': '.md @35a983de',
   'website/lib/src/site/versioned_loader.dart': '.md @19b4b4a1',
+  'website/lib/src/tooling/release_versions.dart':
+      'git archive | git show | website/ @9a4b7ecd',
 };
 
 const Map<String, String> _validationFiles = {
@@ -451,7 +453,7 @@ const Map<String, Exemption> suiteExemptions = {
         'Reads workflow YAML and compares the Pages trigger paths as strings.',
     evidence: {
       'test/unit/tooling/checkout_workflow_contract_test.dart':
-          'listSync | website/ @c37e9f30',
+          'listSync | website/ @8dd2380d',
     },
     gate: null,
   ),
