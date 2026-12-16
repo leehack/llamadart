@@ -11,6 +11,19 @@ For upgrade planning, combine this page with the
 [Upgrade Checklist](../migration/upgrade-checklist). For breaking changes,
 validate against the exact release tag notes.
 
+## 0.31.0
+
+- Let Stable Diffusion auto-fit try disk-backed weights on Apple Metal when the load fits the working-memory estimate.
+- Add native whole-file speech-to-text adapters for Voxtral Mini and Granite Speech.
+- Document the LFM2.5 1.2B DSpark rollback limitation on macOS CPU and Metal.
+- Document macOS arm64 CPU qualification for LFM3-1.7B text, reasoning, XML tools and JSON-schema output, and for LFM3-VL-2B still-image OCR with its Q8_0 projector and thinking off.
+- Document macOS arm64 CPU qualification for Inkling 2 Mini AD-IQ1_S text and still-image OCR with the matching Q8_0 projector and default thinking.
+- Pin llamadart-native to `v1.1.1-6` to remove session-file and speculative n-gram cache directories from native logs and stream VoxCPM2 speech with PCM identical to plain synthesis.
+- Aligned default WebGPU bridge assets to `v0.1.104`; the llama.cpp Wasm cores are about 13% smaller.
+- With the default bridge assets, a Web load that finds no WebGPU device now counts no effective GPU layers, so eligible single-file JS-backed loads stage into one Wasm heap block.
+
+Runtime baseline: native llama.cpp `v1.1.1-6` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.20.1`. Manifest SHA-256: `4b47c2e6c8688f509aff626675cdb72e5615c9cf9bf19916702a41269387e6b6`.
+
 ## 0.30.0
 
 - Tool-call grammars now limit string `enum` and `const` arguments to their values for K2 Horizon, Muse Glimmer/Spark, DeepSeek DSML, MiniMax M3, Kimi K3, Qwen3-Coder XML, Ling 3, Hunyuan V3, Hermes and Command R7B templates.
@@ -24,20 +37,4 @@ validate against the exact release tag notes.
 - Keep default WebGPU bridge assets at `v0.1.103` (unchanged from 0.29.0).
 
 Runtime baseline: native llama.cpp `v1.1.1-5` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.20.1`. Manifest SHA-256: `9101e202ba22f31019a32a643e7f714bb6b87b5176401d3b1aba0df6ebe28a70`.
-
-## 0.29.0
-
-- Reject zero- and one-token embedding inputs and unsupported autoregressive generation and scoring on Clef decision-only GGUF models with LlamaUnsupportedException.
-- Keep GigaChat V3 tool calls with arguments before the name as reply text.
-- K2 Horizon and Ling 3 thinking budgets follow the prompt's reasoning effort and stop counting at a tool-call opening, which a paused tool grammar then receives.
-- Reject doubled Ling 3 tool-call openers when a tool call is required.
-- Native image generation now requires the stable-diffusion-native v0.5.0 v2 wrapper (stable-diffusion.cpp master-1236). Older runtimes throw `LlamaUnsupportedException`.
-- A failed ControlNet pass now fails image generation.
-- The runtime reports sampling steps only and no longer reports loading or tiled-decode progress.
-- LoRAs containing only VAE or TAESD tensors, and high-noise LoRAs, are refused with LlamaImageLoraException.
-- Native diffusion LoRA on Linux x64 requires `ComputeDevice.cpu`. Vulkan LoRA throws `LlamaUnsupportedException` during load pending qualification.
-- Document Apple-only disk placement for ImageModelPlacement.autoFit (#3157).
-- Keep default WebGPU bridge assets at `v0.1.103` (unchanged from 0.28.0).
-
-Runtime baseline: native llama.cpp `v1.1.1-4` and Web use upstream `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`; native LiteRT-LM uses `v0.20.2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.20.1`. Manifest SHA-256: `9101e202ba22f31019a32a643e7f714bb6b87b5176401d3b1aba0df6ebe28a70`.
 
