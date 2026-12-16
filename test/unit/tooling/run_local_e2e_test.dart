@@ -688,9 +688,7 @@ Future<void> main(List<String> args) async {
     test(
       'the CLI uses diagnostic decoding and strict protocol decoding',
       () async {
-        final runner = File(
-          'tool/testing/run_local_e2e.dart',
-        ).copySync('${directory.path}/runner.dart');
+        final runner = File('tool/testing/run_local_e2e.dart').absolute;
         final packages = File('.dart_tool/package_config.json').absolute.path;
         final shim = File('${directory.path}/dart');
         String quote(String value) => "'${value.replaceAll("'", "'\\''")}'";
@@ -3318,7 +3316,39 @@ Future<void> main(List<String> args) async {
       );
     });
 
-    test('requires an exact expected speech transcript', () async {
+    test('dry-runs typed speech-to-text with the default fixture', () async {
+      final result = await runLocalE2e(
+        const [
+          '--scenario',
+          'speech-to-text-smoke',
+          '--model-path',
+          'models/Qwen3-ASR-0.6B-Q8_0.gguf',
+          '--mmproj-path',
+          'models/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        contains(
+          'LLAMADART_STT_AUDIO_PATH=test/fixtures/librispeech_dev_clean/'
+          '1272-128104-0000.wav',
+        ),
+      );
+      expect(
+        result.stdout,
+        contains(
+          "LLAMADART_STT_EXPECTED_TEXT='Mr. Quilter is the apostle of the middle "
+          "classes, and we are glad to welcome his gospel.'",
+        ),
+      );
+    });
+
+    test('requires an expected speech transcript with custom audio', () async {
       final result = await runLocalE2e(
         const [
           '--scenario',
@@ -3337,6 +3367,30 @@ Future<void> main(List<String> args) async {
 
       expect(result.exitCode, 64);
       expect(result.stderr, contains('a nonempty --expect'));
+    });
+
+    test('requires custom audio with an expected speech transcript', () async {
+      final result = await runLocalE2e(
+        const [
+          '--scenario',
+          'speech-to-text-smoke',
+          '--model-path',
+          'models/Qwen3-ASR-0.6B-Q8_0.gguf',
+          '--mmproj-path',
+          'models/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf',
+          '--expect',
+          'Known transcript.',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+
+      expect(result.exitCode, 64);
+      expect(
+        result.stderr,
+        contains('pass --audio-path with --expect or omit both'),
+      );
     });
 
     test(

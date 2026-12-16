@@ -525,12 +525,24 @@ pipe and the harness labels its receipt `simulated_file`.
 
 ## Local Model Scenarios
 
-Real model checks are intentionally local-only. They can use the unified runner:
+Real model checks are intentionally local-only and can use the unified runner.
 
-The native speech smoke checks the same encoded WAV as file and in-memory bytes,
-requires the exact supplied transcript, bounds prompt tokens, and verifies
-cancellation followed by successful transcription for both inputs, plus malformed
-byte rejection and recovery.
+`speech-to-text-smoke` defaults to the 5.855-second CC BY 4.0
+[LibriSpeech fixture](../test/fixtures/librispeech_dev_clean/README.md) at
+`test/fixtures/librispeech_dev_clean/1272-128104-0000.wav`. It verifies SHA-256
+`799f78ed4beb4de7ceae3a809262d4ce242394342ccd1d58cef7d49dbc2def46`.
+The expected transcript is “Mr. Quilter is the apostle of the middle classes,
+and we are glad to welcome his gospel.” Qwen3-ASR emits “Mr.” where the corpus
+transcript spells out “MISTER.”
+
+Pass `--audio-path <fixture.wav|.mp3|.flac> --expect "<transcript>"` together
+to use a custom clip. The smoke matches the expected words in order, ignoring
+case, punctuation and whitespace differences. Repeated transcriptions within
+a run must match exactly, including after cancellation and malformed byte
+rejection. The rendered text has a separate token bound to catch audio bytes
+inlined in the prompt. The overflow cases measure the single-copy prompt and
+repeat the clip enough to exceed a 256-token context. Routes with chunk-level
+evaluation must identify the failed audio chunk.
 
 ```bash
 dart run tool/testing/run_local_e2e.dart --scenario gguf-chat-features-smoke \
@@ -568,9 +580,7 @@ dart run tool/testing/run_local_e2e.dart --scenario litert-lm-chat-features-smok
 
 dart run tool/testing/run_local_e2e.dart --scenario speech-to-text-smoke \
   --model-path /path/to/Qwen3-ASR-0.6B-Q8_0.gguf \
-  --mmproj-path /path/to/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf \
-  --audio-path /path/to/known-speech.wav \
-  --expect "Exact expected transcript."
+  --mmproj-path /path/to/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
 
 # Live PCM streaming ASR (`speech-to-text-stream-smoke`) runs each family and
 # pacing leg in a fresh process at 4096 context and 2 threads (`--backend cpu`
