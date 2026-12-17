@@ -341,6 +341,9 @@ file. Pass it to `LlamaModel.projector`,
 `loadMultimodalProjectorSource`, or `SpeculativeDecodingConfig.draftModel`.
 A model loaded by URL can also use caller-held companions.
 
+These sources have kind `ModelSourceKind.webFile`. Add a `webFile` branch
+to exhaustive switches on `ModelSource.kind` when upgrading.
+
 Install matching [bridge assets](../platforms/webgpu-bridge) v0.1.106+. The selected runtime must report `callerModelSource` for one GGUF
 and `callerModelSourceListsAndCompanions` for shards, projectors and drafts.
 A missing capability, a native backend or LiteRT-LM causes
