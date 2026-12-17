@@ -119,6 +119,43 @@ void main() {
     });
   }
 
+  test('Inkling 2 renders the upstream multimodal effort-zero prompt', () {
+    final template = inklingTemplate('2');
+    LlamaChatTemplateResult render({
+      required bool enableThinking,
+      Map<String, dynamic>? kwargs,
+    }) => ChatTemplateEngine.render(
+      templateSource: template,
+      messages: const [
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [
+            LlamaImageContent(path: 'fixture.png'),
+            LlamaTextContent('What is the headline?'),
+          ],
+        ),
+      ],
+      metadata: const {},
+      enableThinking: enableThinking,
+      chatTemplateKwargs: kwargs,
+    );
+
+    final thinkingOff = render(enableThinking: false);
+    final effortNone = render(
+      enableThinking: true,
+      kwargs: {'reasoning_effort': 'none'},
+    );
+    const upstreamPrompt =
+        '<|message_system|>${_text}Thinking effort level: 0$_end'
+        '<|message_user|><__media__>$_end'
+        '<|message_user|>${_text}What is the headline?$_end';
+    for (final result in [thinkingOff, effortNone]) {
+      expect(result.prompt, upstreamPrompt);
+      expect(result.stopSequences, ['<|content_model_end_sampling|>']);
+      expect(result.preservedTokens, [_model, _think, _text, _tool, _end]);
+    }
+  });
+
   group('Inkling calls after the first', () {
     String call(String name, String args, {bool header = true}) =>
         '${header ? _model : ''}$name$_tool'

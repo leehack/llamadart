@@ -56,6 +56,16 @@ void main() {
       expect(answer.finishReason, LlamaFinishReason.stop);
     });
 
+    test('answers a text prompt at reasoning effort zero', () async {
+      final answer = await engine.complete(
+        _user('What is 17 + 25? Give only the number.'),
+        params: _greedy,
+        enableThinking: false,
+      );
+      expect(answer.text.trim(), '42', reason: '$answer');
+      expect(answer.finishReason, LlamaFinishReason.stop);
+    });
+
     test('cancels streamed generation and answers on reuse', () async {
       final chunks = StreamIterator(
         engine.create(
@@ -90,49 +100,86 @@ void main() {
       expect(answer.finishReason, LlamaFinishReason.stop);
     });
 
-    test(
-      'reads a newspaper headline with the matching inkling2v projector',
-      () async {
-        expect(projector, isNotNull, reason: 'Set $_projectorVariable.');
-        expect(image, isNotNull, reason: 'Set $_imageVariable.');
-        await _expectSha256(
-          projector!,
-          'f0c269cdbffdeb2d8bdabd9d859d1ea0874f58e7783913d7ce75028eb9425d97',
-        );
-        await _expectSha256(
-          image!,
-          '2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3',
-        );
-        await engine.loadMultimodalProjector(projector);
-        expect(await engine.supportsVision, isTrue);
+    group(
+      'newspaper OCR with the matching inkling2v projector',
+      () {
+        late List<LlamaChatMessage> messages;
 
-        final imagePart = LlamaImageContent(
-          bytes: await File(image).readAsBytes(),
-        );
-        const textPart = LlamaTextContent(
-          'What is the headline of this newspaper? Give only the headline.',
-        );
-        final messages = [
-          LlamaChatMessage.withContent(
-            role: LlamaChatRole.user,
-            content: [imagePart, textPart],
-          ),
-        ];
-        final answer = await engine.complete(messages, params: _greedy);
-        expect(
-          answer.text.trim().toUpperCase(),
-          'MEN WALK ON MOON',
-          reason: '$answer',
-        );
-        expect(answer.thinking.trim(), isNotEmpty);
-        expect(answer.finishReason, LlamaFinishReason.stop);
+        setUpAll(() async {
+          expect(projector, isNotNull, reason: 'Set $_projectorVariable.');
+          expect(image, isNotNull, reason: 'Set $_imageVariable.');
+          await _expectSha256(
+            projector!,
+            'f0c269cdbffdeb2d8bdabd9d859d1ea0874f58e7783913d7ce75028eb9425d97',
+          );
+          await _expectSha256(
+            image!,
+            '2dff664c0c8aaea18aff8cbe7e868845b775e90cdd7a0bac98df709b131deaa3',
+          );
+          final imagePart = LlamaImageContent(
+            bytes: await File(image).readAsBytes(),
+          );
+          const textPart = LlamaTextContent(
+            'What is the headline of this newspaper? Give only the headline.',
+          );
+          messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [imagePart, textPart],
+            ),
+          ];
+        });
 
-        await engine.unloadMultimodalProjector();
-        expect(await engine.supportsVision, isFalse);
-        await expectLater(
-          engine.complete(messages, params: _greedy),
-          throwsA(isA<LlamaUnsupportedException>()),
+        setUp(() async {
+          await engine.loadMultimodalProjector(projector!);
+          addTearDown(engine.unloadMultimodalProjector);
+          expect(await engine.supportsVision, isTrue);
+        });
+
+        test(
+          'reads the headline at default effort and rejects a missing projector',
+          () async {
+            final answer = await engine.complete(messages, params: _greedy);
+            expect(
+              answer.text.trim().toUpperCase(),
+              'MEN WALK ON MOON',
+              reason: '$answer',
+            );
+            expect(answer.thinking.trim(), isNotEmpty);
+            expect(answer.finishReason, LlamaFinishReason.stop);
+
+            await engine.unloadMultimodalProjector();
+            expect(await engine.supportsVision, isFalse);
+            await expectLater(
+              engine.complete(messages, params: _greedy),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          },
         );
+
+        for (final (request, enableThinking, kwargs) in const [
+          ('enableThinking false', false, null),
+          ('reasoning_effort none', true, {'reasoning_effort': 'none'}),
+        ]) {
+          test('reads the headline at effort zero with $request', () async {
+            final answer = await engine.complete(
+              messages,
+              params: _greedy.copyWith(maxTokens: 512),
+              enableThinking: enableThinking,
+              chatTemplateKwargs: kwargs,
+            );
+            expect(
+              answer.finishReason,
+              LlamaFinishReason.stop,
+              reason: '$answer',
+            );
+            expect(
+              answer.text.trim().toUpperCase(),
+              'MEN WALK ON MOON',
+              reason: '$answer',
+            );
+          });
+        }
       },
       skip: projector == null && image == null
           ? 'Set $_projectorVariable and $_imageVariable.'
