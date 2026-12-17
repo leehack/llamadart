@@ -24,6 +24,24 @@ T webGpuValidateArguments<T>(T Function() call) {
 // Source emissions and routing: doc/webgpu_bridge.md, "Request errors".
 final RegExp _bridgeArgument = RegExp(
   r'^(?:CompletionOptions\.(?:presencePenalty|minP) must be a finite number|'
+  r'CompletionOptions\.(?:typicalP|topNSigma|xtcProbability|xtcThreshold|'
+  r'dynatempRange|dynatempExponent|mirostat(?:Tau|Eta)?|dryMultiplier|dryBase|'
+  r'dryAllowedLength|dryPenaltyLastN|temp|penalty) must be a finite number |'
+  r'CompletionOptions\.(?:xtcThreshold requires a positive xtcProbability\.|'
+  r'dynatempExponent requires a positive dynatempRange\.|'
+  r'dynatempRange requires temp at most 1000000 and temp minus dynatempRange at least 0\.01\.|'
+  r'mirostatTau and mirostatEta require mirostat 1 or 2\.|'
+  r'mirostat requires positive temp\.|mirostat replaces typicalP, topNSigma, XTC, and dynatemp\.|'
+  r'dryAllowedLength must be smaller than dryPenaltyLastN\.|'
+  r'drySequenceBreakers (?:must be an array of strings\.|needs at most 64 distinct nonempty strings of at most 40 UTF-8 bytes without NUL\.)|'
+  r'logitBias (?:must be a record of token IDs to biases\.|needs nonnegative integer token IDs and values from -10000 to 10000 or negative infinity\.)|'
+  r'presencePenalty must be from -100 to 100 with sampler controls\.)|'
+  r'Failed to start generation: (?:'
+  r'logitBias requires a token ID in the loaded vocabulary and a bias from -10000 to 10000 or negative infinity|'
+  r'logitBias and runtime suppression leave no token to sample|'
+  r'Invalid DRY settings: dryAllowedLength must be smaller than the effective dryPenaltyLastN window|'
+  r'dryMultiplier can leave no finite candidate with grammar, thinkingBudget or token bans|'
+  r'Failed to initialize DRY sampler: the model vocabulary cannot tokenize a drySequenceBreakers entry)$|'
   r'CompletionOptions\.thinkingBudget(?: must be an object\.|'
   r'\.(?:startTag|endTag) must be a non-empty string\.|'
   r'\.forcedMessage must be a string\.|'
@@ -53,12 +71,29 @@ final RegExp _bridgeArgument = RegExp(
   r'scoring prompt must be a string\.|topK is .*; expected a 32-bit integer\.))',
 );
 
-final RegExp _bridgeUnsupportedCompletion = RegExp(
+const _samplerOption =
+    r'(?:typicalP|topNSigma|xtcProbability|dynatempRange|mirostat|dryMultiplier|logitBias)';
+const _optionalCompletion =
+    r'(?:presencePenalty|minP|thinkingBudget\.(?:pauseGrammar|naturalEndTags)|thinkingBudget|grammarLazy|grammarRoot|penaltyPromptTokensWithGrammar|speculativeDecoding|'
+    '$_samplerOption)';
+final _bridgeUnsupportedCompletion = RegExp(
   r'^The loaded WebGPU core does not support CompletionOptions\.'
-  r'(?:presencePenalty|minP|thinkingBudget\.(?:pauseGrammar|naturalEndTags)|thinkingBudget|grammarLazy|grammarRoot|penaltyPromptTokensWithGrammar|speculativeDecoding)'
+  '$_optionalCompletion'
   r'(?: or CompletionOptions\.'
-  r'(?:presencePenalty|minP|thinkingBudget\.(?:pauseGrammar|naturalEndTags)|thinkingBudget|grammarLazy|grammarRoot|penaltyPromptTokensWithGrammar|speculativeDecoding))*\.$',
+  '$_optionalCompletion'
+  r')*\.$',
 );
+final _bridgeUnsupportedSampler = RegExp(
+  r'CompletionOptions\.'
+  '$_samplerOption'
+  r'(?= |\.)',
+);
+
+/// Bridge release and loaded-core requirements for extended sampler controls.
+const String webGpuSamplerControlsRequired =
+    'WebGPU typicalP, topNSigma, XTC, dynamic temperature, Mirostat, DRY and '
+    'logit bias require bridge assets v0.1.104+ and the corresponding flags '
+    'from getCompletionCapabilities() on the loaded core.';
 
 /// Required core capability for template-derived thinking-budget ends.
 const String webGpuThinkingBudgetMultiEndRequired =
@@ -153,17 +188,22 @@ LlamaException? webGpuBridgeRequestError(
     // Dart errors and primitive JS rejections have no JS error name.
   }
   final message = webGpuBridgeErrorText(error, sourceUrls: sourceUrls);
+  final missingSampler = _bridgeUnsupportedSampler.hasMatch(message);
   if (name == 'Error' &&
-      (message.contains('CompletionOptions.grammar') ||
+      (missingSampler ||
+          message.contains('CompletionOptions.grammar') ||
           message.contains('CompletionOptions.thinkingBudget') ||
           message.contains(
             'CompletionOptions.penaltyPromptTokensWithGrammar',
           )) &&
       _bridgeUnsupportedCompletion.hasMatch(message)) {
     return LlamaUnsupportedException(
-      message.contains('CompletionOptions.thinkingBudget.naturalEndTags')
-          ? '$message $webGpuThinkingBudgetMultiEndRequired'
-          : message,
+      [
+        message,
+        if (message.contains('CompletionOptions.thinkingBudget.naturalEndTags'))
+          webGpuThinkingBudgetMultiEndRequired,
+        if (missingSampler) webGpuSamplerControlsRequired,
+      ].join(' '),
     );
   }
   if (name == 'Error' &&

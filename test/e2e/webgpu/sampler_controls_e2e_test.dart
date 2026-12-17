@@ -1,0 +1,264 @@
+@TestOn('browser')
+@Tags(['local-only', 'e2e'])
+library;
+
+import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/webgpu/interop.dart';
+import 'package:llamadart/src/backends/webgpu/webgpu_backend.dart';
+import 'package:test/test.dart';
+import 'package:web/web.dart';
+
+const _sample = GenerationParams(
+  maxTokens: 16,
+  temp: 1,
+  topK: 0,
+  topP: 1,
+  penalty: 1,
+  seed: 11,
+);
+const _samplePrompt = 'Here is a long list of animals, colors, and cities:';
+
+void main() {
+  final configUrl = Uri.base.resolve(
+    '../../../build/web_sampler_controls/config.json',
+  );
+  late Map<String, Object?> config;
+  Uri fixture(String key) => configUrl.resolve(config[key]! as String);
+  final controls = {
+    SamplerControl.typicalP: _sample.copyWith(typicalP: 0.05),
+    SamplerControl.topNSigma: _sample.copyWith(topNSigma: 0.1),
+    SamplerControl.xtc: _sample.copyWith(
+      xtcProbability: 1,
+      xtcThreshold: 0.00001,
+    ),
+    SamplerControl.dynamicTemperature: _sample.copyWith(
+      dynatempRange: 0.9,
+      dynatempExponent: 2,
+    ),
+    SamplerControl.mirostat: _sample.copyWith(mirostat: 2),
+    SamplerControl.dry: _sample.copyWith(dryMultiplier: 0.8),
+    SamplerControl.logitBias: _sample.copyWith(logitBias: {3: 1}),
+  };
+
+  setUpAll(() async {
+    final response = await window.fetch(configUrl.toString().toJS).toDart;
+    expect(response.ok, isTrue, reason: 'Missing $configUrl');
+    config =
+        jsonDecode((await response.text().toDart).toDart)
+            as Map<String, Object?>;
+  });
+
+  for (final worker in [false, true]) {
+    for (final (label, assetsKey, coreKey) in [
+      ('pinned', 'assets', 'assets'),
+      ('legacy', 'legacyAssets', 'legacyAssets'),
+      ('legacy core', 'assets', 'legacyAssets'),
+    ]) {
+      final execution = worker ? 'worker' : 'main-thread';
+      group('$execution $label', () {
+        late LlamaEngine engine;
+
+        Future<String> generate(
+          GenerationParams params, [
+          String prompt = _samplePrompt,
+        ]) => engine.generate(prompt, params: params).join();
+
+        setUpAll(() async {
+          String asset(String key, String name) =>
+              fixture(key).resolve(name).toString();
+          final module = await importModule(
+            asset(assetsKey, 'llama_webgpu_bridge.js').toJS,
+          ).toDart;
+          final constructor = module['LlamaWebGpuBridge']! as JSFunction;
+          engine = LlamaEngine(
+            WebGpuLlamaBackend(
+              bridgeFactory: ([_]) =>
+                  constructor.callAsConstructor<LlamaWebGpuBridge>(
+                    JSObject()
+                      ..['disableWorker'] = (!worker).toJS
+                      ..['workerUrl'] = asset(
+                        assetsKey,
+                        'llama_webgpu_bridge_worker.js',
+                      ).toJS
+                      ..['coreModuleUrl'] = asset(
+                        coreKey,
+                        'llama_webgpu_core.js',
+                      ).toJS
+                      ..['wasmUrl'] = asset(
+                        coreKey,
+                        'llama_webgpu_core.wasm',
+                      ).toJS,
+                  ),
+            ),
+          );
+          await engine.setModel(
+            LlamaModel(ModelSource.url(fixture('model'))),
+            params: const ModelParams(
+              contextSize: 256,
+              numberOfThreads: 1,
+              numberOfThreadsBatch: 1,
+              gpuLayers: 0,
+              preferredBackend: GpuBackend.cpu,
+            ),
+          );
+          final metadata = await engine.getMetadata();
+          expect(metadata['llamadart.webgpu.execution'], execution);
+          expect(metadata['llamadart.webgpu.worker_fallback_reason'], isNull);
+          expect(metadata['llamadart.webgpu.core_variant'], 'wasm32');
+        });
+        tearDownAll(() => engine.dispose());
+
+        if (coreKey == 'legacyAssets') {
+          test(
+            'refuses each sampler and preserves ordinary generation',
+            () async {
+              expect((await engine.capabilities).samplerControls, isEmpty);
+              final plain = await generate(_sample);
+              expect(plain, isNotEmpty);
+              for (final entry in controls.entries) {
+                await expectLater(
+                  generate(entry.value),
+                  throwsA(
+                    isA<LlamaUnsupportedException>().having(
+                      (error) => error.message,
+                      'message',
+                      allOf(contains(entry.key.name), contains('v0.1.104+')),
+                    ),
+                  ),
+                );
+              }
+              expect(await generate(_sample), plain);
+            },
+          );
+          return;
+        }
+
+        test(
+          'reports the sampler controls and applies each sampling shape',
+          () async {
+            expect(
+              (await engine.capabilities).samplerControls,
+              controls.keys.toSet(),
+            );
+            final plain = await generate(_sample);
+            expect(plain, isNotEmpty);
+            for (final control in [
+              SamplerControl.typicalP,
+              SamplerControl.topNSigma,
+              SamplerControl.xtc,
+              SamplerControl.dynamicTemperature,
+              SamplerControl.mirostat,
+            ]) {
+              final output = await generate(controls[control]!);
+              expect(output, isNotEmpty, reason: control.name);
+              expect(output, isNot(plain), reason: control.name);
+            }
+            expect(await generate(_sample), plain);
+          },
+        );
+
+        test(
+          'applies logit bias, token bans, DRY and custom breakers',
+          () async {
+            final prompt = ' hello' * 8;
+            final history = await engine.tokenize(prompt, addSpecial: false);
+            expect(history, hasLength(greaterThanOrEqualTo(8)));
+            final repeated = history.last;
+            final alternative = (await engine.tokenize(
+              ' world',
+              addSpecial: false,
+            )).last;
+            expect(
+              history.sublist(history.length - 8),
+              List.filled(8, repeated),
+            );
+            expect(alternative, isNot(repeated));
+            final repeatedText = await engine.detokenize([repeated]);
+            final alternativeText = await engine.detokenize([alternative]);
+            final greedy = _sample.copyWith(
+              temp: 0,
+              maxTokens: 1,
+              topK: 1,
+              logitBias: {repeated: 1000, alternative: 900},
+            );
+            expect(await generate(greedy, prompt), repeatedText);
+            expect(
+              await generate(
+                greedy.copyWith(
+                  logitBias: {
+                    repeated: double.negativeInfinity,
+                    alternative: 900,
+                  },
+                ),
+                prompt,
+              ),
+              alternativeText,
+            );
+            final dry = greedy.copyWith(
+              dryMultiplier: 100,
+              dryBase: 2,
+              dryAllowedLength: 1,
+              drySequenceBreakers: [],
+            );
+            expect(await generate(dry, prompt), alternativeText);
+            expect(
+              await generate(
+                dry.copyWith(drySequenceBreakers: [repeatedText.trimLeft()]),
+                prompt,
+              ),
+              repeatedText,
+            );
+          },
+        );
+
+        test(
+          'keeps unsupported combinations and invalid arguments typed',
+          () async {
+            const grammar = 'root ::= "yes"';
+            const budget = ThinkingBudget(
+              maxTokens: 1,
+              startTag: '<think>',
+              endTag: '</think>',
+            );
+            final dynamic = controls[SamplerControl.dynamicTemperature]!;
+            final bans = {3: double.negativeInfinity};
+            final plain = await generate(_sample);
+            for (final params in [
+              dynamic.copyWith(grammar: grammar),
+              dynamic.copyWith(thinkingBudget: budget),
+              dynamic.copyWith(ignoreEos: true),
+              dynamic.copyWith(logitBias: bans),
+              _sample.copyWith(grammar: grammar, logitBias: bans),
+              _sample.copyWith(thinkingBudget: budget, logitBias: bans),
+            ]) {
+              await expectLater(
+                generate(params),
+                throwsA(isA<LlamaUnsupportedException>()),
+              );
+            }
+            for (final params in [
+              _sample.copyWith(typicalP: 0),
+              _sample.copyWith(mirostat: 2, typicalP: 0.5),
+              _sample.copyWith(logitBias: {2147483647: 1}),
+              _sample.copyWith(
+                grammar: grammar,
+                dryMultiplier: 100,
+                dryBase: 100,
+              ),
+            ]) {
+              await expectLater(
+                generate(params),
+                throwsA(isA<LlamaArgumentException>()),
+              );
+            }
+            expect(await generate(_sample), plain);
+          },
+        );
+      });
+    }
+  }
+}

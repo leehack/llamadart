@@ -4461,15 +4461,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     int requestEpoch,
   ) async {
     final candidate = backend;
-    final supported = (await _generationCapabilities()).samplerControls;
+    final capabilities = await _generationCapabilities();
     if (_modelEpoch != requestEpoch) {
       throw LlamaStateException('The model changed during generation setup.');
     }
-    final missing = requested.difference(supported);
+    final missing = requested.difference(capabilities.samplerControls);
     if (missing.isEmpty) return;
     final backendName = await _backendNameOf(candidate);
     throw LlamaUnsupportedException(
-      unsupportedSamplerControlsMessage(params, backendName, missing),
+      unsupportedSamplerControlsMessage(
+        params,
+        backendName,
+        missing,
+        requirement: capabilities.samplerControlsRequirement,
+      ),
     );
   }
 

@@ -449,6 +449,13 @@ The feature-by-runtime table is in the
   [llama-web-bridge#140](https://github.com/leehack/llama-web-bridge/pull/140),
   [#144](https://github.com/leehack/llama-web-bridge/pull/144) and
   [#142](https://github.com/leehack/llama-web-bridge/pull/142).
+- Typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat, DRY and logit
+  bias require the matching loaded-core flags on bridge assets v0.1.104+.
+  Check `(await engine.capabilities).samplerControls` after loading. A missing
+  flag throws `LlamaUnsupportedException`. Dynamic temperature is unavailable
+  with grammar, thinking budget, `ignoreEos` or token bans. The Web text sampler
+  does not apply native llama.cpp's model-suppressed token list.
+  [Sampler options](../configuration/runtime-parameters#sampler-controls).
 - Repeat and presence penalties count a text prompt without a grammar (the
   probe reports `penaltyPromptTokens`), as native llama.cpp does. `ToolChoice.auto` requests that skip the lazy tool-call
   grammar keep the prompt out, as native does under that grammar
@@ -698,3 +705,4 @@ checks the probe.
 | `v0.1.100+` | Full-VAE image decoding when both `supportsFullVaeDecode` and `capabilities.fullVaeDecode` are boolean `true` | Full-VAE checkpoints throw `LlamaUnsupportedException` |
 | `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |
 | `v0.1.103+` | `stateIdentity()` queries the active Wasm core in direct and worker mode | `LlamaUnsupportedException` when the bridge, worker or core cannot report an identity |
+| `v0.1.104+` | Loaded cores can report `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and `logitBias` | Explicit extended sampler requests throw `LlamaUnsupportedException` |

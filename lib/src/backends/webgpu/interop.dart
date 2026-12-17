@@ -351,6 +351,22 @@ extension type WebGpuCompletionOptions._(JSObject _) implements JSObject {
   /// Set only when the loaded core reports this capability.
   @JS('penaltyPromptTokensWithGrammar')
   external set penaltyPromptTokensWithGrammar(bool value);
+
+  external set typicalP(double value);
+  external set topNSigma(double value);
+  external set xtcProbability(double value);
+  external set xtcThreshold(double value);
+  external set dynatempRange(double value);
+  external set dynatempExponent(double value);
+  external set mirostat(int value);
+  external set mirostatTau(double value);
+  external set mirostatEta(double value);
+  external set dryMultiplier(double value);
+  external set dryBase(double value);
+  external set dryAllowedLength(int value);
+  external set dryPenaltyLastN(int value);
+  external set drySequenceBreakers(JSArray<JSString> value);
+  external set logitBias(JSObject value);
 }
 
 /// A lazy-grammar activation in the bridge's string-based trigger protocol.
@@ -462,6 +478,27 @@ extension type WebGpuCompletionCapabilities._(JSObject _) implements JSObject {
   /// Whether the loaded core applies lazy grammars and custom grammar roots.
   @JS('lazyGrammar')
   external JSAny? get lazyGrammar;
+
+  /// Whether the core applies non-default locally typical sampling.
+  external JSAny? get typicalP;
+
+  /// Whether the core applies the top-n-sigma threshold.
+  external JSAny? get topNSigma;
+
+  /// Whether the core applies XTC probability and threshold.
+  external JSAny? get xtc;
+
+  /// Whether the core applies the dynamic temperature range and exponent.
+  external JSAny? get dynatemp;
+
+  /// Whether the core applies Mirostat modes 1 and 2 and their tuning fields.
+  external JSAny? get mirostat;
+
+  /// Whether the core applies DRY and its sequence breakers.
+  external JSAny? get dry;
+
+  /// Whether the core applies per-token biases, including negative infinity.
+  external JSAny? get logitBias;
 
   /// Whether the loaded models can run each speculative strategy, by its
   /// llama.cpp name.

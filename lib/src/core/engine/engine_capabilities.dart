@@ -164,6 +164,8 @@ class LlamaEngineCapabilities implements EngineCapabilities {
 
   /// Optional sampler controls applied by the loaded runtime.
   ///
+  /// The Web bridge reports each control on the loaded core. Official bridge
+  /// assets v0.1.104+ introduce the extended sampler probes.
   /// Requests for controls outside this set throw `LlamaUnsupportedException`.
   final Set<SamplerControl> samplerControls;
 

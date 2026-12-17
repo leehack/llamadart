@@ -173,6 +173,11 @@ Future<void> printBrowserSetupReport() async {
     runtime, so never sniff the `.litertlm` extension after loading.
     `supportsIgnoreEos` is false on every Web runtime, and
     `GenerationParams(ignoreEos: true)` throws there.
+  - Check `samplerControls` after loading. Bridge assets v0.1.104+ can report
+    `SamplerControl.typicalP`, `topNSigma`, `xtc`, `dynamicTemperature`,
+    `mirostat`, `dry` and `logitBias`. Dynamic temperature excludes a grammar,
+    thinking budget and token bans. Negative-infinity logit biases also
+    exclude a grammar and thinking budget.
   - A `ThinkingBudget` with an eager `think-body` or `seed-thought` root needs
     assets that report `thinkingBudgetPauseGrammar`. This includes Granite
     required calls with a forced-open thought. Ling 3 required calls and all
@@ -356,6 +361,7 @@ Future<GenerationParams> webSamplingParams(LlamaEngine engine) async {
     minP: caps.supportsMinP ? 0.05 : 0.0,
     presencePenalty: caps.supportsPresencePenalty ? 0.5 : 0.0,
     penalty: caps.supportsPenalty ? 1.1 : const GenerationParams().penalty,
+    typicalP: caps.samplerControls.contains(SamplerControl.typicalP) ? 0.95 : 1.0,
   );
 }
 ```

@@ -1287,6 +1287,9 @@ class BackendGenerationCapabilities {
   /// The sampler controls this runtime applies when requested.
   final Set<SamplerControl> samplerControls;
 
+  /// Additional requirements to report when a sampler control is unavailable.
+  final String? samplerControlsRequirement;
+
   /// Whether [GenerationParams.topLogprobs] is applied, reported through
   /// [BackendTokenLogprobsReporting].
   ///
@@ -1315,6 +1318,7 @@ class BackendGenerationCapabilities {
     this.streamBatching = false,
     this.ignoreEos = false,
     this.samplerControls = const {},
+    this.samplerControlsRequirement,
     this.tokenLogprobs = false,
     this.contextShift = false,
     this.tokenPromptGeneration = false,
@@ -1367,8 +1371,9 @@ void rejectUnsupportedSamplerControls(
 String unsupportedSamplerControlsMessage(
   GenerationParams params,
   String backendName,
-  Set<SamplerControl> controls,
-) {
+  Set<SamplerControl> controls, {
+  String? requirement,
+}) {
   const defaults = GenerationParams();
   final leftoverFields = <String>[
     if (controls.contains(SamplerControl.xtc) &&
@@ -1392,9 +1397,12 @@ String unsupportedSamplerControlsMessage(
   final message =
       '$backendName does not support GenerationParams sampler controls: '
       '${controls.map((control) => control.name).join(', ')}.';
-  if (leftoverFields.isEmpty) return message;
-  return '$message To disable these controls, reset '
-      '${leftoverFields.join(', ')} to their defaults.';
+  return [
+    message,
+    if (leftoverFields.isNotEmpty)
+      'To disable these controls, reset ${leftoverFields.join(', ')} to their defaults.',
+    ?requirement,
+  ].join(' ');
 }
 
 /// Rejects [GenerationParams.topLogprobs] on a runtime that does not report

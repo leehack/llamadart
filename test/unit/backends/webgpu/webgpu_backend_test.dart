@@ -10652,7 +10652,7 @@ void main() {
         expect(fake().completionOption('minP'), 0.05);
       });
 
-      test('rejects sampler controls on WebGPU', () async {
+      test('rejects sampler controls absent from the loaded core', () async {
         const options = [
           ('frequencyPenalty', GenerationParams(frequencyPenalty: 1)),
           ('penaltyLastN', GenerationParams(penaltyLastN: 0)),
@@ -10684,6 +10684,142 @@ void main() {
         }
         expect(fake().completionCalls, 0);
       });
+
+      test('forwards only requested, reported sampler options', () async {
+        newBridge = () => FakeFeatureBridge()
+          ..completionCapabilities.addAll({
+            'typicalP': true,
+            'topNSigma': true,
+            'xtc': true,
+            'dynatemp': true,
+            'mirostat': true,
+            'dry': true,
+            'logitBias': true,
+          });
+        expect(
+          (await backend.generationCapabilities()).samplerControls,
+          isEmpty,
+        );
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.setModel(LlamaModel(ModelSource.path('model.gguf')));
+        expect((await engine.capabilities).samplerControls, {
+          SamplerControl.typicalP,
+          SamplerControl.topNSigma,
+          SamplerControl.xtc,
+          SamplerControl.dynamicTemperature,
+          SamplerControl.mirostat,
+          SamplerControl.dry,
+          SamplerControl.logitBias,
+        });
+        await engine
+            .generate(
+              'Hello',
+              params: const GenerationParams(
+                typicalP: 0.55,
+                topNSigma: 1.5,
+                xtcProbability: 0.6,
+                xtcThreshold: 0.2,
+                dynatempRange: 0.2,
+                dynatempExponent: 2,
+              ),
+            )
+            .drain<void>();
+        final shape = {
+          'typicalP': 0.55,
+          'topNSigma': 1.5,
+          'xtcProbability': 0.6,
+          'xtcThreshold': 0.2,
+          'dynatempRange': 0.2,
+          'dynatempExponent': 2,
+        };
+        for (final entry in shape.entries) {
+          expect(fake().completionOption(entry.key), entry.value);
+        }
+        await engine
+            .generate(
+              'Hello',
+              params: const GenerationParams(
+                mirostat: 2,
+                mirostatTau: 4,
+                mirostatEta: 0.15,
+                dryMultiplier: 0.8,
+                dryBase: 2,
+                dryAllowedLength: 3,
+                dryPenaltyLastN: 32,
+                drySequenceBreakers: ['\n', ':'],
+                logitBias: {3: double.negativeInfinity, 11: 0.5},
+              ),
+            )
+            .drain<void>();
+        final controls = {
+          'mirostat': 2,
+          'mirostatTau': 4,
+          'mirostatEta': 0.15,
+          'dryMultiplier': 0.8,
+          'dryBase': 2,
+          'dryAllowedLength': 3,
+          'dryPenaltyLastN': 32,
+          'drySequenceBreakers': ['\n', ':'],
+          'logitBias': {'3': double.negativeInfinity, '11': 0.5},
+        };
+        for (final entry in controls.entries) {
+          expect(fake().completionOption(entry.key), entry.value);
+        }
+        await engine
+            .generate(
+              'Hello',
+              params: const GenerationParams(
+                dryBase: -1,
+                drySequenceBreakers: [''],
+              ),
+            )
+            .drain<void>();
+        for (final option in [...shape.keys, ...controls.keys]) {
+          expect(fake().hasCompletionOption(option), isFalse, reason: option);
+        }
+        await engine.unloadModel();
+        expect(
+          (await backend.generationCapabilities()).samplerControls,
+          isEmpty,
+        );
+      });
+
+      test(
+        'sampler reports require literal true and name the bridge floor',
+        () async {
+          newBridge = () =>
+              FakeFeatureBridge()
+                ..completionCapabilitiesResult = (JSObject()
+                  ..['typicalP'] = true.toJS
+                  ..['topNSigma'] = 1.toJS
+                  ..['xtc'] = 'true'.toJS
+                  ..['dynatemp'] = false.toJS);
+          final engine = LlamaEngine(backend);
+          addTearDown(engine.dispose);
+          await engine.setModel(LlamaModel(ModelSource.path('model.gguf')));
+          expect((await engine.capabilities).samplerControls, {
+            SamplerControl.typicalP,
+          });
+          await expectLater(
+            engine
+                .generate('Hello', params: const GenerationParams(topNSigma: 1))
+                .drain<void>(),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('topNSigma'),
+                  contains('v0.1.104'),
+                  contains('getCompletionCapabilities()'),
+                ),
+              ),
+            ),
+          );
+          expect(fake().completionCalls, 0);
+        },
+      );
 
       test('rejects exact token prompts on WebGPU before completion', () async {
         final engine = LlamaEngine(backend);

@@ -647,6 +647,25 @@ const params = GenerationParams(
 );
 ```
 
+### Sampler controls
+
+On Web, bridge assets v0.1.104+ report typical-p, top-n-sigma, XTC, dynamic
+temperature, Mirostat, DRY and logit bias through the loaded core's
+`getCompletionCapabilities()`. Check `(await engine.capabilities).samplerControls`
+after loading. An unreported option throws `LlamaUnsupportedException`.
+`frequencyPenalty`, `penaltyLastN` and adaptive-p remain native llama.cpp
+controls.
+
+```dart
+final controls = (await engine.capabilities).samplerControls;
+final params = GenerationParams(
+  maxTokens: 128,
+  typicalP: controls.contains(SamplerControl.typicalP) ? 0.95 : 1.0,
+  dryMultiplier: controls.contains(SamplerControl.dry) ? 0.8 : 0.0,
+);
+final reply = engine.generate('Once upon a time', params: params);
+```
+
 Important fields:
 
 - `maxTokens`: generation length cap.
@@ -666,22 +685,22 @@ Important fields:
   penalties on native llama.cpp. The default is 64. Use 0 to disable them
   or -1 to use the full context. Larger windows are capped at the context size.
 - `logitBias`: map of token IDs in the loaded model's vocabulary to
-  additive biases on native llama.cpp. Finite biases range from -10000 to
+  additive biases. Finite biases range from -10000 to
   10000. Negative infinity bans a token. Bans with a non-empty grammar,
   including one from tools or `responseFormat`, or with a thinking budget
   throw `LlamaUnsupportedException`. If the bans and runtime suppression
   leave no token to sample, generation throws `LlamaArgumentException`.
-  Runtime suppression, including `ignoreEos`, takes precedence over a
-  positive bias. DRY can also exhaust the remaining candidates when the
+  On native llama.cpp, model suppression and `ignoreEos` take precedence over
+  a positive bias. DRY can also exhaust the remaining candidates when the
   penalty overflows, including after temperature scaling.
 - `topLogprobs`: native llama.cpp reports the log-probability of each
   generated token. `null` (the default) reports none, 0 reports the sampled
   token, and N up to 20 adds the N most probable alternatives. See
   [Token log-probabilities](#token-log-probabilities).
-- `typicalP`: locally typical sampling on native llama.cpp, in (0, 1]. The
+- `typicalP`: locally typical sampling, in (0, 1]. The
   default, 1.0, disables it.
 - `topNSigma`: keeps tokens whose logit is within this many standard
-  deviations of the highest one, on native llama.cpp. The default, -1,
+  deviations of the highest one. The default, -1,
   disables it; other values must be positive and finite.
 - To disable these samplers when copying existing parameters, reset the
   enabling field and any tuning fields together. For example, use
@@ -689,22 +708,23 @@ Important fields:
   For dynamic temperature, set `dynatempRange: 0, dynatempExponent: 1`.
   For Mirostat, set `mirostat: 0, mirostatTau: 5, mirostatEta: 0.1`.
   Unsupported runtimes name any leftover tuning fields in the exception.
-- `xtcProbability` and `xtcThreshold`: exclude-top-choices sampling on native
-  llama.cpp. With the given probability it removes every candidate at or above
+- `xtcProbability` and `xtcThreshold`: exclude-top-choices sampling. With the
+  given probability it removes every candidate at or above
   `xtcThreshold` (greater than 0, at most 0.5; default 0.1) except the least
   likely one. The default probability, 0, disables it, and a threshold needs a
   positive probability.
-- `dynatempRange` and `dynatempExponent`: dynamic temperature on native
-  llama.cpp. A positive range varies `temp` by up to that amount with the
+- `dynatempRange` and `dynatempExponent`: dynamic temperature. A positive
+  range varies `temp` by up to that amount with the
   entropy of the candidates, shaped by the exponent (default 1). `temp` minus
   the range must be at least 0.01 as a 32-bit float (`temp: 1` with a range of
   0.99 throws), so the lowest temperature cannot overflow the logits, and an exponent needs a positive range. A non-empty grammar
   (including one from tools or `responseFormat`), a thinking budget,
-  `ignoreEos`, model-suppressed tokens or a negative-infinity `logitBias`
+  `ignoreEos` or a negative-infinity `logitBias`
   throw `LlamaUnsupportedException`, because llama.cpp can then select a
   masked token ([llamadart-native#235](https://github.com/leehack/llamadart-native/issues/235)).
-- `mirostat`, `mirostatTau` and `mirostatEta`: Mirostat 1 or 2 on native
-  llama.cpp (0 disables it); `mirostatTau` (default 5) and `mirostatEta`
+  Native llama.cpp also rejects this sampler when the model suppresses tokens.
+- `mirostat`, `mirostatTau` and `mirostatEta`: Mirostat 1 or 2 (0 disables it).
+  `mirostatTau` (default 5) and `mirostatEta`
   (default 0.1) must be positive and need a non-zero mode. Mirostat replaces
   the top-K, top-P, min-P and `dist` stages with temperature followed by
   Mirostat; penalties, `logitBias` and the grammar still apply. A positive
@@ -726,8 +746,8 @@ Important fields:
   Adaptive-p requires positive `temp` and throws `LlamaArgumentException`
   when combined with Mirostat. Speculative decoding can change seeded output.
 - `dryMultiplier`, `dryBase`, `dryAllowedLength`, `dryPenaltyLastN` and
-  `drySequenceBreakers`: the "Don't Repeat Yourself" (DRY) repetition penalty
-  on native llama.cpp. A `dryMultiplier` above 0 (at most 100; `llama-server`
+  `drySequenceBreakers`: the "Don't Repeat Yourself" (DRY) repetition penalty.
+  A `dryMultiplier` above 0 (at most 100; `llama-server`
   suggests 0.8) turns it on. A token that would extend a sequence already
   seen in the last `dryPenaltyLastN` tokens (1 or more, default 64, capped at
   the context size reported by llama.cpp, including the prompt) beyond

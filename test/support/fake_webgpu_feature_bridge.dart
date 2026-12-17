@@ -256,17 +256,16 @@ class FakeFeatureBridge {
         final result = completionCapabilitiesResult;
         if (result != null) return Future<JSAny?>.value(result).toJS;
         final flags = JSObject();
-        for (final name in [
+        for (final name in {
           'presencePenalty',
           'minP',
           'thinkingBudget',
           'thinkingBudgetPauseGrammar',
-          if (completionCapabilities.containsKey('thinkingBudgetMultiEnd'))
-            'thinkingBudgetMultiEnd',
           'penaltyPromptTokens',
           'penaltyPromptTokensWithGrammar',
           'lazyGrammar',
-        ]) {
+          ...completionCapabilities.keys,
+        }) {
           flags.setProperty(
             name.toJS,
             (_modelLoaded && (completionCapabilities[name] ?? false)).toJS,

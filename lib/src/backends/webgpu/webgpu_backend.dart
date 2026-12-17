@@ -61,6 +61,7 @@ typedef _WebGpuCompletionCapabilities = ({
   bool penaltyPromptTokens,
   bool penaltyPromptTokensWithGrammar,
   bool lazyGrammar,
+  Set<SamplerControl> samplerControls,
   Set<SpeculativeDecodingStrategy> speculativeDecoding,
 });
 
@@ -136,6 +137,7 @@ class WebGpuLlamaBackend
     penaltyPromptTokens: false,
     penaltyPromptTokensWithGrammar: false,
     lazyGrammar: false,
+    samplerControls: <SamplerControl>{},
     speculativeDecoding: <SpeculativeDecodingStrategy>{},
   );
   static const int _maxThinkingBudgetTokens = 0x7fffffff;
@@ -1615,6 +1617,16 @@ class WebGpuLlamaBackend
           capabilities.penaltyPromptTokensWithGrammar,
         ),
         lazyGrammar: reported(capabilities.lazyGrammar),
+        samplerControls: Set<SamplerControl>.unmodifiable({
+          if (reported(capabilities.typicalP)) SamplerControl.typicalP,
+          if (reported(capabilities.topNSigma)) SamplerControl.topNSigma,
+          if (reported(capabilities.xtc)) SamplerControl.xtc,
+          if (reported(capabilities.dynatemp))
+            SamplerControl.dynamicTemperature,
+          if (reported(capabilities.mirostat)) SamplerControl.mirostat,
+          if (reported(capabilities.dry)) SamplerControl.dry,
+          if (reported(capabilities.logitBias)) SamplerControl.logitBias,
+        }),
         speculativeDecoding: webGpuSpeculativeStrategiesFrom(
           capabilities.speculativeDecoding,
           hasDraftModelApi:
@@ -2716,7 +2728,37 @@ class WebGpuLlamaBackend
         'on native llama.cpp only.',
       );
     }
-    rejectUnsupportedSamplerControls(params, 'WebGPU');
+    final samplerControls = requestedSamplerControls(params);
+    final missingControls = samplerControls.difference(
+      capabilities.samplerControls,
+    );
+    if (missingControls.isNotEmpty) {
+      throw LlamaUnsupportedException(
+        unsupportedSamplerControlsMessage(
+          params,
+          'WebGPU',
+          missingControls,
+          requirement: webGpuSamplerControlsRequired,
+        ),
+      );
+    }
+    final bansTokens = params.logitBias.values.contains(
+      double.negativeInfinity,
+    );
+    final hasMask =
+        (params.grammar?.isNotEmpty ?? false) || params.thinkingBudget != null;
+    if (params.dynatempRange > 0 && (hasMask || bansTokens)) {
+      throw LlamaUnsupportedException(
+        'WebGPU GenerationParams.dynatempRange cannot be combined with a '
+        'nonempty grammar, thinkingBudget, or a negative-infinity logitBias.',
+      );
+    }
+    if (bansTokens && hasMask) {
+      throw LlamaUnsupportedException(
+        'WebGPU GenerationParams.logitBias cannot ban tokens with a '
+        'nonempty grammar or thinkingBudget.',
+      );
+    }
     rejectUnsupportedTokenLogprobs(params, 'WebGPU');
     rejectUnsupportedContextShift(params, 'WebGPU');
     if (params.minP != 0.0 && !capabilities.minP) {
@@ -2993,6 +3035,46 @@ class WebGpuLlamaBackend
       parts: mediaParts,
       signal: abortController.signal,
     );
+    if (samplerControls.contains(SamplerControl.typicalP)) {
+      options.typicalP = params.typicalP;
+    }
+    if (samplerControls.contains(SamplerControl.topNSigma)) {
+      options.topNSigma = params.topNSigma;
+    }
+    if (samplerControls.contains(SamplerControl.xtc)) {
+      options
+        ..xtcProbability = params.xtcProbability
+        ..xtcThreshold = params.xtcThreshold;
+    }
+    if (samplerControls.contains(SamplerControl.dynamicTemperature)) {
+      options
+        ..dynatempRange = params.dynatempRange
+        ..dynatempExponent = params.dynatempExponent;
+    }
+    if (samplerControls.contains(SamplerControl.mirostat)) {
+      options
+        ..mirostat = params.mirostat
+        ..mirostatTau = params.mirostatTau
+        ..mirostatEta = params.mirostatEta;
+    }
+    if (samplerControls.contains(SamplerControl.dry)) {
+      options
+        ..dryMultiplier = params.dryMultiplier
+        ..dryBase = params.dryBase
+        ..dryAllowedLength = params.dryAllowedLength
+        ..dryPenaltyLastN = params.dryPenaltyLastN
+        ..drySequenceBreakers = params.drySequenceBreakers
+            .map((value) => value.toJS)
+            .toList()
+            .toJS;
+    }
+    if (samplerControls.contains(SamplerControl.logitBias)) {
+      final biases = JSObject();
+      for (final MapEntry(:key, :value) in params.logitBias.entries) {
+        biases[key.toString()] = value.toJS;
+      }
+      options.logitBias = biases;
+    }
     if (countPromptTokensInPenalties) {
       options.penaltyPromptTokensWithGrammar = true;
     }
@@ -3461,6 +3543,8 @@ class WebGpuLlamaBackend
       presencePenalty: capabilities.presencePenalty,
       minP: capabilities.minP,
       thinkingBudget: capabilities.thinkingBudget,
+      samplerControls: capabilities.samplerControls,
+      samplerControlsRequirement: webGpuSamplerControlsRequired,
       speculativeDecodingStrategies: capabilities.speculativeDecoding,
     );
   }

@@ -675,13 +675,15 @@
         "capability:LlamaEngineCapabilities.samplerControls",
         "matrix:frequencyPenalty, penaltyLastN, logitBias"
       ],
-      "pack": "sampler_controls"
+      "pack": "sampler_controls",
+      "notes": "The pack covers native CPU. Web logit bias and bans, including old assets and an older core behind the pinned bridge, are checked in the web-sampler-controls row on direct and worker CPU Wasm. No WebGPU hardware qualification or Web validation-pack case is claimed (https://github.com/leehack/llamadart/issues/3186)."
     },
     {
       "surfaces": [
         "matrix:typicalP, topNSigma, xtcProbability/xtcThreshold, dynatempRange/dynatempExponent, mirostat/mirostatTau/mirostatEta"
       ],
-      "pack": "sampler_controls"
+      "pack": "sampler_controls",
+      "notes": "The pack covers native CPU. The web-sampler-controls row checks the Web probes, output effects and version-skew refusals on direct and worker CPU Wasm. No WebGPU hardware qualification or Web validation-pack case is claimed (https://github.com/leehack/llamadart/issues/3186)."
     },
     {
       "surfaces": [
@@ -709,7 +711,7 @@
         "matrix:dryMultiplier, dryBase, dryAllowedLength, dryPenaltyLastN, drySequenceBreakers"
       ],
       "pack": "sampler_controls",
-      "notes": "Catalog 18 G15.dry qualifies DRY without a grammar or thinking budget. DRY with strict and lazy grammars and thinking budgets (#2710) is covered by model-free VM tests of the one-candidate overflow bound, temperature bound, sampler order and prompt seeding, and by the local CPU gemma4-grammar-sampling row, which checks that DRY changes a repeating Gemma 4 E2B grammar output with identical raw and wrapped token IDs through EOG. No validation pack case combines DRY with a grammar or thinking budget."
+      "notes": "Catalog 18 G15.dry qualifies DRY without a grammar or thinking budget. DRY with strict and lazy grammars and thinking budgets (#2710) is covered by model-free VM tests of the one-candidate overflow bound, temperature bound, sampler order and prompt seeding, and by the local CPU gemma4-grammar-sampling row, which checks that DRY changes a repeating Gemma 4 E2B grammar output with identical raw and wrapped token IDs through EOG. The web-sampler-controls row checks Web DRY, breakers and overflow refusal on direct and worker CPU Wasm (https://github.com/leehack/llamadart/issues/3186). No validation pack case checks Web or combines DRY with a grammar or thinking budget."
     },
     {
       "surfaces": [
