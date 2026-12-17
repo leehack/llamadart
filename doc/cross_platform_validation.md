@@ -2706,7 +2706,7 @@ lifecycle bounds keeps their reloads out of the lifecycle baselines and peak,
 and puts the lifecycle's own reload overhead in their baseline. Like the peak
 ratio, it records `SKIP` on Linux CUDA, where the interrupt checks then have
 no memory bound. A run executes 28 checks for `stt`, 25 for `tts` and 21 for
-`litert-asr`.
+`litert-asr`, and eight more when the second leak window runs.
 TTS rejects silent, nonfinite or truncated output; playability is not a
 listening-quality assertion. Its first playable audio is
 the final buffer, never a progress callback. The voice report preserves the
@@ -2742,8 +2742,9 @@ count, and the 33 s input on a 512-token context. Each must fail with
 transcript that starts the expected one, and the next recognition on the same
 engine must return the reference.
 
-Each run then repeats eight cancel/dispose/load/generate cycles. It fails if
-any budget is exceeded:
+Each run then repeats eight cancel/dispose/load/generate cycles, and eight more
+if the footprint slope of the first eight exceeds the growth budget. It fails
+if any budget is exceeded:
 
 - **Cancellation, 500 ms**: from `cancel()` to the task's terminal state, for
   every cancel issued as soon as `transcribe` returns and every cancel issued
@@ -2755,9 +2756,10 @@ any budget is exceeded:
   right after that generation. Not applied on Linux CUDA, where the weights
   stay in device memory
   ([#686](https://github.com/leehack/llamadart/issues/686)).
-- **Memory growth, 7 MiB per cycle**: the run fails if the footprint grows
-  by more than 7 MiB in every one of the seven cycles after the first. A
-  plateau passes; a steady leak fails. Slower growth passes this check.
+- **Memory growth, 7 MiB per cycle**: the run fails if the least-squares
+  footprint slope exceeds 7 MiB per cycle over cycles 1-8 and again over
+  cycles 9-16. A plateau passes; a steady leak fails. Slower growth passes this
+  check.
 
 With native `v0.4.1-1` (before the `v0.5.0` pin), the pack has passed
 on macOS arm64 with CPU and with Metal, and on Linux x64 with CPU (AMD EPYC

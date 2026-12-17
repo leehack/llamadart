@@ -27,7 +27,8 @@ validating the header.
 ## Cancellation and cleanup bounds
 
 After the single-shot lifecycle checks, a run whose `load` check passes repeats
-`speechCleanupCycles` (8) cancel/dispose/load/generate cycles.
+`speechCleanupCycles` (8) cancel/dispose/load/generate cycles, and 8 more when
+`leak_slope_bound` needs a second window (below).
 `speech-results.json` reports the bounds under `bounds`, and
 `immediate_cancel_latency_bound`, `cancel_latency_bound`, `peak_memory_bound`
 and `leak_slope_bound` are ordinary checks that fail the run when a budget is
@@ -95,12 +96,25 @@ after `malloc_trim(0)`, three Linux CUDA `tts` runs and one `stt` run peaked at
 footprint sampled after cycles 1-8, the last of the
 `speechLeakWarmupCycles` (1) warm-up cycles and the
 `speechLeakWindowCycles` (7) after it, so growth up to the end of cycle 1 does
-not count. It fails if the slope exceeds `speechLeakCycleGrowthBytes` (7 MiB)
-per cycle. A plateau, a one-off spike or
-a steady leak of 7 MiB per cycle or less passes. A steady leak of more fails,
-even when some cycles fall back. So does a single step of more than 36.75 MiB
-between cycles 4 and 5, or of more than 84 MiB between cycles 1 and 2 or 7 and
-8. The constants come from these measurements:
+not count. When the slope exceeds `speechLeakCycleGrowthBytes` (7 MiB) per
+cycle, `speechLeakConfirmationCycles` (8) more cycles run, and the check fails
+only if the slope over cycles 9-16 exceeds it too. The report then lists those
+under `confirmation`, `cleanup_cycles` is 16 and the run has eight more checks.
+
+A plateau, a one-off spike or a steady leak of 7 MiB per cycle or less passes.
+A steady leak of more fails. A single step, or a climb that levels off by
+cycle 9, passes. A second window that includes a large
+reclaim can hide a leak, as it can in the first. The constants come from these
+measurements:
+
+- On Windows x64 with an NVIDIA L4 and Vulkan, private usage can climb for the
+  first cycles after the NVIDIA shader caches are cleared and then level off or
+  fall back ([#2943](https://github.com/leehack/llamadart/issues/2943)). Runs
+  of cycles 1-8 fit up to 14.1 MiB per cycle. In three 16-cycle `tts` runs and
+  three `stt` runs, cycles 1-8 fit -7.6 to 12.5 MiB per cycle; the one `tts`
+  run past the limit fit 0.3 over cycles 9-16. One `stt` run stepped up by
+  11.4 MiB per cycle over cycles 9-16 after 6.9 over cycles 1-8. Compacting
+  the process heaps did not change the counter.
 
 - On macOS arm64, libmalloc's cache caused the LiteRT ASR footprint growth
   first reported in [#634](https://github.com/leehack/llamadart/issues/634).
