@@ -613,11 +613,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.106`, which include the
+This llamadart version pins bridge assets `v0.1.107`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.106` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
+- The pinned `v0.1.107` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
   The bridge asset tag differs from the native runtime tag.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
@@ -651,7 +651,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.106 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.107 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -659,7 +659,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.106';
+  window.__llamadartBridgeAssetsTag = 'v0.1.107';
 </script>
 ```
 
