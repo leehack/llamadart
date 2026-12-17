@@ -219,18 +219,18 @@ modalities and speculative strategies before offering them.
 - Check `samplerControls` for `SamplerControl.adaptiveP`. Use `adaptiveTarget` from 0 to 1 with
   positive `temp` and a truncation sampler such as `minP`. `adaptiveDecay` ranges from 0 to 0.99.
   Disable with `adaptiveTarget: -1` and `adaptiveDecay: 0.9` (both defaults). Adaptive-p excludes Mirostat.
-- Check `(await engine.capabilities).samplerControls` before setting
-  `frequencyPenalty`, `penaltyLastN`, or `logitBias` on native llama.cpp. The
-  penalty window defaults to 64. Use -1 for the full context or 0 to disable penalties.
-  The same set covers `typicalP`, `topNSigma`, XTC (`xtcProbability`,
-  `xtcThreshold`), dynamic temperature (`dynatempRange`, `dynatempExponent`)
-  and Mirostat (`mirostat` 1 or 2, `mirostatTau`, `mirostatEta`). To disable them,
+- Check `(await engine.capabilities).samplerControls`. Native llama.cpp adds
+  `frequencyPenalty` and `penaltyLastN` (64 by default, -1 for full context, 0 to disable).
+  Web assets v0.1.104+ can report logit bias, DRY, `typicalP`, `topNSigma`, XTC
+  (`xtcProbability`, `xtcThreshold`), dynamic temperature (`dynatempRange`,
+  `dynatempExponent`) and Mirostat (`mirostat` 1 or 2, `mirostatTau`, `mirostatEta`).
+  To disable XTC, dynamic temperature or Mirostat,
   set `xtcProbability`, `dynatempRange` or `mirostat` to 0 and restore its tuning
   defaults (`xtcThreshold: 0.1`, `dynatempExponent: 1`, or `mirostatTau: 5, mirostatEta: 0.1`).
   Mirostat replaces top-K, top-P and min-P and throws `LlamaArgumentException` without positive `temp`.
   Dynamic temperature needs `temp - dynatempRange` of at least 0.01 as a 32-bit float. It throws
-  `LlamaUnsupportedException` with a grammar, thinking budget, `ignoreEos`, model-suppressed
-  tokens or a banned token (`-infinity` `logitBias`).
+  `LlamaUnsupportedException` with a grammar, thinking budget, `ignoreEos` or
+  a banned token (`-infinity` `logitBias`). Native also refuses it with model-suppressed tokens.
   DRY (`dryMultiplier` above 0, up to 100) penalizes tokens extending a repeat of at least
   `dryAllowedLength` tokens (default 2) in the last `dryPenaltyLastN` tokens (default 64), including
   the prompt. The window is capped at the actual context size and must exceed `dryAllowedLength`.

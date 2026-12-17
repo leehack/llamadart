@@ -596,6 +596,7 @@ const List<String> _referenceEditComponentVariables = [
 const Set<String> _dartWebE2eScenarios = {
   'decision-model-web-smoke',
   'web-lazy-grammar',
+  'web-sampler-controls',
   'web-tool-choice-grammar',
   'web-tool-result-image',
   'web-speech-task-cancel',
@@ -1942,6 +1943,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description:
               'Web lazy grammar, prompt penalties, thinking-budget grammar '
               'and app-owned worker model loads',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-sampler-controls',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Check sampler effects, typed request errors and older core '
+          'refusals in direct and worker CPU Wasm runtimes.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/webgpu/sampler_controls_e2e_test.dart',
+          ],
+          description: 'Web extended sampler controls with staged fixtures',
         ),
       ],
     ),

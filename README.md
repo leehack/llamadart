@@ -22,6 +22,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Feature | What you get | Guide |
 | --- | --- | --- |
 | Chat and text generation | Streaming replies, multi-turn `ChatSession`, cancellable tasks | [Generation and streaming](https://llamadart.leehack.com/docs/guides/generation-and-streaming) |
+| Sampler controls | Typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat, DRY and logit bias on capable llama.cpp runtimes | [Runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters#sampler-controls) |
 | Structured output | JSON constrained to a schema | [Structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) |
 | Tool calling | Function calls driven by the model's chat template | [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling) |
 | Vision and audio input | Images and audio with multimodal models | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |

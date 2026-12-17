@@ -329,6 +329,10 @@ physical playback, intelligibility or speaker-reference fidelity.
   direct and worker mode. `LlamaEngine.stateIdentity()` reports the Wasm core
   build and the Web context digest. An older bridge, worker, or core that
   cannot report an identity surfaces `LlamaUnsupportedException`.
+- `v0.1.104+`: typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat,
+  DRY and logit bias are available on cores that report them via
+  `getCompletionCapabilities()` ([llama-web-bridge#432](https://github.com/leehack/llama-web-bridge/pull/432),
+  [#436](https://github.com/leehack/llama-web-bridge/pull/436)).
 - `v0.1.105+`: ggml-webgpu requires the WGSL `subgroup_id` language feature
   before selecting subgroup shaders. On Chromium 134–143, affected WebGPU
   generation paths can abort with assets through `v0.1.104`.
@@ -716,6 +720,15 @@ tag:
   reports the same flags.
   Source: [llama-web-bridge#140](https://github.com/leehack/llama-web-bridge/pull/140)
   and [#144](https://github.com/leehack/llama-web-bridge/pull/144).
+- Extended sampler controls use literal `true` flags from the same probe.
+  `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and
+  `logitBias` map to the public `SamplerControl` set. Only requested controls
+  and their tuning fields go on the wire. Logit bias is a JavaScript record
+  keyed by decimal token ID, so a negative-infinity ban survives worker
+  cloning. Missing flags reject before generation. Dynamic temperature with
+  a nonempty grammar, thinking budget or token bans, and token bans with
+  grammar or thinking budget, throw `LlamaUnsupportedException`. Web continues
+  to reject `ignoreEos`.
 - Lazy grammars and custom grammar roots require `lazyGrammar: true` from the
   same strict per-load probe (`v0.1.75+` assets). Missing/failed probes and
   non-boolean flags mean unsupported. `supportsLazyGrammar` reports the same
@@ -904,6 +917,13 @@ Runtime-side validators such as next-token candidate checks can pass through
 ([lines 4705–4714](https://github.com/leehack/llama-web-bridge-assets/blob/c1665e3c9a38b78c553806f590f7948b36c8d148/llama_webgpu_bridge.js#L4705-L4714)).
 The shared message allowlist preserves classification across that transport;
 it does not infer argument provenance from a JS error name alone.
+
+The v0.1.104+ sampler validators in
+[`completion_options.ts`](https://github.com/leehack/llama-web-bridge/blob/5c11148b2009d86471914206d3e678e1de5d1373/js/src/internal/completion_options.ts)
+and the known
+[core validation failures](https://github.com/leehack/llama-web-bridge/blob/5c11148b2009d86471914206d3e678e1de5d1373/src/core/generation.inc#L585-L684)
+use the same allowlist. A sampler capability refusal after worker recovery
+still throws `LlamaUnsupportedException` and names the bridge floor.
 
 The classifier is separate from operation fallbacks. Media embeddings map the
 pinned API's stable `EmbeddingError.code` values to argument, unsupported and

@@ -9,6 +9,29 @@ import 'package:llamadart/src/backends/webgpu/webgpu_errors.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a sampler capability refusal after the load probe stays typed', () {
+    const prefix = 'The loaded WebGPU core does not support';
+    final error = JSObject()
+      ..['name'] = 'Error'.toJS
+      ..['message'] =
+          '$prefix CompletionOptions.dynatempRange or CompletionOptions.logitBias.'
+              .toJS;
+    expect(
+      webGpuBridgeRequestError(error),
+      isA<LlamaUnsupportedException>().having(
+        (e) => e.message,
+        'message',
+        allOf(
+          contains('dynatempRange'),
+          contains('logitBias'),
+          contains('v0.1.104+'),
+        ),
+      ),
+    );
+    error['message'] = '$prefix CompletionOptions.unknownSampler.'.toJS;
+    expect(webGpuBridgeRequestError(error), isNull);
+  });
+
   group('JS-backed staging errors', () {
     const url = 'https://alice:private@example.com/model.gguf?signature=signed';
 

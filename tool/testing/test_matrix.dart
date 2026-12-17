@@ -1052,6 +1052,20 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Stage build/web_lazy_grammar/config.json as doc/testing_matrix.md describes.',
   ),
   TestMatrixRow(
+    id: 'web-sampler-controls',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'Public sampler capability probes and generated output effects on '
+        'pinned direct and worker CPU Wasm, with legacy refusals and '
+        'recovery after invalid sampler requests',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-sampler-controls',
+    useWhen:
+        'Web sampler capability or option transport changes. Stage '
+        'build/web_sampler_controls/config.json as doc/testing_matrix.md describes.',
+  ),
+  TestMatrixRow(
     id: 'web-single-thread-core',
     tier: 'targeted',
     mode: 'local-only, Chromium',

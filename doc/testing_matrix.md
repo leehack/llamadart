@@ -1854,6 +1854,26 @@ execution mode, core, model bytes and the available JavaScript and Wasm
 memory measurements. A WebKit user-agent override tests the default policy on
 Chromium. CPU and software-adapter runs do not establish hardware qualification.
 
+## Web sampler controls
+
+Stage the pinned bridge and v0.1.103 assets under
+`build/web_sampler_controls/bridge/` and `build/web_sampler_controls/legacy/`.
+Use the bridge module, worker, and threaded wasm32 loader and Wasm from each
+release. Stage `llama-2-tiny-random.gguf` from
+`aladar/llama-2-tiny-random-GGUF` with SHA-256
+`81f226c62d28ed4a1a9b9fa080fcd9f0cc40e0f9d5680036583ff98fbcd035cb`.
+Write `build/web_sampler_controls/config.json`:
+
+```json
+{"assets":"bridge/","legacyAssets":"legacy/","model":"llama-2-tiny-random.gguf"}
+```
+
+Run `dart run tool/testing/run_local_e2e.dart --scenario web-sampler-controls`.
+The test checks visible sampler effects, token bans and DRY breakers, typed
+argument and combination errors, and version-skew refusals through the public
+engine. It also loads the older core behind the pinned facade and worker.
+Each configuration runs in direct and worker modes on CPU Wasm.
+
 ## Web lazy grammar
 
 Stage existing read-only weights under `build/web_lazy_grammar/models/` and write

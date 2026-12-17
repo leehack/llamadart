@@ -1026,22 +1026,26 @@ class GenerationParams {
   /// values are capped at the context size.
   final int penaltyLastN;
 
-  /// Additive logit biases by token ID in the loaded native llama.cpp model.
+  /// Additive biases by token ID in the loaded llama.cpp model.
+  ///
+  /// Check `LlamaEngine.capabilities.samplerControls` for
+  /// [SamplerControl.logitBias]. Web needs a reporting core with bridge
+  /// assets v0.1.104+.
   ///
   /// Finite biases range from -10000 to 10000. Use
   /// [double.negativeInfinity] to ban a token. Bans cannot be combined with
   /// a non-empty grammar (including one from tools or a response format)
   /// or a [thinkingBudget], and at least one token must remain unsuppressed.
-  /// Model suppression and [ignoreEos] still apply. See [dryMultiplier] for
-  /// limits on combining DRY with token bans.
+  /// On native llama.cpp, model suppression and [ignoreEos] still apply.
+  /// See [dryMultiplier] for limits on combining DRY with token bans.
   final Map<int, double> logitBias;
 
-  /// Locally typical sampling threshold on native llama.cpp, in (0, 1].
+  /// Locally typical sampling threshold on llama.cpp, in (0, 1].
   ///
   /// The default, 1.0, disables it.
   final double typicalP;
 
-  /// Top-n-sigma threshold on native llama.cpp: keeps tokens whose logit is
+  /// Top-n-sigma threshold on llama.cpp: keeps tokens whose logit is
   /// within this many standard deviations of the highest one.
   ///
   /// The default, -1, disables it; otherwise the value must be positive and
@@ -1050,7 +1054,7 @@ class GenerationParams {
 
   /// Chance, in [0, 1], that the exclude-top-choices (XTC) sampler removes
   /// every candidate at or above [xtcThreshold] except the least likely one,
-  /// on native llama.cpp. Set this to 0.0 and reset [xtcThreshold] to its
+  /// on llama.cpp. Set this to 0.0 and reset [xtcThreshold] to its
   /// default (0.1) to disable XTC.
   final double xtcProbability;
 
@@ -1059,23 +1063,24 @@ class GenerationParams {
   /// Native llama.cpp turns XTC off above 0.5, so larger values throw.
   final double xtcThreshold;
 
-  /// Dynamic temperature range on native llama.cpp: [temp] varies by this
+  /// Dynamic temperature range on llama.cpp: [temp] varies by this
   /// amount around its value with the candidates' entropy.
   ///
   /// Set this to 0.0 and reset [dynatempExponent] to its default (1.0) to
   /// keep [temp] fixed. With a positive range, [temp] minus this range must
   /// be at least 0.01 as a 32-bit float. Dynamic temperature cannot be combined
   /// with a grammar (including one from tools or a response format), a
-  /// [thinkingBudget], [ignoreEos],
-  /// model-suppressed tokens or a [logitBias] of [double.negativeInfinity]:
-  /// llama.cpp can then select a masked token.
+  /// [thinkingBudget], [ignoreEos], or a [logitBias] of
+  /// [double.negativeInfinity]. Native llama.cpp
+  /// also rejects models with suppressed tokens. These masks can cause
+  /// llama.cpp to select a masked token.
   final double dynatempRange;
 
   /// Exponent that maps normalized entropy to the dynamic temperature when
   /// [dynatempRange] is positive; must be positive and finite.
   final double dynatempExponent;
 
-  /// Mirostat mode on native llama.cpp. Modes 1 and 2 select Mirostat versions
+  /// Mirostat mode on llama.cpp. Modes 1 and 2 select Mirostat versions
   /// 1 and 2. Set this to 0 and reset [mirostatTau] and [mirostatEta] to their
   /// defaults (5.0 and 0.1) to disable Mirostat.
   ///
@@ -1108,7 +1113,7 @@ class GenerationParams {
   final double adaptiveDecay;
 
   /// Strength of the "Don't Repeat Yourself" (DRY) repetition penalty on
-  /// native llama.cpp, from 0 to 100.
+  /// llama.cpp, from 0 to 100.
   ///
   /// The default, 0.0, disables DRY, and then the other `dry` fields are
   /// ignored. Otherwise a token that would extend a sequence already seen in
