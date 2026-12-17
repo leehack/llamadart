@@ -102,7 +102,10 @@ class ModelCard extends StatelessWidget {
         canLoadModel && isProjectorMissing && includeProjector;
     final willLoadTextOnly = canLoadModel && isProjectorMissing;
     final clampedProgress = progress.clamp(0.0, 1.0).toDouble();
-    final deleteActionLabel = progress > 0 && !isDownloaded
+    final shared = cacheState?.model.sharedPath != null;
+    final deleteActionLabel = shared
+        ? 'Release shared model'
+        : progress > 0 && !isDownloaded
         ? 'Cancel & Discard'
         : hasPartialCache
         ? 'Delete cached assets'
@@ -292,7 +295,10 @@ class ModelCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!isQueued && progress > 0 && !isDownloaded)
+              if (!isQueued &&
+                  progress > 0 &&
+                  !isDownloaded &&
+                  cacheState?.model.downloadsToSharedStore != true)
                 IconButton(
                   icon: Icon(
                     Icons.delete_outline_rounded,
@@ -335,7 +341,9 @@ class ModelCard extends StatelessWidget {
               else if (hasAnyCachedAsset)
                 IconButton(
                   icon: Icon(
-                    Icons.delete_outline_rounded,
+                    shared
+                        ? Icons.link_off_rounded
+                        : Icons.delete_outline_rounded,
                     color: colorScheme.error,
                     semanticLabel: kIsWeb ? null : deleteActionLabel,
                   ),
@@ -355,6 +363,12 @@ class ModelCard extends StatelessWidget {
               height: 1.4,
             ),
           ),
+          if (shared) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Referenced by ${cacheState!.model.referencingApps.join(', ')}',
+            ),
+          ],
           if (!isAvailableOnCurrentPlatform) ...[
             const SizedBox(height: 10),
             Container(

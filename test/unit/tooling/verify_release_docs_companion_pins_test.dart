@@ -476,6 +476,7 @@ void main() {
           'lib/src/hook/native_release_pins.dart',
           'pubspec.yaml',
           ...releaseMetadataLocks.keys,
+          'packages/llamadart_model_store/pubspec.yaml',
           'packages/llamadart_studio_core/pubspec.yaml',
           'packages/llamadart_validation/pubspec.yaml',
           'skills/llamadart-getting-started/SKILL.md',

@@ -1075,7 +1075,7 @@ class ChatProvider extends ChangeNotifier {
     }
 
     final cacheState = await _modelService.getModelCacheState(catalogModel);
-    if (!cacheState.model.isAvailable) {
+    if (!cacheState.model.isAvailable || cacheState.model.sharedPath != null) {
       throw LlamaModelException(
         'The cached ${catalogModel.name} model is incomplete or does not '
         'match the pinned catalog artifact. Open Manage models, remove its '
