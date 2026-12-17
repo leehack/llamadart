@@ -150,8 +150,8 @@ link and search-index checks still run. `--port` accepts decimal integers from
 ### Released versions
 
 `tool/materialize_versions.dart` writes `versioned_docs/`,
-`versioned_sidebars/` and `versions.json` from every `vMAJOR.MINOR.PATCH` tag
-from 0.6.2 up to the root `pubspec.yaml` minor: the tag's `website/docs` and
+`versioned_sidebars/` and `versions.json` from canonical `vMAJOR.MINOR.PATCH`
+tags from 0.6.2 up to the root `pubspec.yaml` minor: the tag's `website/docs` and
 `sidebars.json`, then `version_overrides/<version>/` on top. A local checkout
 therefore needs every tag:
 
@@ -175,8 +175,8 @@ To change a released page, including a
    `versioned_docs/version-<version>/<path>`.
 2. To change navigation, add `version_overrides/<version>/sidebars.json`.
 3. Materialize again, review the generated page, and commit only the override.
-   An override cannot delete a page, and one without a matching tag fails the
-   build.
+   An override can add or replace pages. The build rejects an override without
+   a matching tag or for a version earlier than 0.6.2.
 
 Preview the result as GitHub Pages serves it:
 
