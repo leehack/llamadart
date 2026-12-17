@@ -109,8 +109,8 @@ measurements:
 
 - On Windows x64 with an NVIDIA L4 and Vulkan, private usage can climb for the
   first cycles after the NVIDIA shader caches are cleared and then level off or
-  fall back ([#2943](https://github.com/leehack/llamadart/issues/2943)). Runs
-  of cycles 1-8 fit up to 14.1 MiB per cycle. In three 16-cycle `tts` runs and
+  fall back ([#2943](https://github.com/leehack/llamadart/issues/2943)).
+  In three 16-cycle `tts` runs and
   three `stt` runs, cycles 1-8 fit -7.6 to 12.5 MiB per cycle; the one `tts`
   run past the limit fit 0.3 over cycles 9-16. One `stt` run stepped up by
   11.4 MiB per cycle over cycles 9-16 after 6.9 over cycles 1-8. Compacting

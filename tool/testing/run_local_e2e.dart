@@ -2147,9 +2147,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'web-memory64-staging-ceiling',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
-          'Load a split GGUF with one 4 GiB tensor in Chromium memory64 under '
-          'accurate, underreported and explicit staging hints in direct and '
-          'worker runtimes, and read a weight past 4 GiB; set '
+          'Load split and single-file GGUFs with a 4 GiB + 128 KiB tensor in '
+          'Chromium memory64 with accurate and underreported size hints and '
+          'with explicit staging in direct and worker runtimes. Set '
           'LLAMADART_CHROMIUM_EXECUTABLE to pick the browser.',
       requiresDevice: false,
       stepsBuilder: (context) => _webJsBackedStagingSteps(

@@ -1107,9 +1107,10 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only, Chromium',
     covers:
-        'Chromium memory64 loads of split and single-file GGUFs with a 4 GiB '
-        'tensor and a nonzero weight past 4 GiB, under accurate, '
-        'underreported and explicit staging hints in direct and worker modes.',
+        'Chromium memory64 loads of split and single-file GGUFs with a '
+        '4 GiB + 128 KiB tensor and a nonzero weight past 4 GiB, with accurate '
+        'and underreported size hints and with explicit staging in direct and '
+        'worker modes.',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario web-memory64-staging-ceiling',
     useWhen: 'The automatic staging size ceiling or the pinned bridge changes.',

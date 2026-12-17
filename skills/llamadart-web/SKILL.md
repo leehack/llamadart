@@ -128,6 +128,7 @@ Future<void> printBrowserSetupReport() async {
   bridge assets and expect `LlamaUnsupportedException` if the selected
   runtime lacks the appropriate probe. Keep the sources readable and
   unchanged until unload, and close any OPFS writers before load.
+  Include `ModelSourceKind.webFile` in exhaustive switches on `ModelSource.kind`.
 - The runtime fetches model, projector, draft, LoRA and n-gram URLs. Use
   `ModelSource.parse('https://...')` for a remote model or projector; a
   `ModelSource.path` for one is a URL relative to the document, or a `blob:`

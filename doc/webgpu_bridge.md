@@ -283,10 +283,10 @@ physical playback, intelligibility or speaker-reference fidelity.
   exceeded the native 4 GiB tensor-payload limit.
   [Issue #2210](https://github.com/leehack/llamadart/issues/2210).
   With the pinned assets (the looped reads below), split and single-file GGUFs
-  with a 4 GiB tensor and a nonzero weight past 4 GiB generated the expected
-  token on Chromium 141 and 160, in direct and worker runtimes. That held with
-  a hint of exactly 4 GiB for a 5.5 GB file, with the accurate hint and with
-  explicit staging
+  with a 4 GiB + 128 KiB tensor and a nonzero weight past 4 GiB generated the
+  expected token on Chromium 141 and 160, in direct and worker runtimes.
+  That held with a hint of exactly 4 GiB for a 5.5 GB file, with the accurate
+  hint and with explicit staging
   (`web-memory64-staging-ceiling`, [#2246](https://github.com/leehack/llamadart/issues/2246)).
   The 4 GiB ceiling therefore guards older cores that preflight cannot tell
   apart, not a limit of the looped-read path.
