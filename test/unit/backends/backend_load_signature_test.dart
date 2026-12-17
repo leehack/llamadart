@@ -15,6 +15,7 @@ void main() {
     LlamaBackend,
     BackendModelFormatRouting,
     BackendUrlModelLoadCancellation,
+    BackendWebModelSourceLoad,
     NativeAutoBackend,
     NativeLlamaBackend,
     LiteRtLmBackend,
@@ -52,8 +53,8 @@ void main() {
   // Browser-only classes cannot be reflected on the VM. Pin their source
   // signatures as well as exercising progress delivery in Chrome.
   for (final entry in {
-    'lib/src/backends/web/web_backend.dart': 3,
-    'lib/src/backends/webgpu/webgpu_backend.dart': 4,
+    'lib/src/backends/web/web_backend.dart': 4,
+    'lib/src/backends/webgpu/webgpu_backend.dart': 6,
     'lib/src/backends/litert_lm/litert_lm_backend_web.dart': 3,
   }.entries) {
     test('${entry.key} has explicit void load progress signatures', () {

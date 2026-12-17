@@ -1874,6 +1874,29 @@ argument and combination errors, and version-skew refusals through the public
 engine. It also loads the older core behind the pinned facade and worker.
 Each configuration runs in direct and worker modes on CPU Wasm.
 
+## Web caller-held model files
+
+Stage a small single-file GGUF (Stories15M), an ordered two-shard GGUF
+fixture, and a matched GGUF vision model and projector (LFM2-VL-450M).
+Under `build/web_caller_model_source/`, write `config.json` with the
+following paths relative to that directory.
+
+```json
+{
+  "model": "models/stories15M.gguf",
+  "shards": ["models/shard1.gguf", "models/shard2.gguf"],
+  "visionModel": "models/vision.gguf",
+  "projector": "models/mmproj.gguf"
+}
+```
+
+Run `dart run tool/testing/run_local_e2e.dart --scenario web-caller-model-source --dry-run`,
+then omit `--dry-run`. The runner downloads and verifies the pinned bridge
+and v0.1.105 worker assets. Chromium checks the actual caller readers, both
+worker and direct CPU Wasm, a reversed shard list, projector capability,
+greedy draft parity with a second Blob of the same model, and typed refusals
+with the older worker.
+
 ## Web lazy grammar
 
 Stage existing read-only weights under `build/web_lazy_grammar/models/` and write

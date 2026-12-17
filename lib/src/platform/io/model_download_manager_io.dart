@@ -292,6 +292,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelLoadOptions options = ModelLoadOptions.defaults,
     ModelDownloadProgressCallback? onProgress,
   }) async {
+    if (source is WebModelSource) {
+      throw LlamaUnsupportedException(
+        'Browser files are loaded directly by the llama.cpp Web backend; '
+        'the download manager cannot cache them.',
+      );
+    }
     _throwIfCancelled(options);
     if (source.isLocal || options.cachePolicy == ModelCachePolicy.noCache) {
       return _ensureModelUnlocked(source, options, onProgress);

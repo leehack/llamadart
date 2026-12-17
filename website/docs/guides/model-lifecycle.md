@@ -245,8 +245,8 @@ See [Choosing llama.cpp or LiteRT-LM](./backend-selection).
 
 ## Load from Hugging Face or a URL
 
-A `ModelSource` is a local path, an HTTP(S) URL or an `hf://` reference;
-`ModelSource.parse` accepts any of them as a string.
+`ModelSource.parse` accepts a local path, an HTTP(S) URL or an `hf://`
+reference.
 
 ```dart
 final cancelToken = ModelDownloadCancelToken();
@@ -315,6 +315,45 @@ active LoRA adapters. Pass the new model's projector as
 `LlamaModel(source, projector: ...)`; adapters listed in `ModelParams.loras`
 are applied again by each load, and adapters added with `setLoraSource` must
 be set again. `unloadModel()` frees the model without loading another.
+
+## Load from browser files
+
+On Web, pass a `package:web` `Blob`, `File` or `FileSystemFileHandle` that your app already holds.
+
+```dart
+import 'package:llamadart/llamadart.dart';
+import 'package:web/web.dart';
+
+Future<LlamaEngine> loadBrowserModel(
+  FileSystemFileHandle model,
+  File? projector,
+) => LlamaEngine.load(
+  LlamaModel(
+    WebModelSource.file(model),
+    projector: projector == null ? null : WebModelSource.file(projector),
+  ),
+);
+```
+
+For a split model, use `WebModelSource.shards(files)` with every GGUF shard
+in zero-based `split.no` order. A projector or speculative draft takes one
+file. Pass it to `LlamaModel.projector`,
+`loadMultimodalProjectorSource`, or `SpeculativeDecodingConfig.draftModel`.
+A model loaded by URL can also use caller-held companions.
+
+Install matching [bridge assets](../platforms/webgpu-bridge) v0.1.106+. The selected runtime must report `callerModelSource` for one GGUF
+and `callerModelSourceListsAndCompanions` for shards, projectors and drafts.
+A missing capability, a native backend or LiteRT-LM causes
+`LlamaUnsupportedException`. Browser files bypass the download cache and
+resolver. Leave download options at their defaults. A target-model load
+accepts a cancel token. Leave `ModelParams.jsBackedModelStaging` unset.
+
+Keep the browser objects readable and their contents unchanged until
+the model unloads. The bridge reads them in bounded chunks and can reopen
+them during recovery. For a file in the origin private file system (OPFS),
+pass its handle and close your writers and sync access handles before
+loading. A bridge worker can hold its own exclusive lock until unload.
+On the main thread a live file is unlocked, so the app must prevent edits.
 
 ## Load from a file descriptor
 

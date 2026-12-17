@@ -27,6 +27,7 @@ import '../../core/models/inference/next_token_scores.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
+import '../../core/models/model_source.dart';
 import '../../core/template/media_placeholders.dart';
 import '../../core/template/resolved_thinking_budget.dart';
 import '../../core/template/tool_call_grammar_utils.dart';
@@ -34,6 +35,7 @@ import '../backend.dart';
 import '../model_params_loras.dart';
 import '../web/webgpu_adapter_probe.dart';
 import 'interop.dart';
+import 'webgpu_caller_source.dart';
 import 'webgpu_decision.dart';
 import 'webgpu_errors.dart';
 import 'webgpu_load_retry_policy.dart';
@@ -81,6 +83,7 @@ class WebGpuLlamaBackend
     implements
         BackendRuntimeIdentity,
         BackendUrlModelLoadCancellation,
+        BackendWebModelSourceLoad,
         LlamaBackend,
         BackendAvailability,
         BackendLoraSupport,
@@ -600,6 +603,7 @@ class WebGpuLlamaBackend
     _chatTemplate = null;
     _decisionHeads.clear();
     _loraAdapters.forget();
+    _draftModel.forget();
     _completionCapabilities = _noCompletionCapabilities;
     abortController?.abort();
     bridge?.cancel();
@@ -1790,6 +1794,41 @@ class WebGpuLlamaBackend
     required ModelDownloadCancelToken cancelToken,
     ModelFormat? format,
     void Function(double progress)? onProgress,
+  }) => _loadModelWithCancellation(url, params, cancelToken, onProgress);
+
+  @override
+  Future<int> modelLoadFromWebSource(
+    WebModelSource source,
+    ModelParams params, {
+    required bool hasWebProjector,
+    required ModelDownloadCancelToken cancelToken,
+    void Function(double progress)? onProgress,
+  }) {
+    if (params.jsBackedModelStaging == true) {
+      throw LlamaUnsupportedException(
+        'JS-backed model staging is unavailable for browser files. '
+        'Omit ModelParams.jsBackedModelStaging.',
+      );
+    }
+    return _loadModelWithCancellation(
+      source.displayName,
+      params,
+      cancelToken,
+      onProgress,
+      callerSource: webGpuCallerSource(source),
+      hasShards: source.files.length > 1,
+      hasWebProjector: hasWebProjector,
+    );
+  }
+
+  Future<int> _loadModelWithCancellation(
+    String url,
+    ModelParams params,
+    ModelDownloadCancelToken cancelToken,
+    void Function(double progress)? onProgress, {
+    JSObject? callerSource,
+    bool hasShards = false,
+    bool hasWebProjector = false,
   }) async {
     final controller = AbortController();
     final signal = controller.signal;
@@ -1799,7 +1838,15 @@ class WebGpuLlamaBackend
       _bridge?.cancel();
     });
     try {
-      return await _loadModelFromUrl(url, params, signal, onProgress);
+      return await _loadModel(
+        url,
+        params,
+        signal,
+        onProgress,
+        callerSource: callerSource,
+        hasShards: hasShards,
+        hasWebProjector: hasWebProjector,
+      );
     } catch (_) {
       if (!signal.aborted) rethrow;
       try {
@@ -1812,12 +1859,15 @@ class WebGpuLlamaBackend
     }
   }
 
-  Future<int> _loadModelFromUrl(
+  Future<int> _loadModel(
     String url,
     ModelParams params,
     AbortSignal signal,
-    void Function(double progress)? onProgress,
-  ) async {
+    void Function(double progress)? onProgress, {
+    JSObject? callerSource,
+    required bool hasShards,
+    required bool hasWebProjector,
+  }) async {
     void checkCancellation() {
       if (signal.aborted) {
         throw LlamaStateException('Model loading was cancelled.');
@@ -1825,8 +1875,9 @@ class WebGpuLlamaBackend
     }
 
     checkCancellation();
-    url = webGpuDocumentUrl(url);
-    final cacheUrl = webGpuPersistentCacheUrl(url);
+    final callerOwned = callerSource != null;
+    if (!callerOwned) url = webGpuDocumentUrl(url);
+    final cacheUrl = callerOwned ? null : webGpuPersistentCacheUrl(url);
     final setup = _prepareUrlLoad(
       url,
       params,
@@ -1845,9 +1896,9 @@ class WebGpuLlamaBackend
       url,
       ..._bridgeAssetUrls(singleThread: allowSingleThreadCore),
     };
-    final forceRemoteFetch = _getGlobalBool(
-      '__llamadartBridgeForceRemoteFetchBackend',
-    );
+    final forceRemoteFetch =
+        !callerOwned &&
+        _getGlobalBool('__llamadartBridgeForceRemoteFetchBackend');
     if (allowSingleThreadCore && forceRemoteFetch) {
       throw LlamaUnsupportedException(
         'The single-thread Web core does not support fetch-backed model '
@@ -1864,11 +1915,14 @@ class WebGpuLlamaBackend
       );
     }
     final remoteFetchBackendOptedIn =
+        !callerOwned &&
         !allowSingleThreadCore &&
         jsBackedModelStaging != true &&
         _isRemoteFetchBackendOptedIn();
     final automaticStagingModelBytes =
-        jsBackedModelStaging == null && !remoteFetchBackendOptedIn
+        !callerOwned &&
+            jsBackedModelStaging == null &&
+            !remoteFetchBackendOptedIn
         ? params.modelBytesHint ?? 0
         : 0;
     var tryAutomaticStaging = automaticStagingModelBytes > 0;
@@ -1920,6 +1974,13 @@ class WebGpuLlamaBackend
         );
         checkCancellation();
         final bridge = _requireBridge();
+        if (callerOwned && !hasShards) {
+          await requireWebGpuCallerSource(bridge, companions: false);
+        }
+        if (hasShards || hasWebProjector) {
+          await requireWebGpuCallerSource(bridge, companions: true);
+        }
+        checkCancellation();
         if (allowSingleThreadCore && explicitSelection == null) {
           _warnAboutSingleThreadCore();
         }
@@ -1946,38 +2007,40 @@ class WebGpuLlamaBackend
           preflight = await _probeCore(bridge, singleThread: false);
         }
         checkCancellation();
-        final loadPromise = bridge.loadModelFromUrl(
-          cacheUrl ?? url,
-          WebGpuLoadModelOptions(
-            nCtx: attempt.contextSize,
-            nThreads: attemptThreads,
-            nThreadsBatch: params.numberOfThreadsBatch > 0
-                ? params.numberOfThreadsBatch
-                : null,
-            nBatch: batchSizes.nBatch,
-            nUbatch: batchSizes.nUbatch,
-            nGpuLayers: attempt.gpuLayers,
-            nSeqMax: math.max(1, params.maxParallelSequences),
-            flashAttention: _webGpuFlashAttentionValue(params),
-            cacheTypeK: ggmlTypeValueFor(params.cacheTypeK),
-            cacheTypeV: ggmlTypeValueFor(params.cacheTypeV),
-            kvUnified: _webGpuKvUnifiedValue(params),
-            ropeFrequencyBase: params.ropeFrequencyBase,
-            ropeFrequencyScale: params.ropeFrequencyScale,
-            splitMode: params.splitMode.llamaCppValue,
-            mainGpu: params.mainGpu,
-            useCache: cacheUrl != null,
-            forceRemoteFetchBackend: forceRemoteFetchBackend,
-            remoteFetchChunkBytes: escalation.remoteFetchChunkBytes,
-            modelBytesHint: params.modelBytesHint,
-            loadMtp: params.loadMtp ? true : null,
-            speculativeRollbackTokenMax: params.speculativeRollbackTokenMax > 0
-                ? params.speculativeRollbackTokenMax
-                : null,
-            progressCallback: setup.progressCallback,
-            signal: signal,
-          ),
+        final options = WebGpuLoadModelOptions(
+          nCtx: attempt.contextSize,
+          nThreads: attemptThreads,
+          nThreadsBatch: params.numberOfThreadsBatch > 0
+              ? params.numberOfThreadsBatch
+              : null,
+          nBatch: batchSizes.nBatch,
+          nUbatch: batchSizes.nUbatch,
+          nGpuLayers: attempt.gpuLayers,
+          nSeqMax: math.max(1, params.maxParallelSequences),
+          flashAttention: _webGpuFlashAttentionValue(params),
+          cacheTypeK: ggmlTypeValueFor(params.cacheTypeK),
+          cacheTypeV: ggmlTypeValueFor(params.cacheTypeV),
+          kvUnified: _webGpuKvUnifiedValue(params),
+          ropeFrequencyBase: params.ropeFrequencyBase,
+          ropeFrequencyScale: params.ropeFrequencyScale,
+          splitMode: params.splitMode.llamaCppValue,
+          mainGpu: params.mainGpu,
+          useCache: cacheUrl != null,
+          forceRemoteFetchBackend: forceRemoteFetchBackend,
+          remoteFetchChunkBytes: callerOwned
+              ? null
+              : escalation.remoteFetchChunkBytes,
+          modelBytesHint: params.modelBytesHint,
+          loadMtp: params.loadMtp ? true : null,
+          speculativeRollbackTokenMax: params.speculativeRollbackTokenMax > 0
+              ? params.speculativeRollbackTokenMax
+              : null,
+          progressCallback: setup.progressCallback,
+          signal: signal,
         );
+        final loadPromise = callerSource == null
+            ? bridge.loadModelFromUrl(cacheUrl ?? url, options)
+            : bridge.loadModelFromSource(callerSource, options);
 
         var warned = false;
         var recheckAfterAbort = false;
@@ -2056,10 +2119,9 @@ class WebGpuLlamaBackend
           index -= 1;
           continue;
         }
-        final unverifiedStaging = _verifyJsBackedModelStaging(
-          bridge,
-          projector: false,
-        );
+        final unverifiedStaging = callerOwned
+            ? null
+            : _verifyJsBackedModelStaging(bridge, projector: false);
         if (unverifiedStaging != null) throw unverifiedStaging;
 
         if (setup.requireGpu && bridge.isGpuActive() != true) {
@@ -2129,6 +2191,14 @@ class WebGpuLlamaBackend
         if (isolationError != null) {
           await _safeDisposeBridge();
           throw isolationError;
+        }
+        if (callerOwned) {
+          await _safeDisposeBridge();
+          throw webGpuCallerSourceError(
+            e,
+            asset: 'GGUF model',
+            companions: hasShards,
+          );
         }
         final stagingError = webGpuModelStagingError(e, sourceUrls: sourceUrls);
         if (stagingError != null) {
@@ -2797,7 +2867,8 @@ class WebGpuLlamaBackend
       );
     }
     final speculativeConfig = params.resolvedSpeculativeDecodingConfig;
-    if (speculativeConfig != null) {
+    if (speculativeConfig != null &&
+        speculativeConfig.draftModel is! WebModelSource) {
       requireWebGpuSpeculativeSupport(
         speculativeConfig,
         capabilities.speculativeDecoding,
@@ -3096,12 +3167,22 @@ class WebGpuLlamaBackend
             );
           }
           final draftModelUrl = speculative?.draftModelUrl;
-          if (draftModelUrl != null) {
+          final draftSource = speculative?.draftModelSource;
+          if (draftModelUrl != null || draftSource != null) {
             try {
+              if (draftSource != null) {
+                await requireWebGpuCallerSource(bridge, companions: true);
+                if (abortController.signal.aborted) return;
+                requireWebGpuSpeculativeSupport(
+                  speculativeConfig!,
+                  capabilities.speculativeDecoding,
+                );
+              }
               await _draftModel.prepare(
                 bridge,
                 draftModelUrl,
                 speculative!.draftStrategy!,
+                webSource: draftSource,
                 signal: abortController.signal,
               );
             } on Object {
@@ -4544,14 +4625,35 @@ class WebGpuLlamaBackend
   }
 
   @override
-  Future<int?> multimodalContextCreate(
+  Future<int?> multimodalContextCreate(int modelHandle, String mmProjPath) =>
+      _loadMultimodalProjector(mmProjPath);
+
+  @override
+  Future<void> checkWebProjectorSource(WebModelSource source) async {
+    webGpuCallerSource(source);
+    await requireWebGpuCallerSource(_requireBridge(), companions: true);
+  }
+
+  @override
+  Future<int?> multimodalContextCreateFromWebSource(
     int modelHandle,
-    String mmProjPath,
-  ) async {
+    WebModelSource source,
+  ) => _loadMultimodalProjector(
+    source.displayName,
+    callerSource: webGpuCallerSource(source),
+  );
+
+  Future<int?> _loadMultimodalProjector(
+    String mmProjPath, {
+    JSObject? callerSource,
+  }) async {
     final bridge = _requireBridge();
-    mmProjPath = webGpuDocumentUrl(mmProjPath);
-    final supportsCacheQuery = _supportsModelCacheQuery(bridge);
-    final cacheUrl = webGpuPersistentCacheUrl(mmProjPath);
+    if (callerSource == null) mmProjPath = webGpuDocumentUrl(mmProjPath);
+    final supportsCacheQuery =
+        callerSource == null && _supportsModelCacheQuery(bridge);
+    final cacheUrl = callerSource == null
+        ? webGpuPersistentCacheUrl(mmProjPath)
+        : null;
     final cachedBlobUrl = supportsCacheQuery
         ? null
         : await _cachedModelBlobUrlFor(cacheUrl);
@@ -4560,7 +4662,9 @@ class WebGpuLlamaBackend
     try {
       final JSAny? result;
       try {
-        final load = supportsCacheQuery
+        final load = callerSource != null
+            ? bridge.loadMultimodalProjectorFromSource(callerSource)
+            : supportsCacheQuery
             ? bridge.loadMultimodalProjector(
                 cacheUrl ?? mmProjPath,
                 WebGpuProjectorLoadOptions(
@@ -4571,6 +4675,13 @@ class WebGpuLlamaBackend
             : bridge.loadMultimodalProjector(cachedBlobUrl ?? mmProjPath);
         result = await _toFuture(load);
       } catch (error) {
+        if (callerSource != null) {
+          throw webGpuCallerSourceError(
+            error,
+            asset: 'multimodal projector',
+            companions: true,
+          );
+        }
         final unloaded = webGpuModelUnloadedError(error);
         if (unloaded != null) throw unloaded;
         final workerUnsupported = webGpuMultimodalWorkerUnsupportedError(error);
@@ -4585,10 +4696,9 @@ class WebGpuLlamaBackend
           webGpuBridgeErrorText(error, sourceUrls: <String>[mmProjPath]),
         );
       }
-      final unverifiedStaging = _verifyJsBackedModelStaging(
-        bridge,
-        projector: true,
-      );
+      final unverifiedStaging = callerSource == null
+          ? _verifyJsBackedModelStaging(bridge, projector: true)
+          : null;
       if (unverifiedStaging != null) {
         _mmContextActive = true;
         try {

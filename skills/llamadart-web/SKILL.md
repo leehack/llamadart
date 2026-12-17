@@ -120,8 +120,15 @@ Future<void> printBrowserSetupReport() async {
   worker stack throws `LlamaUnsupportedException`. This was seen on iOS 18.3.2
   WebKit. Use a compatible browser or native build for media, or load without a
   projector for text-only use.
-- Models, projectors, draft models, LoRA adapters and n-gram caches are URLs
-  on the web, which the runtime fetches itself. Use
+- For browser-held GGUF files, use `WebModelSource.file(blobOrHandle)` for
+  a Blob, File or FileSystemFileHandle, or `WebModelSource.shards(files)` for
+  a target split in zero-based GGUF order. It plugs into `LlamaModel`,
+  `LlamaModel.projector`, `loadMultimodalProjectorSource`, and
+  `SpeculativeDecodingConfig.draftModel`. Install matching v0.1.106+
+  bridge assets and expect `LlamaUnsupportedException` if the selected
+  runtime lacks the appropriate probe. Keep the sources readable and
+  unchanged until unload, and close any OPFS writers before load.
+- The runtime fetches model, projector, draft, LoRA and n-gram URLs. Use
   `ModelSource.parse('https://...')` for a remote model or projector; a
   `ModelSource.path` for one is a URL relative to the document, or a `blob:`
   URL. For streamed GGUF loads, pass

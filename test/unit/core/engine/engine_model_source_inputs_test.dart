@@ -17,6 +17,49 @@ void main() {
   final localAdapter = ModelSource.path('/models/local-adapter.gguf');
   final hfDraft = ModelSource.parse('hf://owner/repo/draft.gguf');
 
+  test(
+    'a path backend refuses browser files as target, projector and draft',
+    () async {
+      final manager = _CacheManager({});
+      final engine = LlamaEngine(
+        _RecordingBackend(),
+        modelDownloadManager: manager,
+      );
+      addTearDown(engine.dispose);
+      final source = WebModelSource.file(Object());
+      const params = ModelParams(device: ComputeDevice.cpu);
+      final unsupported = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('llama.cpp Web'), contains('v0.1.106+')),
+        ),
+      );
+      await engine.loadModel('/models/model.gguf');
+      await expectLater(
+        engine.setModel(LlamaModel(source), params: params),
+        unsupported,
+      );
+      await expectLater(
+        engine.loadMultimodalProjectorSource(source),
+        unsupported,
+      );
+      await expectLater(
+        engine
+            .generate(
+              'prompt',
+              params: GenerationParams(
+                speculativeDecodingConfig:
+                    SpeculativeDecodingConfig.draftSimple(draftModel: source),
+              ),
+            )
+            .join(),
+        unsupported,
+      );
+      expect(manager.calls, isEmpty);
+    },
+  );
+
   group('LoRA sources', () {
     test('setLoraSource downloads a Hugging Face adapter with the options '
         'and progress, and removeLoraSource removes the cached file', () async {
