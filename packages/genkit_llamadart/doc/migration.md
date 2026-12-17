@@ -2,9 +2,9 @@
 
 ## Using llamadart 0.28 through 0.31
 
-The adapter in this repository supports llamadart 0.28.x through 0.31.x.
+Use genkit_llamadart 3.18.0 with llamadart 0.28.x through 0.31.x.
 Upgrade any installed Apple runtime companions to the same minor version as
-core. Published genkit_llamadart 3.17.0 requires core below 0.28.0.
+core.
 
 ## Using llamadart 0.27
 
