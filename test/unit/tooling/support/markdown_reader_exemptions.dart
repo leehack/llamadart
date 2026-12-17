@@ -118,7 +118,7 @@ const Map<String, String> _ciToolFiles = {
       '.md | CHANGELOG | README | website/ @abdd1367',
   'tool/testing/run_local_e2e.dart': '.md @e9da7520',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @fbfe0498',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @592bd24c',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
   'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
