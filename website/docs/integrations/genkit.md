@@ -24,7 +24,7 @@ matching companion; see [installation](../getting-started/installation).
 iOS requires 16.4+ and macOS 14.0+. On Windows install the matching Microsoft
 Visual C++ runtime. CPU is the baseline; GPU placement needs its own qualification.
 
-The adapter in the repository supports `llamadart >=0.21.0 <0.31.0`.
+The adapter in the repository supports `llamadart >=0.21.0 <0.32.0`.
 
 ## Generate, then stream
 
