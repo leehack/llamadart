@@ -1854,6 +1854,24 @@ execution mode, core, model bytes and the available JavaScript and Wasm
 memory measurements. A WebKit user-agent override tests the default policy on
 Chromium. CPU and software-adapter runs do not establish hardware qualification.
 
+## Web memory64 staging ceiling
+
+Install Playwright Chromium and run
+`dart run tool/testing/run_local_e2e.dart --scenario web-memory64-staging-ceiling --dry-run`
+first, then omit `--dry-run`. Set `LLAMADART_CHROMIUM_EXECUTABLE` to run a
+specific Chromium build; record its version with the run. The scenario fetches
+the pinned bridge assets and writes sparse split and single-file GGUFs under
+`build/web_js_backed_model_staging/`. Each holds a 4 GiB tensor, and its only
+nonzero weight sits in the tensor's last bytes, so a short read changes the
+generated token. The files total about 11 GiB apparent size but about
+1 GiB on disk on a sparse-file filesystem such as APFS or ext4. The largest case needs about 12 GiB of free memory,
+and the run takes several minutes.
+For each file and for direct and worker runtimes, it loads with a hint of
+exactly 4 GiB (under-reporting the file), the accurate total size and
+explicit staging, and requires the same output as a small control. It does not
+cover hardware qualification or WebGPU offload. Delete the generated files
+afterwards.
+
 ## Web sampler controls
 
 Stage the pinned bridge and v0.1.103 assets under

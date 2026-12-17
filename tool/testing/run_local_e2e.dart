@@ -608,6 +608,65 @@ const Set<String> _dartWebE2eScenarios = {
   'web-bos-eos-prompt-tokens',
 };
 
+List<LocalE2eCommandStep> _webJsBackedStagingSteps(
+  LocalE2eRunContext context,
+  String script, {
+  bool forwardOptions = true,
+}) => [
+  LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: 'bash',
+    arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+    environment: {
+      'WEBGPU_BRIDGE_OUT_DIR':
+          '${context.projectRoot}/build/web_js_backed_model_staging/bridge',
+    },
+    description: 'Fetch pinned WebGPU bridge assets',
+  ),
+  LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: 'dart',
+    arguments: const [
+      'compile',
+      'js',
+      'test/e2e/webgpu/fixtures/js_backed_model_staging.dart',
+      '-o',
+      'build/web_js_backed_model_staging/js_backed_model_staging.js',
+    ],
+    description: 'Compile the public Dart GGUF load fixture',
+  ),
+  LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: 'dart',
+    arguments: [
+      'tool/testing/serve_static_with_headers.dart',
+      '--port',
+      '${context.port}',
+      '--directory',
+      context.projectRoot,
+      '--coep',
+      'require-corp',
+    ],
+    description: 'Serve the model and bridge files',
+    background: true,
+    waitForPort: context.port,
+  ),
+  LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: context.python,
+    arguments: [
+      script,
+      'http://127.0.0.1:${context.port}',
+      if (forwardOptions) ...[
+        if (context.modelUrl case final url?) ...['--model-url', url],
+        if (context.mmprojUrl case final url?) ...['--mmproj-url', url],
+        if (context.webgpuRequested) '--gpu',
+      ],
+    ],
+    description: 'Verify staging, generation and typed refusals',
+  ),
+];
+
 List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
   return [
     LocalE2eScenario(
@@ -2079,58 +2138,25 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           'Compare standard and JS-backed GGUF staging in direct and worker '
           'runtimes, including version-skew refusals.',
       requiresDevice: false,
-      stepsBuilder: (context) => [
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'bash',
-          arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
-          environment: {
-            'WEBGPU_BRIDGE_OUT_DIR':
-                '${context.projectRoot}/build/web_js_backed_model_staging/bridge',
-          },
-          description: 'Fetch pinned WebGPU bridge assets',
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: const [
-            'compile',
-            'js',
-            'test/e2e/webgpu/fixtures/js_backed_model_staging.dart',
-            '-o',
-            'build/web_js_backed_model_staging/js_backed_model_staging.js',
-          ],
-          description: 'Compile the public Dart GGUF load fixture',
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: 'dart',
-          arguments: [
-            'tool/testing/serve_static_with_headers.dart',
-            '--port',
-            '${context.port}',
-            '--directory',
-            context.projectRoot,
-            '--coep',
-            'require-corp',
-          ],
-          description: 'Serve the model and bridge files',
-          background: true,
-          waitForPort: context.port,
-        ),
-        LocalE2eCommandStep(
-          workingDirectory: context.projectRoot,
-          executable: context.python,
-          arguments: [
-            'tool/testing/playwright_web_js_backed_model_staging.py',
-            'http://127.0.0.1:${context.port}',
-            if (context.modelUrl case final url?) ...['--model-url', url],
-            if (context.mmprojUrl case final url?) ...['--mmproj-url', url],
-            if (context.webgpuRequested) '--gpu',
-          ],
-          description: 'Verify staging, generation and typed refusals',
-        ),
-      ],
+      stepsBuilder: (context) => _webJsBackedStagingSteps(
+        context,
+        'tool/testing/playwright_web_js_backed_model_staging.py',
+      ),
+    ),
+    LocalE2eScenario(
+      name: 'web-memory64-staging-ceiling',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Load a split GGUF with one 4 GiB tensor in Chromium memory64 under '
+          'accurate, underreported and explicit staging hints in direct and '
+          'worker runtimes, and read a weight past 4 GiB; set '
+          'LLAMADART_CHROMIUM_EXECUTABLE to pick the browser.',
+      requiresDevice: false,
+      stepsBuilder: (context) => _webJsBackedStagingSteps(
+        context,
+        'tool/testing/playwright_web_memory64_staging_ceiling.py',
+        forwardOptions: false,
+      ),
     ),
     LocalE2eScenario(
       name: 'web-image-generation',

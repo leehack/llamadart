@@ -18,9 +18,12 @@ Future<JSString> _run(JSObject options) async {
   final modelBytesHint = (options['modelBytesHint'] as JSNumber?)?.toDartInt;
   final gpu = (options['gpu'] as JSBoolean).toDart;
   final reuse = (options['reuse'] as JSBoolean).toDart;
+  final prompt = (options['prompt'] as JSString?)?.toDart;
   final model = LlamaModel(ModelSource.parse(modelUrl));
   final params = LlamaCppModelParams(
     contextSize: 512,
+    batchSize: prompt == null ? 0 : 4,
+    microBatchSize: prompt == null ? 0 : 4,
     device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
     gpuLayers: gpu ? ModelParams.maxGpuLayers : 0,
     numberOfThreads: 2,
@@ -41,8 +44,12 @@ Future<JSString> _run(JSObject options) async {
       }
       final output = await engine
           .generate(
-            'Once upon a time',
-            params: const GenerationParams(maxTokens: 8, temp: 0, seed: 7),
+            prompt ?? 'Once upon a time',
+            params: GenerationParams(
+              maxTokens: prompt == null ? 8 : 1,
+              temp: 0,
+              seed: 7,
+            ),
           )
           .join();
       final metadata = await engine.getMetadata();

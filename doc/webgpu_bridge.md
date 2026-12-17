@@ -282,6 +282,14 @@ physical playback, intelligibility or speaker-reference fidelity.
   4,294,176,864-byte Gemma 4 E2B GGUF, while the 4,501,721,184-byte variant
   exceeded the native 4 GiB tensor-payload limit.
   [Issue #2210](https://github.com/leehack/llamadart/issues/2210).
+  With the pinned assets (the looped reads below), split and single-file GGUFs
+  with a 4 GiB tensor and a nonzero weight past 4 GiB generated the expected
+  token on Chromium 141 and 160, in direct and worker runtimes. That held with
+  a hint of exactly 4 GiB for a 5.5 GB file, with the accurate hint and with
+  explicit staging
+  (`web-memory64-staging-ceiling`, [#2246](https://github.com/leehack/llamadart/issues/2246)).
+  The 4 GiB ceiling therefore guards older cores that preflight cannot tell
+  apart, not a limit of the looped-read path.
   Explicit staging settings and fetch-backed loading opt-ins take precedence.
 - `v0.1.95+`: model metadata carries `tokenizer.ggml.bos_token` and
   `tokenizer.ggml.eos_token` (vocabulary text, empty when the model has no
