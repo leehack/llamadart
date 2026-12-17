@@ -1,3 +1,9 @@
+## 3.18.0 - 2026-12-17
+
+- Support llamadart 0.28.x through 0.31.x in the adapter and DartPad example. The supported range is `>=0.21.0 <0.32.0`.
+- Update the README's Apple runtime companion installation commands to 0.31.x.
+- Update the DartPad example to WebGPU bridge assets v0.1.106, which includes the Chromium 134–143 WebGPU generation fix, and LiteRT-LM Web `@litert-lm/core` 0.20.1.
+
 ## 3.17.0 - 2026-12-11
 
 - Support llamadart 0.27.x alongside 0.21.x through 0.26.x.
