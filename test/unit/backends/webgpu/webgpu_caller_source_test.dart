@@ -217,6 +217,22 @@ void main() {
   }
 
   test(
+    'refuses shard-only loading before dispatch if only single-file is reported',
+    () async {
+      flags['callerModelSourceListsAndCompanions'] = false.toJS;
+      await expectLater(
+        engine.setModel(
+          LlamaModel(WebModelSource.shards([Blob(), Blob()])),
+          params: params,
+        ),
+        throwsA(unsupported('callerModelSourceListsAndCompanions')),
+      );
+      expect(loads, isEmpty);
+      expect(engine.isReady, isFalse);
+    },
+  );
+
+  test(
     'refuses a combined load before dispatch if only single-file is reported',
     () async {
       flags['callerModelSourceListsAndCompanions'] = false.toJS;
