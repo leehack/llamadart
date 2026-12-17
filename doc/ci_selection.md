@@ -233,17 +233,21 @@ The inventory, shard selector, discovery engine, exemption evidence and
 contract test have explicit CODEOWNERS assignments. Owner approval depends on
 repository rules.
 
-**Branch protection as of 2026-12-03.** The active "Copilot review for default
-branch" ruleset (16193138) on `main` blocks deletion and non-fast-forward pushes
-and requests Copilot review. The branch has no required checks or code-owner
-approval rule. The active "Patch release branches" ruleset (28124005) requires
-`Test Linux & Web (with Coverage)`, `PR changelog` and `Backport` on
-`release/*.x`. Code-owner approval is optional on those branches.
-For `main`, the repository owner can require `Test Linux & Web (with Coverage)`
-and `PR changelog` in repository settings after the bounded macOS rerun workflow
-lands. The aggregate covers both Markdown jobs according to selection.
-Requiring code-owner approval is a separate owner setting and needs a bypass
-if the sole owner is also to merge their own PRs.
+**Branch protection as of 2026-12-17.** The active "Protect main" ruleset
+(29575042) requires `Analyze & Lint`, `PR changelog`, `Select affected checks`
+and `Docs Build Check`. It requires review-thread resolution and squash merges,
+with zero required approvals and code-owner approval disabled. The active
+"Copilot review for default branch" ruleset (16193138) requests Copilot review.
+Both rulesets block deletion and non-fast-forward pushes. Check current rules
+with `gh api repos/leehack/llamadart/rules/branches/main`.
+
+`Test Linux & Web (with Coverage)` verifies the selected Markdown jobs but is
+currently optional on `main`. The repository owner can make it a merge gate by
+adding it to the required checks in "Protect main". Enforcing code-owner
+approval requires enabling it in the same ruleset and keeping an appropriate
+bypass if the sole owner needs to merge their own PRs. The active "Patch
+release branches" ruleset (28124005) already requires the aggregate,
+`PR changelog` and `Backport` on `release/*.x`, with code-owner approval optional.
 
 Root tests run as file shards: Linux VM (3), Markdown-Free Tests (3), Chrome
 (3), macOS `Test Native` (2) and Windows `Test Native` (1 `windows-tooling`,
