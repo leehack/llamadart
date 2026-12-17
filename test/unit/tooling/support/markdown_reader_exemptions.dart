@@ -132,7 +132,7 @@ const Map<String, String> _ciToolFiles = {
   'website/lib/src/site/site_model.dart': '.md @35a983de',
   'website/lib/src/site/versioned_loader.dart': '.md @19b4b4a1',
   'website/lib/src/tooling/release_versions.dart':
-      'git archive | git show | website/ @9a4b7ecd',
+      'git archive | git show | website/ @debf3f7f',
 };
 
 const Map<String, String> _validationFiles = {

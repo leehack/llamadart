@@ -147,6 +147,18 @@ void main() {
     expect(_materialize, _stateError('fetch-depth: 0'));
   });
 
+  test('rejects an override for a tagged release below the docs floor', () {
+    _release('v0.6.1', sidebars: '{}\n');
+    _release('v0.6.2');
+    _write('website/version_overrides/0.6.1/docs/intro.md', 'edited\n');
+
+    expect(
+      _materialize,
+      _stateError('website/version_overrides/0.6.1 is below the docs floor'),
+    );
+    expect(File(p.join(_output, 'versions.json')).existsSync(), isFalse);
+  });
+
   test('skips tags of a newer minor line than the pubspec', () {
     _release('v0.9.0', sidebars: '{}\n');
     _release('v0.9.1');

@@ -33,11 +33,18 @@ List<String> materializeVersions({
   final overrides = p.join(root, 'website', 'version_overrides');
   if (Directory(overrides).existsSync()) {
     for (final entry in Directory(overrides).listSync()) {
+      if (entry is! Directory) continue;
       final name = p.basename(entry.path);
-      if (entry is Directory && !tagged.contains(name)) {
+      if (!tagged.contains(name)) {
         throw StateError(
           'website/version_overrides/$name has no tag v$name. Fetch all tags '
           '(`git fetch --tags`, or `fetch-depth: 0` in actions/checkout).',
+        );
+      }
+      if (_compare(name, _oldestDocumented) < 0) {
+        throw StateError(
+          'website/version_overrides/$name is below the docs floor '
+          '($_oldestDocumented).',
         );
       }
     }
