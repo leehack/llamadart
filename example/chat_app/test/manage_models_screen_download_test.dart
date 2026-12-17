@@ -844,6 +844,44 @@ void main() {
       skip: kIsWeb,
     );
 
+    testWidgets('shared model card lists apps and releases the entry', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      const sharedPath = '/shared/files/tiny/tiny.gguf';
+      final modelService = _HoldingModelService(
+        downloadedFiles: {model.filename},
+        sharedPath: sharedPath,
+      );
+      final provider = ChatProvider(
+        chatService: MockChatService(),
+        settingsService: MockSettingsService(),
+      );
+      addTearDown(provider.dispose);
+      await _pumpScreen(
+        tester,
+        modelService: modelService,
+        models: [model],
+        provider: provider,
+      );
+      provider.updateModelPath(sharedPath);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Referenced by com.example.chat, com.example.peer'),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Delete Model'), findsNothing);
+      await tester.tap(find.byTooltip('Release shared model'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(modelService.deleteCalls, 1);
+      expect(provider.modelPath, isEmpty);
+      expect(find.byTooltip('Release shared model'), findsNothing);
+    }, skip: kIsWeb);
+
     testWidgets('delete refreshes other profiles that share cached assets', (
       tester,
     ) async {
@@ -1141,6 +1179,7 @@ class _HoldingModelService implements ModelService {
     Set<String>? downloadedFiles,
     Set<String>? cachedAssetKeys,
     this.modelsDirectoryFuture,
+    this.sharedPath,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1151,6 +1190,7 @@ class _HoldingModelService implements ModelService {
   final Set<String> downloadedFiles;
   final Set<String>? cachedAssetKeys;
   final Future<String>? modelsDirectoryFuture;
+  final String? sharedPath;
 
   int downloadCalls = 0;
   int deleteCalls = 0;
@@ -1178,11 +1218,16 @@ class _HoldingModelService implements ModelService {
     DownloadableModel model,
   ) async {
     final mmprojSource = model.multimodalProjectorSource;
+    final hasModel = _isAssetAvailable(model, model.modelSource);
     return ModelProfileCacheState(
       model: ModelAssetCacheState(
         role: ModelAssetRole.model,
         label: model.modelSource.displayName,
-        isAvailable: _isAssetAvailable(model, model.modelSource),
+        isAvailable: hasModel,
+        sharedPath: hasModel ? sharedPath : null,
+        referencingApps: hasModel && sharedPath != null
+            ? const ['com.example.chat', 'com.example.peer']
+            : const [],
       ),
       multimodalProjector: mmprojSource == null
           ? null

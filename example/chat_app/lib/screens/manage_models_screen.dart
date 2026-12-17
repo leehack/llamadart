@@ -1108,7 +1108,16 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       _cancelDownload(model);
     }
 
-    await _modelService.deleteModel(_modelsDir!, model);
+    final provider = context.read<ChatProvider>();
+    try {
+      await _unloadSharedModel(provider, model);
+      await _modelService.deleteModel(_modelsDir!, model);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not remove ${model.name}.')),
+      );
+    }
     if (!mounted) return;
 
     _updateDownloadUiState(
@@ -1123,6 +1132,19 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     if (!mounted) return;
 
     setState(() {});
+  }
+
+  Future<void> _unloadSharedModel(
+    ChatProvider provider,
+    DownloadableModel model,
+  ) async {
+    final sharedPath = _cacheStateByFile[model.filename]?.model.sharedPath;
+    if (sharedPath == null || provider.modelPath != sharedPath) return;
+    await provider.unloadModel();
+    if (provider.modelPath == sharedPath) {
+      provider.updateModelPath('');
+      provider.updateMmprojPath('');
+    }
   }
 
   Future<void> _removeCustomModelEntry(DownloadableModel model) async {
@@ -1207,7 +1229,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
         return AlertDialog(
           title: const Text('Remove all models?'),
           content: const Text(
-            'This removes all downloaded model files and clears all custom model entries.',
+            'This removes downloaded files, releases any shared model references, and clears all custom model entries.',
           ),
           actions: [
             TextButton(
@@ -1238,6 +1260,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
 
     final snapshot = List<DownloadableModel>.from(_models);
     for (final model in snapshot) {
+      await _unloadSharedModel(provider, model);
       await _modelService.deleteModel(_modelsDir ?? '', model);
     }
 
@@ -1335,7 +1358,8 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
   }
 
   String _resolveModelLoadReference(DownloadableModel model) {
-    return _resolveAssetLoadReference(model.modelSourceFor(web: kIsWeb));
+    return _cacheStateByFile[model.filename]?.model.sharedPath ??
+        _resolveAssetLoadReference(model.modelSourceFor(web: kIsWeb));
   }
 
   bool _hasUnsupportedWebAsset(DownloadableModel model) {

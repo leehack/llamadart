@@ -201,7 +201,10 @@ class ChatAppModelDownloadManager implements llama.ModelDownloadManager {
     });
   }
 
-  llama.ModelCacheEntry _cacheEntry(llama.ModelSource source) {
+  Future<llama.ModelCacheEntry> _cacheEntry(llama.ModelSource source) async {
+    final sharedPath = source.isRemote && !useWebSources
+        ? (await modelService.getModelCacheState(model)).model.sharedPath
+        : null;
     final now = DateTime.now().toUtc();
     final boundAsset = model.modelSourceFor(web: useWebSources);
     final remoteAsset = boundAsset is RemoteModelAssetSource
@@ -213,7 +216,7 @@ class ChatAppModelDownloadManager implements llama.ModelDownloadManager {
       fileName: source.fileName,
       filePath: source.isLocal
           ? source.path!
-          : p.join(modelsDir, source.fileName),
+          : sharedPath ?? p.join(modelsDir, source.fileName),
       bytes:
           remoteAsset?.sizeBytes ??
           (model.sizeBytes > 0 ? model.sizeBytes : null),

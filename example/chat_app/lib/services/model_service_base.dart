@@ -164,11 +164,17 @@ class ModelAssetCacheState {
   final ModelAssetRole role;
   final String label;
   final bool isAvailable;
+  final String? sharedPath;
+  final bool downloadsToSharedStore;
+  final List<String> referencingApps;
 
   const ModelAssetCacheState({
     required this.role,
     required this.label,
     required this.isAvailable,
+    this.sharedPath,
+    this.downloadsToSharedStore = false,
+    this.referencingApps = const [],
   });
 }
 

@@ -8,9 +8,12 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:llamadart/llamadart.dart' as llama;
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
+import 'package:llamadart_chat_example/services/model_download_controller_adapter.dart';
 import 'package:llamadart_chat_example/services/model_service_base.dart';
 import 'package:llamadart_chat_example/services/model_service_io.dart';
+import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -173,6 +176,101 @@ void main() {
     expect(file.existsSync(), isTrue);
     expect(file.lengthSync(), testDataSize);
     expect(file.readAsBytesSync(), testData);
+  });
+
+  test('shared download reuses a file and releases only this app', () async {
+    final model = DownloadableModel(
+      name: 'Test Model',
+      description: 'Test',
+      url: '$baseUrl/model.gguf',
+      filename: 'model.gguf',
+      sizeBytes: testDataSize,
+    );
+    final sharedDirectory = p.join(tempDir.path, 'shared');
+    service = TestModelService(
+      tempDir,
+      sharedDirectory: () async => sharedDirectory,
+      sharedCatalog: [model],
+    );
+    final peer = await ModelStore.open(
+      directory: sharedDirectory,
+      appId: 'com.example.other_app',
+    );
+    expect(await service.getDownloadedModels([model]), isEmpty);
+
+    final manager = ChatAppModelDownloadManager(
+      modelService: service,
+      model: model,
+      modelsDir: tempDir.path,
+    );
+    final controller = llama.ModelDownloadController(manager: manager);
+    addTearDown(controller.dispose);
+    final downloaded = await controller.start(manager.source);
+    final peerEntry = await peer.ensure(
+      llama.LlamaModel(llama.ModelSource.parse(model.url)),
+    );
+    expect(downloaded.filePath, peerEntry.model.filePath);
+
+    final state = await service.getModelCacheState(model);
+    expect(state.model.sharedPath, peerEntry.model.filePath);
+    expect(
+      state.model.referencingApps,
+      unorderedEquals([
+        'com.example.llamadart_chat_example',
+        'com.example.other_app',
+      ]),
+    );
+    expect(await service.getDownloadedModels([model]), {model.filename});
+    expect(getRequestCountByPath['/model.gguf'], 1);
+    expect(await File(p.join(tempDir.path, model.filename)).exists(), isFalse);
+
+    await service.deleteModel(tempDir.path, model);
+
+    expect(await service.getDownloadedModels([model]), isEmpty);
+    expect(await File(peerEntry.model.filePath).exists(), isTrue);
+    expect((await peer.entries()).single.references.single.appId, peer.appId);
+
+    expect(
+      (await controller.start(manager.source)).filePath,
+      downloaded.filePath,
+    );
+    expect(getRequestCountByPath['/model.gguf'], 1);
+  });
+
+  test('unusable shared directory falls back to the existing cache', () async {
+    final model = DownloadableModel(
+      name: 'Test Model',
+      description: 'Test',
+      url: '$baseUrl/model.gguf',
+      filename: 'model.gguf',
+      sizeBytes: testDataSize,
+    );
+    final unusableDirectory = await File(
+      p.join(tempDir.path, 'shared'),
+    ).create();
+    service = TestModelService(
+      tempDir,
+      sharedDirectory: () async => unusableDirectory.path,
+      sharedCatalog: [model],
+    );
+
+    await service.downloadModel(
+      model: model,
+      modelsDir: tempDir.path,
+      cancelToken: CancelToken(),
+      onProgress: (_) {},
+      onSuccess: (_) {},
+      onError: (error) => fail('Fallback download failed: $error'),
+    );
+
+    final state = await service.getModelCacheState(model);
+    expect(state.model.isAvailable, isTrue);
+    expect(state.model.sharedPath, isNull);
+    expect(state.model.referencingApps, isEmpty);
+    expect(
+      await File(p.join(tempDir.path, model.filename)).readAsBytes(),
+      testData,
+    );
   });
 
   test('transient server failure retries automatically', () async {
@@ -1116,7 +1214,13 @@ void main() {
 
 class TestModelService extends ModelServiceIO {
   final Directory testDir;
-  TestModelService(this.testDir, {super.fileSha256, super.retryDelays});
+  TestModelService(
+    this.testDir, {
+    super.fileSha256,
+    super.retryDelays,
+    super.sharedDirectory,
+    super.sharedCatalog,
+  });
 
   @override
   Future<String> getModelsDirectory() async {

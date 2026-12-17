@@ -1,16 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:llamadart/llamadart.dart' as llama;
+import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:synchronized/synchronized.dart';
 
 import '../models/downloadable_model.dart';
 import 'model_service_base.dart';
 
 class ModelServiceIO implements ModelService {
+  static const String _appId = 'com.example.llamadart_chat_example';
   static const int _integrityStampVersion = 1;
   static const int _downloadProvenanceVersion = 2;
   static const List<Duration> _defaultRetryDelays = <Duration>[
@@ -26,6 +30,10 @@ class ModelServiceIO implements ModelService {
   static const int _parallelThresholdBytes = 500 * 1024 * 1024;
   static const int _parallelMaxParts = 4;
 
+  final Future<String?> Function()? _sharedDirectory;
+  final List<DownloadableModel> _sharedCatalog;
+  final Lock _sharedOperations = Lock();
+  late final Future<ModelStore?> _sharedStore = _openSharedStore();
   final Dio _dio;
   final List<Duration> _retryDelays;
   final Future<String> Function(File file, CancelToken? cancelToken)
@@ -36,7 +44,11 @@ class ModelServiceIO implements ModelService {
     Future<String> Function(File file, CancelToken? cancelToken)? fileSha256,
     Dio? dio,
     List<Duration>? retryDelays,
-  }) : _dio =
+    Future<String?> Function()? sharedDirectory,
+    List<DownloadableModel>? sharedCatalog,
+  }) : _sharedDirectory = sharedDirectory,
+       _sharedCatalog = sharedCatalog ?? DownloadableModel.defaultModels,
+       _dio =
            dio ??
            Dio(
              BaseOptions(
@@ -144,6 +156,106 @@ class ModelServiceIO implements ModelService {
     }
   }
 
+  Future<ModelStore?> _openSharedStore() async {
+    try {
+      final directory = await _sharedDirectory?.call();
+      if (directory == null) return null;
+      return await ModelStore.open(directory: directory, appId: _appId);
+    } on llama.LlamaUnsupportedException {
+      return null;
+    }
+  }
+
+  llama.LlamaModel? _sharedModel(DownloadableModel model) {
+    final source = model.modelSource;
+    if (_sharedDirectory == null ||
+        _hfToken.trim().isNotEmpty ||
+        !_sharedCatalog.contains(model) ||
+        model.multimodalProjectorSource != null ||
+        source is! RemoteModelAssetSource ||
+        source.headers?.isNotEmpty == true ||
+        llama.hasPersistentCacheSensitiveUrlParts(source.url) ||
+        // Shared inventory does not revalidate a catalog digest on read.
+        source.sha256 != null ||
+        llama.ModelFormat.fromPath(source.filename) != llama.ModelFormat.gguf) {
+      return null;
+    }
+    final remote = llama.ModelSource.parse(source.url);
+    if (!remote.isRemote || remote.fileName != source.filename) return null;
+    return llama.LlamaModel(remote);
+  }
+
+  Future<ModelStoreEntry?> _sharedEntry(
+    ModelStore store,
+    llama.LlamaModel model,
+  ) async {
+    final id = ModelStore.entryIdFor(model);
+    return (await store.entries())
+        .where(
+          (entry) =>
+              entry.id == id &&
+              entry.references.any(
+                (reference) => reference.appId == store.appId,
+              ),
+        )
+        .firstOrNull;
+  }
+
+  Future<bool> _downloadToSharedStore({
+    required DownloadableModel model,
+    required String modelsDir,
+    required CancelToken cancelToken,
+    required _ProgressDispatcher progress,
+  }) async {
+    final sharedModel = _sharedModel(model);
+    if (sharedModel == null) return false;
+    final store = await _sharedStore;
+    if (store == null ||
+        await _hasLocalDownload(modelsDir, model.modelSource)) {
+      return false;
+    }
+    await _sharedOperations.synchronized(() async {
+      _throwIfCancelled(cancelToken, model.filename);
+      final storeCancelToken = llama.ModelDownloadCancelToken();
+      unawaited(cancelToken.whenCancel.then((_) => storeCancelToken.cancel()));
+      final tracker = ModelDownloadProgressTracker(
+        includeMmproj: false,
+        providedTotalBytes: model.sizeBytes > 0 ? model.sizeBytes : null,
+      );
+      final entry = await store.ensure(
+        sharedModel,
+        options: llama.ModelLoadOptions(cancelToken: storeCancelToken),
+        onProgress: (update) {
+          tracker.updateModel(update.receivedBytes, update.totalBytes);
+          progress.emit(
+            tracker.buildProgress(
+              stage: ModelDownloadStage.model,
+              stageIndex: 1,
+              stageCount: 1,
+              stageDownloadedBytes: update.receivedBytes,
+              stageTotalBytes: update.totalBytes,
+              resumed: false,
+            ),
+          );
+        },
+      );
+      tracker.updateModel(
+        entry.model.bytes ?? tracker.downloadedBytes,
+        entry.model.bytes,
+      );
+      progress.emit(tracker.finalProgress(stageCount: 1), force: true);
+    });
+    return true;
+  }
+
+  Future<bool> _hasLocalDownload(
+    String modelsDir,
+    ModelAssetSource source,
+  ) async {
+    final path = _assetPath(modelsDir, source);
+    return await File(path).exists() || await File('$path.download').exists();
+  }
+
   @override
   Future<Set<String>> getDownloadedModels(
     List<DownloadableModel> models,
@@ -192,6 +304,15 @@ class ModelServiceIO implements ModelService {
     );
 
     try {
+      if (await _downloadToSharedStore(
+        model: model,
+        modelsDir: modelsDir,
+        cancelToken: cancelToken,
+        progress: progressDispatcher,
+      )) {
+        onSuccess(model.filename);
+        return;
+      }
       await _validateLocalSource(model.modelSource);
       final modelNeedsDownload =
           modelRemoteSource != null &&
@@ -297,15 +418,29 @@ class ModelServiceIO implements ModelService {
   ) async {
     final modelSource = model.modelSource;
     final mmprojSource = model.multimodalProjectorSource;
+    final localAvailable = await _isAssetAvailable(
+      modelsDir,
+      modelSource,
+      role: ModelAssetRole.model,
+    );
+    final sharedModel = localAvailable ? null : _sharedModel(model);
+    final store = sharedModel == null ? null : await _sharedStore;
+    final sharedEntry = sharedModel == null || store == null
+        ? null
+        : await _sharedEntry(store, sharedModel);
     return ModelProfileCacheState(
       model: ModelAssetCacheState(
         role: ModelAssetRole.model,
         label: modelSource.displayName,
-        isAvailable: await _isAssetAvailable(
-          modelsDir,
-          modelSource,
-          role: ModelAssetRole.model,
-        ),
+        isAvailable: localAvailable || sharedEntry != null,
+        sharedPath: sharedEntry?.model.filePath,
+        downloadsToSharedStore:
+            store != null && !await _hasLocalDownload(modelsDir, modelSource),
+        referencingApps: [
+          for (final reference
+              in sharedEntry?.references ?? const <ModelStoreReference>[])
+            reference.appId,
+        ],
       ),
       multimodalProjector: mmprojSource == null
           ? null
@@ -1389,6 +1524,17 @@ class ModelServiceIO implements ModelService {
 
   @override
   Future<void> deleteModel(String modelsDir, DownloadableModel model) async {
+    final sharedModel = _sharedModel(model);
+    final store = sharedModel == null ? null : await _sharedStore;
+    if (sharedModel != null && store != null) {
+      final released = await _sharedOperations.synchronized(() async {
+        final entry = await _sharedEntry(store, sharedModel);
+        if (entry == null) return false;
+        await store.release(entry.id);
+        return true;
+      });
+      if (released) return;
+    }
     await _deleteCachedAsset(modelsDir, model.modelSource);
     final mmprojSource = model.multimodalProjectorSource;
     if (mmprojSource != null) {
@@ -1696,4 +1842,16 @@ class _ProgressDispatcher {
   }
 }
 
-ModelService createModelService() => ModelServiceIO();
+final _chatModelService = ModelServiceIO(
+  sharedDirectory: _sharedModelsDirectory,
+);
+
+ModelService createModelService() => _chatModelService;
+
+Future<String?> _sharedModelsDirectory() async {
+  if (!Platform.isLinux && !Platform.isWindows) return null;
+  return p.join(
+    p.dirname(llama.DefaultModelDownloadManager.defaultSharedCacheDirectory()),
+    'model-store',
+  );
+}

@@ -126,9 +126,17 @@ flutter test --run-skipped -t local-only \
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or
    the settings control in the top bar to open the model library.
-   - Native mobile/desktop builds store downloaded model files under the app's
-     application-specific cache `models` directory via `path_provider`; web builds use
-     browser Cache Storage/origin-scoped runtime caches.
+   - On Linux and Windows, new FunctionGemma 270M downloads use the per-user
+     shared model store when the app can open it.
+     The `model-store` directory sits beside the standard `llamadart/models`
+     directory. The card lists the apps referencing the entry. **Release shared
+     model** drops this app's reference and keeps the file while another app
+     references it.
+   - Existing app-cache files and resumable downloads stay in the app cache.
+     Custom, credentialed, and model-plus-projector downloads, Apple and Android
+     builds, and desktops without a usable shared directory use the existing
+     cache. Web builds use browser caches scoped to the site's origin. Shared
+     store downloads run in the foreground.
 2. Select one of the focused pre-configured models:
    - Cross-platform: FunctionGemma 270M, Qwen3.5 0.8B, Gemma 4 E2B
      GGUF, Gemma 4 E2B LiteRT-LM, and Gemma 4 E4B GGUF.
@@ -152,7 +160,7 @@ flutter test --run-skipped -t local-only \
    - Custom and discovered models have a compact actions menu. **Remove from
      library** removes only the saved entry; downloaded-file deletion remains
      a separate action, with an explicit combined option in the confirmation.
-3. Tap the **Download** icon. The app uses `Dio` to download the model directly to your device's app-specific cache directory. Additional model downloads enter a FIFO queue and start one at a time. A persistent progress pill remains in the app header when settings is closed; tap it to reopen download details.
+3. Tap the **Download** icon to download the model into the applicable cache. Additional model downloads enter a FIFO queue and start one at a time. A persistent progress pill remains in the app header when settings is closed; tap it to reopen download details.
    - The download flow wires `ModelDownloadController` through a small adapter
      (`lib/services/model_download_controller_adapter.dart`), so cache checks,
      progress, cancel, retry, and ready/failure states come from the package

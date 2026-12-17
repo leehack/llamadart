@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   llamadart:
     path: ../..  # Use local version
+  llamadart_model_store:
+    path: ../../packages/llamadart_model_store
   llamadart_validation:
     path: ../../packages/llamadart_validation
   http: ^1.1.0
@@ -53,7 +55,7 @@ dev_dependencies:
 
   ffi: any
 
-# The companion packages depend on hosted llamadart; pin the whole graph to
+# The companion packages and model store depend on hosted llamadart; pin the graph to
 # this checkout.
 dependency_overrides:
   llamadart:
