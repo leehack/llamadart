@@ -150,7 +150,7 @@ macOS arm64 bundle has SHA-256
 contains llama.cpp `1579b02545274244eb159d204218d8dfab37baf0`. The engine
 reported CPU and zero resolved GPU layers. Decode and batch used two threads
 each, context was 4096, and sampling used temperature 0, repeat penalty
-1.0, seed 1, and a 256-token generation limit.
+1.0, and seed 1. The original qualification used a 256-token generation limit.
 
 | Input | Published revision | Bytes | SHA-256 |
 | --- | --- | ---: | --- |
@@ -168,12 +168,30 @@ threw `LlamaUnsupportedException`.
 The CPU reference was llama-server at `1579b025`, with `--device none`,
 `--gpu-layers 0`, `--no-mmproj-offload`, `-t 2`, `-tb 2`, `-c 4096`,
 `--parallel 1`, and the same model, projector and sampling settings.
-At reasoning effort zero, Dart reached the 256-token limit without a visible
-reply. The raw output was the same unfinished reasoning block with
-`enableThinking: false` or with thinking enabled and
-`chatTemplateKwargs: {'reasoning_effort': 'none'}`. The block contained the
-headline. At effort zero, llama-server returned it with `stop`.
-Qualification covers default thinking with this exact model and projector.
+The effort-zero comparison used the macOS arm64 bundle of llamadart-native
+v1.1.1-6, SHA-256
+`58c37745fc9a167a56301436a9378775449e18eb9ced534fcbd3c96bdba3b877`,
+with the same upstream commit.
+
+At reasoning effort zero, `Inkling-2-Mini-AD-IQ1_S.gguf` still opens a
+`<|content_thinking|>` block in both runtimes. Llamadart renders the same
+239-token OCR prompt and uses the same stop sequence as llama-server.
+`enableThinking: false` and `chatTemplateKwargs: {'reasoning_effort': 'none'}`
+request the same effort. At generation token 13, the top two candidates
+are nearly tied. Small numerical differences between CPU kernels can select
+a different continuation and change the length of the reasoning.
+
+| CPU configuration | Effort-zero OCR completion tokens |
+| --- | ---: |
+| llamadart with default CPU settings (flash attention disabled) | 291 |
+| llamadart with `ModelParams(flashAttention: FlashAttention.enabled)` | 197 |
+| llama-server built with `GGML_NATIVE=ON` and `GGML_BLAS=OFF` | 337 |
+
+At the 256-token limit, the longer continuations can finish with `length`
+inside reasoning and leave the visible reply empty. The local suite checks
+effort-zero text at `maxTokens: 256` and effort-zero OCR at `maxTokens: 512`
+with both request forms. [Investigation in #3183](https://github.com/leehack/llamadart/issues/3183).
+
 Inkling 2 Metal and Web remain tracked in
 [#2021](https://github.com/leehack/llamadart/issues/2021).
 

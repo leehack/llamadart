@@ -144,9 +144,12 @@ speculative strategies before offering them.
   message, and use `enableThinking: false` for the tested OCR route.
 - AtomicChat's Inkling 2 Mini AD-IQ1_S GGUF and matching Q8_0 `inkling2v`
   projector passed still-image OCR on macOS arm64 CPU with llamadart-native
-  v1.1.1-5. Put the image in the user message and keep default thinking for
-  the tested route. Metal and Web qualification is pending. Audio, video and
-  typed tool-result content are unavailable for Inkling.
+  v1.1.1-5. Put the image in the user message. This quant still reasons at
+  effort zero, so CPU OCR can exhaust a 256-token limit before emitting visible
+  text. Use `GenerationParams(maxTokens: 512)` for the tested OCR prompt.
+  `ModelParams(flashAttention: FlashAttention.enabled)` also completed that
+  prompt within 256 tokens on the tested Mac. Metal and Web qualification is
+  pending. Audio, video and typed tool-result content are unavailable for Inkling.
 
 ## Examples
 
