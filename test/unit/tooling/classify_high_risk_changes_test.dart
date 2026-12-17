@@ -369,6 +369,14 @@ void main() {
       );
     });
 
+    test('classifies Docs Pages changes as release automation', () {
+      final assessment = assessHighRiskFiles([
+        '.github/workflows/docs_pages.yml',
+      ]);
+
+      expect(assessment.surfaces, contains(HighRiskSurface.releaseAutomation));
+    });
+
     test('merge-only audit tools and suites are regression policy', () {
       for (final path in [
         'tool/git/merge_only_proof.dart',

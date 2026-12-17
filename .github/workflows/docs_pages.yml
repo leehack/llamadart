@@ -20,7 +20,7 @@ permissions:
   id-token: write
 
 concurrency:
-  # A run the build job skips must not cancel a deploy.
+  # Ineligible workflow_run events use a separate group so they cannot cancel a deploy.
   group: docs-pages${{ github.event_name == 'workflow_run' && (github.event.workflow_run.conclusion != 'success' || github.event.workflow_run.event != 'push') && '-skipped' || '' }}
   cancel-in-progress: true
 
