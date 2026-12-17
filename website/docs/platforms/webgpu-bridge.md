@@ -411,11 +411,11 @@ The feature-by-runtime table is in the
   - Each strategy runs llama.cpp's `--spec-type` of the same name, validated
     as on native. `backendDefault` and `speculativeDecoding: true` run
     `ngram-mod`, as on native.
-  - `draftModel` is a `ModelSource` whose URL the runtime fetches; a
-    `ModelSource.path` is a URL relative to the document, or a `blob:` URL.
+  - `draftModel` accepts a URL or a [caller-held file](../guides/model-lifecycle#load-from-browser-files).
+    A `ModelSource.path` is a URL relative to the document, or a `blob:` URL.
     The bridge holds one draft
-    model: the first generation that needs it loads it, through Cache Storage unless the URL
-    carries credentials, and it stays loaded until another draft replaces it
+    model: the first generation that needs it loads it. URL loads can use
+    Cache Storage. A draft stays loaded until another draft replaces it
     or a model loads. Cancelling the generation cancels the load. A draft
     that cannot run the requested strategy, or an EAGLE3 or DFlash draft
     built for another hidden size, is not kept and throws

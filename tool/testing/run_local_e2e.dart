@@ -597,6 +597,7 @@ const Set<String> _dartWebE2eScenarios = {
   'decision-model-web-smoke',
   'web-lazy-grammar',
   'web-sampler-controls',
+  'web-caller-model-source',
   'web-tool-choice-grammar',
   'web-tool-result-image',
   'web-speech-task-cancel',
@@ -1967,6 +1968,47 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/sampler_controls_e2e_test.dart',
           ],
           description: 'Web extended sampler controls with staged fixtures',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-caller-model-source',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Load browser-held GGUF files, shards and companions in direct '
+          'and worker CPU Wasm, including an older-worker probe.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        for (final (directory, version) in [
+          ('bridge', webBridgeAssetsTag),
+          ('legacy-worker', 'v0.1.105'),
+        ])
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_ASSETS_TAG': version,
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/build/web_caller_model_source/$directory',
+            },
+            description: 'Fetch $version bridge assets',
+          ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '-j',
+            '1',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/webgpu/caller_model_source_e2e_test.dart',
+          ],
+          description: 'Caller-held model files through the public engine',
         ),
       ],
     ),

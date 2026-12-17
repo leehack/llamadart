@@ -294,8 +294,8 @@ llama.ModelSource _sourceFromJson(Object? value) {
       _string(map, key, nonempty: true) ??
       _invalid('draftModel.$key', 'is required');
   try {
-    switch (kind) {
-      case llama.ModelSourceKind.path:
+    switch (kind?.name) {
+      case 'path':
         _keys(map, {'kind', 'path', 'format'}, 'draftModel');
         final path = required('path');
         if (path.contains('://') || path.contains('?') || path.contains('#')) {
@@ -305,7 +305,7 @@ llama.ModelSource _sourceFromJson(Object? value) {
           );
         }
         return llama.ModelSource.path(path, format: format);
-      case llama.ModelSourceKind.http:
+      case 'http':
         _keys(map, {'kind', 'url', 'fileName', 'format'}, 'draftModel');
         final uri = Uri.tryParse(required('url'));
         if (uri == null) _invalid('draftModel.url', 'must be a valid URL');
@@ -320,7 +320,7 @@ llama.ModelSource _sourceFromJson(Object? value) {
           fileName: _string(map, 'fileName', nonempty: true),
           format: format,
         );
-      case llama.ModelSourceKind.huggingFace:
+      case 'huggingFace':
         _keys(map, {
           'kind',
           'repoId',
@@ -338,6 +338,11 @@ llama.ModelSource _sourceFromJson(Object? value) {
         );
       case null:
         _invalid('draftModel.kind', 'is required');
+      default:
+        _invalid(
+          'draftModel.kind',
+          'must identify a serializable model source',
+        );
     }
   } on ArgumentError {
     _invalid('draftModel', 'must be a valid model source');

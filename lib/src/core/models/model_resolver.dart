@@ -72,6 +72,12 @@ class DefaultModelResolver implements ModelResolver {
     ModelSource source,
     ModelResolveRequest request,
   ) async {
+    if (source is WebModelSource) {
+      throw LlamaUnsupportedException(
+        'Browser files are loaded directly by the llama.cpp Web backend; '
+        'a model resolver cannot turn them into a path or a URL.',
+      );
+    }
     if (request.options.cancelToken?.isCancelled ?? false) {
       throw LlamaStateException('Model source resolution was cancelled.');
     }

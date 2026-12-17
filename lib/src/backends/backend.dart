@@ -24,6 +24,7 @@ import '../core/models/config/log_level.dart';
 import '../core/models/diagnostics/model_file_type.dart';
 import '../core/models/model_format.dart';
 import '../core/models/model_load_options.dart';
+import '../core/models/model_source.dart';
 import '../core/models/tools/tool_definition.dart';
 
 import 'web/web_backend.dart' if (dart.library.io) 'native/native_backend.dart';
@@ -1583,6 +1584,28 @@ abstract class BackendFileDescriptorModelLoad {
     ModelParams params, {
     int? size,
   });
+}
+
+/// Optional backend capability for GGUF files already held by a browser app.
+abstract class BackendWebModelSourceLoad {
+  /// Loads [source] through the selected Web runtime, checking the bridge
+  /// capability for its file count and any caller-held projector.
+  Future<int> modelLoadFromWebSource(
+    WebModelSource source,
+    ModelParams params, {
+    required bool hasWebProjector,
+    required ModelDownloadCancelToken cancelToken,
+    void Function(double progress)? onProgress,
+  });
+
+  /// Checks whether the active Web runtime can read a caller-held projector.
+  Future<void> checkWebProjectorSource(WebModelSource source);
+
+  /// Loads a caller-held projector after [checkWebProjectorSource].
+  Future<int?> multimodalContextCreateFromWebSource(
+    int modelHandle,
+    WebModelSource source,
+  );
 }
 
 /// Optional backend capability for enumerating GPU-class devices for offload

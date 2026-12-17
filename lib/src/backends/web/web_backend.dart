@@ -18,6 +18,7 @@ import '../../core/models/inference/next_token_scores.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
+import '../../core/models/model_source.dart';
 import '../../core/template/media_placeholders.dart';
 import '../backend.dart';
 import '../litert_lm/litert_lm_backend_web.dart';
@@ -40,6 +41,7 @@ class WebAutoBackend
         BackendRuntimeIdentity,
         BackendModelFormatRouting,
         BackendUrlModelLoadCancellation,
+        BackendWebModelSourceLoad,
         BackendLoadCheck,
         LlamaBackend,
         BackendAvailability,
@@ -371,6 +373,48 @@ class WebAutoBackend
   @override
   Future<void> modelFree(int modelHandle) {
     return _requireDelegate().modelFree(modelHandle);
+  }
+
+  @override
+  Future<int> modelLoadFromWebSource(
+    WebModelSource source,
+    ModelParams params, {
+    required bool hasWebProjector,
+    required ModelDownloadCancelToken cancelToken,
+    void Function(double progress)? onProgress,
+  }) async {
+    await _delegateFor(LlamaRuntime.llamaCpp);
+    return _requireWebModelSourceLoader().modelLoadFromWebSource(
+      source,
+      params,
+      hasWebProjector: hasWebProjector,
+      cancelToken: cancelToken,
+      onProgress: onProgress,
+    );
+  }
+
+  @override
+  Future<void> checkWebProjectorSource(WebModelSource source) =>
+      _requireWebModelSourceLoader().checkWebProjectorSource(source);
+
+  @override
+  Future<int?> multimodalContextCreateFromWebSource(
+    int modelHandle,
+    WebModelSource source,
+  ) => _requireWebModelSourceLoader().multimodalContextCreateFromWebSource(
+    modelHandle,
+    source,
+  );
+
+  BackendWebModelSourceLoad _requireWebModelSourceLoader() {
+    final delegate = _delegate;
+    if (delegate is BackendWebModelSourceLoad) {
+      return delegate as BackendWebModelSourceLoad;
+    }
+    throw LlamaUnsupportedException(
+      'Caller-held browser GGUF files require the llama.cpp Web backend '
+      'with matching bridge assets v0.1.106+.',
+    );
   }
 
   @override

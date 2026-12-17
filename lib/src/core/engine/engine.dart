@@ -581,6 +581,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// fetch fills it, or with a projector its first half, and 1 once the
   /// projector has loaded.
   ///
+  /// [WebModelSource] loads caller-held GGUF files directly on the llama.cpp
+  /// Web backend. It takes the same cancellation token as a Web URL model
+  /// load. The bridge probes support before dispatch. Download and cache
+  /// options do not apply to browser files.
+  ///
   /// While a call runs, another [setModel] and [unloadModel] throw
   /// [LlamaStateException]; stop it with [download]'s cancel token.
   /// [dispose] stops package-managed downloads and streamed GGUF transfers.
@@ -782,11 +787,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }) async {
     var companionLocations = const <String>[];
     final source = model.source;
-    final observedSource =
-        source.path ??
-        (backend.supportsUrlLoading
-            ? '${source.resolvedUri}'
-            : source.fileName);
+    final observedSource = source is WebModelSource
+        ? source.displayName
+        : source.path ??
+              (backend.supportsUrlLoading
+                  ? '${source.resolvedUri}'
+                  : source.fileName);
     Future<void> load() => _withModelLifecycle('set a model', () async {
       if (_checkModelBeforeIo(model, params).error case final error?) {
         throw error;
@@ -796,6 +802,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         ?model.projector,
         ...companions,
       ];
+      if (companions.any((source) => source is WebModelSource)) {
+        throw LlamaUnsupportedException(
+          'This companion model requires a path or URL; browser files are '
+          'supported for GGUF targets, projectors and speculative drafts.',
+        );
+      }
 
       void throwIfCancelled() {
         if (download.cancelToken?.isCancelled ?? false) {
@@ -834,6 +846,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                 ),
           format: source.format,
           cancelToken: download.cancelToken,
+          webSource: source is WebModelSource ? source : null,
+          hasWebProjector: model.projector is WebModelSource,
         );
       } else {
         await _loadModel(
@@ -851,6 +865,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               projector,
               imageMinTokens: model.projectorImageMinTokens,
               imageMaxTokens: model.projectorImageMaxTokens,
+              webSource: switch (model.projector) {
+                final WebModelSource source => source,
+                _ => null,
+              },
             ),
           );
         }
@@ -955,6 +973,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ) {
     final source = model.source;
     final candidate = backend;
+    final projector = model.projector;
+    final hasWebSources =
+        source is WebModelSource || projector is WebModelSource;
+    if (hasWebSources) {
+      _requireWebModelSourceBackend();
+      if (params.jsBackedModelStaging == true) {
+        throw LlamaUnsupportedException(
+          'JS-backed model staging is unavailable for browser files. '
+          'Omit ModelParams.jsBackedModelStaging.',
+        );
+      }
+      if (projector is WebModelSource) {
+        _requireSingleWebFile(projector, 'multimodal projector');
+      }
+    }
     if (model.projector != null &&
         (format == ModelFormat.liteRtLm ||
             (candidate is! BackendModelFormatRouting &&
@@ -980,6 +1013,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         ? (candidate as BackendLoadCheck).checkLoad(params, format)
         : 'This backend does not check a load before it reads the model '
               'file.';
+    if (hasWebSources) {
+      return 'The selected llama.cpp Web runtime probes caller-file '
+          'support when it opens the bridge (v0.1.106+).';
+    }
     if (format == null ||
         source.format != null ||
         candidate is BackendModelFormatRouting) {
@@ -1012,11 +1049,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (backend.supportsUrlLoading) {
       final source = sources.first;
       final allowCancelToken =
+          source is WebModelSource ||
           _cancellableUrlModelLoader(
-            source.path ?? '${source.resolvedUri}',
-            source.format,
-          ) !=
-          null;
+                source.path ?? '${source.resolvedUri}',
+                source.format,
+              ) !=
+              null;
       if (allowCancelToken && (download.cancelToken?.isCancelled ?? false)) {
         rejectUnsupportedUrlBackendOptions(
           download,
@@ -1025,14 +1063,20 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         );
         throw LlamaStateException('$operation was cancelled.');
       }
-      locations = await resolveModelSourceUrls(
-        sources,
+      final urls = await resolveModelSourceUrls(
+        sources.where((source) => source is! WebModelSource).toList(),
         resolver: modelResolver,
         download: download,
         assetType: assetType,
         allowCancelToken: allowCancelToken,
       );
+      var index = 0;
+      locations = [
+        for (final source in sources)
+          source is WebModelSource ? source.displayName : urls[index++],
+      ];
       if (download.cancelToken != null &&
+          source is! WebModelSource &&
           _cancellableUrlModelLoader(locations.first, source.format) == null) {
         rejectUnsupportedUrlBackendOptions(download, assetType: assetType);
       }
@@ -1501,11 +1545,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     void Function(double progress)? onProgress,
     ModelFormat? format,
     ModelDownloadCancelToken? cancelToken,
+    WebModelSource? webSource,
+    bool hasWebProjector = false,
   }) async {
     _ensureNotReady();
     final modelName = _displayNameForSource(url);
     final redactedUrl = _redactedSource(url);
-    LlamaLogger.instance.info('Loading model from URL: $modelName');
+    final origin = webSource == null ? 'URL $redactedUrl' : 'a browser file';
+    LlamaLogger.instance.info(
+      webSource == null
+          ? 'Loading model from URL: $modelName'
+          : 'Loading model from a browser file',
+    );
 
     if (!backend.supportsUrlLoading) {
       throw LlamaUnsupportedException(
@@ -1521,8 +1572,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       format: format,
     );
 
-    final loader = _cancellableUrlModelLoader(url, format);
-    final cancellation = loader == null ? null : ModelDownloadCancelToken();
+    final loader = webSource == null
+        ? _cancellableUrlModelLoader(url, format)
+        : null;
+    final cancellation = loader == null && webSource == null
+        ? null
+        : ModelDownloadCancelToken();
     _urlModelLoadCancellation = cancellation;
     final unlisten = cancelToken == null || cancellation == null
         ? null
@@ -1542,7 +1597,15 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       _completionModel = _modelNameForSource(url);
       _cachedModelMetadata = null;
 
-      _modelHandle = loader == null
+      _modelHandle = webSource != null
+          ? await _requireWebModelSourceBackend().modelLoadFromWebSource(
+              webSource,
+              modelParams,
+              hasWebProjector: hasWebProjector,
+              cancelToken: cancellation!,
+              onProgress: onProgress,
+            )
+          : loader == null
           ? await _backendModelLoad(
               url,
               modelParams,
@@ -1564,14 +1627,19 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       _isReady = true;
       _loraLocations.addAll(loraLocations);
 
-      LlamaLogger.instance.info(_modelLoadedMessage(modelName, redactedUrl));
+      LlamaLogger.instance.info(
+        webSource == null
+            ? _modelLoadedMessage(modelName, redactedUrl)
+            : 'Model loaded from a browser file',
+      );
     } catch (e, stackTrace) {
       await _cleanupFailedLoadState();
       checkCancellation();
+      if (webSource != null && e is LlamaException) rethrow;
       if (loader != null && e is LlamaStateException) rethrow;
 
       LlamaLogger.instance.error(
-        'Failed to load model $modelName from URL $redactedUrl',
+        'Failed to load model $modelName from $origin',
         _redactedErrorDetails(e, url),
         stackTrace,
       );
@@ -1582,7 +1650,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         throw _unsupportedBackendOperation('Model URL loading', e);
       }
       throw LlamaModelException(
-        'Failed to load model from $redactedUrl',
+        'Failed to load model from ${webSource == null ? redactedUrl : origin}',
         _redactedErrorDetails(e, url),
       );
     } finally {
@@ -1632,6 +1700,27 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             onProgress: onProgress,
           )
         : candidate.modelLoad(source, modelParams);
+  }
+
+  BackendWebModelSourceLoad _requireWebModelSourceBackend() {
+    final candidate = backend;
+    if (candidate is BackendWebModelSourceLoad &&
+        candidate.supportsUrlLoading) {
+      return candidate as BackendWebModelSourceLoad;
+    }
+    throw LlamaUnsupportedException(
+      'Caller-held browser GGUF files require the llama.cpp Web backend '
+      'with matching bridge assets v0.1.106+.',
+    );
+  }
+
+  static void _requireSingleWebFile(WebModelSource source, String assetType) {
+    if (source.files.length != 1) {
+      throw LlamaArgumentException(
+        'A caller-held $assetType takes exactly one GGUF file.',
+        name: 'source',
+      );
+    }
   }
 
   /// Throws [LlamaUnsupportedException] when the backend neither routes by
@@ -1767,6 +1856,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         _requireMultimodalImageTokenBudgetBackend();
       }
       final epoch = _modelEpoch;
+      if (source is WebModelSource) {
+        rejectUnsupportedUrlBackendOptions(
+          requested,
+          assetType: 'caller-held multimodal projector',
+        );
+        return _loadMultimodalProjectorLocked(
+          source.displayName,
+          imageMinTokens: imageMinTokens,
+          imageMaxTokens: imageMaxTokens,
+          webSource: source,
+        );
+      }
       bool abandoned() => isDisposed || _modelEpoch != epoch;
       var resolveOptions = requested;
       if (!backend.supportsUrlLoading) {
@@ -1818,6 +1919,11 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     ModelDownloadProgressCallback? onProgress,
     required String assetType,
   }) async {
+    if (source is WebModelSource) {
+      throw LlamaUnsupportedException(
+        'Caller-held browser files cannot be used as a $assetType.',
+      );
+    }
     final target = await modelResolver.resolve(
       source,
       ModelResolveRequest(options: options, onProgress: onProgress),
@@ -1866,21 +1972,35 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     String mmProjPath, {
     int? imageMinTokens,
     int? imageMaxTokens,
+    WebModelSource? webSource,
   }) async {
     final mmProjName = _displayNameForSource(mmProjPath);
     LlamaLogger.instance.info('Loading multimodal projector: $mmProjName');
     _ensureReady(requireContext: false);
     _rejectLiteRtLmProjector();
     final epoch = _modelEpoch;
+    final webLoader = webSource == null
+        ? null
+        : _requireWebModelSourceBackend();
     final budget = imageMinTokens != null || imageMaxTokens != null
         ? _requireMultimodalImageTokenBudgetBackend()
         : null;
     try {
+      if (webSource != null) {
+        _requireSingleWebFile(webSource, 'multimodal projector');
+        await webLoader!.checkWebProjectorSource(webSource);
+        if (!_isLoadedAt(epoch)) throw _projectorModelChanged();
+      }
       if (_mmContextHandle != null) {
         await _unloadMultimodalProjectorLocked();
       }
       if (!_isLoadedAt(epoch)) throw _projectorModelChanged();
-      _mmContextHandle = budget == null
+      _mmContextHandle = webSource != null
+          ? await webLoader!.multimodalContextCreateFromWebSource(
+              _modelHandle!,
+              webSource,
+            )
+          : budget == null
           ? await _requireMultimodalBackend().multimodalContextCreate(
               _modelHandle!,
               mmProjPath,
@@ -4875,6 +4995,24 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             );
     }
     final download = config.draftModelDownload;
+    if (source is WebModelSource) {
+      _requireWebModelSourceBackend();
+      if (runtime == LlamaRuntime.liteRtLm) {
+        throw LlamaUnsupportedException(
+          'A caller-held draft needs a llama.cpp GGUF target on the Web and '
+          'matching bridge assets v0.1.106+. LiteRT-LM does not '
+          'load external draft models.',
+        );
+      }
+      _requireSingleWebFile(source, 'speculative draft model');
+      rejectUnsupportedUrlBackendOptions(
+        download,
+        assetType: 'caller-held speculative draft model',
+      );
+      return params.copyWith(
+        speculativeDecodingConfig: config.withDraftModel(source),
+      );
+    }
     final policy = download.cachePolicy;
     if (policy == ModelCachePolicy.noCache ||
         policy == ModelCachePolicy.refresh) {

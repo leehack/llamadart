@@ -799,9 +799,15 @@ and the `v0.1.103+` state identity across model reloads in both runtimes.
 
 ## Notes
 
-- The web backend is GGUF URL-based (`modelLoadFromUrl`). If the bridge does
-  not activate, model loading fails; there is no alternate web backend for
-  GGUF.
+- GGUF URL loads use `loadModelFromUrl`. A `WebModelSource` passes its
+  browser objects to `loadModelFromSource`, `loadMultimodalProjector` or
+  `loadDraftModel`. The matching `preflightCore()` flag must be the
+  JavaScript boolean `true`. A single target uses `callerModelSource`;
+  shard lists and caller-held companions use
+  `callerModelSourceListsAndCompanions`. A v0.1.105 worker behind the
+  pinned facade may support a single file and refuse shards and
+  companions. Capability failures surface as `LlamaUnsupportedException`
+  before file dispatch. [Browser file loading](https://llamadart.leehack.com/docs/guides/model-lifecycle#load-from-browser-files)
 - The bridge comes from a preloaded `window.LlamaWebGpuBridge`, or from the
   internal `WebGpuLlamaBackend(bridgeScriptUrl: ...)` constructor, which is not
   exported from `package:llamadart`.

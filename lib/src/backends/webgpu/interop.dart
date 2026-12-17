@@ -22,6 +22,12 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
     WebGpuLoadModelOptions? options,
   ]);
 
+  /// Loads a GGUF from a Blob, File, handle, or ordered array of them.
+  external JSPromise<JSAny?> loadModelFromSource(
+    JSObject source,
+    WebGpuLoadModelOptions options,
+  );
+
   /// Prefetches a model URL into browser cache storage.
   external JSPromise<JSAny?>? prefetchModelToCache(
     String url, [
@@ -56,6 +62,13 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
     WebGpuDraftModelLoadOptions? options,
   ]);
 
+  /// Loads a draft from a caller-held browser file.
+  @JS('loadDraftModel')
+  external JSPromise<JSAny?> loadDraftModelFromSource(
+    JSObject source,
+    WebGpuDraftModelLoadOptions options,
+  );
+
   /// Frees the draft model.
   external JSPromise<JSAny?>? unloadDraftModel();
 
@@ -64,6 +77,10 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
     String url, [
     WebGpuProjectorLoadOptions? options,
   ]);
+
+  /// Loads a multimodal projector from a caller-held browser file.
+  @JS('loadMultimodalProjector')
+  external JSPromise<JSAny?> loadMultimodalProjectorFromSource(JSObject source);
 
   /// Unloads multimodal projector if loaded.
   external JSPromise<JSAny?>? unloadMultimodalProjector();
@@ -240,6 +257,12 @@ extension type WebGpuCorePreflightResult._(JSObject _) implements JSObject {
 
   /// Whether the selected core can abort a fetch-backed transfer.
   external JSAny? get remoteFetchAbort;
+
+  /// Whether the active runtime can read one caller-held GGUF.
+  external JSAny? get callerModelSource;
+
+  /// Whether the active runtime can read caller-held shards and companions.
+  external JSAny? get callerModelSourceListsAndCompanions;
 }
 
 /// Model cache query options.

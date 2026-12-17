@@ -1170,6 +1170,16 @@
     },
     {
       "surfaces": [
+        "matrix:Caller-held browser GGUF files (WebModelSource)"
+      ],
+      "exemption": {
+        "id": "web-caller-model-source",
+        "issue": "https://github.com/leehack/llamadart/issues/3187",
+        "reason": "The web-caller-model-source scenario verifies Blob, File and OPFS-handle reads, GGUF shard order, projector and draft binding, and v0.1.105 worker skew on direct and worker Chromium CPU Wasm. Model-free tests cover strict probe flags and native refusal. Validation packs do not represent caller-owned browser objects or qualify hardware WebGPU for this feature."
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.generateInfill",
         "capability:LlamaEngineCapabilities.supportsInfill",
         "matrix:FIM / infill completion"

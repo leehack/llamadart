@@ -1066,6 +1066,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'build/web_sampler_controls/config.json as doc/testing_matrix.md describes.',
   ),
   TestMatrixRow(
+    id: 'web-caller-model-source',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'Browser-held Blob, File, OPFS handle, ordered GGUF shards, projector '
+        'and draft on direct and worker CPU Wasm; v0.1.105 worker skew',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-caller-model-source',
+    useWhen:
+        'Caller-file capability, bridge wire routing or bridge pin changes. '
+        'Stage build/web_caller_model_source/config.json as doc/testing_matrix.md describes.',
+  ),
+  TestMatrixRow(
     id: 'web-single-thread-core',
     tier: 'targeted',
     mode: 'local-only, Chromium',

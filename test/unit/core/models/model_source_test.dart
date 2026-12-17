@@ -2,6 +2,25 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('browser shards retain an immutable order and no path or URL', () {
+    final first = Object();
+    final second = Object();
+    final files = [first, second];
+    final source = WebModelSource.shards(files);
+    files.clear();
+    expect(source.files, [first, second]);
+    expect(() => source.files.clear(), throwsUnsupportedError);
+    expect(source.path, isNull);
+    expect(source.resolvedUri, isNull);
+    expect(source.isLocal, isFalse);
+    expect(source.isRemote, isFalse);
+    expect(source.format, ModelFormat.gguf);
+    expect(
+      () => WebModelSource.shards([]),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+  });
+
   test('invalid direct URL source errors redact credentials', () {
     for (final value in [
       'ftp://alice:ConstructorSecret@example.com/m.gguf?token=ConstructorToken',

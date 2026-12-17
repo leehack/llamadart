@@ -71,6 +71,7 @@ class ModelStore {
     ModelSourceKind.huggingFace =>
       'Tap Reload models to try again'
           '${isIOS || tunedHeadPath == null ? '' : ', or save a tuned head as $tunedHeadPath'}.',
+    ModelSourceKind.webFile => 'Select the tuned head file again.',
   };
 
   /// The published [backbone] and base head, the tuned head from

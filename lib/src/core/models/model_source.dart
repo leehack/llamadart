@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../url_redaction.dart';
+import '../exceptions.dart';
 import 'model_format.dart';
 
 /// The kind of model source represented by a [ModelSource].
@@ -15,6 +16,9 @@ enum ModelSourceKind {
 
   /// A Hugging Face repository reference.
   huggingFace,
+
+  /// One or more browser files the caller already holds.
+  webFile,
 }
 
 /// Describes where a model file can be loaded from.
@@ -170,13 +174,16 @@ class ModelSource {
   bool get isLocal => kind == ModelSourceKind.path;
 
   /// Whether this source resolves to a remote URI.
-  bool get isRemote => !isLocal;
+  bool get isRemote =>
+      kind == ModelSourceKind.http || kind == ModelSourceKind.huggingFace;
 
   /// The remote URI to load or download, if any.
   Uri? get resolvedUri => url;
 
-  /// The URL scheme for remote sources or `path` for local sources.
-  String get scheme => isLocal ? 'path' : url!.scheme;
+  /// The URL scheme, `path` for local paths, or `web-file` for browser files.
+  String get scheme => kind == ModelSourceKind.webFile
+      ? 'web-file'
+      : (isLocal ? 'path' : url!.scheme);
 
   /// Human-friendly source name suitable for logs.
   String get displayName =>
@@ -226,8 +233,8 @@ class ModelSource {
   /// operations should still use the original [canonicalKey], [cacheKey], and
   /// [cacheDirectoryName] so entries remain discoverable by the caller's source.
   ModelSource withResolvedUri(Uri resolvedUri) {
-    if (isLocal) {
-      throw StateError('Local model sources cannot be resolved to a URL.');
+    if (!isRemote) {
+      throw StateError('Only remote model sources can be resolved to a URL.');
     }
     _validateRemoteUri(resolvedUri, 'resolvedUri');
     return ModelSource._(
@@ -241,6 +248,49 @@ class ModelSource {
       format: format,
     );
   }
+}
+
+/// Caller-held GGUF files for the llama.cpp Web backend.
+///
+/// Pass a browser `Blob`, `File`, or `FileSystemFileHandle` from
+/// `package:web` or JavaScript interop. The bridge reads the file directly,
+/// without a download, browser cache entry, or full staging copy. Keep the
+/// files readable and unchanged while the model is loaded, including during
+/// worker recovery. Close any OPFS writer or sync access handle first.
+///
+/// Loading requires bridge, worker and core assets with the matching
+/// capability from `preflightCore()` (v0.1.106+). Native and LiteRT-LM
+/// loads throw [LlamaUnsupportedException].
+final class WebModelSource extends ModelSource {
+  /// Describes one GGUF for a model, a multimodal projector, or a draft.
+  WebModelSource.file(Object file) : this._(<Object>[file]);
+
+  /// Describes all GGUF shards in zero-based `split.no` order.
+  ///
+  /// Only target models accept multiple files. A list with one entry uses the
+  /// single-file load path. An empty list throws [LlamaArgumentException].
+  WebModelSource.shards(Iterable<Object> files) : this._(files);
+
+  WebModelSource._(Iterable<Object> sources)
+    : files = List<Object>.unmodifiable(sources),
+      super._(
+        kind: ModelSourceKind.webFile,
+        fileName: 'browser-model.gguf',
+        canonicalKey: 'web-file:${_nextId++}',
+        format: ModelFormat.gguf,
+      ) {
+    if (files.isEmpty) {
+      throw LlamaArgumentException(
+        'Pass at least one browser file for a GGUF model.',
+        name: 'files',
+      );
+    }
+  }
+
+  static int _nextId = 0;
+
+  /// The immutable ordered list of browser file objects.
+  final List<Object> files;
 }
 
 /// The files of a model that `LlamaEngine` runs.

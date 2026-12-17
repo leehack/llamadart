@@ -232,7 +232,9 @@ class SpeculativeDecodingConfig {
   /// `LlamaEngine.setModel` resolves a model: its `modelResolver` and
   /// `modelDownloadManager` check a local file, or download a remote one
   /// with [draftModelDownload] into the model cache, or reuse the cached
-  /// file. On WebGPU the runtime fetches the URL itself. Later generations
+  /// file. On Web the runtime fetches the URL itself or opens a
+  /// [WebModelSource] with one caller-held GGUF on a compatible bridge.
+  /// Later generations
   /// on the same loaded model reuse that file for the same source, cache
   /// directory and checksum, so the download and any checksum check run
   /// once per loaded model; unloading or reloading the model resolves it
@@ -262,12 +264,13 @@ class SpeculativeDecodingConfig {
 
   /// The draft model file that backends load: the deprecated path a caller
   /// set, the path of a local [draftModel], or the URL of a remote one.
+  /// A [WebModelSource] has neither a path nor a URL.
   ///
   /// A remote [draftModel] becomes a file only when `LlamaEngine` downloads
   /// it, so pass a configuration with a remote [draftModel] through
   /// `LlamaEngine`, not straight to a native backend.
   String? get draftModelPath =>
-      _draftModelPath ?? draftModel?.path ?? draftModel?.url.toString();
+      _draftModelPath ?? draftModel?.path ?? draftModel?.url?.toString();
 
   /// Lookup n-gram size for n-gram self-speculative decoding.
   ///

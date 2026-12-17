@@ -62,6 +62,7 @@ export 'src/backends/backend.dart'
         BackendJsonSchemaChatGeneration,
         BackendJsonSchemaThinkingChatGeneration,
         BackendFileDescriptorModelLoad,
+        BackendWebModelSourceLoad,
         BackendModelFileTypeDiagnostics,
         BackendModelFormatRouting,
         BackendUrlModelLoadCancellation,

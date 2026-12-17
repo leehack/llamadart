@@ -124,9 +124,12 @@ speculative strategies before offering them.
   tighter than for text; images in history keep consuming context on later
   turns.
 - Web:
-  - WebGPU loads projectors by URL: a remote unauthenticated URL, or a
-    `ModelSource.path` that is a URL relative to the document or a `blob:`
-    URL. `ModelLoadOptions` that need the native cache
+  - WebGPU loads projectors from a remote unauthenticated URL, a
+    `ModelSource.path` with a document-relative or `blob:` URL, or
+    `WebModelSource.file(blobOrHandle)` with matching v0.1.106+ bridge assets
+    that report `callerModelSourceListsAndCompanions`. Keep a browser file
+    readable and unchanged until the projector unloads.
+    `ModelLoadOptions` that need the native cache
     (`bearerToken`/`headers`, `sha256`, `cachePolicy`, `cacheDirectory`,
     `cancelToken`, `resume: false`, custom `maxRetries`) throw
     `LlamaUnsupportedException`.

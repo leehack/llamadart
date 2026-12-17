@@ -4,7 +4,9 @@ import 'dart:math' as math;
 
 import '../../core/exceptions.dart';
 import '../../core/models/inference/generation_params.dart';
+import '../../core/models/model_source.dart';
 import 'interop.dart';
+import 'webgpu_caller_source.dart';
 import 'webgpu_decision.dart';
 import 'webgpu_errors.dart';
 import 'webgpu_url.dart';
@@ -139,6 +141,7 @@ class WebGpuSpeculativeRequest {
     required this.options,
     required this.draftStrategy,
     required this.draftModelUrl,
+    required this.draftModelSource,
     required this.sourceUrls,
   });
 
@@ -150,6 +153,9 @@ class WebGpuSpeculativeRequest {
 
   /// The draft model URL, when [draftStrategy] is set.
   final String? draftModelUrl;
+
+  /// A caller-held draft, when supplied instead of a URL.
+  final WebModelSource? draftModelSource;
 
   /// URLs the request names, for redacting bridge errors.
   final List<String> sourceUrls;
@@ -211,6 +217,11 @@ WebGpuSpeculativeRequest? resolveWebGpuSpeculativeRequest(
   final draftStrategy = draftStrategies.isEmpty ? null : draftStrategies.first;
 
   final draftModelPath = config.draftModelPath;
+  final draftModelSource = switch (config.draftModel) {
+    final WebModelSource source => source,
+    _ => null,
+  };
+  final hasDraftModel = draftModelPath != null || draftModelSource != null;
   if (draftModelPath != null && draftModelPath.trim().isEmpty) {
     throw ArgumentError.value(
       draftModelPath,
@@ -219,14 +230,13 @@ WebGpuSpeculativeRequest? resolveWebGpuSpeculativeRequest(
     );
   }
   final needsDraftModel = _externalDraftStrategies.contains(draftStrategy);
-  if (needsDraftModel && draftModelPath == null) {
+  if (needsDraftModel && !hasDraftModel) {
     throw ArgumentError(
       'WebGPU ${webGpuSpeculativeStrategyNames[draftStrategy]} requires '
       'SpeculativeDecodingConfig.draftModel.',
     );
   }
-  if (draftStrategy == SpeculativeDecodingStrategy.mtp &&
-      draftModelPath != null) {
+  if (draftStrategy == SpeculativeDecodingStrategy.mtp && hasDraftModel) {
     throw LlamaUnsupportedException(
       'WebGPU draft-mtp runs the loaded model\'s own MTP layers; the bridge '
       'cannot load an external MTP draft model, so draftModel must be '
@@ -237,7 +247,7 @@ WebGpuSpeculativeRequest? resolveWebGpuSpeculativeRequest(
       (config.draftTokenMin != null ||
           config.minProbability != null ||
           config.draftSplitProbability != null ||
-          draftModelPath != null)) {
+          hasDraftModel)) {
     throw LlamaUnsupportedException(
       'WebGPU n-gram speculative decoding uses token history and does not '
       'support draftTokenMin, minProbability, draftSplitProbability, or '
@@ -330,6 +340,7 @@ WebGpuSpeculativeRequest? resolveWebGpuSpeculativeRequest(
     ),
     draftStrategy: needsDraftModel ? draftStrategy : null,
     draftModelUrl: needsDraftModel ? draftModelPath : null,
+    draftModelSource: needsDraftModel ? draftModelSource : null,
     sourceUrls: <String>[
       ?(needsDraftModel ? draftModelPath : null),
       ?ngramCacheStatic,
@@ -398,7 +409,10 @@ LlamaException webGpuSpeculativeCompletionError(
 /// native llama.cpp's draft cache, the draft stays loaded between
 /// generations.
 class WebGpuDraftModel {
-  String? _url;
+  Object? _source;
+
+  /// Releases the cached source when the model or bridge is freed.
+  void forget() => _source = null;
 
   /// Loads the draft at [url], unless this loaded it last and the bridge
   /// still reports [strategy], and checks that the bridge can run [strategy]
@@ -411,21 +425,23 @@ class WebGpuDraftModel {
   /// which it then unloads. Aborting [signal] cancels the load.
   Future<void> prepare(
     LlamaWebGpuBridge bridge,
-    String url,
+    String? url,
     SpeculativeDecodingStrategy strategy, {
+    WebModelSource? webSource,
     JSAny? signal,
   }) async {
     final name = webGpuSpeculativeStrategyNames[strategy]!;
-    url = webGpuDocumentUrl(url);
-    if (_url == url && await _reports(bridge, name)) return;
-    final architecture = await _load(bridge, url, signal);
+    if (url != null) url = webGpuDocumentUrl(url);
+    final source = webSource ?? url!;
+    if (_source == source && await _reports(bridge, name)) return;
+    final architecture = await _load(bridge, source, signal);
     if (await _reports(bridge, name)) return;
     try {
       await _settle(bridge.unloadDraftModel());
     } catch (_) {
       // The rejection below names the cause; the next load replaces the draft.
     }
-    _url = null;
+    forget();
     throw LlamaUnsupportedException(
       'WebGPU $name cannot run with the draft model, whose architecture is '
       '${architecture ?? 'unknown'}: the bridge reports $name unsupported '
@@ -435,26 +451,40 @@ class WebGpuDraftModel {
 
   Future<String?> _load(
     LlamaWebGpuBridge bridge,
-    String url,
+    Object source,
     JSAny? signal,
   ) async {
-    _url = null;
+    forget();
     final JSAny? raw;
     try {
-      final cacheUrl = webGpuPersistentCacheUrl(url);
+      final url = source is String ? source : null;
+      final cacheUrl = url == null ? null : webGpuPersistentCacheUrl(url);
+      final options = WebGpuDraftModelLoadOptions(
+        useCache: cacheUrl != null,
+        signal: signal,
+      );
       raw = await _settle(
-        bridge.loadDraftModel(
-          cacheUrl ?? url,
-          WebGpuDraftModelLoadOptions(
-            useCache: cacheUrl != null,
-            signal: signal,
-          ),
-        ),
+        source is WebModelSource
+            ? bridge.loadDraftModelFromSource(
+                webGpuCallerSource(source),
+                options,
+              )
+            : bridge.loadDraftModel(cacheUrl ?? url!, options),
       );
     } catch (error) {
+      if (source is WebModelSource) {
+        throw webGpuCallerSourceError(
+          error,
+          asset: 'speculative draft model',
+          companions: true,
+        );
+      }
       final unloaded = webGpuModelUnloadedError(error);
       if (unloaded != null) throw unloaded;
-      final message = webGpuBridgeErrorText(error, sourceUrls: <String>[url]);
+      final message = webGpuBridgeErrorText(
+        error,
+        sourceUrls: <String>[source as String],
+      );
       if (message.startsWith('No model loaded') ||
           message.contains('Bridge has been disposed') ||
           message.contains('during active generation')) {
@@ -468,7 +498,7 @@ class WebGpuDraftModel {
         message,
       );
     }
-    _url = url;
+    _source = source;
     if (raw == null || !raw.isA<JSObject>()) return null;
     final architecture = (raw as WebGpuDraftModelInfo).architecture;
     return architecture != null && architecture.isA<JSString>()
