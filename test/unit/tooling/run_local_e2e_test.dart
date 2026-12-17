@@ -1514,6 +1514,33 @@ Future<void> main(List<String> args) async {
     },
   );
 
+  test(
+    'memory64 staging ceiling runs its own driver without model options',
+    () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'web-memory64-staging-ceiling',
+          '--port',
+          '7357',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        contains(
+          'python3 tool/testing/playwright_web_memory64_staging_ceiling.py '
+          'http://127.0.0.1:7357\n',
+        ),
+      );
+    },
+  );
+
   group('web-bos-eos-prompt-tokens', () {
     test('dry-run fetches pinned assets and runs the test file', () async {
       final result = await runLocalE2e(

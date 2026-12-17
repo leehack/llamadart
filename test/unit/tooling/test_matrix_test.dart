@@ -489,6 +489,17 @@ void main() {
     );
   });
 
+  test('memory64 staging ceiling is listed as a local-only Chromium check', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-memory64-staging-ceiling',
+    );
+    expect(row.mode, 'local-only, Chromium');
+    expect(
+      row.command,
+      'dart run tool/testing/run_local_e2e.dart --scenario web-memory64-staging-ceiling',
+    );
+  });
+
   test(
     'Safari cache reload lists the fixture and requires both assets',
     () async {

@@ -224,13 +224,16 @@ def assert_success(result, *, worker, mem64, staged, projector=False,
 def run_case(browser, origin, model_url, *, name, worker, stage=None, mem64=False,
              webkit=False, old_bridge=None, old_worker=False,
              old_core=False, forced_fetch=False, mmproj_url=None,
-             reuse=False, gpu=False, extra_control=False, model_bytes_hint=None):
+             reuse=False, gpu=False, extra_control=False, model_bytes_hint=None,
+             prompt=None):
     fixture = f"{origin}/{BUILD.as_posix()}/probe.html"
     context = browser.new_context(user_agent=WEBKIT_UA if webkit else None)
     requests = []
     context.on("request", lambda request: requests.append(request.method)
                if request.url == model_url else None)
     page = context.new_page()
+    if prompt is not None:
+        page.on("console", lambda message: print(f"browser: {message.text}", flush=True))
     page.route(fixture, lambda route: route.fulfill(
         content_type="text/html",
         headers=ISOLATION_HEADERS,
@@ -246,11 +249,13 @@ def run_case(browser, origin, model_url, *, name, worker, stage=None, mem64=Fals
                 "modelUrl": model_url, "jsBackedModelStaging": stage,
                 "modelBytesHint": model_bytes_hint,
                 "mmprojUrl": mmproj_url, "gpu": gpu, "reuse": reuse,
+                "prompt": prompt,
             },
         })
         print(json.dumps({
             "case": name, "worker": worker, "memory64": mem64,
-            "staging": stage, "model_requests": requests, "result": result,
+            "staging": stage, "model_bytes_hint": model_bytes_hint,
+            "model_requests": requests, "result": result,
         }), flush=True)
         if old_bridge or (old_worker and stage is True) or old_core or forced_fetch:
             reason = ("__llamadartBridgeForceRemoteFetchBackend" if forced_fetch

@@ -341,6 +341,11 @@ Use `ModelParams.jsBackedModelStaging` or `LlamaCppModelParams.jsBackedModelStag
   per-file or tensor allocations, and the 3.75 GiB check still applies to the
   total hint. Actual load capacity also depends on tensor sizes, memory and
   context settings.
+  The 4 GiB limit on automatic staging guards cores from before bridge
+  v0.1.94, which preflight cannot tell apart. Maintainer runs with the pinned
+  assets on Chromium 141 and 160 loaded a 5.5 GB GGUF whose 4 GiB tensor holds
+  a weight past 4 GiB, with an under-reported hint, an accurate hint and
+  `jsBackedModelStaging: true`. Larger hints still opt out of automatic staging.
   Other loads use the bridge's browser policy, including automatic staging on
   supported WebKit cores.
 - Pass `true` to require JavaScript-backed staging for the GGUF and projector.
