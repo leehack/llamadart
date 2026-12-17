@@ -94,10 +94,7 @@ class NativeLlamaBackend
   final Future<void> Function(Future<void> Function() release)?
   _workerExitCleanup;
   final Allocator _cancelFlagAllocator;
-  _NativeCancelFlag? _activeCancelToken;
-  void Function()? _activeGenerationCleanup;
-  void Function(Object error)? _activeGenerationFailure;
-  void Function()? _activeFreeToken;
+  final Set<_ActiveGeneration> _activeGenerations = <_ActiveGeneration>{};
   _QueuedGeneration? _queuedGeneration;
   final Set<int> _stalePerformanceContexts = <int>{};
   bool _textToSpeechActive = false;
@@ -290,7 +287,9 @@ class NativeLlamaBackend
     );
     // An actual onExit notification proves that this worker has stopped
     // reading shared cancellation flags. Error notifications alone do not.
-    _activeGenerationFailure?.call(failure);
+    for (final generation in _activeGenerations.toList()) {
+      generation.fail(failure);
+    }
     _activeAsrSession?._onWorkerExit(failure);
     for (final port in _responsePorts.toList()) {
       port.sendPort.send(
@@ -519,7 +518,9 @@ class NativeLlamaBackend
 
   @override
   void cancelGeneration() {
-    _activeCancelToken?.raise();
+    for (final generation in _activeGenerations) {
+      generation.cancelFlag.raise();
+    }
     for (final flag in _embeddingCancelFlags) {
       flag.raise();
     }
@@ -810,9 +811,7 @@ class NativeLlamaBackend
         ),
       );
     }
-    final runningToken = _activeCancelToken;
-    if (_queuedGeneration != null ||
-        (runningToken != null && !runningToken.isRaised)) {
+    if (_queuedGeneration != null || _hasUncancelledGeneration) {
       return Stream<List<int>>.error(
         LlamaStateException(
           'llama.cpp generation is already in progress. Cancel it or wait '
@@ -841,7 +840,7 @@ class NativeLlamaBackend
       );
     }
 
-    if (runningToken == null) {
+    if (_activeGenerations.isEmpty) {
       start();
       return stream;
     }
@@ -865,6 +864,9 @@ class NativeLlamaBackend
     _queuedGeneration = queued;
     return stream;
   }
+
+  bool get _hasUncancelledGeneration =>
+      _activeGenerations.any((generation) => !generation.cancelFlag.isRaised);
 
   void _startQueuedGeneration() {
     final queued = _queuedGeneration;
@@ -899,7 +901,7 @@ class NativeLlamaBackend
     final rp = _openResponsePort();
 
     final cancelToken = _NativeCancelFlag(_cancelFlagAllocator);
-    _activeCancelToken = cancelToken;
+    late final _ActiveGeneration generation;
 
     // The cancel token is shared with the worker isolate, which polls it every
     // decode iteration. It must only be freed once the worker has stopped
@@ -922,15 +924,8 @@ class NativeLlamaBackend
       tokenFreed = true;
       _closeResponsePort(rp);
       cancelToken.free();
-      if (_activeCancelToken == cancelToken) {
-        _activeCancelToken = null;
-      }
-      if (_activeFreeToken == freeToken) {
-        _activeFreeToken = null;
-        _activeGenerationFailure = null;
-      }
+      _activeGenerations.remove(generation);
     };
-    _activeFreeToken = freeToken;
 
     var detached = false;
     void detachAndClose() {
@@ -941,18 +936,20 @@ class NativeLlamaBackend
       if (!controller.isClosed) {
         unawaited(controller.close());
       }
-      if (_activeGenerationCleanup == detachAndClose) {
-        _activeGenerationCleanup = null;
-      }
     }
 
-    _activeGenerationCleanup = detachAndClose;
-    _activeGenerationFailure = (error) {
-      if (!controller.isClosed) controller.addError(error);
-      detachAndClose();
-      freeToken();
-      _activeGenerationFailure = null;
-    };
+    generation = _ActiveGeneration(
+      contextHandle: contextHandle,
+      cancelFlag: cancelToken,
+      detach: detachAndClose,
+      free: freeToken,
+      fail: (error) {
+        if (!controller.isClosed) controller.addError(error);
+        detachAndClose();
+        freeToken();
+      },
+    );
+    _activeGenerations.add(generation);
 
     try {
       _dispatchRequest(
@@ -1684,7 +1681,9 @@ class NativeLlamaBackend
     // worker's onExit notification the token is provably unread, so freeing
     // it there is safe and idempotent (guarded by the freeToken tokenFreed flag).
     cancelGeneration();
-    _activeGenerationCleanup?.call();
+    for (final generation in _activeGenerations.toList()) {
+      generation.detach();
+    }
     cancelTextToSpeech();
     if (activeAsrSession != null) {
       unawaited(activeAsrSession.cancel());
@@ -1731,15 +1730,14 @@ class NativeLlamaBackend
       _workerLifecyclePort?.close();
       _workerLifecyclePort = null;
       // onExit proves the worker is gone; free the token if a terminal response did not already.
-      _activeFreeToken?.call();
+      for (final generation in _activeGenerations.toList()) {
+        generation.free();
+      }
       _queuedGeneration?.close();
       _stalePerformanceContexts.clear();
       textToSpeechCancelFlag?.free();
       activeAsrSession?._freeCancelFlagAfterWorkerExit();
-      _activeCancelToken = null;
-      _activeGenerationCleanup = null;
-      _activeGenerationFailure = null;
-      _activeFreeToken = null;
+      _activeGenerations.clear();
       _activeModelHandle = null;
       _isReady = false;
     }
@@ -1997,9 +1995,7 @@ class NativeLlamaBackend
         'Cannot start live speech recognition while text-to-speech is active.',
       );
     }
-    final runningToken = _activeCancelToken;
-    if (_queuedGeneration != null ||
-        (runningToken != null && !runningToken.isRaised)) {
+    if (_queuedGeneration != null || _hasUncancelledGeneration) {
       throw LlamaStateException(
         'Cannot start live speech recognition while generation is active.',
       );
@@ -2239,6 +2235,32 @@ final class _NativeCancelFlag {
     _pointer = null;
     _allocator.free(pointer);
   }
+}
+
+/// A generation sent to the worker whose cancel flag is not yet freed.
+final class _ActiveGeneration {
+  /// The context the generation decodes on.
+  final int contextHandle;
+
+  /// The flag the worker polls; freed only by [free].
+  final _NativeCancelFlag cancelFlag;
+
+  /// Closes the Dart-side stream without freeing [cancelFlag].
+  final void Function() detach;
+
+  /// Frees [cancelFlag] and the response port once the worker has stopped.
+  final void Function() free;
+
+  /// Fails the stream and frees the generation after the worker exits.
+  final void Function(Object error) fail;
+
+  _ActiveGeneration({
+    required this.contextHandle,
+    required this.cancelFlag,
+    required this.detach,
+    required this.free,
+    required this.fail,
+  });
 }
 
 /// A generation waiting for the worker to stop reading the cancel token of a

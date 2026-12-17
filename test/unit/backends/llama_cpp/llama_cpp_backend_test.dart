@@ -802,6 +802,84 @@ void main() {
         expect(flagValue(request), 0);
       });
 
+      void expectEveryFlagFreedOnce(int count) {
+        expect(allocator.allocated, hasLength(count));
+        expect(allocator.freed, unorderedEquals(allocator.allocated));
+      }
+
+      test(
+        'frees each flag once on done, on error and after a cancel',
+        () async {
+          await flagBackend
+              .generate(1, 'ok', const GenerationParams())
+              .toList();
+          await expectLater(
+            flagBackend.generate(1, 'boom', const GenerationParams()).toList(),
+            throwsA(isA<Exception>()),
+          );
+          expectEveryFlagFreedOnce(2);
+
+          final subscription = flagBackend
+              .generate(1, 'pending', const GenerationParams())
+              .listen((_) {});
+          await Future<void>.delayed(Duration.zero);
+          final cancelled = generateRequests().last;
+          await subscription.cancel();
+          flagBackend.cancelGeneration();
+          expect(allocator.freed, hasLength(2));
+
+          cancelled.sendPort.send(DoneResponse());
+          await Future<void>.delayed(Duration.zero);
+          cancelled.sendPort.send(DoneResponse());
+          await Future<void>.delayed(Duration.zero);
+          expectEveryFlagFreedOnce(3);
+
+          await flagBackend.dispose();
+          expectEveryFlagFreedOnce(3);
+        },
+      );
+
+      test('dispose frees the flag of a running generation once', () async {
+        final running = await startPending();
+
+        final disposed = flagBackend.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(flagValue(running), 1);
+        expect(allocator.freed, isEmpty);
+        await disposed;
+        expectEveryFlagFreedOnce(1);
+
+        running.sendPort.send(DoneResponse());
+        await Future<void>.delayed(Duration.zero);
+        await flagBackend.dispose();
+        expectEveryFlagFreedOnce(1);
+      });
+
+      test('worker exit frees the flag of a running generation once', () async {
+        final exitAllocator = _RecordingAllocator();
+        addTearDown(exitAllocator.release);
+        final exitBackend = NativeLlamaBackend(
+          workerEntrypoint: _generationExitWorkerEntry,
+          cancelFlagAllocator: exitAllocator,
+        );
+        addTearDown(exitBackend.dispose);
+        await exitBackend.modelLoad('model.gguf', const ModelParams());
+
+        await expectLater(
+          exitBackend.generate(1, 'pending', const GenerationParams()).toList(),
+          throwsA(isA<LlamaStateException>()),
+        );
+
+        expect(exitAllocator.allocated, hasLength(1));
+        expect(exitAllocator.freed, exitAllocator.allocated);
+        await expectLater(
+          exitBackend.generate(1, 'again', const GenerationParams()).toList(),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(exitAllocator.allocated, hasLength(1));
+        expect(exitAllocator.freed, exitAllocator.allocated);
+      });
+
       test('rejects a generation that overlaps an uncancelled one', () async {
         await startPending();
 
@@ -3149,6 +3227,24 @@ void _asrExitWorkerEntry(SendPort initialSendPort) {
       case AsrStreamStartRequest():
         message.sendPort.send(AsrStreamStartedResponse(message.sessionId));
       case AsrStreamPushRequest():
+        Isolate.exit();
+      case DisposeRequest():
+        message.sendPort.send(null);
+        receivePort.close();
+    }
+  });
+}
+
+void _generationExitWorkerEntry(SendPort initialSendPort) {
+  final receivePort = ReceivePort();
+  initialSendPort.send(receivePort.sendPort);
+  receivePort.listen((message) {
+    switch (message) {
+      case WorkerHandshake():
+        message.sendPort.send(DoneResponse());
+      case ModelLoadRequest():
+        message.sendPort.send(HandleResponse(42));
+      case GenerateRequest():
         Isolate.exit();
       case DisposeRequest():
         message.sendPort.send(null);
