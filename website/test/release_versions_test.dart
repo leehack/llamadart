@@ -114,6 +114,17 @@ void main() {
     expect(_materialize(), ['0.9.0']);
   });
 
+  test('ignores release tags with a leading zero in any component', () {
+    _release('v0.9.0', sidebars: '{}\n');
+    for (final tag in ['v00.9.0', 'v0.09.0', 'v0.9.00', 'v0.010.0']) {
+      _git(['tag', tag]);
+    }
+
+    expect(_materialize(), ['0.9.0']);
+    expect(_materialize(includeCandidate: true), ['0.10.0', '0.9.0']);
+    expect(() => _materialize(require: '0.09.0'), _stateError('0.09.0'));
+  });
+
   test('overrides replace and add files and supply sidebars', () {
     _release('v0.8.0', docs: {'intro.md': 'tagged\n', 'kept.md': 'kept\n'});
     expect(_materialize, _stateError('version_overrides/0.8.0/sidebars.json'));

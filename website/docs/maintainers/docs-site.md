@@ -150,8 +150,8 @@ link and search-index checks still run. `--port` accepts decimal integers from
 ### Released versions
 
 `tool/materialize_versions.dart` writes `versioned_docs/`,
-`versioned_sidebars/` and `versions.json` from every `vMAJOR.MINOR.PATCH` tag
-from 0.6.2 up to the root `pubspec.yaml` minor: the tag's `website/docs` and
+`versioned_sidebars/` and `versions.json` from canonical `vMAJOR.MINOR.PATCH`
+tags from 0.6.2 up to the root `pubspec.yaml` minor: the tag's `website/docs` and
 `sidebars.json`, then `version_overrides/<version>/` on top. A local checkout
 therefore needs every tag:
 

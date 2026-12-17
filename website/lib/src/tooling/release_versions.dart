@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-final _releaseVersion = RegExp(r'^(\d+)\.(\d+)\.(\d+)$');
+final _releaseVersion = RegExp(
+  r'^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$',
+);
 final _pubspecVersion = RegExp(r'^version:\s*(\S+)', multiLine: true);
 const _oldestDocumented = '0.6.2';
 
