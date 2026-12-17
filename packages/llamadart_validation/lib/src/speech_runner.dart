@@ -1005,8 +1005,16 @@ const speechLeakWindowCycles = 7;
 /// Cancel/dispose/load/generate cycles run after the single-shot checks.
 const speechCleanupCycles = speechLeakWarmupCycles + speechLeakWindowCycles;
 
-/// Least-squares footprint slope per cycle above which `leak_slope_bound`
-/// fails. A slope equal to it passes.
+/// Cycles run when the slope after cycle [speechCleanupCycles] exceeds
+/// [speechLeakCycleGrowthBytes]; `leak_slope_bound` then fails only if the
+/// slope over these cycles exceeds it too.
+///
+/// Windows private commit can climb for the first cycles and then level off
+/// (#2943), which one window cannot tell from a leak.
+const speechLeakConfirmationCycles = 8;
+
+/// Least-squares footprint slope per cycle above which a `leak_slope_bound`
+/// window counts as growing. A slope equal to it does not.
 ///
 /// Separates leak-free fits from the 9.0–15.3 MiB/cycle measured with planted
 /// `malloc` leaks. The 14.0 MiB/cycle in #634 came from libmalloc's cache (#2937).
@@ -1390,10 +1398,11 @@ String? speechPeakRatioExemption({
 /// may `SKIP` in a run whose `functional_pass` is true, and no check may
 /// record `NOT_RUN` in one.
 ///
-/// `leak_slope_bound` fails when the [leastSquaresSlope] of the footprints
-/// sampled after cleanup cycle [speechLeakWarmupCycles] and the
-/// [speechLeakWindowCycles] cycles after it exceeds
-/// [speechLeakCycleGrowthBytes] per cycle.
+/// `leak_slope_bound` fits a [leastSquaresSlope] to the footprints sampled
+/// after cleanup cycle [speechLeakWarmupCycles] and the
+/// [speechLeakWindowCycles] cycles after it. When that exceeds
+/// [speechLeakCycleGrowthBytes] per cycle, [speechLeakConfirmationCycles] more
+/// cycles run, and the check fails only if their slope exceeds it too.
 ///
 /// With [checkCapabilities], a check named by [speechCapabilityCaseForPack]
 /// runs right after `load` and fails unless [speechCapabilityProblems] finds
@@ -1434,7 +1443,7 @@ Future<Map<String, Object?>> runSpeechValidation(
           _ => throw ArgumentError('Adapter cannot record speech capabilities'),
         }
       : null;
-  final expectedChecks =
+  var expectedChecks =
       speechLifecycleCheckCount +
       (capabilityCase == null ? 0 : 1) +
       (checkBytes ? 1 : 0) +
@@ -1448,6 +1457,7 @@ Future<Map<String, Object?>> runSpeechValidation(
   final immediateLeads = <double>[];
   final cancelProgressEvents = <int?>[];
   final cancelAfterReferenceLastProgress = <bool?>[];
+  var cleanupCycles = speechCleanupCycles;
   final footprintSamples = <Map<String, Object?>>[];
   var footprintMeasurable = true;
   final unmeasured = <String, Object?>{
@@ -1526,7 +1536,7 @@ Future<Map<String, Object?>> runSpeechValidation(
     List<double> leads,
     double budget,
   ) {
-    if (samples.length != speechCleanupCycles + 1) {
+    if (samples.length != cleanupCycles + 1) {
       throw StateError('Cancellation latency samples are incomplete');
     }
     final worst = samples.reduce(math.max);
@@ -1567,6 +1577,21 @@ Future<Map<String, Object?>> runSpeechValidation(
         'predicate_passed': peak / baseline <= speechPeakFootprintGrowthBudget,
     };
   }
+
+  List<int> cycleFootprints(int first, int last) => [
+    for (var cycle = first; cycle <= last; cycle++)
+      footprintSamples.singleWhere(
+            (sample) => sample['id'] == 'cleanup_cycle_$cycle',
+          )['footprint_bytes']!
+          as int,
+  ];
+  Map<String, Object?> slopeFields(List<int> window) => {
+    'window_footprint_bytes': window,
+    'cycle_growth_bytes': [
+      for (var i = 1; i < window.length; i++) window[i] - window[i - 1],
+    ],
+    'slope_bytes_per_cycle': leastSquaresSlope(window),
+  };
 
   try {
     await check('load', () async {
@@ -1663,7 +1688,7 @@ Future<Map<String, Object?>> runSpeechValidation(
         await adapter.load();
         return await adapter.execute();
       });
-      for (var cycle = 1; cycle <= speechCleanupCycles; cycle++) {
+      Future<void> cleanupCycle(int cycle) async {
         await check('cleanup_cycle_$cycle', () async {
           final immediate = recordCancellation(
             await adapter.execute(cancelImmediately: true),
@@ -1683,6 +1708,25 @@ Future<Map<String, Object?>> runSpeechValidation(
             ..._landingFields(cancelled),
           };
         });
+      }
+
+      for (var cycle = 1; cycle <= speechCleanupCycles; cycle++) {
+        await cleanupCycle(cycle);
+      }
+      if (footprintMeasurable &&
+          leastSquaresSlope(
+                cycleFootprints(speechLeakWarmupCycles, speechCleanupCycles),
+              ) >
+              speechLeakCycleGrowthBytes) {
+        cleanupCycles += speechLeakConfirmationCycles;
+        expectedChecks += speechLeakConfirmationCycles;
+        for (
+          var cycle = speechCleanupCycles + 1;
+          cycle <= cleanupCycles;
+          cycle++
+        ) {
+          await cleanupCycle(cycle);
+        }
       }
       await check(
         'cancel_latency_bound',
@@ -1709,28 +1753,23 @@ Future<Map<String, Object?>> runSpeechValidation(
       );
       await check('leak_slope_bound', () async {
         if (!footprintMeasurable) return unmeasured;
-        final window = [
-          for (
-            var cycle = speechLeakWarmupCycles;
-            cycle <= speechCleanupCycles;
-            cycle++
-          )
-            footprintSamples.singleWhere(
-                  (sample) => sample['id'] == 'cleanup_cycle_$cycle',
-                )['footprint_bytes']!
-                as int,
-        ];
-        final slope = leastSquaresSlope(window);
+        final first = slopeFields(
+          cycleFootprints(speechLeakWarmupCycles, speechCleanupCycles),
+        );
+        final confirmation = cleanupCycles == speechCleanupCycles
+            ? null
+            : slopeFields(
+                cycleFootprints(speechCleanupCycles + 1, cleanupCycles),
+              );
         return {
           'measurement': memoryFootprintSource,
           'warmup_cycles': speechLeakWarmupCycles,
-          'window_footprint_bytes': window,
-          'cycle_growth_bytes': [
-            for (var i = 1; i < window.length; i++) window[i] - window[i - 1],
-          ],
-          'slope_bytes_per_cycle': slope,
+          ...first,
+          'confirmation': ?confirmation,
           'growth_threshold_bytes': speechLeakCycleGrowthBytes,
-          'predicate_passed': slope <= speechLeakCycleGrowthBytes,
+          'predicate_passed':
+              ((confirmation ?? first)['slope_bytes_per_cycle']! as double) <=
+              speechLeakCycleGrowthBytes,
         };
       });
       if (checkSynthesisInterrupts) {
@@ -1786,7 +1825,7 @@ Future<Map<String, Object?>> runSpeechValidation(
     'expected_checks': expectedChecks,
     'edge_fixture_ids': [for (final fixture in edgeFixtures) fixture.id],
     'bounds': {
-      'cleanup_cycles': speechCleanupCycles,
+      'cleanup_cycles': cleanupCycles,
       'cancel_latency_ms': {
         'budget': speechCancelLatencyBudgetMs,
         'samples': [...cancelLatencies],
@@ -1830,6 +1869,7 @@ Future<Map<String, Object?>> runSpeechValidation(
         'growth_threshold_bytes': speechLeakCycleGrowthBytes,
         'cycle_growth_bytes': leakRow['cycle_growth_bytes'],
         'slope_bytes_per_cycle': leakRow['slope_bytes_per_cycle'],
+        'confirmation': leakRow['confirmation'],
         'within_budget': leakMeasured ? leakRow['status'] == 'PASS' : null,
       },
     },

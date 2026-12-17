@@ -854,11 +854,15 @@ int? Function() replay(List<int> bytes) {
   return () => bytes[math.min(index++, bytes.length - 1)];
 }
 
-/// Seven flat single-shot samples at [base], then `reload` and each cycle
-/// growing by [perCycle] bytes.
+/// Seven flat single-shot samples at [base], then `reload` and each cycle,
+/// confirmation cycles included, growing by [perCycle] bytes.
 List<int> linearCycles(int perCycle, {int base = 1000 * mib}) => [
   for (var i = 0; i < 7; i++) base,
-  for (var cycle = 0; cycle <= speechCleanupCycles; cycle++)
+  for (
+    var cycle = 0;
+    cycle <= speechCleanupCycles + speechLeakConfirmationCycles;
+    cycle++
+  )
     base + cycle * perCycle,
 ];
 
@@ -974,6 +978,55 @@ List<int> leakWindow(List<double> series) => [
   for (var i = 8; i <= 8 + speechLeakWindowCycles; i++)
     (series[math.min(i, series.length - 1)] * mib).round(),
 ];
+
+/// Private usage MiB in the [replay] layout with cycles 1-16, from pack runs
+/// on GCE g2-standard-8 + NVIDIA L4, Windows Server 2022, Vulkan, with cold
+/// shader caches (#2943). `stt` omits its `bytes_input`, edge-fixture and
+/// truncation samples.
+const windowsVulkanMib = {
+  'tts-1':
+      '4278.7 4540.5 4540.5 4539.9 4362.7 4362.7 4367.8 4399.8 4453.4 '
+      '4456.0 4474.5 4477.6 4450.9 4452.5 4451.8 4451.7 4451.0 4451.7 '
+      '4452.8 4453.2 4454.2 4452.2 4452.4 4452.7',
+  'tts-2':
+      '4254.8 4523.1 4523.1 4537.4 4350.8 4350.8 4268.7 4366.3 4377.4 '
+      '4389.4 4420.0 4425.1 4437.9 4455.4 4459.2 4461.1 4410.9 4411.5 '
+      '4412.8 4412.0 4412.7 4414.5 4413.5 4412.8',
+  'tts-3':
+      '4244.2 4502.6 4502.6 4505.7 4330.9 4329.2 4264.9 4359.4 4350.6 '
+      '4354.3 4385.1 4384.9 4394.5 4407.1 4415.5 4362.0 4365.5 4366.4 '
+      '4363.7 4367.1 4367.3 4364.6 4368.1 4368.7',
+  'stt-1':
+      '3055.6 3085.8 3092.0 3093.5 3087.2 3087.0 3089.9 3157.3 3159.0 '
+      '3177.4 3177.6 3194.1 3196.7 3201.6 3190.2 3221.4 3204.4 3207.5 '
+      '3235.2 3235.3 3282.2 3274.5 3274.3 3270.0',
+  'stt-2':
+      '3021.3 3255.1 3260.1 3257.0 3259.5 3260.0 3276.8 3200.1 3207.9 '
+      '3144.7 3146.6 3155.6 3160.0 3163.1 3133.1 3174.1 3169.9 3165.1 '
+      '3174.5 3187.0 3185.7 3188.0 3162.7 3185.3',
+  'stt-3':
+      '3010.1 3241.5 3249.5 3247.6 3247.8 3247.8 3266.4 3211.2 3210.1 '
+      '3146.8 3147.2 3152.7 3151.3 3152.5 3118.4 3136.6 3158.0 3159.5 '
+      '3165.3 3171.9 3173.1 3174.6 3181.3 3186.6',
+};
+
+/// [series], in the [replay] layout, leaking [perCycle] MiB more on `reload`
+/// and on every cycle.
+List<double> leaking(List<double> series, double perCycle) => [
+  for (var i = 0; i < series.length; i++)
+    series[i] + math.max(0, i - 6) * perCycle,
+];
+
+/// [series], in the [replay] layout, continued to the last confirmation cycle
+/// with [perCycle] MiB of growth per cycle.
+List<double> continued(List<double> series, double perCycle) {
+  final length = 8 + speechCleanupCycles + speechLeakConfirmationCycles;
+  return [
+    ...series,
+    for (var i = 1; i <= length - series.length; i++)
+      series.last + i * perCycle,
+  ];
+}
 
 /// Resident MiB after `load` … `after_invalid`, `reload` and 14 cleanup
 /// cycles, macOS arm64 (Apple M4 Max), load average 3.5-6.1, 2026-09-25 (#686).
@@ -1633,7 +1686,7 @@ void main() {
       final reason = 'growth $perCycle bytes per cycle';
       final result = await runSpeechValidation(
         FakeSpeech(),
-        footprintBytes: replay(linearCycles(perCycle)),
+        footprintBytes: replay(linearCycles(perCycle, base: 2000 * mib)),
       );
       final bound = checkRow(result, 'leak_slope_bound');
       expect(bound['status'], within ? 'PASS' : 'FAIL', reason: reason);
@@ -1652,6 +1705,96 @@ void main() {
       expect(result['functional_pass'], within, reason: reason);
     }
   });
+  group('leak slope confirmation', () {
+    Future<Map<String, Object?>> windows(List<double> series) =>
+        runSpeechValidation(
+          FakeSpeech(),
+          footprintBytes: replay(mibs(series)),
+          operatingSystem: 'windows',
+          backend: 'vulkan',
+        );
+    String status(Map<String, Object?> result) =>
+        checkRow(result, 'leak_slope_bound')['status']! as String;
+
+    test('passes the measured Windows Vulkan runs', () async {
+      for (final MapEntry(key: run, value: text) in windowsVulkanMib.entries) {
+        final result = await windows(parseMib(text));
+        final leak = checkRow(result, 'leak_slope_bound');
+        expect(leak['status'], 'PASS', reason: run);
+        expect(result['functional_pass'], true, reason: run);
+        // Only this run's cycles 1-8 climb past the limit.
+        expect(leak['confirmation'] != null, run == 'tts-2', reason: run);
+      }
+    });
+    test('runs eight more cycles and reports both windows', () async {
+      final series = parseMib(windowsVulkanMib['tts-2']!);
+      final adapter = FakeSpeech();
+      final result = await runSpeechValidation(
+        adapter,
+        footprintBytes: replay(mibs(series)),
+      );
+      final leak = checkRow(result, 'leak_slope_bound');
+      final confirmation = leak['confirmation']! as Map;
+      expect(leak['window_footprint_bytes'], mibs(series.sublist(8, 16)));
+      expect(
+        confirmation['window_footprint_bytes'],
+        mibs(series.sublist(16, 24)),
+      );
+      expect(
+        leak['slope_bytes_per_cycle'],
+        greaterThan(speechLeakCycleGrowthBytes),
+      );
+      expect(confirmation['slope_bytes_per_cycle'], lessThan(mib));
+      expect(result['expected_checks'], speechLifecycleCheckCount + 8);
+      expect(result['checks'], hasLength(speechLifecycleCheckCount + 8));
+      final bounds = result['bounds'] as Map;
+      expect(bounds['cleanup_cycles'], 16);
+      expect((bounds['leak_slope'] as Map)['confirmation'], confirmation);
+      expect(
+        checkRow(result, 'cancel_latency_bound')['samples_ms'],
+        hasLength(17),
+      );
+      expect(result['functional_pass'], true);
+    });
+    test('fails a second window just past the limit', () async {
+      for (final (perCycle, expected) in [
+        (7 * mib, 'PASS'),
+        (7 * mib + 1, 'FAIL'),
+      ]) {
+        final first = linearCycles(8 * mib, base: 2000 * mib).sublist(0, 16);
+        final result = await runSpeechValidation(
+          FakeSpeech(),
+          footprintBytes: replay([
+            ...first,
+            for (var i = 1; i <= 8; i++) first.last + i * perCycle,
+          ]),
+        );
+        expect(status(result), expected, reason: '$perCycle');
+        expect(result['functional_pass'], expected == 'PASS');
+      }
+    });
+    test('fails a planted leak on the measured Windows runs', () async {
+      for (final MapEntry(key: run, value: text) in windowsVulkanMib.entries) {
+        final series = parseMib(text);
+        for (final size in [if (run.startsWith('tts')) 10.0, 16.0]) {
+          final result = await windows(leaking(series, size));
+          expect(status(result), 'FAIL', reason: '$run + $size MiB');
+          expect(result['functional_pass'], false);
+        }
+      }
+    });
+    // Cycles 1-8 of the two runs that failed before there was a second window.
+    test('judges a climbing first window by what follows it', () async {
+      for (final text in [
+        '4395.9 4424.8 4468.0 4475.9 4460.3 4474.3 4489.6 4510.3',
+        '4343.4 4345.6 4348.8 4380.2 4377.7 4392.2 4407.1 4420.0',
+      ]) {
+        final series = [...List.filled(8, 4300.0), ...parseMib(text)];
+        expect(status(await windows(continued(series, 0))), 'PASS');
+        expect(status(await windows(continued(series, 10))), 'FAIL');
+      }
+    });
+  });
   test(
     'the measured LiteRT ASR leak fails the leak slope everywhere',
     () async {
@@ -1663,7 +1806,7 @@ void main() {
       ) {
         final result = await runSpeechValidation(
           FakeSpeech(),
-          footprintBytes: replay(mibs(shifted(leak, offset))),
+          footprintBytes: replay(mibs(continued(shifted(leak, offset), 14))),
           operatingSystem: 'linux',
           backend: 'cuda',
         );
@@ -1750,11 +1893,11 @@ void main() {
     expect(checkRow(result, 'peak_memory_bound')['status'], 'FAIL');
     expect(result['functional_pass'], false);
   });
-  test('growth before cycle 1 does not count toward the leak slope', () async {
+  test('growth before cycle 1 does not start a second window', () async {
     List<double> jumpAt(int index) => [
       for (var i = 0; i < 16; i++) i < index ? 1000.0 : 1300.0,
     ];
-    for (final (index, pass) in [(8, true), (9, false)]) {
+    for (final (index, confirms) in [(8, false), (9, true)]) {
       final series = jumpAt(index);
       final result = await runSpeechValidation(
         FakeSpeech(),
@@ -1764,18 +1907,18 @@ void main() {
       );
       final leak = checkRow(result, 'leak_slope_bound');
       expect(leak['window_footprint_bytes'], leakWindow(series));
-      expect(leak['status'], pass ? 'PASS' : 'FAIL', reason: '$index');
-      expect(result['functional_pass'], pass, reason: '$index');
+      expect(leak['confirmation'] != null, confirms, reason: '$index');
+      expect(leak['status'], 'PASS', reason: '$index');
     }
   });
-  test('the leak slope fits the footprint of cycles 1-8', () async {
+  test('the first leak window fits the footprint of cycles 1-8', () async {
     // One step, from cycle 7 to 8 or from cycle 4 to 5, at the largest size
-    // that passes and just past it.
-    for (final (index, step, pass) in [
-      (15, 84.0, true),
-      (15, 84.1, false),
-      (12, 36.75, true),
-      (12, 36.8, false),
+    // that needs no second window and just past it.
+    for (final (index, step, confirms) in [
+      (15, 84.0, false),
+      (15, 84.1, true),
+      (12, 36.75, false),
+      (12, 36.8, true),
     ]) {
       final series = [
         for (var i = 0; i < 16; i++) i < index ? 1000.0 : 1000.0 + step,
@@ -1802,7 +1945,8 @@ void main() {
         closeTo(step * mib * after / 42, 1),
         reason: reason,
       );
-      expect(leak['status'], pass ? 'PASS' : 'FAIL', reason: reason);
+      expect(leak['confirmation'] != null, confirms, reason: reason);
+      expect(leak['status'], 'PASS', reason: reason);
     }
   });
   test(
@@ -1810,9 +1954,10 @@ void main() {
     () async {
       for (final MapEntry(key: run, value: text)
           in linuxTrimmedSttLeakMib.entries) {
+        final size = double.parse(RegExp(r'(\d+) MiB').firstMatch(run)![1]!);
         final result = await runSpeechValidation(
           FakeSpeech(),
-          footprintBytes: replay(mibs(parseMib(text))),
+          footprintBytes: replay(mibs(continued(parseMib(text), size))),
           operatingSystem: 'linux',
           backend: 'cpu',
         );
@@ -1831,9 +1976,6 @@ void main() {
           isTrue,
           reason: run,
         );
-        if (run.startsWith('arm64')) {
-          expect(checkRow(result, 'peak_memory_bound')['status'], 'PASS');
-        }
         expect(result['functional_pass'], false, reason: run);
       }
     },
