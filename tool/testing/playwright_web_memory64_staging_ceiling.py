@@ -1,10 +1,12 @@
-"""Load a GGUF whose 4 GiB tensor carries a weight past 4 GiB in Chromium memory64."""
+"""Load a GGUF with a 4 GiB + 128 KiB tensor in Chromium memory64."""
 
 import argparse
 import json
 import os
 import platform
 import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
@@ -92,7 +94,7 @@ def vector(**values):
     return struct.pack(f"<{EMBEDDING}f", *floats)
 
 
-def fixture(name, width, split=True):
+def fixture(directory, name, width, split=True):
     def f32(name, dims, values):
         return name, dims, F32, 4 * dims[0] * (dims[1] if len(dims) == 2 else 1), values
 
@@ -131,24 +133,20 @@ def fixture(name, width, split=True):
         ],
     ]
     if not split:
-        path = BUILD / f"{name}.gguf"
+        path = directory / f"{name}.gguf"
         write_shard(path, None, [down, *other], len(other) + 1, model_metadata(width))
         return [path], down[3]
-    shards = [BUILD / f"{name}-{index:05d}-of-00002.gguf" for index in (1, 2)]
+    shards = [directory / f"{name}-{index:05d}-of-00002.gguf" for index in (1, 2)]
     write_shard(shards[0], 0, [down], len(other) + 1, model_metadata(width))
     write_shard(shards[1], 1, other, len(other) + 1, {})
     return shards, down[3]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("origin")
-    args = parser.parse_args()
-    setup_measurement_loaders()
+def run(origin, directory):
     width = 4 * GIB // (4 * EMBEDDING) + 32
-    small, _ = fixture("staging-control", 32)
-    split, tensor_bytes = fixture("staging-oversized", width)
-    single, _ = fixture("staging-oversized-single", width, split=False)
+    small, _ = fixture(directory, "staging-control", 32)
+    split, tensor_bytes = fixture(directory, "staging-oversized", width)
+    single, _ = fixture(directory, "staging-oversized-single", width, split=False)
     split_bytes = sum(path.stat().st_size for path in split)
     single_bytes = single[0].stat().st_size
 
@@ -180,7 +178,7 @@ def main():
                     ("single-file-explicit", single, single_bytes, True),
                 ):
                     result = run_case(
-                        browser, args.origin, f"{args.origin}/{model[0].as_posix()}",
+                        browser, origin, f"{origin}/{model[0].as_posix()}",
                         name=name, worker=worker, stage=stage, mem64=True,
                         model_bytes_hint=hint, prompt="x",
                     )
@@ -193,6 +191,15 @@ def main():
                     assert ("model_staging_heap_resident" in notes) == heap_resident, result
         finally:
             browser.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("origin")
+    args = parser.parse_args()
+    setup_measurement_loaders()
+    with TemporaryDirectory(dir=BUILD, prefix="memory64-") as directory:
+        run(args.origin, BUILD / Path(directory).name)
 
 
 if __name__ == "__main__":
