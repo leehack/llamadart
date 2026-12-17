@@ -10685,6 +10685,88 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
+      test(
+        'rejects dynamic temperature combinations before bridge completion',
+        () async {
+          newBridge = () => FakeFeatureBridge()
+            ..completionCapabilities.addAll({
+              'dynatemp': true,
+              'logitBias': true,
+            });
+          await loadModel();
+
+          const cases = [
+            (
+              'grammar',
+              GenerationParams(dynatempRange: 0.5, grammar: 'root ::= "Hello"'),
+            ),
+            (
+              'thinking budget',
+              GenerationParams(
+                dynatempRange: 0.5,
+                thinkingBudget: thinkingBudget,
+              ),
+            ),
+            (
+              'token ban',
+              GenerationParams(
+                dynatempRange: 0.5,
+                logitBias: {3: double.negativeInfinity},
+              ),
+            ),
+          ];
+          for (final (option, params) in cases) {
+            await expectLater(
+              generate(params),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('GenerationParams.dynatempRange cannot be combined'),
+                ),
+              ),
+              reason: option,
+            );
+          }
+          expect(fake().completionCalls, 0);
+        },
+      );
+
+      test('rejects token ban combinations before bridge completion', () async {
+        newBridge = () =>
+            FakeFeatureBridge()..completionCapabilities['logitBias'] = true;
+        await loadModel();
+
+        const tokenBan = {3: double.negativeInfinity};
+        const cases = [
+          (
+            'grammar',
+            GenerationParams(logitBias: tokenBan, grammar: 'root ::= "Hello"'),
+          ),
+          (
+            'thinking budget',
+            GenerationParams(
+              logitBias: tokenBan,
+              thinkingBudget: thinkingBudget,
+            ),
+          ),
+        ];
+        for (final (option, params) in cases) {
+          await expectLater(
+            generate(params),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('GenerationParams.logitBias cannot ban tokens'),
+              ),
+            ),
+            reason: option,
+          );
+        }
+        expect(fake().completionCalls, 0);
+      });
+
       test('forwards only requested, reported sampler options', () async {
         newBridge = () => FakeFeatureBridge()
           ..completionCapabilities.addAll({
