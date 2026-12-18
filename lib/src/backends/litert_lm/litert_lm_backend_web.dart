@@ -321,14 +321,27 @@ class LiteRtLmBackend
       try {
         _engine = await constructor.create(settings).toDart;
       } catch (error) {
-        if (params.loadMtp &&
-            error.toString().contains(
-              'Model buffer not found for type: tf_lite_mtp_drafter',
-            )) {
-          throw LlamaUnsupportedException(
-            'LiteRT-LM Web MTP (loadMtp) requires a bundle with an MTP '
-            'drafter. This bundle has no MTP drafter. Load without loadMtp.',
-          );
+        if (params.loadMtp) {
+          final diagnostic = error.toString();
+          if (diagnostic.contains(
+            'Model buffer not found for type: tf_lite_mtp_drafter',
+          )) {
+            throw LlamaUnsupportedException(
+              'LiteRT-LM Web MTP (loadMtp) requires a bundle with an MTP '
+              'drafter. This bundle has no MTP drafter. Load without loadMtp.',
+            );
+          }
+          if (diagnostic.contains('SpeculativeDecodingMode::kOn') &&
+              diagnostic.contains(
+                'does not support MTP speculative decoding',
+              )) {
+            throw LlamaUnsupportedException(
+              'LiteRT-LM Web @litert-lm/core@0.21.0 cannot enable MTP '
+              '(loadMtp) for this model or WebGPU configuration. MTP requires '
+              'a compatible MTP drafter. Load without loadMtp or use a '
+              'supported bundle and WebGPU configuration.',
+            );
+          }
         }
         throw StateError('LiteRT-LM web engine creation failed: $error');
       }

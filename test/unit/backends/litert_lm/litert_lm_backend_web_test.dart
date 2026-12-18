@@ -3638,28 +3638,43 @@ void main() {
       });
     }
 
-    for (final error in [
-      'Model buffer not found for type: tf_lite_mtp_drafter',
-      'Unexpected runtime failure',
+    for (final (error, matcher) in [
+      (
+        'Model buffer not found for type: tf_lite_mtp_drafter',
+        _mtpUnsupported('no MTP drafter'),
+      ),
+      (
+        'SpeculativeDecodingMode::kOn requested, but the model or '
+            'GpuArtisanConfig does not support MTP speculative decoding.',
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('LiteRT-LM Web'),
+            contains('@litert-lm/core@0.21.0'),
+            contains('MTP drafter'),
+          ),
+        ),
+      ),
+      (
+        'SpeculativeDecodingMode::kOn requested, but GPU device was lost.',
+        isA<LlamaModelException>().having(
+          (e) => e.toString(),
+          'message',
+          contains('GPU device was lost'),
+        ),
+      ),
     ]) {
       test('classifies creation failure $error', () async {
         _installFakeEngine(
           chunks: [],
           onCreate: (_) => throw StateError(error),
         );
-        final backend = LiteRtLmBackend();
-        addTearDown(backend.dispose);
+        final engine = LlamaEngine(LiteRtLmBackend());
+        addTearDown(engine.dispose);
         await expectLater(
-          backend.modelLoad(url, loadMtp),
-          throwsA(
-            error.startsWith('Model buffer')
-                ? _mtpUnsupported('no MTP drafter')
-                : isA<StateError>().having(
-                    (e) => e.message,
-                    'message',
-                    'LiteRT-LM web engine creation failed: Bad state: $error',
-                  ),
-          ),
+          engine.loadModelFromUrl(url, modelParams: loadMtp),
+          throwsA(matcher),
         );
       });
     }
