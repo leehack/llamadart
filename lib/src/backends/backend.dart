@@ -1309,6 +1309,13 @@ class BackendGenerationCapabilities {
   /// Whether the loaded model accepts [BackendInfillGeneration] requests.
   final bool infill;
 
+  /// Whether the runtime runs several generations at once on one context
+  /// when the load sets `ModelParams.maxParallelGenerations` above 1.
+  ///
+  /// Defaults to `false` so a backend that predates this field does not
+  /// claim it.
+  final bool parallelGeneration;
+
   /// Creates a capability snapshot.
   const BackendGenerationCapabilities({
     required this.presencePenalty,
@@ -1324,6 +1331,7 @@ class BackendGenerationCapabilities {
     this.contextShift = false,
     this.tokenPromptGeneration = false,
     this.infill = false,
+    this.parallelGeneration = false,
   });
 }
 

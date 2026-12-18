@@ -997,11 +997,42 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'native-parallel-generation',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Run ModelParams.maxParallelGenerations on a real GGUF chat model: '
+          'concurrent completions, cancel isolation, the overflow refusal and '
+          'co-batched throughput.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--run-skipped',
+            '-p',
+            'vm',
+            '-j',
+            '1',
+            '-t',
+            'local-only',
+            'test/e2e/backends/llama_cpp_parallel_generation_e2e_test.dart',
+          ],
+          environment: {
+            'PARALLEL_GENERATION_MODEL': context.modelPath!,
+            'PARALLEL_GENERATION_BACKEND': context.backend,
+          },
+          description: 'Native parallel generation',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'native-exit-teardown',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Check macOS Metal exit teardown and Linux cooperative worker '
-          'shutdown before C exit.',
+          'shutdown before C exit, including three parallel generations.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -4842,6 +4873,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'qwen3-litert-cpu-unicode' ||
           scenario.name == 'qwen3-litert-gpu-unicode' ||
           scenario.name == 'native-prompt-cancel' ||
+          scenario.name == 'native-parallel-generation' ||
           scenario.name == 'web-model-load-cancel' ||
           scenario.name == 'native-exit-teardown' ||
           scenario.name == 'image-exit-teardown' ||

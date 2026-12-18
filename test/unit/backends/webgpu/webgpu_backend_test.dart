@@ -1521,6 +1521,10 @@ void main() {
         for (final (params, field) in [
           (const ModelParams(useMmap: false), 'useMmap=false'),
           (const ModelParams(useMlock: true), 'useMlock'),
+          (
+            const ModelParams(maxParallelGenerations: 2),
+            'maxParallelGenerations',
+          ),
           (const ModelParams(yarnExtFactor: 0), 'yarnExtFactor'),
           (const ModelParams(liteRtLmCacheDir: '/cache'), 'liteRtLmCacheDir'),
         ]) {
@@ -10923,6 +10927,7 @@ void main() {
         addTearDown(engine.dispose);
         await engine.loadModelFromUrl('model.gguf');
         expect((await engine.capabilities).supportsInfill, isFalse);
+        expect((await engine.capabilities).supportsParallelGeneration, isFalse);
         await expectLater(
           engine.generateInfill(prefix: 'int a = ', suffix: ';'),
           emitsError(isA<LlamaUnsupportedException>()),

@@ -4494,6 +4494,10 @@ class LlamaCppService {
           model.vocabSize > 0 &&
           _calls.supportsTokenPromptGeneration(model.pointer),
       infill: supportsAutoregressiveDecoding && _supportsInfill(model),
+      parallelGeneration:
+          supportsAutoregressiveDecoding &&
+          _modelLoadParams[modelHandle]?.device != ComputeDevice.npu &&
+          !_modelUsesOpenVinoNpu(modelHandle),
       speculativeDecodingStrategies:
           _modelUsesOpenVinoNpu(modelHandle) ||
               _requiresQwen35VulkanRestriction(modelHandle)
@@ -5238,13 +5242,27 @@ class LlamaCppService {
 
   /// Creates an inference context for the specified [modelHandle].
   ///
+  /// A [ModelParams.maxParallelGenerations] above 1 provisions the parallel
+  /// scheduler; a reranking context refuses it.
+  ///
   /// Returns a handle to the created context.
   /// Throws an [Exception] if the model handle is invalid or context creation fails.
   int createContext(
     int modelHandle,
     ModelParams params, {
     bool reranking = false,
-  }) => _createContext(modelHandle, params, reranking: reranking);
+  }) {
+    final slots = params.maxParallelGenerations;
+    if (reranking && slots > 1) {
+      throw LlamaUnsupportedException(
+        'Reranking is unavailable with maxParallelGenerations=$slots. '
+        'Use maxParallelGenerations=1 for a reranking context.',
+      );
+    }
+    return slots > 1
+        ? createParallelContext(modelHandle, params, slots)
+        : _createContext(modelHandle, params, reranking: reranking);
+  }
 
   /// Provisions the internal parallel scheduler on an inference context.
   int createParallelContext(int modelHandle, ModelParams params, int slots) {
@@ -5288,12 +5306,21 @@ class LlamaCppService {
         throw LlamaUnsupportedException(_openVinoRerankingUnsupported);
       }
       if (params.maxParallelSequences > 1 ||
+          parallelGenerationSlots > 1 ||
           params.speculativeRollbackTokenMax > 0) {
         throw LlamaUnsupportedException(
-          'llama.cpp OpenVINO NPU requires maxParallelSequences=1 and '
-          'speculativeRollbackTokenMax=0.',
+          'llama.cpp OpenVINO NPU requires maxParallelSequences=1, '
+          'maxParallelGenerations=1 and speculativeRollbackTokenMax=0.',
         );
       }
+    }
+    if (parallelGenerationSlots > 1 &&
+        _modelLoadParams[modelHandle]?.device == ComputeDevice.npu) {
+      throw LlamaUnsupportedException(
+        'maxParallelGenerations=$parallelGenerationSlots is unavailable on a '
+        'model loaded with ComputeDevice.npu (Hexagon or OpenVINO). Use '
+        'maxParallelGenerations=1.',
+      );
     }
     _requireAdmittedRuntime('Context creation');
     _ensureModelUsable(model);

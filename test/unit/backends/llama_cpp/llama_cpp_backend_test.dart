@@ -256,6 +256,22 @@ void main() {
           reason: '$bad',
         );
       }
+      expect(
+        () => checks.checkLoad(
+          const ModelParams(
+            device: ComputeDevice.npu,
+            maxParallelGenerations: 2,
+          ),
+          ModelFormat.gguf,
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('maxParallelGenerations'),
+          ),
+        ),
+      );
       expect(harness.received, isEmpty);
     });
 
@@ -894,6 +910,173 @@ void main() {
           ),
         );
         expect(generateRequests(), hasLength(1));
+      });
+
+      group('on a context with parallel generation slots', () {
+        late int context;
+
+        setUp(() async {
+          context = await flagBackend.contextCreate(
+            11,
+            const ModelParams(maxParallelGenerations: 3),
+          );
+        });
+
+        List<StreamSubscription<List<int>>> startPendingOnContext(int count) {
+          final subscriptions = [
+            for (var i = 0; i < count; i++)
+              flagBackend
+                  .generate(context, 'pending', const GenerationParams())
+                  .listen((_) {}),
+          ];
+          return subscriptions;
+        }
+
+        test('admits every slot at once with a flag each', () async {
+          startPendingOnContext(3);
+          await Future<void>.delayed(Duration.zero);
+
+          final requests = generateRequests();
+          expect(requests, hasLength(3));
+          expect(
+            requests.map((request) => request.cancelTokenAddress).toSet(),
+            hasLength(3),
+          );
+          expect(requests.map(flagValue), [0, 0, 0]);
+        });
+
+        test('fails the request beyond the limit without a worker request '
+            'or a flag', () async {
+          startPendingOnContext(3);
+          await Future<void>.delayed(Duration.zero);
+
+          await expectLater(
+            flagBackend
+                .generate(context, 'extra', const GenerationParams())
+                .drain<void>(),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                contains('maxParallelGenerations=3'),
+              ),
+            ),
+          );
+          expect(generateRequests(), hasLength(3));
+          expect(allocator.allocated, hasLength(3));
+        });
+
+        test('a cancelled subscription frees a slot at once and raises only '
+            'its own flag', () async {
+          final subscriptions = startPendingOnContext(3);
+          await Future<void>.delayed(Duration.zero);
+          final requests = generateRequests();
+
+          await subscriptions[1].cancel();
+
+          expect(requests.map(flagValue), [0, 1, 0]);
+          flagBackend
+              .generate(context, 'pending', const GenerationParams())
+              .listen((_) {});
+          await Future<void>.delayed(Duration.zero);
+          expect(generateRequests(), hasLength(4));
+          expect(flagValue(generateRequests().last), 0);
+        });
+
+        test('cancelGeneration raises every flag', () async {
+          startPendingOnContext(3);
+          await Future<void>.delayed(Duration.zero);
+
+          flagBackend.cancelGeneration();
+
+          expect(generateRequests().map(flagValue), [1, 1, 1]);
+        });
+
+        test('a generation on another context still waits for the '
+            'uncancelled ones', () async {
+          startPendingOnContext(2);
+          await Future<void>.delayed(Duration.zero);
+
+          await expectLater(
+            flagBackend
+                .generate(context + 1, 'other', const GenerationParams())
+                .drain<void>(),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                contains('already in progress'),
+              ),
+            ),
+          );
+        });
+
+        test('dispose frees every running flag once', () async {
+          startPendingOnContext(3);
+          await Future<void>.delayed(Duration.zero);
+          final requests = generateRequests();
+
+          final disposed = flagBackend.dispose();
+          await Future<void>.delayed(Duration.zero);
+          expect(requests.map(flagValue), [1, 1, 1]);
+          expect(allocator.freed, isEmpty);
+          await disposed;
+
+          expectEveryFlagFreedOnce(3);
+          await flagBackend.dispose();
+          expectEveryFlagFreedOnce(3);
+        });
+
+        test(
+          'freeing the context returns the backend to one generation',
+          () async {
+            await flagBackend.contextFree(context);
+            startPendingOnContext(1);
+            await Future<void>.delayed(Duration.zero);
+
+            await expectLater(
+              flagBackend
+                  .generate(context, 'second', const GenerationParams())
+                  .drain<void>(),
+              throwsA(
+                isA<LlamaStateException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('already in progress'),
+                ),
+              ),
+            );
+          },
+        );
+      });
+
+      test('worker exit frees every flag of the running parallel '
+          'generations once', () async {
+        final exitAllocator = _RecordingAllocator();
+        addTearDown(exitAllocator.release);
+        final exitBackend = NativeLlamaBackend(
+          workerEntrypoint: _parallelGenerationExitWorkerEntry,
+          cancelFlagAllocator: exitAllocator,
+        );
+        addTearDown(exitBackend.dispose);
+        await exitBackend.modelLoad('model.gguf', const ModelParams());
+        final context = await exitBackend.contextCreate(
+          42,
+          const ModelParams(maxParallelGenerations: 2),
+        );
+
+        final running = [
+          for (var i = 0; i < 2; i++)
+            exitBackend
+                .generate(context, 'pending', const GenerationParams())
+                .toList(),
+        ];
+
+        for (final generation in running) {
+          await expectLater(generation, throwsA(isA<LlamaStateException>()));
+        }
+        expect(exitAllocator.allocated, hasLength(2));
+        expect(exitAllocator.freed, unorderedEquals(exitAllocator.allocated));
       });
 
       for (final cancelled in const <String>[
@@ -3246,6 +3429,27 @@ void _generationExitWorkerEntry(SendPort initialSendPort) {
         message.sendPort.send(HandleResponse(42));
       case GenerateRequest():
         Isolate.exit();
+      case DisposeRequest():
+        message.sendPort.send(null);
+        receivePort.close();
+    }
+  });
+}
+
+void _parallelGenerationExitWorkerEntry(SendPort initialSendPort) {
+  final receivePort = ReceivePort();
+  initialSendPort.send(receivePort.sendPort);
+  var generations = 0;
+  receivePort.listen((message) {
+    switch (message) {
+      case WorkerHandshake():
+        message.sendPort.send(DoneResponse());
+      case ModelLoadRequest():
+        message.sendPort.send(HandleResponse(42));
+      case ContextCreateRequest():
+        message.sendPort.send(HandleResponse(7));
+      case GenerateRequest():
+        if (++generations == 2) Isolate.exit();
       case DisposeRequest():
         message.sendPort.send(null);
         receivePort.close();

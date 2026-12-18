@@ -4465,6 +4465,17 @@ void main() {
           expect(
             () => service.createContext(
               model,
+              params.copyWith(maxParallelGenerations: 2),
+            ),
+            unsupported,
+          );
+          expect(
+            service.generationCapabilities(model).parallelGeneration,
+            false,
+          );
+          expect(
+            () => service.createContext(
+              model,
               params.copyWith(speculativeRollbackTokenMax: 1),
             ),
             unsupported,
@@ -4529,6 +4540,7 @@ void main() {
             params.copyWith(splitMode: ModelSplitMode.row),
             params.copyWith(splitMode: ModelSplitMode.tensor),
             params.copyWith(maxParallelSequences: 2),
+            params.copyWith(maxParallelGenerations: 2),
             params.copyWith(loadMtp: true),
             params.copyWith(speculativeRollbackTokenMax: 1),
             params.copyWith(moeCacheBytes: 1),

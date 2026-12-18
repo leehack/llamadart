@@ -1192,6 +1192,17 @@
     },
     {
       "surfaces": [
+        "capability:LlamaEngineCapabilities.supportsParallelGeneration",
+        "matrix:Parallel generations (maxParallelGenerations)"
+      ],
+      "exemption": {
+        "id": "native-parallel-generation",
+        "issue": "https://github.com/leehack/llamadart/issues/2292",
+        "reason": "Stories15M VM tests compare two and three concurrent greedy and seeded streams with serial output, and cover the overflow refusal, cancel isolation, cancelGeneration, disposal and worker exit freeing every cancel flag, the context split, media and speculative requests running beside scheduled ones, and the Web, LiteRT-LM, NPU and reranking refusals. The local-only native-parallel-generation row ran on Metal with Qwen3 1.7B Q4_K_M, and native-exit-teardown ran a C exit during three parallel decodes. No validation-pack profile runs concurrent generations, and Vulkan and CUDA remain unqualified."
+      }
+    },
+    {
+      "surfaces": [
         "api:probeLlamaCppHexagon",
         "matrix:llama.cpp Hexagon NPU (Android arm64, opt-in)"
       ],

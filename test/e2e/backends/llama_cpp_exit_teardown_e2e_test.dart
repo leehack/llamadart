@@ -51,6 +51,12 @@ void main() {
             environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
           ),
           (
+            'host-shutdown-parallel-generating',
+            [model],
+            0,
+            environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
+          ),
+          (
             'host-shutdown-loading',
             [model],
             0,
@@ -59,6 +65,7 @@ void main() {
         ] else ...[
           ('quit-loaded', [model], 0, 'Metal'),
           ('quit-generating', [model], 0, 'Metal'),
+          ('quit-parallel-generating', [model], 0, 'Metal'),
           ('quit-loading', [model], 0, null),
           ('quit-projector', [model, projector], 0, 'Metal'),
           ('quit-disposing', [model, projector], 0, null),

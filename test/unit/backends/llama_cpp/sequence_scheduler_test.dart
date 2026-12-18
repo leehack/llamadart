@@ -784,6 +784,102 @@ void _testScheduler() {
   });
 
   test(
+    'createContext provisions the scheduler from maxParallelGenerations',
+    () {
+      final inbox = ReceivePort();
+      addTearDown(inbox.close);
+      bool schedules(int context) => service.canScheduleGeneration(
+        GenerateRequest(context, 'x', _greedy, 0, inbox.sendPort),
+      );
+      final parallel = service.createContext(
+        model,
+        _cpu.copyWith(maxParallelGenerations: 3),
+      );
+      final serial = service.createContext(model, _cpu);
+
+      expect(schedules(parallel), isTrue);
+      expect(schedules(serial), isFalse);
+      // llama.cpp rounds the 1024 / 3 share up to a multiple of 256.
+      expect(service.getContextSize(parallel), 512);
+      expect(service.getContextSize(serial), _cpu.contextSize);
+      expect(service.generationCapabilities(model).parallelGeneration, isTrue);
+    },
+  );
+
+  test('a speculative request beside scheduled ones runs alone after they '
+      'finish and drops every slot cache', () async {
+    final context = service.createContext(
+      model,
+      _cpu.copyWith(maxParallelGenerations: 2),
+    );
+    final serialContext = service.createContext(model, _cpu);
+    final worker = await _Worker.start(service);
+    final reuse = _greedy.copyWith(reusePromptPrefix: true, maxTokens: 48);
+    final speculative = reuse.copyWith(
+      speculativeDecodingConfig: const SpeculativeDecodingConfig.ngramSimple(
+        ngramSizeN: 1,
+        ngramSizeM: 4,
+        ngramMinHits: 1,
+      ),
+    );
+    final prompts = [
+      [7, for (var i = 1; i < 30; i++) 200 + (i * 37) % 900],
+      [8, for (var i = 1; i < 30; i++) 300 + (i * 53) % 700],
+    ];
+    // The prompts start with different ids, none of them the BOS that the
+    // speculative text prompt re-caches, so a hit can only be a surviving cache.
+    final followUps = [
+      for (final prompt in prompts.reversed) [...prompt.take(25), 5, 6, 7],
+    ];
+
+    Future<List<int?>> cachedPromptTokens() async {
+      final replies = [
+        for (final prompt in followUps)
+          worker.generate(context, '', tokenIds: prompt, params: reuse),
+      ];
+      final done = await Future.wait(replies.map((reply) => reply.done));
+      return [
+        for (final result in done) result.generationUsage!.cachedPromptTokens,
+      ];
+    }
+
+    await Future.wait([
+      for (final prompt in prompts)
+        worker.generate(context, '', tokenIds: prompt, params: reuse).done,
+    ]);
+    expect(await cachedPromptTokens(), everyElement(greaterThan(0)));
+
+    final scheduled = [
+      for (final prompt in prompts)
+        worker.generate(context, '', tokenIds: prompt, params: reuse),
+    ];
+    await Future.wait(scheduled.map((reply) => reply.firstToken));
+    final alone = worker.generate(context, _prompts[2], params: speculative);
+    final behind = worker.generate(
+      context,
+      '',
+      tokenIds: [5, 6, 7, 8, 9],
+      params: reuse,
+    );
+    await Future.wait([
+      for (final reply in [...scheduled, alone, behind]) reply.done,
+    ]);
+
+    int at(String event) => worker.events.indexOf(event);
+    expect(at('e done'), lessThan(at('g token')));
+    expect(at('f done'), lessThan(at('g token')));
+    expect(at('g done'), lessThan(at('h token')));
+    final serial = worker.generate(
+      serialContext,
+      _prompts[2],
+      params: speculative,
+    );
+    await serial.done;
+    expect(alone.bytes, serial.bytes);
+    expect(await cachedPromptTokens(), everyElement(0));
+  });
+
+  test(
     'a sequence stops at its own capacity while its neighbor continues',
     () async {
       final context = service.createParallelContext(

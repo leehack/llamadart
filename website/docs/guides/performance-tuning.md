@@ -87,6 +87,14 @@ const modelParams = LlamaCppModelParams(
   ([Embeddings](./embeddings#throughput-tuning-for-embedbatch)).
 - `maxParallelSequences`: matters for batched embeddings and true
   multi-sequence workloads, not single-turn chat.
+- `maxParallelGenerations`: serves several chats from one model without
+  loading it again. Each decode step carries one token per running generation,
+  so llama.cpp uses `numberOfThreadsBatch` for it, not `numberOfThreads`. On a
+  CPU, size `numberOfThreadsBatch` for the number of generations you expect.
+  `contextSize` is split across the slots; raise it by the slot count. On
+  Metal with Qwen3 1.7B Q4_K_M, three generations reached 1.8 times the token
+  rate of one. See
+  [Parallel generations](./generation-and-streaming#parallel-generations).
 
 WebGPU keeps full-context automatic batching because the bridge cannot report
 model architecture before context creation. Two presets apply when

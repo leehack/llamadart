@@ -153,6 +153,7 @@ Pick targeted rows based on the touched surface:
 | Windows llama.cpp registry or native-module override loading | `root-vm`, including `test/integration/windows_ggml_registry_test.dart`; model-free regression for the registry fallback |
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
+| Parallel generation (`maxParallelGenerations`), the sequence scheduler or backend admission | `native-parallel-generation`, `native-exit-teardown` |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
 | Strict grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
@@ -1089,7 +1090,8 @@ dart run tool/testing/run_local_e2e.dart --scenario native-exit-teardown \
 ```
 
 On Linux, this local-only row requires `host-shutdown-loaded`,
-`host-shutdown-generating` and `host-shutdown-loading` to pass. A model-owning
+`host-shutdown-generating`, `host-shutdown-parallel-generating` (three
+generations decoding in one batch) and `host-shutdown-loading` to pass. A model-owning
 isolate disposes its engine; the control isolate waits for its actual VM exit
 notification before calling C `exit`. A shutdown requested during load waits
 for the pending load before disposal. `--backend cpu` is the default; use
@@ -1106,7 +1108,8 @@ On macOS, `EXIT_TEARDOWN_TTS_MODEL`, `EXIT_TEARDOWN_TTS_MMPROJ` and
 
 On macOS, the row runs `test/fixtures/llama_cpp_exit_probe.dart` as a
 child process and ends it while llama.cpp objects are alive on Metal: C `exit`
-through FFI from the main isolate with a model idle, generating or loading;
+through FFI from the main isolate with a model idle, generating (one
+generation, or three in one parallel batch) or loading;
 an unhandled error while generating or loading; an isolate killed inside the
 native load; and an isolate that ends without freeing anything. The C `exit`
 scenarios model a native host that exits without shutting Dart down, while
@@ -1118,7 +1121,7 @@ must reach its exit point, print no `GGML_ASSERT`, and end
 with exit code 0, or 255 for the unhandled errors. The engine scenarios also
 require the Metal backend, so use a model the GPU loads. `EXIT_TEARDOWN_RUNS`
 sets the runs of each scenario (default 3). A run fails when the process is
-still alive after three minutes. Four of the twelve scenarios are reported as
+still alive after three minutes. Four of the thirteen scenarios are reported as
 skipped unless their files are set in the environment: `quit-speaking` (see
 above), `EXIT_TEARDOWN_MMPROJ`,
 the model's projector, enables `quit-projector` (a C `exit` with the projector
@@ -1343,6 +1346,26 @@ It prints each latency as JSON. `PROMPT_CANCEL_THREADS` sets the CPU threads
 (default 4). Repeat with `--backend metal` on macOS. The timings depend on
 machine load, so record `uptime` with the results and rerun a timing failure
 once before treating it as a regression.
+
+### Native parallel generation
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario native-parallel-generation \
+  --model-path /path/to/qwen3-1.7b-q4_k_m.gguf --backend metal
+```
+
+This local-only row loads the model with `maxParallelGenerations: 3` and a
+context of three times 2,048 tokens, and requires the per-generation context
+to report 2,048. Three concurrent `create` calls must each finish with
+`length` and their own token count, a cancelled subscription must leave the
+other two and its replacement finishing in full, a fourth request must throw
+`LlamaStateException` naming the limit, and `cancelGeneration()` must end all
+three. The co-batched run must reach `PARALLEL_GENERATION_MIN_SPEEDUP` (default
+1.2) times the solo token rate. It does not compare text: GPU co-batched
+output is not bit-equal to a solo run, and the model-backed Dart VM tests pin
+CPU equality. `PARALLEL_GENERATION_SLOTS` (default 3) and
+`PARALLEL_GENERATION_THREADS` (default 4) tune it. Each case prints its
+numbers as JSON; record `uptime` with the rates and rerun a timing failure once.
 
 ### Flutter image startup and sampling shutdown
 

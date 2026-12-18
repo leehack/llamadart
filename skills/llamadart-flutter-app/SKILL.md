@@ -71,7 +71,7 @@ or shipping runtimes the app does not use.
   about every 16 ms), and flush once more on done or error. Check `mounted`
   before any `setState` after an `await`.
 - Disable Send while a generation runs: one engine runs one generation at a
-  time, and a second request throws `LlamaStateException`.
+  time (`maxParallelGenerations` raises it); one beyond throws `LlamaStateException`.
 - Show download progress from `setModel(onProgress: ...)` (or
   `LlamaEngine.load(onProgress: ...)`).
   `ModelDownloadProgress.fraction` is `null` while the total size is unknown;

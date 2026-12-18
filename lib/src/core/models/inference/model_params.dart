@@ -473,6 +473,36 @@ class ModelParams {
   /// Set to 1 to preserve single-sequence behavior.
   final int maxParallelSequences;
 
+  /// Maximum generations that run at the same time on the llama.cpp context.
+  ///
+  /// The default `1` runs one generation per engine, and starting a second
+  /// while the first is running throws `LlamaStateException`. A value `N`
+  /// above 1 lets up to `N` generations share one context and one batched
+  /// decode loop: start them with concurrent `generate`, `create` or
+  /// `ChatSession` calls on the same engine. A request beyond `N` throws
+  /// `LlamaStateException` naming this limit at once; it is never queued.
+  ///
+  /// [contextSize] is split across the `N` slots, as `llama-server
+  /// --parallel` does, so KV memory stays about what one context of that size
+  /// needs and each generation gets `contextSize / N` tokens, rounded up to
+  /// a multiple of 256 by llama.cpp. `LlamaEngine.getContextSize` and
+  /// `LlamaLoadReport.contextSize` report that per-generation value. Raise
+  /// [contextSize] by `N` to keep each generation's room. [batchSize] must be at least `N`, [kvUnified] must be
+  /// unset or `false`, and [maxParallelSequences] is raised to `N` when lower.
+  ///
+  /// Text requests join the shared batches. A request with image, audio or
+  /// video parts, or with speculative decoding, runs alone once the running
+  /// ones finish, and drops the reusable prompt prefix of every slot. State
+  /// save and load, text-to-speech and live speech recognition throw
+  /// `LlamaUnsupportedException` on such a context.
+  ///
+  /// Only native llama.cpp applies it. A load that sets it above 1 on
+  /// LiteRT-LM, on the Web, or with `ComputeDevice.npu` (OpenVINO or
+  /// Hexagon) throws `LlamaUnsupportedException`, and `LlamaReranker` throws
+  /// it for a value above 1. `LlamaEngineCapabilities.supportsParallelGeneration`
+  /// reports whether the loaded runtime applies it.
+  final int maxParallelGenerations;
+
   /// llama.cpp recurrent-state rollback snapshots per sequence (`n_rs_seq`).
   ///
   /// The default `0` preserves ordinary context memory use. Native llama.cpp
@@ -772,6 +802,7 @@ class ModelParams {
     this.batchSize = 0,
     this.microBatchSize = 0,
     this.maxParallelSequences = 1,
+    this.maxParallelGenerations = 1,
     this.speculativeRollbackTokenMax = 0,
     this.useMmap = true,
     this.useMlock = false,
@@ -824,6 +855,7 @@ class ModelParams {
       batchSize = other.batchSize,
       microBatchSize = other.microBatchSize,
       maxParallelSequences = other.maxParallelSequences,
+      maxParallelGenerations = other.maxParallelGenerations,
       speculativeRollbackTokenMax = other.speculativeRollbackTokenMax,
       useMmap = other.useMmap,
       useMlock = other.useMlock,
@@ -936,6 +968,13 @@ class ModelParams {
         'must be non-negative, or '
             'ModelParams.unlimitedLiteRtLmProgramCacheBytes (-1) to keep '
             'every program cache',
+      );
+    }
+    if (maxParallelGenerations < 1) {
+      throw _invalid(
+        'maxParallelGenerations',
+        maxParallelGenerations,
+        'must be at least 1',
       );
     }
     if (speculativeRollbackTokenMax < 0) {
@@ -1384,6 +1423,7 @@ class ModelParams {
     int? batchSize,
     int? microBatchSize,
     int? maxParallelSequences,
+    int? maxParallelGenerations,
     int? speculativeRollbackTokenMax,
     bool? useMmap,
     bool? useMlock,
@@ -1467,6 +1507,8 @@ class ModelParams {
       batchSize: batchSize ?? this.batchSize,
       microBatchSize: microBatchSize ?? this.microBatchSize,
       maxParallelSequences: maxParallelSequences ?? this.maxParallelSequences,
+      maxParallelGenerations:
+          maxParallelGenerations ?? this.maxParallelGenerations,
       speculativeRollbackTokenMax:
           speculativeRollbackTokenMax ?? this.speculativeRollbackTokenMax,
       useMmap: useMmap ?? this.useMmap,
@@ -1591,6 +1633,7 @@ class LlamaCppModelParams extends ModelParams {
     super.batchSize,
     super.microBatchSize,
     super.maxParallelSequences,
+    super.maxParallelGenerations,
     super.speculativeRollbackTokenMax,
     super.useMmap,
     super.useMlock,
@@ -1716,6 +1759,7 @@ class LlamaCppModelParams extends ModelParams {
     int? batchSize,
     int? microBatchSize,
     int? maxParallelSequences,
+    int? maxParallelGenerations,
     int? speculativeRollbackTokenMax,
     bool? useMmap,
     bool? useMlock,
@@ -1797,6 +1841,7 @@ class LlamaCppModelParams extends ModelParams {
         batchSize: batchSize,
         microBatchSize: microBatchSize,
         maxParallelSequences: maxParallelSequences,
+        maxParallelGenerations: maxParallelGenerations,
         speculativeRollbackTokenMax: speculativeRollbackTokenMax,
         useMmap: useMmap,
         useMlock: useMlock,
@@ -2047,6 +2092,7 @@ class LiteRtLmModelParams extends ModelParams {
     int? batchSize,
     int? microBatchSize,
     int? maxParallelSequences,
+    int? maxParallelGenerations,
     int? speculativeRollbackTokenMax,
     bool? useMmap,
     bool? useMlock,
@@ -2098,6 +2144,7 @@ class LiteRtLmModelParams extends ModelParams {
       'batchSize': batchSize,
       'microBatchSize': microBatchSize,
       'maxParallelSequences': maxParallelSequences,
+      'maxParallelGenerations': maxParallelGenerations,
       'speculativeRollbackTokenMax': speculativeRollbackTokenMax,
       'useMmap': useMmap,
       'useMlock': useMlock,

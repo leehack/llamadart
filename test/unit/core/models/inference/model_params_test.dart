@@ -177,6 +177,7 @@ void main() {
     expect(ModelParams.defaultBatchSize, 2048);
     expect(ModelParams.defaultMicroBatchSize, 512);
     expect(params.maxParallelSequences, 1);
+    expect(params.maxParallelGenerations, 1);
     expect(params.speculativeRollbackTokenMax, 0);
     expect(params.useMmap, isTrue);
     expect(params.useMlock, isFalse);
@@ -252,6 +253,7 @@ void main() {
       batchSize: 256,
       microBatchSize: 64,
       maxParallelSequences: 8,
+      maxParallelGenerations: 5,
       speculativeRollbackTokenMax: 3,
     );
 
@@ -269,6 +271,7 @@ void main() {
     expect(updated.batchSize, 256);
     expect(updated.microBatchSize, 64);
     expect(updated.maxParallelSequences, 8);
+    expect(updated.maxParallelGenerations, 5);
     expect(updated.speculativeRollbackTokenMax, 3);
   });
 
@@ -316,6 +319,7 @@ void main() {
       batchSize: 512,
       microBatchSize: 128,
       maxParallelSequences: 4,
+      maxParallelGenerations: 3,
       speculativeRollbackTokenMax: 3,
       useMmap: false,
       useMlock: true,
@@ -357,6 +361,7 @@ void main() {
     expect(updated.batchSize, 512);
     expect(updated.microBatchSize, 128);
     expect(updated.maxParallelSequences, 4);
+    expect(updated.maxParallelGenerations, 3);
     expect(updated.speculativeRollbackTokenMax, 3);
     expect(updated.useMmap, isFalse);
     expect(updated.useMlock, isTrue);
@@ -367,6 +372,29 @@ void main() {
     expect(updated.kvUnified, isTrue);
     expect(updated.ropeFrequencyBase, 1000000.0);
     expect(updated.ropeFrequencyScale, 0.5);
+  });
+
+  group('validate(): parallel generations', () {
+    test('rejects fewer than one generation', () {
+      for (final value in [0, -1]) {
+        expect(
+          ModelParams(maxParallelGenerations: value).validate,
+          throwsA(
+            isA<LlamaArgumentException>()
+                .having((e) => e.name, 'name', 'maxParallelGenerations')
+                .having((e) => e.invalidValue, 'invalidValue', value)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'ModelParams.maxParallelGenerations must be at least 1 '
+                      '(got $value).',
+                ),
+          ),
+        );
+      }
+      const ModelParams(maxParallelGenerations: 1).validate();
+      const ModelParams(maxParallelGenerations: 8).validate();
+    });
   });
 
   group('validate(): speculative rollback settings', () {
@@ -1503,6 +1531,7 @@ void main() {
       'batchSize': p.batchSize,
       'microBatchSize': p.microBatchSize,
       'maxParallelSequences': p.maxParallelSequences,
+      'maxParallelGenerations': p.maxParallelGenerations,
       'speculativeRollbackTokenMax': p.speculativeRollbackTokenMax,
       'useMmap': p.useMmap,
       'useMlock': p.useMlock,
@@ -1544,6 +1573,7 @@ void main() {
       batchSize: 256,
       microBatchSize: 64,
       maxParallelSequences: 2,
+      maxParallelGenerations: 4,
       speculativeRollbackTokenMax: 5,
       useMmap: false,
       useMlock: true,
@@ -1620,6 +1650,7 @@ void main() {
         batchSize: 128,
         microBatchSize: 32,
         maxParallelSequences: 3,
+        maxParallelGenerations: 6,
         speculativeRollbackTokenMax: 8,
         useMmap: true,
         useMlock: false,
@@ -1659,6 +1690,7 @@ void main() {
         'batchSize': 128,
         'microBatchSize': 32,
         'maxParallelSequences': 3,
+        'maxParallelGenerations': 6,
         'speculativeRollbackTokenMax': 8,
         'flashAttention': FlashAttention.disabled,
         'kvUnified': false,
@@ -1734,6 +1766,7 @@ void main() {
         #batchSize: 1,
         #microBatchSize: 1,
         #maxParallelSequences: 1,
+        #maxParallelGenerations: 1,
         #speculativeRollbackTokenMax: 0,
         #splitMode: ModelSplitMode.layer,
         #mainGpu: 0,
