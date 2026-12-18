@@ -290,7 +290,8 @@ const params = LlamaCppModelParams(
   slots, so each generation gets `contextSize / N` tokens (rounded up to a
   multiple of 256 by llama.cpp) and `getContextSize()` and
   `LlamaLoadReport.contextSize` report that value; raise `contextSize` by `N`
-  to keep each generation's room. `batchSize` must be at least `N` and
+  to keep each generation's room. A positive `contextSize` below `N` throws
+  `LlamaArgumentException`. `batchSize` must be at least `N` and
   `kvUnified` must not be `true`. A request beyond `N` throws
   `LlamaStateException`. Web llama.cpp, LiteRT-LM, `ComputeDevice.npu` and
   `LlamaReranker` throw `LlamaUnsupportedException` for a value above `1`

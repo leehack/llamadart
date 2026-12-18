@@ -395,6 +395,36 @@ void main() {
       const ModelParams(maxParallelGenerations: 1).validate();
       const ModelParams(maxParallelGenerations: 8).validate();
     });
+
+    test('rejects an explicit context smaller than the slot count', () {
+      const params = ModelParams(contextSize: 2, maxParallelGenerations: 3);
+      expect(
+        params.validate,
+        throwsA(
+          isA<LlamaArgumentException>()
+              .having((e) => e.name, 'name', 'contextSize')
+              .having((e) => e.invalidValue, 'invalidValue', 2)
+              .having(
+                (e) => e.message,
+                'message',
+                'ModelParams.contextSize must be at least '
+                    'maxParallelGenerations=3 (got 2).',
+              ),
+        ),
+      );
+    });
+
+    test(
+      'accepts automatic context sizing and a context equal to the slots',
+      () {
+        for (final contextSize in [0, 3]) {
+          ModelParams(
+            contextSize: contextSize,
+            maxParallelGenerations: 3,
+          ).validate();
+        }
+      },
+    );
   });
 
   group('validate(): speculative rollback settings', () {
