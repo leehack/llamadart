@@ -1,34 +1,43 @@
 import '../../../../server_engine/server_engine.dart';
 
-/// Coordinates single-flight generation and cancellation.
+/// Coordinates concurrent chat requests and exclusive inference requests.
 class GenerationGate {
   final EngineCancellationPort _engine;
+  final int _capacity;
 
-  bool _isGenerating = false;
+  int _occupiedSlots = 0;
 
-  /// Creates a gate bound to one [EngineCancellationPort].
-  GenerationGate(this._engine);
+  /// Creates a gate with [capacity] slots on one engine.
+  GenerationGate(this._engine, {required int capacity}) : _capacity = capacity {
+    if (capacity < 1) {
+      throw ArgumentError.value(capacity, 'capacity', 'Must be at least 1.');
+    }
+  }
 
-  /// Whether a generation is currently active.
-  bool get isGenerating => _isGenerating;
+  /// Whether every generation slot is occupied or reserved.
+  bool get isFull => _occupiedSlots == _capacity;
 
-  /// Attempts to acquire the generation slot.
-  bool tryAcquire() {
-    if (_isGenerating) {
+  /// Attempts to acquire one slot, or reserves all slots for exclusive work.
+  bool tryAcquire({bool exclusive = false}) {
+    final slots = exclusive ? _capacity : 1;
+    if (_occupiedSlots > _capacity - slots) {
       return false;
     }
 
-    _isGenerating = true;
+    _occupiedSlots += slots;
     return true;
   }
 
-  /// Releases the generation slot.
-  ///
-  /// When [cancel] is true, also forwards a cancellation signal to the engine.
-  void release({bool cancel = true}) {
-    if (cancel) {
-      _engine.cancelGeneration();
+  /// Releases the slots reserved by a successful acquisition.
+  void release({bool exclusive = false}) {
+    try {
+      // A parallel request relies on subscription cancellation because the
+      // engine-wide signal would also cancel its peers.
+      if (_capacity == 1 && !exclusive) {
+        _engine.cancelGeneration();
+      }
+    } finally {
+      _occupiedSlots -= exclusive ? _capacity : 1;
     }
-    _isGenerating = false;
   }
 }

@@ -39,7 +39,6 @@ Public APIs are exported directly from `lib/llamadart_server.dart`.
 
 ## Limitations
 
-- Supports a single generation at a time (returns 429 while busy)
 - Supports `n = 1` only
 - Function tools follow the standard client-managed Chat Completions flow: the
   server returns `tool_calls`, your client executes them, then submits the
@@ -81,9 +80,25 @@ Optional flags:
 - `--host` (default: `127.0.0.1`)
 - `--port` (default: `8080`)
 - `--api-key` (optional)
-- `--context-size` (default: `16384`)
+- `--context-size` (default: `16384` tokens per generation)
+- `--max-parallel-generations` (default: `1` concurrent chat request)
 - `--gpu-layers` (default: `999`)
 - `--log` (enable verbose Dart + HTTP request logs; native logs stay error-only)
+
+### Concurrent requests
+
+Use `--max-parallel-generations N` with a supported native llama.cpp
+decoder-only GGUF model to serve up to `N` chat requests concurrently,
+including streaming requests. The server requests `--context-size` times `N`
+tokens from llama.cpp to preserve the context budget per chat. With
+`--context-size 0`, llama.cpp chooses the total budget and splits it across
+the slots.
+
+Chat requests return `429 server_busy` when all slots are occupied.
+Embeddings require exclusive access and return `429 server_busy` whenever
+another chat or embedding request is active. While an embedding is active,
+it reserves all chat slots. `/healthz` reports `busy: true` when every chat
+slot is occupied or reserved.
 
 ### Exit codes
 

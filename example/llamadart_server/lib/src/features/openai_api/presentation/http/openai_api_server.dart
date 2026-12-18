@@ -57,12 +57,14 @@ class OpenAiApiServer {
     generationGate: _generationGate,
   );
 
-  /// Creates a server wrapper around [engine].
+  /// Creates a server wrapper around [engine]. [maxParallelGenerations] must
+  /// match the engine's configured generation capacity.
   OpenAiApiServer({
     required this.engine,
     required this.modelId,
     this.apiKey,
     this.enableRequestLogs = false,
+    int maxParallelGenerations = 1,
     int? modelCreated,
   }) : modelCreated =
            modelCreated ?? DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -73,7 +75,10 @@ class OpenAiApiServer {
        ),
        _chatCompletionService = ChatCompletionService(engine: engine),
        _embeddingsService = EmbeddingsService(engine: engine),
-       _generationGate = GenerationGate(engine);
+       _generationGate = GenerationGate(
+         engine,
+         capacity: maxParallelGenerations,
+       );
 
   /// Builds and configures a [RelicApp] instance.
   RelicApp buildApp() {

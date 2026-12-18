@@ -62,7 +62,8 @@ Future<void> loadServerModelSource(
   await loader(
     source,
     modelParams: ModelParams(
-      contextSize: config.contextSize,
+      contextSize: config.contextSize * config.maxParallelGenerations,
+      maxParallelGenerations: config.maxParallelGenerations,
       gpuLayers: config.gpuLayers,
     ),
     onProgress: _writeModelLoadProgress,

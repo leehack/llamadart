@@ -54,6 +54,9 @@ Map<String, dynamic> buildChatPaths({
           },
           '429': <String, dynamic>{
             r'$ref': '#/components/responses/RateLimitError',
+            'description':
+                'All generation slots are occupied, or an embedding '
+                'request has exclusive access. Retry shortly.',
           },
           '500': <String, dynamic>{
             r'$ref': '#/components/responses/ServerError',

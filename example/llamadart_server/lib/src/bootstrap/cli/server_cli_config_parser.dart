@@ -12,16 +12,33 @@ ServerCliConfig parseServerCliConfig(ArgResults results) {
     throw ArgumentError('Invalid --host value: $host');
   }
 
+  final contextSize = _parseIntOption(
+    results['context-size'] as String,
+    'context-size',
+  );
+  final maxParallelGenerations = int.tryParse(
+    results['max-parallel-generations'] as String,
+  );
+  if (maxParallelGenerations == null || maxParallelGenerations < 1) {
+    throw ArgumentError(
+      '`max-parallel-generations` must be a positive integer.',
+    );
+  }
+  if (contextSize > 0xffffffff ~/ maxParallelGenerations) {
+    throw ArgumentError(
+      '`context-size` times `max-parallel-generations` must fit in an '
+      'unsigned 32-bit context size.',
+    );
+  }
+
   return ServerCliConfig(
     modelInput: results['model'] as String,
     modelId: results['model-id'] as String,
     address: address,
     port: _parseIntOption(results['port'] as String, 'port'),
     apiKey: results['api-key'] as String?,
-    contextSize: _parseIntOption(
-      results['context-size'] as String,
-      'context-size',
-    ),
+    contextSize: contextSize,
+    maxParallelGenerations: maxParallelGenerations,
     gpuLayers: _parseIntOption(results['gpu-layers'] as String, 'gpu-layers'),
     enableDartLogs: results['log'] as bool,
   );

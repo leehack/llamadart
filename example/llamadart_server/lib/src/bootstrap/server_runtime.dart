@@ -16,6 +16,7 @@ Future<void> runServerFromConfig(ServerCliConfig config) async {
       modelId: config.modelId,
       apiKey: config.apiKey,
       enableRequestLogs: config.enableDartLogs,
+      maxParallelGenerations: config.maxParallelGenerations,
     );
 
     final server = await apiServer.buildApp().serve(

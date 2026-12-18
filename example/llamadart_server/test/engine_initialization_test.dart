@@ -11,6 +11,8 @@ void main() {
         'hf://unsloth/Qwen3.6-27B-GGUF/Qwen3.6-27B-UD-Q4_K_XL.gguf',
         '--context-size',
         '8192',
+        '--max-parallel-generations',
+        '3',
         '--gpu-layers',
         '42',
       ]),
@@ -38,7 +40,8 @@ void main() {
     expect(loadedSource!.kind, ModelSourceKind.huggingFace);
     expect(loadedSource!.repoId, 'unsloth/Qwen3.6-27B-GGUF');
     expect(loadedSource!.filePath, 'Qwen3.6-27B-UD-Q4_K_XL.gguf');
-    expect(loadedParams!.contextSize, 8192);
+    expect(loadedParams!.contextSize, 24576);
+    expect(loadedParams!.maxParallelGenerations, 3);
     expect(loadedParams!.gpuLayers, 42);
     expect(progressCallback, isNotNull);
   });
