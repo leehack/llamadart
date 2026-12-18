@@ -22,6 +22,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Feature | What you get | Guide |
 | --- | --- | --- |
 | Chat and text generation | Streaming replies, multi-turn `ChatSession`, cancellable tasks | [Generation and streaming](https://llamadart.leehack.com/docs/guides/generation-and-streaming) |
+| Parallel generation | Up to N chats share one llama.cpp context and decode batch, native only | [Parallel generations](https://llamadart.leehack.com/docs/guides/generation-and-streaming#parallel-generations) |
 | Sampler controls | Typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat, DRY and logit bias on capable llama.cpp runtimes | [Runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters#sampler-controls) |
 | Browser-held GGUF files | Load a model, ordered shards, a projector or a speculative draft from browser files and OPFS handles | [Load browser files](https://llamadart.leehack.com/docs/guides/model-lifecycle#load-from-browser-files) |
 | Structured output | JSON constrained to a schema | [Structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) |

@@ -197,6 +197,14 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// `LlamaUnsupportedException`.
   final bool supportsInfill;
 
+  /// Whether the loaded runtime runs several generations at once on one
+  /// context when the load sets `ModelParams.maxParallelGenerations` above 1.
+  ///
+  /// True on native llama.cpp with a decoder-only model, except on
+  /// `ComputeDevice.npu` (OpenVINO or Hexagon). Other runtimes throw
+  /// `LlamaUnsupportedException` for a load that sets the option.
+  final bool supportsParallelGeneration;
+
   /// The strategies that [GenerationParams.speculativeDecodingConfig] can use.
   ///
   /// [SpeculativeDecodingStrategy.backendDefault] also stands for the
@@ -259,6 +267,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsContextShift = false,
     this.supportsTokenPromptGeneration = false,
     this.supportsInfill = false,
+    this.supportsParallelGeneration = false,
     this.speculativeDecodingStrategies = const <SpeculativeDecodingStrategy>{},
     this.toolResultMedia = const <LlamaToolResultMedia>{},
   });

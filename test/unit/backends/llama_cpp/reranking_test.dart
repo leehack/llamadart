@@ -157,6 +157,26 @@ void main() {
       expect(service.rerank(explicit, 'q', ['a']).scores.single, hasLength(2));
     },
   );
+  test('explicit load refuses parallel generation slots', () {
+    load(pooling: 1);
+    expect(
+      () => service.createRerankingContext(
+        1,
+        const ModelParams(
+          gpuLayers: 0,
+          contextSize: 128,
+          maxParallelGenerations: 2,
+        ),
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('maxParallelGenerations=2'),
+        ),
+      ),
+    );
+  });
   test('explicit load rejects a normal model without a classifier head', () {
     final path = '${dir.path}/ordinary.gguf';
     writeSyntheticLlamaGguf(path);
@@ -165,6 +185,21 @@ void main() {
     expect(
       () => service.createRerankingContext(model, params),
       throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+  test('owning public loader refuses parallel generation slots', () async {
+    await expectLater(
+      LlamaReranker.load(
+        LlamaModel(ModelSource.path('${dir.path}/unused.gguf')),
+        params: const LlamaCppModelParams(maxParallelGenerations: 2),
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('maxParallelGenerations=2'),
+        ),
+      ),
     );
   });
   test(

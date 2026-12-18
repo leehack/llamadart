@@ -2251,6 +2251,43 @@ Future<void> main(List<String> args) async {
     );
 
     test(
+      'requires a model and wires the native parallel generation scenario',
+      () async {
+        final missing = await runLocalE2e(
+          const ['--scenario', 'native-parallel-generation', '--dry-run'],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(missing.exitCode, 64);
+        final result = await runLocalE2e(
+          const [
+            '--scenario',
+            'native-parallel-generation',
+            '--model-path',
+            '/model.gguf',
+            '--backend',
+            'metal',
+            '--dry-run',
+          ],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          contains('PARALLEL_GENERATION_MODEL=/model.gguf'),
+        );
+        expect(result.stdout, contains('PARALLEL_GENERATION_BACKEND=metal'));
+        expect(
+          result.stdout,
+          contains(
+            'test/e2e/backends/llama_cpp_parallel_generation_e2e_test.dart',
+          ),
+        );
+      },
+    );
+
+    test(
       'requires a model and wires the native exit teardown scenario',
       () async {
         final missing = await runLocalE2e(

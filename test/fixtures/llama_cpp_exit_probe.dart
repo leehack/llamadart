@@ -6,7 +6,9 @@
 // `lfm3-audio`, `soprano`, `chatterbox`, `pocket-tts`) and exits during
 // synthesis. `quit-disposing` exits
 // `EXIT_PROBE_DISPOSE_DELAY_US` microseconds (default 1000) after the owning
-// isolate starts to dispose.
+// isolate starts to dispose. The `-parallel-generating` scenarios load with
+// `ModelParams.maxParallelGenerations` 3 and end with all three generations
+// decoding in one shared batch.
 //
 // The `host-shutdown-` scenarios dispose engines in a separate owning isolate
 // and await its actual exit notification before C exit. The loading scenario
@@ -37,6 +39,8 @@ import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 
 import '../support/cooperative_exit_probe.dart';
+
+const _parallelSlots = 3;
 
 const _messages = [
   LlamaChatMessage.fromText(
@@ -142,6 +146,12 @@ Future<void> main(List<String> args) async {
     case 'quit-generating':
       await _firstToken(await _load(modelPath));
       _quit(scenario);
+    case 'quit-parallel-generating':
+      final engine = await _load(modelPath, slots: _parallelSlots);
+      await Future.wait([
+        for (var i = 0; i < _parallelSlots; i++) _firstToken(engine),
+      ]);
+      _quit(scenario);
     case 'throw-generating':
       await _firstToken(await _load(modelPath));
       _reached(scenario);
@@ -168,7 +178,10 @@ Future<void> main(List<String> args) async {
 
 Future<void> _cooperativeShutdown((SendPort, List<String>) message) async {
   final (completed, [scenario, modelPath]) = message;
-  final loading = _load(modelPath);
+  final loading = _load(
+    modelPath,
+    slots: scenario == 'host-shutdown-parallel-generating' ? _parallelSlots : 1,
+  );
   if (scenario == 'host-shutdown-loading') {
     // A shutdown requested during load must await the pending load, then
     // dispose its worker. The native load itself is synchronous.
@@ -184,6 +197,20 @@ Future<void> _cooperativeShutdown((SendPort, List<String>) message) async {
           engine.create(_messages, params: _tokens(512)),
           engine.dispose,
         );
+      case 'host-shutdown-parallel-generating':
+        final failures = <Object>[];
+        final others = [
+          for (var i = 1; i < _parallelSlots; i++)
+            _firstToken(engine, onError: failures.add),
+        ];
+        await disposeAfterProbeGenerationStarts(
+          engine.create(_messages, params: _tokens(512)),
+          () async {
+            await Future.wait(others);
+            await engine.dispose();
+          },
+        );
+        if (failures.isNotEmpty) throw failures.first;
       case 'host-shutdown-loading':
         break;
       default:
@@ -238,14 +265,15 @@ GenerationParams _tokens(int count) => GenerationParams(
   streamBatchByteThreshold: 1,
 );
 
-Future<LlamaEngine> _load(String modelPath) async {
+Future<LlamaEngine> _load(String modelPath, {int slots = 1}) async {
   final requested =
       Platform.environment['EXIT_TEARDOWN_BACKEND'] ??
       (Platform.isLinux ? 'cpu' : null);
   final engine = await LlamaEngine.load(
     LlamaModel(ModelSource.path(modelPath)),
     params: ModelParams(
-      contextSize: 2048,
+      contextSize: 2048 * slots,
+      maxParallelGenerations: slots,
       preferredBackend: requested == null
           ? GpuBackend.auto
           : GpuBackend.values.byName(requested.toLowerCase()),
@@ -262,11 +290,14 @@ Future<LlamaEngine> _load(String modelPath) async {
 }
 
 // Leaves the generation running: cancelling the subscription would stop it.
-Future<void> _firstToken(LlamaEngine engine) {
+Future<void> _firstToken(
+  LlamaEngine engine, {
+  void Function(Object error)? onError,
+}) {
   final first = Completer<void>();
   engine.create(_messages, params: _tokens(512)).listen((_) {
     if (!first.isCompleted) first.complete();
-  });
+  }, onError: onError);
   return first.future;
 }
 

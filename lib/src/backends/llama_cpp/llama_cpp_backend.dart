@@ -96,6 +96,7 @@ class NativeLlamaBackend
   final Allocator _cancelFlagAllocator;
   final Set<_ActiveGeneration> _activeGenerations = <_ActiveGeneration>{};
   _QueuedGeneration? _queuedGeneration;
+  final Map<int, int> _generationSlots = <int, int>{};
   final Set<int> _stalePerformanceContexts = <int>{};
   bool _textToSpeechActive = false;
   bool _textToSpeechCancelRequested = false;
@@ -280,6 +281,7 @@ class NativeLlamaBackend
     _sendPort = null;
     _isReady = false;
     _activeModelHandle = null;
+    _generationSlots.clear();
     final failure = _workerFailure = LlamaStateException(
       'The llama.cpp worker exited unexpectedly. Its model and context '
       'handles are no longer usable. Dispose this backend and create a '
@@ -688,6 +690,7 @@ class NativeLlamaBackend
       throw Exception("Unknown response during context creation");
     }
     final contextHandle = res.handle;
+    _generationSlots[contextHandle] = params.maxParallelGenerations;
     await applyModelParamsLoras(
       params.loras,
       apply: (lora) => setLoraAdapter(contextHandle, lora.path, lora.scale),
@@ -704,6 +707,7 @@ class NativeLlamaBackend
     _dispatchRequest(rp, ContextFreeRequest(contextHandle, rp.sendPort));
     final res = await _receiveResponse(rp);
     _expectDoneResponse(res, 'context free');
+    _generationSlots.remove(contextHandle);
     _stalePerformanceContexts.remove(contextHandle);
   }
 
@@ -811,13 +815,24 @@ class NativeLlamaBackend
         ),
       );
     }
-    if (_queuedGeneration != null || _hasUncancelledGeneration) {
-      return Stream<List<int>>.error(
-        LlamaStateException(
-          'llama.cpp generation is already in progress. Cancel it or wait '
-          'for its stream to end before starting another.',
-        ),
-      );
+    final slots = _generationSlots[contextHandle] ?? 1;
+    if (slots > 1) {
+      if (_queuedGeneration != null ||
+          _hasUncancelledGenerationOutside(contextHandle)) {
+        return Stream<List<int>>.error(_generationInProgress());
+      }
+      if (_uncancelledGenerationsOn(contextHandle) >= slots) {
+        return Stream<List<int>>.error(
+          LlamaStateException(
+            'llama.cpp already runs maxParallelGenerations=$slots '
+            'generations on this context. Cancel one or wait for a stream '
+            'to end before starting another, or load with a larger '
+            'maxParallelGenerations.',
+          ),
+        );
+      }
+    } else if (_queuedGeneration != null || _hasUncancelledGeneration) {
+      return Stream<List<int>>.error(_generationInProgress());
     }
 
     late final StreamController<List<int>> controller;
@@ -840,7 +855,8 @@ class NativeLlamaBackend
       );
     }
 
-    if (_activeGenerations.isEmpty) {
+    if (_activeGenerations.isEmpty ||
+        (slots > 1 && !_hasGenerationOutside(contextHandle))) {
       start();
       return stream;
     }
@@ -867,6 +883,30 @@ class NativeLlamaBackend
 
   bool get _hasUncancelledGeneration =>
       _activeGenerations.any((generation) => !generation.cancelFlag.isRaised);
+
+  int _uncancelledGenerationsOn(int contextHandle) => _activeGenerations
+      .where(
+        (generation) =>
+            generation.contextHandle == contextHandle &&
+            !generation.cancelFlag.isRaised,
+      )
+      .length;
+
+  bool _hasGenerationOutside(int contextHandle) => _activeGenerations.any(
+    (generation) => generation.contextHandle != contextHandle,
+  );
+
+  bool _hasUncancelledGenerationOutside(int contextHandle) =>
+      _activeGenerations.any(
+        (generation) =>
+            generation.contextHandle != contextHandle &&
+            !generation.cancelFlag.isRaised,
+      );
+
+  LlamaStateException _generationInProgress() => LlamaStateException(
+    'llama.cpp generation is already in progress. Cancel it or wait '
+    'for its stream to end before starting another.',
+  );
 
   void _startQueuedGeneration() {
     final queued = _queuedGeneration;
@@ -1734,6 +1774,7 @@ class NativeLlamaBackend
         generation.free();
       }
       _queuedGeneration?.close();
+      _generationSlots.clear();
       _stalePerformanceContexts.clear();
       textToSpeechCancelFlag?.free();
       activeAsrSession?._freeCancelFlagAfterWorkerExit();

@@ -15,6 +15,7 @@ const _llamaCppGeneration = BackendGenerationCapabilities(
   ignoreEos: true,
   samplerControls: {SamplerControl.frequencyPenalty, SamplerControl.logitBias},
   tokenLogprobs: true,
+  parallelGeneration: true,
   speculativeDecodingStrategies: <SpeculativeDecodingStrategy>{
     SpeculativeDecodingStrategy.ngramMod,
     SpeculativeDecodingStrategy.mtp,
@@ -152,6 +153,7 @@ void main() {
     expect(capabilities.supportsPenalty, isFalse);
     expect(capabilities.supportsTokenLogprobs, isFalse);
     expect(capabilities.supportsContextShift, isFalse);
+    expect(capabilities.supportsParallelGeneration, isFalse);
     expect(capabilities.speculativeDecodingStrategies, isEmpty);
   });
 
@@ -188,6 +190,7 @@ void main() {
     expect(textOnly.supportsIgnoreEos, isTrue);
     expect(textOnly.samplerControls, _llamaCppGeneration.samplerControls);
     expect(textOnly.supportsTokenLogprobs, isTrue);
+    expect(textOnly.supportsParallelGeneration, isTrue);
     expect(
       textOnly.speculativeDecodingStrategies,
       _llamaCppGeneration.speculativeDecodingStrategies,
@@ -252,6 +255,7 @@ void main() {
     expect(capabilities.supportsIgnoreEos, isFalse);
     expect(capabilities.samplerControls, isEmpty);
     expect(capabilities.supportsTokenLogprobs, isFalse);
+    expect(capabilities.supportsParallelGeneration, isFalse);
     expect(
       capabilities.speculativeDecodingStrategies,
       _liteRtLmNativeGeneration.speculativeDecodingStrategies,

@@ -73,6 +73,7 @@ void llamaCppEnsureNpuLoadParamsSupported(
         'splitMode=${params.splitMode.name}',
       if (params.moeCacheBytes > 0) 'moeCacheBytes',
       if (params.maxParallelSequences > 1) 'maxParallelSequences',
+      if (params.maxParallelGenerations > 1) 'maxParallelGenerations',
       if (params.loadMtp) 'loadMtp',
       if (params.speculativeRollbackTokenMax > 0) 'speculativeRollbackTokenMax',
     ];
@@ -157,6 +158,13 @@ void _ensureHexagonLoadParamsSupported(ModelParams params) {
     throw LlamaUnsupportedException(
       'ModelParams.moeCacheBytes is not supported with ComputeDevice.npu on '
       'llama.cpp: Qualcomm Hexagon NPU runs without GPU MoE buffer caches.',
+    );
+  }
+  if (params.maxParallelGenerations > 1) {
+    throw LlamaUnsupportedException(
+      'ModelParams.maxParallelGenerations is not supported with '
+      'ComputeDevice.npu on llama.cpp: Qualcomm Hexagon NPU runs one '
+      'generation at a time. Leave it at 1.',
     );
   }
 }

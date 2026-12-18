@@ -38,6 +38,7 @@ void main() {
     batchSize: 256,
     microBatchSize: 64,
     maxParallelSequences: 2,
+    maxParallelGenerations: 3,
     speculativeRollbackTokenMax: 4,
     useMmap: false,
     useMlock: true,
@@ -220,6 +221,7 @@ void main() {
         'moeCacheBytes',
         'gpuMemoryFit',
         ...ropeFields,
+        'maxParallelGenerations',
       ]);
       expect(
         unsupported(
@@ -250,6 +252,31 @@ void main() {
     test('applies the WebGPU memory hints', () {
       expect(unsupported(webGpuHints, LlamaRuntime.llamaCpp, web: true), []);
     });
+
+    test('names maxParallelGenerations and why it stays 1', () {
+      const params = ModelParams(maxParallelGenerations: 2);
+      expect(unsupported(params, LlamaRuntime.llamaCpp, web: true), [
+        'maxParallelGenerations',
+      ]);
+      expect(unsupported(params, LlamaRuntime.llamaCpp, web: false), isEmpty);
+      expect(
+        () => checkModelParamsSupportedBy(
+          params,
+          LlamaRuntime.llamaCpp,
+          web: true,
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('maxParallelGenerations'),
+              contains('one generation at a time'),
+            ),
+          ),
+        ),
+      );
+    });
   });
 
   group('native LiteRT-LM', () {
@@ -271,6 +298,7 @@ void main() {
         'batchSize',
         'microBatchSize',
         'maxParallelSequences',
+        'maxParallelGenerations',
         'speculativeRollbackTokenMax',
         'useMmap=false',
         'useMlock',
@@ -347,6 +375,29 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    test('rejects maxParallelGenerations on both LiteRT-LM targets', () {
+      const params = ModelParams(maxParallelGenerations: 2);
+      for (final web in [false, true]) {
+        expect(unsupported(params, LlamaRuntime.liteRtLm, web: web), [
+          'maxParallelGenerations',
+        ]);
+        expect(
+          () => checkModelParamsSupportedBy(
+            params,
+            LlamaRuntime.liteRtLm,
+            web: web,
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              contains('maxParallelGenerations'),
+            ),
+          ),
+        );
+      }
     });
   });
 

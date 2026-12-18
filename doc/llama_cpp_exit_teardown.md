@@ -213,6 +213,16 @@ freeing the context. The sampler chains and batch remain held at the session
 stage for forced worker exit. The worker terminal response is the last point
 at which a generation's cancel flag must remain allocated.
 
+`NativeLlamaBackend` admits up to `ModelParams.maxParallelGenerations`
+uncancelled generations on such a context, and a request beyond that fails
+before any flag is allocated. It holds one cancel flag per admitted
+generation. Cancelling a subscription raises only its own flag, so the other
+slots keep decoding; `cancelGeneration()` and disposal raise every flag.
+Each flag is freed once, on its own terminal response, or when the worker's
+exit shows that nothing reads it any more: disposal and an unexpected worker
+exit free all that remain. A cancelled generation keeps counting against the
+scheduler's slots, not the admission limit, until the worker ends it.
+
 ## An exit during the last free
 
 `llama_dart_exit_free` takes an object out of the registry before it has
@@ -591,8 +601,13 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   a context's batch and sampler chain once.
 - `native-exit-teardown` in `doc/testing_matrix.md`: local-only process exits
   on Metal, including a C `exit` while a service with a projector disposes,
+  while three parallel generations share one decode batch
+  (`quit-parallel-generating`, `host-shutdown-parallel-generating` on Linux),
   and the exit teardown while the guarded end-of-generation read is in
   flight (`quit-eog-read`).
+- `test/integration/parallel_generation_test.dart` and the parallel group of
+  `llama_cpp_backend_test.dart`: with every slot running, `dispose()` and a
+  worker exit free each cancel flag once, and one cancel raises one flag.
 - `chat-app-macos-quit` in `doc/testing_matrix.md`: local-only Flutter macOS
   quits with a llama.cpp model and, when their files are set, an image model
   and a decision head idle on Metal and nothing disposed, through a Quit

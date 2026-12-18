@@ -208,6 +208,23 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'stream-forwarding changes. Repeat with --backend metal on macOS.',
   ),
   TestMatrixRow(
+    id: 'native-parallel-generation',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'native GGUF ModelParams.maxParallelGenerations: the split context '
+        'size, concurrent create calls that finish with their own usage, '
+        'cancel isolation, the overflow refusal, cancelGeneration and the '
+        'aggregate-over-solo token rate',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'native-parallel-generation --model-path <chat.gguf> --backend cpu',
+    useWhen:
+        'Parallel generation, sequence scheduler or backend admission '
+        'changes. Repeat with --backend metal on macOS, and with vulkan or '
+        'cuda on Linux.',
+  ),
+  TestMatrixRow(
     id: 'native-exit-teardown',
     tier: 'targeted',
     mode: 'local-only',
@@ -216,7 +233,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'the model-owning isolate exit before C exit; macOS Metal process '
         'ends with llama.cpp objects alive: C exit '
         'through FFI with a model idle, generating or loading and optionally '
-        'with a projector or a decision head, an unhandled error while '
+        'with a projector or a decision head, three parallel generations, an '
+        'unhandled error while '
         'generating or loading, an isolate killed inside a load, an '
         'isolate that ends without freeing, and teardown during the guarded '
         'end-of-generation read; not a Flutter quit and not an exit during '

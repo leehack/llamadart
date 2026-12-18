@@ -27,6 +27,7 @@ await engine.setModel(
     batchSize: 0,
     microBatchSize: 0,
     maxParallelSequences: 1,
+    maxParallelGenerations: 1,
   ),
 );
 ```
@@ -284,6 +285,16 @@ const params = LlamaCppModelParams(
   ([Image input exceeds `n_ubatch`](../troubleshooting/common-issues#image-input-exceeds-n_ubatch)).
 - `maxParallelSequences`: max sequence slots (`n_seq_max`) for parallel
   sequence workloads (for example, batched embeddings).
+- `maxParallelGenerations` (native llama.cpp): how many generations run at the
+  same time on one context; default `1`. `contextSize` is split across the
+  slots, so each generation gets `contextSize / N` tokens (rounded up to a
+  multiple of 256 by llama.cpp) and `getContextSize()` and
+  `LlamaLoadReport.contextSize` report that value; raise `contextSize` by `N`
+  to keep each generation's room. `batchSize` must be at least `N` and
+  `kvUnified` must not be `true`. A request beyond `N` throws
+  `LlamaStateException`. Web llama.cpp, LiteRT-LM, `ComputeDevice.npu` and
+  `LlamaReranker` throw `LlamaUnsupportedException` for a value above `1`
+  ([Parallel generations](../guides/generation-and-streaming#parallel-generations)).
 - `loadMtp` (llama.cpp, native and WebGPU): load MTP tensors embedded in the
   target GGUF. Defaults to `false` because the tensors cost memory; set it to
   `true` when `SpeculativeDecodingConfig.mtp(...)` runs without a

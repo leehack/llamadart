@@ -29,6 +29,7 @@ List<String> modelParamsUnsupportedBy(
       if (params.gpuMemoryFit != null) 'gpuMemoryFit',
       ..._ropeOverrideFields(params),
       if (params.poolingType != null) 'poolingType',
+      if (params.maxParallelGenerations != 1) 'maxParallelGenerations',
     ] else ...[
       if (params.preferMemory64 != null) 'preferMemory64',
       if (params.modelBytesHint != null) 'modelBytesHint',
@@ -51,6 +52,7 @@ List<String> modelParamsUnsupportedBy(
     if (params.batchSize > 0) 'batchSize',
     if (params.microBatchSize > 0) 'microBatchSize',
     if (params.maxParallelSequences != 1) 'maxParallelSequences',
+    if (params.maxParallelGenerations != 1) 'maxParallelGenerations',
     if (params.speculativeRollbackTokenMax != 0) 'speculativeRollbackTokenMax',
     if (!params.useMmap) 'useMmap=false',
     if (params.useMlock) 'useMlock',
@@ -149,8 +151,9 @@ String unsupportedModelParamsMessage(
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
           'the Web runtime neither memory-maps nor locks model weights, keeps '
           'MoE experts in host memory, nor fits a load to free GPU memory. '
-          'The bridge takes no RoPE scaling type, YaRN or pooling overrides. '
-          'Leave them unset for this model.',
+          'The bridge takes no RoPE scaling type, YaRN or pooling overrides, '
+          'and runs one generation at a time, so maxParallelGenerations stays '
+          '1. Leave them unset for this model.',
     (LlamaRuntime.liteRtLm, false) =>
       'LiteRtLmBackend does not support llama.cpp-specific ModelParams: '
           '$fields. Supported LiteRT-LM load options are contextSize, '

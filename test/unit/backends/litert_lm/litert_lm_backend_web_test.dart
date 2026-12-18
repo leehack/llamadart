@@ -4416,7 +4416,11 @@ void main() {
         await expectLater(
           engine.loadModel(
             'https://example.com/model.litertlm',
-            modelParams: const ModelParams(batchSize: 128, useMlock: true),
+            modelParams: const ModelParams(
+              batchSize: 128,
+              useMlock: true,
+              maxParallelGenerations: 2,
+            ),
           ),
           throwsA(
             isA<LlamaUnsupportedException>().having(
@@ -4426,6 +4430,7 @@ void main() {
                 contains('LiteRtLmBackend web'),
                 contains('batchSize'),
                 contains('useMlock'),
+                contains('maxParallelGenerations'),
               ),
             ),
           ),
@@ -4434,6 +4439,7 @@ void main() {
         expect(engine.isReady, isFalse);
 
         await engine.loadModel('https://example.com/model.litertlm');
+        expect((await engine.capabilities).supportsParallelGeneration, isFalse);
         expect(await engine.generate('hello').join(), 'Hello');
       } finally {
         await engine.dispose();

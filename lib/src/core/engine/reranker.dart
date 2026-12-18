@@ -43,6 +43,12 @@ final class LlamaReranker {
           'The owning reranker loader accepts a text-only classifier without LoRA adapters or a multimodal projector.',
         );
       }
+      if (params.maxParallelGenerations > 1) {
+        throw LlamaUnsupportedException(
+          'Reranking is unavailable with maxParallelGenerations='
+          '${params.maxParallelGenerations}. Use maxParallelGenerations=1.',
+        );
+      }
       await engine.setModel(model, params: params);
       await engine.initializeRerankingContext(params);
       return LlamaReranker._owned(engine);

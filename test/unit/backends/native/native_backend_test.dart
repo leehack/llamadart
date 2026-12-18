@@ -576,6 +576,13 @@ void main() {
         unsupported('maxParallelSequences'),
       );
       expect(
+        () => backend.checkLoad(
+          npu.copyWith(maxParallelGenerations: 2),
+          ModelFormat.gguf,
+        ),
+        unsupported('maxParallelGenerations'),
+      );
+      expect(
         () => backend.checkLoad(npu.copyWith(loadMtp: true), ModelFormat.gguf),
         unsupported('loadMtp'),
       );

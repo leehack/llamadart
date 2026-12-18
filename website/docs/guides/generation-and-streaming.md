@@ -847,7 +847,58 @@ On native llama.cpp and on LiteRT-LM, native and Web, a generation started
 while a cancelled one is still stopping waits for it to stop, then runs.
 `cancelGeneration()` or disposing the engine ends a waiting generation without
 running it. Starting one while another is running and not cancelled, or while
-one is already waiting, throws `LlamaStateException`.
+one is already waiting, throws `LlamaStateException`, unless the load set
+`maxParallelGenerations` ([Parallel generations](#parallel-generations)).
+
+## Parallel generations
+
+An engine runs one generation at a time by default. On native llama.cpp,
+`ModelParams.maxParallelGenerations` lets up to that many generations share
+one context and one batched decode loop, so several chats are served from a
+single loaded model:
+
+```dart
+final engine = await LlamaEngine.load(
+  LlamaModel(ModelSource.path('model.gguf')),
+  params: const LlamaCppModelParams(
+    contextSize: 3 * 4096, // 4096 tokens per generation
+    maxParallelGenerations: 3,
+  ),
+);
+print((await engine.capabilities).supportsParallelGeneration); // true
+
+final alice = ChatSession(engine);
+final bob = ChatSession(engine);
+final replies = await Future.wait([
+  alice.send('Write a haiku about rain.'),
+  bob.send('Write a haiku about snow.'),
+]);
+```
+
+There is no new engine method: start concurrent `generate`, `create` or
+`ChatSession` calls. Each result carries its own `usage`, and cancelling one
+stream's subscription stops only that generation and frees its slot at once.
+`engine.cancelGeneration()` ends all of them.
+
+- `contextSize` is split across the slots, as `llama-server --parallel` does,
+  so KV memory stays about what one context of that size needs. Each
+  generation gets `contextSize / N` tokens, rounded up to a multiple of 256 by
+  llama.cpp; `getContextSize()` and `LlamaLoadReport.contextSize` report that
+  per-generation value.
+- A request beyond `N` running generations throws `LlamaStateException`
+  naming the limit at once. It is not queued: wait for a stream to end, or
+  gate requests in your app.
+- Text requests join the shared decode batches. A request with image, audio or
+  video parts, or with speculative decoding, runs alone once the running
+  generations finish, and drops the reusable prompt prefix of every slot.
+- State save and load, text-to-speech and live speech recognition throw
+  `LlamaUnsupportedException` on such a context; use a second engine with the
+  default for them. `LlamaReranker`, `ComputeDevice.npu`, Web llama.cpp and
+  LiteRT-LM also throw it when the option is above `1`.
+- Co-batched decode steps run with `numberOfThreadsBatch`
+  ([Performance tuning](./performance-tuning)). Output of a co-batched
+  generation equals a solo run on CPU; on a GPU it can differ in the last
+  bits, so do not compare it byte for byte.
 
 ## Tokenization helpers
 

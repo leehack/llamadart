@@ -346,6 +346,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           candidate is BackendTokenPromptGeneration &&
           generation.tokenPromptGeneration,
       supportsInfill: candidate is BackendInfillGeneration && generation.infill,
+      supportsParallelGeneration: generation.parallelGeneration,
       speculativeDecodingStrategies: Set.unmodifiable(
         generation.speculativeDecodingStrategies,
       ),
