@@ -885,9 +885,12 @@ stream's subscription stops only that generation and frees its slot at once.
   generation gets `contextSize / N` tokens, rounded up to a multiple of 256 by
   llama.cpp; `getContextSize()` and `LlamaLoadReport.contextSize` report that
   per-generation value.
-- A request beyond `N` running generations throws `LlamaStateException`
-  naming the limit at once. It is not queued: wait for a stream to end, or
-  gate requests in your app.
+- When all `N` slots hold uncancelled generations, another request
+  immediately throws `LlamaStateException` naming the limit. Wait for a stream
+  to end, cancel a stream, or gate requests in your app. If you share a
+  backend across multiple contexts, an uncancelled generation on another
+  context also causes rejection. One request can queue while a cancelled
+  generation on another context drains.
 - Text requests join the shared decode batches. A request with image, audio or
   video parts, or with speculative decoding, runs alone once the running
   generations finish, and drops the reusable prompt prefix of every slot.

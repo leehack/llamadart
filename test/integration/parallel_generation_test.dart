@@ -110,6 +110,29 @@ void main() {
     serial = await _Loaded.load(_params(1));
   });
 
+  test(
+    'context creation rejects an explicit context smaller than the slots',
+    () async {
+      await expectLater(
+        serial.backend.contextCreate(
+          serial.model,
+          _params(3).copyWith(contextSize: 2),
+        ),
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('contextSize'),
+              contains('maxParallelGenerations=3'),
+              contains('got 2'),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
   for (final slots in [2, 3]) {
     group('maxParallelGenerations: $slots', () {
       late _Loaded parallel;

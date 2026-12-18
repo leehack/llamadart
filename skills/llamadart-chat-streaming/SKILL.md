@@ -121,9 +121,9 @@ modalities and speculative strategies before offering them.
   assembled `toolCalls`, `finishReason`, `usage` and an assistant `message`.
   `engine.complete(messages)` and `session.send('...')` are one-shot
   shorthands; `stream.textDeltas()` yields only non-empty text deltas.
-- One generation at a time per engine: another while one runs (not cancelled)
-  throws `LlamaStateException`; queue in app code. Native llama.cpp loaded with
-  `maxParallelGenerations: N` (`contextSize` split across slots) runs `N`.
+- Native llama.cpp `maxParallelGenerations: N` splits `contextSize` across `N`
+  slots (default `1`). A positive size below `N` throws `LlamaArgumentException`.
+  When uncancelled runs fill the slots, new requests throw `LlamaStateException`; queue them in app code.
 - On native llama.cpp, await text-to-speech (including cancellation) before
   using the same context for generation, embeddings, scoring, state save/load
   or LoRA changes. Overlap throws `LlamaStateException` from speaker-reference

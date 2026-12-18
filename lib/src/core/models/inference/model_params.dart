@@ -479,16 +479,22 @@ class ModelParams {
   /// while the first is running throws `LlamaStateException`. A value `N`
   /// above 1 lets up to `N` generations share one context and one batched
   /// decode loop: start them with concurrent `generate`, `create` or
-  /// `ChatSession` calls on the same engine. A request beyond `N` throws
-  /// `LlamaStateException` naming this limit at once; it is never queued.
+  /// `ChatSession` calls on the same engine. When all `N` slots are occupied
+  /// by uncancelled generations, another request immediately throws
+  /// `LlamaStateException` naming the limit. Cancelling a generation frees
+  /// its admission slot immediately. An uncancelled generation on another
+  /// context of the same backend also causes rejection. One request can
+  /// queue while a cancelled generation on another context drains.
   ///
   /// [contextSize] is split across the `N` slots, as `llama-server
   /// --parallel` does, so KV memory stays about what one context of that size
   /// needs and each generation gets `contextSize / N` tokens, rounded up to
   /// a multiple of 256 by llama.cpp. `LlamaEngine.getContextSize` and
   /// `LlamaLoadReport.contextSize` report that per-generation value. Raise
-  /// [contextSize] by `N` to keep each generation's room. [batchSize] must be at least `N`, [kvUnified] must be
-  /// unset or `false`, and [maxParallelSequences] is raised to `N` when lower.
+  /// [contextSize] by `N` to keep each generation's room. An explicit positive
+  /// [contextSize] below `N` throws `LlamaArgumentException`. [batchSize] must
+  /// be at least `N`, [kvUnified] must be unset or `false`, and
+  /// [maxParallelSequences] is raised to `N` when lower.
   ///
   /// Text requests join the shared batches. A request with image, audio or
   /// video parts, or with speculative decoding, runs alone once the running
@@ -975,6 +981,13 @@ class ModelParams {
         'maxParallelGenerations',
         maxParallelGenerations,
         'must be at least 1',
+      );
+    }
+    if (contextSize > 0 && contextSize < maxParallelGenerations) {
+      throw _invalid(
+        'contextSize',
+        contextSize,
+        'must be at least maxParallelGenerations=$maxParallelGenerations',
       );
     }
     if (speculativeRollbackTokenMax < 0) {
