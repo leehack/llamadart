@@ -1011,6 +1011,51 @@ void main() {
           );
         });
 
+        test('a parallel context rejects a run while another context has an '
+            'uncancelled generation', () async {
+          final other = await startPending();
+          expect(other.contextHandle, isNot(context));
+
+          await expectLater(
+            flagBackend
+                .generate(context, 'ok', const GenerationParams())
+                .drain<void>()
+                .timeout(const Duration(seconds: 2)),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                contains('already in progress'),
+              ),
+            ),
+          );
+          expect(generateRequests(), [other]);
+          expect(allocator.allocated, hasLength(1));
+          expect(flagValue(other), 0);
+        });
+
+        test('a parallel context queues a run until a cancelled generation '
+            'on another context ends', () async {
+          final other = await startPending();
+          flagBackend.cancelGeneration();
+          expect(flagValue(other), 1);
+
+          final next = flagBackend
+              .generate(context, 'ok', const GenerationParams())
+              .toList();
+          await Future<void>.delayed(Duration.zero);
+          expect(generateRequests(), [other]);
+          expect(allocator.allocated, hasLength(1));
+
+          other.sendPort.send(DoneResponse());
+          expect(await next, [
+            [65],
+            [66],
+          ]);
+          expect(generateRequests(), hasLength(2));
+          expect(generateRequests().last.contextHandle, context);
+        });
+
         test('dispose frees every running flag once', () async {
           startPendingOnContext(3);
           await Future<void>.delayed(Duration.zero);

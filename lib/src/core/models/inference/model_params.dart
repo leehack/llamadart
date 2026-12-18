@@ -479,8 +479,12 @@ class ModelParams {
   /// while the first is running throws `LlamaStateException`. A value `N`
   /// above 1 lets up to `N` generations share one context and one batched
   /// decode loop: start them with concurrent `generate`, `create` or
-  /// `ChatSession` calls on the same engine. A request beyond `N` throws
-  /// `LlamaStateException` naming this limit at once; it is never queued.
+  /// `ChatSession` calls on the same engine. When all `N` slots are occupied
+  /// by uncancelled generations, another request immediately throws
+  /// `LlamaStateException` naming the limit. Cancelling a generation frees
+  /// its admission slot immediately. An uncancelled generation on another
+  /// context of the same backend also causes rejection. One request can
+  /// queue while a cancelled generation on another context drains.
   ///
   /// [contextSize] is split across the `N` slots, as `llama-server
   /// --parallel` does, so KV memory stays about what one context of that size
