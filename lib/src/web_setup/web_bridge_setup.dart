@@ -15,14 +15,14 @@ import '../core/exceptions.dart';
 const String webBridgeAssetsRepository = 'leehack/llama-web-bridge-assets';
 
 /// The bridge asset release this llamadart version is qualified against.
-const String webBridgeAssetsTag = 'v0.1.109';
+const String webBridgeAssetsTag = 'v0.1.110';
 
 /// SHA-256 of the exact approved `manifest.json` of [webBridgeAssetsTag].
 ///
 /// The manifest lists the SHA-256 and size of every asset, so pinning its
 /// bytes pins every file the tool writes.
 const String webBridgeManifestSha256 =
-    '6f3fcf259ab0fe3385c975e0c44a99684fe6412effc6cb09f9a2abbde83ea30e';
+    '2470dd65eeff2db3c3b36ba16acd870ce0bc9ca95ad115dcc2e57301a60b5e08';
 
 /// Directory under the app's `web/` directory that receives the assets.
 const String webBridgeAssetsDirName = 'webgpu_bridge';
