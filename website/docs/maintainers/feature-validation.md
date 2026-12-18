@@ -295,7 +295,7 @@ Windows x64. This uses the separate embedding engine with a compatible
 bundle.
 
 LiteRT-LM Web embedding loads are refused on the unqualified
-`@litert-lm/core@0.20.1`. Both Web routes created embedding engines on 0.20.0
+`@litert-lm/core@0.21.0`. Both Web routes created embedding engines on 0.20.0
 and missed the native CPU parity gate with EmbeddingGemma-2. See the
 [per-input comparison](https://github.com/leehack/llamadart/blob/main/doc/multimodal_embeddings_litert.md).
 See the [basic app](../examples/basic-app#run) for the native CPU recipe and

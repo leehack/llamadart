@@ -496,7 +496,7 @@ def main() -> int:
           typeof window.__llamadartLiteRtLmModuleUrl === 'string' &&
           window.__llamadartLiteRtLmModuleUrl.length > 0
             ? window.__llamadartLiteRtLmModuleUrl
-            : 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
+            : 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
         const moduleSource = [
           'import * as mod from ' + JSON.stringify(originalModuleUrl) + ';',
           'const summarizeSettings = (settings) => {{',
@@ -504,6 +504,8 @@ def main() -> int:
           '  return {{',
           '    model: settings?.model,',
           '    backend: settings?.backend,',
+          '    maxNumTokens: settings?.maxNumTokens,',
+          '    modelCache: settings?.modelCache,',
           '    mainExecutorSettings: mainExecutorSettings ? {{',
           '      maxNumTokens: mainExecutorSettings.maxNumTokens,',
           '      samplerBackend: mainExecutorSettings.samplerBackend,',
@@ -514,13 +516,16 @@ def main() -> int:
           '}};',
           'const wrapConversation = (conversation) => new Proxy(conversation, {{',
           '  get(target, prop, receiver) {{',
-          '    if (prop === "sendMessageStreaming") {{',
-          '      return function(prompt) {{',
+          '    const value = Reflect.get(target, prop, receiver);',
+          '    if ((prop === "sendMessageStream" || prop === "sendMessageStreaming") &&',
+          '        typeof value === "function") {{',
+          '      return function(...args) {{',
+          '        const [prompt] = args;',
           '        globalThis.__llamadartRealLiteRtLmLastResponse = null;',
           '        globalThis.__llamadartRealLiteRtLmLastError = null;',
           '        globalThis.__llamadartRealLiteRtLmLastPrompt = String(prompt ?? "");',
           '        globalThis.__llamadartRealLiteRtLmLastChunks = [];',
-          '        const stream = target.sendMessageStreaming(prompt);',
+          '        const stream = Reflect.apply(value, target, args);',
           '        if (stream && typeof stream.tee === "function") {{',
           '          const branches = stream.tee();',
           '          globalThis.__llamadartRealLiteRtLmCapture(branches[1]);',
@@ -529,7 +534,6 @@ def main() -> int:
           '        return stream;',
           '      }};',
           '    }}',
-          '    const value = Reflect.get(target, prop, receiver);',
           '    return typeof value === "function" ? value.bind(target) : value;',
           '  }}',
           '}});',

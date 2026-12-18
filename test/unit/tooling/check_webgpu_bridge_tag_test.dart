@@ -1418,7 +1418,6 @@ void main() {
     // The helpers install their wrapper before index.html runs, so their own
     // default is the module a smoke or benchmark loads.
     for (final path in const <String>[
-      'packages/genkit_llamadart/example/dartpad/lib/bridge_bootstrap_web.dart',
       'packages/llamadart_studio/web/index.html',
       'test/e2e/backends/litert_lm_text_history_web_e2e_test.dart',
       'test/e2e/backends/litert_lm_tool_calling_web_e2e_test.dart',
@@ -1433,6 +1432,15 @@ void main() {
         'test/e2e/backends/litert_lm_speculative_web_e2e_test.dart',
       ).first,
       chatAppDefault.single,
+    );
+    expect(
+      moduleUrls(
+        'packages/genkit_llamadart/example/dartpad/lib/bridge_bootstrap_web.dart',
+      ),
+      ['https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm'],
+      reason:
+          'DartPad admits published llamadart 0.31.0. Repin it with the '
+          'dependency floor in the first compatible core release (#3231).',
     );
   });
 

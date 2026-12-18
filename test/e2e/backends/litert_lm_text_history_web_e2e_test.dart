@@ -18,7 +18,7 @@ import 'package:web/web.dart';
 void main() {
   test('text history and system prompts match the published JS runtime', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
@@ -38,7 +38,7 @@ void main() {
               .map((entry) => entry.name)
               .where(
                 (name) => name.startsWith(
-                  'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/',
+                  'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/',
                 ),
               )
               .toSet()
@@ -127,15 +127,14 @@ void main() {
               'model': model,
               // GPU keeps the runtime default, as the adapter does.
               if (device == ComputeDevice.cpu) 'backend': cpuBackend,
-              'mainExecutorSettings': {'maxNumTokens': 1024},
+              'maxNumTokens': 1024,
+              'modelCache': false,
             }.jsify(),
           )
           .toDart;
       addTearDown(() async {
         if (directEngine != null) {
-          await directEngine
-              .callMethod<JSPromise<JSAny?>>('delete'.toJS)
-              .toDart;
+          await directEngine.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
         }
       });
     } catch (error) {
@@ -180,7 +179,7 @@ void main() {
       final output = StringBuffer();
       try {
         final reader = conversation
-            .callMethod<JSObject>('sendMessageStreaming'.toJS, prompt.toJS)
+            .callMethod<JSObject>('sendMessageStream'.toJS, prompt.toJS)
             .callMethod<JSObject>('getReader'.toJS);
         try {
           while (true) {
@@ -207,7 +206,7 @@ void main() {
           reader.callMethod<JSAny?>('releaseLock'.toJS);
         }
       } finally {
-        await conversation.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+        await conversation.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
       }
       return output.toString();
     }
@@ -275,7 +274,7 @@ void main() {
     } catch (error) {
       directError = error.toString();
     }
-    await direct.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+    await direct.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
     directEngine = null;
     try {
       await engine.loadModelFromUrl(model, modelParams: loadParams);

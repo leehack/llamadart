@@ -886,7 +886,7 @@ LiteRT-LM reports why a reply ended on runtimes whose
 `stream_proxy_finish_reason_abi_version` export returns 1: litert-lm-native
 `v0.18.0-3` and later, including the default pin.
 
-LiteRT-LM Web `@litert-lm/core@0.20.1` reports `finish_reason: 'max_tokens'`
+LiteRT-LM Web `@litert-lm/core@0.21.0` reports `finish_reason: 'max_tokens'`
 when the context fills. The runtime reports `'stop'` for both an end-of-turn
 token and `maxOutputTokens`, so
 `LlamaBackend.withTextHistory()` (or `LiteRtLmBackend.withTextHistory()`)
@@ -912,7 +912,7 @@ finish reason does not prove the model reached EOS. Do not execute calls
 automatically based on that value or infer truncation from output length.
 
 LiteRT-LM Web runs manual tool calling through `LlamaBackend.withTextHistory()`
-(or `LiteRtLmBackend.withTextHistory()`) on `@litert-lm/core@0.20.1`, when the
+(or `LiteRtLmBackend.withTextHistory()`) on `@litert-lm/core@0.21.0`, when the
 loaded runtime reads `preface.tools`; `supportsToolCalling` reports it, and the
 default constructors report `false`. Tools go to the runtime's own template, the
 runtime parses the model's calls into `tool_calls`, and `create` returns them as

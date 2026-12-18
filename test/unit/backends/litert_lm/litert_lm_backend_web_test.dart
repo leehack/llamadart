@@ -151,7 +151,7 @@ void main() {
               'condition',
               allOf(
                 contains(device == ComputeDevice.cpu ? 'Web CPU' : 'WebGPU'),
-                contains('@litert-lm/core@0.20.1'),
+                contains('@litert-lm/core@0.21.0'),
                 contains('missed native CPU parity'),
               ),
             ),
@@ -1140,7 +1140,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (e) => e.message,
               'message',
-              allOf(contains('preface.tools'), contains('@0.20.1')),
+              allOf(contains('preface.tools'), contains('@0.21.0')),
             ),
           ),
         );
@@ -1651,7 +1651,7 @@ void main() {
           isA<api.LlamaUnsupportedException>().having(
             (error) => error.message,
             'diagnostic',
-            contains('@0.20.1'),
+            contains('@0.21.0'),
           ),
         ),
       );
@@ -1707,6 +1707,42 @@ void main() {
       parameters: [api.ToolParam.string('city', required: true)],
     );
 
+    test(
+      '0.21 close-only runtime uses flat settings and reports limits',
+      () async {
+        final fake = _installCountingFakeEngine(
+          flatSettings: true,
+          maxNumTokens: 1024,
+          executorTokens: 512,
+          counts: (turn, budget) =>
+              (decoded: budget, total: turn == 0 ? 20 : 512),
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl(
+          'model.litertlm',
+          modelParams: const ModelParams(contextSize: 1024),
+        );
+        expect(fake.settings.single, containsPair('maxNumTokens', 1024));
+        expect(fake.settings.single, isNot(contains('mainExecutorSettings')));
+        expect(fake.settings.single, containsPair('modelCache', false));
+        expect(fake.rejectedLengths, [1024 * 4 + 64]);
+        expect(
+          (backend as internal.BackendGenerationLimitSupport)
+              .generationLimitUnsupportedReason,
+          isNull,
+        );
+        final result = await engine.complete(const [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Reply'),
+        ], params: params);
+        expect(result.finishReason, api.LlamaFinishReason.length);
+        expect(fake.deleted, fake.created);
+        await engine.dispose();
+        expect(fake.enginesDeleted, 1);
+      },
+    );
+
     test('a text-history load enables the benchmark record and probes one '
         'decoded token; the legacy constructor does neither', () async {
       for (final textHistory in [false, true]) {
@@ -1719,6 +1755,8 @@ void main() {
         final support = backend as internal.BackendGenerationLimitSupport;
         expect(support.generationLimitUnsupportedReason, isNotNull);
         await backend.modelLoadFromUrl('model.litertlm', const ModelParams());
+        expect(fake.settings.single, isNot(contains('maxNumTokens')));
+        expect(fake.settings.single, contains('mainExecutorSettings'));
         expect(
           fake.settings.single['benchmarkEnabled'],
           textHistory ? isTrue : isNull,
@@ -1868,7 +1906,7 @@ void main() {
             isA<api.LlamaUnsupportedException>().having(
               (error) => error.message,
               'diagnostic',
-              allOf(contains('getTokenCount'), contains('@0.20.1')),
+              allOf(contains('getTokenCount'), contains('@0.21.0')),
             ),
           ),
         );
@@ -2430,7 +2468,7 @@ void main() {
                 'message',
                 allOf(
                   contains('Qwen3'),
-                  contains('@litert-lm/core@0.20.1'),
+                  contains('@litert-lm/core@0.21.0'),
                   contains('native'),
                 ),
               ),
@@ -2868,9 +2906,11 @@ void main() {
     });
 
     JSAny? lastModelSetting;
+    JSBoolean? modelCache;
     _installFakeEngine(
       onCreate: (settings) {
         lastModelSetting = settings.getProperty('model'.toJS);
+        modelCache = settings.getProperty('modelCache'.toJS);
       },
       chunks: <JSAny?>[_messageChunk('ok')],
     );
@@ -2883,6 +2923,7 @@ void main() {
 
     expect(lastModelSetting, isA<JSString>());
     expect((lastModelSetting as JSString).toDart, modelUrl);
+    expect(modelCache?.toDart, isFalse);
     expect(
       await backend.modelMetadata(modelHandle),
       containsPair('llamadart.litert_lm_web.model_source', 'network'),
@@ -4312,6 +4353,23 @@ void main() {
       expect(recorder.results.single.cancelled, isTrue);
     });
 
+    test(
+      'recognizes a typed CANCELLED code without the legacy message',
+      () async {
+        final (engine, recorder) = await loadEngine(
+          cancelError:
+              "Object.assign(new Error('Cancelled by runtime'), {code: 'CANCELLED'})",
+        );
+        final text = engine.generate('Reply').join();
+        final result = expectLater(text, completion('partial'));
+        await cancelAtPendingRead(engine);
+
+        await result;
+        expect(recorder.results.single.error, isNull);
+        expect(recorder.results.single.cancelled, isTrue);
+      },
+    );
+
     for (final (error, diagnostic) in [
       ("new Error('GPU device lost')", 'GPU device lost'),
       (
@@ -5455,6 +5513,7 @@ _CountingFake _installCountingFakeEngine({
   int? executorTokens,
   String? Function(String prompt)? reject,
   bool Function(String prompt)? throwOnSend,
+  bool flatSettings = false,
 }) {
   // Each character is one token; the executor enforces [executorTokens],
   // which a fixed KV cache can hold below the [maxNumTokens] settings report.
@@ -5464,6 +5523,9 @@ _CountingFake _installCountingFakeEngine({
     chunks ?? (_) => [_messageChunk('reply')],
     reject ?? (prompt) => _inputTooLong(prompt, limit),
   );
+  final disposeMethod = (flatSettings ? 'close' : 'delete').toJS;
+  final streamMethod =
+      (flatSettings ? 'sendMessageStream' : 'sendMessageStreaming').toJS;
   final engineClass = JSObject()
     ..setProperty(
       'create'.toJS,
@@ -5477,11 +5539,14 @@ _CountingFake _installCountingFakeEngine({
             'settings'.toJS,
             {
               'backend': reportedBackend,
-              'mainExecutorSettings': {'maxNumTokens': ?maxNumTokens},
+              if (flatSettings)
+                'maxNumTokens': ?maxNumTokens
+              else
+                'mainExecutorSettings': {'maxNumTokens': ?maxNumTokens},
             }.jsify(),
           )
           ..setProperty(
-            'delete'.toJS,
+            disposeMethod,
             (() {
               fake.enginesDeleted++;
               return Future<JSAny?>.value(null).toJS;
@@ -5527,7 +5592,7 @@ _CountingFake _installCountingFakeEngine({
                     (() => Future<JSAny?>.value(<JSAny?>[].toJS).toJS).toJS,
                   )
                   ..setProperty(
-                    'delete'.toJS,
+                    disposeMethod,
                     (() {
                       fake.deleted++;
                       return Future<JSAny?>.value(null).toJS;
@@ -5536,8 +5601,11 @@ _CountingFake _installCountingFakeEngine({
             final send = conversation.getProperty<JSFunction>(
               'sendMessageStreaming'.toJS,
             );
+            if (flatSettings) {
+              conversation.delete('sendMessageStreaming'.toJS);
+            }
             conversation.setProperty(
-              'sendMessageStreaming'.toJS,
+              streamMethod,
               ((JSAny message) {
                 if (message.isA<JSString>() &&
                     (throwOnSend?.call((message as JSString).toDart) ??
@@ -5592,6 +5660,12 @@ _CountingFake _installCountingFakeEngine({
         return Future<JSObject>.value(engine).toJS;
       }).toJS,
     );
+  if (flatSettings) {
+    engineClass.setProperty(
+      'prototype'.toJS,
+      JSObject()..setProperty(disposeMethod, (() {}).toJS),
+    );
+  }
   globalContext.setProperty('LiteRtLmEngine'.toJS, engineClass);
   return fake;
 }

@@ -12,7 +12,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart';
 
-const _moduleUrl = 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
+const _moduleUrl = 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
 const _legacyModuleUrl =
     'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.19.0/+esm';
 const _contextSize = 1024;
@@ -297,7 +297,8 @@ Future<void> _runReference(JSObject module, String model) async {
         {
           'model': model,
           'benchmarkEnabled': true,
-          'mainExecutorSettings': {'maxNumTokens': _contextSize},
+          'maxNumTokens': _contextSize,
+          'modelCache': false,
           'speculativeDecodingConfig': {'mode': mode('ON')},
         }.jsify(),
       )
@@ -333,7 +334,7 @@ Future<void> _runReference(JSObject module, String model) async {
         try {
           final timer = Stopwatch()..start();
           final stream = conversation.callMethod<ReadableStream>(
-            'sendMessageStreaming'.toJS,
+            'sendMessageStream'.toJS,
             _prompt.toJS,
           );
           final reader = stream.getReader() as ReadableStreamDefaultReader;
@@ -360,14 +361,12 @@ Future<void> _runReference(JSObject module, String model) async {
           });
           expect(info['mtpRounds'], name == 'ON' ? greaterThan(0) : 0);
         } finally {
-          await conversation
-              .callMethod<JSPromise<JSAny?>>('delete'.toJS)
-              .toDart;
+          await conversation.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
         }
       }
     }
   } finally {
-    await direct.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+    await direct.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
   }
 }
 

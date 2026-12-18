@@ -3555,6 +3555,20 @@ The 0.20.1 default reported `max_tokens` and 526 context tokens after its
 channel-filter rewind. With `filterChannelContentFromKvCache: false`, 0.20.1
 reported the same `max_tokens` finish and preserved all 1,024 context tokens.
 
+### LiteRT-LM Web `0.21.0` qualification
+
+Use the same Qwen3-0.6B CPU and Gemma 4 E2B IT Web bundles and SHA-256 values
+as the 0.20.1 qualification above. Compare the `chat-litert-web-cpu` journal,
+direct JS and Dart history and tool turns, output and context truncation,
+and the Gemma 4 drafter refusal and chat app reply. The direct controls pass
+flat `maxNumTokens` and `modelCache: false` and use `sendMessageStream()` and
+`close()`. The chat smoke records the actual module and Wasm URLs, context
+setting, and cache opt-out.
+
+The Web bundles available for this run have no speculative drafter. MedGemma
+2 Web weights were unavailable. Safari 27 qualification stays with
+[#2248](https://github.com/leehack/llamadart/issues/2248).
+
 ## Catalog 29: LiteRT-LM NPU restart placement
 
 Catalog 29 keeps the catalog 28 case inventory and fixtures. For LiteRT-LM NPU

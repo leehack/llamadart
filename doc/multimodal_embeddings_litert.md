@@ -191,7 +191,7 @@ comparison have not been regenerated on the published release.
 The gate requires cosine **>= 0.9998** and relative L2 **< 2%** for every input.
 Web CPU missed it on six of seven inputs. WebGPU missed it on all seven.
 Web CPU and WebGPU embedding loads are still refused on the unqualified
-`@litert-lm/core@0.20.1`.
+`@litert-lm/core@0.21.0`.
 
 ## Unsupported paths and upstream gaps
 

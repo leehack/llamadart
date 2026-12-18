@@ -18,7 +18,7 @@ import 'package:web/web.dart';
 void main() {
   test('manual tool calls match the published JS runtime', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
@@ -107,7 +107,8 @@ void main() {
             'model': model,
             // GPU keeps the runtime default, as the adapter does.
             if (device == ComputeDevice.cpu) 'backend': cpuBackend,
-            'mainExecutorSettings': {'maxNumTokens': contextSize},
+            'maxNumTokens': contextSize,
+            'modelCache': false,
           }.jsify(),
         )
         .toDart;
@@ -139,7 +140,7 @@ void main() {
       final chunks = <Map<String, Object?>>[];
       try {
         final reader = conversation
-            .callMethod<JSObject>('sendMessageStreaming'.toJS, message.jsify())
+            .callMethod<JSObject>('sendMessageStream'.toJS, message.jsify())
             .callMethod<JSObject>('getReader'.toJS);
         try {
           while (true) {
@@ -156,7 +157,7 @@ void main() {
           reader.callMethod<JSAny?>('releaseLock'.toJS);
         }
       } finally {
-        await conversation.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+        await conversation.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
       }
       return chunks;
     }
@@ -219,7 +220,7 @@ void main() {
       },
       tools: true,
     );
-    await direct.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+    await direct.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
     print(
       'LITERT_TOOLS_DIRECT ${jsonEncode({
         'execution': {artisanBackend: 'WebGPU_ARTISAN', cpuBackend: 'WASM CPU', gpuBackend: 'WebGPU'}[directBackend],
