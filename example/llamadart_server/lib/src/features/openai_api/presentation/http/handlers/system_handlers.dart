@@ -42,7 +42,7 @@ class OpenAiSystemHandlers {
       'status': 'ok',
       'ready': engine.isReady,
       'model': modelId,
-      'busy': _generationGate.isGenerating,
+      'busy': _generationGate.isFull,
     });
   }
 

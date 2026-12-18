@@ -42,7 +42,7 @@ class ChatCompletionsHandler {
       if (!_generationGate.tryAcquire()) {
         return errorJsonResponse(
           OpenAiHttpException.busy(
-            'Another generation is already in progress. Retry shortly.',
+            'All generation slots are occupied. Retry shortly.',
           ),
         );
       }

@@ -36,7 +36,12 @@ ArgParser buildServerCliArgParser() {
     ..addOption(
       'context-size',
       defaultsTo: '16384',
-      help: 'Model context size in tokens.',
+      help: 'Context size in tokens per generation (0 for automatic sizing).',
+    )
+    ..addOption(
+      'max-parallel-generations',
+      defaultsTo: '1',
+      help: 'Maximum number of concurrent chat requests.',
     )
     ..addOption(
       'gpu-layers',

@@ -7,7 +7,13 @@ Map<String, dynamic> buildSystemSchemas({required String modelId}) {
         'status': <String, dynamic>{'type': 'string', 'example': 'ok'},
         'ready': <String, dynamic>{'type': 'boolean', 'example': true},
         'model': <String, dynamic>{'type': 'string', 'example': modelId},
-        'busy': <String, dynamic>{'type': 'boolean', 'example': false},
+        'busy': <String, dynamic>{
+          'type': 'boolean',
+          'description':
+              'True when all chat slots are occupied or an '
+              'embedding request has exclusive access.',
+          'example': false,
+        },
       },
     },
     'Model': <String, dynamic>{

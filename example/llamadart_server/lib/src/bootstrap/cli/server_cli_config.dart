@@ -17,8 +17,11 @@ class ServerCliConfig {
   /// Optional API key.
   final String? apiKey;
 
-  /// Model context size.
+  /// Context size per generation, or 0 for automatic sizing.
   final int contextSize;
+
+  /// Maximum number of concurrent chat requests.
+  final int maxParallelGenerations;
 
   /// Number of GPU layers.
   final int gpuLayers;
@@ -34,6 +37,7 @@ class ServerCliConfig {
     required this.port,
     required this.apiKey,
     required this.contextSize,
+    this.maxParallelGenerations = 1,
     required this.gpuLayers,
     required this.enableDartLogs,
   });

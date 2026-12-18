@@ -33,7 +33,7 @@ class EmbeddingsHandler {
         configuredModelId: modelId,
       );
 
-      if (!_generationGate.tryAcquire()) {
+      if (!_generationGate.tryAcquire(exclusive: true)) {
         return errorJsonResponse(
           OpenAiHttpException.busy(
             'Another request is already in progress. Retry shortly.',
@@ -57,7 +57,7 @@ class EmbeddingsHandler {
       return errorJsonResponse(toServerError(error, 'Server error'));
     } finally {
       if (acquired) {
-        _generationGate.release(cancel: false);
+        _generationGate.release(exclusive: true);
       }
     }
   }

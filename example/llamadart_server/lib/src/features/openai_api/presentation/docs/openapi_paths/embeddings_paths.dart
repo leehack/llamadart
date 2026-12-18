@@ -41,6 +41,9 @@ Map<String, dynamic> buildEmbeddingsPaths({
           },
           '429': <String, dynamic>{
             r'$ref': '#/components/responses/RateLimitError',
+            'description':
+                'Embeddings need exclusive access. A chat or '
+                'embedding request is already in progress. Retry shortly.',
           },
           '500': <String, dynamic>{
             r'$ref': '#/components/responses/ServerError',

@@ -552,7 +552,7 @@ void main() {
         }),
       );
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await blockingEngine.generationStarted.future;
 
       final second = await client.post(
         server.uri('/v1/chat/completions'),
@@ -574,6 +574,108 @@ void main() {
       blockingEngine.release();
       final first = await firstFuture;
       expect(first.statusCode, 200);
+    });
+  });
+
+  group('OpenAiApiServer with two generation slots', () {
+    late _BlockingApiServerEngine engine;
+    late _RunningServer server;
+    late http.Client client;
+    late List<Future<http.Response>> pending;
+
+    setUp(() async {
+      engine = _BlockingApiServerEngine();
+      server = await _startServer(engine, maxParallelGenerations: 2);
+      client = http.Client();
+      pending = [];
+    });
+
+    tearDown(() async {
+      engine.release();
+      try {
+        await Future.wait(pending);
+      } finally {
+        client.close();
+        await server.close();
+      }
+    });
+
+    Future<http.Response> chat({bool stream = false}) => client.post(
+      server.uri('/v1/chat/completions'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'model': 'test-model',
+        'stream': stream,
+        'messages': [
+          {'role': 'user', 'content': 'Say hi'},
+        ],
+      }),
+    );
+
+    Future<http.Response> embed() => client.post(
+      server.uri('/v1/embeddings'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'model': 'test-model', 'input': 'embed this'}),
+    );
+
+    Future<bool> isBusy() async {
+      final health = await client.get(server.uri('/healthz'));
+      return (jsonDecode(health.body) as Map<String, dynamic>)['busy'] as bool;
+    }
+
+    test(
+      'admits two chats, refuses overflow, and releases both slots',
+      () async {
+        final first = chat();
+        pending.add(first);
+        await engine.generationStarted.future;
+        expect(await isBusy(), isFalse);
+        expect((await embed()).statusCode, 429);
+
+        final second = chat(stream: true);
+        pending.add(second);
+        await Future.any([
+          engine.secondGenerationStarted.future,
+          second.then(
+            (response) => fail(
+              'Second chat returned ${response.statusCode} before starting',
+            ),
+          ),
+        ]);
+        expect(await isBusy(), isTrue);
+        final overflow = await chat();
+        expect(overflow.statusCode, 429);
+        final body = jsonDecode(overflow.body) as Map<String, dynamic>;
+        expect((body['error'] as Map<String, dynamic>)['code'], 'server_busy');
+
+        engine.releaseFirstGeneration();
+        expect((await first).statusCode, 200);
+        expect(engine.cancelCount, 0);
+        expect(await isBusy(), isFalse);
+        expect((await embed()).statusCode, 429);
+
+        engine.release();
+        final streamResponse = await second;
+        expect(streamResponse.statusCode, 200);
+        expect(streamResponse.body, contains('data: [DONE]'));
+        expect(engine.cancelCount, 0);
+        expect(await isBusy(), isFalse);
+        expect((await chat()).statusCode, 200);
+      },
+    );
+
+    test('embeddings take exclusive access and release it', () async {
+      final embedding = embed();
+      pending.add(embedding);
+      await engine.embeddingStarted.future;
+      expect(await isBusy(), isTrue);
+      expect((await chat()).statusCode, 429);
+      expect((await embed()).statusCode, 429);
+
+      engine.release();
+      expect((await embedding).statusCode, 200);
+      expect(await isBusy(), isFalse);
+      expect((await chat()).statusCode, 200);
     });
   });
 
@@ -821,11 +923,13 @@ void main() {
 Future<_RunningServer> _startServer(
   ApiServerEngine engine, {
   String? apiKey,
+  int maxParallelGenerations = 1,
 }) async {
   final app = OpenAiApiServer(
     engine: engine,
     modelId: 'test-model',
     apiKey: apiKey,
+    maxParallelGenerations: maxParallelGenerations,
   ).buildApp();
 
   final relicServer = await app.serve(
@@ -948,10 +1052,31 @@ class _FakeApiServerEngine implements ApiServerEngine {
 
 class _BlockingApiServerEngine extends _FakeApiServerEngine {
   final Completer<void> _releaseCompleter = Completer<void>();
+  final Completer<void> _firstGenerationRelease = Completer<void>();
+  final generationStarted = Completer<void>();
+  final secondGenerationStarted = Completer<void>();
+  final embeddingStarted = Completer<void>();
+
+  @override
+  Future<List<List<double>>> embedBatch(
+    List<String> inputs, {
+    bool normalize = true,
+  }) async {
+    embeddingStarted.complete();
+    await _releaseCompleter.future;
+    return super.embedBatch(inputs, normalize: normalize);
+  }
 
   void release() {
+    releaseFirstGeneration();
     if (!_releaseCompleter.isCompleted) {
       _releaseCompleter.complete();
+    }
+  }
+
+  void releaseFirstGeneration() {
+    if (!_firstGenerationRelease.isCompleted) {
+      _firstGenerationRelease.complete();
     }
   }
 
@@ -964,7 +1089,15 @@ class _BlockingApiServerEngine extends _FakeApiServerEngine {
     bool parallelToolCalls = false,
     bool enableThinking = false,
   }) async* {
-    await _releaseCompleter.future;
+    if (!generationStarted.isCompleted) {
+      generationStarted.complete();
+      await _firstGenerationRelease.future;
+    } else {
+      if (!secondGenerationStarted.isCompleted) {
+        secondGenerationStarted.complete();
+      }
+      await _releaseCompleter.future;
+    }
     yield LlamaCompletionChunk(
       id: 'chatcmpl-blocking',
       object: 'chat.completion.chunk',
