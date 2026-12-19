@@ -24,6 +24,7 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_mtmd.dart';
+import '../../../support/recording_allocator.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/safetensors_writer.dart';
 import '../../../support/synthetic_decision_head.dart';
@@ -64,6 +65,7 @@ final _metal =
 // upstream call in its place leaves a gap.
 void main() {
   late Directory dir;
+  late RecordingAllocator batches;
   late RecordingExitTeardown recorder;
   late LlamaCppService service;
   late int model;
@@ -75,6 +77,7 @@ void main() {
     dir = Directory.systemTemp.createTempSync('llamadart_exit_calls_');
     writeSyntheticLlamaGguf('${dir.path}/model.gguf');
     mtmd = null;
+    batches = RecordingAllocator();
     recorder = RecordingExitTeardown(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
       evalMedia: (context, nPast, nBatch, newNPast) =>
@@ -83,6 +86,7 @@ void main() {
     service = LlamaCppService(
       isMacosX64: false,
       objectCalls: LlamaCppObjectCalls.tracked(recorder.api),
+      batchAllocator: batches,
     )..initializeBackend();
     model = service.loadModel('${dir.path}/model.gguf', _params);
     context = service.createContext(model, _params);
@@ -222,16 +226,20 @@ void main() {
   test('embeds one text through its decode, or its encode for an '
       'encoder', () {
     recorder.clearCalls();
+    final decoderBatches = batches.live.toSet();
     expect(service.embed(context, 'exit teardown'), isNotEmpty);
     expect(recorder.calls, [_synchronize, _decode]);
+    expect(batches.live, decoderBatches);
 
     final encoder = service.createContext(
       loadModel('t5', writeSyntheticT5EncoderGguf),
       _params,
     );
     recorder.clearCalls();
+    final encoderBatches = batches.live.toSet();
     expect(service.embed(encoder, 'exit teardown'), isNotEmpty);
     expect(recorder.calls, [_synchronize, _encode]);
+    expect(batches.live, encoderBatches);
   });
 
   test('embeds a batch in one pass through its decode, or its encode for an '
@@ -244,8 +252,10 @@ void main() {
       _pooled,
     );
     recorder.clearCalls();
+    final decoderBatches = batches.live.toSet();
     expect(service.embedBatch(decoder, ['exit', 'teardown']), hasLength(2));
     expect(recorder.calls, [_synchronize, _decode]);
+    expect(batches.live, decoderBatches);
 
     final encoder = service.createContext(
       loadModel(
@@ -255,8 +265,10 @@ void main() {
       _pooled,
     );
     recorder.clearCalls();
+    final encoderBatches = batches.live.toSet();
     expect(service.embedBatch(encoder, ['exit', 'teardown']), hasLength(2));
     expect(recorder.calls, [_synchronize, _encode]);
+    expect(batches.live, encoderBatches);
   });
 
   test('saves and loads state through it', () {
@@ -315,6 +327,7 @@ void main() {
     expect(recorder.calls, [_create, _track, _track, _track]);
 
     recorder.clearCalls();
+    final liveBatches = batches.live.toSet();
     service.runDecision(head, [
       BackendDecisionSequence(
         tokens: Int32List.fromList([1, 5, 0, 6, 0, 2]),
@@ -326,6 +339,7 @@ void main() {
       _encode,
       'llama_dart_ggml_backend_sched_graph_compute',
     ]);
+    expect(batches.live, liveBatches);
 
     recorder.freed.clear();
     recorder.clearCalls();
