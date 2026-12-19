@@ -336,7 +336,7 @@ class LiteRtLmBackend
                 'does not support MTP speculative decoding',
               )) {
             throw LlamaUnsupportedException(
-              'LiteRT-LM Web @litert-lm/core@0.21.0 cannot enable MTP '
+              'The loaded LiteRT-LM Web runtime cannot enable MTP '
               '(loadMtp) for this model or WebGPU configuration. MTP requires '
               'a compatible MTP drafter. Load without loadMtp or use a '
               'supported bundle and WebGPU configuration.',

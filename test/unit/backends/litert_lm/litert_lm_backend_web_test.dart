@@ -3670,8 +3670,7 @@ void main() {
           (e) => e.message,
           'message',
           allOf(
-            contains('LiteRT-LM Web'),
-            contains('@litert-lm/core@0.21.0'),
+            contains('loaded LiteRT-LM Web runtime'),
             contains('MTP drafter'),
           ),
         ),
