@@ -4034,14 +4034,15 @@ def _render_litert_lm_runtime_library_function(
         "  return switch (abi) {",
     ]
     for abi, libraries in entries.items():
-        if len(libraries) == 1:
-            lines.append(f"    Abi.{abi} => const <String>['{libraries[0]}'],")
-        elif libraries:
-            lines.append(f"    Abi.{abi} => const <String>[")
-            lines.extend(f"      '{library}'," for library in libraries)
-            lines.append("    ],")
+        prefix = f"    Abi.{abi} => const <String>["
+        values = [f"'{library}'" for library in libraries]
+        inline = prefix + ", ".join(values) + "],"
+        if len(inline) <= DART_FORMAT_PAGE_WIDTH:
+            lines.append(inline)
         else:
-            lines.append(f"    Abi.{abi} => const <String>[],")
+            lines.append(prefix)
+            lines.extend(f"      {value}," for value in values)
+            lines.append("    ],")
     lines.extend(
         [
             "    _ => const <String>[],",

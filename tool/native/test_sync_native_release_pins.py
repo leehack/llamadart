@@ -3631,6 +3631,44 @@ class SyncNativeReleasePinsTest(unittest.TestCase):
                 result.stdout + result.stderr,
             )
 
+    def test_v0210_sync_writes_formatter_stable_dart(self) -> None:
+        if shutil.which("dart") is None:
+            self.skipTest("Dart SDK is required to check generated formatting")
+        fixture_dir = Path(__file__).resolve().parent / "fixtures"
+        manifest = json.loads(
+            (fixture_dir / "litert_lm_v0210_owner_manifest.json").read_bytes()
+        )
+        release = json.loads(
+            (fixture_dir / "litert_lm_v0210_owner_release.json").read_bytes()
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result = _run_schema2_sync(
+                root,
+                manifest,
+                release,
+                current_litert_tag="v0.18.1-4",
+                starting_swift=_v018_litert_swift("v0.18.1-4"),
+                include_runtime_dependencies=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = subprocess.run(
+                [
+                    "dart",
+                    "format",
+                    "--output=none",
+                    "--set-exit-if-changed",
+                    pins.DEFAULT_LITERT_LM_RUNTIME_DART,
+                    pins.DEFAULT_NATIVE_RELEASE_PINS,
+                    pins.DEFAULT_BUILD_HOOK,
+                ],
+                cwd=root / "repo",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_schema_2_sync_generates_runtime_inventory_from_platform_paths(self) -> None:
         manifest, release = _schema2_fixture_payloads()
 
