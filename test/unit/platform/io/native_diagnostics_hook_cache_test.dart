@@ -11,6 +11,7 @@ import 'package:test/test.dart';
 
 const _v1Libraries = [
   'libCLiteRTLM_mac.dylib',
+  'libGemmaModelConstraintProvider.dylib',
   'libLiteRtLm.dylib',
   'libwebgpu_dawn.dylib',
 ];

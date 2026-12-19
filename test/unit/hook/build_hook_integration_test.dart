@@ -854,6 +854,7 @@ const List<String> _windowsLiteRtLibraries = [
   'LiteRtLm.dll',
   'dxcompiler.dll',
   'dxil.dll',
+  'libGemmaModelConstraintProvider.dll',
   'webgpu_dawn.dll',
   'msvcp140.dll',
   'vcruntime140.dll',
@@ -863,6 +864,7 @@ const List<String> _windowsLiteRtLibraries = [
 
 const List<String> _windowsLiteRtAssetNames = [
   'litert_lm_LiteRtLm',
+  'litert_lm_GemmaModelConstraintProvider',
   'litert_lm_webgpu_dawn',
 ];
 

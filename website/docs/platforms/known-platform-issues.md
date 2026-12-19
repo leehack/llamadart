@@ -9,9 +9,9 @@ feature. For which runtime supports which feature, see the
 
 ## Apple platforms
 
-- Native LiteRT-LM v0.21.0 removes the Gemma FST constraint provider. On iOS,
-  Dart keeps native constrained conversation decoding disabled for Gemma 3/4
-  and FunctionGemma. Ordinary generation, thinking and best-effort
+- Native LiteRT-LM iOS artifacts omit the Gemma FST constraint
+  provider. Gemma 3/4 and FunctionGemma conversations must disable constrained
+  decoding; Dart already does so. Ordinary generation, thinking and best-effort
   tool formatting remain available. Automatic tool loops and strict structured
   output remain unsupported.
 - Native LiteRT-LM on iOS: the companion Swift package declares an iOS 16.4
@@ -29,12 +29,11 @@ feature. For which runtime supports which feature, see the
   below the model's 2.59 GB size. LiteRT-LM `v0.20.2` includes the upstream
   Metal 31-buffer limit patch. The owner reproduced the fix in a macOS source
   build using the native Metal delegate. Packaged macOS builds use WebGPU on
-  Metal. Gemma 4 E2B GPU on physical iOS devices remains `NOT_RUN` at the `v0.21.0` pin.
+  Metal. Gemma 4 E2B GPU on physical iOS devices remains `NOT_RUN` at `v0.20.2`.
   [Owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 - The LiteRT-LM `v0.20.2` ML Drift patch changes kernel-argument budgeting
   across GPU backends. OpenCL's budget dropped from 128 to 124 arguments.
-  Android and packaged desktop GPU observations for v0.21.0 are recorded
-  in the [owner hardware receipts](https://github.com/leehack/litert-lm-native/blob/main/docs/v0210_device_evidence.md).
+  Android and packaged desktop GPU hardware runs at this pin remain pending.
 - iOS LiteRT-LM GPU: compiling all 12 signatures of Qwen3.5 0.8B int8
   exceeded the 3,376 MB per-app limit on iPhone 16 Pro and 17 Pro. With
   speculative decoding off in a text-only engine, llamadart keeps the smallest
@@ -202,7 +201,7 @@ feature. For which runtime supports which feature, see the
   [#1677](https://github.com/leehack/llamadart/issues/1677).
   `ModelParams(device: ComputeDevice.cpu)` skips the GPU attempt. Gemma 4
   E2B has separate GPU evidence; it does not qualify Qwen3.
-- The LiteRT-LM native `v0.21.0` pin retains the refusal of GPU engine creation for the exact
+- LiteRT-LM native `v0.20.2` refuses GPU engine creation for the exact
   `Qwen3.5-0.8B_int8.litertlm` artifact on Pixel 9 Pro (Mali-G715). With
   `ComputeDevice.gpu`, first use throws `LlamaUnsupportedException` with
   `Android GPU safety restriction` and a CPU recommendation.

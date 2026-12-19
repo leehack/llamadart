@@ -19,8 +19,8 @@ description: >-
   does not establish TTS support.
 
 - Native LiteRT-LM speech probes and workers share the text client's ABI-aware
-  discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
-  and 1.2.x. The pinned native v0.21.0 runtime reports C API 1.2.0. The selector checks macOS 14+
+  discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; the
+  pinned native v0.20.2 runtime reports C API 1.1.0. The selector checks macOS 14+
   before owned loads, including legacy libraries and custom paths. ASR also
   requires its independent bridge version, layout and complete export group; a
   text C API version proves none of those capabilities.

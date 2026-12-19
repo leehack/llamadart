@@ -551,11 +551,13 @@ String _readHookLiteRtLmVersion() {
 }
 
 const List<String> _linuxLiteRtLibraries = [
+  'libGemmaModelConstraintProvider.so',
   'libLiteRtLm.so',
   'libwebgpu_dawn.so',
 ];
 
 const List<String> _linuxLiteRtAssetNames = [
+  'litert_lm_GemmaModelConstraintProvider',
   'litert_lm_LiteRtLm',
   'litert_lm_webgpu_dawn',
 ];
