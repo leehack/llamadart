@@ -27,13 +27,14 @@ Future<void> main(List<String> arguments) async {
         '  voice --out <new-directory> [--chat-profile <primary-cpu-profile>] [--chat-model <file>]\n'
         '  speech --pack stt|voxtral-stt|granite-speech-stt|tts|litert-asr --backend cpu|metal|vulkan|cuda|opencl --out <new-directory> [--model <file>] [--projector <file>]\n'
         '  build --target desktop|android|web|ios|ios-inputs --out <new-directory> [--profile <id>] [--internal-diagnostic-run-id <new-id>]\n'
+        '    Desktop build preview: --dry-run\n'
         '    Android LiteRT or GGUF (cpu, vulkan) chat staging: --model <private-local-file>\n'
         '    DDP iOS LiteRT or GGUF (cpu, metal) chat staging: --model <private-local-file>\n'
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
         '  report --out <run-directory>\n'
         '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile|npu-mediatek-mt6989 [--model <file>] [--kit <directory>] [--out <new-json>]\n'
-        '  plan --target firebase-android|firebase-ios|ddp-android|ddp-ios|gce-linux-cuda|gce-windows-cuda --config <local-json> --bundle <directory> --out <plan.json>\n'
+        '  plan --target firebase-android|firebase-ios|ddp-android|ddp-ios|gce-linux-cuda|gce-windows-cuda|gce-linux-arm64-cpu --config <local-json> --bundle <directory> --out <plan.json>\n'
         '  run --plan <plan.json>\n'
         '  status|collect|cleanup --run-id <id>\n'
         '  reassess --run-id <saved-id> --out <new-directory> (offline, prepared dependencies required)\n'
@@ -49,6 +50,7 @@ Future<void> main(List<String> arguments) async {
       aggregate: command == 'aggregate',
       speech: command == 'speech',
       voice: command == 'voice',
+      build: command == 'build',
     );
     if (options.containsKey('internal-diagnostic-run-id') &&
         command != 'build') {
@@ -164,6 +166,7 @@ Future<void> main(List<String> arguments) async {
       // No hardware execution means no qualification, even if inputs match.
       exitCode = report['dispatch_allowed'] == true ? 0 : 1;
     } else if (command == 'build') {
+      final dryRun = options.containsKey('dry-run');
       final bundle = await buildValidationBundle(
         root,
         required('target'),
@@ -174,8 +177,13 @@ Future<void> main(List<String> arguments) async {
         model: options['model'],
         executionPath: options['execution-path'] ?? 'public_api',
         internalDiagnosticRunId: options['internal-diagnostic-run-id'],
+        dryRun: dryRun,
       );
-      stdout.writeln('Bundle: ${bundle.path}');
+      stdout.writeln(
+        dryRun
+            ? 'Dry run: desktop bundle for $profile on ${Platform.operatingSystem} to ${bundle.path}'
+            : 'Bundle: ${bundle.path}',
+      );
     } else if (command == 'local' || command == 'report') {
       final localOutput = p.absolute(
         options['out'] ??
@@ -359,6 +367,7 @@ Map<String, String> _options(
   bool aggregate = false,
   bool speech = false,
   bool voice = false,
+  bool build = false,
 }) {
   final allowed = coverage || aggregate
       ? {
@@ -388,7 +397,14 @@ Map<String, String> _options(
           'remote-id',
         };
   final options = <String, String>{};
-  for (var i = 0; i < args.length; i += 2) {
+  for (var i = 0; i < args.length; i++) {
+    if (build && args[i] == '--dry-run') {
+      if (options.containsKey('dry-run')) {
+        throw const FormatException('Unknown/duplicate option: dry-run');
+      }
+      options['dry-run'] = 'true';
+      continue;
+    }
     if (!args[i].startsWith('--') ||
         i + 1 >= args.length ||
         args[i + 1].startsWith('--')) {
@@ -398,7 +414,7 @@ Map<String, String> _options(
     if (!allowed.contains(key) || options.containsKey(key)) {
       throw FormatException('Unknown/duplicate option: $key');
     }
-    options[key] = args[i + 1];
+    options[key] = args[++i];
   }
   return options;
 }
