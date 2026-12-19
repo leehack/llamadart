@@ -10,6 +10,10 @@ This document covers the major breaking upgrade paths.
 - Rebuild native runtime overrides against llama.cpp `v1.2.0`. The core
   refuses other builds with `LlamaUnsupportedException`. Optional RPC peers
   must speak protocol 12.0.0.
+- Migrate raw FFI token batches to `llama_batch_ext_init`,
+  `llama_batch_ext_add_token`, `llama_process`, and `llama_batch_ext_free`.
+  The bindings no longer export `llama_batch_init`, `llama_batch_get_one`,
+  or `llama_batch_free`.
 - Convert PSD, Radiance HDR, and Softimage PIC image inputs to a supported
   format such as PNG. Native llama.cpp and the default Web bridge use Wuffs.
 

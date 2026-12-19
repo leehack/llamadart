@@ -1,6 +1,17 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.33.0
+
+- Adopt `llamadart-native v1.2.0` and require native runtime overrides built from llama.cpp `v1.2.0`. Earlier builds throw `LlamaUnsupportedException`.
+- Aligned the default WebGPU bridge assets to `v0.1.111` for llama.cpp.
+- The Wuffs decoder in native and Web llama.cpp no longer decodes PSD, Radiance HDR or Softimage PIC. BMP, GIF, JPEG, PNM, PNG and TGA remain supported.
+- Update native LiteRT-LM to v0.21.0-1 with C API 1.2 support and the Apple10 fp16 GPU initialization fix.
+- Preserve the requested Web LiteRT-LM context size when a preloaded engine exposes both `close()` and `delete()`. Document typed cancellation and clarify the MTP configuration error for preloaded runtimes.
+- Remove the deprecated `llama_batch_init`, `llama_batch_free` and `llama_batch_get_one` raw FFI bindings ahead of their upstream removal.
+
+Runtime baseline: native llama.cpp `v1.2.0` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-1` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `96d1eefb649894eebe3612987fcfdf6461c5a313418f367bca03dc2bff757d6f`.
+
 ## 0.32.0
 
 - Fix WebGPU generation on Chromium 134–143 by enabling subgroup shaders only when the browser reports the WGSL `subgroup_id` language feature.
