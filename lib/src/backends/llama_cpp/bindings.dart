@@ -788,6 +788,9 @@ external bool ggml_backend_sched_alloc_graph(
   ffi.Pointer<ggml_cgraph> graph,
 );
 
+@ffi.Native<ffi.Bool Function(ggml_backend_sched_t)>()
+external bool ggml_backend_sched_can_reuse(ggml_backend_sched_t sched);
+
 @ffi.Native<ffi.Void Function(ggml_backend_sched_t)>()
 external void ggml_backend_sched_free(ggml_backend_sched_t sched);
 
@@ -871,6 +874,27 @@ ggml_status ggml_backend_sched_graph_compute_async(
   )
 >()
 external ggml_backend_sched_t ggml_backend_sched_new(
+  ffi.Pointer<ggml_backend_t> backends,
+  ffi.Pointer<ggml_backend_buffer_type_t> bufts,
+  int n_backends,
+  int graph_size,
+  bool parallel,
+  bool op_offload,
+);
+
+@ffi.Native<
+  ggml_backend_sched_t Function(
+    ggml_backend_sched_t,
+    ffi.Pointer<ggml_backend_t>,
+    ffi.Pointer<ggml_backend_buffer_type_t>,
+    ffi.Int,
+    ffi.Size,
+    ffi.Bool,
+    ffi.Bool,
+  )
+>()
+external ggml_backend_sched_t ggml_backend_sched_new_child(
+  ggml_backend_sched_t parent,
   ffi.Pointer<ggml_backend_t> backends,
   ffi.Pointer<ggml_backend_buffer_type_t> bufts,
   int n_backends,
@@ -2678,6 +2702,15 @@ external ffi.Pointer<ggml_tensor> ggml_gelu_quick_inplace(
   ffi.Pointer<ggml_context> ctx,
   ffi.Pointer<ggml_tensor> a,
 );
+
+@ffi.Native<ffi.UnsignedInt Function(ffi.Pointer<ggml_context>)>(
+  symbol: 'ggml_get_compute_type',
+)
+external int _ggml_get_compute_type(ffi.Pointer<ggml_context> ctx);
+
+ggml_type ggml_get_compute_type(ffi.Pointer<ggml_context> ctx) {
+  return ggml_type.fromValue(_ggml_get_compute_type(ctx));
+}
 
 @ffi.Native<ffi.Pointer<ffi.Void> Function(ffi.Pointer<ggml_tensor>)>()
 external ffi.Pointer<ffi.Void> ggml_get_data(ffi.Pointer<ggml_tensor> tensor);
@@ -4917,6 +4950,15 @@ external ggml_abort_callback_t ggml_set_abort_callback(
   ggml_abort_callback_t callback,
 );
 
+@ffi.Native<ffi.Void Function(ffi.Pointer<ggml_context>, ffi.UnsignedInt)>(
+  symbol: 'ggml_set_compute_type',
+)
+external void _ggml_set_compute_type(ffi.Pointer<ggml_context> ctx, int type);
+
+void ggml_set_compute_type(ffi.Pointer<ggml_context> ctx, ggml_type type) {
+  return _ggml_set_compute_type(ctx, type.value);
+}
+
 @ffi.Native<
   ffi.Pointer<ggml_tensor> Function(
     ffi.Pointer<ggml_context>,
@@ -4978,6 +5020,15 @@ external ffi.Pointer<ggml_tensor> ggml_set_rows(
   ffi.Pointer<ggml_tensor> b,
   ffi.Pointer<ggml_tensor> c,
 );
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ggml_tensor>, ffi.UnsignedInt)>(
+  symbol: 'ggml_set_type',
+)
+external void _ggml_set_type(ffi.Pointer<ggml_tensor> tensor, int type);
+
+void ggml_set_type(ffi.Pointer<ggml_tensor> tensor, ggml_type type) {
+  return _ggml_set_type(tensor, type.value);
+}
 
 @ffi.Native<ffi.Pointer<ggml_tensor> Function(ffi.Pointer<ggml_tensor>)>()
 external ffi.Pointer<ggml_tensor> ggml_set_zero(
@@ -7762,6 +7813,7 @@ external void llama_detach_threadpool(ffi.Pointer<llama_context> ctx);
 /// @param text The char pointer must be large enough to hold the resulting text.
 /// @return Returns the number of chars/bytes on success, no more than text_len_max.
 /// @return Returns a negative number on failure - the number of chars/bytes that would have been returned.
+/// @return Returns INT32_MIN on overflow (e.g., detokenization result size exceeds int32_t limit)
 /// @param remove_special Allow to remove BOS and EOS tokens if model is configured to do so.
 /// @param unparse_special If true, special tokens are rendered in the output.
 @ffi.Native<
@@ -8296,6 +8348,9 @@ external int llama_model_n_layer(ffi.Pointer<llama_model> model);
 
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
 external int llama_model_n_layer_nextn(ffi.Pointer<llama_model> model);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_model>)>()
+external int llama_model_n_layer_swa(ffi.Pointer<llama_model> model);
 
 @ffi.Native<ffi.Uint64 Function(ffi.Pointer<llama_model>)>()
 external int llama_model_n_params(ffi.Pointer<llama_model> model);
@@ -11020,7 +11075,8 @@ enum ggml_ftype {
   GGML_FTYPE_MOSTLY_NVFP4(26),
   GGML_FTYPE_MOSTLY_Q1_0(27),
   GGML_FTYPE_MOSTLY_Q2_0(28),
-  GGML_FTYPE_MOSTLY_F8_E4M3(29);
+  GGML_FTYPE_MOSTLY_F8_E4M3(29),
+  GGML_FTYPE_MOSTLY_PTQ1_0(129);
 
   final int value;
   const ggml_ftype(this.value);
@@ -11055,6 +11111,7 @@ enum ggml_ftype {
     27 => GGML_FTYPE_MOSTLY_Q1_0,
     28 => GGML_FTYPE_MOSTLY_Q2_0,
     29 => GGML_FTYPE_MOSTLY_F8_E4M3,
+    129 => GGML_FTYPE_MOSTLY_PTQ1_0,
     _ => throw ArgumentError('Unknown value for ggml_ftype: $value'),
   };
 }
@@ -11756,7 +11813,8 @@ enum ggml_type {
   GGML_TYPE_Q1_0(41),
   GGML_TYPE_Q2_0(42),
   GGML_TYPE_F8_E4M3(43),
-  GGML_TYPE_COUNT(44);
+  GGML_TYPE_PTQ1_0(143),
+  GGML_TYPE_COUNT(144);
 
   final int value;
   const ggml_type(this.value);
@@ -11798,7 +11856,8 @@ enum ggml_type {
     41 => GGML_TYPE_Q1_0,
     42 => GGML_TYPE_Q2_0,
     43 => GGML_TYPE_F8_E4M3,
-    44 => GGML_TYPE_COUNT,
+    143 => GGML_TYPE_PTQ1_0,
+    144 => GGML_TYPE_COUNT,
     _ => throw ArgumentError('Unknown value for ggml_type: $value'),
   };
 }
@@ -13226,6 +13285,7 @@ enum llama_ftype {
   LLAMA_FTYPE_MOSTLY_Q1_0(40),
   LLAMA_FTYPE_MOSTLY_Q2_0(41),
   LLAMA_FTYPE_MOSTLY_F8_E4M3(42),
+  LLAMA_FTYPE_MOSTLY_PTQ1_0(143),
   LLAMA_FTYPE_GUESSED(1024);
 
   final int value;
@@ -13269,6 +13329,7 @@ enum llama_ftype {
     40 => LLAMA_FTYPE_MOSTLY_Q1_0,
     41 => LLAMA_FTYPE_MOSTLY_Q2_0,
     42 => LLAMA_FTYPE_MOSTLY_F8_E4M3,
+    143 => LLAMA_FTYPE_MOSTLY_PTQ1_0,
     1024 => LLAMA_FTYPE_GUESSED,
     _ => throw ArgumentError('Unknown value for llama_ftype: $value'),
   };
@@ -14546,7 +14607,8 @@ enum mtmd_gen_audio_type {
   MTMD_GEN_AUDIO_TYPE_MOSHI(11),
   MTMD_GEN_AUDIO_TYPE_KOKORO(12),
   MTMD_GEN_AUDIO_TYPE_TINY_VOCA(13),
-  MTMD_GEN_AUDIO_TYPE_VOXCPM2(14);
+  MTMD_GEN_AUDIO_TYPE_VOXCPM2(14),
+  MTMD_GEN_AUDIO_TYPE_REVERB(15);
 
   final int value;
   const mtmd_gen_audio_type(this.value);
@@ -14567,6 +14629,7 @@ enum mtmd_gen_audio_type {
     12 => MTMD_GEN_AUDIO_TYPE_KOKORO,
     13 => MTMD_GEN_AUDIO_TYPE_TINY_VOCA,
     14 => MTMD_GEN_AUDIO_TYPE_VOXCPM2,
+    15 => MTMD_GEN_AUDIO_TYPE_REVERB,
     _ => throw ArgumentError('Unknown value for mtmd_gen_audio_type: $value'),
   };
 }
@@ -14975,6 +15038,9 @@ enum mtmd_helper_gen_audio_outtype {
 
 final class mtmd_helper_init_opt extends ffi.Struct {
   external mtmd_helper_video_init_params video_params;
+
+  @ffi.Bool()
+  external bool audio_resample_sinc;
 }
 
 final class mtmd_helper_media_meta extends ffi.Struct {
@@ -15212,6 +15278,9 @@ final class mtmd_helper_video_init_params extends ffi.Struct {
 
   external ffi.Pointer<mtmd_helper_video_decoder> decoder;
 
+  @ffi.Bool()
+  external bool no_pixel_aspect;
+
   static ffi.Pointer<mtmd_helper_video_init_params> $allocate(
     ffi.Allocator $allocator, {
     required double fps_target,
@@ -15219,12 +15288,14 @@ final class mtmd_helper_video_init_params extends ffi.Struct {
     required int timestamp_interval_ms,
     required bool no_soundtrack,
     required ffi.Pointer<mtmd_helper_video_decoder> decoder,
+    required bool no_pixel_aspect,
   }) => $allocator<mtmd_helper_video_init_params>()
     ..ref.fps_target = fps_target
     ..ref.ffmpeg_bin_dir = ffmpeg_bin_dir
     ..ref.timestamp_interval_ms = timestamp_interval_ms
     ..ref.no_soundtrack = no_soundtrack
-    ..ref.decoder = decoder;
+    ..ref.decoder = decoder
+    ..ref.no_pixel_aspect = no_pixel_aspect;
 }
 
 final class mtmd_helper_video_stream_info extends ffi.Struct {
@@ -15243,6 +15314,12 @@ final class mtmd_helper_video_stream_info extends ffi.Struct {
   @ffi.Float()
   external double duration;
 
+  @ffi.Uint32()
+  external int stored_width;
+
+  @ffi.Uint32()
+  external int stored_height;
+
   static ffi.Pointer<mtmd_helper_video_stream_info> $allocate(
     ffi.Allocator $allocator, {
     required int width,
@@ -15250,12 +15327,16 @@ final class mtmd_helper_video_stream_info extends ffi.Struct {
     required double fps,
     required int n_frames,
     required double duration,
+    required int stored_width,
+    required int stored_height,
   }) => $allocator<mtmd_helper_video_stream_info>()
     ..ref.width = width
     ..ref.height = height
     ..ref.fps = fps
     ..ref.n_frames = n_frames
-    ..ref.duration = duration;
+    ..ref.duration = duration
+    ..ref.stored_width = stored_width
+    ..ref.stored_height = stored_height;
 }
 
 final class mtmd_image_tokens extends ffi.Opaque {}

@@ -33,7 +33,7 @@ EXPORT bool fixture_ignore_eos(void) { return recorded_ignore_eos; }
 EXPORT int32_t fixture_bias_token(int32_t index) { return recorded_bias[index].token; }
 EXPORT float fixture_bias_value(int32_t index) { return recorded_bias[index].bias; }
 EXPORT const char *llama_dart_build_identity(void) {
-    return "llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;";
+    return "llamadart-native-build/1;llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;";
 }
 static void require_null(void *pointer) { if (pointer) abort(); }
 EXPORT int fixture_context_params_size(void) { return sizeof(context_params); }

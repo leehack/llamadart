@@ -84,7 +84,9 @@ speculative strategies before offering them.
   `create` and `chatTemplate`, including session history budgeting.
 - Media sources that each runtime actually reads:
   - `LlamaImageContent(path: ...)` or `LlamaImageContent(bytes: ...)` with
-    encoded JPEG/PNG bytes. Prefer `path` on native.
+    encoded image bytes. Prefer `path` on native. Native llama.cpp `v1.2.0`
+    and the pinned Web bridge decode BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
+    Convert PSD, Radiance HDR, and Softimage PIC before use.
   - `LlamaAudioContent(path: ...)`, `LlamaAudioContent(bytes: ...)` with
     encoded audio (for example WAV), or `samples:` (raw PCM `Float32List`).
   - `LlamaImageContent.url` is consumed only by the web bridge. Native

@@ -50,7 +50,7 @@ void main() {
 
   const validIdentity =
       'llamadart-native-build/1;owner=1eb8d501d1f20e1a0311c1d1727c42d393b5a6a9;'
-      'llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;ggml=10fcd50d;'
+      'llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;ggml=10fcd50d;'
       'backends=cpu,hexagon';
 
   final fakeHtp0 = Pointer<ggml_backend_device>.fromAddress(0xCAFE00);

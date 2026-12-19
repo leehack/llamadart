@@ -262,6 +262,10 @@ does not by itself provide a transcript contract. For typed transcription, see
 
 ## Tuning notes
 
+- The Wuffs decoder in native llama.cpp `v1.2.0` and the
+  [pinned Web bridge](../platforms/webgpu-bridge#pinned-bridge-assets) accepts
+  BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA. Convert PSD, Radiance HDR, and
+  Softimage PIC before sending them to the engine.
 - Start with smaller images or audio inputs before changing backend settings.
 - Native llama.cpp reports a `LlamaInferenceException` for a missing,
   unreadable, empty, or undecodable image or audio file. The error identifies

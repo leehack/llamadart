@@ -1427,7 +1427,7 @@ void main() {
               contains('selects hexagon for android-arm64'),
               contains('hook contract 2'),
               contains('only as a sidecar archive'),
-              contains('v1.1.1 or later'),
+              contains('v1.2.0 or later'),
             ),
           ),
         ),

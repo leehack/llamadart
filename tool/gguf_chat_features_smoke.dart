@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
 
@@ -68,8 +69,8 @@ Future<void> main(List<String> args) async {
         contextSize: 2048,
         preferredBackend: backend,
         gpuLayers: backend == GpuBackend.cpu ? 0 : ModelParams.maxGpuLayers,
-        numberOfThreads: 4,
-        numberOfThreadsBatch: 4,
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
       ),
     );
     if (mmprojPath != null) {
@@ -266,6 +267,9 @@ Future<void> main(List<String> args) async {
             maxTokens: 120,
           )
         : null;
+    final radianceHdr = multimodal == null
+        ? null
+        : await _probeRadianceHdr(engine);
     final multimodalBytes = mmprojPath != null && imagePath != null
         ? await _runScenario(
             engine: engine,
@@ -315,11 +319,43 @@ Future<void> main(List<String> args) async {
       'toolCallWithThinkingBudget': toolCallWithThinkingBudget.toJson(),
       'toolCallWithZeroThinkingBudget': toolCallWithZeroThinkingBudget.toJson(),
       if (multimodal != null) 'multimodal': multimodal.toJson(),
+      'radianceHdr': ?radianceHdr,
       if (multimodalBytes != null) 'multimodalBytes': multimodalBytes.toJson(),
     };
     print('RESULT gguf_chat_features ${jsonEncode(result)}');
   } finally {
     await engine.dispose();
+  }
+}
+
+Future<String> _probeRadianceHdr(LlamaEngine engine) async {
+  final bytes = Uint8List.fromList([
+    ...ascii.encode('#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n'),
+    for (var pixel = 0; pixel < 4; pixel++) ...[128, 64, 32, 129],
+  ]);
+  try {
+    final result = await _runScenario(
+      engine: engine,
+      name: 'radianceHdr',
+      messages: [
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [
+            LlamaImageContent(bytes: bytes),
+            const LlamaTextContent('Describe the image.'),
+          ],
+        ),
+      ],
+      tools: const [],
+      enableThinking: false,
+      maxTokens: 16,
+    );
+    _verifyHasOutput(result);
+    return 'videoFallback';
+  } on LlamaInferenceException {
+    return 'LlamaInferenceException';
+  } on LlamaUnsupportedException {
+    return 'LlamaUnsupportedException';
   }
 }
 

@@ -105,44 +105,44 @@ const String _approvedManifestJson = '''
       "size_bytes": 39297
     },
     "llama_webgpu_bridge.js": {
-      "sha256": "9fa7930c7fb2080d7e379635a8df164618776fe89aa956439c61c62f5679821c",
+      "sha256": "16cf83e358e4f2a48b00114ff0464b5d4c34229ca5c5baedc7091421075deeea",
       "size_bytes": 280926
     },
     "llama_webgpu_bridge_worker.js": {
-      "sha256": "1f6df84de8754909003687893ebfd1c49931314c203a6c1539d5c0d14444336a",
+      "sha256": "ab2fa4f7ddbce7a8914a8d7d94f94f4f39d5253c877462715c0955657f7e63d9",
       "size_bytes": 280266
     },
     "llama_webgpu_core.js": {
-      "sha256": "fe51000168071063a60aa1b07624ae327116672050ffa6f2f4978cf8fa0f9c02",
-      "size_bytes": 143204
+      "sha256": "281b7f34f5b7f40d8202c253c6a83dabe3c5d4c763f7ac73e18eee0225e17467",
+      "size_bytes": 144004
     },
     "llama_webgpu_core.wasm": {
-      "sha256": "34275477acfe30a2fd2d35fd118003a1eb581ac197f7c814e93acfb5b8217597",
-      "size_bytes": 9877429
+      "sha256": "b2983c17941eb5098140ebef4e0858b943bd26fc599924e849d7edcfed9b9306",
+      "size_bytes": 10311883
     },
     "llama_webgpu_core_mem64.js": {
-      "sha256": "c4f1a20d5f9ef30a40ba582d15167cd920133275fb0164ef9230fb9c36e0bbcb",
-      "size_bytes": 169809
+      "sha256": "8e88fab3d43ff66152faf3584a509ff604cab014a4a772f99b270ed59331b54b",
+      "size_bytes": 171213
     },
     "llama_webgpu_core_mem64.wasm": {
-      "sha256": "f492f04e5f14fab24734451d24aa8639ceddab0092bb48e7897cabb82c5c12ab",
-      "size_bytes": 10180384
+      "sha256": "758c327ab5aa3aba9643a6967046f45388ee4d24f9f62c04c795428d1725eb4c",
+      "size_bytes": 10620123
     },
     "llama_webgpu_core_mem64_st.js": {
-      "sha256": "77bcffad75d8a427ff87f235dc32ba5bc965ab02a0a1c13850356934b3cfbd4b",
-      "size_bytes": 147093
+      "sha256": "e0b0057a06e13313f4ad49888ba4af2352fe52c7140c1b0225322a5d7e78f53a",
+      "size_bytes": 148497
     },
     "llama_webgpu_core_mem64_st.wasm": {
-      "sha256": "73014aa6e098c724d7347154040689e88166e9bd89aab488fefa7274838d390b",
-      "size_bytes": 9503447
+      "sha256": "d1c8da26514669db0109852a6c04648d88b1304e02c77e25af5797c7955a2be0",
+      "size_bytes": 9926453
     },
     "llama_webgpu_core_st.js": {
-      "sha256": "21132b2e9f49fb3e1d2d633de382e8d7e37fb8712a9a2761385ce58ce950051f",
-      "size_bytes": 122055
+      "sha256": "c6939e4477406a864b836a2630258454e4f8ae1d4262cede7956c3f62b48db3d",
+      "size_bytes": 122855
     },
     "llama_webgpu_core_st.wasm": {
-      "sha256": "20af5cb34eab7a8827aa0f945c0a54097f0fd46cbb36276dc2d33cf3da9d9e14",
-      "size_bytes": 9185762
+      "sha256": "51cd321335e54ad81daa420a2d83beb9f6f6aeb9b45ddedb0bb3ac1e42fed3c9",
+      "size_bytes": 9606050
     },
     "llama_webgpu_image_bridge.d.ts": {
       "sha256": "8696865f723a1101610fcd53b27a8502358476f88cb89c5715e33140413bbbd1",
@@ -166,8 +166,8 @@ const String _approvedManifestJson = '''
     }
   },
   "assets_repository": "leehack/llama-web-bridge-assets",
-  "bridge_assets_tag": "v0.1.110",
-  "bridge_commit": "b8f17bab56b1c2cbd9573e93e8233bbcb65c64ca",
+  "bridge_assets_tag": "v0.1.111",
+  "bridge_commit": "290aa74cb80fc63c12fe7241e2d736fc5b9d29ed",
   "bridge_repository": "leehack/llama-web-bridge",
   "capabilities": {
     "image_generation": {
@@ -209,44 +209,44 @@ const String _approvedManifestJson = '''
       "size_bytes": 39297
     },
     "llama_webgpu_bridge.js": {
-      "sha256": "9fa7930c7fb2080d7e379635a8df164618776fe89aa956439c61c62f5679821c",
+      "sha256": "16cf83e358e4f2a48b00114ff0464b5d4c34229ca5c5baedc7091421075deeea",
       "size_bytes": 280926
     },
     "llama_webgpu_bridge_worker.js": {
-      "sha256": "1f6df84de8754909003687893ebfd1c49931314c203a6c1539d5c0d14444336a",
+      "sha256": "ab2fa4f7ddbce7a8914a8d7d94f94f4f39d5253c877462715c0955657f7e63d9",
       "size_bytes": 280266
     },
     "llama_webgpu_core.js": {
-      "sha256": "fe51000168071063a60aa1b07624ae327116672050ffa6f2f4978cf8fa0f9c02",
-      "size_bytes": 143204
+      "sha256": "281b7f34f5b7f40d8202c253c6a83dabe3c5d4c763f7ac73e18eee0225e17467",
+      "size_bytes": 144004
     },
     "llama_webgpu_core.wasm": {
-      "sha256": "34275477acfe30a2fd2d35fd118003a1eb581ac197f7c814e93acfb5b8217597",
-      "size_bytes": 9877429
+      "sha256": "b2983c17941eb5098140ebef4e0858b943bd26fc599924e849d7edcfed9b9306",
+      "size_bytes": 10311883
     },
     "llama_webgpu_core_mem64.js": {
-      "sha256": "c4f1a20d5f9ef30a40ba582d15167cd920133275fb0164ef9230fb9c36e0bbcb",
-      "size_bytes": 169809
+      "sha256": "8e88fab3d43ff66152faf3584a509ff604cab014a4a772f99b270ed59331b54b",
+      "size_bytes": 171213
     },
     "llama_webgpu_core_mem64.wasm": {
-      "sha256": "f492f04e5f14fab24734451d24aa8639ceddab0092bb48e7897cabb82c5c12ab",
-      "size_bytes": 10180384
+      "sha256": "758c327ab5aa3aba9643a6967046f45388ee4d24f9f62c04c795428d1725eb4c",
+      "size_bytes": 10620123
     },
     "llama_webgpu_core_mem64_st.js": {
-      "sha256": "77bcffad75d8a427ff87f235dc32ba5bc965ab02a0a1c13850356934b3cfbd4b",
-      "size_bytes": 147093
+      "sha256": "e0b0057a06e13313f4ad49888ba4af2352fe52c7140c1b0225322a5d7e78f53a",
+      "size_bytes": 148497
     },
     "llama_webgpu_core_mem64_st.wasm": {
-      "sha256": "73014aa6e098c724d7347154040689e88166e9bd89aab488fefa7274838d390b",
-      "size_bytes": 9503447
+      "sha256": "d1c8da26514669db0109852a6c04648d88b1304e02c77e25af5797c7955a2be0",
+      "size_bytes": 9926453
     },
     "llama_webgpu_core_st.js": {
-      "sha256": "21132b2e9f49fb3e1d2d633de382e8d7e37fb8712a9a2761385ce58ce950051f",
-      "size_bytes": 122055
+      "sha256": "c6939e4477406a864b836a2630258454e4f8ae1d4262cede7956c3f62b48db3d",
+      "size_bytes": 122855
     },
     "llama_webgpu_core_st.wasm": {
-      "sha256": "20af5cb34eab7a8827aa0f945c0a54097f0fd46cbb36276dc2d33cf3da9d9e14",
-      "size_bytes": 9185762
+      "sha256": "51cd321335e54ad81daa420a2d83beb9f6f6aeb9b45ddedb0bb3ac1e42fed3c9",
+      "size_bytes": 9606050
     },
     "llama_webgpu_image_bridge.d.ts": {
       "sha256": "8696865f723a1101610fcd53b27a8502358476f88cb89c5715e33140413bbbd1",
@@ -269,15 +269,15 @@ const String _approvedManifestJson = '''
       "size_bytes": 46409883
     }
   },
-  "github_run_id": "50301780890",
-  "github_run_url": "https://github.com/leehack/llama-web-bridge/actions/runs/50301780890",
-  "llama_cpp_commit": "1579b02545274244eb159d204218d8dfab37baf0",
-  "llama_cpp_tag": "v1.1.1",
-  "native_commit": "1a34328c0a65afb9b7e67bdb302a6c61ba10f421",
-  "native_manifest_sha256": "546838a1cba9c213776275a993d547b7450d22ed35fcd2df88e6b433935e70db",
-  "native_release_tag": "v1.1.1",
+  "github_run_id": "50448219234",
+  "github_run_url": "https://github.com/leehack/llama-web-bridge/actions/runs/50448219234",
+  "llama_cpp_commit": "7b923e60af99239b876f33c192b736623ab573cf",
+  "llama_cpp_tag": "v1.2.0",
+  "native_commit": "de3dde7a737f2729708b4d7206504285779a2563",
+  "native_manifest_sha256": "8cee57b3c8ede012effefcc11926ff0a9fc2d998278a1b17b348879c092c1557",
+  "native_release_tag": "v1.2.0",
   "native_repository": "leehack/llamadart-native",
-  "orchestrator_correlation_id": "manual-v0.1.110",
+  "orchestrator_correlation_id": "manual-v0.1.111",
   "qualification_gates": {
     "multimodal": "passed",
     "speech_to_text": "required-automated-qualification",
@@ -286,9 +286,9 @@ const String _approvedManifestJson = '''
   },
   "release_channel": "stable",
   "release_rebuild": 0,
-  "release_tag": "v0.1.110",
+  "release_tag": "v0.1.111",
   "schema_version": 2,
-  "source_commit": "b8f17bab56b1c2cbd9573e93e8233bbcb65c64ca",
+  "source_commit": "290aa74cb80fc63c12fe7241e2d736fc5b9d29ed",
   "source_repository": "leehack/llama-web-bridge",
   "stable_diffusion": {
     "ggml_commit": "eeda9ec48fc84a3df0bb9dcc19ae9053075a2539",
@@ -315,9 +315,9 @@ const String _approvedManifestJson = '''
     "speaker_reference_fidelity": "unproven",
     "wasm32_text_to_speech": "unsupported"
   },
-  "upstream_commit": "1579b02545274244eb159d204218d8dfab37baf0",
+  "upstream_commit": "7b923e60af99239b876f33c192b736623ab573cf",
   "upstream_repository": "ggml-org/llama.cpp",
-  "upstream_tag": "v1.1.1"
+  "upstream_tag": "v1.2.0"
 }
 ''';
 
@@ -327,7 +327,7 @@ Future<List<String>> _verifyManifestJson(
 }) {
   final bytes = utf8.encode(manifestJson);
   return verifyManifest(
-    expectedTag: 'v0.1.110',
+    expectedTag: 'v0.1.111',
     expectedLlamaCppTag: bridgeLlamaCppTag,
     expectedLlamaCppCommit: bridgeLlamaCppCommit,
     expectedBridgeCommit: bridgeSourceCommit,
@@ -1318,9 +1318,9 @@ void main() {
   }
 
   test('default assets include the qualified media embedding API', () {
-    expect(readPinnedBridgeTag(Directory.current), 'v0.1.110');
-    expect(bridgeNativeReleaseTag, 'v1.1.1');
-    expect(bridgeApprovedNativePin, 'v1.1.1-6');
+    expect(readPinnedBridgeTag(Directory.current), 'v0.1.111');
+    expect(bridgeNativeReleaseTag, 'v1.2.0');
+    expect(bridgeApprovedNativePin, 'v1.2.0');
     expect(
       normalizeNativeLlamaCppTag(bridgeApprovedNativePin),
       bridgeLlamaCppTag,
@@ -2425,7 +2425,7 @@ void main() {
     test('a native pin ahead of Web is reported even with parity prose', () {
       final root = _fakeRuntimeRepo(
         bridgeTag: bridgeLlamaCppTag,
-        nativeTag: 'v1.2.0',
+        nativeTag: 'v1.2.1',
       );
 
       expect(
@@ -2553,8 +2553,8 @@ void main() {
     });
 
     test('immutable release identity stays pinned to the approved release', () {
-      expect(bridgeAssetsReleaseId, '487948060');
-      expect(bridgeAssetsTagCommit, '4d7008de42e25400ad6a5f2f48f8c2af5e1cdd23');
+      expect(bridgeAssetsReleaseId, '488825476');
+      expect(bridgeAssetsTagCommit, '7bc29d1593ca541c478167f177f61c67626e0bd2');
     });
 
     test('accepts equivalent CRLF documentation passages', () {
