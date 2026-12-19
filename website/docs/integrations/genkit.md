@@ -13,6 +13,7 @@ and its guides are canonical for adapter behavior.
 
 This example uses **genkit_llamadart 3.18.0** and **Genkit 1.0.0** on Dart
 **3.12+**. The published adapter supports `llamadart >=0.21.0 <0.32.0`.
+The adapter in the repository supports `llamadart >=0.21.0 <0.33.0`.
 
 ```bash
 dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.18.0' 'llamadart:0.31.0'
@@ -109,7 +110,9 @@ For single-turn **LiteRT-LM** chat,
 choose **Qwen3 0.6B** (default) or **Gemma 4 E2B** with
 WebGPU. The LiteRT-LM Gemma 4 E2B download is ~2 GB and reached ~3 GB peak
 browser memory on desktop Chrome. Reloading the page or switching back to
-the model re-downloads the file. Running the DartPad example locally requires
+the model re-downloads the file. The example in the repository uses
+`@litert-lm/core@0.21.0` with llamadart `^0.32.0`.
+Running the DartPad example locally requires
 Flutter 3.47+ / Dart 3.13+ (`material_ui`),
 while the `genkit_llamadart` package itself keeps a Dart 3.12+ floor. In
 DartPad's non-isolated preview iframe, the one-time browser console warning about

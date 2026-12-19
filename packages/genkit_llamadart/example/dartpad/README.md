@@ -44,10 +44,8 @@ single-thread core is expected. Standalone deployments can serve COOP/COEP
 headers for the threaded core; see
 [Single-threaded GGUF without isolation](https://llamadart.leehack.com/docs/platforms/webgpu-bridge#single-threaded-gguf-without-isolation).
 
-The DartPad example pins `@litert-lm/core@0.20.1` for published llamadart
-0.31.0. The first core release with 0.21.0 support will raise the example's
-llamadart dependency floor and update its Web pin together.
-[#3231](https://github.com/leehack/llamadart/issues/3231)
+The example in this checkout uses `@litert-lm/core@0.21.0` and requires
+llamadart `^0.32.0`.
 
 ## Run locally in Chrome
 
