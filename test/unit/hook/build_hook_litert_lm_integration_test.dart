@@ -2854,6 +2854,7 @@ void _expectSpecLibraries(
 }
 
 const List<String> _androidLiteRtLibraries = [
+  'libGemmaModelConstraintProvider.so',
   'libLiteRtLm.so',
   'libwebgpu_dawn.so',
 ];
@@ -2867,16 +2868,19 @@ const List<String> _iosLiteRtAssetNames = [
 
 const List<String> _macosArm64LiteRtLibraries = [
   'libCLiteRTLM_mac.dylib',
+  'libGemmaModelConstraintProvider.dylib',
   'libLiteRtLm.dylib',
   'libwebgpu_dawn.dylib',
 ];
 
 const List<String> _linuxLiteRtLibraries = [
+  'libGemmaModelConstraintProvider.so',
   'libLiteRtLm.so',
   'libwebgpu_dawn.so',
 ];
 
 const List<String> _linuxLiteRtAssetNames = [
+  'litert_lm_GemmaModelConstraintProvider',
   'litert_lm_LiteRtLm',
   'litert_lm_webgpu_dawn',
 ];
@@ -2885,6 +2889,7 @@ const List<String> _windowsLiteRtLibraries = [
   'LiteRtLm.dll',
   'dxcompiler.dll',
   'dxil.dll',
+  'libGemmaModelConstraintProvider.dll',
   'webgpu_dawn.dll',
   'msvcp140.dll',
   'vcruntime140.dll',

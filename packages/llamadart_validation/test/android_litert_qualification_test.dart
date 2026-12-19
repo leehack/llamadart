@@ -178,7 +178,7 @@ void main() {
       'v0.20.1-2',
       'v0.20.2-1',
       'v0.20.3',
-      'v0.21.1',
+      'v0.21.0',
       'V0.20.1',
       'v0.20.1 ',
       '0.19.1-1',
@@ -215,22 +215,22 @@ void main() {
     requireS24LiteRtBinding(qualified);
   });
   test('the core default runtime binds its own published artifact', () {
-    expect(liteRtLmReleaseTag, 'v0.21.0');
+    expect(liteRtLmReleaseTag, 'v0.20.2');
     expect(s24LiteRtRuntimeTags, contains(liteRtLmReleaseTag));
     final pinned = binding(liteRtLmReleaseTag);
     expect(
       pinned['runtime_archive_sha256'],
-      '1e9a25d896cb7323afacf30f515bfebb9d08215e95b9228122de7f3e07aeb2e3',
+      'b3e16d23347bc16cfcc97c2a139e28d2fcae9e5bb70767fc7d0815a8b8c769cf',
     );
     expect(
       (pinned['owner_libraries'] as Map)['libLiteRtLm.so']['sha256'],
-      '072e825e6b941f2e0bb56c4d510a427f08ce35aed055dece54a2313dafc36816',
+      '7cc68c6a26d7f8b2e1d8d35ac5abe594c1989c8a658d5284d503ecfa330753f8',
     );
     requireS24LiteRtBinding(pinned);
   });
   test('the admitted core default matches the archived owner manifest', () {
     final manifestFile = File(
-      '../../test/fixtures/native/litert_lm_v0_21_0_manifest.json',
+      '../../test/fixtures/native/litert_lm_v0_20_2_manifest.json',
     );
     final manifest =
         jsonDecode(manifestFile.readAsStringSync()) as Map<String, dynamic>;
@@ -320,7 +320,6 @@ void main() {
     ('v0.20.1-4', 'v0.20.1-3'),
     ('v0.20.1-5', 'v0.20.1-4'),
     ('v0.20.2', 'v0.20.1-5'),
-    ('v0.21.0', 'v0.20.2'),
   ]) {
     test('$tag rejects its predecessor and split runtime libraries', () {
       final candidate = binding(tag);
@@ -340,11 +339,7 @@ void main() {
         wrongCore[key][core] = previous[key][core];
       }
       expect(() => requireS24LiteRtBinding(wrongCore), throwsFormatException);
-      for (final name in [
-        'libLiteRt.so',
-        'libLiteRtOpenClAccelerator.so',
-        if (tag == 'v0.21.0') 'libGemmaModelConstraintProvider.so',
-      ]) {
+      for (final name in ['libLiteRt.so', 'libLiteRtOpenClAccelerator.so']) {
         final wrongLayout = binding(tag);
         wrongLayout['libraries'][name] = wrongLayout['libraries'][core];
         expect(

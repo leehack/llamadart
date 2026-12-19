@@ -37,28 +37,21 @@ void main() {
     Abi.linuxX64: {'libLiteRtWebGpuAccelerator.so'},
     Abi.windowsX64: {'libLiteRtWebGpuAccelerator.dll', 'libwebgpu_dawn.dll'},
   };
-  const retiredFstProviders = {
-    Abi.macosArm64: 'libGemmaModelConstraintProvider.dylib',
-    Abi.linuxArm64: 'libGemmaModelConstraintProvider.so',
-    Abi.linuxX64: 'libGemmaModelConstraintProvider.so',
-    Abi.windowsX64: 'libGemmaModelConstraintProvider.dll',
-  };
   bool isRetiredByOwner(Abi abi, String file) =>
       file == unusedMetalAccelerator ||
-      file == retiredFstProviders[abi] ||
       (abi == Abi.macosArm64 && unusedMacOsLiteRtCompanions.contains(file)) ||
       (retiredDesktopAccelerators[abi]?.contains(file) ?? false);
   for (final abi in desktopAbis) {
-    test('$abi keeps the current v1 inventory and the legacy libraries', () {
+    test('$abi v1 keeps all owner companions except retired TopK libraries, '
+        'split GPU accelerators and a linked-in LiteRT', () {
       final legacy = liteRtLmRequiredLibrariesForAbi(abi);
       final modern = liteRtLmRequiredLibrariesForAbi(abi, cApiV1: true);
       expect(modern.length, switch (abi) {
-        Abi.macosArm64 => 3,
-        Abi.windowsX64 => 8,
-        _ => 2,
+        Abi.macosArm64 => 4,
+        Abi.windowsX64 => 9,
+        _ => 3,
       });
       final retired = legacy.toSet().difference(modern.toSet());
-      expect(retired, contains(retiredFstProviders[abi]));
       expect(
         retired.where(
           (file) => file != linkedInLiteRt[abi] && !isRetiredByOwner(abi, file),
@@ -128,13 +121,10 @@ void main() {
     },
   );
 
-  for (final abi in desktopAbis) {
-    test('$abi preloads older companions when they are present', () {
-      final optional = [
-        ?linkedInLiteRt[abi],
-        ...?retiredDesktopAccelerators[abi],
-        retiredFstProviders[abi]!,
-      ];
+  for (final abi in linkedInLiteRt.keys) {
+    test('$abi explicit directories open a present libLiteRt for older '
+        'hosts', () {
+      final liteRt = linkedInLiteRt[abi]!;
       final directory = Directory.systemTemp.createTempSync('litert_optional_');
       addTearDown(() => directory.deleteSync(recursive: true));
       List<String> names({required bool cApiV1}) =>
@@ -144,28 +134,34 @@ void main() {
             cApiV1: cApiV1,
           ).map((file) => file.split('/').last).toList();
 
-      expect(liteRtLmOptionalCompanionLibrariesForAbi(abi), optional);
+      expect(liteRtLmOptionalCompanionLibrariesForAbi(abi), [
+        liteRt,
+        ...retiredDesktopAccelerators[abi]!,
+      ]);
       expect(
         names(cApiV1: true),
         liteRtLmCompanionLibrariesForAbi(abi, cApiV1: true),
         reason: 'the pinned runtime has only the current companions',
       );
-      for (final file in optional) {
+      File(path.join(directory.path, liteRt)).writeAsStringSync('');
+      for (final file in retiredDesktopAccelerators[abi]!) {
         File(path.join(directory.path, file)).writeAsStringSync('');
       }
       expect(names(cApiV1: true), [
         ...liteRtLmCompanionLibrariesForAbi(abi, cApiV1: true),
-        ...optional,
+        liteRt,
+        ...retiredDesktopAccelerators[abi]!,
       ]);
-      for (final name in optional) {
-        expect(
-          names(cApiV1: false).where((file) => file == name),
-          hasLength(1),
-          reason: 'legacy inventory must open $name only once',
-        );
-      }
+      expect(
+        names(cApiV1: false).where((file) => file == liteRt),
+        hasLength(1),
+        reason: 'legacy inventories already require it',
+      );
     });
   }
+  test('macOS explicit directories open no optional companion', () {
+    expect(liteRtLmOptionalCompanionLibrariesForAbi(Abi.macosArm64), isEmpty);
+  });
 
   test('v1 Windows still loads CRT and Dawn before their importers', () {
     final directory = Directory.systemTemp.createTempSync('litert_win_');
