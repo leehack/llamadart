@@ -148,7 +148,7 @@ void main() {
     final manifest =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_20_2_manifest.json',
+                'test/fixtures/native/litert_lm_v0_21_0_1_manifest.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
@@ -161,13 +161,20 @@ void main() {
         '${platform['platform']}-${platform['arch']}':
             platform['releaseAsset'] as String,
     };
-    final bundleDigests =
+    final release =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_20_2_runtime_digests.json',
+                'tool/native/fixtures/litert_lm_v0210_1_owner_release.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
+    final bundleDigests = {
+      for (final asset in (release['assets'] as List).cast<Map>())
+        if ((asset['name'] as String).startsWith('litert-lm-native-runtime-'))
+          asset['name']: (asset['digest'] as String).substring(
+            'sha256:'.length,
+          ),
+    };
     expect(bundleDigests.keys, unorderedEquals(assetNames.values));
     expect(
       liteRtLmBundleSpecs.map((spec) => spec.bundle),
@@ -260,14 +267,22 @@ void main() {
         reason: bundle,
       );
     }
-    final mac = liteRtLmBundleSpecs.singleWhere(
-      (spec) => spec.bundle == 'macos-arm64',
-    );
-    expect(
-      mac.requiredLibraries,
-      contains('libGemmaModelConstraintProvider.dylib'),
-    );
   });
+
+  test(
+    'packaged LiteRT-LM bundles do not require the removed FST provider',
+    () {
+      for (final spec in liteRtLmBundleSpecs) {
+        expect(
+          spec.requiredLibraries.where(
+            (library) => library.contains('GemmaModelConstraintProvider'),
+          ),
+          isEmpty,
+          reason: spec.bundle,
+        );
+      }
+    },
+  );
 
   test('desktop bundle specs agree with the C API 1 required lists', () {
     const desktopBundles = {
@@ -293,15 +308,25 @@ void main() {
     () {
       const samplers = {
         Abi.macosArm64: [
+          'libGemmaModelConstraintProvider.dylib',
           'libLiteRt.dylib',
           'libLiteRtMetalAccelerator.dylib',
           'libLiteRtTopKMetalSampler.dylib',
           'libLiteRtTopKWebGpuSampler.dylib',
           'libLiteRtWebGpuAccelerator.dylib',
         ],
-        Abi.linuxArm64: ['libLiteRtTopKWebGpuSampler.so'],
-        Abi.linuxX64: ['libLiteRtTopKWebGpuSampler.so'],
-        Abi.windowsX64: ['libLiteRtTopKWebGpuSampler.dll'],
+        Abi.linuxArm64: [
+          'libGemmaModelConstraintProvider.so',
+          'libLiteRtTopKWebGpuSampler.so',
+        ],
+        Abi.linuxX64: [
+          'libGemmaModelConstraintProvider.so',
+          'libLiteRtTopKWebGpuSampler.so',
+        ],
+        Abi.windowsX64: [
+          'libGemmaModelConstraintProvider.dll',
+          'libLiteRtTopKWebGpuSampler.dll',
+        ],
       };
       // v0.18.x Linux and Windows hosts import the prebuilt libLiteRt that
       // C API 1 hosts from v0.19.1-1 link in.

@@ -23,7 +23,9 @@ void main() {
       'failed': ['-DAPI_STATUS=13'],
       'v11': ['-DAPI_MINOR=1'],
       'v11Patch': ['-DAPI_MINOR=1', '-DAPI_PATCH=7'],
-      'futureMinor': ['-DAPI_MINOR=2'],
+      'v12': ['-DAPI_MINOR=2'],
+      'v12Patch': ['-DAPI_MINOR=2', '-DAPI_PATCH=7'],
+      'futureMinor': ['-DAPI_MINOR=3'],
       'negativeMinor': ['-DAPI_MINOR=-1'],
       'negativePatch': ['-DAPI_PATCH=-1'],
       'incomplete': ['-DOMIT_PATCH_WRITE'],
@@ -48,7 +50,7 @@ void main() {
 
   tearDownAll(() => directory.delete(recursive: true));
 
-  test('shared probe admits only legacy, C API 1.0.x and 1.1.x', () {
+  test('shared probe admits only legacy and C API 1.0.x through 1.2.x', () {
     expect(
       readLiteRtLmCApiVersion(DynamicLibrary.open(libraries['legacy']!)),
       isNull,
@@ -66,6 +68,15 @@ void main() {
     expect(
       readLiteRtLmCApiVersion(DynamicLibrary.open(libraries['v11Patch']!)),
       (major: 1, minor: 1, patch: 7),
+    );
+    expect(readLiteRtLmCApiVersion(DynamicLibrary.open(libraries['v12']!)), (
+      major: 1,
+      minor: 2,
+      patch: 0,
+    ));
+    expect(
+      readLiteRtLmCApiVersion(DynamicLibrary.open(libraries['v12Patch']!)),
+      (major: 1, minor: 2, patch: 7),
     );
     for (final name in [
       'future',
@@ -107,7 +118,8 @@ void main() {
     'future': '2.0.0',
     'failed': 'status 13',
     'v11': '1.1.0',
-    'futureMinor': '1.2.0',
+    'v12': '1.2.0',
+    'futureMinor': '1.3.0',
     'negativePatch': '1.0.-1',
     'incomplete': '1.0.-1',
   }.entries) {
@@ -116,7 +128,7 @@ void main() {
       try {
         await expectLater(
           client.initialize(modelPath: 'unused.litertlm', backend: 'cpu'),
-          (entry.key == 'v1' || entry.key == 'v11')
+          (entry.key == 'v1' || entry.key == 'v11' || entry.key == 'v12')
               ? throwsA(
                   isA<LlamaUnsupportedException>().having(
                     (error) => error.message,
@@ -139,7 +151,7 @@ void main() {
                       .having(
                         (error) => error.message,
                         'admitted ABI',
-                        contains('supported C API 1.0.x and 1.1.x'),
+                        contains('supported C API 1.0.x, 1.1.x and 1.2.x'),
                       )
                       .having(
                         (error) => error.message,

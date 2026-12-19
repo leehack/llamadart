@@ -1794,6 +1794,20 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             checksum_sha256="da9492ca1e2329477842292705ce9599ef7ced31fea84ee5bbf18e76d7045c18",
         )
 
+    def test_published_v0210_rebuild_passes_full_manifest_validation(self) -> None:
+        self.assert_published_owner_bytes_validate(
+            fixture_prefix="litert_lm_v0210_1_owner",
+            manifest_path=(
+                self.fixtures.parents[2]
+                / "test/fixtures/native/litert_lm_v0_21_0_1_manifest.json"
+            ),
+            tag="v0.21.0-1",
+            manifest_sha256="b51d83765273f23c0beb53649f0f94bebba1f7fab2086cb3a02c70816158f4c7",
+            native_commit="872f8e2afef98a57da43ee4e78d2a77da840abea",
+            upstream_commit="a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+            checksum_sha256="ff04b719ee556da64b49f3903094e39d72c0e192165ef6118451cb2879054354",
+        )
+
     def test_v0210_refuses_consistently_listed_constraint_provider(self) -> None:
         self.tag = "v0.21.0"
         published_manifest = json.loads(
@@ -1876,10 +1890,11 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
         native_commit: str,
         upstream_commit: str,
         checksum_sha256: str,
+        manifest_path: Path | None = None,
     ) -> None:
         self.tag = tag
         self.manifest_bytes = (
-            self.fixtures / f"{fixture_prefix}_manifest.json"
+            manifest_path or self.fixtures / f"{fixture_prefix}_manifest.json"
         ).read_bytes()
         self.manifest = json.loads(self.manifest_bytes)
         self.release = json.loads(
@@ -1918,11 +1933,12 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
                 )
             self.assertEqual(self.validate(root), self.manifest)
             stale_table = dict(pins.LITERT_PREBUILT_OVERRIDES)
-            del stale_table[self.tag]
+            compatibility_tag = self.manifest["upstream"]["compatibilityTag"]
+            del stale_table[compatibility_tag]
             with patch.object(pins, "LITERT_PREBUILT_OVERRIDES", stale_table):
                 with self.assertRaisesRegex(
                     ReleaseError,
-                    f"LITERT_PREBUILT_OVERRIDES has no entry for upstream {tag}",
+                    f"LITERT_PREBUILT_OVERRIDES has no entry for upstream {compatibility_tag}",
                 ):
                     self.validate(root)
 

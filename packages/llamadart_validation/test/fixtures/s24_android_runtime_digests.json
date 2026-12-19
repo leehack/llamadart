@@ -186,5 +186,14 @@
       "libLiteRtLm.so": "7cc68c6a26d7f8b2e1d8d35ac5abe594c1989c8a658d5284d503ecfa330753f8",
       "libwebgpu_dawn.so": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3"
     }
+  },
+  "v0.21.0-1": {
+    "archive_sha256": "95d9e36a83764242c5be84f3c31393bbbec423d3421f7f4464722f91c7f337ab",
+    "owner_commit": "872f8e2afef98a57da43ee4e78d2a77da840abea",
+    "manifest_sha256": "b51d83765273f23c0beb53649f0f94bebba1f7fab2086cb3a02c70816158f4c7",
+    "libraries": {
+      "libLiteRtLm.so": "4e294974a8b7e0dd567f49749b8717d49902f286149f103cbde62cc6bd142545",
+      "libwebgpu_dawn.so": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3"
+    }
   }
 }
