@@ -1083,16 +1083,15 @@ GGUF Vulkan profiles: it redirects the process's stderr, where llama.cpp
 logs placement and which Android otherwise discards, from `prepare` until
 `finish`, and grades the same text in its own `results.json`. The file is created
 group-readable because the device provider's pull skips a file its shell user
-cannot read (a 0600 capture returned only `events.jsonl`). LiteRT GPU profiles
-write none, so collection still falls back to their device log. Firebase Android
-otherwise writes neither file. Its device `logcat` holds every process
-of the device session, so collection uses it only for a LiteRT GPU profile, and
-only when the run has no `stderr.log` or `xcodebuild_output.log` at all: such a
-capture, bound or not, still decides alone and the device log never overrides
-or supplements it. Collection streams the single `logcat` under
-`remote-results` (at most 128 MiB) and writes the app process's lines from its
-test start record onward (at most 8 MiB, dropped lines included) to
-`report/native.log`, replacing any earlier one. A Dart VM service announcement,
+cannot read (a 0600 capture returned only `events.jsonl`). On Android and iOS,
+LiteRT GPU profiles capture stderr privately and export a redacted
+`stderr.log` of up to 8 MiB when the app finalizes the run, including normal
+finalization after a failed model load. This file contains diagnostics only.
+For LiteRT GPU placement on Android, collection still uses the bound device
+`logcat` when the run has no `xcodebuild_output.log`. Collection streams the
+single `logcat` under `remote-results` (at most 128 MiB) and writes the app
+process's lines from its test start record onward (at most 8 MiB, dropped
+lines included) to `report/native.log`, replacing any earlier one. A Dart VM service announcement,
 whose URL carries an auth code, is dropped wherever the process logs it, unless
 it also carries a GPU failure marker, which leaves the log unbound. The
 log is bound to the journal only if all of these hold:

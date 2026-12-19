@@ -49,6 +49,7 @@ class _NativeHost implements ValidationHost {
   final bool _captureNativeStderr;
   final FileValidationJournal Function(Directory) _journalFactory;
   AndroidQualificationStderr? _nativeStderr;
+  LiteRtGpuStderr? _liteRtStderr;
 
   static const _npuChannel = MethodChannel('llamadart_validation/npu');
   final bool _androidStagedModel;
@@ -100,15 +101,16 @@ class _NativeHost implements ValidationHost {
     if (_captureNativeStderr &&
         _journal != null &&
         _nativeStderr == null &&
-        profile.runtime == 'gguf' &&
-        _capturesPlacementOf(profile.backend)) {
-      // Android and iOS leave stderr, where llama.cpp logs placement, out of
-      // what the device provider pulls. It cannot pull a file its shell user
-      // cannot read.
-      _nativeStderr = AndroidQualificationStderr.capture(
-        File(p.join(_output!.path, 'stderr.log')),
-        mode: _groupReadableMode,
-      );
+        _liteRtStderr == null) {
+      if (profile.runtime == 'gguf' && _capturesPlacementOf(profile.backend)) {
+        // The device provider skips files its shell user cannot read.
+        _nativeStderr = AndroidQualificationStderr.capture(
+          File(p.join(_output!.path, 'stderr.log')),
+          mode: _groupReadableMode,
+        );
+      } else if (profile.runtime == 'litert' && profile.backend == 'gpu') {
+        _liteRtStderr = LiteRtGpuStderr.capture(await getTemporaryDirectory());
+      }
     }
     if (profile.backend == 'npu') {
       if (!Platform.isAndroid) {
@@ -322,15 +324,18 @@ class _NativeHost implements ValidationHost {
   Future<ValidationReport> finish() async {
     if (_diagnostic != null) return _diagnostic!.finish();
     final capture = _nativeStderr;
+    final liteRtCapture = _liteRtStderr;
     _nativeStderr = null;
+    _liteRtStderr = null;
+    final log = File(p.join(_output!.path, 'stderr.log'));
     try {
       _journal!.close();
     } finally {
       capture?.close();
+      liteRtCapture?.finish(log);
     }
     String? nativeLog;
     if (capture != null) {
-      final log = File(p.join(_output!.path, 'stderr.log'));
       if (log.lengthSync() <= _nativeStderrLimit) {
         nativeLog = utf8.decode(log.readAsBytesSync(), allowMalformed: true);
       }
