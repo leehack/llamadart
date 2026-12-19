@@ -2,6 +2,14 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.31.x` -> `0.32.0`: Browser model sources and Apple companions
+
+- Add a `ModelSourceKind.webFile` branch to exhaustive switches on
+  `ModelSource.kind`. It represents a caller-held browser file or filesystem
+  handle used to load a GGUF model.
+- Upgrade core and the installed Apple SwiftPM companions together. The
+  `0.32.0` companions require `llamadart: '>=0.32.0 <0.33.0'`.
+
 ## `0.29.x` -> `0.30.0`: Engine interface and tool-call grammars
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
