@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <memory>
 #include <stdexcept>
 static void check(bool ok) { if (!ok) throw std::runtime_error("reference failed"); }
 int main(int argc, char**argv) {
@@ -32,9 +33,16 @@ int main(int argc, char**argv) {
   if(q==0) {
    auto*v=llama_model_get_vocab(m);std::vector<llama_token>t(128);
    int n=llama_tokenize(v,prompts[q].data(),prompts[q].size(),t.data(),t.size(),true,true);check(n>0);
-   auto b=llama_batch_init(n,0,1);b.n_tokens=n;
-   for(int i=0;i<n;i++){b.token[i]=t[i];b.pos[i]=i;b.n_seq_id[i]=1;b.seq_id[i][0]=0;b.logits[i]=1;}
-   check(llama_decode(c,b)==0);llama_batch_free(b);
+   std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
+       llama_batch_ext_init(c), llama_batch_ext_free);
+   check(batch != nullptr);
+   for (llama_pos pos = 0; pos < n; pos++) {
+    const auto idx = llama_batch_ext_add_token(batch.get(), 0, t[pos]);
+    check(idx >= 0);
+    check(llama_batch_ext_set_pos(batch.get(), idx, &pos));
+    check(llama_batch_ext_set_output_embd(batch.get(), idx, true));
+   }
+   check(llama_process(c, LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0);
   } else {
    auto*chunks=mtmd_input_chunks_init();mtmd_input_text text{prompts[q].data(),prompts[q].size(),true,true};
    check(mtmd_tokenize(p,chunks,&text,inputs[q].data(),inputs[q].size())==0);
