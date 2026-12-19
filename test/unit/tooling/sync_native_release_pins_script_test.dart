@@ -877,8 +877,8 @@ paths=(
         contains('leehack/llamadart-native@v0.2.0'),
       );
 
-      await _writeStableNativeReleaseFixture(setup.releaseDir, 'v0.2.1');
-      final upgrade = await _runLlamaSync(setup, 'v0.2.1');
+      await _writeStableNativeReleaseFixture(setup.releaseDir, 'v0.3.0');
+      final upgrade = await _runLlamaSync(setup, 'v0.3.0');
       expect(
         upgrade.exitCode,
         0,
@@ -886,7 +886,7 @@ paths=(
       );
       expect(
         await File(path.join(setup.root.path, _pinsPath)).readAsString(),
-        contains("const llamaCppTag = 'v0.2.1';"),
+        contains("const llamaCppTag = 'v0.3.0';"),
       );
 
       final latestSetup = await _writeLlamaOnlyRepo('b10514');
@@ -1225,7 +1225,7 @@ paths=(
   test('orders stable wrapper rebuilds between upstream stable tags', () async {
     final setup = await _writeLlamaOnlyRepo('v0.2.0');
     addTearDown(() => setup.root.delete(recursive: true));
-    for (final tag in const ['v0.2.0-1', 'v0.2.0-2', 'v0.2.1']) {
+    for (final tag in const ['v0.2.0-1', 'v0.2.0-2', 'v0.3.0']) {
       await _writeStableNativeReleaseFixture(setup.releaseDir, tag);
       final result = await _runLlamaSync(setup, tag);
       expect(
@@ -2123,9 +2123,11 @@ Future<void> _writeStableNativeReleaseFixture(
     'llama_cpp_tag': llamaCppTag ?? upstreamTag,
     'llama_cpp_commit':
         llamaCppCommit ??
-        (upstreamTag == 'v0.2.0'
-            ? 'bb4caa7540188872173c44d161602d9271386413'
-            : _hex('a').substring(0, 40)),
+        switch (upstreamTag) {
+          'v0.2.0' => 'bb4caa7540188872173c44d161602d9271386413',
+          'v0.3.0' => 'c1d0e7a004015f23bc0233470b747b596f29b264',
+          _ => _hex('a').substring(0, 40),
+        },
     'native_commit': _hex('b').substring(0, 40),
     'hook_contract_version': hookContractVersion,
     'artifacts': artifacts,
@@ -2176,7 +2178,7 @@ Future<void> _writeNightlyNativeReleaseFixture(
     if (includeLegacyTag) 'tag': tag,
     'llama_cpp_tag':
         llamaCppTag ?? tag.replaceFirst(RegExp(r'-[1-9][0-9]*$'), ''),
-    'llama_cpp_commit': _hex('a').substring(0, 40),
+    'llama_cpp_commit': '7221e24f579efbb5fd2a2ced1fffaef1aff2fe0d',
     'native_commit': _hex('b').substring(0, 40),
     'hook_contract_version': 1,
     'artifacts': [
