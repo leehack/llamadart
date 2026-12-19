@@ -10,6 +10,7 @@ import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 import 'package:path/path.dart' as p;
 
 import '../../test/support/speech_to_text_smoke_fixture.dart';
+import 'validation/hexagon.dart' show androidHexagonArchiveName;
 
 const defaultSpeechToTextSmokeAudioPath = defaultSpeechSmokeAudioPath;
 const defaultSpeechToTextSmokeExpectedText = defaultSpeechSmokeExpectedText;
@@ -279,6 +280,7 @@ class LocalE2eScenario {
 }
 
 const _tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
+const _androidHexagonScenario = 'android-llama-cpp-hexagon';
 const _tensorG6NpuProfile = 'npu-tensor-g6';
 const _safariCacheWarmReload = 'web-safari-cache-warm-reload';
 
@@ -310,6 +312,59 @@ LocalE2eCommandStep _prepareValidationPackage(LocalE2eRunContext context) =>
       arguments: const ['pub', 'get'],
       description: 'Prepare private suite',
     );
+
+List<LocalE2eCommandStep> _androidHexagonSteps(LocalE2eRunContext context) {
+  const target = 'integration_test/android_hexagon_qualification_test.dart';
+  final stage = p.join(
+    context.projectRoot,
+    '.dart_tool',
+    _androidHexagonScenario,
+  );
+  final archive = p.join(
+    p.absolute(context.kitPath ?? '<sidecar-directory>'),
+    androidHexagonArchiveName,
+  );
+  final environment = {'LLAMADART_VALIDATION_HEXAGON_STAGE': stage};
+  return [
+    LocalE2eCommandStep(
+      workingDirectory: context.projectRoot,
+      executable: 'dart',
+      arguments: [
+        'run',
+        'tool/testing/validation/hexagon.dart',
+        archive,
+        stage,
+      ],
+      description: 'Stage the verified Android arm64 Hexagon sidecar',
+    ),
+    LocalE2eCommandStep(
+      workingDirectory: context.chatAppDir,
+      executable: 'flutter',
+      arguments: const [
+        'build',
+        'apk',
+        '--debug',
+        '--target',
+        target,
+        '--target-platform',
+        'android-arm64',
+      ],
+      environment: environment,
+      description: 'Build the arm64 Flutter qualification APK',
+    ),
+    LocalE2eCommandStep(
+      workingDirectory: p.join(context.chatAppDir, 'android'),
+      executable: './gradlew',
+      arguments: const [
+        'app:assembleAndroidTest',
+        '-Ptarget=$target',
+        '-Ptarget-platform=android-arm64',
+      ],
+      environment: environment,
+      description: 'Build the DDP instrumentation APK',
+    ),
+  ];
+}
 
 List<LocalE2eCommandStep> _tensorG6NpuSteps(LocalE2eRunContext context) {
   final profile =
@@ -790,6 +845,13 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           'Print local Tensor G6 NPU instrumentation, sidecar and journal commands.',
       requiresDevice: true,
       stepsBuilder: _tensorG6NpuSteps,
+    ),
+    LocalE2eScenario(
+      name: _androidHexagonScenario,
+      group: LocalE2eScenarioGroup.androidDevice,
+      description: 'Build the DDP llama.cpp Hexagon CPU/HTP0 and refusal test.',
+      requiresDevice: false,
+      stepsBuilder: _androidHexagonSteps,
     ),
     LocalE2eScenario(
       name: 'root-template-e2e',
@@ -4282,6 +4344,15 @@ Future<LocalE2eResult> runLocalE2e(
           'Run the printed commands on an API 37+ Tensor G6 device.\n',
     );
   }
+  if (scenario.name == _androidHexagonScenario &&
+      !parsed.dryRun &&
+      parsed.kitPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          'Supply --kit <directory containing the pinned Hexagon archive>.\n',
+    );
+  }
   if (scenario.name == 'openvino-npu-smoke' && !parsed.dryRun) {
     if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
       return const LocalE2eResult(
@@ -5287,7 +5358,7 @@ Options:
   --port <port>                  Local web server port (default: 7358).
   --python <path>                Python executable for helper scripts (default: repo Playwright venv, then python3).
   --model-path <path>            Local model path for local model scenarios.
-  --kit <directory>              Audited dispatcher kit for the Tensor G6 dry-run recipe.
+  --kit <directory>              Audited Tensor G6 kit or pinned Hexagon sidecar directory.
   --tokenizer-path <path>        Local tokenizer JSON path for dedicated ASR scenarios.
   --model-preset <name>          Dedicated ASR preset (default: moonshine-tiny), or voxtral|lfm3|qwen for macos-mic-asr.
   --draft-model-path <path>      Optional draft GGUF model path for llama.cpp speculative benchmark.

@@ -149,6 +149,7 @@ Pick targeted rows based on the touched surface:
 | Shared model store package or its guide | `model-store-contracts` |
 | Native sync tooling under `tool/native/`, `lib/src/hook/native_release_pins.dart`, `sync_native_bindings.yml`, an Apple companion `Package.swift`, or a runtime pin constant | `native-sync-python-suites`, `native-release-digests` |
 | Native-assets hook, runtime pin, bundle layout | `native-hook-bundles`, `litert-lm-engine-smoke`, and relevant `platform` rows such as `android-arm64-device-smoke` |
+| Android llama.cpp Hexagon sidecar or HTP routing | [`android-llama-cpp-hexagon`](#android-llamacpp-hexagon) |
 | Ordinary default llama.cpp consumer and distributed AOT | `native-default-consumer-aot` (explicit local/manual macOS arm64 and Windows x64 with independent acceptance for each exact native pin) |
 | Windows llama.cpp registry or native-module override loading | `root-vm`, including `test/integration/windows_ggml_registry_test.dart`; model-free regression for the registry fallback |
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
@@ -1474,6 +1475,65 @@ until their model-backed runs pass.
 [the recipe and native-reference procedure](image_seamless_textures.md).
 Set `LLAMADART_TEXTURE_DEVICES=cpu` on a host without Metal; this qualifies
 CPU only. The default `cpu,metal` requires an actual `MTL` backend for Metal.
+
+## Android llama.cpp Hexagon
+
+Run `android-llama-cpp-hexagon` on a physical Galaxy S24 (`e1q-34`,
+SM8650/v75) or S25 Ultra (`pa3q-35`, SM8750/v79), and on a Pixel 9 Pro
+(`caiman-35`, Tensor G4) as the refusal control. Use the same APK pair and
+[publisher-pinned Qwen3-0.6B Q4_0 GGUF][hexagon-qwen] for both jobs.
+
+With the repo Flutter pin and Android SDK, set `JAVA_HOME` to the JDK used by
+Flutter. Download the pinned `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
+from the [owner release][hexagon-release] to a local kit directory. Use a fresh
+qualification staging directory (`.dart_tool/android-llama-cpp-hexagon`).
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario android-llama-cpp-hexagon \
+  --kit /path/to/kit --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario android-llama-cpp-hexagon \
+  --kit /path/to/kit
+```
+
+The build checks the archive against the checkout's release SHA-256 pin before
+staging the sidecar and DSP assets. The debug instrumentation APK uses the
+published release JNI libraries. The fixture checks both installed host-library
+digests against the owner manifest before probing. It runs the same greedy
+prompt on CPU and explicit `ComputeDevice.npu`, requires `Hexagon (HTP0)` in
+the real load report, and compares the normalized answer (`paris`). The Tensor
+control requires CPU generation, `missingFastRpc`, and
+`LlamaUnsupportedException` from the explicit NPU load.
+
+Use the [DDP submission and cleanup procedure](cross_platform_validation.md#developer-device-platform-setup-submission-and-collection)
+for the private bucket and terminal results. Upload
+`example/chat_app/build/app/outputs/flutter-apk/app-debug.apk` and
+`example/chat_app/build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk`
+under `inputs/app.apk` and `inputs/test.apk`. Upload the GGUF to
+`inputs/Qwen3-0.6B-Q4_0.gguf`. Set `DDP_PROJECT`, `DDP_BUCKET`,
+`DDP_DEVICE` (full device ID, e.g. `e1q-34`) and `ANDROID_DEVICE` (codename
+only, e.g. `e1q`) for each submission.
+
+```sh
+gcloud --configuration=personal --project="$DDP_PROJECT" alpha device-run sessions submit instrumentation \
+  --async --device="$DDP_DEVICE" --bucket-name="$DDP_BUCKET" \
+  --target-app="gs://$DDP_BUCKET/inputs/app.apk" --test="gs://$DDP_BUCKET/inputs/test.apk" \
+  --test-targets=class=com.example.llamadart_chat_example.MainActivityTest \
+  --test-runner-class=androidx.test.runner.AndroidJUnitRunner \
+  --instrumentation-timeout=6m --flaky-test-attempts=1 \
+  --other-files-to-push="gs://$DDP_BUCKET/inputs/Qwen3-0.6B-Q4_0.gguf=/data/local/tmp/llamadart-smoke.gguf" \
+  --additional-test-options="stageModel=true,stageModelName=Qwen3-0.6B-Q4_0.gguf,hexagonQualificationDevice=$ANDROID_DEVICE"
+```
+
+Collect each session's instrumentation result and `logcat.txt`. Require the
+`HEXAGON_QUALIFICATION` pass record for each job and match the recorded APK
+and model hashes to the upload. Record the device fingerprint, native
+digests, CPU/NPU answer or refusal, and the DDP session IDs. Check the
+Snapdragon FastRPC log for the matching skeleton opened on CDSP. The scenario
+covers generation and cooperative engine disposal. Forced process exit is tracked in
+[#2553](https://github.com/leehack/llamadart/issues/2553).
+
+[hexagon-qwen]: https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_0.gguf
+[hexagon-release]: https://github.com/leehack/llamadart-native/releases
 
 ## Test timing and shards
 

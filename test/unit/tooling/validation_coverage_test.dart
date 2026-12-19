@@ -480,8 +480,11 @@ void main() {
       (hexagon['exemption'] as Map)['reason'],
       allOf([
         contains('published v1.2.0 Hexagon sidecar'),
-        contains('earlier v1.1.0-6 sidecar'),
+        contains('android-llama-cpp-hexagon'),
+        contains('verified the installed v1.2.0 host libraries'),
         contains('Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75'),
+        contains('missingFastRpc and LlamaUnsupportedException (#2753)'),
+        contains('Earlier v1.1.0-6 release APKs'),
         contains('Galaxy S25 Ultra SM8750/v79'),
         contains('a versioned validation pack, and crash-free teardown'),
         contains('SHA-256'),

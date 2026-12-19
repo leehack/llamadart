@@ -10,6 +10,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../../tool/audio_chat_smoke_support.dart';
 import '../../../tool/testing/run_local_e2e.dart';
+import '../../../tool/testing/validation/hexagon.dart' as hexagon;
 
 void main() {
   group('web-safari-cache-warm-reload URL policy', () {
@@ -4998,6 +4999,61 @@ dev_dependencies:
         expect(calls, 0);
       },
     );
+
+    test('Hexagon dry-run stages the sidecar before both APK builds', () async {
+      final result = await runLocalE2e(
+        const [
+          '--scenario',
+          'android-llama-cpp-hexagon',
+          '--kit',
+          '/local/hexagon',
+          '--dry-run',
+        ],
+        displayShell: LocalE2eDisplayShell.posix,
+        foregroundStepRun: (_) async =>
+            throw StateError('Dry-run must not execute a command'),
+      );
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        stringContainsInOrder([
+          'dart run tool/testing/validation/hexagon.dart',
+          hexagon.androidHexagonArchiveName,
+          'LLAMADART_VALIDATION_HEXAGON_STAGE=',
+          'flutter build apk --debug --target integration_test/android_hexagon_qualification_test.dart',
+          'LLAMADART_VALIDATION_HEXAGON_STAGE=',
+          './gradlew app:assembleAndroidTest',
+          '-Ptarget=integration_test/android_hexagon_qualification_test.dart',
+        ]),
+      );
+      final missingKit = await runLocalE2e(
+        const ['--scenario', 'android-llama-cpp-hexagon'],
+        foregroundStepRun: (_) async =>
+            throw StateError('Missing kit must prevent building'),
+      );
+      expect(missingKit.exitCode, 64);
+      expect(missingKit.stderr, contains('--kit'));
+    });
+
+    test('Hexagon rejects an unpinned archive before writing a stage', () {
+      final temporary = Directory.systemTemp.createTempSync('hexagon-stage-');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final archive = File(
+        '${temporary.path}/${hexagon.androidHexagonArchiveName}',
+      )..writeAsStringSync('changed archive bytes');
+      final stage = Directory('${temporary.path}/stage');
+      expect(
+        () => hexagon.main([archive.path, stage.path]),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            contains('does not match the release pin'),
+          ),
+        ),
+      );
+      expect(stage.existsSync(), isFalse);
+    });
 
     for (final scenario in [
       'validation-harness',

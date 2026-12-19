@@ -42,6 +42,17 @@ android {
         )
         androidResources.noCompress += "litertlm"
     }
+    val hexagonStage = System.getenv("LLAMADART_VALIDATION_HEXAGON_STAGE")
+    if (hexagonStage != null) {
+        check(qualificationStage == null && consumerProfileStage == null && npuStage == null)
+        sourceSets.getByName("debug") {
+            assets.srcDir("$hexagonStage/assets")
+            jniLibs.srcDir("$hexagonStage/jniLibs")
+            manifest.srcFile("src/hexagon/AndroidManifest.xml")
+        }
+        packaging.jniLibs.useLegacyPackaging = true
+        packaging.jniLibs.keepDebugSymbols += setOf("**/libllamadart.so", "**/libggml-hexagon.so")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
