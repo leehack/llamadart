@@ -39,6 +39,23 @@ List<String> _liteRtLmV1MacOsRequiredNativeSpmFilesForAbi(Abi abi) {
 ''';
 
 void main() {
+  test('llama.cpp wrapper must match the reviewed upstream commit', () async {
+    final setup = await _writeLlamaOnlyRepo('v0.2.0');
+    addTearDown(() => setup.root.delete(recursive: true));
+    final pins = File(path.join(setup.root.path, _pinsPath));
+    final original = await pins.readAsString();
+    const tag = 'v0.2.0-1';
+    await _writeStableNativeReleaseFixture(
+      setup.releaseDir,
+      tag,
+      llamaCppCommit: '1111111111111111111111111111111111111111',
+    );
+    final result = await _runLlamaSync(setup, tag);
+    expect(result.exitCode, 1);
+    expect(result.stderr, contains('reviewed upstream commit'));
+    expect(await pins.readAsString(), original);
+  });
+
   test(
     'stable rebuild entry is explicit and retains rollback guards',
     () async {
@@ -2074,6 +2091,7 @@ Future<void> _writeStableNativeReleaseFixture(
   String? manifestTag,
   String? legacyManifestTag,
   String? llamaCppTag,
+  String? llamaCppCommit,
   bool includeNativeReleaseTag = true,
   int hookContractVersion = 1,
   String? omittedBundle,
@@ -2081,6 +2099,7 @@ Future<void> _writeStableNativeReleaseFixture(
   String? checksumSumsMismatchFile,
 }) {
   final releaseTag = resolvedTag ?? fixtureTag;
+  final upstreamTag = _upstreamTagForNativeTag(releaseTag);
   final bundleNames = _stableNativeBundles
       .where((bundle) => bundle != omittedBundle)
       .toList(growable: false);
@@ -2101,8 +2120,12 @@ Future<void> _writeStableNativeReleaseFixture(
     if (includeNativeReleaseTag)
       'native_release_tag': manifestTag ?? releaseTag,
     'tag': legacyManifestTag ?? manifestTag ?? releaseTag,
-    'llama_cpp_tag': llamaCppTag ?? _upstreamTagForNativeTag(releaseTag),
-    'llama_cpp_commit': _hex('a').substring(0, 40),
+    'llama_cpp_tag': llamaCppTag ?? upstreamTag,
+    'llama_cpp_commit':
+        llamaCppCommit ??
+        (upstreamTag == 'v0.2.0'
+            ? 'bb4caa7540188872173c44d161602d9271386413'
+            : _hex('a').substring(0, 40)),
     'native_commit': _hex('b').substring(0, 40),
     'hook_contract_version': hookContractVersion,
     'artifacts': artifacts,
@@ -2871,6 +2894,11 @@ Future<void> _writeReleaseFixture(
     final upstream = manifest['upstream'] as Map<String, dynamic>;
     final originalReleaseTag = releaseIdentity['tag'] as String;
     final originalCompatibilityTag = upstream['compatibilityTag'] as String;
+    final upstreamCommit = switch (tag) {
+      'v0.17.0' => 'e9fd8c53ff968071774206163027dd84bedfe925',
+      'v0.18.0' => 'b2f686e2ed4718fb84ec398a61dd59ca0f0aff27',
+      _ => throw ArgumentError.value(tag, 'tag', 'Missing fixture commit'),
+    };
     releaseIdentity
       ..['tag'] = tag
       ..['kind'] = 'upstream'
@@ -2878,7 +2906,9 @@ Future<void> _writeReleaseFixture(
       ..['githubPrerelease'] = false;
     upstream
       ..['tag'] = tag
-      ..['compatibilityTag'] = tag;
+      ..['compatibilityTag'] = tag
+      ..['commit'] = upstreamCommit
+      ..['developmentIdentity'] = 'g${upstreamCommit.substring(0, 12)}';
     for (final platform
         in (manifest['platforms'] as List<dynamic>)
             .cast<Map<String, dynamic>>()) {
@@ -2902,6 +2932,7 @@ Future<void> _writeReleaseFixture(
         ..['path'] = retaggedPath
         ..['fileName'] = path.basename(retaggedPath)
         ..['upstreamTag'] = tag
+        ..['upstreamCommit'] = upstreamCommit
         ..['releaseTag'] = tag;
       if (retaggedPath.startsWith('dist/spm/$tag/') &&
           retaggedPath.endsWith('.zip')) {
@@ -2925,6 +2956,7 @@ Future<void> _writeReleaseFixture(
       final source = smoke['source'] as Map<String, dynamic>;
       source['runtimeReleaseAsset'] =
           'litert-lm-native-runtime-${smoke['platform']}-${smoke['arch']}-$tag.tar.gz';
+      smoke['upstreamCommit'] = upstreamCommit;
     }
     final manifestFile = File(
       path.join(
@@ -2937,7 +2969,6 @@ Future<void> _writeReleaseFixture(
     releaseAssetChecksums['manifest.json'] = sha256
         .convert(utf8.encode(manifestText))
         .toString();
-    final upstreamCommit = upstream['commit'] as String;
     await File(
       path.join(
         dir.path,

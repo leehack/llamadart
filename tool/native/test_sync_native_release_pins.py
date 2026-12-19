@@ -1794,6 +1794,26 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             checksum_sha256="da9492ca1e2329477842292705ce9599ef7ced31fea84ee5bbf18e76d7045c18",
         )
 
+    def test_stable_commit_must_match_review_even_when_upstream_ref_agrees(self) -> None:
+        self.tag = "v0.21.0"
+        self.manifest = json.loads(
+            (self.fixtures / "litert_lm_v0210_owner_manifest.json").read_bytes()
+        )
+        self.release = json.loads(
+            (self.fixtures / "litert_lm_v0210_owner_release.json").read_bytes()
+        )
+        alternate_commit = "1" * 40
+        self.manifest["upstream"].update(
+            commit=alternate_commit, developmentIdentity=f"g{alternate_commit[:12]}"
+        )
+        for item in self.manifest["artifacts"] + self.manifest["realModelSmokes"]:
+            item["upstreamCommit"] = alternate_commit
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            _materialize_schema2_release_fixtures(root, self.manifest, self.release)
+            with self.assertRaisesRegex(ReleaseError, "reviewed upstream commit"):
+                self.validate(root)
+
     def assert_published_owner_bytes_validate(
         self,
         *,
@@ -1908,8 +1928,14 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
             Path(__file__).resolve().parents[2]
             / "test/fixtures/native/litert_lm_v0_20_1_manifest.json"
         )
-        manifest = json.loads(fixture.read_text(encoding="utf-8").replace("v0.20.1", tag))
+        source = fixture.read_text(encoding="utf-8").replace("v0.20.1", tag)
         upstream_tag, _, rebuild = tag.partition("-")
+        if upstream_tag == "v0.20.2":
+            source = source.replace(
+                "12e5b6543934ee7a8707dbf8b8093dd232ce52d9",
+                "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83",
+            ).replace("g12e5b6543934", "g5a1cfa11ddc9")
+        manifest = json.loads(source)
         if rebuild:
             manifest["release"].update(
                 kind="rebuild", rebuild=int(rebuild), githubPrerelease=True
@@ -3605,6 +3631,44 @@ class SyncNativeReleasePinsTest(unittest.TestCase):
                 result.stdout + result.stderr,
             )
 
+    def test_v0210_sync_writes_formatter_stable_dart(self) -> None:
+        if shutil.which("dart") is None:
+            self.skipTest("Dart SDK is required to check generated formatting")
+        fixture_dir = Path(__file__).resolve().parent / "fixtures"
+        manifest = json.loads(
+            (fixture_dir / "litert_lm_v0210_owner_manifest.json").read_bytes()
+        )
+        release = json.loads(
+            (fixture_dir / "litert_lm_v0210_owner_release.json").read_bytes()
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            result = _run_schema2_sync(
+                root,
+                manifest,
+                release,
+                current_litert_tag="v0.18.1-4",
+                starting_swift=_v018_litert_swift("v0.18.1-4"),
+                include_runtime_dependencies=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = subprocess.run(
+                [
+                    "dart",
+                    "format",
+                    "--output=none",
+                    "--set-exit-if-changed",
+                    pins.DEFAULT_LITERT_LM_RUNTIME_DART,
+                    pins.DEFAULT_NATIVE_RELEASE_PINS,
+                    pins.DEFAULT_BUILD_HOOK,
+                ],
+                cwd=root / "repo",
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_schema_2_sync_generates_runtime_inventory_from_platform_paths(self) -> None:
         manifest, release = _schema2_fixture_payloads()
 
@@ -4844,13 +4908,16 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             *(asset(sidecar["file"]) for sidecar in sidecar_artifacts),
         ]
         sidecar_fields = {sidecar["file"]: sidecar for sidecar in sidecar_artifacts}
+        upstream_tag = pins.parse_native_release_tag(tag).upstream_tag
         manifest = {
             "native_release_tag": tag,
             "tag": tag,
             "hook_contract_version": contract,
-            "llama_cpp_commit": "d81235049384534c167caea52b85a694f6103d14",
+            "llama_cpp_commit": pins.LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS.get(
+                upstream_tag, "d81235049384534c167caea52b85a694f6103d14"
+            ),
             "native_commit": NATIVE_COMMIT,
-            "llama_cpp_tag": pins.parse_native_release_tag(tag).upstream_tag,
+            "llama_cpp_tag": upstream_tag,
             "artifacts": [
                 {
                     **sidecar_fields.get(bundle["name"], {}),
