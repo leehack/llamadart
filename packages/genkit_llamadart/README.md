@@ -19,7 +19,7 @@ embedding model. See [runtime support](https://github.com/leehack/llamadart/blob
 ## Install
 
 Requires Dart 3.12 or newer, Genkit 1.x and llamadart 0.21.0 or newer within
-the supported range `>=0.21.0 <0.32.0`.
+the supported range `>=0.21.0 <0.33.0` for this checkout.
 
 ```bash
 dart pub add genkit genkit_llamadart

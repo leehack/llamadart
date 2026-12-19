@@ -1437,10 +1437,7 @@ void main() {
       moduleUrls(
         'packages/genkit_llamadart/example/dartpad/lib/bridge_bootstrap_web.dart',
       ),
-      ['https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm'],
-      reason:
-          'DartPad admits published llamadart 0.31.0. Repin it with the '
-          'dependency floor in the first compatible core release (#3231).',
+      ['https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm'],
     );
   });
 

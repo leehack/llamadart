@@ -1,5 +1,10 @@
 # Migration guide
 
+## Using llamadart 0.32
+
+The adapter in this checkout supports llamadart 0.32.x. Upgrade any installed
+Apple runtime companions to the same minor version as core.
+
 ## Using llamadart 0.28 through 0.31
 
 Use genkit_llamadart 3.18.0 with llamadart 0.28.x through 0.31.x.

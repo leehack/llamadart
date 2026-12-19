@@ -1,3 +1,8 @@
+## Unreleased
+
+- Support llamadart 0.32.x in the adapter.
+- Update the DartPad example to LiteRT-LM Web 0.21.0 and require llamadart 0.32.x for it.
+
 ## 3.18.0 - 2026-12-17
 
 - Support llamadart 0.28.x through 0.31.x in the adapter and DartPad example. The supported range is `>=0.21.0 <0.32.0`.
