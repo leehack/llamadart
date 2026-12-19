@@ -36,10 +36,16 @@ integration correctness.
 
 ## LiteRT-LM Web package
 
-The chat app and Studio load [`@litert-lm/core@0.20.1`](https://registry.npmjs.org/@litert-lm%2fcore/0.20.1)
+The chat app and Studio load [`@litert-lm/core@0.21.0`](https://registry.npmjs.org/@litert-lm%2fcore/0.21.0)
 from jsDelivr. The npm tarball's integrity is
-`sha512-zg6vqO8ZFnHj9zlmy0mJCbeKqG8qGgVePJ2DH755v0QRu4wt0jIs3asAb9qmyovFjh8vWOBRMIfT6Eb+1BgLUw==`.
+`sha512-M/iVJujd5lLngyQ2cjhsA381Ooyax3IUQWn6Ec0bs5EOIHg0vt5/TPDCErcSQv3CClhvMz197McTbhUNkShc2w==`.
 The Chrome smoke records the jsDelivr module and Wasm request URLs.
+
+The adapter uses `close()`, flat `maxNumTokens`, and `sendMessageStream()` on
+0.21.0. It also supports preloads with `delete()`, `mainExecutorSettings`, and
+`sendMessageStreaming()`. Engine creation passes `modelCache: false` so the
+upstream cache never stores raw model URLs. The app's
+`llamadart-webgpu-model-cache-v1` remains the model cache.
 
 ## LiteRT-LM termination reporting
 
@@ -67,7 +73,7 @@ report why a conversation stream turn ended, and llamadart reads it
   `generationLimitUnsupportedReason` is null only after a load on a reporting
   runtime.
 
-Web `@litert-lm/core@0.20.1` reports `finish_reason: 'max_tokens'` when the
+Web `@litert-lm/core@0.21.0` reports `finish_reason: 'max_tokens'` when the
 context fills and `'stop'` for both a stop token and `maxOutputTokens`.
 `withTextHistory()` loads set `benchmarkEnabled`, and after each turn
 `litert_lm_backend_web.dart` reads `getBenchmarkInfo().lastDecodeTokenCount`
@@ -82,9 +88,9 @@ produces `contextSize`. Otherwise, decode steps at the output budget produce
 no reported context fill produce `runtime`. Cancellation and Dart stop
 sequences win.
 
-`engine.settings.mainExecutorSettings.maxNumTokens` is the engine's copy of
-the request, not the limit: a static-KV executor clamps its own copy to its
-cache (`ClampMaxNumTokens` in `llm_litert_compiled_model_executor.cc`), and
+`engine.settings.maxNumTokens` (`engine.settings.mainExecutorSettings.maxNumTokens`
+on older preloads) reports the request. A static-KV executor clamps that
+value to its cache (`ClampMaxNumTokens` in `llm_litert_compiled_model_executor.cc`), and
 `ShouldStop` uses that copy. Qwen3 0.6B on WASM CPU requested at 65536 stops
 at 4096 while the settings say 65536. `JsBenchmarkInfo` does not expose the
 benchmark's `max_num_tokens`, so the load reads the executor's limit from
@@ -116,7 +122,7 @@ Why the cause needs the owner patch, from upstream `v0.18.0`:
   forwards only text, final and error, so a proxy-only change cannot recover
   the discarded cause.
 - The official pinned
-  [Web conversation implementation](https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/dist/conversation.js)
+  [Web conversation implementation](https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/dist/conversation.js)
   streams the end-of-turn metadata in a final chunk before closing. Its
   `'stop'` reason still groups stop tokens with the output budget.
 

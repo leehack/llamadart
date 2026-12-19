@@ -3555,6 +3555,47 @@ The 0.20.1 default reported `max_tokens` and 526 context tokens after its
 channel-filter rewind. With `filterChannelContentFromKvCache: false`, 0.20.1
 reported the same `max_tokens` finish and preserved all 1,024 context tokens.
 
+### LiteRT-LM Web `0.21.0` qualification
+
+Use the same Qwen3-0.6B CPU and Gemma 4 E2B IT Web bundles and SHA-256 values
+as the 0.20.1 qualification above. Compare the `chat-litert-web-cpu` journal,
+direct JS and Dart history and tool turns, output and context truncation,
+and the Gemma 4 drafter refusal and chat app reply. The direct controls pass
+flat `maxNumTokens` and `modelCache: false` and use `sendMessageStream()` and
+`close()`. The chat smoke records the actual module and Wasm URLs, context
+setting, and cache opt-out.
+
+The WebAssembly CPU empty-assistant history case uses a 512-step output cap.
+The direct JS and Dart paths must recall `PINE` and stop. The scenario records
+the finish reasons and direct decode count, which must be below the cap
+because JS also reports `stop` at the output limit. The separate
+`chat-litert-web-cpu` journal covers populated assistant history.
+
+With Qwen3-0.6B, both versions think by default. On this prompt, 0.20.1
+emitted 243 thought-channel fragments and returned `PINE` in 250 decode steps.
+Version 0.21.0 emitted 431 thought fragments and returned `PINE` in 438
+steps. At a 256-step cap, 0.21.0 emitted 254 thought fragments and no visible
+text. Dart reported `length`. Three runs per pin on each of Chrome 159 and
+Chrome for Testing 158 reproduced the 256-step difference in direct JS
+and Dart. Callers using a small `maxTokens` with thinking models may see
+`length` before visible text. Web thinking controls are tracked in
+[#3233](https://github.com/leehack/llamadart/issues/3233).
+
+Both versions passed the same preface and final message to Wasm. The 0.21.0
+rendered prompt retains the empty assistant role marker. The bundle template
+enables thinking by default, and explicitly setting the 0.21.0 thinking
+budget to unlimited reproduced the cutoff. A 243-token thinking budget
+forced the thought phase to end and recovered `PINE` in 251 decode steps.
+Disabling thinking recovered `PINE` in three decode steps with no thought
+fragments. With the same preface and an alternate prompt that asks the model
+to quote the earlier user turn twice, unmodified 0.21.0 returned both quotes
+in 253 steps. The 243-token thinking budget exposed a literal `</think>` in
+the response and reached the 256-step limit.
+
+The Web bundles available for this run have no speculative drafter. MedGemma
+2 Web weights were unavailable. Safari 27 qualification stays with
+[#2248](https://github.com/leehack/llamadart/issues/2248).
+
 ## Catalog 29: LiteRT-LM NPU restart placement
 
 Catalog 29 keeps the catalog 28 case inventory and fixtures. For LiteRT-LM NPU

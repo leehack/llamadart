@@ -41,7 +41,7 @@ import 'litert_lm_templates.dart';
 /// preload the package and expose `window.LiteRtLmEngine = module.Engine`
 /// and `window.LiteRtLmBackendEnum = module.Backend`, or set
 /// `window.__llamadartLiteRtLmModuleUrl` to a module URL such as
-/// `https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm`.
+/// `https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm`.
 ///
 /// [LiteRtLmBackend.withTextHistory] opts into ordered system/user/assistant
 /// text and manual tool calling through a probed conversation preface. The
@@ -175,7 +175,7 @@ class LiteRtLmBackend
             'getBenchmarkInfo and getTokenCount) and the context size its '
             'executor enforces, so a reply cut off at maxTokens or the '
             'context size cannot be told from a finished one. '
-            '@litert-lm/core@0.20.1 reports them. Use ChatSession.create or '
+            '@litert-lm/core@0.21.0 reports them. Use ChatSession.create or '
             'LlamaEngine.create for manual completion.';
 
   @override
@@ -298,6 +298,7 @@ class LiteRtLmBackend
     final cachedModelBlob = await _cachedModelBlobFor(url);
     final modelValue = cachedModelBlob ?? url.toJS;
     final settings = _createEngineSettings(
+      constructor: constructor,
       model: modelValue,
       params: params,
       cpuBackend: backend == 'cpu' ? backendValue : null,
@@ -320,14 +321,27 @@ class LiteRtLmBackend
       try {
         _engine = await constructor.create(settings).toDart;
       } catch (error) {
-        if (params.loadMtp &&
-            error.toString().contains(
-              'Model buffer not found for type: tf_lite_mtp_drafter',
-            )) {
-          throw LlamaUnsupportedException(
-            'LiteRT-LM Web MTP (loadMtp) requires a bundle with an MTP '
-            'drafter. This bundle has no MTP drafter. Load without loadMtp.',
-          );
+        if (params.loadMtp) {
+          final diagnostic = error.toString();
+          if (diagnostic.contains(
+            'Model buffer not found for type: tf_lite_mtp_drafter',
+          )) {
+            throw LlamaUnsupportedException(
+              'LiteRT-LM Web MTP (loadMtp) requires a bundle with an MTP '
+              'drafter. This bundle has no MTP drafter. Load without loadMtp.',
+            );
+          }
+          if (diagnostic.contains('SpeculativeDecodingMode::kOn') &&
+              diagnostic.contains(
+                'does not support MTP speculative decoding',
+              )) {
+            throw LlamaUnsupportedException(
+              'LiteRT-LM Web @litert-lm/core@0.21.0 cannot enable MTP '
+              '(loadMtp) for this model or WebGPU configuration. MTP requires '
+              'a compatible MTP drafter. Load without loadMtp or use a '
+              'supported bundle and WebGPU configuration.',
+            );
+          }
         }
         throw StateError('LiteRT-LM web engine creation failed: $error');
       }
@@ -902,6 +916,7 @@ class LiteRtLmBackend
   }
 
   JSObject _createEngineSettings({
+    required _LiteRtLmEngineConstructor constructor,
     required JSAny model,
     required ModelParams params,
     required int? cpuBackend,
@@ -909,7 +924,9 @@ class LiteRtLmBackend
   }) {
     final settings = JSObject();
     settings.setProperty('model'.toJS, model);
-    // GPU loads keep the runtime's default backend. @litert-lm/core@0.20.1
+    // The runtime cache uses raw model URLs as keys, including credentials.
+    settings.setProperty('modelCache'.toJS, false.toJS);
+    // GPU loads keep the runtime's default backend. @litert-lm/core@0.21.0
     // resolves it to GPU_ARTISAN for Web bundles and GPU for other bundles;
     // 0.18.0, which apps may still preload, defaults to GPU_ARTISAN and fails
     // Web bundles on GPU. No single explicit value loads on both.
@@ -917,9 +934,16 @@ class LiteRtLmBackend
       settings.setProperty('backend'.toJS, cpuBackend.toJS);
     }
 
-    final executorSettings = JSObject();
+    final prototype = constructor.getProperty<JSObject?>('prototype'.toJS);
+    final flatSettings =
+        prototype != null &&
+        _hasMethod(prototype, 'close') &&
+        !_hasMethod(prototype, 'delete');
+    final executorSettings = flatSettings ? settings : JSObject();
     executorSettings.setProperty('maxNumTokens'.toJS, params.contextSize.toJS);
-    settings.setProperty('mainExecutorSettings'.toJS, executorSettings);
+    if (!flatSettings) {
+      settings.setProperty('mainExecutorSettings'.toJS, executorSettings);
+    }
     if (speculativeMode != null) {
       _setSpeculativeMode(settings, speculativeMode);
     }
@@ -1098,7 +1122,7 @@ class LiteRtLmBackend
           (!speculative && !reportsContext)) {
         return null;
       }
-      final reader = conversation.sendMessageStreaming('Hi'.toJS).getReader();
+      final reader = conversation.streamMessage('Hi'.toJS).getReader();
       while (!(await reader.read().toDart).done) {}
       final info = await conversation.getBenchmarkInfo().toDart;
       int? total;
@@ -1152,7 +1176,7 @@ class LiteRtLmBackend
         digits.write(seed % 10);
       }
       final reader = conversation
-          .sendMessageStreaming(digits.toString().toJS)
+          .streamMessage(digits.toString().toJS)
           .getReader();
       try {
         while (!(await reader.read().toDart).done) {}
@@ -1186,7 +1210,12 @@ class LiteRtLmBackend
     try {
       final settings = engine.getProperty<JSAny?>('settings'.toJS);
       if (settings == null || !settings.isA<JSObject>()) return null;
-      final executor = (settings as JSObject).getProperty<JSAny?>(
+      final engineSettings = settings as JSObject;
+      final flatLimit = _positiveInt(
+        engineSettings.getProperty<JSAny?>('maxNumTokens'.toJS),
+      );
+      if (flatLimit != null) return flatLimit;
+      final executor = engineSettings.getProperty<JSAny?>(
         'mainExecutorSettings'.toJS,
       );
       if (executor == null || !executor.isA<JSObject>()) return null;
@@ -1198,7 +1227,7 @@ class LiteRtLmBackend
     }
   }
 
-  /// `@litert-lm/core@0.20.1` reports `max_tokens` when the context fills.
+  /// `@litert-lm/core@0.21.0` reports `max_tokens` when the context fills.
   /// `stop` includes both stop tokens and `maxOutputTokens`, so token counts
   /// still determine output truncation and cover preloads with no reason.
   Future<BackendGenerationLimit?> _generationLimitOf(
@@ -1278,15 +1307,14 @@ class LiteRtLmBackend
     JSAny message,
     _LiteRtLmWebRun run,
   ) async* {
-    final reader = conversation.sendMessageStreaming(message).getReader();
+    final reader = conversation.streamMessage(message).getReader();
     try {
       while (!_cancelRequested) {
         final _LiteRtLmStreamReadResult result;
         try {
           result = await reader.read().toDart;
         } catch (error) {
-          // @litert-lm/core@0.20.1 forwards the cancelled status message as a
-          // plain Error. Other failures racing cancellation must still surface.
+          // Other failures racing cancellation must still surface.
           if (_cancelRequested && _isCancellationError(error)) break;
           rethrow;
         }
@@ -1320,7 +1348,12 @@ class LiteRtLmBackend
 
   bool _isCancellationError(Object error) {
     try {
-      final message = (error as JSObject).getProperty<JSAny?>('message'.toJS);
+      final jsError = error as JSObject;
+      final code = jsError.getProperty<JSAny?>('code'.toJS);
+      if (code.isA<JSString>() && (code as JSString).toDart == 'CANCELLED') {
+        return true;
+      }
+      final message = jsError.getProperty<JSAny?>('message'.toJS);
       return message.isA<JSString>() &&
           (message as JSString).toDart == 'Task cancelled';
     } catch (_) {
@@ -1559,10 +1592,7 @@ class LiteRtLmBackend
     _engineBackendValue = null;
     _speculativeModes = null;
     if (engine != null) {
-      final result = engine.deleteEngine();
-      if (result != null) {
-        await result.toDart;
-      }
+      await _closeRuntimeObject(engine);
     }
   }
 
@@ -1575,10 +1605,7 @@ class LiteRtLmBackend
     _LiteRtLmWebConversation conversation,
   ) async {
     try {
-      final result = conversation.deleteConversation();
-      if (result != null) {
-        await result.toDart;
-      }
+      await _closeRuntimeObject(conversation);
     } catch (_) {
       // Best-effort cleanup; callers should see the primary load/generate error.
     }
@@ -1754,7 +1781,7 @@ class LiteRtLmBackend
         false) {
       throw LlamaUnsupportedException(
         'Qwen3 chatTemplate overrides require a conversation-template setter, '
-        'which LiteRT-LM Web @litert-lm/core@0.20.1 does not expose. '
+        'which LiteRT-LM Web @litert-lm/core@0.21.0 does not expose. '
         'Use native LiteRT-LM with liteRtLmQwen3ChatTemplate to control '
         'enableThinking on renamed Qwen3 text bundles.',
       );
@@ -1762,7 +1789,7 @@ class LiteRtLmBackend
 
     if (_textHistoryEnabled && params.chatTemplate != null) {
       throw LlamaUnsupportedException(
-        'LiteRT-LM Web @litert-lm/core@0.20.1 has no custom chat-template '
+        'LiteRT-LM Web @litert-lm/core@0.21.0 has no custom chat-template '
         'setter. Use the model-provided template or native LiteRT-LM.',
       );
     }
@@ -2084,9 +2111,9 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
     _wireMessages(messages);
   }
 
-  static const String _runtime = 'LiteRT-LM Web @litert-lm/core@0.20.1';
+  static const String _runtime = 'LiteRT-LM Web @litert-lm/core@0.21.0';
 
-  /// [messages] as `@litert-lm/core@0.20.1` `Message` objects, in the shape
+  /// [messages] as `@litert-lm/core@0.21.0` `Message` objects, in the shape
   /// native LiteRT-LM sends: assistant calls in `tool_calls`, results as
   /// `tool_response` parts of one `tool` message.
   List<Map<String, Object?>> _wireMessages(List<LlamaChatMessage> messages) {
@@ -2179,7 +2206,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       throw LlamaUnsupportedException(
         'The loaded LiteRT-LM Web runtime did not consume preface.messages '
         'or expose getHistory. Text history and system prompts require '
-        'the published @litert-lm/core@0.20.1 conversation APIs.',
+        'the published @litert-lm/core@0.21.0 conversation APIs.',
       );
     }
     if (carriesTools && !supportsToolCalling) throw _toolsUnavailable();
@@ -2189,7 +2216,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
   LlamaUnsupportedException _toolsUnavailable() => LlamaUnsupportedException(
     'The loaded LiteRT-LM Web runtime did not read preface.tools when it '
     'created a conversation, so tool calling is unavailable. It requires '
-    'the published @litert-lm/core@0.20.1 conversation tools and a backend '
+    'the published @litert-lm/core@0.21.0 conversation tools and a backend '
     'from LlamaBackend.withTextHistory().',
   );
 
@@ -2308,28 +2335,38 @@ extension type _LiteRtLmEngineConstructor._(JSObject _) implements JSObject {
   external JSPromise<_LiteRtLmWebEngine> create(JSObject settings);
 }
 
+bool _hasMethod(JSObject object, String name) =>
+    object.getProperty<JSAny?>(name.toJS).isA<JSFunction>();
+
+Future<void> _closeRuntimeObject(JSObject object) async {
+  final method = _hasMethod(object, 'close') ? 'close' : 'delete';
+  final result = object.callMethod<JSPromise<JSAny?>?>(method.toJS);
+  if (result != null) await result.toDart;
+}
+
 @JS()
 extension type _LiteRtLmWebEngine._(JSObject _) implements JSObject {
   external JSPromise<_LiteRtLmWebConversation> createConversation([
     JSObject? config,
   ]);
-
-  @JS('delete')
-  external JSPromise<JSAny?>? deleteEngine();
 }
 
 @JS()
 extension type _LiteRtLmWebConversation._(JSObject _) implements JSObject {
-  external _LiteRtLmReadableStream sendMessageStreaming(JSAny message);
+  _LiteRtLmReadableStream streamMessage(JSAny message) =>
+      callMethod<_LiteRtLmReadableStream>(
+        (_hasMethod(this, 'sendMessageStream')
+                ? 'sendMessageStream'
+                : 'sendMessageStreaming')
+            .toJS,
+        message,
+      );
 
   external void cancel();
 
   external JSPromise<JSAny?> getBenchmarkInfo();
 
   external JSPromise<JSAny?> getTokenCount();
-
-  @JS('delete')
-  external JSPromise<JSAny?>? deleteConversation();
 }
 
 @JS()
@@ -2355,7 +2392,7 @@ extension type _LiteRtLmStreamReadResult._(JSObject _) implements JSObject {
 
 /// Throws [LlamaUnsupportedException] for what a LiteRT-LM Web load rejects
 /// from [params] alone, before it fetches the model: an NPU, MTP on CPU, and the
-/// unqualified `@litert-lm/core@0.20.1` embedding engine.
+/// unqualified `@litert-lm/core@0.21.0` embedding engine.
 /// [preferredBackend] is the backend's deprecated preferred backend.
 void liteRtLmWebCheckLoad(ModelParams params, {String? preferredBackend}) {
   if (params.liteRtLmEmbeddingEngine) {
@@ -2365,7 +2402,7 @@ void liteRtLmWebCheckLoad(ModelParams params, {String? preferredBackend}) {
         ? 'Web CPU'
         : 'WebGPU';
     throw LlamaUnsupportedException(
-      'LiteRT-LM $device embeddings are unavailable in @litert-lm/core@0.20.1: '
+      'LiteRT-LM $device embeddings are unavailable in @litert-lm/core@0.21.0: '
       'Web EmbeddingGemma-2 is unqualified (0.20.0 missed native CPU parity: '
       'cosine >= 0.9998 and relative L2 < 2%). A qualified runtime is required.',
     );

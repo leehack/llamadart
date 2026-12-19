@@ -4,11 +4,11 @@ import 'manifest.dart';
 
 /// The refusal LiteRT-LM Web gives a `ToolChoice.required` request.
 const liteRtWebRequiredToolRefusal =
-    'LiteRT-LM Web @litert-lm/core@0.20.1 exposes neither '
+    'LiteRT-LM Web @litert-lm/core@0.21.0 exposes neither '
     'ToolChoice.required enforcement nor a parallel tool-call switch.';
 
 final _liteRtWebRequiredToolRefusalPattern = RegExp(
-  r'LiteRT-LM Web @litert-lm/core@0\.20\.(?:0|1) exposes neither '
+  r'LiteRT-LM Web @litert-lm/core@0\.(?:20\.[01]|21\.0) exposes neither '
   r'ToolChoice\.required enforcement nor a parallel tool-call switch\.',
 );
 

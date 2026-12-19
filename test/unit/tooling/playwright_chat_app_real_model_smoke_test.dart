@@ -184,7 +184,7 @@ def execute(script, args):
     if 'liteRtLmResponse:' in script:
         return {'liteRtLmResponse': '4'}
     if "getEntriesByType('resource')" in script:
-        return ['https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm']
+        return ['https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm']
     return None
 
 
@@ -654,8 +654,21 @@ socket.getfqdn = slow_getfqdn
         expect(result['ok'], isTrue);
         expect(result['bridgeResponse'], '4');
         expect(result['liteRtLmRuntimeRequests'], [
-          'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm',
+          'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm',
         ]);
+        final scripts = run.commands
+            .where((command) => command['command'] == 'sync')
+            .map((command) => command['body']['script'] as String)
+            .join('\n');
+        expect(
+          scripts,
+          contains(
+            'prop === "sendMessageStream" || prop === "sendMessageStreaming"',
+          ),
+        );
+        expect(scripts, contains('Reflect.apply(value, target, args)'));
+        expect(scripts, contains('maxNumTokens: settings?.maxNumTokens'));
+        expect(scripts, contains('modelCache: settings?.modelCache'));
         final commands = run.commands.map((c) => c['command']).toList();
         expect(commands.where((c) => c == 'url'), hasLength(2));
         expect(commands.where((c) => c == 'click'), hasLength(3));

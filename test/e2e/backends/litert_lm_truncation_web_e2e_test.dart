@@ -29,7 +29,7 @@ typedef _Turn = ({
 void main() {
   test('Web token-limit reports match the published runtime token counts', () async {
     const moduleUrl =
-        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.1/+esm';
+        'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
     final manifestResponse = await window
         .fetch('http://127.0.0.1:5198/manifest.json'.toJS)
         .toDart;
@@ -95,7 +95,8 @@ void main() {
             // GPU keeps the runtime default, as the adapter does.
             if (device == ComputeDevice.cpu) 'backend': cpuBackend,
             'benchmarkEnabled': true,
-            'mainExecutorSettings': {'maxNumTokens': contextSize},
+            'maxNumTokens': contextSize,
+            'modelCache': false,
           }.jsify(),
         )
         .toDart;
@@ -110,7 +111,6 @@ void main() {
           : anyOf(gpuBackend, artisanBackend),
     );
     final resolvedContext = settings
-        .getProperty<JSObject>('mainExecutorSettings'.toJS)
         .getProperty<JSNumber>('maxNumTokens'.toJS)
         .toDartInt;
     Future<_Turn> reference(JSObject runtime, String prompt, int budget) async {
@@ -132,7 +132,7 @@ void main() {
       String? error;
       try {
         final reader = conversation
-            .callMethod<JSObject>('sendMessageStreaming'.toJS, prompt.toJS)
+            .callMethod<JSObject>('sendMessageStream'.toJS, prompt.toJS)
             .callMethod<JSObject>('getReader'.toJS);
         try {
           while (true) {
@@ -180,7 +180,7 @@ void main() {
           error: error,
         );
       } finally {
-        await conversation.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+        await conversation.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
       }
     }
 
@@ -202,7 +202,7 @@ void main() {
     final lastTextStep = await reference(direct, shortPrompt, steps - 1);
     final belowSteps = await reference(direct, shortPrompt, steps - 2);
     final filled = await reference(direct, longPrompt, longBudget);
-    await direct.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+    await direct.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
     print(
       'LITERT_TRUNCATION_DIRECT ${jsonEncode({
         'execution': {artisanBackend: 'WebGPU_ARTISAN', cpuBackend: 'WASM CPU', gpuBackend: 'WebGPU'}[directBackend],
@@ -401,13 +401,13 @@ void main() {
             'model': model,
             if (device == ComputeDevice.cpu) 'backend': cpuBackend,
             'benchmarkEnabled': true,
-            'mainExecutorSettings': {'maxNumTokens': largeContext},
+            'maxNumTokens': largeContext,
+            'modelCache': false,
           }.jsify(),
         )
         .toDart;
     final largeSettings = large
         .getProperty<JSObject>('settings'.toJS)
-        .getProperty<JSObject>('mainExecutorSettings'.toJS)
         .getProperty<JSNumber>('maxNumTokens'.toJS)
         .toDartInt;
     // The executor names its limit when it rejects an over-long input.
@@ -423,7 +423,7 @@ void main() {
     try {
       final reader = overLong
           .callMethod<JSObject>(
-            'sendMessageStreaming'.toJS,
+            'sendMessageStream'.toJS,
             List.filled(largeContext * 4, '7').join().toJS,
           )
           .callMethod<JSObject>('getReader'.toJS);
@@ -433,13 +433,13 @@ void main() {
     } catch (e) {
       rejection = '$e';
     } finally {
-      await overLong.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+      await overLong.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
     }
     final executorContext = int.parse(
       RegExp(r'>= (\d+)$').firstMatch(rejection ?? '')![1]!,
     );
     final directLarge = await reference(large, longPrompt, largeBudget);
-    await large.callMethod<JSPromise<JSAny?>>('delete'.toJS).toDart;
+    await large.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
 
     final largeBackend = LiteRtLmBackend.withTextHistory(moduleUrl: moduleUrl);
     final largeEngine = LlamaEngine(largeBackend);

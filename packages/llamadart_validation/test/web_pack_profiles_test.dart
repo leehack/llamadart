@@ -76,7 +76,7 @@ class _LiteRtWebEngine extends harness.FakeEngine
     }
     if (enableThinking == false) {
       throw LlamaUnsupportedException(
-        'LiteRT-LM Web @litert-lm/core@0.20.1 chat does not expose thinking, '
+        'LiteRT-LM Web @litert-lm/core@0.21.0 chat does not expose thinking, '
         'template kwargs, language or template-clock controls. Use the model '
         'defaults.',
       );
@@ -306,6 +306,7 @@ void main() {
       for (final (message, accepted) in [
         (refusal.replaceFirst('VERSION', '0.20.0'), true),
         (refusal.replaceFirst('VERSION', '0.20.1'), true),
+        (refusal.replaceFirst('VERSION', '0.21.0'), true),
         (refusal.replaceFirst('VERSION', '0.19.0'), false),
         ('ToolChoice.required needs a lazy tool-call grammar.', false),
         ('ToolChoice.required is unsupported.', false),

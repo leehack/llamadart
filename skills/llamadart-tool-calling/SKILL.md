@@ -347,7 +347,7 @@ description: >-
   reports why generation stopped; a reply cut off at `maxTokens` returns
   `LlamaToolLoopStopReason.truncated` and runs no tools. Native LiteRT-LM
   reports it from litert-lm-native `v0.18.0-3` (the default pin does).
-  With `@litert-lm/core@0.20.1`, `LlamaBackend.withTextHistory()` uses the
+  With `@litert-lm/core@0.21.0`, `LlamaBackend.withTextHistory()` uses the
   reported context limit and token counts once a load probe passes. A reply ending
   exactly at `maxTokens` also counts as truncated, so leave headroom. Older
   native runtimes, Web runtimes that fail the probe and the default Web

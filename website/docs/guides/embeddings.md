@@ -145,7 +145,7 @@ Future<List<double>> embedLiteRtImage(LlamaEngine engine, Uint8List png) async {
 ```
 
 LiteRT-LM Web embedding loads are refused on the unqualified
-`@litert-lm/core@0.20.1`. Both Web CPU and WebGPU missed the native CPU parity
+`@litert-lm/core@0.21.0`. Both Web CPU and WebGPU missed the native CPU parity
 gate on 0.20.0.
 Media inputs accept encoded PNG/JPEG bytes, mono 16 kHz PCM16/Float32 WAV
 bytes, or mono 16 kHz Float32 samples. Paths, image URLs, video and multiple

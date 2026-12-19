@@ -97,7 +97,7 @@ The issue's qualification comment pins llama.cpp to
 Native LiteRT-LM reference:
 https://github.com/google-ai-edge/LiteRT-LM/blob/b2f686e2ed4718fb84ec398a61dd59ca0f0aff27/c/embedding_engine.h.
 Web LiteRT-LM embedding loads are refused on the unqualified
-`@litert-lm/core@0.20.1`. Both Web routes missed the native CPU parity gate on
+`@litert-lm/core@0.21.0`. Both Web routes missed the native CPU parity gate on
 0.20.0 ([details](multimodal_embeddings_litert.md)).
 The default bridge pin supports text and the API-version-1 media
 contract. Image/audio support requires a positive modality probe on the loaded
