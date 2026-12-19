@@ -1,0 +1,76 @@
+{
+  "assets": [
+    {
+      "digest": "sha256:da9492ca1e2329477842292705ce9599ef7ced31fea84ee5bbf18e76d7045c18",
+      "name": "SHA256SUMS"
+    },
+    {
+      "digest": "sha256:a9cefdd709743b0f0a318e19c48c242843acd2b156e40dd6513cb210ae82f884",
+      "name": "litert-lm-native-apple-CLiteRTLM-xcframework-v0.21.0.zip"
+    },
+    {
+      "digest": "sha256:b0cea7ed1418ec00b745770dc800d0b41c38c7c55b8adcc86abb992ef89a02a2",
+      "name": "litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.21.0.zip"
+    },
+    {
+      "digest": "sha256:3b8a3c7ffaab9d78d4907e928597583d607239fdf3f210a6f3863f9f6702faec",
+      "name": "litert-lm-native-apple-LiteRtLm-xcframework-v0.21.0.zip"
+    },
+    {
+      "digest": "sha256:3e8abc7002520efbbc08c6e32506f42779c611c1a0903c51ffa856452e38084a",
+      "name": "litert-lm-native-apple-WebgpuDawn-xcframework-v0.21.0.zip"
+    },
+    {
+      "digest": "sha256:c197c76938bb9ca80a6b79710a489bb38e5947d8d4644b5a7a466e8e49b74eb0",
+      "name": "litert-lm-native-official-assets-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:7940e281dbf27730ace0efc9caefc20d9d7faaed06af780aa78ad232bd2ffbc4",
+      "name": "litert-lm-native-prebuilts-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:1e9a25d896cb7323afacf30f515bfebb9d08215e95b9228122de7f3e07aeb2e3",
+      "name": "litert-lm-native-runtime-android-arm64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:59f857208c6c5442215eb7a9e15d60b6057d6978ad2daa05cabacc5830c6974f",
+      "name": "litert-lm-native-runtime-android-x64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:723ed16a0298546a2f6577cf178c1b678c1b1be5affac555ca5d1f5ef6260eaf",
+      "name": "litert-lm-native-runtime-ios-arm64-sim-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:f5c6d5b8dae36cb8a8fd6e63fcecf29f99786632853854756d67995d8e44b0f4",
+      "name": "litert-lm-native-runtime-ios-arm64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:69ae1bc429d60d761d0fddef98dd9eb162539f4a0528f5eb27b567460c11f635",
+      "name": "litert-lm-native-runtime-linux-arm64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:91912b54ecb6664863aacd43eb419bc2b6022ad9e34034065fceaddd5964da73",
+      "name": "litert-lm-native-runtime-linux-x64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:542f8a87a0c29bb0e28194ca38b2096956c0c98780675d1a6f38b180ec6be99b",
+      "name": "litert-lm-native-runtime-macos-arm64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:11af2cf44287e4d1ecccb80ee1a41b3f4c8800518c092b0dcbee73bb61765b2f",
+      "name": "litert-lm-native-runtime-windows-x64-v0.21.0.tar.gz"
+    },
+    {
+      "digest": "sha256:734576a2b321875215673982f039dcdff0de160cb8ceb8281eecff2384955cf8",
+      "name": "manifest.json"
+    },
+    {
+      "digest": "sha256:15bf911c3bbdfdc02cdc7b8221c6d6954a8a792311ba1df73d13dc31f0cb9f30",
+      "name": "release-result.json"
+    }
+  ],
+  "draft": false,
+  "prerelease": false,
+  "tag_name": "v0.21.0",
+  "target_commitish": "5299064b6572af9c843730a986c664b5cdd2d280"
+}

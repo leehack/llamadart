@@ -147,8 +147,10 @@ contents and applicability; sync validates the declared provenance shape.
 
 Schema-2 sync updates the runtime discovery table selected by the validated
 upstream compatibility tag. `v0.19.0` and `v0.19.1` use C API 1.0, while
-`v0.20.0`, `v0.20.1` and `v0.20.2` use C API 1.1. These versions share the admitted
-C API 1 inventory lane. Earlier versions update the legacy table. Library,
+`v0.20.0`, `v0.20.1` and `v0.20.2` use C API 1.1, and `v0.21.0` uses C API 1.2.
+Pin tooling maps these releases to the C API 1 inventory lane. `v0.21.0`
+requires the two reviewed Android Dawn overrides and publishes official upstream
+assets. Earlier releases that predate C API 1 update the legacy table. Library,
 macOS framework and native SwiftPM inventories stay separate, so repinning
 cannot relax discovery of an explicit older runtime. Unknown newer
 compatibility tags require a reviewed API mapping before generation. The sync
