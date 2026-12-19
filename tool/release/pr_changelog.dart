@@ -415,6 +415,26 @@ Map<String, String> parseReleaseNotesReview(String body) {
   return reviews;
 }
 
+/// Reads the included source commit claimed for each edited release bullet.
+Set<({String sha, String text})> parseReleaseNotesBulletSources(String body) {
+  const title = 'Release notes bullet sources';
+  final sources = <({String sha, String text})>{};
+  final rows = _metadataSection(body, title) ?? const <_MetadataLine>[];
+  for (final line in _unwrapped(rows, (_, line) => !line.startsWith('- '))) {
+    final row = _reviewRow.firstMatch(line);
+    if (row == null || !_specificText(row[2]!)) {
+      throw const FormatException('$title: use "- <SHA> <exact bullet text>".');
+    }
+    final source = (sha: row[1]!, text: row[2]!);
+    if (!sources.add(source)) {
+      throw FormatException(
+        '$title: duplicate bullet source for ${source.sha}.',
+      );
+    }
+  }
+  return sources;
+}
+
 typedef _MetadataLine = ({int index, String line});
 
 // GitHub's default squash message rewraps lines over 72 columns.

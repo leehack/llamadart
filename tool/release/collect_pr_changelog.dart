@@ -230,12 +230,83 @@ Future<String> runPrChangelogCollector(
     final reviewShas = {
       for (final diagnostic in collector.diagnostics) ...diagnostic.reviewShas,
     };
+    void verifyReview(
+      String body,
+      String report,
+      Map<String, String>? sections,
+    ) {
+      final edits = <String, _NoteEdits>{};
+      for (final entry in (sections ?? const <String, String>{}).entries) {
+        final expected = generated.sections[entry.key]!;
+        if (entry.value == expected) continue;
+        edits[entry.key] = _compareNotes(
+          sources,
+          generated.bullets[entry.key]!,
+          generated.bridgeFallbacks[entry.key]!,
+          expected,
+          pins.baseline,
+          entry.value,
+        );
+      }
+      final mappings = parseReleaseNotesBulletSources(body);
+      final eligible = sources.map((source) => source.sha).toSet();
+      for (final mapping in mappings) {
+        if (!eligible.contains(mapping.sha)) {
+          throw FormatException(
+            'Release notes bullet sources: ${mapping.sha} has no included core note.',
+          );
+        }
+      }
+      final used = <({String sha, String text})>{};
+      for (final entry in edits.entries) {
+        final available = <String, Set<({String sha, String text})>>{};
+        for (final mapping in mappings) {
+          final text = entry.key == _docs
+              ? _docsBridgeText(mapping.text)
+              : mapping.text;
+          (available['- $text'] ??= {}).add(mapping);
+        }
+        for (final bullet in entry.value.added) {
+          final matching = available.remove(bullet);
+          if (matching == null) {
+            throw FormatException(
+              '${entry.key}: release bullet has no reviewed source: $bullet',
+            );
+          }
+          used.addAll(matching);
+        }
+      }
+      if (sections != null && used.length != mappings.length) {
+        throw const FormatException(
+          'Release notes bullet sources: mapping for an unchanged or absent bullet.',
+        );
+      }
+      _verifyReview(
+        body,
+        {
+          ...reviewShas,
+          for (final change in edits.values) ...change.missingShas,
+          for (final mapping in mappings) mapping.sha,
+        },
+        report,
+        optional: sections == null ? eligible : const [],
+      );
+      for (final entry in edits.entries) {
+        if (!entry.value.validLayout) {
+          throw FormatException(
+            '${entry.key}: expected release bullets followed by the generated runtime baseline.',
+          );
+        }
+      }
+    }
+
     if (options.verify case final path?) {
       final candidate = options.candidate == null
           ? null
           : git.resolve(options.candidate!);
       final body = git.receiptBody(File(path).readAsStringSync(), candidate);
       _verifyReceipt(parseReleaseNotesInput(body), receipt);
+      final sections = <String, String>{};
       final diffs = <String>[];
       if (candidate != null) {
         for (final changelog in [_root, _docs]) {
@@ -246,26 +317,14 @@ Future<String> runPrChangelogCollector(
             );
           }
           final section = actual.sections[options.version]!;
+          sections[changelog] = section;
           final expected = generated.sections[changelog]!;
           if (section == expected) continue;
           diffs.add(_sectionDiff(changelog, expected, section));
-          _requireMissingNotes(
-            reviewShas,
-            sources,
-            generated.bullets[changelog]!,
-            section,
-          );
         }
       }
       final report = [ledger, ...diffs].join('\n\n');
-      _verifyReview(
-        body,
-        reviewShas,
-        report,
-        optional: options.candidate == null
-            ? sources.map((source) => source.sha)
-            : const [],
-      );
+      verifyReview(body, report, candidate == null ? null : sections);
       return '$report\n\nRelease notes input verified.\n';
     }
 
@@ -290,21 +349,10 @@ Future<String> runPrChangelogCollector(
     }
 
     if (options.write) {
-      for (final changelog in [_root, _docs]) {
-        if (result.sections[changelog] == generated.sections[changelog]) {
-          continue;
-        }
-        _requireMissingNotes(
-          reviewShas,
-          sources,
-          generated.bullets[changelog]!,
-          result.sections[changelog]!,
-        );
-      }
-      _verifyReview(
+      verifyReview(
         options.review == null ? '' : File(options.review!).readAsStringSync(),
-        reviewShas,
         '$ledger\n\n${_receiptBlock(receipt)}',
+        result.sections,
       );
       final gitDir = git.text(['rev-parse', '--absolute-git-dir']).trim();
       final lock = File('$gitDir/cps-changelog-write.lock');
@@ -1463,11 +1511,17 @@ class _Pins {
 }
 
 class _Rendered {
-  const _Rendered(this.files, this.sections, this.bullets);
+  const _Rendered(
+    this.files,
+    this.sections,
+    this.bullets,
+    this.bridgeFallbacks,
+  );
 
   final Map<String, String> files;
   final Map<String, String> sections;
   final Map<String, List<String>> bullets;
+  final Map<String, String> bridgeFallbacks;
 
   String get draft => sections[_root]!;
 }
@@ -1524,26 +1578,30 @@ _Rendered _render(
         '- ${docs ? _docsBridgeText(note) : note}',
   ];
 
-  String release(List<String> bullets, {required bool docs}) {
+  String bridgeFallback({required bool docs}) {
     final article = docs ? '' : 'the ';
+    return changedBridge
+        ? '- Aligned ${article}default WebGPU bridge assets to `${pins.bridge}`.'
+        : '- Keep ${article}default WebGPU bridge assets at `${pins.bridge}` (unchanged from $previous).';
+  }
+
+  String release(List<String> bullets, String fallback) {
     final output = StringBuffer('## $version\n\n');
     for (final bullet in bullets) {
       output.writeln(bullet);
     }
     if (announcement < 0) {
-      output.writeln(
-        changedBridge
-            ? '- Aligned ${article}default WebGPU bridge assets to `${pins.bridge}`.'
-            : '- Keep ${article}default WebGPU bridge assets at `${pins.bridge}` (unchanged from $previous).',
-      );
+      output.writeln(fallback);
     }
     return (output..writeln('\n${pins.baseline}\n')).toString();
   }
 
   final rootBullets = authoredBullets(docs: false);
   final docsBullets = authoredBullets(docs: true);
-  final draft = release(rootBullets, docs: false);
-  final docsDraft = release(docsBullets, docs: true);
+  final rootFallback = bridgeFallback(docs: false);
+  final docsFallback = bridgeFallback(docs: true);
+  final draft = release(rootBullets, rootFallback);
+  final docsDraft = release(docsBullets, docsFallback);
   final retained = retainedReleaseHeadings(
     ['## $version', for (final heading in history.keys) '## $heading'],
     major: int.parse(series[1]!),
@@ -1620,6 +1678,7 @@ _Rendered _render(
     },
     {_root: draft, _docs: docsDraft},
     {_root: rootBullets, _docs: docsBullets},
+    {_root: rootFallback, _docs: docsFallback},
   );
 }
 
@@ -1643,10 +1702,18 @@ String _sectionDiff(String path, String expected, String actual) {
   ].join('\n');
 }
 
-void _requireMissingNotes(
-  Set<String> required,
+typedef _NoteEdits = ({
+  Set<String> missingShas,
+  List<String> added,
+  bool validLayout,
+});
+
+_NoteEdits _compareNotes(
   List<({String sha, String text})> sources,
   List<String> generated,
+  String bridgeFallback,
+  String generatedSection,
+  String runtimeBaseline,
   String candidate,
 ) {
   final lineEndings = RegExp(r'\r\n?');
@@ -1661,6 +1728,7 @@ void _requireMissingNotes(
       if (listMarker.hasMatch(line)) index,
   ];
   final available = <String, int>{};
+  final bullets = <String>[];
   for (final (index, start) in markers.indexed) {
     if (!visible.contains(start)) continue;
     final end = index + 1 < markers.length ? markers[index + 1] : lines.length;
@@ -1668,6 +1736,7 @@ void _requireMissingNotes(
         .getRange(start, end)
         .join('\n')
         .replaceFirst(RegExp(r'(?:\n[ \t]*)+$'), '');
+    bullets.add(bullet);
     available.update(bullet, (count) => count + 1, ifAbsent: () => 1);
   }
   final expected = <String, List<String>>{};
@@ -1675,12 +1744,28 @@ void _requireMissingNotes(
     final normalizedBullet = bullet.replaceAll(lineEndings, '\n');
     (expected[normalizedBullet] ??= []).add(sources[index].sha);
   }
+  final missingShas = <String>{};
   for (final entry in expected.entries) {
     if ((available[entry.key] ?? 0) < entry.value.length) {
       // Identical prose does not identify which of its sources was omitted.
-      required.addAll(entry.value);
+      missingShas.addAll(entry.value);
     }
   }
+  final added = <String>[];
+  for (final entry in available.entries) {
+    final known =
+        expected[entry.key]?.length ?? (entry.key == bridgeFallback ? 1 : 0);
+    for (var i = known; i < entry.value; i++) {
+      added.add(entry.key);
+    }
+  }
+  final heading = generatedSection.split('\n').first;
+  final layout = [heading, '', ...bullets, '', runtimeBaseline].join('\n');
+  return (
+    missingShas: missingShas,
+    added: added,
+    validLayout: normalized.trimRight() == layout,
+  );
 }
 
 void _writeChanges(
