@@ -1880,6 +1880,78 @@ fi
     },
   );
 
+  for (final writeCurated in [false, true]) {
+    final operation = writeCurated ? 'writer' : 'candidate verifier';
+    test(
+      '$operation rejects an unledgered bullet restoring a reverted release note',
+      () async {
+        final repo = _repo();
+        const version = '0.20.3';
+        const includedNote = '- Recognize v0.21.0 in maintainer pin tooling.';
+        const revertedNote = '- Update the pinned native runtime to v0.21.0.';
+        repo.pr(3236, includedNote);
+        final reverted = repo.pr(3237, revertedNote, {
+          'runtime.txt': 'v0.21.0\n',
+        });
+        repo.file('runtime.txt').deleteSync();
+        final through = repo.commit(
+          'Revert runtime update (#3246)\n\nThis reverts commit $reverted.\n\n'
+          '## Changelog\nN/A: Cancels the unshipped runtime update.',
+        );
+        final preview = await _collect(
+          repo,
+          repo.args(version: version, write: true),
+        );
+        expect(
+          preview,
+          contains(
+            '"sha":"$reverted","pr":3237,"source":"git","disposition":"reverted"',
+          ),
+        );
+        final input = repo.file('.git/clpre-receipt.md')
+          ..writeAsStringSync(_receiptBlock(preview));
+        final candidate = repo.commit('Prepare release (#3248)', {
+          for (final path in [_root, _docs])
+            path: repo
+                .file(path)
+                .readAsStringSync()
+                .replaceFirst(
+                  '$includedNote\n',
+                  '$includedNote\n$revertedNote\n',
+                ),
+        });
+        final curated = repo.file('.git/clpre-curated.md')
+          ..writeAsStringSync('$includedNote\n$revertedNote\n');
+        final args = writeCurated
+            ? repo.args(
+                through: through,
+                write: true,
+                curated: curated.path,
+                review: input.path,
+              )
+            : repo.args(
+                through: through,
+                verify: input.path,
+                candidate: candidate,
+              );
+        await expectLater(
+          _collect(repo, args),
+          throwsA(_formatError('no reviewed source')),
+        );
+
+        input.writeAsStringSync(
+          '${_receiptBlock(preview)}\n## Release notes review\n'
+          '- $reverted Retain the runtime update.\n\n'
+          '## Release notes bullet sources\n- $reverted ${revertedNote.substring(2)}\n',
+        );
+        await expectLater(
+          _collect(repo, args),
+          throwsA(_formatError('$reverted has no included core note')),
+        );
+      },
+    );
+  }
+
   test('a hidden candidate bullet still requires a disposition', () async {
     final repo = _repo();
     final source = repo.pr(9, '- Restore the missing feature.');
@@ -2124,11 +2196,13 @@ fi
     () async {
       final repo = _repo();
       final through = repo.pr(3, '- Draft note.');
+      const reviewedNote = 'Reviewed the release setup for maintainers.';
       final curated = repo.file('.git/clpre-curated.md')
-        ..writeAsStringSync('- Reviewed note.\n');
+        ..writeAsStringSync('- $reviewedNote\n');
       final review = repo.file('.git/clpre-review.md')
         ..writeAsStringSync(
-          '## Release notes review\n- $through Reworded the setup note for release readers.\n',
+          '## Release notes review\n- $through Reworded the setup note for release readers.\n\n'
+          '## Release notes bullet sources\n- $through $reviewedNote\n',
         );
       final uncurated = await _collect(
         repo,
@@ -2139,7 +2213,7 @@ fi
           repo,
           repo.args(through: through, write: true, curated: curated.path),
         ),
-        throwsA(_formatError('missing dispositions for $through')),
+        throwsA(_formatError('no reviewed source')),
       );
       final written = await _collect(
         repo,
@@ -2153,8 +2227,8 @@ fi
       expect(_receiptBlock(written), _receiptBlock(uncurated));
       final root = repo.file(_root).readAsStringSync();
       final docs = repo.file(_docs).readAsStringSync();
-      expect(root, contains('- Reviewed note.'));
-      expect(docs, contains('- Reviewed note.'));
+      expect(root, contains('- $reviewedNote'));
+      expect(docs, contains('- $reviewedNote'));
       expect(
         await _collect(repo, repo.args(through: through)),
         contains('- Draft note.'),
@@ -2165,6 +2239,31 @@ fi
       );
       expect(repo.file(_root).readAsStringSync(), root);
       expect(repo.file(_docs).readAsStringSync(), docs);
+      final wrappedReview = review.readAsStringSync().replaceFirst(
+        reviewedNote,
+        'Reviewed the release setup\nfor maintainers.',
+      );
+      final candidate = repo.commit(
+        'Prepare release (#10)\n\n$wrappedReview\n${_receiptBlock(written)}',
+      );
+      final input = repo.file('.git/clpre-receipt.md')
+        ..writeAsStringSync(repo.git(['show', '-s', '--format=%B', candidate]));
+      final verify = repo.args(
+        through: through,
+        verify: input.path,
+        candidate: candidate,
+      );
+      expect(
+        await _collect(repo, verify),
+        contains('Release notes input verified.'),
+      );
+      input.writeAsStringSync(
+        '${_receiptBlock(written)}\n## Release notes bullet sources\n- $through $reviewedNote\n',
+      );
+      await expectLater(
+        _collect(repo, verify),
+        throwsA(_formatError('missing dispositions for $through')),
+      );
     },
   );
 

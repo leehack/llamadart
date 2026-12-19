@@ -647,15 +647,21 @@ Copy the emitted `## Release notes input` into the prep body beside its
 `## Changelog`. To compact, pass a local `--curated FILE` to the writer and
 use `--review FILE` with the draft prep body. In
 `## Release notes review`, record `- <full SHA> <specific disposition>`
-for each required source affected by editorial changes. Fix unresolved
-input at its source before continuing.
+for each required source affected by editorial changes. In
+`## Release notes bullet sources`, add `- <full SHA> <exact new bullet text>`
+for each added or rewritten bullet. Copy the text from the rendered root
+changelog without its list marker. Use one row per source when combining
+notes. Each SHA must supply a core note in the collected input and have a
+disposition in `## Release notes review`. Reverted and package-only PRs cannot
+supply curated core bullets. Fix unresolved input at its source before
+continuing.
 
 Before merge, **Verify release prep** checks the tested merge tree with the
 PR title and body as written, variants with co-author and sign-off trailers,
 and GitHub's default squash message. GitHub rewraps description lines over
 72 characters in its default message. A receipt value can move to the line
-after its key, and a review entry can continue on adjacent unindented lines.
-The verifier reads both forms. Opening, reopening, pushing to, editing or
+after its key. Review and bullet-source entries can continue on adjacent
+unindented lines. Opening, reopening, pushing to, editing or
 retargeting a prep, marking it ready, and adding or removing any label rerun
 the check. An invalid description fails the check. All subscribed events on a
 same-repository PR recheck the protected changelogs. After removing

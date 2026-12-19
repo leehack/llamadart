@@ -3024,7 +3024,7 @@ void main() {
       );
     });
 
-    test('reaches the reporter only when no other capture exists', () async {
+    test('uses logcat despite LiteRT GPU stderr', () async {
       File(
         'packages/llamadart_validation/assets/profiles/gemma4-litert-gpu.json',
       ).copySync(p.join(bundle.path, 'profile.json'));
@@ -3090,11 +3090,13 @@ void main() {
       const pulled =
           '$device/artifacts/sdcard/Android/data/app/files/validation/runs/'
           'app-1/events.jsonl';
+      final stderr = p.posix.join(p.posix.dirname(pulled), 'stderr.log');
+      const diagnostic = 'NOT_FOUND: No GPU object with name weights_scale\n';
       const stray = 'Selected adapter: stray\n';
       const limit = 128 * 1024 * 1024;
       final bound = process(logcat, '22950');
       expect(await collect({'$device/logcat': logcat, pulled: journal}), bound);
-      expect(await collect({pulled: journal}), isNull);
+      expect(await collect({pulled: journal, stderr: diagnostic}), isNull);
       expect(
         await collect({
           '$device/logcat': logcat,
@@ -3138,15 +3140,6 @@ void main() {
             pulled: journal,
           },
         ),
-        (
-          'two stderr captures',
-          {
-            '$device/logcat': logcat,
-            '$device/stderr.log': stray,
-            '$device/other/stderr.log': stray,
-            pulled: journal,
-          },
-        ),
       ]) {
         expect(await collect(files), isNull, reason: name);
       }
@@ -3157,14 +3150,13 @@ void main() {
         }, target: 'firebase-ios'),
         isNull,
       );
-      // A stderr capture keeps deciding, exactly as without a device log.
       expect(
         await collect({
           '$device/logcat': logcat,
-          '$device/stderr.log': stray,
+          stderr: diagnostic,
           pulled: journal,
         }),
-        stray,
+        bound,
       );
     });
 
@@ -3393,9 +3385,11 @@ void main() {
       ).deleteSync();
 
       expect(await assess(), retained.path);
-      final stderr = File(p.join(device, 'stderr.log'))
-        ..writeAsStringSync('Selected adapter: stray\n');
-      expect(await assess(), stderr.path);
+      File(
+        p.join(device, 'artifacts/validation/runs/app-1/stderr.log'),
+      ).writeAsStringSync('NOT_FOUND: No GPU object with name weights_scale\n');
+      deviceLog.writeAsStringSync(galaxy);
+      expect(await assess(), isNull);
       expect(retained.existsSync(), isFalse);
     });
   });

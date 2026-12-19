@@ -409,8 +409,10 @@ failed cases, missing records or runtime identity requirements.
 
 The Android validation app does this itself for GGUF Vulkan profiles, and the
 iOS app for GGUF Metal profiles: it writes the run's native stderr to a
-group-readable `stderr.log` beside the journal and grades it. LiteRT GPU
-profiles write no such file.
+group-readable `stderr.log` beside the journal and grades it. Android and iOS
+LiteRT GPU profiles export redacted native stderr to the same artifact when
+the app finalizes the run. That file preserves load diagnostics and does not
+serve as placement evidence.
 
 For Firebase Android LiteRT GPU runs, remote collection binds the device
 `logcat` to the journal and the reporter verifies N GPU delegate

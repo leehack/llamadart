@@ -49,7 +49,11 @@ void main() {
     return profile;
   }
 
-  Future<File> run(String profileId, String runId) async {
+  Future<File> run(
+    String profileId,
+    String runId, {
+    String nativeLine = 'load_tensors: offloaded 7/7 layers to GPU',
+  }) async {
     final directory = await stage();
     final profile = stageModel(
       directory,
@@ -70,7 +74,7 @@ void main() {
       if (!finished) await host.finish();
     });
     await host.prepare(profile);
-    stderr.writeln('load_tensors: offloaded 7/7 layers to GPU');
+    stderr.writeln(nativeLine);
     await stderr.flush();
     try {
       await host.finish();
@@ -176,7 +180,25 @@ void main() {
     );
   }, skip: Platform.isWindows);
 
-  for (final profile in ['tiny-gguf-cpu', 'chat-litert-gpu']) {
+  test('LiteRT GPU exports native stderr with secrets redacted', () async {
+    const diagnostic = 'NOT_FOUND: No GPU object with name weights_scale';
+    final log = await run(
+      'chat-litert-gpu',
+      'native-log-litert-gpu',
+      nativeLine:
+          '$diagnostic\n'
+          'https://example.test/file?sig=fixture-signature\n'
+          'Authorization: Bearer fixture-bearer\n'
+          'token=fixture-token /data/user/0/app/cache/fixture-private-path',
+    );
+    final text = log.readAsStringSync();
+    expect(text, startsWith('$diagnostic\n'));
+    expect(text, isNot(contains('fixture-')));
+    expect(text, isNot(contains('after the run')));
+    expect(log.statSync().mode & 0x20, 0x20);
+  }, skip: Platform.isWindows);
+
+  for (final profile in ['tiny-gguf-cpu', 'chat-litert-cpu']) {
     test('$profile leaves native stderr alone', () async {
       final log = await run(profile, 'native-log-$profile');
       expect(log.existsSync(), isFalse);

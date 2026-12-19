@@ -49,6 +49,23 @@ DEFAULT_LLAMA_CPP_PROJECT_DOCS = (
     "website/docs/platforms/support-matrix.md",
 )
 SUPPORTED_NATIVE_HOOK_CONTRACT_VERSIONS = (1, 2)
+# Record the peeled upstream commit when reviewing a stable llama.cpp version.
+# Its wrapper rebuilds must retain that commit.
+LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS = {
+    "v0.2.0": "bb4caa7540188872173c44d161602d9271386413",
+    "v0.3.0": "c1d0e7a004015f23bc0233470b747b596f29b264",
+    "v0.4.0": "5266f24da75dc449bd56cbed7addb9c8e4a6a73e",
+    "v0.4.1": "b29c606e28a01b1bc8c1351026a0fa6e616bf6c4",
+    "v0.5.0": "7fe450e19305b828c199d602c23a8337aaa1f03b",
+    "v0.6.0": "d81235049384534c167caea52b85a694f6103d14",
+    "v0.7.0": "620d2225cc436ab0b001e3200e590e3b286ef9ab",
+    "v0.8.0": "8642541b255bfb5dc39cd351a178be09013a55d6",
+    "v0.9.0": "cd959bae99ff4bed22bef2604f45241c09bbb8c8",
+    "v1.0.0": "b1b770d90d94cad9e9ea5b993bdbc383a522fb28",
+    "v1.1.0": "171527522610996f5f0acf12334e185156ca8f44",
+    "v1.1.1": "1579b02545274244eb159d204218d8dfab37baf0",
+    "v1.2.0": "7b923e60af99239b876f33c192b736623ab573cf",
+}
 # Contract 2 adds backend sidecar archives (`module: backend-*`), extracted
 # over a core bundle only when that backend is selected.
 _BACKEND_SIDECAR_ARCHIVE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
@@ -107,6 +124,48 @@ LEGACY_ALLOWLIST_PATH = (
 LEGACY_SCHEMA1_RELEASES: dict[str, dict[str, Any]] = json.loads(
     LEGACY_ALLOWLIST_PATH.read_text(encoding="utf-8")
 )["releases"]
+# Record the owner-reviewed schema-2 commit for each native tag. Rebuilds
+# can track a moved upstream tag, as v0.20.1-3 did. Schema 1 pins whole manifests.
+LITERT_REVIEWED_UPSTREAM_COMMITS = {
+    "v0.17.0": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-1": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-2": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-3": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-4": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-5": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-6": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-7": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.17.0-8": "e9fd8c53ff968071774206163027dd84bedfe925",
+    "v0.18.0": "b2f686e2ed4718fb84ec398a61dd59ca0f0aff27",
+    "v0.18.0-1": "b2f686e2ed4718fb84ec398a61dd59ca0f0aff27",
+    "v0.18.0-2": "b2f686e2ed4718fb84ec398a61dd59ca0f0aff27",
+    "v0.18.0-3": "b2f686e2ed4718fb84ec398a61dd59ca0f0aff27",
+    "v0.18.1": "bda624851d74be34d4e1f7fac1fc4155939539c7",
+    "v0.18.1-1": "bda624851d74be34d4e1f7fac1fc4155939539c7",
+    "v0.18.1-2": "bda624851d74be34d4e1f7fac1fc4155939539c7",
+    "v0.18.1-3": "bda624851d74be34d4e1f7fac1fc4155939539c7",
+    "v0.18.1-4": "bda624851d74be34d4e1f7fac1fc4155939539c7",
+    "v0.19.0": "83ce6067f2e2a3fb697556928f93936693ded971",
+    "v0.19.1": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-1": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-2": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-3": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-4": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-5": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-6": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.19.1-7": "7a03724cece417f1724c923b3d527b4319730841",
+    "v0.20.0": "95df4c2a932b4917ace66fcfef6c154e8d2a6699",
+    "v0.20.0-1": "95df4c2a932b4917ace66fcfef6c154e8d2a6699",
+    "v0.20.0-2": "95df4c2a932b4917ace66fcfef6c154e8d2a6699",
+    "v0.20.1": "12e5b6543934ee7a8707dbf8b8093dd232ce52d9",
+    "v0.20.1-1": "12e5b6543934ee7a8707dbf8b8093dd232ce52d9",
+    "v0.20.1-2": "12e5b6543934ee7a8707dbf8b8093dd232ce52d9",
+    "v0.20.1-3": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
+    "v0.20.1-4": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
+    "v0.20.1-5": "e88157cd09316fbc8d55956c9e46a05c61c31f42",
+    "v0.20.2": "5a1cfa11ddc9c46c81a9641224ab4204c1ae8f83",
+    "v0.21.0": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+}
 REQUIRED_LITERT_PLATFORM_BUNDLES = {
     "android-arm64",
     "android-x64",
@@ -1987,6 +2046,15 @@ def validate_native_release_manifest(
             f"{upstream_ref!r}, expected {release_version.upstream_tag!r}. "
             "Refusing version-skewed native ABI metadata."
         )
+    expected_upstream_commit = LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS.get(upstream_ref)
+    if (
+        expected_upstream_commit is not None
+        and manifest["llama_cpp_commit"] != expected_upstream_commit
+    ):
+        raise ReleaseError(
+            f"llama.cpp release {release_tag} must use reviewed upstream commit "
+            f"{expected_upstream_commit} for {upstream_ref}, got {manifest['llama_cpp_commit']}"
+        )
 
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list):
@@ -2500,6 +2568,12 @@ def validate_litert_lm_release_manifest(
     if resolved_upstream_commit != upstream_commit:
         raise ReleaseError(
             "LiteRT-LM manifest upstream commit does not match the exact upstream ref"
+        )
+    expected_upstream_commit = LITERT_REVIEWED_UPSTREAM_COMMITS.get(tag)
+    if expected_upstream_commit is not None and upstream_commit != expected_upstream_commit:
+        raise ReleaseError(
+            f"LiteRT-LM release {tag} must use reviewed upstream commit "
+            f"{expected_upstream_commit}, got {upstream_commit}"
         )
 
     compatibility_tag = require_string(
@@ -3968,14 +4042,15 @@ def _render_litert_lm_runtime_library_function(
         "  return switch (abi) {",
     ]
     for abi, libraries in entries.items():
-        if len(libraries) == 1:
-            lines.append(f"    Abi.{abi} => const <String>['{libraries[0]}'],")
-        elif libraries:
-            lines.append(f"    Abi.{abi} => const <String>[")
-            lines.extend(f"      '{library}'," for library in libraries)
-            lines.append("    ],")
+        prefix = f"    Abi.{abi} => const <String>["
+        values = [f"'{library}'" for library in libraries]
+        inline = prefix + ", ".join(values) + "],"
+        if len(inline) <= DART_FORMAT_PAGE_WIDTH:
+            lines.append(inline)
         else:
-            lines.append(f"    Abi.{abi} => const <String>[],")
+            lines.append(prefix)
+            lines.extend(f"      {value}," for value in values)
+            lines.append("    ],")
     lines.extend(
         [
             "    _ => const <String>[],",

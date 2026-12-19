@@ -58,11 +58,13 @@ Future<bool> assessCollectedRun(
       ], timeout: const Duration(minutes: 2));
     }
   }
+  var liteRtGpu = false;
   if (plan.mobile) {
     final profileBytes = File(
       p.join(plan.bundle, 'profile.json'),
     ).readAsBytesSync();
     final profile = jsonDecode(utf8.decode(profileBytes)) as Map;
+    liteRtGpu = profile['runtime'] == 'litert' && profile['backend'] == 'gpu';
     if (isImageGenerationProfile(profile)) {
       // Grade against the identity that was planned and uploaded.
       final manifestBytes = File(
@@ -149,18 +151,19 @@ Future<bool> assessCollectedRun(
   ).writeAsStringSync(candidates.values.single, flush: true);
   final stderrLogs = [
     for (final f in files)
-      if (p.basename(f.path) == 'stderr.log' &&
+      if (!liteRtGpu &&
+          p.basename(f.path) == 'stderr.log' &&
           f.lengthSync() <= 8 * 1024 * 1024)
         f.path,
   ];
   final consoleLogs = [
     for (final console in consoles)
-      ?boundConsoleNativeLog(console, candidates.values.single),
+      if (!liteRtGpu) ?boundConsoleNativeLog(console, candidates.values.single),
   ];
   // Firebase iOS attaches the run's stderr.log to the same test as its journal,
   // so the console it also returns carries no native log of its own. Any other
   // source beside an exported stderr.log leaves the run unbound.
-  final exported = plan.target == 'firebase-ios'
+  final exported = plan.target == 'firebase-ios' && !liteRtGpu
       ? _exportedStderr(run, candidates.values.single)
       : (bound: null, count: 0);
   String? nativeLog;
@@ -180,13 +183,12 @@ Future<bool> assessCollectedRun(
   } else if (plan.mobile &&
       plan.mobilePlatform == 'android' &&
       !files.any(
-        (f) => const {
-          'stderr.log',
-          'xcodebuild_output.log',
-        }.contains(p.basename(f.path).toLowerCase()),
+        (f) =>
+            p.basename(f.path).toLowerCase() == 'xcodebuild_output.log' ||
+            (!liteRtGpu && p.basename(f.path).toLowerCase() == 'stderr.log'),
       )) {
-    // A stderr or console capture, bound or not, always decides first; the
-    // device log is read only for runs that produced neither.
+    // LiteRT GPU stderr is a diagnostic artifact. The placement binder needs
+    // the app process's tagged records from logcat.
     final logcats = [
       for (final f in files)
         if (const {'logcat', 'logcat.txt'}.contains(p.basename(f.path)) &&
