@@ -368,7 +368,7 @@ across both automatic-selection lifetimes.
 
 | Runtime | Pinned release |
 | --- | --- |
-| llama.cpp native | `leehack/llamadart-native@v1.1.1-6` |
+| llama.cpp native | `leehack/llamadart-native@v1.2.0` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
@@ -380,7 +380,7 @@ that serves valid HTTP byte ranges. The single-thread core cannot use this path.
 SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 
 The native-assets hook currently pins `llamadart-native` tag
-`v1.1.1-6` and
+`v1.2.0` and
 `litert-lm-native` tag `v0.21.0` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.1.1-6`

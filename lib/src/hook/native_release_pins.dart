@@ -5,7 +5,7 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.1.1-6';
+const llamaCppTag = 'v1.2.0';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -16,7 +16,7 @@ const llamaCppTag = 'v1.1.1-6';
 /// `MAJOR.MINOR`, and its own minor's first release otherwise. The native pin
 /// sync sets it to the companion's next release whenever it moves the
 /// companion pin.
-const llamaCppAppleCompanionVersion = '0.31.0';
+const llamaCppAppleCompanionVersion = '0.31.1';
 
 /// Earlier `leehack/llamadart-native` tags that a published Apple llama.cpp
 /// companion pins and the build still accepts, each mapped to what its
@@ -24,10 +24,7 @@ const llamaCppAppleCompanionVersion = '0.31.0';
 ///
 /// Native pin sync clears this map on a pin change, so earlier tags need new
 /// compatibility proof.
-const llamaCppCompatibleAppleCompanionTags = <String, String>{
-  'v1.1.1-5':
-      'session-file and n-gram cache path redaction and VoxCPM2 PCM streaming',
-};
+const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 
 /// Exact XCFramework checksums for [llamaCppTag] and any admitted earlier
 /// [llamaCppCompatibleAppleCompanionTags] entries.
@@ -35,10 +32,7 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.1.1-5':
-      '6d093ce09d8ccea95cb052453db8fe4c93926d293656deed94fc32b0c4b01677',
-  'v1.1.1-6':
-      '66d2edc486102be0fce7cab930b982c06257a5ae5f75abe7bf7be76fa077c52d',
+  'v1.2.0': '163f2a43470c835a25fa90df2db66656490926cec8e726337406d3bcc9f149ae',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -48,27 +42,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      'f50473d83ec00d90841e2ee3ea14e9c06dbb43800ce284d50362ad3ea6c86fe4',
+      'ec50a9d36f7f172c6a88f718b53c9c07618f700471d21857ef65b3d7e19f4e3d',
   'android-x64':
-      '0d044b99bcf80e318f2347ee959a9030bb78a4a54e3d158a1c4b834660b06da7',
+      '81d323de76bb58ab1e5860f5673a43f45d90c388c49dc457f1b94384253b5500',
   'ios-arm64':
-      '4db4f112c7ac02ad9066984473e15249851d41199f815225b84067fdd3a9ecfd',
+      'eb348904c1ec3a1e3c240f8d4a4a98cb5db8c5f9071c57f6571867c9dcdfbb7c',
   'ios-arm64-sim':
-      '8d3f21ef0227861054a8e0187d3fb9d73d67ab4f6a6d6044d00f1e953c781dea',
+      'ea9a4335395516885f7f8b0552aad205d210448074506e0888c978575af268f3',
   'ios-x86_64-sim':
-      '6505ae333c4dbf216914efc2380259c586f2db0554257c22058cbfeadf9300b3',
+      '47bbfebf652e2d1247f81004829b5cf0b350cc3c836b7e14e2a0668a55afa405',
   'linux-arm64':
-      '11edf8bde090e022ee818c1490a2f0ac2450db51b8cd8c0ef309f1049ea92f3c',
+      '27b8baa46f76ae038c3537e3cc0acc92b43fab52469eeb4b94ed511f9de7d5c0',
   'linux-x64':
-      '1aa70461423c4287e94b518207d47c1b20f00e031cbe0e9ad645db34664fada0',
+      '685d71d5f7c276ff88a646f37df1627f7f0d6b7226d3defa00f19fcfb07ddc16',
   'macos-arm64':
-      '58c37745fc9a167a56301436a9378775449e18eb9ced534fcbd3c96bdba3b877',
+      'e21b390b1f591043d9d4c0c4308aef982cbde8ee37e9ab5d230b329776794f65',
   'macos-x86_64':
-      '9dacc2e6001dcececefae00a90e98b4d2f20999bc58d16da448f57d4360b0ee3',
+      '7e7276f638713c6ff8aad5e3c69d3d406b365570cd2b48453ceadb82db551e60',
   'windows-arm64':
-      '309571e371c56926f1494fea7b6b3f75d54c61f87e0980a2b1525436b90bb1ea',
+      '0217d63fd25261b189057858e462458d87351424a14b6d80362647cb77434d0c',
   'windows-x64':
-      '17b5303017c723c319aba7fd622b4c1c8a3c47575cd33cc505287e37a68b3fc9',
+      'c01e1e8e20131de693dc28082952c9b91f83cb11c96d8fad4d3e5d5b9389b0b3',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -105,19 +99,19 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'android-arm64',
     backend: 'hexagon',
     archive: 'android-arm64-hexagon',
-    sha256: 'ced8caf0c920aab44d8fab6056c11f37162608db2d87eb30691e547dd4fbf190',
+    sha256: '92d44f27f1c9647db93bd6a5398b2641db53187776f96990919d249dc95ecdad',
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'linux-x64',
     backend: 'openvino',
     archive: 'linux-x64-openvino',
-    sha256: 'f6d5948679ebf8ea188c63d1eb4482afbbe51b26b80705ea587afe4c79da628e',
+    sha256: 'b20eacd26e189babe568f27077df97d3ef1dc277ea2b79ea5baec5c7f29b1a81',
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: '89c94f93aa39996002bca6f4b4d8e6b766e71e7c936d35ccb11572f50a311d0d',
+    sha256: '276377fa08eefa0227516e49b357914f233f3d3189edbb75ef1e19178b343f8d',
   ),
 ];
 
