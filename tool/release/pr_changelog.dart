@@ -361,7 +361,7 @@ ReleaseNotesInput parseReleaseNotesInput(String body) {
   final fields = <String, Match>{};
   for (final line in _unwrapped(
     rows,
-    (previous, _) => _bareField.hasMatch(previous),
+    (previous, _, _) => _bareField.hasMatch(previous),
   )) {
     if (_previousField.firstMatch(line) case final tag?
         when coreReleaseVersion.hasMatch(tag[1]!.substring(1)) &&
@@ -395,7 +395,7 @@ Map<String, String> parseReleaseNotesReview(String body) {
   const title = 'Release notes review';
   final reviews = <String, String>{};
   final rows = _metadataSection(body, title) ?? const <_MetadataLine>[];
-  for (final line in _unwrapped(rows, (_, line) => !line.startsWith('- '))) {
+  for (final line in _unwrapped(rows, (_, line, _) => !line.startsWith('- '))) {
     final row = _reviewRow.firstMatch(line);
     if (row == null) {
       throw const FormatException(
@@ -420,8 +420,18 @@ Set<({String sha, String text})> parseReleaseNotesBulletSources(String body) {
   const title = 'Release notes bullet sources';
   final sources = <({String sha, String text})>{};
   final rows = _metadataSection(body, title) ?? const <_MetadataLine>[];
-  for (final line in _unwrapped(rows, (_, line) => !line.startsWith('- '))) {
-    final row = _reviewRow.firstMatch(line);
+  // A dash in the mapped prose can start a physical line after squash wrapping.
+  for (final line in _unwrapped(
+    rows,
+    (previous, line, physicalPrevious) =>
+        !line.startsWith('- ') ||
+        (_reviewRow.hasMatch(previous) &&
+            !_reviewRow.hasMatch(line) &&
+            physicalPrevious.runes.length + 2 > _githubWrapColumn &&
+            _isGreedyWrapRow(physicalPrevious) &&
+            _isGreedyWrapRow(line)),
+  )) {
+    final row = _reviewRow.firstMatch(line.trimRight());
     if (row == null || !_specificText(row[2]!)) {
       throw const FormatException('$title: use "- <SHA> <exact bullet text>".');
     }
@@ -440,17 +450,21 @@ typedef _MetadataLine = ({int index, String line});
 // GitHub's default squash message rewraps lines over 72 columns.
 List<String> _unwrapped(
   List<_MetadataLine> rows,
-  bool Function(String previous, String line) continues,
+  bool Function(String previous, String line, String physicalPrevious)
+  continues,
 ) {
   final lines = <String>[];
-  int? lastIndex;
-  for (final (:index, :line) in rows) {
-    if (lastIndex == index - 1 && continues(lines.last, line)) {
+  _MetadataLine? previous;
+  for (final row in rows) {
+    final (:index, :line) = row;
+    if (previous != null &&
+        previous.index == index - 1 &&
+        continues(lines.last, line, previous.line)) {
       lines.last = '${lines.last} $line';
     } else {
       lines.add(line);
     }
-    lastIndex = index;
+    previous = row;
   }
   return lines;
 }

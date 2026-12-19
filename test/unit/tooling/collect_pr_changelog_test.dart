@@ -1952,6 +1952,88 @@ fi
     );
   }
 
+  test('rejects a paragraph immediately after the release heading', () async {
+    final repo = _repo();
+    final through = repo.pr(3, '- Draft note.');
+    final preview = await _collect(repo, repo.args(write: true));
+    final input = repo.file('.git/clpre-receipt.md')
+      ..writeAsStringSync(_receiptBlock(preview));
+    final candidate = repo.commit('Prepare release (#10)', {
+      _root: repo
+          .file(_root)
+          .readAsStringSync()
+          .replaceFirst('## 0.20.3\n\n', '## 0.20.3\n\nUnreviewed prose.\n\n'),
+    });
+    await expectLater(
+      _collect(
+        repo,
+        repo.args(through: through, verify: input.path, candidate: candidate),
+      ),
+      throwsA(_formatError('expected release bullets followed by')),
+    );
+  });
+
+  test('rejects a source row for an unchanged release bullet', () async {
+    final repo = _repo();
+    final through = repo.pr(3, '- Draft note.');
+    final preview = await _collect(repo, repo.args(write: true));
+    final candidate = repo.commit('Prepare release (#10)');
+    final input = repo.file('.git/clpre-receipt.md')
+      ..writeAsStringSync(
+        '${_receiptBlock(preview)}\n## Release notes review\n'
+        '- $through Reviewed the installation wording.\n\n'
+        '## Release notes bullet sources\n- $through Draft note.\n',
+      );
+    await expectLater(
+      _collect(
+        repo,
+        repo.args(through: through, verify: input.path, candidate: candidate),
+      ),
+      throwsA(_formatError('mapping for an unchanged or absent bullet')),
+    );
+  });
+
+  test(
+    'requires a disposition for every source mapped to an added bullet',
+    () async {
+      final repo = _repo();
+      final first = repo.pr(3, '- Added setup guidance.');
+      final through = repo.pr(4, '- Added troubleshooting guidance.');
+      const added = 'Setup and troubleshooting have a common entry point.';
+      final preview = await _collect(repo, repo.args(write: true));
+      final candidate = repo.commit('Prepare release (#10)', {
+        for (final path in [_root, _docs])
+          path: repo
+              .file(path)
+              .readAsStringSync()
+              .replaceFirst('- Added setup guidance.\n', '- $added\n'),
+      });
+      final input = repo.file('.git/clpre-receipt.md');
+      final receiptAndMappings =
+          '${_receiptBlock(preview)}\n## Release notes bullet sources\n'
+          '- $first $added\n- $through $added\n\n'
+          '## Release notes review\n'
+          '- $first Reworded the setup note to describe the shared entry point.\n';
+      input.writeAsStringSync(receiptAndMappings);
+      final args = repo.args(
+        through: through,
+        verify: input.path,
+        candidate: candidate,
+      );
+      await expectLater(
+        _collect(repo, args),
+        throwsA(_formatError('missing dispositions for $through')),
+      );
+      input.writeAsStringSync(
+        '$receiptAndMappings- $through Kept the troubleshooting note and linked it to setup.\n',
+      );
+      expect(
+        await _collect(repo, args),
+        contains('Release notes input verified.'),
+      );
+    },
+  );
+
   test('a hidden candidate bullet still requires a disposition', () async {
     final repo = _repo();
     final source = repo.pr(9, '- Restore the missing feature.');
