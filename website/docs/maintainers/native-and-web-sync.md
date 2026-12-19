@@ -134,9 +134,9 @@ compatibility `v0.15.0` or later with the required stream-chunk capability.
 This compatibility reader does not qualify a new candidate: the owner's
 new-manifest validator requires the version-correct declaration
 ([owner issue #107](https://github.com/leehack/litert-lm-native/issues/107)).
-Live runtime probes require callback ABI 2 and independent allocation-failure
-ABI 1 on C API 1.0.x through 1.2.x.
-Finish-reason ABI 1 and ASR bridge ABI 1 keep their separate contracts.
+Reading either declaration does not replace live runtime probes: C API 1.0.x and 1.1.x
+still require callback ABI 2 and independent allocation-failure ABI 1;
+finish-reason ABI 1 and ASR bridge ABI 1 keep their separate contracts.
 Corrected artifact verification and a pin update remain separate work.
 
 Schema 2 optionally accepts `upstream.sourcePatches` as a non-empty list of
@@ -452,11 +452,11 @@ its static `imageGenerationApiVersion` and capabilities version must stay `1`.
 LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
-`litert_lm_runtime_facade.dart` enables C API 1.0.x, 1.1.x and 1.2.x dispatch.
-The hook and Apple companion source pin published native v0.21.0
-(owner `5299064b` / upstream `a38b9962`). It reports C API 1.2.0, preserves
-the status/out-parameter signatures used by Dart and links LiteRT and the GPU
-accelerators into the runtime. Windows uses
+`litert_lm_runtime_facade.dart` enables public C API 1.0.x and 1.1.x dispatch.
+The hook and Apple companion source pin published native v0.20.2
+(owner `8e479bcf` / upstream `5a1cfa11`).
+It reports C API 1.1.0, preserves stable status/out-parameter signatures and
+links LiteRT and the GPU accelerators into the runtime. Windows uses
 `webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
 [NPU placement ABI 1](https://github.com/leehack/litert-lm-native/blob/c30a2423/docs/android_npu_placement.md).
 Explicit NPU continues to admit v0.20.0-1 and holds its output until terminal
@@ -480,11 +480,6 @@ roots.
 The `v0.20.1-5` rebuild fixes Windows ML Drift file-mapping handle ownership
 and closes the handle when the view cannot be mapped
 ([litert-lm-native #166](https://github.com/leehack/litert-lm-native/pull/166)).
-`v0.21.0` removes the FST provider from the runtime and Apple packaging.
-Explicit desktop runtime directories can preload it for older libraries that
-still import it.
-[Owner qualification](https://github.com/leehack/litert-lm-native/blob/5299064b/docs/v0210_qualification.md).
-
 The source-only `v0.20.2` release has 17 assets and declares
 `officialUpstreamAssets: false`. Upstream `5a1cfa11` retires the Windows
 `windows-engine-fd` carry and adds the ML Drift Metal 31-buffer limit patch
@@ -523,7 +518,7 @@ adopted after independent readback matched all 21 public assets to qualified
 bytes; GitHub reports `immutable: false` for both, so this is verified snapshot
 evidence, not enforced immutability. Public selection retains legacy
 overrides when the version marker is absent; a present marker must report C API
-1.0.x, 1.1.x or 1.2.x. Failed, malformed and future versions never retry legacy arities, and
+1.0.x or 1.1.x. Failed, malformed and future versions never retry legacy arities, and
 optional capabilities still require their complete export/probe groups. The
 selected path checks macOS 14+ before core or companion discovery, including
 legacy libraries and explicit paths. A caller-opened library cannot retroactively
@@ -702,8 +697,8 @@ and consumer gates are tracked in `doc/litert_lm_v1_adoption.md`.
 
 ### Current v1 discovery
 
-Discovery probes the selected primary library for C API 1.0.x, 1.1.x or
-1.2.x before using the C API 1 inventory. ABI admission
+Discovery accepts the owner's sampler-free 0.19 desktop inventory only after
+probing the selected primary library for C API 1.0.x or 1.1.x. ABI admission
 uses the existing 1.0 signatures and is separate from reviewing the release
 manifest and its platform library inventory for a pin update.
 An absent marker still requires every legacy TopK companion. Common companions
@@ -1053,12 +1048,12 @@ refused with `LlamaUnsupportedException` there. Release preparation bumps the
 companion and sets its core floor to the first core release that accepts the
 new pin.
 
-Core `0.32.0` moves the llama.cpp pin to `v1.2.0` and admits only upstream
+Core `0.33.0` moves the llama.cpp pin to `v1.2.0` and admits only upstream
 `7b923e60af99239b876f33c192b736623ab573cf`. The generated bindings match the
 larger `mtmd_helper_init_opt`, `mtmd_helper_video_init_params` and
 `mtmd_helper_video_stream_info` layouts. The compatible Apple tag map is
-empty. Release prep pairs the new SwiftPM pin with companion `0.32.0` and a
-core constraint of `>=0.32.0 <0.33.0`.
+empty. Release prep pairs the new SwiftPM pin with companion `0.33.0` and a
+core constraint of `>=0.33.0 <0.34.0`.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

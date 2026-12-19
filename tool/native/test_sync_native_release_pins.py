@@ -1787,10 +1787,6 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
     def test_published_v0210_owner_bytes_pass_full_manifest_validation(self) -> None:
         self.assert_published_owner_bytes_validate(
             fixture_prefix="litert_lm_v0210_owner",
-            manifest_path=(
-                self.fixtures.parents[2]
-                / "test/fixtures/native/litert_lm_v0_21_0_manifest.json"
-            ),
             tag="v0.21.0",
             manifest_sha256="734576a2b321875215673982f039dcdff0de160cb8ceb8281eecff2384955cf8",
             native_commit="5299064b6572af9c843730a986c664b5cdd2d280",
@@ -1807,11 +1803,10 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
         native_commit: str,
         upstream_commit: str,
         checksum_sha256: str,
-        manifest_path: Path | None = None,
     ) -> None:
         self.tag = tag
         self.manifest_bytes = (
-            manifest_path or self.fixtures / f"{fixture_prefix}_manifest.json"
+            self.fixtures / f"{fixture_prefix}_manifest.json"
         ).read_bytes()
         self.manifest = json.loads(self.manifest_bytes)
         self.release = json.loads(

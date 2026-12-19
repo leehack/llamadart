@@ -2,16 +2,24 @@
 
 This document covers the major breaking upgrade paths.
 
-## `0.31.x` -> `0.32.0`: llama.cpp v1.2.0 runtime and Apple companions
+## `0.32.x` -> `0.33.0`: llama.cpp v1.2.0 runtime and Apple companions
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
-  `0.32.0` companions require `llamadart: '>=0.32.0 <0.33.0'`. The published
-  `0.31.0` llama.cpp companion pins an incompatible framework.
+  `0.33.0` companions require `llamadart: '>=0.33.0 <0.34.0'`. The
+  `0.32.0` llama.cpp companion pins an incompatible framework.
 - Rebuild native runtime overrides against llama.cpp `v1.2.0`. The core
   refuses other builds with `LlamaUnsupportedException`. Optional RPC peers
   must speak protocol 12.0.0.
 - Convert PSD, Radiance HDR, and Softimage PIC image inputs to a supported
   format such as PNG. Native llama.cpp and the default Web bridge use Wuffs.
+
+## `0.31.x` -> `0.32.0`: Browser model sources and Apple companions
+
+- Add a `ModelSourceKind.webFile` branch to exhaustive switches on
+  `ModelSource.kind`. It represents a caller-held browser file or filesystem
+  handle used to load a GGUF model.
+- Upgrade core and the installed Apple SwiftPM companions together. The
+  `0.32.0` companions require `llamadart: '>=0.32.0 <0.33.0'`.
 
 ## `0.29.x` -> `0.30.0`: Engine interface and tool-call grammars
 

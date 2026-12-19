@@ -16,7 +16,7 @@ const llamaCppTag = 'v1.2.0';
 /// `MAJOR.MINOR`, and its own minor's first release otherwise. The native pin
 /// sync sets it to the companion's next release whenever it moves the
 /// companion pin.
-const llamaCppAppleCompanionVersion = '0.31.1';
+const llamaCppAppleCompanionVersion = '0.32.1';
 
 /// Earlier `leehack/llamadart-native` tags that a published Apple llama.cpp
 /// companion pins and the build still accepts, each mapped to what its
@@ -116,10 +116,10 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
 ];
 
 /// `leehack/litert-lm-native` release tag downloaded for the LiteRT-LM runtime.
-const liteRtLmReleaseTag = 'v0.21.0';
+const liteRtLmReleaseTag = 'v0.20.2';
 
 /// LiteRT-LM cache directory version derived from [liteRtLmReleaseTag].
-const liteRtLmVersion = '0.21.0';
+const liteRtLmVersion = '0.20.2';
 
 /// A published LiteRT-LM runtime archive and the libraries it must contain.
 class LiteRtLmBundleSpec {
@@ -144,50 +144,68 @@ class LiteRtLmBundleSpec {
 const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   LiteRtLmBundleSpec(
     'android-arm64',
-    sha256: '1e9a25d896cb7323afacf30f515bfebb9d08215e95b9228122de7f3e07aeb2e3',
-    requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    sha256: 'b3e16d23347bc16cfcc97c2a139e28d2fcae9e5bb70767fc7d0815a8b8c769cf',
+    requiredLibraries: {
+      'libGemmaModelConstraintProvider.so',
+      'libLiteRtLm.so',
+      'libwebgpu_dawn.so',
+    },
   ),
   LiteRtLmBundleSpec(
     'android-x64',
-    sha256: '59f857208c6c5442215eb7a9e15d60b6057d6978ad2daa05cabacc5830c6974f',
-    requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    sha256: '2a4b0902a19ecf2bfd62c854c29f3bb7c49089ccec778165aa8dfd415a8dabb7',
+    requiredLibraries: {
+      'libGemmaModelConstraintProvider.so',
+      'libLiteRtLm.so',
+      'libwebgpu_dawn.so',
+    },
   ),
   LiteRtLmBundleSpec(
     'ios-arm64',
-    sha256: 'f5c6d5b8dae36cb8a8fd6e63fcecf29f99786632853854756d67995d8e44b0f4',
+    sha256: '83240dbd971c31012e84feca49c01c98241f54be95178ac76c863105b7c53c03',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'ios-arm64-sim',
-    sha256: '723ed16a0298546a2f6577cf178c1b678c1b1be5affac555ca5d1f5ef6260eaf',
+    sha256: 'b6b0554869fd8ce068af56239765f34115cb17e03a25636408af088e63bd1022',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'macos-arm64',
-    sha256: '542f8a87a0c29bb0e28194ca38b2096956c0c98780675d1a6f38b180ec6be99b',
+    sha256: 'cd54985b97262abfc7fec1561097eb5f43f1dbb6b720522117c404aa0581049a',
     requiredLibraries: {
       'libCLiteRTLM_mac.dylib',
+      'libGemmaModelConstraintProvider.dylib',
       'libLiteRtLm.dylib',
       'libwebgpu_dawn.dylib',
     },
   ),
   LiteRtLmBundleSpec(
     'linux-arm64',
-    sha256: '69ae1bc429d60d761d0fddef98dd9eb162539f4a0528f5eb27b567460c11f635',
-    requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    sha256: 'd50499609723b4aba6243d221878a002190d2e41f710bc6d2d9d6bcd93ca5402',
+    requiredLibraries: {
+      'libGemmaModelConstraintProvider.so',
+      'libLiteRtLm.so',
+      'libwebgpu_dawn.so',
+    },
   ),
   LiteRtLmBundleSpec(
     'linux-x64',
-    sha256: '91912b54ecb6664863aacd43eb419bc2b6022ad9e34034065fceaddd5964da73',
-    requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    sha256: '5f6bb8ed84b9680accf09a018b1103fd386efe72e581f74910e51585003122e7',
+    requiredLibraries: {
+      'libGemmaModelConstraintProvider.so',
+      'libLiteRtLm.so',
+      'libwebgpu_dawn.so',
+    },
   ),
   LiteRtLmBundleSpec(
     'windows-x64',
-    sha256: '11af2cf44287e4d1ecccb80ee1a41b3f4c8800518c092b0dcbee73bb61765b2f',
+    sha256: '983d53956bfd0d4e222ddce5d1067056d31538e5f79c56eb30f5ffb534d055e4',
     requiredLibraries: {
       'LiteRtLm.dll',
       'dxcompiler.dll',
       'dxil.dll',
+      'libGemmaModelConstraintProvider.dll',
       'msvcp140.dll',
       'vcruntime140.dll',
       'vcruntime140_1.dll',

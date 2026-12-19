@@ -152,7 +152,10 @@ void main() {
       addTearDown(() => root.delete(recursive: true));
 
       final libDir = Directory(path.join(root.path, 'litert'))..createSync();
-      for (final library in [..._arm64Libraries, ..._obsoleteLibraries]) {
+      for (final library in [
+        ..._arm64Libraries,
+        ..._obsoleteSamplerLibraries,
+      ]) {
         await File(path.join(libDir.path, library)).create();
       }
 
@@ -168,7 +171,7 @@ void main() {
         final libraryPath = path.join(runtimeDir, library);
         expect(File(libraryPath).existsSync(), isTrue, reason: library);
       }
-      for (final library in _obsoleteLibraries) {
+      for (final library in _obsoleteSamplerLibraries) {
         expect(
           File(path.join(runtimeDir, library)).existsSync(),
           isFalse,
@@ -588,19 +591,21 @@ Future<ProcessResult> _runPrepareApp(
 
 const List<String> _arm64Libraries = [
   'libCLiteRTLM_mac.dylib',
+  'libGemmaModelConstraintProvider.dylib',
   'libLiteRtLm.dylib',
   'libwebgpu_dawn.dylib',
 ];
 
-const List<String> _obsoleteLibraries = [
-  'libGemmaModelConstraintProvider.dylib',
+const List<String> _obsoleteSamplerLibraries = [
   'libLiteRtTopKMetalSampler.dylib',
   'libLiteRtTopKWebGpuSampler.dylib',
 ];
 
+/// What Xcode embeds from the companion's v0.19.0 xcframeworks.
 const List<String> _arm64SwiftPmFiles = [
   'LiteRtLm.framework/Versions/A/LiteRtLm',
   'libCLiteRTLM_mac.dylib',
+  'LiteRtLm.framework/Versions/A/Dependencies/libGemmaModelConstraintProvider.dylib',
   'libwebgpu_dawn.dylib',
 ];
 
