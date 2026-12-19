@@ -9,7 +9,7 @@ feature. For which runtime supports which feature, see the
 
 ## Apple platforms
 
-- Native LiteRT-LM v0.21.0-1 removes the Gemma FST constraint provider. On iOS,
+- Native LiteRT-LM v0.21.0 removes the Gemma FST constraint provider. On iOS,
   Dart keeps native constrained conversation decoding disabled for Gemma 3/4
   and FunctionGemma. Ordinary generation, thinking and best-effort
   tool formatting remain available. Automatic tool loops and strict structured
