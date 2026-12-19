@@ -12,6 +12,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker_messages.dart';
 import 'package:test/test.dart';
 
@@ -656,8 +657,9 @@ double _referenceLogprob(
   );
   expect(context, isNot(nullptr));
   addTearDown(() => llama_free(context));
-  final batch = llama_batch_init(_capacity, 0, 1);
-  addTearDown(() => llama_batch_free(batch));
+  final ownedBatch = TokenBatch.allocate(_capacity, 1);
+  final batch = ownedBatch.batch;
+  addTearDown(ownedBatch.free);
 
   void decode(List<int> tokens, int position) {
     batch.n_tokens = tokens.length;

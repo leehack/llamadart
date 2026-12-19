@@ -23,24 +23,19 @@ final class _RecordingAllocator implements Allocator {
 }
 
 void main() {
-  test('lays the batch out as llama_batch_init does', () {
+  test('starts with no tokens and storage for each token and sequence', () {
     const tokens = 5;
     const sequences = 3;
-    final reference = llama_batch_init(tokens, 0, sequences);
-    addTearDown(() => llama_batch_free(reference));
     final owned = TokenBatch.allocate(tokens, sequences);
     addTearDown(owned.free);
     final batch = owned.batch;
 
-    expect(batch.n_tokens, reference.n_tokens);
+    expect(batch.n_tokens, 0);
     expect(batch.embd, nullptr);
-    expect(reference.embd, nullptr);
     for (var i = 0; i < tokens; i++) {
       expect(batch.seq_id[i], isNot(nullptr));
-      expect(reference.seq_id[i], isNot(nullptr));
     }
     expect(batch.seq_id[tokens], nullptr);
-    expect(reference.seq_id[tokens], nullptr);
   });
 
   test('packs the header and every array into the block without overlap', () {

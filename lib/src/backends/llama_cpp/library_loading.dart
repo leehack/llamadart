@@ -535,7 +535,7 @@ class _SpeculativeApi {
     final nullSampler = nullptr.cast<llama_sampler>();
     final nullTokenArray = nullptr.cast<Int32>();
     final ctxParams = llama_context_default_params();
-    final batch = llama_batch_init(1, 0, 1);
+    final batch = TokenBatch.allocate(1, 1);
     try {
       init(nullModel, nullModel, nullContext, ctxParams, nullParams);
       initExt?.call(
@@ -551,7 +551,7 @@ class _SpeculativeApi {
       free(nullSpeculative);
       getDraftContext(nullSpeculative);
       begin(nullSpeculative, 0, nullTokenArray, 0);
-      processBatch(nullSpeculative, batch);
+      processBatch(nullSpeculative, batch.batch);
       draft(nullSpeculative, 0, 0, 0, nullTokenArray, 0, 1, nullTokenArray, 0);
       accept(nullSpeculative, 0, 0);
       sampleAndAcceptN(
@@ -565,7 +565,7 @@ class _SpeculativeApi {
         0,
       );
     } finally {
-      llama_batch_free(batch);
+      batch.free();
     }
   }
 

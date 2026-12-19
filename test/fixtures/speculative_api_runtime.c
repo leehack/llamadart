@@ -43,11 +43,6 @@ EXPORT context_params llama_context_default_params(void) {
     context_params result = {0};
     return result;
 }
-EXPORT batch llama_batch_init(int32_t count, int32_t embd, int32_t seq) {
-    batch result = {0};
-    return result;
-}
-EXPORT void llama_batch_free(batch value) {}
 EXPORT void *llama_dart_speculative_init(void *model, void *draft, void *context,
                                         context_params params, void *config) {
     require_null(model); require_null(draft); require_null(context);

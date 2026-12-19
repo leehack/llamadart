@@ -269,22 +269,22 @@ final class FakeMtmd {
     int nPast,
     int nBatch,
     Pointer<llama_pos> newNPast,
-  ) {
+  ) => using((arena) {
     evaluations++;
-    final ids = malloc<llama_token>(tokens.length);
-    try {
-      ids.asTypedList(tokens.length).setAll(0, tokens);
-      for (var start = 0; start < tokens.length; start += nBatch) {
-        final count = min(nBatch, tokens.length - start);
-        final result = decode(context, llama_batch_get_one(ids + start, count));
-        if (result != 0) return result;
-      }
-      newNPast.value = nPast + tokens.length;
-      return 0;
-    } finally {
-      malloc.free(ids);
+    final ids = arena<llama_token>(tokens.length);
+    ids.asTypedList(tokens.length).setAll(0, tokens);
+    final batch = arena<llama_batch>().ref;
+    for (var start = 0; start < tokens.length; start += nBatch) {
+      // Leave positions and sequence IDs implicit so decode appends to seq 0.
+      batch
+        ..n_tokens = min(nBatch, tokens.length - start)
+        ..token = ids + start;
+      final result = decode(context, batch);
+      if (result != 0) return result;
     }
-  }
+    newNPast.value = nPast + tokens.length;
+    return 0;
+  });
 
   static Pointer<mtmd_bitmap> _audioBitmap(int _) => Pointer.fromAddress(0x20);
 

@@ -10,6 +10,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
@@ -149,8 +150,9 @@ void main() {
       isWindows: false,
       symbol: exports.symbol,
     )!;
-    final batch = llama_batch_init(1, 0, 1);
-    addTearDown(() => llama_batch_free(batch));
+    final ownedBatch = TokenBatch.allocate(1, 1);
+    final batch = ownedBatch.batch;
+    addTearDown(ownedBatch.free);
 
     final members = <String, void Function()>{
       'llama_dart_exit_track': () => api.track(nullptr, nullptr, 0),
@@ -355,8 +357,9 @@ void main() {
       symbol: exports.symbol,
     )!;
     final calls = LlamaCppObjectCalls.tracked(api);
-    final batch = llama_batch_init(1, 0, 1);
-    addTearDown(() => llama_batch_free(batch));
+    final ownedBatch = TokenBatch.allocate(1, 1);
+    final batch = ownedBatch.batch;
+    addTearDown(ownedBatch.free);
 
     final members = <String, void Function()>{
       'llama_dart_model_load_from_file': () =>
@@ -614,8 +617,9 @@ void main() {
     for (final isWindows in [false, true]) {
       test('a caught exception is the typed error of its call and leaves '
           'the objects of the call free-only (Windows rule: $isWindows)', () {
-        final batch = llama_batch_init(1, 0, 1);
-        addTearDown(() => llama_batch_free(batch));
+        final ownedBatch = TokenBatch.allocate(1, 1);
+        final batch = ownedBatch.batch;
+        addTearDown(ownedBatch.free);
         barrier.throwing.addAll([
           for (final name in barrierCalls)
             name.replaceFirst('llama_', 'llama_dart_'),
@@ -685,8 +689,9 @@ void main() {
         for (final name in barrierCalls)
           name.replaceFirst('llama_', 'llama_dart_'),
       ]);
-      final batch = llama_batch_init(1, 0, 1);
-      addTearDown(() => llama_batch_free(batch));
+      final ownedBatch = TokenBatch.allocate(1, 1);
+      final batch = ownedBatch.batch;
+      addTearDown(ownedBatch.free);
       final calls = tracked(isWindows: true);
 
       expect(calls.loadModel(nullptr, llama_model_default_params()), nullptr);
@@ -806,8 +811,9 @@ void main() {
 
     test('freeing an object forgets that it was free-only', () {
       final calls = tracked();
-      final batch = llama_batch_init(1, 0, 1);
-      addTearDown(() => llama_batch_free(batch));
+      final ownedBatch = TokenBatch.allocate(1, 1);
+      final batch = ownedBatch.batch;
+      addTearDown(ownedBatch.free);
       expect(
         () => calls.decode(context, batch),
         throwsA(isA<LlamaInferenceException>()),
@@ -1004,7 +1010,8 @@ void main() {
       llama_context_default_params()..n_ctx = 64,
     );
     expect(context, isNot(nullptr));
-    final batch = llama_batch_init(2, 0, 1);
+    final ownedBatch = TokenBatch.allocate(2, 1);
+    final batch = ownedBatch.batch;
     try {
       batch.n_tokens = 2;
       for (var i = 0; i < 2; i++) {
@@ -1017,7 +1024,7 @@ void main() {
       expect(calls.decode(context, batch), 0);
       calls.synchronize(context);
     } finally {
-      llama_batch_free(batch);
+      ownedBatch.free();
     }
 
     calls.freeContext(context);
@@ -1060,7 +1067,8 @@ void main() {
       model,
       llama_context_default_params()..n_ctx = 64,
     );
-    final batch = llama_batch_init(2, 0, 1);
+    final ownedBatch = TokenBatch.allocate(2, 1);
+    final batch = ownedBatch.batch;
     try {
       batch.n_tokens = 2;
       for (var i = 0; i < 2; i++) {
@@ -1075,7 +1083,7 @@ void main() {
       // llama.cpp counts queued prompt tokens when it synchronizes.
       expect(llama_perf_context(context).n_p_eval, 2);
     } finally {
-      llama_batch_free(batch);
+      ownedBatch.free();
       calls.freeContext(context);
       calls.freeModel(model);
     }

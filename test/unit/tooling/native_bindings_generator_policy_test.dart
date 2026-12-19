@@ -19,6 +19,12 @@ import 'package:logging/logging.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
+const _legacyBatchFunctions = [
+  'llama_batch_init',
+  'llama_batch_free',
+  'llama_batch_get_one',
+];
+
 // Context's production constructor opens libclang. The transformer needs only
 // this in-memory state; any unexpected parser/native access fails this test.
 final class _AstContext implements generator.Context {
@@ -66,6 +72,7 @@ final class _AstContext implements generator.Context {
   String? includeDependency,
   bool fileByValue = false,
   bool fileArrayByValue = false,
+  String? includeLegacyBatchFunction,
 }) {
   final config =
       jsonDecode(jsonEncode(loadYaml(File('ffigen.yaml').readAsStringSync())))
@@ -88,6 +95,10 @@ final class _AstContext implements generator.Context {
         ? structs
         : config['typedefs'] as Map<String, dynamic>;
     (category['exclude'] as List<dynamic>).remove(includeDependency);
+  }
+  if (includeLegacyBatchFunction != null) {
+    final functions = config['functions'] as Map<String, dynamic>;
+    (functions['exclude'] as List<dynamic>).remove(includeLegacyBatchFunction);
   }
   final logger = Logger.detached('synthetic-binding-config');
   final yaml = ffigen.YamlConfig.fromYaml(
@@ -157,6 +168,13 @@ final class _AstContext implements generator.Context {
   final bindings = parser.transformBindings([
     function,
     reasoningBudgetMulti,
+    for (final name in _legacyBatchFunctions)
+      cg.Func(
+        name: name,
+        returnType: integer,
+        parameters: [],
+        loadFromNativeAsset: true,
+      ),
     params,
   ], context);
   final output = cg.Library.fromContext(
@@ -167,6 +185,18 @@ final class _AstContext implements generator.Context {
 }
 
 void main() {
+  test('excludes each retired batch function from generation', () {
+    final output = _transform().output;
+    for (final name in _legacyBatchFunctions) {
+      expect(output.contains(name), isFalse, reason: name);
+      expect(
+        _transform(includeLegacyBatchFunction: name).output,
+        contains(name),
+        reason: name,
+      );
+    }
+  });
+
   test('generates both typedefs for the optional multi-end export', () {
     final output = _transform().output;
     for (final prefix in ['Native', 'Dart']) {

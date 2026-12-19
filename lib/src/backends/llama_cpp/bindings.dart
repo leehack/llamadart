@@ -6179,21 +6179,6 @@ external bool llama_batch_ext_set_pos(
   ffi.Pointer<llama_pos> pos,
 );
 
-@Deprecated('use llama_batch_ext_free instead')
-@ffi.Native<ffi.Void Function(llama_batch)>()
-external void llama_batch_free(llama_batch batch);
-
-@Deprecated('use llama_batch_ext_init and llama_batch_ext_add_token instead')
-@ffi.Native<llama_batch Function(ffi.Pointer<llama_token>, ffi.Int32)>()
-external llama_batch llama_batch_get_one(
-  ffi.Pointer<llama_token> tokens,
-  int n_tokens,
-);
-
-@Deprecated('use llama_batch_ext_init instead')
-@ffi.Native<llama_batch Function(ffi.Int32, ffi.Int32, ffi.Int32)>()
-external llama_batch llama_batch_init(int n_tokens, int embd, int n_seq_max);
-
 /// Apply chat template. Inspired by hf apply_chat_template() on python.
 ///
 /// NOTE: This function does not use a jinja parser. It only support a pre-defined list of template. See more: https://github.com/ggml-org/llama.cpp/wiki/Templates-supported-by-llama_chat_apply_template

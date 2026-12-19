@@ -17,6 +17,10 @@ description: Choose between the high-level LlamaEngine and ChatSession API and t
 | `package:llamadart/backend.dart` | The backend SPI: the optional `Backend*` interfaces, `LiteRtLmBackend`, `LiteRtLmRuntimeClient` and its ASR session types, and the `LlamaEngineBackendHooks` extension. | Semantic versioning |
 | `package:llamadart/llama_cpp_bindings.dart` | Raw llama.cpp, ggml and mtmd FFI bindings. Native only. | None: any llama.cpp update can change them |
 
+For raw token batches, use `llama_batch_ext_init`, `llama_batch_ext_add_token`,
+`llama_process` and `llama_batch_ext_free`. The bindings have dropped
+`llama_batch_init`, `llama_batch_get_one` and `llama_batch_free`.
+
 Apps need only the first. Import `backend.dart` next to it to implement a
 custom backend or a test fake (`implements LlamaBackend, BackendTextToSpeech`),
 or to drive LiteRT-LM directly.

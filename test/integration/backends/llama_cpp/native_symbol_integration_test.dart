@@ -11,6 +11,7 @@ import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
@@ -934,6 +935,19 @@ void main() {
       expect(LLAMA_STATE_SEQ_VERSION, 4);
     });
 
+    test('committed bindings omit all retired batch functions', () {
+      final bindingsSource = File(
+        'lib/src/backends/llama_cpp/bindings.dart',
+      ).readAsStringSync();
+      for (final symbol in [
+        'llama_batch_init',
+        'llama_batch_free',
+        'llama_batch_get_one',
+      ]) {
+        expect(bindingsSource.contains(symbol), isFalse, reason: symbol);
+      }
+    });
+
     test('Verify speculative symbols are declared in generated bindings', () {
       final bindingsSource = File(
         'lib/src/backends/llama_cpp/bindings.dart',
@@ -1290,14 +1304,15 @@ void main() {
         returnsNormally,
       );
 
-      final batch = llama_batch_init(1, 0, 1);
+      final ownedBatch = TokenBatch.allocate(1, 1);
+      final batch = ownedBatch.batch;
       try {
         expect(
           llama_dart_speculative_process_batch(nullSpeculative, batch),
           isFalse,
         );
       } finally {
-        llama_batch_free(batch);
+        ownedBatch.free();
       }
     });
 

@@ -451,8 +451,8 @@ down, which frees every object the isolate held, as any isolate shutdown
 does. Besides models, contexts and projectors the service holds each
 context's token batch and sampler chain and the sampler chain of a running
 generation, at the `session` stage, so they go before their context. The
-batch is one `malloc` block (`token_batch.dart`) because `llama_batch_free`
-takes the batch by value, which a native finalizer cannot call.
+batch is one `malloc` block (`token_batch.dart`) so the native finalizer can
+free the batch and its arrays through a single pointer.
 
 On runtimes without owner API v1, the process keeps running, so an object a
 native call was still creating stays allocated until the process exits. The kill takes effect when the call
