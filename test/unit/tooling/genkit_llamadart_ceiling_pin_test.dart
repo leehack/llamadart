@@ -5,11 +5,12 @@ import 'dart:io';
 
 import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 import 'support/genkit_dependency_ceiling.dart';
 
 /// Raise together with the adapter's tested llamadart range, docs and changelog.
-const _expectedCeiling = '0.32.0';
+const _expectedCeiling = '0.33.0';
 
 void main() {
   final ceiling = genkitLlamadartCeiling(
@@ -41,12 +42,18 @@ void main() {
     expect(ceiling, Version.parse(_expectedCeiling));
   });
 
-  test('DartPad example uses the same llamadart upper bound', () {
-    final example = File(
-      'packages/genkit_llamadart/example/dartpad/pubspec.yaml',
-    ).readAsStringSync();
-    expect(genkitLlamadartCeiling(example), Version.parse(_expectedCeiling));
-  });
+  test(
+    'DartPad example requires llamadart 0.32.x within the adapter range',
+    () {
+      final example = File(
+        'packages/genkit_llamadart/example/dartpad/pubspec.yaml',
+      ).readAsStringSync();
+      final dependencies =
+          (loadYaml(example) as YamlMap)['dependencies'] as YamlMap;
+      expect(dependencies['llamadart'], '^0.32.0');
+      expect(genkitLlamadartCeiling(example) <= ceiling, isTrue);
+    },
+  );
 
   for (final path in [
     'website/docs/integrations/genkit.md',
