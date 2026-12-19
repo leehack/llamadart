@@ -158,14 +158,14 @@ tests compile and execute both discovery paths after generation, including
 missing-companion refusal.
 
 For schema 2, Apple target selection follows the per-platform owner inventory.
-Sync removes a formerly required iOS Gemma constraint-provider target from a
-modern Swift manifest when the new iOS bundles no longer require it. An optional
-provider XCFramework asset alone does not add an iOS dependency. The separate
-macOS compatibility target and all required macOS provider/runtime files remain
-in the generated inventories. Releases whose iOS bundles still require the
-provider retain it; malformed or ambiguous Swift target layouts fail before
-pin files are replaced. Updating the sync tool does not change the current pins
-or publish a runtime.
+Starting with upstream compatibility `v0.21.0`, manifest validation rejects
+Gemma constraint-provider artifacts across all platforms, including the
+standalone XCFramework. For earlier releases, the generated inventories retain
+required provider files, and an optional provider XCFramework alone does not add
+an iOS dependency. Sync removes the iOS target when the bundles no longer
+require it and preserves the separate macOS compatibility target.
+Malformed or ambiguous Swift target layouts fail before pin files are replaced.
+Updating the sync tool does not change the current pins or publish a runtime.
 
 The reviewed `v0.19.0` and `v0.19.1` owners link both TopK samplers from
 source, so their Apple inventory no longer requires the prebuilt iOS `LiteRtTopKMetalSampler`

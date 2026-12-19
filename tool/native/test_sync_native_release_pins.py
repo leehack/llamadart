@@ -1794,6 +1794,59 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             checksum_sha256="da9492ca1e2329477842292705ce9599ef7ced31fea84ee5bbf18e76d7045c18",
         )
 
+    def test_v0210_refuses_consistently_listed_constraint_provider(self) -> None:
+        self.tag = "v0.21.0"
+        published_manifest = json.loads(
+            (self.fixtures / "litert_lm_v0210_owner_manifest.json").read_bytes()
+        )
+        published_release = json.loads(
+            (self.fixtures / "litert_lm_v0210_owner_release.json").read_bytes()
+        )
+        for path in (
+            "bin/macos/arm64/libGemmaModelConstraintProvider.dylib",
+            "bin/ios/arm64/GemmaModelConstraintProvider.framework/GemmaModelConstraintProvider",
+            "bin/android/arm64/libGemmaModelConstraintProvider.so",
+            "bin/linux/x64/libGemmaModelConstraintProvider.so",
+            "bin/windows/x64/libGemmaModelConstraintProvider.dll",
+            "dist/spm/v0.21.0/litert-lm-native-apple-GemmaModelConstraintProvider-xcframework-v0.21.0.zip",
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                self.manifest = copy.deepcopy(published_manifest)
+                self.release = copy.deepcopy(published_release)
+                root, platform, arch, _ = path.split("/", 3)
+                artifact = {
+                    "runtime": "native" if root == "bin" else "archive",
+                    "platform": platform if root == "bin" else None,
+                    "arch": arch if root == "bin" else None,
+                    "path": path,
+                    "fileName": Path(path).name,
+                    "sha256": "b" * 64,
+                    "upstreamTag": self.tag,
+                    "upstreamCommit": self.manifest["upstream"]["commit"],
+                    "releaseTag": self.tag,
+                    "accelerators": [],
+                }
+                self.manifest["artifacts"].append(artifact)
+                if root == "bin":
+                    bundle = next(
+                        item for item in self.manifest["platforms"]
+                        if (item["platform"], item["arch"]) == (platform, arch)
+                    )
+                    bundle["artifactPaths"].append(path)
+                else:
+                    self.release["assets"].append({
+                        "name": artifact["fileName"],
+                        "digest": f"sha256:{artifact['sha256']}",
+                    })
+                _materialize_schema2_release_fixtures(
+                    Path(temp), self.manifest, self.release
+                )
+                with self.assertRaisesRegex(
+                    ReleaseError,
+                    f"forbids Gemma constraint provider artifact: {re.escape(path)}",
+                ):
+                    self.validate(Path(temp))
+
     def test_stable_commit_must_match_review_even_when_upstream_ref_agrees(self) -> None:
         self.tag = "v0.21.0"
         self.manifest = json.loads(
@@ -1994,6 +2047,17 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
         release["assets"].pop()
         with self.assertRaisesRegex(ReleaseError, "asset inventory does not match"):
             self.validate(manifest, release)
+
+    def test_v0202_accepts_constraint_provider(self) -> None:
+        manifest, release = self.release_fixture("v0.20.2", official_assets=False)
+        validated = self.validate(manifest, release)
+        macos_bundle = next(
+            item for item in validated["platforms"] if item["platform"] == "macos"
+        )
+        self.assertIn(
+            "bin/macos/arm64/libGemmaModelConstraintProvider.dylib",
+            macos_bundle["artifactPaths"],
+        )
 
     def test_v0202_rejects_official_asset_claim(self) -> None:
         manifest, release = self.release_fixture("v0.20.2", official_assets=True)

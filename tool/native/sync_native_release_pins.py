@@ -478,6 +478,7 @@ LITERT_V1_COMPATIBILITY_VERSIONS = {
     (0, 19, 0), (0, 19, 1), (0, 20, 0), (0, 20, 1), (0, 20, 2), (0, 21, 0),
 }
 LITERT_SOURCE_ONLY_STABLE_VERSIONS = {(0, 20, 2)}
+LITERT_PROVIDER_FORBIDDEN_FROM = (0, 21, 0)
 # v0.19 LiteRtLm embeds LiteRT, so owner releases after v0.19.1-3 drop the
 # macOS libLiteRt and WebGPU accelerator it never opens (#1911).
 LITERT_UNUSED_APPLE_COMPANION_TARGETS = ("LiteRt", "LiteRtWebGpuAccelerator")
@@ -2877,6 +2878,13 @@ def validate_litert_lm_release_manifest(
         if artifact_path in artifacts_by_path:
             raise ReleaseError("LiteRT-LM manifest contains duplicate artifact paths")
         artifacts_by_path[artifact_path] = artifact
+
+    if _litert_compatibility_version(compatibility_tag) >= LITERT_PROVIDER_FORBIDDEN_FROM:
+        for path in artifacts_by_path:
+            if "gemmamodelconstraintprovider" in path.casefold():
+                raise ReleaseError(
+                    f"LiteRT-LM {compatibility_tag} forbids Gemma constraint provider artifact: {path}"
+                )
 
     validate_litert_spm_artifact_inventory(
         set(artifacts_by_path),
