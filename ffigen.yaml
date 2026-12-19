@@ -21,6 +21,9 @@ functions:
     include:
       - 'llama_dart_sampler_init_reasoning_budget_multi'
   exclude:
+    - 'llama_batch_init'
+    - 'llama_batch_free'
+    - 'llama_batch_get_one'
     # Not kill-safe from Dart: an isolate killed between begin and end never
     # reaches end, and a Dart program that returns from main after teardown
     # waits forever for its blocked isolates.

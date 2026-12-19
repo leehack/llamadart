@@ -10,6 +10,7 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -367,7 +368,8 @@ void main() {
         final context = calls.createContext(model, contextParams);
         expect(context, isNot(nullptr));
         addTearDown(() => calls.freeContext(context));
-        final batch = llama_batch_init(12, 0, 1)..n_tokens = 12;
+        final ownedBatch = TokenBatch.allocate(12, 1);
+        final batch = ownedBatch.batch..n_tokens = 12;
         try {
           for (var i = 0; i < batch.n_tokens; i++) {
             batch.token[i] = 100 + i;
@@ -382,7 +384,7 @@ void main() {
           final vocabSize = llama_vocab_n_tokens(llama_model_get_vocab(model));
           return List<double>.of(values.asTypedList(vocabSize));
         } finally {
-          llama_batch_free(batch);
+          ownedBatch.free();
         }
       }
 

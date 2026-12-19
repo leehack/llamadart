@@ -4,12 +4,8 @@ import 'package:ffi/ffi.dart';
 
 import 'bindings.dart';
 
-/// A token batch laid out as `llama_batch_init(tokens, 0, sequences)` lays it
-/// out, in a single block that [freeAddress] frees.
-///
-/// `llama_batch_init` allocates each array separately and `llama_batch_free`
-/// takes the batch by value, so no native finalizer can free that batch when
-/// a killed worker isolate shuts down.
+/// A token batch whose header and arrays share one allocation so that a
+/// native finalizer can free the whole batch through [freeAddress].
 final class TokenBatch {
   TokenBatch._(this.block, this._allocator);
 

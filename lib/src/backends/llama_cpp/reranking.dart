@@ -131,7 +131,12 @@ extension NativeReranking on LlamaCppService {
           'No complete reranking pair fits the allocated batch.',
         );
       }
-      final batch = _batchInit(count, 0, 1);
+      final ownedBatch = TokenBatch.allocate(
+        count,
+        1,
+        allocator: _batchAllocator,
+      );
+      final batch = ownedBatch.batch;
       try {
         _clearContextMemory(context, strict: false);
         _calls.setRerankingOutput(context.pointer, true);
@@ -171,8 +176,8 @@ extension NativeReranking on LlamaCppService {
           scores.add(output);
         }
       } finally {
+        ownedBatch.free();
         _calls.setRerankingOutput(context.pointer, false);
-        _batchFree(batch);
       }
       start = end;
     }

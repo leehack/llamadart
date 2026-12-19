@@ -351,16 +351,14 @@ class LlamaCppService {
   /// thread counts, the raw `ggml_backend_dev_type` values a
   /// [ComputeDevice.gpu] load checks for a backend, the calls that create,
   /// free and run models and contexts, the ggml calls of decision heads, the
-  /// calls that allocate and free per-request token batches and prepared
-  /// embedding resources, the Linux Vulkan loader availability check and Vulkan
-  /// device facts, the registered ggml devices a load selects from, the devices
-  /// the registry of an explicit GPU backend lists, the probe of whether a
-  /// device's
-  /// backend has row split buffer types, the allocator of the model paths,
+  /// calls that free prepared embedding resources, the Linux Vulkan loader
+  /// availability check and Vulkan device facts, the registered ggml devices
+  /// a load selects from, the devices the registry of an explicit GPU backend
+  /// lists, the probe of whether a device's backend has row split buffer
+  /// types, the allocator of the model paths,
   /// tensor splits and tensor buffer overrides [loadModel] and draft model
-  /// loads pass to llama.cpp, and the allocator
-  /// of each context's token batch, whose blocks `malloc`'s free must be able
-  /// to free: an isolate exit frees a batch still held with it, the operating
+  /// loads pass to llama.cpp, the token-batch allocator (its blocks must be
+  /// compatible with `malloc`'s free for isolate shutdown), the operating
   /// system that decides whether [ModelParams.gpuMemoryFit] applies, and the
   /// native call that fits a load. Tests can also replace the model's
   /// diffusion capability probe.
@@ -377,8 +375,6 @@ class LlamaCppService {
     List<int> Function(GpuBackend backend)? deviceTypes,
     LlamaCppObjectCalls? objectCalls,
     GgmlGraphApi? decisionHeadGraphApi,
-    llama_batch Function(int tokens, int embd, int sequences)? batchInit,
-    void Function(llama_batch batch)? batchFree,
     void Function(Pointer<mtmd_input_chunks>)? embeddingChunksFree,
     void Function(Pointer<mtmd_bitmap>)? embeddingBitmapFree,
     void Function(Pointer<llama_batch_ext>)? embeddingBatchFree,
@@ -388,7 +384,7 @@ class LlamaCppService {
     List<ggml_backend_dev_t>? Function(GpuBackend backend)? backendDevices,
     bool Function(GgmlDeviceEntry device)? splitBufferTypeProbe,
     Allocator modelLoadAllocator = malloc,
-    Allocator contextBatchAllocator = malloc,
+    Allocator batchAllocator = malloc,
     String? operatingSystem,
     GpuMemoryFitRunner? Function()? gpuMemoryFitRunner,
     String? Function()? buildIdentity,
@@ -409,8 +405,6 @@ class LlamaCppService {
        _deviceTypesOverride = deviceTypes,
        _objectCallsOverride = objectCalls,
        _decisionHeadGraphApi = decisionHeadGraphApi,
-       _batchInit = batchInit ?? llama_batch_init,
-       _batchFree = batchFree ?? llama_batch_free,
        _embeddingChunksFree = embeddingChunksFree,
        _embeddingBitmapFree = embeddingBitmapFree,
        _embeddingBatchFree = embeddingBatchFree,
@@ -420,7 +414,7 @@ class LlamaCppService {
        _backendDevicesOverride = backendDevices,
        _splitBufferTypeProbeOverride = splitBufferTypeProbe,
        _modelLoadAllocator = modelLoadAllocator,
-       _contextBatchAllocator = contextBatchAllocator,
+       _batchAllocator = batchAllocator,
        _operatingSystem = operatingSystem ?? Platform.operatingSystem,
        _gpuMemoryFitRunnerOverride = gpuMemoryFitRunner,
        _readBuildIdentity = buildIdentity,
@@ -546,8 +540,6 @@ class LlamaCppService {
   final List<int> Function(GpuBackend backend)? _deviceTypesOverride;
   final LlamaCppObjectCalls? _objectCallsOverride;
   final GgmlGraphApi? _decisionHeadGraphApi;
-  final llama_batch Function(int tokens, int embd, int sequences) _batchInit;
-  final void Function(llama_batch batch) _batchFree;
   final void Function(Pointer<mtmd_input_chunks>)? _embeddingChunksFree;
   final void Function(Pointer<mtmd_bitmap>)? _embeddingBitmapFree;
   final void Function(Pointer<llama_batch_ext>)? _embeddingBatchFree;
@@ -561,7 +553,7 @@ class LlamaCppService {
   _backendDevicesOverride;
   final bool Function(GgmlDeviceEntry device)? _splitBufferTypeProbeOverride;
   final Allocator _modelLoadAllocator;
-  final Allocator _contextBatchAllocator;
+  final Allocator _batchAllocator;
   final String _operatingSystem;
   final LlamaCppHexagonResolver? _hexagonResolver;
   final LlamaCppOpenVinoResolver? _openVinoResolver;
@@ -5495,7 +5487,7 @@ class LlamaCppService {
     final batch = TokenBatch.allocate(
       ctxParams.n_batch,
       1,
-      allocator: _contextBatchAllocator,
+      allocator: _batchAllocator,
     );
     IsolateShutdownReleases.current.hold(
       ShutdownStage.session,
@@ -7782,7 +7774,12 @@ class LlamaCppService {
       math.min(configuredBatchSize, tokens.length),
     );
     final embeddingSize = _resolveEmbeddingDimension(model.pointer);
-    final batch = _batchInit(batchCapacity, 0, 1);
+    final ownedBatch = TokenBatch.allocate(
+      batchCapacity,
+      1,
+      allocator: _batchAllocator,
+    );
+    final batch = ownedBatch.batch;
 
     try {
       _calls.synchronize(ctx.pointer);
@@ -7846,8 +7843,8 @@ class LlamaCppService {
 
       return _normalizeEmbeddingVector(vector);
     } finally {
+      ownedBatch.free();
       llama_set_embeddings(ctx.pointer, false);
-      _batchFree(batch);
     }
   }
 
@@ -7988,7 +7985,12 @@ class LlamaCppService {
       }
 
       final groupSize = index - groupStart;
-      final batch = _batchInit(groupTokenCount, 0, groupSize);
+      final ownedBatch = TokenBatch.allocate(
+        groupTokenCount,
+        groupSize,
+        allocator: _batchAllocator,
+      );
+      final batch = ownedBatch.batch;
       try {
         _calls.synchronize(ctx.pointer);
         _clearContextMemory(ctx, strict: false);
@@ -8036,8 +8038,8 @@ class LlamaCppService {
               : vector;
         }
       } finally {
+        ownedBatch.free();
         llama_set_embeddings(ctx.pointer, false);
-        _batchFree(batch);
       }
     }
 
@@ -12791,14 +12793,19 @@ class LlamaCppService {
       tokenLimit: head.tokenLimit,
       vocabSize: head.vocabSize,
     );
-    final batch = _batchInit(head.tokenLimit, 0, 1);
+    final ownedBatch = TokenBatch.allocate(
+      head.tokenLimit,
+      1,
+      allocator: _batchAllocator,
+    );
+    final batch = ownedBatch.batch;
     try {
       return <BackendDecisionOutput>[
         for (final sequence in sequences)
           _runDecisionSequence(head, batch, sequence),
       ];
     } finally {
-      _batchFree(batch);
+      ownedBatch.free();
     }
   }
 

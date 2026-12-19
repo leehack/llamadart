@@ -39,7 +39,7 @@ void main() {
     final samplerFrees = _SamplerFrees();
     addTearDown(samplerFrees.close);
     final batches = _LiveBlocks();
-    final service = LlamaCppService(contextBatchAllocator: batches)
+    final service = LlamaCppService(batchAllocator: batches)
       ..initializeBackend();
     addTearDown(service.dispose);
     final context = service.createContext(
@@ -100,7 +100,7 @@ void main() {
   test('embed leaves no batch allocated when the model reports no embedding '
       'size', () {
     final real = ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!;
-    final batches = _LiveBatches();
+    final batches = _LiveBlocks();
     final service = LlamaCppService(
       objectCalls: LlamaCppObjectCalls.tracked(
         _withModelLoad(
@@ -110,8 +110,7 @@ void main() {
               real.modelLoadFromFile(path, params..vocab_only = true),
         ),
       ),
-      batchInit: batches.init,
-      batchFree: batches.free,
+      batchAllocator: batches,
     )..initializeBackend();
     addTearDown(service.dispose);
     final context = service.createContext(
@@ -133,23 +132,6 @@ void main() {
 
     expect(batches.live, liveBefore);
   });
-}
-
-/// Token batches that were allocated and not freed yet, by the address of
-/// their token array.
-final class _LiveBatches {
-  final List<int> live = <int>[];
-
-  llama_batch init(int tokens, int embd, int sequences) {
-    final batch = llama_batch_init(tokens, embd, sequences);
-    live.add(batch.token.address);
-    return batch;
-  }
-
-  void free(llama_batch batch) {
-    live.remove(batch.token.address);
-    llama_batch_free(batch);
-  }
 }
 
 /// [malloc] blocks that were allocated and not freed yet, by address.

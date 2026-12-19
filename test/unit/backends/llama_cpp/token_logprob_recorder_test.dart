@@ -10,6 +10,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_logprob_recorder.dart';
 import 'package:test/test.dart';
 
@@ -40,8 +41,9 @@ void main() {
     );
     expect(context, isNot(nullptr));
     addTearDown(() => calls.freeContext(context));
-    final batch = llama_batch_init(2, 0, 1);
-    addTearDown(() => llama_batch_free(batch));
+    final ownedBatch = TokenBatch.allocate(2, 1);
+    final batch = ownedBatch.batch;
+    addTearDown(ownedBatch.free);
     batch.n_tokens = 2;
     for (var i = 0; i < 2; i++) {
       batch.token[i] = 100 + i;
