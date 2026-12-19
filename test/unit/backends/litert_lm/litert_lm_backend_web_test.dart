@@ -1707,11 +1707,20 @@ void main() {
       parameters: [api.ToolParam.string('city', required: true)],
     );
 
-    test(
-      '0.21 close-only runtime uses flat settings and reports limits',
-      () async {
+    for (final (name, hybridPrototype, configExport) in [
+      (
+        '0.21 close-only module',
+        false,
+        'fillWasmEngineSettingsFromEngineConfig',
+      ),
+      ('0.21 hybrid module', true, 'fillWasmEngineSettingsFromEngineConfig'),
+      ('0.21 hybrid preload without its module', true, null),
+    ]) {
+      test('$name receives flat settings and reports limits', () async {
         final fake = _installCountingFakeEngine(
           flatSettings: true,
+          hybridPrototype: hybridPrototype,
+          configExport: configExport,
           maxNumTokens: 1024,
           executorTokens: 512,
           counts: (turn, budget) =>
@@ -1725,7 +1734,14 @@ void main() {
           modelParams: const ModelParams(contextSize: 1024),
         );
         expect(fake.settings.single, containsPair('maxNumTokens', 1024));
-        expect(fake.settings.single, isNot(contains('mainExecutorSettings')));
+        if (configExport == null) {
+          expect(
+            fake.settings.single,
+            containsPair('mainExecutorSettings', {'maxNumTokens': 1024}),
+          );
+        } else {
+          expect(fake.settings.single, isNot(contains('mainExecutorSettings')));
+        }
         expect(fake.settings.single, containsPair('modelCache', false));
         expect(fake.rejectedLengths, [1024 * 4 + 64]);
         expect(
@@ -1740,14 +1756,15 @@ void main() {
         expect(fake.deleted, fake.created);
         await engine.dispose();
         expect(fake.enginesDeleted, 1);
-      },
-    );
+      });
+    }
 
     test('a text-history load enables the benchmark record and probes one '
         'decoded token; the legacy constructor does neither', () async {
       for (final textHistory in [false, true]) {
         final fake = _installCountingFakeEngine(
           counts: (_, budget) => (decoded: budget, total: 20),
+          configExport: 'fillWasmEngineSettingsFromEngineSettings',
         );
         final backend = textHistory
             ? LiteRtLmBackend.withTextHistory()
@@ -1756,7 +1773,10 @@ void main() {
         expect(support.generationLimitUnsupportedReason, isNotNull);
         await backend.modelLoadFromUrl('model.litertlm', const ModelParams());
         expect(fake.settings.single, isNot(contains('maxNumTokens')));
-        expect(fake.settings.single, contains('mainExecutorSettings'));
+        expect(
+          fake.settings.single,
+          containsPair('mainExecutorSettings', {'maxNumTokens': 4096}),
+        );
         expect(
           fake.settings.single['benchmarkEnabled'],
           textHistory ? isTrue : isNull,
@@ -5529,6 +5549,8 @@ _CountingFake _installCountingFakeEngine({
   String? Function(String prompt)? reject,
   bool Function(String prompt)? throwOnSend,
   bool flatSettings = false,
+  bool hybridPrototype = false,
+  String? configExport,
 }) {
   // Each character is one token; the executor enforces [executorTokens],
   // which a fixed KV cache can hold below the [maxNumTokens] settings report.
@@ -5675,10 +5697,19 @@ _CountingFake _installCountingFakeEngine({
         return Future<JSObject>.value(engine).toJS;
       }).toJS,
     );
-  if (flatSettings) {
-    engineClass.setProperty(
-      'prototype'.toJS,
-      JSObject()..setProperty(disposeMethod, (() {}).toJS),
+  if (flatSettings || hybridPrototype) {
+    final prototype = JSObject()..setProperty('close'.toJS, (() {}).toJS);
+    if (hybridPrototype) {
+      prototype.setProperty('delete'.toJS, (() {}).toJS);
+    }
+    engineClass.setProperty('prototype'.toJS, prototype);
+  }
+  if (configExport != null) {
+    globalContext.setProperty(
+      '__llamadartLiteRtLmModule'.toJS,
+      JSObject()
+        ..setProperty('Engine'.toJS, engineClass)
+        ..setProperty(configExport.toJS, (() {}).toJS),
     );
   }
   globalContext.setProperty('LiteRtLmEngine'.toJS, engineClass);

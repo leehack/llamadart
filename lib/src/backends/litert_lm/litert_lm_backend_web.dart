@@ -934,15 +934,23 @@ class LiteRtLmBackend
       settings.setProperty('backend'.toJS, cpuBackend.toJS);
     }
 
-    final prototype = constructor.getProperty<JSObject?>('prototype'.toJS);
-    final flatSettings =
-        prototype != null &&
-        _hasMethod(prototype, 'close') &&
-        !_hasMethod(prototype, 'delete');
-    final executorSettings = flatSettings ? settings : JSObject();
-    executorSettings.setProperty('maxNumTokens'.toJS, params.contextSize.toJS);
-    if (!flatSettings) {
-      settings.setProperty('mainExecutorSettings'.toJS, executorSettings);
+    final module = _runtimeModuleFor(constructor);
+    final usesFlatConfig =
+        module != null &&
+        _hasMethod(module, 'fillWasmEngineSettingsFromEngineConfig');
+    final usesNestedConfig =
+        module != null &&
+        _hasMethod(module, 'fillWasmEngineSettingsFromEngineSettings');
+    // Bare preloads may wrap either API. Each runtime reads its own field.
+    final contextSize = params.contextSize.toJS;
+    if (usesFlatConfig || !usesNestedConfig) {
+      settings.setProperty('maxNumTokens'.toJS, contextSize);
+    }
+    if (!usesFlatConfig) {
+      settings.setProperty(
+        'mainExecutorSettings'.toJS,
+        JSObject()..setProperty('maxNumTokens'.toJS, contextSize),
+      );
     }
     if (speculativeMode != null) {
       _setSpeculativeMode(settings, speculativeMode);
@@ -1970,18 +1978,23 @@ class LiteRtLmBackend
     String export,
     String global,
   ) {
-    final module = globalContext.getProperty('__llamadartLiteRtLmModule'.toJS);
-    final loadedModule = module != null && module.isA<JSObject>()
-        ? module as JSObject
-        : null;
-    // The module namespace can outlive its Engine global if an app replaces it.
-    final raw =
-        constructor
-            .strictEquals(loadedModule?.getProperty('Engine'.toJS))
-            .toDart
-        ? loadedModule?.getProperty<JSAny?>(export.toJS)
+    final module = _runtimeModuleFor(constructor);
+    final raw = module != null
+        ? module.getProperty<JSAny?>(export.toJS)
         : globalContext.getProperty<JSAny?>(global.toJS);
     return raw != null && raw.isA<JSObject>() ? raw as JSObject : null;
+  }
+
+  JSObject? _runtimeModuleFor(_LiteRtLmEngineConstructor constructor) {
+    final module = globalContext.getProperty('__llamadartLiteRtLmModule'.toJS);
+    if (module == null || !module.isA<JSObject>()) return null;
+    final loadedModule = module as JSObject;
+    // The module namespace can outlive its Engine global if an app replaces it.
+    return constructor
+            .strictEquals(loadedModule.getProperty('Engine'.toJS))
+            .toDart
+        ? loadedModule
+        : null;
   }
 
   static void _setSpeculativeMode(JSObject settings, int mode) {
