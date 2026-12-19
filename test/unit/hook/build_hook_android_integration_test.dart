@@ -393,13 +393,11 @@ const List<String> _androidArm64Libraries = [
 ];
 
 const List<String> _androidLiteRtLibraries = [
-  'libGemmaModelConstraintProvider.so',
   'libLiteRtLm.so',
   'libwebgpu_dawn.so',
 ];
 
 const List<String> _androidLiteRtAssetNames = [
-  'litert_lm_GemmaModelConstraintProvider',
   'litert_lm_LiteRtLm',
   'litert_lm_webgpu_dawn',
 ];

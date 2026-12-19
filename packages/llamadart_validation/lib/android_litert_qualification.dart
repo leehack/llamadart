@@ -82,6 +82,11 @@ const _s24LiteRtInProcessProvenance = {
     manifest:
         '12a42a45803a2e9a403577a7442c7dbd9cd1bf97f49a67893a8b840e9beb6fa5',
   ),
+  'v0.21.0-1': (
+    ownerCommit: '872f8e2afef98a57da43ee4e78d2a77da840abea',
+    manifest:
+        'b51d83765273f23c0beb53649f0f94bebba1f7fab2086cb3a02c70816158f4c7',
+  ),
 };
 
 /// Owner runtime tags the S24 binding admits. `v0.19.1-2` changes only the
@@ -118,6 +123,7 @@ const s24LiteRtRuntimeTags = {
   'v0.20.1-4',
   'v0.20.1-5',
   'v0.20.2',
+  'v0.21.0-1',
 };
 
 // Pin the exact Android archive for every tag, including rebuilds that share
@@ -232,6 +238,12 @@ const _s24LiteRtPublishedDigests =
         libraries:
             'e77ebd02256e6f9e3c28e2dfb5d531ab9254d93952a7a30114985eea36d35884',
       ),
+      'v0.21.0-1': (
+        archive:
+            '95d9e36a83764242c5be84f3c31393bbbec423d3421f7f4464722f91c7f337ab',
+        libraries:
+            '4ee2651963b7eef43718d3532595b2c52bb2bd068a34e8eaff800f7ce171516e',
+      ),
     };
 
 // These rebuilds retain byte-identical Android libraries (#1808, #1798, #1911).
@@ -328,9 +340,11 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
   final runtimeTag = value['runtime_tag'];
   final published = _s24LiteRtPublishedDigests[runtimeTag];
   final provenance = _s24LiteRtInProcessProvenance[runtimeTag];
-  final requiredLibraries = provenance != null
-      ? _s24LiteRtV020NativeLibraries
-      : s24LiteRtNativeLibraries;
+  final requiredLibraries = switch (runtimeTag) {
+    'v0.21.0-1' => const {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    _ when provenance != null => _s24LiteRtV020NativeLibraries,
+    _ => s24LiteRtNativeLibraries,
+  };
   _require(
     value['schema'] == 1 &&
         value['source_dirty'] == false &&
@@ -408,7 +422,8 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
       runtimeTag == 'v0.20.1-3' ||
       runtimeTag == 'v0.20.1-4' ||
       runtimeTag == 'v0.20.1-5' ||
-      runtimeTag == 'v0.20.2') {
+      runtimeTag == 'v0.20.2' ||
+      runtimeTag == 'v0.21.0-1') {
     _require(
       !inventory.containsKey('libLiteRt.so') &&
           !s24LiteRtNativeLibraries

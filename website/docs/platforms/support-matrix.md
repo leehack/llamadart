@@ -369,7 +369,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.20.2` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-1` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -381,15 +381,16 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.2.0` and
-`litert-lm-native` tag `v0.20.2` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-1` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0`
 XCFramework.
 
 The direct native client, service probes and speech worker share ABI-aware
-discovery. Public selection admits legacy runtimes and C API 1.0.x and 1.1.x; unknown
-or future versions are refused before engine calls. The pin is published native
-v0.20.2 (owner `8e479bcf` / upstream `5a1cfa11`) and reports C API 1.1.0.
+discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
+and 1.2.x. Unknown versions are refused before engine calls. The pin is
+published native v0.21.0-1 (owner `872f8e2a` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-1 bundles omit the removed Gemma FST provider.
 On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
 throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.
 `ComputeDevice.auto` retries on the CPU. [#2946](https://github.com/leehack/llamadart/issues/2946),

@@ -5,6 +5,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -64,6 +65,10 @@ void main() {
     ]);
   });
 
+  test('smoke inventory admits the pinned LiteRT-LM release', () {
+    expect(liteRtLmSmokeUsesCApiV1(liteRtLmReleaseTag), isTrue);
+  });
+
   test('smoke inventory selection admits only reviewed release tags', () {
     expect(liteRtLmSmokeUsesCApiV1('v0.19.0'), isTrue);
     expect(liteRtLmSmokeUsesCApiV1('v0.19.1'), isTrue);
@@ -91,7 +96,7 @@ void main() {
       'v0.19.2',
       'v0.20.0-999',
       'v0.20.2-1',
-      'v0.21.0-1',
+      'v0.21.0-2',
       'g0123456789ab',
     ]) {
       expect(

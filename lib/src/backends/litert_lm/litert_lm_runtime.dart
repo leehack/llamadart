@@ -38,8 +38,8 @@ export 'litert_lm_native_settlement.dart';
 part 'litert_lm_embedding_native.dart';
 part 'litert_lm_runtime_facade.dart';
 
-const _litertLmReleaseTag = 'v0.20.2';
-const _litertLmVersion = '0.20.2';
+const _litertLmReleaseTag = 'v0.21.0-1';
+const _litertLmVersion = '0.21.0-1';
 const _litertLmLibDirEnv = 'LLAMADART_LITERT_LM_LIB_DIR';
 const _liteRtLmIosNativeAsset = 'package:llamadart/litert_lm_LiteRtLm';
 const _processLibraryCandidate = '<process>';
@@ -467,25 +467,15 @@ List<String> _liteRtLmV1RequiredLibrariesForAbi(Abi abi) {
   return switch (abi) {
     Abi.macosArm64 => const <String>[
       'libCLiteRTLM_mac.dylib',
-      'libGemmaModelConstraintProvider.dylib',
       'libLiteRtLm.dylib',
       'libwebgpu_dawn.dylib',
     ],
-    Abi.linuxArm64 => const <String>[
-      'libGemmaModelConstraintProvider.so',
-      'libLiteRtLm.so',
-      'libwebgpu_dawn.so',
-    ],
-    Abi.linuxX64 => const <String>[
-      'libGemmaModelConstraintProvider.so',
-      'libLiteRtLm.so',
-      'libwebgpu_dawn.so',
-    ],
+    Abi.linuxArm64 => const <String>['libLiteRtLm.so', 'libwebgpu_dawn.so'],
+    Abi.linuxX64 => const <String>['libLiteRtLm.so', 'libwebgpu_dawn.so'],
     Abi.windowsX64 => const <String>[
       'LiteRtLm.dll',
       'dxcompiler.dll',
       'dxil.dll',
-      'libGemmaModelConstraintProvider.dll',
       'msvcp140.dll',
       'vcruntime140.dll',
       'vcruntime140_1.dll',
@@ -561,14 +551,17 @@ List<String> liteRtLmCompanionLibrariesForAbi(Abi abi, {bool cApiV1 = false}) {
 /// Desktop libraries that older runtime directories may still need.
 List<String> liteRtLmOptionalCompanionLibrariesForAbi(Abi abi) {
   return switch (abi) {
+    Abi.macosArm64 => const <String>['libGemmaModelConstraintProvider.dylib'],
     Abi.linuxArm64 || Abi.linuxX64 => const <String>[
       'libLiteRt.so',
       'libLiteRtWebGpuAccelerator.so',
+      'libGemmaModelConstraintProvider.so',
     ],
     Abi.windowsX64 => const <String>[
       'libLiteRt.dll',
       'libLiteRtWebGpuAccelerator.dll',
       'libwebgpu_dawn.dll',
+      'libGemmaModelConstraintProvider.dll',
     ],
     _ => const <String>[],
   };
@@ -578,8 +571,8 @@ List<String> liteRtLmOptionalCompanionLibrariesForAbi(Abi abi) {
 /// [liteRtLmCompanionLibrariesForAbi], then each
 /// [liteRtLmOptionalCompanionLibrariesForAbi] library the directory holds.
 ///
-/// Windows does not search a DLL's own directory for its imports, so an older
-/// custom host loads only if its `libLiteRt.dll` is already open.
+/// Windows does not search a DLL's own directory for its imports. Older
+/// runtimes may need `libLiteRt.dll` or the FST provider opened first.
 List<String> liteRtLmExplicitDirectoryCompanionPathsForAbi(
   Abi abi,
   Directory directory, {
@@ -687,7 +680,6 @@ List<String> _liteRtLmV1MacOsRequiredFrameworksForAbi(Abi abi) {
   return switch (abi) {
     Abi.macosArm64 => const <String>[
       'CLiteRTLM_mac.framework/Versions/A/CLiteRTLM_mac',
-      'GemmaModelConstraintProvider.framework/Versions/A/GemmaModelConstraintProvider',
       'LiteRtLm.framework/Versions/A/LiteRtLm',
       'webgpu_dawn.framework/Versions/A/webgpu_dawn',
     ],
@@ -726,7 +718,6 @@ List<String> _liteRtLmV1MacOsRequiredNativeSpmFilesForAbi(Abi abi) {
     Abi.macosArm64 => const <String>[
       'LiteRtLm.framework/Versions/A/LiteRtLm',
       'libCLiteRTLM_mac.dylib',
-      'LiteRtLm.framework/Versions/A/Dependencies/libGemmaModelConstraintProvider.dylib',
       'libwebgpu_dawn.dylib',
     ],
     _ => const <String>[],
