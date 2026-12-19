@@ -875,11 +875,13 @@ class LiteRtRuntimeInventoryDispatchTest(unittest.TestCase):
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.20.2"
         self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
+        self.manifest["upstream"]["compatibilityTag"] = "v0.21.0"
+        self.assertTrue(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
         self.manifest["upstream"]["compatibilityTag"] = "v0.18.1"
         self.assertFalse(pins._litert_lm_runtime_inventory_is_v1(self.manifest))
 
     def test_unknown_or_malformed_api_mapping_refuses(self) -> None:
-        for version in ("v0.19.2", "v0.20.3", "v0.21.0", "v1.0.0", "g83ce6067f2e2", "", None):
+        for version in ("v0.19.2", "v0.20.3", "v0.21.1", "v1.0.0", "g83ce6067f2e2", "", None):
             with self.subTest(version=version):
                 self.manifest["upstream"]["compatibilityTag"] = version
                 with self.assertRaises(ReleaseError):
@@ -1229,7 +1231,7 @@ class LiteRtV019SamplerTransitionTest(unittest.TestCase):
         self.macos["artifactPaths"].remove("bin/macos/arm64/libLiteRtWebGpuAccelerator.dylib")
         with self.assertRaisesRegex(ReleaseError, "owner inventory"):
             self.prepare(self.original)
-        for unreviewed in ("v0.19.2", "v0.20.3", "v0.21.0"):
+        for unreviewed in ("v0.19.2", "v0.20.3", "v0.21.1"):
             with self.subTest(version=unreviewed):
                 self.setUp()
                 self.manifest["upstream"]["compatibilityTag"] = unreviewed
@@ -1780,6 +1782,16 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             native_commit="1fa4d43705fe07ba5e4d962e41cf32b8a2ac6116",
             upstream_commit="7a03724cece417f1724c923b3d527b4319730841",
             checksum_sha256="2555c3a556071dceebc8b4baddee4c0c6d03427f07f2d4380ddbe874422fb34a",
+        )
+
+    def test_published_v0210_owner_bytes_pass_full_manifest_validation(self) -> None:
+        self.assert_published_owner_bytes_validate(
+            fixture_prefix="litert_lm_v0210_owner",
+            tag="v0.21.0",
+            manifest_sha256="734576a2b321875215673982f039dcdff0de160cb8ceb8281eecff2384955cf8",
+            native_commit="5299064b6572af9c843730a986c664b5cdd2d280",
+            upstream_commit="a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+            checksum_sha256="da9492ca1e2329477842292705ce9599ef7ced31fea84ee5bbf18e76d7045c18",
         )
 
     def assert_published_owner_bytes_validate(
