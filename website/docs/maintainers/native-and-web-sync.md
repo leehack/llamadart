@@ -739,6 +739,11 @@ Use this checklist in native sync PRs:
 - For LiteRT-LM schema 2 releases, confirm the manifest's exact upstream and
   native commits, ABI/capabilities, platform list, artifact digests, and
   Linux/Windows real-model smoke evidence before changing any pin.
+- Record the reviewed upstream commit in `tool/native/sync_native_release_pins.py`.
+  Key `LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS` by the upstream ref from `assets.json`,
+  which wrapper rebuilds share. Key `LITERT_REVIEWED_UPSTREAM_COMMITS` by the
+  exact schema 2 native release tag, including any rebuild suffix. Syncing
+  these manifests with `--release-json-dir` requires a matching table entry.
 - Confirm the schema-2 bytes match the owner-generated fixture contract under
   `tool/native/fixtures/`; do not add a downstream-only manifest variant.
 - For a LiteRT-LM release on a new upstream version, first mirror that

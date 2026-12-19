@@ -1223,17 +1223,14 @@ void main() {
           find.byKey(const Key('coding_revert_change_0')),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('coding_revert_change_0')));
-        for (
-          var i = 0;
-          i < 50 && !deps.codingController.state.recentChanges.first.reverted;
-          i++
-        ) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 5)),
-          );
-          await tester.pump();
-        }
+        await tester.runAsync(() async {
+          final reverted = deps.codingController.store.stream
+              .where((state) => state.recentChanges.single.reverted)
+              .timeout(const Duration(seconds: 30))
+              .first;
+          await tester.tap(find.byKey(const Key('coding_revert_change_0')));
+          await reverted;
+        });
         await tester.pumpAndSettle();
         expect(
           deps.codingController.state.recentChanges.first.reverted,

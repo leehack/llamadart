@@ -1700,7 +1700,10 @@ class LiteRtCallbackAbiAdmissionTest(unittest.TestCase):
                 )
                 release["prerelease"] = False
                 manifest["abi"]["streamProxyCallback"] = 2
-                with self.assertRaisesRegex(
+                with patch.dict(
+                    pins.LITERT_REVIEWED_UPSTREAM_COMMITS,
+                    {version: manifest["upstream"]["commit"]},
+                ), self.assertRaisesRegex(
                     ReleaseError, f"callback ABI 2 for {version}"
                 ):
                     self._validate(manifest, release)
@@ -1866,6 +1869,21 @@ class LiteRtV019PrebuiltOverridesTest(unittest.TestCase):
             _materialize_schema2_release_fixtures(root, self.manifest, self.release)
             with self.assertRaisesRegex(ReleaseError, "reviewed upstream commit"):
                 self.validate(root)
+
+    def test_offline_sync_requires_a_reviewed_native_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            _materialize_schema2_release_fixtures(root, self.manifest, self.release)
+            self.assertEqual(self.validate(root), self.manifest)
+            reviewed = pins.LITERT_REVIEWED_UPSTREAM_COMMITS.copy()
+            del reviewed[self.tag]
+            with patch.object(pins, "LITERT_REVIEWED_UPSTREAM_COMMITS", reviewed):
+                with self.assertRaisesRegex(
+                    ReleaseError,
+                    f"Offline LiteRT-LM sync requires {re.escape(self.tag)} "
+                    "in LITERT_REVIEWED_UPSTREAM_COMMITS",
+                ):
+                    self.validate(root)
 
     def assert_published_owner_bytes_validate(
         self,
@@ -2065,12 +2083,15 @@ class LiteRtStableOfficialAssetsTest(unittest.TestCase):
             self.validate(manifest, release)
 
     def test_v0202_rebuild_uses_source_only_policy(self) -> None:
-        manifest, release = self.release_fixture("v0.20.2-1", official_assets=False)
-        self.assertEqual(self.validate(manifest, release), manifest)
+        tag = "v0.20.2-1"
+        reviewed = {tag: pins.LITERT_REVIEWED_UPSTREAM_COMMITS["v0.20.2"]}
+        with patch.dict(pins.LITERT_REVIEWED_UPSTREAM_COMMITS, reviewed):
+            manifest, release = self.release_fixture(tag, official_assets=False)
+            self.assertEqual(self.validate(manifest, release), manifest)
 
-        manifest, release = self.release_fixture("v0.20.2-1", official_assets=True)
-        with self.assertRaisesRegex(ReleaseError, "must not claim official assets"):
-            self.validate(manifest, release)
+            manifest, release = self.release_fixture(tag, official_assets=True)
+            with self.assertRaisesRegex(ReleaseError, "must not claim official assets"):
+                self.validate(manifest, release)
 
     def test_v0201_still_requires_official_assets(self) -> None:
         manifest, release = self.release_fixture("v0.20.1", official_assets=True)
@@ -4944,6 +4965,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         contract: int = 1,
         sidecar_artifacts: tuple[dict, ...] = (),
         apple_checksum: str | None = None,
+        llama_cpp_commit: str | None = None,
     ) -> None:
         def asset(name: str) -> dict:
             digest = hashlib.sha256(name.encode()).hexdigest()
@@ -4977,8 +4999,9 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             "native_release_tag": tag,
             "tag": tag,
             "hook_contract_version": contract,
-            "llama_cpp_commit": pins.LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS.get(
-                upstream_tag, "d81235049384534c167caea52b85a694f6103d14"
+            "llama_cpp_commit": (
+                llama_cpp_commit
+                or pins.LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS.get(upstream_tag, "a" * 40)
             ),
             "native_commit": NATIVE_COMMIT,
             "llama_cpp_tag": upstream_tag,
@@ -5013,12 +5036,14 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         contract: int = 1,
         sidecar_artifacts: tuple[dict, ...] = (),
         apple_checksum: str | None = None,
+        llama_cpp_commit: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.write_release(
             tag,
             contract=contract,
             sidecar_artifacts=sidecar_artifacts,
             apple_checksum=apple_checksum,
+            llama_cpp_commit=llama_cpp_commit,
         )
         return subprocess.run(
             [
@@ -5036,6 +5061,33 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             check=False,
             capture_output=True,
             text=True,
+        )
+
+    def test_llama_cpp_rebuild_rejects_a_different_reviewed_upstream_commit(self) -> None:
+        current = pins.parse_native_release_tag(
+            pins.read_hook_native_tag(self.pins.read_text(encoding="utf-8"))
+        )
+        upstream = current.upstream_tag
+        tag = f"{upstream}-{current.wrapper_revision + 1}"
+        reviewed_commit = pins.LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS[upstream]
+        matching = self.run_sync(tag, "--dry-run")
+        self.assertEqual(matching.returncode, 0, matching.stderr)
+        mismatched = self.run_sync(tag, "--dry-run", llama_cpp_commit="1" * 40)
+        self.assertEqual(mismatched.returncode, 1, mismatched.stderr)
+        self.assertIn(
+            f"llama.cpp release {tag} must use reviewed upstream commit "
+            f"{reviewed_commit} for {upstream}",
+            mismatched.stderr,
+        )
+
+    def test_offline_llama_cpp_sync_requires_a_reviewed_upstream_ref(self) -> None:
+        tag = "v999.0.0-1"
+        result = self.run_sync(tag, "--dry-run")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(
+            f"Offline llama.cpp sync for {tag} requires v999.0.0 "
+            "in LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS",
+            result.stderr,
         )
 
     def test_a_pin_move_clears_compatible_tags_and_records_the_companion(

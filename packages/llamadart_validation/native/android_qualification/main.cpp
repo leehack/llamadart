@@ -10,6 +10,7 @@
 #include <iomanip>
 #include <iostream>
 #include <link.h>
+#include <memory>
 #include <stdexcept>
 #include <sstream>
 #include <string>
@@ -60,23 +61,30 @@ std::vector<llama_token> tokenize(const llama_vocab * vocab, const std::string &
     tokens.resize(count);
     return tokens;
 }
-void fill(llama_batch & batch, const std::vector<llama_token> & tokens, int position = 0, bool embeddings = false) {
-    batch.n_tokens = tokens.size();
-    for (int i = 0; i < batch.n_tokens; i++) {
-        batch.token[i] = tokens[i]; batch.pos[i] = position + i;
-        batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0;
-        batch.logits[i] = embeddings || i == batch.n_tokens - 1;
+void fill(llama_batch_ext * batch, const std::vector<llama_token> & tokens,
+          llama_pos position = 0, bool embeddings = false) {
+    llama_batch_ext_clear(batch);
+    for (size_t i = 0; i < tokens.size(); i++, position++) {
+        const auto idx = llama_batch_ext_add_token(batch, 0, tokens[i]);
+        require(idx >= 0, "batch token add failed");
+        require(llama_batch_ext_set_pos(batch, idx, &position), "batch position setup failed");
+        const bool output_set = embeddings
+            ? llama_batch_ext_set_output_embd(batch, idx, true)
+            : llama_batch_ext_set_output_logits(batch, idx, i == tokens.size() - 1);
+        require(output_set, "batch output setup failed");
     }
 }
 void generate(llama_model * model, llama_context * context) {
     const auto * vocab = llama_model_get_vocab(model);
     auto tokens = tokenize(vocab, "The capital of France is");
-    auto batch = llama_batch_init(512, 0, 1);
+    std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
+        llama_batch_ext_init(context), llama_batch_ext_free);
+    require(batch != nullptr, "generation batch unavailable");
     auto * sampler = llama_sampler_init_greedy();
     require(sampler, "greedy sampler unavailable");
     try {
-        fill(batch, tokens);
-        require(llama_decode(context, batch) == 0, "prompt decode failed");
+        fill(batch.get(), tokens);
+        require(llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0, "prompt decode failed");
         const int prompt_tokens = tokens.size();
         std::string text, ids;
         bool eog = false;
@@ -93,24 +101,26 @@ void generate(llama_model * model, llama_context * context) {
             }
             require(size >= 0, "token piece failed"); text.append(piece.data(), size);
             llama_sampler_accept(sampler, token);
-            fill(batch, {token}, prompt_tokens + i);
-            require(llama_decode(context, batch) == 0, "generation decode failed");
+            fill(batch.get(), {token}, prompt_tokens + i);
+            require(llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0, "generation decode failed");
         }
         emit("generation", ",\"prompt_tokens\":" + std::to_string(prompt_tokens) +
              ",\"output_hex\":\"" + hex(text) + "\",\"token_ids\":[" + ids +
              "],\"eog\":" + (eog ? "true" : "false"));
-    } catch (...) { llama_sampler_free(sampler); llama_batch_free(batch); throw; }
-    llama_sampler_free(sampler); llama_batch_free(batch);
+    } catch (...) { llama_sampler_free(sampler); throw; }
+    llama_sampler_free(sampler);
 }
 void embed(llama_model * model, llama_context * context, bool probe_only) {
     const std::vector<std::string> timed_phases = {"first", "warmup-1", "warmup-2",
         "measured-1", "measured-2", "measured-3", "measured-4", "measured-5"};
     const auto phases = probe_only ? std::vector<std::string>{"probe"} : timed_phases;
     require(!(llama_model_has_encoder(model) && llama_model_has_decoder(model)), "encoder-decoder unsupported");
-    const bool encoder = llama_model_has_encoder(model) && !llama_model_has_decoder(model);
+    const auto process = llama_model_has_encoder(model) ? LLAMA_PROCESS_TYPE_ENCODE : LLAMA_PROCESS_TYPE_DECODE;
     const int width = llama_model_n_embd_out(model);
     require(width == 768, "embedding width mismatch");
-    auto batch = llama_batch_init(1024, 0, 1);
+    std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
+        llama_batch_ext_init(context), llama_batch_ext_free);
+    require(batch != nullptr, "embedding batch unavailable");
     try {
         for (int input = 0; input < 2; input++) {
             std::string text = "title: none | text: coffee";
@@ -121,9 +131,8 @@ void embed(llama_model * model, llama_context * context, bool probe_only) {
                 const auto start = std::chrono::steady_clock::now();
                 if (auto memory = llama_get_memory(context)) llama_memory_clear(memory, true);
                 llama_set_embeddings(context, true);
-                fill(batch, tokens, 0, true);
-                require((encoder ? llama_encode(context, batch) : llama_decode(context, batch)) == 0,
-                        "embedding operation failed");
+                fill(batch.get(), tokens, 0, true);
+                require(llama_process(context, process, batch.get()) == 0, "embedding operation failed");
                 const auto pooling = llama_pooling_type(context);
                 const float * values = pooling == LLAMA_POOLING_TYPE_NONE
                     ? llama_get_embeddings_ith(context, tokens.size() - 1)
@@ -146,8 +155,7 @@ void embed(llama_model * model, llama_context * context, bool probe_only) {
                     ",\"vector\":[" + vector + "]");
             }
         }
-    } catch (...) { llama_set_embeddings(context, false); llama_batch_free(batch); throw; }
-    llama_batch_free(batch);
+    } catch (...) { llama_set_embeddings(context, false); throw; }
 }
 } // namespace
 

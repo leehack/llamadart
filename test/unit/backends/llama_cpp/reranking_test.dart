@@ -10,21 +10,25 @@ import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:test/test.dart';
 
+import '../../../support/recording_allocator.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
 
 void main() {
   late Directory dir;
+  late RecordingAllocator batches;
   late LlamaCppService service;
   late RecordingExitTeardown recorder;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('reranking_');
+    batches = RecordingAllocator();
     recorder = RecordingExitTeardown(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
       recordTokenRows: true,
     );
     service = LlamaCppService(
       objectCalls: LlamaCppObjectCalls.tracked(recorder.api),
+      batchAllocator: batches,
     )..initializeBackend();
   });
   tearDown(() {
@@ -92,7 +96,9 @@ void main() {
       final support = service.getRerankingCapabilities(context);
       expect(support.classifierLabels, ['yes', 'no']);
       expect(support.maxParallelSequences, 2);
+      final liveBatches = batches.live.toSet();
       final output = service.rerank(context, 'q', ['a', 'b']);
+      expect(batches.live, liveBatches);
       expect(output.scores, hasLength(2));
       expect(
         output.scores.every(
