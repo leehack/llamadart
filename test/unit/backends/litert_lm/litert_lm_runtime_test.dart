@@ -618,6 +618,31 @@ void main() {
     }
   });
 
+  test(
+    'explicit runtime directories preload the older FST provider when present',
+    () {
+      final directory = Directory.systemTemp.createTempSync('litert_provider_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+
+      for (final (abi, name) in [
+        (Abi.macosArm64, 'libGemmaModelConstraintProvider.dylib'),
+        (Abi.linuxArm64, 'libGemmaModelConstraintProvider.so'),
+        (Abi.windowsX64, 'libGemmaModelConstraintProvider.dll'),
+      ]) {
+        final provider = File(path.join(directory.path, name));
+        List<String> companions() =>
+            liteRtLmExplicitDirectoryCompanionPathsForAbi(
+              abi,
+              directory,
+              cApiV1: true,
+            );
+        expect(companions(), isNot(contains(provider.path)));
+        provider.createSync();
+        expect(companions(), contains(provider.path));
+      }
+    },
+  );
+
   test('companion libraries are the required list minus the primary', () {
     for (final abi in const [
       Abi.macosArm64,
