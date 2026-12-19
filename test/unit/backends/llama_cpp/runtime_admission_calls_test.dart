@@ -10,10 +10,10 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 const _admitted =
-    'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
+    'llamadart-native-build/1;llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;';
 
 const _refused =
-    'llamadart-native-build/1;llama.cpp=b1b770d90d94cad9e9ea5b993bdbc383a522fb28;';
+    'llamadart-native-build/1;llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;';
 
 void main() {
   late Directory temp;

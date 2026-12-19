@@ -1376,6 +1376,25 @@ void main() {
       expect(fallback, contains('catch(_){returnnull;}'));
     });
 
+    test('Matches the llama.cpp v1.2.0 mtmd helper struct layouts', () {
+      expect(ffi.sizeOf<mtmd_helper_init_opt>(), 56);
+      expect(ffi.sizeOf<mtmd_helper_video_init_params>(), 48);
+      expect(ffi.sizeOf<mtmd_helper_video_stream_info>(), 28);
+
+      final libraryFile = _mtmdFallbackLibraryFile();
+      final options = libraryFile == null
+          ? mtmd_helper_init_opt_default()
+          : ffi.DynamicLibrary.open(libraryFile.path).lookupFunction<
+              mtmd_helper_init_opt Function(),
+              mtmd_helper_init_opt Function()
+            >('mtmd_helper_init_opt_default')();
+      expect(options.video_params.fps_target, 4.0);
+      expect(options.video_params.timestamp_interval_ms, 5000);
+      expect(options.video_params.decoder, ffi.nullptr);
+      expect(options.video_params.no_pixel_aspect, isFalse);
+      expect(options.audio_resample_sinc, isFalse);
+    });
+
     test('Verify mtmd bitmap helper ABI is callable', () {
       final libraryFile = _mtmdFallbackLibraryFile();
       if (libraryFile == null) {

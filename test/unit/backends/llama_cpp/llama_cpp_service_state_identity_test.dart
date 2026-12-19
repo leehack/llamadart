@@ -19,7 +19,7 @@ const _params = ModelParams(
 );
 const _build =
     'llamadart-native-build/1;owner=abc;'
-    'llama.cpp=1579b02545274244eb159d204218d8dfab37baf0;backends=cpu';
+    'llama.cpp=7b923e60af99239b876f33c192b736623ab573cf;backends=cpu';
 
 // Runs the real llama.cpp runtime on the CPU with a synthetic model; the
 // build identity reader stands in for runtimes that predate it.

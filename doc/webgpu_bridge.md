@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.110`.
+Default pinned tag in the example is `v0.1.111`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.110 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.111 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,22 +106,25 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.110';
+  window.__llamadartBridgeAssetsTag = 'v0.1.111';
 </script>
 ```
 
-That release embeds llama.cpp `v1.1.1`, matching the `hook/build.dart` native pin
-(`v1.1.1-6`, both built from upstream llama.cpp `v1.1.1@1579b02545274244eb159d204218d8dfab37baf0`)
-even though the bridge asset tag `v0.1.110` differs from the native runtime tag
-`v1.1.1-6`. Provenance for this immutable consumer artifact: release `487948060`,
-tag commit `4d7008de42e25400ad6a5f2f48f8c2af5e1cdd23`, bridge source
-`b8f17bab56b1c2cbd9573e93e8233bbcb65c64ca`, and manifest SHA-256
-`2470dd65eeff2db3c3b36ba16acd870ce0bc9ca95ad115dcc2e57301a60b5e08`.
+That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
+(`v1.2.0`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
+even though the bridge asset tag `v0.1.111` differs from the native runtime tag
+`v1.2.0`. Provenance for this immutable consumer artifact: release `488825476`,
+tag commit `7bc29d1593ca541c478167f177f61c67626e0bd2`, bridge source
+`290aa74cb80fc63c12fe7241e2d736fc5b9d29ed`, and manifest SHA-256
+`96d1eefb649894eebe3612987fcfdf6461c5a313418f367bca03dc2bff757d6f`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
-The bridge manifest records native release `v1.1.1` as its build source.
-The native rebuild manifest records the same upstream llama.cpp commit.
+The bridge manifest records native release `v1.2.0` as its build source.
+
+With bridge assets `v0.1.111+`, the Wasm Wuffs decoder accepts BMP, GIF, JPEG,
+Netpbm (PNM), PNG, and TGA. PSD, Radiance HDR, and Softimage PIC are no longer
+decoded by the Wasm core.
 
 The loaded core must report literal `thinkingBudgetMultiEnd: true` for a
 template-derived XML budget. Direct and worker generation receive the ordered

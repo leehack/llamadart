@@ -7,7 +7,8 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
-const _v1 = '1579b02545274244eb159d204218d8dfab37baf0';
+const _v120 = '7b923e60af99239b876f33c192b736623ab573cf';
+const _v111 = '1579b02545274244eb159d204218d8dfab37baf0';
 const _v110 = '171527522610996f5f0acf12334e185156ca8f44';
 const _v100 = 'b1b770d90d94cad9e9ea5b993bdbc383a522fb28';
 const _v090 = 'cd959bae99ff4bed22bef2604f45241c09bbb8c8';
@@ -18,15 +19,15 @@ String _identity(String commit, {String suffix = ''}) =>
 
 void main() {
   group('admitsRuntimeBuildIdentity', () {
-    test('admits the exact llama.cpp v1.1.1 commit', () {
-      expect(admitsRuntimeBuildIdentity(_identity(_v1)), isTrue);
+    test('admits the exact llama.cpp v1.2.0 commit', () {
+      expect(admitsRuntimeBuildIdentity(_identity(_v120)), isTrue);
       expect(
-        admitsRuntimeBuildIdentity(_identity(_v1, suffix: 'wrapper=abc;')),
+        admitsRuntimeBuildIdentity(_identity(_v120, suffix: 'wrapper=abc;')),
         isTrue,
       );
       expect(
         admitsRuntimeBuildIdentity(
-          'llamadart-native-build/1;wrapper=abc;llama.cpp=$_v1;',
+          'llamadart-native-build/1;wrapper=abc;llama.cpp=$_v120;',
         ),
         isTrue,
       );
@@ -36,18 +37,19 @@ void main() {
       'missing': null,
       'empty': '',
       'unknown': 'unknown',
-      'another schema': 'llamadart-native-build/2;llama.cpp=$_v1;',
+      'another schema': 'llamadart-native-build/2;llama.cpp=$_v120;',
       'unknown commit': 'llamadart-native-build/1;llama.cpp=unknown;',
-      'dirty': 'llamadart-native-build/1;llama.cpp=$_v1+dirty.123;',
-      'duplicate key': _identity(_v1, suffix: 'llama.cpp=unknown;'),
+      'dirty': 'llamadart-native-build/1;llama.cpp=$_v120+dirty.123;',
+      'duplicate key': _identity(_v120, suffix: 'llama.cpp=unknown;'),
       'duplicate key with the same commit': _identity(
-        _v1,
-        suffix: 'llama.cpp=$_v1;',
+        _v120,
+        suffix: 'llama.cpp=$_v120;',
       ),
-      'unterminated value': 'llamadart-native-build/1;llama.cpp=$_v1',
-      'abbreviated commit': _identity(_v1.substring(0, 12)),
-      'prefix of the commit': _identity('${_v1}0'),
-      'no schema prefix': 'wrapper=abc;llama.cpp=$_v1;',
+      'unterminated value': 'llamadart-native-build/1;llama.cpp=$_v120',
+      'abbreviated commit': _identity(_v120.substring(0, 12)),
+      'prefix of the commit': _identity('${_v120}0'),
+      'no schema prefix': 'wrapper=abc;llama.cpp=$_v120;',
+      'v1.1.1': _identity(_v111),
       'v1.1.0': _identity(_v110),
       'v1.0.0': _identity(_v100),
       'v0.9.0': _identity(_v090),
@@ -74,8 +76,8 @@ void main() {
             allOf(
               startsWith('Model loading needs a llamadart-native runtime'),
               contains(identity),
-              contains('llama.cpp v1.1.1 ($_v1)'),
-              contains('llamadart-native v1.1.1'),
+              contains('llama.cpp v1.2.0 ($_v120)'),
+              contains('llamadart-native v1.2.0'),
             ),
           ),
         ),

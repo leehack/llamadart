@@ -274,6 +274,8 @@ Future<LlamaEngine> _load(String modelPath, {int slots = 1}) async {
     params: ModelParams(
       contextSize: 2048 * slots,
       maxParallelGenerations: slots,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
       preferredBackend: requested == null
           ? GpuBackend.auto
           : GpuBackend.values.byName(requested.toLowerCase()),

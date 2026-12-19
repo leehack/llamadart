@@ -619,12 +619,13 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.110`, which include the
+This llamadart version pins bridge assets `v0.1.111`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.110` bridge assets embed llama.cpp `v1.1.1`, matching the native runtime `v1.1.1-6`.
-  The bridge asset tag differs from the native runtime tag.
+- The pinned `v0.1.111` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0`.
+- The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
+  It no longer decodes PSD, Radiance HDR, or Softimage PIC.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
 - The assets also carry the opt-in image generation files
@@ -634,7 +635,7 @@ staging capability flag, API-version-1 media embedding contract, and
   `fullVaeDecode` in its capability probe.
 - The bridge releases temporary buffers during JS-backed staging and batches
   WebGPU weight uploads to reduce memory use while loading GGUF models.
-- The four llama.cpp Wasm cores are about 13% smaller than in `v0.1.103`.
+- The four llama.cpp Wasm cores are about 9% smaller than in `v0.1.103`.
 - Model metadata reports the vocabulary's BOS and EOS text and the effective
   add-BOS setting, so chat templates render the model's own tokens. See
   [BOS and EOS in llama.cpp templates](../guides/chat-template-and-parsing#bos-and-eos-in-llamacpp-templates).
@@ -657,7 +658,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.110 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.111 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -665,7 +666,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.110';
+  window.__llamadartBridgeAssetsTag = 'v0.1.111';
 </script>
 ```
 

@@ -554,7 +554,7 @@ dart run tool/testing/run_local_e2e.dart --scenario gguf-chat-features-smoke \
   --model-path models/Qwen3.5-0.8B-Q4_K_M.gguf \
   --backend cpu \
   --mmproj-path models/Qwen3.5-0.8B-mmproj-F16.gguf \
-  --image-path test/fixtures/image.png
+  --image-path example/chat_app/web/icons/Icon-192.png
 
 dart run tool/testing/run_local_e2e.dart --scenario tool-result-image-smoke \
   --model-path /path/to/Qwen3VL-2B-Instruct-Q4_K_M.gguf \
@@ -1412,7 +1412,7 @@ Q4_K_M separately with the exact local GGUF and a fresh, empty absolute cache
 directory. Set `LLAMADART_OPENVINO_CACHE` to that directory.
 
 Generate an independent greedy oracle with upstream llama.cpp
-`1579b02545274244eb159d204218d8dfab37baf0` using the same GGUF, CPU, two threads,
+`7b923e60af99239b876f33c192b736623ab573cf` using the same GGUF, CPU, two threads,
 context size 512, seed 1, temperature zero and a completion budget of 16
 tokens. Use an exact token prompt and retain the generated IDs, for example
 from the raw completion endpoint of a pinned `llama-server`. Set
@@ -1717,7 +1717,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5` and `v1.1.1-6`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6` and `v1.2.0`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.
