@@ -947,6 +947,48 @@ Improve setup (#9)
         expect(() => parseReleaseNotesReview(bad), throwsFormatException);
       }
     });
+    test(
+      'right-trims bullet-source text and rejects trailing-space duplicates',
+      () {
+        const heading = '## Release notes bullet sources';
+        const note = 'Clarified the installation instructions.';
+        expect(
+          parseReleaseNotesBulletSources('$heading\n- $through $note \t \n'),
+          {(sha: through, text: note)},
+        );
+        expect(
+          () => parseReleaseNotesBulletSources(
+            '$heading\n- $through $note\n- $through $note  \n',
+          ),
+          throwsFormatException,
+        );
+      },
+    );
+    test('joins a greedily wrapped dash without swallowing the next source', () {
+      const heading = '## Release notes bullet sources';
+      const firstLine = 'Fixed native setup for macOS.';
+      const continuation = '- including offline installation.';
+      final firstRow = '- $through $firstLine';
+      expect(firstRow.length, 72);
+      expect(
+        parseReleaseNotesBulletSources(
+          '$heading\n$firstRow\n$continuation\n- $previous Updated Windows setup.',
+        ),
+        {
+          (sha: through, text: '$firstLine $continuation'),
+          (sha: previous, text: 'Updated Windows setup.'),
+        },
+      );
+      for (final bad in [
+        '$heading\n$firstRow\n\n$continuation',
+        '$heading\n- $through Short wording.\n$continuation',
+      ]) {
+        expect(
+          () => parseReleaseNotesBulletSources(bad),
+          throwsFormatException,
+        );
+      }
+    });
   });
 
   final invalid = <String, String?>{
