@@ -39,7 +39,7 @@ dependencies:
   llamadart_litert_lm_flutter: ^0.31.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.20.2`.
+The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.21.0`.
 The runtime loads dedicated ASR `.litertlm` containers such as Whisper tiny.
 
 ## Requirements and limits
@@ -60,14 +60,10 @@ LiteRT-LM stays in the hook cache and the build warns.
 slices. Apps that also request an x86_64 Simulator slice must exclude x86_64
 for LiteRT-LM builds.
 
-**Gemma constrained decoding.** These iOS artifacts omit the Gemma FST
-constraint provider. Gemma 3/4 and FunctionGemma conversations must use
-constrained decoding disabled, as the Dart adapter already does. Enabling it
-through the native C API fails conversation creation with a null handle and a
-build-time-disabled diagnostic. Ordinary generation, thinking and best-effort
-tool formatting remain available; automatic tool loops and strict structured
-output remain unsupported. On macOS, `LiteRtLm.framework` carries its own
-provider.
+**Gemma constrained decoding.** Native v0.21.0 removes the Gemma FST
+provider on iOS and macOS. On iOS, the Dart adapter keeps native constrained
+conversation decoding disabled for Gemma 3/4 and FunctionGemma. Ordinary
+generation, thinking and best-effort tool formatting remain available.
 
 **Device qualification.** iOS 16.4 is the declared deployment floor, not a
 tested one: the Swift package requires an iOS 16.4 app target, but nothing has
@@ -84,7 +80,7 @@ because its 2,098 MB app limit was below the model's 2.59 GB size.
 LiteRT-LM `v0.20.2` includes the upstream Metal 31-buffer limit patch. The
 owner reproduced the fix in a macOS source build using the native Metal
 delegate. Packaged macOS builds use WebGPU on Metal. Gemma 4 E2B GPU on
-physical iOS devices remains `NOT_RUN` at `v0.20.2`.
+physical iOS devices remains `NOT_RUN` at the `v0.21.0` pin.
 See the [owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 Results and pins:
 [llamadart#2871](https://github.com/leehack/llamadart/issues/2871); open rows:

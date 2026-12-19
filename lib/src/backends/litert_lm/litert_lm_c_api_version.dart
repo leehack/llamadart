@@ -25,10 +25,10 @@ typedef _GetApiVersionDart =
     parts[0] = parts[1] = parts[2] = -1;
     final status = getVersion(parts, parts + 1, parts + 2);
     final (major, minor, patch) = (parts[0], parts[1], parts[2]);
-    if (status != 0 || major != 1 || (minor != 0 && minor != 1) || patch < 0) {
+    if (status != 0 || major != 1 || minor < 0 || minor > 2 || patch < 0) {
       throw LlamaUnsupportedException(
         'LiteRT-LM rejects C API $major.$minor.$patch (version probe status $status). '
-        'Use the packaged litert-lm-native $liteRtLmReleaseTag runtime with supported C API 1.0.x and 1.1.x. '
+        'Use the packaged litert-lm-native $liteRtLmReleaseTag runtime with supported C API 1.0.x, 1.1.x and 1.2.x. '
         'See https://github.com/leehack/llamadart/issues/1677 for the admitted ABI contract. '
         'No legacy engine call was attempted.',
       );
@@ -76,7 +76,7 @@ void requireLiteRtLmLegacyCApi(DynamicLibrary library) {
     throw LlamaUnsupportedException(
       'Native LiteRT-LM C API $version is incompatible with the pre-1.0 bindings. '
       'Use the default LiteRtLmRuntimeClient or LiteRtLmService to select the '
-      'admitted C API 1.0.x or 1.1.x route for the packaged litert-lm-native $liteRtLmReleaseTag '
+      'admitted C API 1.0.x, 1.1.x or 1.2.x route for the packaged litert-lm-native $liteRtLmReleaseTag '
       'runtime, or select a compatible legacy runtime override for these bindings. '
       'See https://github.com/leehack/llamadart/issues/1677 for the admitted ABI contract. '
       'No legacy engine call was attempted.',

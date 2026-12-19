@@ -110,7 +110,7 @@ typedef _TextD = int Function(Pointer<Void>, int, Pointer<Pointer<Utf8>>);
 /// addresses in an owned background scope; its native library and configuration
 /// remain retained until explicit completion.
 final class LiteRtLmV1Runtime {
-  /// Opens a caller-supplied candidate library with C API 1.0.x or 1.1.x.
+  /// Opens a candidate library with C API 1.0.x, 1.1.x or 1.2.x.
   LiteRtLmV1Runtime(
     DynamicLibrary library, {
     LiteRtLmV1CreateRunner? createRunner,

@@ -308,12 +308,12 @@ drive the local image capability pack.
 Inspect the locked Tensor G5, Tensor G6, SM8650 and MT6989 profiles with
 `validation.dart npu-preflight`. They use local Android instrumentation to
 stage a verified model sidecar in app-private storage and record terminal
-placement ABI 1 through the public API on LiteRT-LM `0.20.2`. Preview the
+placement ABI 1 through the public API on LiteRT-LM `0.21.0`. Preview the
 Tensor G6 workflow with
 `run_local_e2e.dart --scenario android-litert-npu-tensor-g6 --dry-run`.
 At `0.20.1-5`, the DDP Pixel 11 Pro harness passed all 17 Tensor G6 cases,
 and G5, SM8650 and MT6989 passed direct owner C ABI probes. Hardware runs
-for all four profiles at `0.20.2` and for MT6991/MT6993 remain `NOT_RUN`.
+for all four public-API profiles at `0.21.0` and for MT6991/MT6993 remain `NOT_RUN`.
 See the [NPU input runbook](../../doc/cross_platform_validation.md#npu-input-preparation).
 
 Exit 0 means this selected run qualified, 1 means failed/incomplete.
