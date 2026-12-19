@@ -238,6 +238,65 @@ class AndroidQualificationStderr {
   }
 }
 
+/// Retains mobile LiteRT GPU stderr for diagnostics on a completed app run.
+class LiteRtGpuStderr {
+  LiteRtGpuStderr._(this._capture, this._reader);
+
+  /// Keeps raw output out of the device result directory and off named files
+  /// during the run, including if the native process crashes.
+  factory LiteRtGpuStderr.capture(Directory temporaryDirectory) {
+    final scratch = temporaryDirectory.createTempSync('validation-stderr-');
+    AndroidQualificationStderr? capture;
+    RandomAccessFile? reader;
+    try {
+      final raw = File(p.join(scratch.path, 'raw'));
+      capture = AndroidQualificationStderr.capture(raw);
+      reader = raw.openSync();
+      scratch.deleteSync(recursive: true);
+      return LiteRtGpuStderr._(capture, reader);
+    } on Object {
+      try {
+        capture?.close();
+      } finally {
+        reader?.closeSync();
+        if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+      }
+      rethrow;
+    }
+  }
+
+  static final _url = RegExp(r'[A-Za-z][A-Za-z0-9+.-]*://[^\s]+');
+  static final _credential = RegExp(
+    r'''\b(?:(?:["']?(?:api[_-]?key|access[_-]?token|token|password|secret|authorization)["']?\s*[:=]\s*)(?:(?:bearer|basic)\s+)?|(?:bearer|basic)\s+)(?:"[^"]*"|'[^']*'|[^\s,;]+)''',
+    caseSensitive: false,
+  );
+  static final _path = RegExp(
+    r'''(?:[A-Za-z]:)?[\\/](?:[^\s\\/:"']+[\\/])+[^\s\\/:"']*''',
+  );
+  static const _limit = 8 * 1024 * 1024;
+
+  final AndroidQualificationStderr _capture;
+  final RandomAccessFile _reader;
+
+  /// Restores stderr and publishes the bounded, redacted artifact.
+  void finish(File output) {
+    try {
+      _capture.close();
+      final length = _reader.lengthSync();
+      if (length > _limit) return;
+      final sanitized = utf8
+          .decode(_reader.readSync(length), allowMalformed: true)
+          .replaceAll(_credential, '[credential redacted]')
+          .replaceAll(_url, '[URL redacted]')
+          .replaceAll(_path, '[path redacted]');
+      final bytes = utf8.encode(sanitized);
+      if (bytes.length <= _limit) output.writeAsBytesSync(bytes, flush: true);
+    } finally {
+      _reader.closeSync();
+    }
+  }
+}
+
 /// Executes only one owned process, persisting raw bytes before parsing/oracles.
 ///
 /// Native controls also arm their own watchdog. This outer deadline kills only
