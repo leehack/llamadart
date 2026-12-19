@@ -1485,8 +1485,9 @@ SM8650/v75) or S25 Ultra (`pa3q-35`, SM8750/v79), and on a Pixel 9 Pro
 
 With the repo Flutter pin and Android SDK, set `JAVA_HOME` to the JDK used by
 Flutter. Download the pinned `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
-from the [owner release][hexagon-release] to a local kit directory. Use a fresh
-qualification staging directory (`.dart_tool/android-llama-cpp-hexagon`).
+from the [owner release][hexagon-release] to a local kit directory. The scenario
+replaces its staging directory (`.dart_tool/android-llama-cpp-hexagon`) after
+verifying the archive.
 
 ```sh
 dart run tool/testing/run_local_e2e.dart --scenario android-llama-cpp-hexagon \

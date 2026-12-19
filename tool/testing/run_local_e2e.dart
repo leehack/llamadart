@@ -334,6 +334,7 @@ List<LocalE2eCommandStep> _androidHexagonSteps(LocalE2eRunContext context) {
         'tool/testing/validation/hexagon.dart',
         archive,
         stage,
+        '--replace',
       ],
       description: 'Stage the verified Android arm64 Hexagon sidecar',
     ),

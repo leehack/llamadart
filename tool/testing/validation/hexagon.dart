@@ -14,16 +14,34 @@ String get androidHexagonArchiveName =>
     'llamadart-native-${androidHexagonSidecar.archive}-$llamaCppTag.tar.gz';
 
 void main(List<String> args) {
-  if (args.length != 2) {
+  final replace = args.length == 3 && args.last == '--replace';
+  if (args.length != 2 && !replace) {
     stderr.writeln(
       'Usage: dart run tool/testing/validation/hexagon.dart '
-      '<sidecar.tar.gz> <staging-directory>',
+      '<sidecar.tar.gz> <staging-directory> [--replace]',
     );
     exitCode = 64;
     return;
   }
-  final bytes = File(args[0]).readAsBytesSync();
-  if (sha256.convert(bytes).toString() != androidHexagonSidecar.sha256) {
+  stageAndroidHexagonArchive(
+    File(args[0]),
+    Directory(args[1]),
+    expectedSha256: androidHexagonSidecar.sha256,
+    replace: replace,
+  );
+  stdout.writeln(
+    'Verified $llamaCppTag Hexagon archive ${androidHexagonSidecar.sha256}',
+  );
+}
+
+void stageAndroidHexagonArchive(
+  File archive,
+  Directory stage, {
+  required String expectedSha256,
+  required bool replace,
+}) {
+  final bytes = archive.readAsBytesSync();
+  if (sha256.convert(bytes).toString() != expectedSha256) {
     throw const FormatException(
       'Hexagon archive does not match the release pin',
     );
@@ -51,9 +69,24 @@ void main(List<String> args) {
       throw FormatException('Hexagon payload digest mismatch: ${entry.key}');
     }
   }
-  final stage = Directory(args[1]);
-  if (stage.existsSync()) {
-    throw const FileSystemException('Hexagon staging directory already exists');
+  final stageType = FileSystemEntity.typeSync(stage.path, followLinks: false);
+  if (stageType != FileSystemEntityType.notFound) {
+    if (!replace || stageType != FileSystemEntityType.directory) {
+      throw FileSystemException(
+        'Cannot replace the Hexagon staging directory',
+        stage.path,
+      );
+    }
+    if (p.isWithin(
+      stage.resolveSymbolicLinksSync(),
+      archive.resolveSymbolicLinksSync(),
+    )) {
+      throw FileSystemException(
+        'The Hexagon archive must be outside the staging directory',
+        stage.path,
+      );
+    }
+    stage.deleteSync(recursive: true);
   }
   final assets = Directory(p.join(stage.path, 'assets', 'llamadart_hexagon'));
   final libraries = Directory(p.join(stage.path, 'jniLibs', 'arm64-v8a'));
@@ -70,7 +103,4 @@ void main(List<String> args) {
   ]) {
     File(p.join(assets.path, p.basename(name))).writeAsBytesSync(files[name]!);
   }
-  stdout.writeln(
-    'Verified $llamaCppTag Hexagon archive ${androidHexagonSidecar.sha256}',
-  );
 }

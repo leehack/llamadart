@@ -5,6 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
@@ -5019,6 +5021,7 @@ dev_dependencies:
         stringContainsInOrder([
           'dart run tool/testing/validation/hexagon.dart',
           hexagon.androidHexagonArchiveName,
+          '--replace',
           'LLAMADART_VALIDATION_HEXAGON_STAGE=',
           'flutter build apk --debug --target integration_test/android_hexagon_qualification_test.dart',
           'LLAMADART_VALIDATION_HEXAGON_STAGE=',
@@ -5053,6 +5056,63 @@ dev_dependencies:
         ),
       );
       expect(stage.existsSync(), isFalse);
+    });
+
+    test('Hexagon restaging replaces files from an earlier run', () {
+      final temporary = Directory.systemTemp.createTempSync('hexagon-stage-');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      const payloads = {
+        'libggml-hexagon.so': 'sidecar',
+        'assets/hexagon/libggml-htp-v75.so': 'skeleton',
+        'HEXAGON-NOTICES.txt': 'notices',
+      };
+      final manifest = jsonEncode({
+        'owner_build_identity': ['llamadart-native-build/1;llama.cpp=abc'],
+        'toolchain_image': 'toolchain',
+        'android_ndk': 'ndk',
+        'hexagon_sdk': 'sdk',
+        'files': {
+          for (final entry in payloads.entries)
+            entry.key: sha256.convert(utf8.encode(entry.value)).toString(),
+          'libllamadart.so': sha256.convert(utf8.encode('core')).toString(),
+        },
+      });
+      final bundle = Archive()
+        ..addFile(ArchiveFile.string('hexagon-assets.json', manifest));
+      for (final entry in payloads.entries) {
+        bundle.addFile(ArchiveFile.string(entry.key, entry.value));
+      }
+      final bytes = gzip.encode(TarEncoder().encode(bundle));
+      final archive = File('${temporary.path}/sidecar.tar.gz')
+        ..writeAsBytesSync(bytes);
+      final stage = Directory('${temporary.path}/stage');
+      void run() => hexagon.stageAndroidHexagonArchive(
+        archive,
+        stage,
+        expectedSha256: sha256.convert(bytes).toString(),
+        replace: true,
+      );
+
+      run();
+      final stagedAssets = '${stage.path}/assets/llamadart_hexagon';
+      final skeleton = File('$stagedAssets/libggml-htp-v75.so')
+        ..writeAsStringSync('changed');
+      final stale = File('$stagedAssets/libggml-htp-v73.so')
+        ..writeAsStringSync('stale');
+      archive.writeAsStringSync('invalid replacement');
+      expect(run, throwsFormatException);
+      expect(stale.existsSync(), isTrue);
+
+      archive.writeAsBytesSync(bytes);
+      run();
+      expect(stale.existsSync(), isFalse);
+      expect(skeleton.readAsStringSync(), 'skeleton');
+      expect(
+        File(
+          '${stage.path}/jniLibs/arm64-v8a/libggml-hexagon.so',
+        ).readAsStringSync(),
+        'sidecar',
+      );
     });
 
     for (final scenario in [
