@@ -3565,6 +3565,14 @@ flat `maxNumTokens` and `modelCache: false` and use `sendMessageStream()` and
 `close()`. The chat smoke records the actual module and Wasm URLs, context
 setting, and cache opt-out.
 
+On Chrome 159 with Qwen3-0.6B on WebAssembly CPU, the empty-assistant
+history control reached the 256-step output limit in all three 0.21.0
+direct JS runs. It recalled `PINE` in the thought stream and emitted no
+visible text. With the same history, sampler and browser, all three 0.20.1
+controls emitted `PINE` in 250 steps. A populated assistant turn recalled
+`CEDAR` on both runtimes. The empty-assistant assertion in
+`litert-lm-web-text-history` remains a qualification blocker for the repin.
+
 The Web bundles available for this run have no speculative drafter. MedGemma
 2 Web weights were unavailable. Safari 27 qualification stays with
 [#2248](https://github.com/leehack/llamadart/issues/2248).

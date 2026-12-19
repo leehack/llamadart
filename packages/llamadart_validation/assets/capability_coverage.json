@@ -911,7 +911,7 @@
         "matrix:Multi-turn ChatSession"
       ],
       "pack": "history",
-      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.21.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests still cover old or missing runtime APIs, typed rejection and reset/cancellation isolation, and the litert-lm-web-text-history local runner compares a pinned JS reference. Media and template parity stay out of scope."
+      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.21.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests still cover old or missing runtime APIs, typed rejection and reset/cancellation isolation, and the litert-lm-web-text-history local runner compares a pinned JS reference. C06.history uses a populated assistant turn. On the locked Qwen3-0.6B Web CPU bundle in Chrome 159, @litert-lm/core@0.21.0 can exhaust the 256-step output limit in the thought stream after an empty assistant turn, with no visible text. The matching 0.20.1 control returned PINE in 250 steps. The local runner retains the empty-assistant qualification assertion (https://github.com/leehack/llamadart/issues/3230). Media and template parity stay out of scope."
     },
     {
       "surfaces": [
