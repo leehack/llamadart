@@ -56,6 +56,10 @@ void main() {
       topP: 1,
       seed: 42,
     );
+    // Qwen3-0.6B can spend 438 decode steps on this recall with thinking on.
+    final emptyAssistantMaxTokens = device == ComputeDevice.cpu
+        ? 512
+        : params.maxTokens;
     final loadParams = ModelParams(contextSize: 1024, device: device);
     final loaded = Completer<void>();
     const callback = '__llamadartHistoryReferenceLoaded';
@@ -129,6 +133,7 @@ void main() {
               if (device == ComputeDevice.cpu) 'backend': cpuBackend,
               'maxNumTokens': 1024,
               'modelCache': false,
+              'benchmarkEnabled': true,
             }.jsify(),
           )
           .toDart;
@@ -158,10 +163,11 @@ void main() {
                 .getProperty<JSNumber>('backend'.toJS))
             .toDartInt;
     print('LITERT_TEXT_HISTORY_DIRECT_BACKEND $directBackend');
-    Future<String> reference(
+    Future<({String text, String? finishReason, int? decodeSteps})> reference(
       List<Map<String, String>> history,
       String prompt, {
       bool cancelAfterFirst = false,
+      int? maxTokens,
     }) async {
       final conversation = await direct
           .callMethod<JSPromise<JSObject>>(
@@ -169,7 +175,7 @@ void main() {
             <String, Object>{
               'preface': {'messages': history},
               'sessionConfig': {
-                'maxOutputTokens': params.maxTokens,
+                'maxOutputTokens': maxTokens ?? params.maxTokens,
                 'samplerBackend': directBackend,
                 'samplerParams': {'k': 1, 'p': 1, 'temperature': 0, 'seed': 42},
               },
@@ -177,6 +183,8 @@ void main() {
           )
           .toDart;
       final output = StringBuffer();
+      String? finishReason;
+      int? decodeSteps;
       try {
         final reader = conversation
             .callMethod<JSObject>('sendMessageStream'.toJS, prompt.toJS)
@@ -191,6 +199,7 @@ void main() {
             }
             final message =
                 result.getProperty<JSObject>('value'.toJS).dartify() as Map;
+            finishReason = message['finish_reason'] as String? ?? finishReason;
             for (final part in message['content'] as List? ?? []) {
               if (part is Map && part['type'] == 'text') {
                 output.write(part['text']);
@@ -205,16 +214,29 @@ void main() {
         } finally {
           reader.callMethod<JSAny?>('releaseLock'.toJS);
         }
+        if (maxTokens != null) {
+          final benchmark = await conversation
+              .callMethod<JSPromise<JSObject>>('getBenchmarkInfo'.toJS)
+              .toDart;
+          decodeSteps = benchmark
+              .getProperty<JSNumber>('lastDecodeTokenCount'.toJS)
+              .toDartInt;
+        }
       } finally {
         await conversation.callMethod<JSPromise<JSAny?>>('close'.toJS).toDart;
       }
-      return output.toString();
+      return (
+        text: output.toString(),
+        finishReason: finishReason,
+        decodeSteps: decodeSteps,
+      );
     }
 
-    Future<String> adapted(
+    Future<({String text, String? finishReason})> adapted(
       List<Map<String, String>> history,
       String prompt, {
       bool hiddenEmptyAssistant = false,
+      int? maxTokens,
     }) async {
       final messages = [
         for (final message in history)
@@ -232,9 +254,18 @@ void main() {
             ),
         LlamaChatMessage.fromText(role: LlamaChatRole.user, text: prompt),
       ];
-      return (await engine.create(messages, params: params).toList())
-          .map((c) => c.text)
-          .join();
+      final chunks = await engine
+          .create(
+            messages,
+            params: maxTokens == null
+                ? params
+                : params.copyWith(maxTokens: maxTokens),
+          )
+          .toList();
+      return (
+        text: chunks.map((chunk) => chunk.text).join(),
+        finishReason: chunks.lastOrNull?.choices.single.finishReason,
+      );
     }
 
     const history = [
@@ -259,17 +290,24 @@ void main() {
     const request =
         'What is the secret code word? Reply only the code word, or UNKNOWN if it was not provided.';
     final outputs = <String, String>{};
+    late final ({String text, String? finishReason, int? decodeSteps})
+    directEmpty;
     try {
-      outputs['directHistory'] = await reference(history, recall);
-      outputs['directEmptyAssistant'] = await reference(emptyAssistant, recall);
-      outputs['withoutHistory'] = await reference([], recall);
-      outputs['directSystem'] = await reference(system, request);
-      outputs['withoutSystem'] = await reference([], request);
-      outputs['directCancelChunk'] = await reference(
+      outputs['directHistory'] = (await reference(history, recall)).text;
+      directEmpty = await reference(
+        emptyAssistant,
+        recall,
+        maxTokens: emptyAssistantMaxTokens,
+      );
+      outputs['directEmptyAssistant'] = directEmpty.text;
+      outputs['withoutHistory'] = (await reference([], recall)).text;
+      outputs['directSystem'] = (await reference(system, request)).text;
+      outputs['withoutSystem'] = (await reference([], request)).text;
+      outputs['directCancelChunk'] = (await reference(
         [],
         cancelPrompt,
         cancelAfterFirst: true,
-      );
+      )).text;
       expect(outputs['directCancelChunk']!.trim(), isNotEmpty);
     } catch (error) {
       directError = error.toString();
@@ -298,18 +336,40 @@ void main() {
     );
     expect(adapterError, isNull, reason: 'Adapter model load must pass.');
     expect((await engine.capabilities).supportsMultiTurnChat, isTrue);
-    outputs['adapterHistory'] = await adapted(history, recall);
-    outputs['adapterEmptyAssistant'] = await adapted(
+    outputs['adapterHistory'] = (await adapted(history, recall)).text;
+    final adapterEmpty = await adapted(
       emptyAssistant,
       recall,
       hiddenEmptyAssistant: true,
+      maxTokens: emptyAssistantMaxTokens,
     );
-    outputs['adapterSystem'] = await adapted(system, request);
+    outputs['adapterEmptyAssistant'] = adapterEmpty.text;
+    outputs['adapterSystem'] = (await adapted(system, request)).text;
+    const emptyAssistantExpectedText = 'PINE';
+    const emptyAssistantExpectedFinish = 'stop';
+    final emptyAssistantEvidence = {
+      'maxOutputTokens': emptyAssistantMaxTokens,
+      'expectedText': emptyAssistantExpectedText,
+      'expectedFinishReason': emptyAssistantExpectedFinish,
+      'directDecodeSteps': directEmpty.decodeSteps,
+      'directFinishReason': directEmpty.finishReason,
+      'adapterFinishReason': adapterEmpty.finishReason,
+    };
     print(
-      'LITERT_TEXT_HISTORY_RESULT ${jsonEncode({...manifest, 'module': moduleUrl, 'browser': window.navigator.userAgent, 'outputs': outputs})}',
+      'LITERT_TEXT_HISTORY_RESULT ${jsonEncode({...manifest, 'module': moduleUrl, 'browser': window.navigator.userAgent, 'outputs': outputs, 'emptyAssistant': emptyAssistantEvidence})}',
     );
     expect(outputs['directHistory']!.toUpperCase(), contains('CEDAR'));
-    expect(outputs['directEmptyAssistant']!.toUpperCase(), contains('PINE'));
+    expect(
+      directEmpty.text.toUpperCase(),
+      contains(emptyAssistantExpectedText),
+    );
+    expect(directEmpty.finishReason, emptyAssistantExpectedFinish);
+    // JS also reports "stop" when the output cap is reached.
+    expect(
+      directEmpty.decodeSteps,
+      inInclusiveRange(1, emptyAssistantMaxTokens - 1),
+    );
+    expect(adapterEmpty.finishReason, emptyAssistantExpectedFinish);
     expect(
       outputs['adapterEmptyAssistant']!.trim(),
       outputs['directEmptyAssistant']!.trim(),

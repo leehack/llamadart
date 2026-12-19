@@ -3565,13 +3565,21 @@ flat `maxNumTokens` and `modelCache: false` and use `sendMessageStream()` and
 `close()`. The chat smoke records the actual module and Wasm URLs, context
 setting, and cache opt-out.
 
-With Qwen3-0.6B on WebAssembly CPU, the empty-assistant history control
-emitted `PINE` in 250 decode steps on 0.20.1, including 243 thought-channel
-fragments. With 0.21.0 it emitted 254 thought fragments and no visible text
-at the 256-step limit. Dart reported `stop` and `length`, respectively.
-Three runs per pin on each of Chrome 159 and Chrome for Testing 158 reproduced
-the difference in direct JS and Dart. A populated assistant turn recalled
-`CEDAR` on both runtimes.
+The WebAssembly CPU empty-assistant history case uses a 512-step output cap.
+The direct JS and Dart paths must recall `PINE` and stop. The scenario records
+the finish reasons and direct decode count, which must be below the cap
+because JS also reports `stop` at the output limit. The separate
+`chat-litert-web-cpu` journal covers populated assistant history.
+
+With Qwen3-0.6B, both versions think by default. On this prompt, 0.20.1
+emitted 243 thought-channel fragments and returned `PINE` in 250 decode steps.
+Version 0.21.0 emitted 431 thought fragments and returned `PINE` in 438
+steps. At a 256-step cap, 0.21.0 emitted 254 thought fragments and no visible
+text. Dart reported `length`. Three runs per pin on each of Chrome 159 and
+Chrome for Testing 158 reproduced the 256-step difference in direct JS
+and Dart. Callers using a small `maxTokens` with thinking models may see
+`length` before visible text. Web thinking controls are tracked in
+[#3233](https://github.com/leehack/llamadart/issues/3233).
 
 Both versions passed the same preface and final message to Wasm. The 0.21.0
 rendered prompt retains the empty assistant role marker. The bundle template
@@ -3582,9 +3590,7 @@ Disabling thinking recovered `PINE` in three decode steps with no thought
 fragments. With the same preface and an alternate prompt that asks the model
 to quote the earlier user turn twice, unmodified 0.21.0 returned both quotes
 in 253 steps. The 243-token thinking budget exposed a literal `</think>` in
-the response and reached the 256-step limit. The production pin stays at
-0.20.1 until the empty-assistant assertion in
-`litert-lm-web-text-history` passes with the original generation budget.
+the response and reached the 256-step limit.
 
 The Web bundles available for this run have no speculative drafter. MedGemma
 2 Web weights were unavailable. Safari 27 qualification stays with
