@@ -86,11 +86,12 @@ flowchart TD
     UrlHint -->|"Anything else"| WebGpu["llama.cpp WebGPU bridge"]
 ```
 
-On LiteRT-LM Web, keep handling `LlamaInferenceException` after
-`cancelGeneration()`. Only the pinned `@litert-lm/core@0.21.0` runtime's exact
-`Task cancelled` error following a cancel request ends normally. Other errors,
-including abort errors, still surface; `Task cancelled` without a cancel request
-also remains a failure.
+On LiteRT-LM Web, a cancel request lets generation end normally when the runtime
+returns a `LiteRtLmError` with code `CANCELLED` or an error with the exact
+message `Task cancelled` from an older runtime. Keep handling
+`LlamaInferenceException` after `cancelGeneration()` because other errors,
+including abort errors, still surface. Both cancellation errors also surface
+when there was no cancel request.
 
 Native targets read the file header (`GGUF` or `LITERTLM`), so a file named
 without a model extension, such as a download cached as `download`, still

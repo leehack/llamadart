@@ -43,8 +43,11 @@ The Chrome smoke records the jsDelivr module and Wasm request URLs.
 
 The adapter uses `close()`, flat `maxNumTokens`, and `sendMessageStream()` on
 0.21.0. It also supports preloads with `delete()`, `mainExecutorSettings`, and
-`sendMessageStreaming()`. Engine creation passes `modelCache: false` so the
-upstream cache never stores raw model URLs. The app's
+`sendMessageStreaming()`. Engine creation selects the context setting using
+the active module's engine config converter export. A constructor preloaded
+without that export receives both fields with the same context size, so its
+runtime can read the field it supports. Engine creation passes
+`modelCache: false` so the upstream cache never stores raw model URLs. The app's
 `llamadart-webgpu-model-cache-v1` remains the model cache.
 
 ## LiteRT-LM termination reporting
