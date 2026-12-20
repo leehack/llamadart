@@ -82,6 +82,17 @@ class ConsumerInstrumentationTest(unittest.TestCase):
         self.inspect(app_classes=verify_apk.INSTRUMENTATION_CLASSES,
                      test_classes=verify_apk.FRAMEWORK_CLASSES | {verify_apk.TEST_CLASS})
 
+    def test_debuggable_app_or_test_manifest_is_rejected(self):
+        for app in (True, False):
+            with self.subTest(app=app), self.assertRaisesRegex(ValueError, "debuggable"):
+                manifest = APP_MANIFEST if app else TEST_MANIFEST
+                if app:
+                    manifest = manifest.replace('<manifest ', '<manifest xmlns:android="' +
+                                                verify_apk.ANDROID[1:-1] + '" ')
+                    manifest = manifest[:-2] + '></manifest>'
+                manifest = manifest.replace('</manifest>', '<application android:debuggable="true"/></manifest>')
+                self.inspect(**{("app_manifest" if app else "test_manifest"): manifest})
+
     def test_each_missing_or_obfuscated_framework_entry_is_rejected(self):
         required = verify_apk.INSTRUMENTATION_CLASSES | verify_apk.FRAMEWORK_CLASSES
         for missing in required:

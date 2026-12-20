@@ -86,6 +86,10 @@ def verify_instrumentation_classes(apk, test_apk, apkanalyzer):
         raise ValueError("Consumer release APK verification requires a separate --test-apk")
     app_manifest, app_package = manifest_identity(analyze(apkanalyzer, "manifest", "print", apk))
     test_manifest, test_package = manifest_identity(analyze(apkanalyzer, "manifest", "print", test_apk))
+    if any(application.get(ANDROID + "debuggable", "false") != "false"
+           for manifest in (app_manifest, test_manifest)
+           for application in manifest.findall("application")):
+        raise ValueError("Consumer release APK pair must not be debuggable")
     declarations = test_manifest.findall("instrumentation")
     if (app_manifest.findall("instrumentation") or len(declarations) != 1 or
             test_package == app_package or declarations[0].get(ANDROID + "targetPackage") != app_package):
@@ -102,7 +106,8 @@ def verify_instrumentation_classes(apk, test_apk, apkanalyzer):
     if TEST_CLASS not in test_classes:
         raise ValueError("Test APK lacks defined MainActivityTest")
     verify_test_annotations(analyze(apkanalyzer, "dex", "code", "--class", TEST_CLASS, test_apk))
-    return {"classes_defined": sorted(INSTRUMENTATION_CLASSES | FRAMEWORK_CLASSES | {TEST_CLASS}),
+    return {"release_manifests_verified": True,
+            "classes_defined": sorted(INSTRUMENTATION_CLASSES | FRAMEWORK_CLASSES | {TEST_CLASS}),
             "runner": runner, "target_package": app_package,
             "test_apk_sha256": hashlib.sha256(test_apk.read_bytes()).hexdigest(),
             "test_runtime_annotations_verified": True}
