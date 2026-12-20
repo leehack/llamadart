@@ -1,6 +1,17 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.35.0
+
+- Document native llama.cpp parallel generation and its Linux x64 NVIDIA L4 qualification on Vulkan and CUDA.
+- Avoid repeated KV transposes and speed up native llama.cpp decode when automatic flash attention resolves to disabled, such as on Adreno OpenCL. Regenerate older auto-fallback state files.
+- Video data sent as image or audio content now fails with a decode error instead of producing an unusable lazy bitmap. [llamadart-native#360](https://github.com/leehack/llamadart-native/issues/360)
+- [Studio](https://github.com/leehack/llamadart/tree/main/packages/llamadart_studio) avoids duplicate Chat prefill during Send after MTP fallback and prewarms the next fresh chat.
+- Aligned the default WebGPU bridge assets to `v0.1.114` for faster decode when automatic flash attention falls back to disabled on WebGPU without subgroups. Regenerate older Web state files saved under that fallback.
+- Update native llama.cpp to v1.2.0-2 to disable KleidiAI SME by default on Android arm64 Tensor G6 for faster Q4_K CPU decode and lower memory use.
+
+Runtime baseline: native llama.cpp `v1.2.0-2` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `77dfdd45c2a784f1c3aa95728d4f4fa4131d90c0b655332fc4cd253f91aad72a`.
+
 ## 0.34.0
 
 - Enable GGUF CPU and Vulkan and LiteRT-LM profiles in GCE validation, add a Linux arm64 CPU target, and fix desktop bundle dry runs.

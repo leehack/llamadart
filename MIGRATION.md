@@ -2,6 +2,14 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.34.x` -> `0.35.0`: Apple companions and llama.cpp state files
+
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.35.0` companions require `llamadart: '>=0.35.0 <0.36.0'`. The llama.cpp
+  companion pins `llamadart-native` `v1.2.0-2`.
+- Regenerate native and Web llama.cpp state files saved when automatic flash
+  attention fell back to disabled.
+
 ## `0.33.x` -> `0.34.0`: Apple companions
 
 - Upgrade core and any installed Apple SwiftPM companions together. The
