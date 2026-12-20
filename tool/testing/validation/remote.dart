@@ -58,6 +58,7 @@ class RemotePlan {
   bool get windows => target == 'gce-windows-cuda';
   bool get gceArm64Cpu => target == 'gce-linux-arm64-cpu';
   bool get ddp => target.startsWith('ddp-');
+  bool get allowsVirtualDevice => settings['allow_virtual_device'] == true;
   bool get mobile => firebase || ddp;
   String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
   String get ddpBucket => 'ddp-$runId';
@@ -112,6 +113,13 @@ class RemotePlan {
     }
     if (!RegExp(r'^[^\s@]+@[^\s@]+$').hasMatch(account)) {
       throw const FormatException('Explicit account email required');
+    }
+    if (settings.containsKey('allow_virtual_device') &&
+        (target != 'ddp-android' ||
+            settings['allow_virtual_device'] is! bool)) {
+      throw const FormatException(
+        'allow_virtual_device requires a boolean in a DDP Android plan',
+      );
     }
     if (json.containsKey('android_staged_model') &&
         (!androidStagedModel ||
@@ -380,7 +388,7 @@ Map<String, dynamic> _safeFailure(Object error, String operation) => {
 
 /// Provider adapter boundary exercised with deterministic fake responses.
 abstract interface class RemoteProvider {
-  Future<void> preflight(RemotePlan plan);
+  Future<Map<String, dynamic>> preflight(RemotePlan plan);
   Future<Map<String, dynamic>> identify(RemotePlan plan, String remoteId);
   Future<Map<String, dynamic>> start(
     RemotePlan plan,
@@ -650,7 +658,7 @@ class RemoteController {
         _requireDdpBudgetRoom(plan);
       }
       await _verifyUpload(plan);
-      await provider.preflight(plan);
+      (state['remote'] as Map).addAll(await provider.preflight(plan));
       plan.validateBudget(now().toUtc());
       if (cancelled) throw StateError('Cancelled before submission');
       state['phase'] = 'SUBMITTING';
@@ -670,11 +678,12 @@ class RemoteController {
           .toIso8601String();
       _save(plan.runId, state);
       started = true;
-      state['remote'] = await provider.start(plan, (remote) {
+      final startedRemote = await provider.start(plan, (remote) {
         (state['remote'] as Map).addAll(remote);
         _save(plan.runId, state);
         if (cancelled) throw StateError('Cancelled during setup');
       });
+      (state['remote'] as Map).addAll(startedRemote);
       state['phase'] = 'RUNNING';
       _save(plan.runId, state);
       final deadline = DateTime.parse(state['deadline'] as String);
@@ -898,19 +907,24 @@ class RemoteController {
     }
 
     if (providerPassed && assertions) _recoverPollingFailure(plan, state);
-    state['qualified'] =
+    final deviceHardware = remote['device_hardware_type'];
+    final passed =
         providerPassed &&
         assertions &&
         state['error'] == null &&
         state['cleanup'] == 'VERIFIED';
+    state['qualified'] = passed && deviceHardware != 'VIRTUAL';
+    if (deviceHardware == 'VIRTUAL') state['packaging_passed'] = passed;
     if (state['collection'] == 'COMPLETE' && state['cleanup'] == 'VERIFIED') {
-      state['phase'] = state['qualified'] == true ? 'COMPLETE' : 'FAILED';
+      state['phase'] = passed ? 'COMPLETE' : 'FAILED';
     }
     File(
       p.join(root.path, plan.runId, 'remote-summary.json'),
     ).writeAsStringSync(
       jsonEncode({
         'qualified': state['qualified'],
+        'device_hardware_type': ?deviceHardware,
+        if (deviceHardware == 'VIRTUAL') 'packaging_passed': passed,
         'provider_passed': providerPassed,
         'assertions_passed': assertions,
         'cleanup': state['cleanup'],
@@ -1201,7 +1215,7 @@ class GcloudProvider implements RemoteProvider {
   }
 
   @override
-  Future<void> preflight(RemotePlan plan) async {
+  Future<Map<String, dynamic>> preflight(RemotePlan plan) async {
     if (plan.ddp) return _ddp.preflight(plan);
     if (Platform.isWindows && !plan.firebase) {
       throw UnsupportedError(
@@ -1312,6 +1326,7 @@ class GcloudProvider implements RemoteProvider {
         );
       }
     }
+    return {};
   }
 
   @override
@@ -1880,7 +1895,7 @@ class DdpProvider implements RemoteProvider {
   }
 
   @override
-  Future<void> preflight(RemotePlan plan) async {
+  Future<Map<String, dynamic>> preflight(RemotePlan plan) async {
     final billing = jsonObject(
       await command(plan, [
         'billing',
@@ -1904,21 +1919,27 @@ class DdpProvider implements RemoteProvider {
         ]),
       ),
     );
-    final platform = plan.mobilePlatform == 'ios' ? 'ios' : 'android';
+    final hardware = device['hardware_type'];
+    final acceptedHardware =
+        hardware == 'PHYSICAL' ||
+        (plan.allowsVirtualDevice && hardware == 'VIRTUAL');
     if (device['id'] != plan.settings['device'] ||
-        device['hardware_type'] != 'PHYSICAL' ||
-        '${device['platform']}'.toLowerCase() != platform ||
+        !acceptedHardware ||
+        '${device['platform']}'.toLowerCase() != plan.mobilePlatform ||
         device['availability'] == 'NONE' ||
         !(device['supportedProducts'] as List? ?? []).whereType<Map>().any(
           (product) => product['product'] == 'AUTOMATION',
         )) {
       throw StateError(
-        'Selected DDP device is not an available physical automation device',
+        'Selected DDP device must be an available ${plan.mobilePlatform} '
+        '${plan.allowsVirtualDevice ? 'physical or virtual' : 'physical'} '
+        'automation device',
       );
     }
     if (await _bucket(plan) != null) {
       throw StateError('DDP result bucket already exists or is not ours');
     }
+    return {'device_hardware_type': hardware};
   }
 
   @override

@@ -728,7 +728,9 @@ Future<Map<String, dynamic>> reassessSavedRun(
     execute: execute,
     offline: true,
   );
-  final providerPassed = savedProviderPassed(plan, state['remote'] as Map);
+  final remote = state['remote'] as Map;
+  final providerPassed = savedProviderPassed(plan, remote);
+  final deviceHardware = remote['device_hardware_type'];
   final result = <String, dynamic>{
     'schema_version': 1,
     'kind': 'offline_reassessment_with_historical_lifecycle',
@@ -738,6 +740,7 @@ Future<Map<String, dynamic>> reassessSavedRun(
         .convert(utf8.encode(jsonEncode(plan.json)))
         .toString(),
     'assertions_passed': assertions,
+    'device_hardware_type': ?deviceHardware,
     'historical': {
       'provider': state['remote'],
       'provider_passed': providerPassed,
@@ -748,6 +751,7 @@ Future<Map<String, dynamic>> reassessSavedRun(
     'qualified':
         assertions &&
         providerPassed &&
+        deviceHardware != 'VIRTUAL' &&
         state['collection'] == 'COMPLETE' &&
         state['cleanup'] == 'VERIFIED' &&
         state['error'] == null,

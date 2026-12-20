@@ -226,6 +226,9 @@ class _Run {
         if (remote['assertions_passed'] != true) {
           gaps.add('collection_assessment_unqualified');
         }
+        if (remote['device_hardware_type'] == 'VIRTUAL') {
+          gaps.add('virtual_device');
+        }
         if (remote['qualified'] != true) gaps.add('remote_run_unqualified');
         if (remote['error'] != null) gaps.add('remote_lifecycle_error');
       } else {

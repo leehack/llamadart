@@ -117,10 +117,11 @@ class FakeProvider implements RemoteProvider {
   }
 
   @override
-  Future<void> preflight(RemotePlan plan) async {
+  Future<Map<String, dynamic>> preflight(RemotePlan plan) async {
     calls.add('preflight');
     await pausePreflight?.future;
     if (preflightFails) throw StateError('quota unavailable');
+    return {};
   }
 
   @override
@@ -1298,6 +1299,93 @@ void main() {
         selected ?? ddpPlan(),
       );
 
+      final virtualSettings = {'allow_virtual_device': true};
+
+      test('refuses a virtual device without explicit opt-in', () async {
+        final fake = _DdpFake(scratch)..deviceHardware = 'VIRTUAL';
+        final state = await run(fake);
+        expect(state['phase'], 'PREFLIGHT_FAILED');
+        expect(fake.submits, 0);
+        expect(fake.bucketExists, false);
+      });
+
+      test('admits a virtual Android automation device with opt-in', () async {
+        final fake = _DdpFake(scratch)..deviceHardware = 'VIRTUAL';
+        final state = await run(
+          fake,
+          selected: ddpPlan(settings: virtualSettings),
+        );
+        expect(state['phase'], 'COMPLETE');
+        expect(fake.submits, 1);
+        expect(state['cleanup'], 'VERIFIED');
+      });
+
+      test(
+        'records virtual hardware and withholds hardware qualification',
+        () async {
+          final fake = _DdpFake(scratch)..deviceHardware = 'VIRTUAL';
+          final control = ddpController(fake.provider());
+          final state = await run(
+            fake,
+            selected: ddpPlan(settings: virtualSettings),
+            control: control,
+          );
+          expect(state['qualified'], false);
+          expect(
+            control.read('qa-ddp')['remote'],
+            containsPair('device_hardware_type', 'VIRTUAL'),
+          );
+          final summary =
+              jsonDecode(
+                    File(
+                      p.join(runs.path, 'qa-ddp', 'remote-summary.json'),
+                    ).readAsStringSync(),
+                  )
+                  as Map;
+          expect(summary, containsPair('device_hardware_type', 'VIRTUAL'));
+          expect(summary, containsPair('qualified', false));
+          expect(summary, containsPair('assertions_passed', true));
+          expect(summary, containsPair('packaging_passed', true));
+        },
+      );
+
+      test(
+        'records physical hardware when the selected device is physical',
+        () async {
+          final fake = _DdpFake(scratch);
+          final state = await run(
+            fake,
+            selected: ddpPlan(settings: virtualSettings),
+          );
+          expect(state['qualified'], true);
+          expect(
+            state['remote'],
+            containsPair('device_hardware_type', 'PHYSICAL'),
+          );
+        },
+      );
+
+      test(
+        'virtual opt-in does not admit unknown hardware or iOS plans',
+        () async {
+          final fake = _DdpFake(scratch)..deviceHardware = 'UNKNOWN';
+          final state = await run(
+            fake,
+            selected: ddpPlan(settings: virtualSettings),
+          );
+          expect(state['phase'], 'PREFLIGHT_FAILED');
+          expect(fake.submits, 0);
+          expect(
+            () => ddpPlan(target: 'ddp-ios', settings: virtualSettings),
+            throwsFormatException,
+          );
+          expect(
+            () => ddpPlan(settings: {'allow_virtual_device': 'true'}),
+            throwsFormatException,
+          );
+        },
+      );
+
       test(
         'records the session ID before polling and reports a verdict',
         () async {
@@ -1865,7 +1953,6 @@ void main() {
         () async {
           for (final change in <void Function(_DdpFake)>[
             (f) => f.billing = false,
-            (f) => f.deviceHardware = 'VIRTUAL',
             (f) => f.platform = 'iOS',
             (f) => f.availability = 'NONE',
             (f) => f.bucketExists = true,

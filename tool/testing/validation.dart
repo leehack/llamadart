@@ -109,6 +109,8 @@ Future<void> main(List<String> arguments) async {
             'kind',
             'run_id',
             'assertions_passed',
+            if (result.containsKey('device_hardware_type'))
+              'device_hardware_type',
             'qualified',
           ])
             key: result[key],
@@ -341,15 +343,21 @@ Future<void> main(List<String> arguments) async {
         } else {
           throw FormatException('Unknown command: $command');
         }
+        final deviceHardware = (state['remote'] as Map)['device_hardware_type'];
         stdout.writeln(
           jsonEncode({
             'phase': state['phase'],
+            'device_hardware_type': ?deviceHardware,
+            if (deviceHardware == 'VIRTUAL')
+              'packaging_passed': state['packaging_passed'],
             'cleanup': state['cleanup'],
             'collection': state['collection'],
             'error': state['error'],
           }),
         );
-        if (state['qualified'] != true) exitCode = 1;
+        if (state['qualified'] != true && state['packaging_passed'] != true) {
+          exitCode = 1;
+        }
       } finally {
         await interrupt.cancel();
         await termination?.cancel();

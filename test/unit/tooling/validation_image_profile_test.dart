@@ -37,7 +37,7 @@ Map<String, dynamic> _copy(Map<String, dynamic> value) =>
 class _PreflightProbe implements RemoteProvider {
   int preflights = 0;
   @override
-  Future<void> preflight(RemotePlan plan) async {
+  Future<Map<String, dynamic>> preflight(RemotePlan plan) async {
     preflights++;
     throw StateError('stop before submission');
   }
