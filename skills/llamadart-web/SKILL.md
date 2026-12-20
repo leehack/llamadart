@@ -243,6 +243,11 @@ Future<void> printBrowserSetupReport() async {
   missing one throws `LlamaStateException` and the runtime stays usable.
   `stateIdentity()` requires bridge assets `v0.1.103+` and identifies the active
   Wasm core and context. Compare it only with another Web identity.
+  Bridge assets `v0.1.114+` change the KV layout when `flashAttention: auto`
+  resolves to disabled on WebGPU without subgroups. A stored identity from
+  the earlier build fails `matches()`. Loading an older state from that
+  fallback into the corrected context throws `LlamaStateException`. Evaluate
+  the prompt again and save a new state.
   `getPerformanceContext()` returns null.
 - LiteRT-LM on the web: preload `@litert-lm/core` and set
   `window.LiteRtLmEngine = module.Engine` and
