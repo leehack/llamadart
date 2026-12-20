@@ -271,7 +271,7 @@ does not by itself provide a transcript contract. For typed transcription, see
   unreadable, empty, or undecodable image or audio file. The error identifies
   the failed part without exposing its local path. Check the file and its
   encoding, then retry the request.
-  With `llamadart-native v1.2.0-1`, video data sent as image or audio content
+  From `llamadart-native v1.2.0-1` onward, video data sent as image or audio content
   also fails with a decode error. Extract image frames before submitting video.
 - The example chat app caps picked image inputs to a `384px` max edge before
   staging them, but direct `LlamaImageContent(...)` usage does not resize media

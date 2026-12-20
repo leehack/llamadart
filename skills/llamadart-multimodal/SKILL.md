@@ -97,7 +97,7 @@ speculative strategies before offering them.
 - Video is not supported. `await engine.supportsVideo` is always `false` and
   `LlamaVideoContent` fails with `LlamaUnsupportedException`; send extracted
   frames as `LlamaImageContent` instead.
-  With `llamadart-native v1.2.0-1`, video data passed as image or audio
+  From `llamadart-native v1.2.0-1` onward, video data passed as image or audio
   content fails with a decode error.
 - Loading a second projector replaces the first. `unloadMultimodalProjector()`
   drops only the projector; `unloadModel()` and `dispose()` also release it.

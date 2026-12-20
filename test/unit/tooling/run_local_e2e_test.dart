@@ -465,6 +465,7 @@ assert path.read_bytes() == b"GGUFfixture"
       'v1.1.1-6',
       'v1.2.0',
       'v1.2.0-1',
+      'v1.2.0-2',
     ]) {
       test('execution forwards $tag and opaque paths as argv', () async {
         var launches = 0;

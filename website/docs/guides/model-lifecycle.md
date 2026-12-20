@@ -547,12 +547,13 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-When upgrading from `llamadart-native v1.2.0` to `v1.2.0-1`, the changed
-runtime build identity makes stored identities fail `matches()`. Evaluate the
-prompt again and save a new state file. In particular, an old file saved with
-`FlashAttention.auto` on a backend that disabled flash attention has a
-different V layout from a new auto-fallback context. Loading it directly with
-`stateLoadFile(...)` throws `LlamaStateException`.
+Upgrading from native `v1.2.0-1` to `v1.2.0-2` changes the patch set and
+the runtime build identity. Stored identities from the earlier build fail
+`matches()`. Evaluate the prompt again and save a new state file.
+
+The earlier `v1.2.0-1` fix changed the V layout when `FlashAttention.auto`
+resolves to disabled. Loading a `v1.2.0` auto-fallback state file directly
+into a newer auto-fallback context throws `LlamaStateException`.
 
 When moving between devices on the same build, the identity can match even
 when the actual KV layout differs. It records the requested flash-attention
