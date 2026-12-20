@@ -2,6 +2,12 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.33.x` -> `0.34.0`: Apple companions
+
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.34.0` companions require `llamadart: '>=0.34.0 <0.35.0'`. The LiteRT-LM
+  companion now pins `litert-lm-native` `v0.21.0-2`.
+
 ## `0.32.x` -> `0.33.0`: llama.cpp v1.2.0 runtime and Apple companions
 
 - Upgrade core and all installed Apple SwiftPM companions together. The
