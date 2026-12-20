@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 // adding a root package dependency would create a dependency cycle.
 // ignore: avoid_relative_lib_imports
 import '../../../packages/llamadart_validation/lib/src/litert_gpu_failure_markers.dart';
+import 'android_consumer.dart';
 import 'bundle.dart';
 import 'image_profile.dart';
 import 'process.dart';
@@ -29,6 +30,46 @@ Future<bool> assessCollectedRun(
   if (offline) _requirePreparedAssessmentDependencies(packageConfig);
   final source = Directory(p.join(run.path, 'remote-results'));
   if (!source.existsSync()) return false;
+  if (plan.consumerVariant case final variant?) {
+    final session = File(p.join(source.path, 'session.json'));
+    if (!session.existsSync()) return false;
+    final savedSession = jsonDecode(session.readAsStringSync()) as Map;
+    final prefix = 'projects/${plan.project}/locations/global/sessions/';
+    final name = savedSession['name'];
+    if (name is! String || !name.startsWith(prefix)) return false;
+    final id = name.substring(prefix.length);
+    if (!RegExp(r'^session-[A-Za-z0-9-]+$').hasMatch(id)) return false;
+    final execution = Directory(
+      p.join(source.path, id, 'job-000', 'execution-000'),
+    );
+    final bundle = Directory(plan.bundle);
+    final receipt = File(p.join(bundle.path, 'bundle-manifest.json'));
+    if (sha256.convert(receipt.readAsBytesSync()).toString() !=
+        plan.json['bundle_sha256']) {
+      return false;
+    }
+    final manifest = jsonDecode(receipt.readAsStringSync()) as Map;
+    final bindingFile = File(p.join(bundle.path, 'consumer', 'binding.json'));
+    final bindingBytes = bindingFile.readAsBytesSync();
+    final files = manifest['files'] as Map;
+    if (sha256.convert(bindingBytes).toString() !=
+        (files['consumer/binding.json'] as Map)['sha256']) {
+      return false;
+    }
+    return assessConsumerExecution(
+      repository,
+      execution,
+      Directory(p.join(run.path, 'report')),
+      variant: variant,
+      device: plan.consumerDevice!,
+      binding: jsonDecode(utf8.decode(bindingBytes)) as Map,
+      appSha: (files['app.apk'] as Map)['sha256'] as String,
+      providerLog: File(p.join(execution.path, 'logcat.txt')),
+      instrumentationLog: File(p.join(execution.path, 'instrument.log')),
+      execute: execute,
+    );
+  }
+
   final xcresults = source
       .listSync(recursive: true, followLinks: false)
       .whereType<Directory>()

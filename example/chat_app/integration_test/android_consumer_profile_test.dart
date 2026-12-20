@@ -130,6 +130,8 @@ void main() {
         await guarded(id, () async {
           final capture = AndroidQualificationStderr.capture(
             File('${output.path}/$id.stderr.log'),
+            // Android's shell collector shares the app external-files group.
+            mode: 416, // 0640
           );
           final engine = LlamaEngine(LlamaBackend());
           try {

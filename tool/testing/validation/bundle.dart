@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 // ignore: avoid_relative_lib_imports
 import '../../../packages/llamadart_validation/lib/src/runtime_environment.dart';
 
+import 'android_consumer.dart';
 import 'process.dart';
 import 'image_profile.dart';
 import 'internal_diagnostic.dart';
@@ -163,7 +164,10 @@ void _requireStagedModel(
             File(p.join(directory.path, 'profile.json')).readAsStringSync(),
           )
           as Map<String, dynamic>;
-  final lock = ios
+  final consumer = androidConsumerVariant(manifest['profile'] as String? ?? '');
+  final lock = consumer != null
+      ? consumerModelLock(consumer)
+      : ios
       ? _iosStagedModelLock(profile)
       : _androidStagedModelLock(profile);
   if (payloads.single != androidStagedModelPayloadFor(lock) ||
@@ -846,6 +850,82 @@ Future<Directory> buildValidationBundle(
   }
 }
 
+/// Admits a prebuilt release pair without invoking the shared debug builder.
+Future<Directory> admitAndroidConsumerBundle(
+  String repository,
+  String output, {
+  required String variant,
+  required String appApk,
+  required String testApk,
+  required String prepared,
+  required String launchReceipt,
+  required String launchInstrumentLog,
+  required String model,
+  required String apkanalyzer,
+  CommandExecutor execute = executeCommand,
+}) async {
+  final profile = consumerBundleProfile(variant);
+  final destination = Directory(p.absolute(output));
+  // Publish only after all copied inputs pass admission.
+  final parent = destination.parent;
+  parent.createSync(recursive: true);
+  if (FileSystemEntity.typeSync(destination.path, followLinks: false) !=
+      FileSystemEntityType.notFound) {
+    throw StateError('Consumer bundle output already exists');
+  }
+  final scratch = parent.createTempSync('.android-consumer-');
+  try {
+    final stage = p.join(
+      prepared,
+      'stage/assets/llamadart_android_qualification',
+    );
+    Directory(p.join(scratch.path, 'consumer')).createSync();
+    for (final (input, member) in [
+      (appApk, 'app.apk'),
+      (testApk, 'test.apk'),
+      (p.join(stage, 'binding.json'), 'consumer/binding.json'),
+      (p.join(stage, 'plan.json'), 'consumer/plan.json'),
+      (
+        p.join(prepared, 'source-inventory.json'),
+        'consumer/source-inventory.json',
+      ),
+      (launchReceipt, 'consumer/launch.json'),
+      (launchInstrumentLog, 'consumer/launch-instrument.log'),
+    ]) {
+      File(input).copySync(p.join(scratch.path, member));
+    }
+    File(
+      p.join(scratch.path, 'profile.json'),
+    ).writeAsStringSync(jsonEncode(profile));
+    final apk = await verifyConsumerApkPair(
+      repository,
+      scratch,
+      apkanalyzer,
+      execute: execute,
+    );
+    File(
+      p.join(scratch.path, 'consumer/apk-verification.json'),
+    ).writeAsStringSync(jsonEncode(apk));
+    await _stageModel(
+      model,
+      scratch,
+      consumerModelLock(variant),
+      'Android consumer',
+    );
+    await writeBundleManifest(
+      scratch,
+      consumerBundleProvenance(scratch, variant),
+    );
+    if (FileSystemEntity.typeSync(destination.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw StateError('Consumer bundle output already exists');
+    }
+    return scratch.renameSync(destination.path);
+  } finally {
+    if (scratch.existsSync()) scratch.deleteSync(recursive: true);
+  }
+}
+
 /// Copies regular files only; symlinks are not portable artifact inputs.
 void copyDirectory(Directory source, Directory destination) {
   destination.createSync(recursive: true);
@@ -883,6 +963,7 @@ Future<void> writeBundleManifest(
     };
   }
   _requireStagedModel(directory, provenance, inventory);
+  _requireConsumerBundle(directory, provenance, inventory);
   File(p.join(directory.path, 'bundle-manifest.json')).writeAsStringSync(
     const JsonEncoder.withIndent(
       '  ',
@@ -936,5 +1017,15 @@ Future<Map<String, dynamic>> verifyBundle(Directory directory) async {
     }
   }
   _requireStagedModel(directory, manifest, files);
+  _requireConsumerBundle(directory, manifest, files);
   return manifest;
+}
+
+void _requireConsumerBundle(Directory directory, Map manifest, Map files) {
+  final consumer = androidConsumerVariant(manifest['profile'] as String? ?? '');
+  if (consumer != null) {
+    requireConsumerReceipts(directory, manifest, files, consumer);
+  } else if (manifest.containsKey(consumerBundleField)) {
+    throw StateError('Consumer release bundle requires a consumer profile');
+  }
 }

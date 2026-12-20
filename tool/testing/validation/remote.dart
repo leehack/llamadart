@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'android_consumer.dart';
 import 'bundle.dart';
 import 'image_profile.dart';
 import 'npu.dart';
@@ -63,6 +64,8 @@ class RemotePlan {
   String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
   String get ddpBucket => 'ddp-$runId';
   bool get androidStagedModel => json['android_staged_model'] == true;
+  String? get consumerVariant => androidConsumerVariant(profile);
+  Map? get consumerDevice => settings['android_consumer_device'] as Map?;
   bool get iosStagedModel => json['ios_staged_model'] == true;
 
   static const firebaseTimeoutMinutes = 20;
@@ -131,6 +134,29 @@ class RemotePlan {
     if (json.containsKey('ios_staged_model') &&
         (!iosStagedModel || target != 'ddp-ios')) {
       throw const FormatException('iOS staged model plans require DDP iOS');
+    }
+    if (consumerVariant != null) {
+      final device = settings['android_consumer_device'];
+      if (target != 'ddp-android' ||
+          !androidStagedModel ||
+          allowsVirtualDevice ||
+          device is! Map ||
+          device.length != 3 ||
+          device['model'] is! String ||
+          !RegExp(
+            r'^[A-Za-z0-9][A-Za-z0-9 ._+()/:-]{0,99}$',
+          ).hasMatch(device['model'] as String) ||
+          device['api'] is! int ||
+          (device['api'] as int) < 29 ||
+          !const {'old', 'modern'}.contains(device['class'])) {
+        throw const FormatException(
+          'Consumer release plans require physical DDP Android, a staged model and an exact model/API/class tuple',
+        );
+      }
+    } else if (settings.containsKey('android_consumer_device')) {
+      throw const FormatException(
+        'Consumer device facts require a consumer release profile',
+      );
     }
     if (!p.isAbsolute(bundle) ||
         !RegExp(
@@ -435,6 +461,11 @@ void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
   if (plan.androidStagedModel != (manifest['android_staged_model'] == true)) {
     throw StateError('Android staged model plan and bundle mismatch');
   }
+  if (plan.consumerVariant != manifest[consumerBundleField] ||
+      (plan.consumerVariant == null &&
+          manifest.containsKey(consumerBundleField))) {
+    throw StateError('Android consumer release plan and bundle mismatch');
+  }
   if (plan.iosStagedModel != (manifest['ios_staged_model'] == true)) {
     throw StateError('iOS staged model plan and bundle mismatch');
   }
@@ -488,6 +519,12 @@ class RemoteController {
   Map<String, dynamic> read(String id) =>
       jsonDecode(_journal(id).readAsStringSync()) as Map<String, dynamic>;
 
+  /// Validates all local dispatch inputs without contacting the provider.
+  Future<void> dryRun(RemotePlan plan) async {
+    plan.validateBudget(now().toUtc());
+    await _verifyUpload(plan);
+  }
+
   Future<void> _verifyUpload(RemotePlan plan) async {
     final bundle = Directory(plan.bundle);
     final manifest = await verifyBundle(bundle);
@@ -495,6 +532,13 @@ class RemoteController {
       throw StateError('Remote runs require a clean committed bundle');
     }
     requireRemoteBundleTarget(plan, manifest);
+    final digest = await sha256
+        .bind(File(p.join(bundle.path, 'bundle-manifest.json')).openRead())
+        .first;
+    if (digest.toString() != plan.json['bundle_sha256']) {
+      throw StateError('Bundle changed after planning');
+    }
+    if (plan.consumerVariant != null) return;
     final profileFile = File(
       p.join(
         bundle.path,
@@ -537,12 +581,6 @@ class RemoteController {
     if (profile['id'] != plan.profile ||
         (!plan.mobile && !_supportsGceProfile(plan, profile))) {
       throw StateError('Profile/backend is incompatible with remote target');
-    }
-    final digest = await sha256
-        .bind(File(p.join(bundle.path, 'bundle-manifest.json')).openRead())
-        .first;
-    if (digest.toString() != plan.json['bundle_sha256']) {
-      throw StateError('Bundle changed after planning');
     }
   }
 
@@ -658,6 +696,16 @@ class RemoteController {
         _requireDdpBudgetRoom(plan);
       }
       await _verifyUpload(plan);
+      if (plan.consumerVariant != null) {
+        final run = Directory(p.join(root.path, plan.runId));
+        Directory(p.join(run.path, 'consumer')).createSync(recursive: true);
+        for (final member in [
+          'bundle-manifest.json',
+          ...consumerReceiptPaths,
+        ]) {
+          File(p.join(plan.bundle, member)).copySync(p.join(run.path, member));
+        }
+      }
       (state['remote'] as Map).addAll(await provider.preflight(plan));
       plan.validateBudget(now().toUtc());
       if (cancelled) throw StateError('Cancelled before submission');
@@ -1784,7 +1832,6 @@ class DdpProvider implements RemoteProvider {
   final Future<void> Function(Duration) delay;
 
   static const _ownerLabel = 'llamadart-validation';
-  static const _androidTest = 'com.example.llamadart_chat_example';
 
   Future<CommandResult> command(
     RemotePlan plan,
@@ -1975,7 +2022,11 @@ class DdpProvider implements RemoteProvider {
     if (owned == null) throw StateError('DDP bucket is missing after creation');
     _ownedBucket(plan, owned);
     record({'bucket_confirmed': true});
-    final stagedModel = (ios ? plan.iosStagedModel : plan.androidStagedModel)
+    final consumer = plan.consumerVariant;
+    final consumerDevice = plan.consumerDevice;
+    final stagedModel = consumer != null
+        ? consumerModelLock(consumer)
+        : (ios ? plan.iosStagedModel : plan.androidStagedModel)
         ? profile['model'] as Map
         : null;
     final stagedPayload = stagedModel == null
@@ -2016,17 +2067,27 @@ class DdpProvider implements RemoteProvider {
       ] else ...[
         '--target-app=gs://$bucket/inputs/app.apk',
         '--test=gs://$bucket/inputs/test.apk',
-        '--test-targets=class=$_androidTest.MainActivityTest',
-        '--test-runner-class=androidx.test.runner.AndroidJUnitRunner',
+        '--test-targets=class=$consumerTestClass',
+        '--test-runner-class=$consumerRunner',
         '--instrumentation-timeout=${minutes}m',
-        if (stagedModel != null) ...[
+        if (consumerDevice != null) ...[
+          '--other-files-to-push=gs://$bucket/inputs/$stagedPayload=$consumerModelDevicePath',
+          '--additional-test-options=stageModel=true,androidQualificationScenario=consumer-cpu,'
+              'androidConsumerDeviceClass=${consumerDevice['class']},'
+              'androidConsumerDeviceModel=${consumerDevice['model']},'
+              'androidConsumerDeviceApi=${consumerDevice['api']}',
+        ] else if (stagedModel != null) ...[
           '--other-files-to-push=gs://$bucket/inputs/$stagedPayload='
               '${androidStagedModelDevicePath(stagedPayload!)}',
           '--additional-test-options=validationStageModelName=${stagedModel['filename']},'
               'validationStageModelSha256=${stagedModel['sha256']},'
               'validationStageModelBytes=${stagedModel['bytes']}',
         ],
-        '--paths-to-pull=${isImageGenerationProfile(profile) ? androidImageProfileDirectory(profile) : androidValidationDirectory}',
+        '--paths-to-pull=${consumer != null
+            ? consumerRunDirectory
+            : isImageGenerationProfile(profile)
+            ? androidImageProfileDirectory(profile)
+            : androidValidationDirectory}',
       ],
     ]);
     record({'submission_attempted': true});

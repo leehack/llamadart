@@ -692,6 +692,15 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {..._studioSourceFiles, ..._validationFiles, ..._pinTableFiles},
     gate: null,
   ),
+  'test/unit/tooling/android_consumer_route_test.dart': (
+    reason:
+        'Uses a temporary Android instrumentation envelope and the binary raw-export decoder.',
+    evidence: {
+      'tool/native/sync_native_release_pins.py':
+          '.md | CHANGELOG | README | find | git archive | git show | website/ @6290783b',
+    },
+    gate: null,
+  ),
   'test/unit/tooling/validation_remote_test.dart': (
     reason: _validationTooling,
     evidence: {

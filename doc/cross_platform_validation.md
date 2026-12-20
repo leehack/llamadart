@@ -877,6 +877,46 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
   See [Android staging](#private-model-staging-for-android-instrumentation)
   and [iOS staging](#private-model-staging-for-ios-xctest-ddp).
 
+### Android full and compact consumer release smoke
+
+Build the two release pairs in separate committed checkouts. Follow the
+[consumer smoke runbook](../packages/llamadart_validation/native/android_qualification/README.md#android-fullcompact-consumer-release-smoke)
+for the locked model, static verification and local release launch. Admit each
+pair with its own preparer output, APKs and launch receipt.
+
+```sh
+dart run tool/testing/validation.dart admit-android-consumer --profile full \
+  --app-apk /path/to/app-release.apk --test-apk /path/to/app-release-androidTest.apk \
+  --prepared /path/to/preparer-output --launch /path/to/launch.json \
+  --launch-log /path/to/launch-instrument.log --model /path/to/LFM2.5-230M-Q4_K_M.gguf \
+  --apkanalyzer /path/to/android-sdk/cmdline-tools/latest/bin/apkanalyzer \
+  --out .dart_tool/validation/bundles/consumer-full
+```
+
+Set `settings.android_consumer_device` in the DDP config to the exact Android
+`Build.MODEL`, integer API and admitted class. For example,
+`{"model":"EXACT_BUILD_MODEL","api":35,"class":"old"}`. Retain the Android build
+fingerprint and CPU ISA evidence with the device admission. The provider's
+catalog display name is insufficient for the Java device check.
+
+```sh
+dart run tool/testing/validation.dart plan --target ddp-android \
+  --config .dart_tool/validation/ddp.json --bundle .dart_tool/validation/bundles/consumer-full \
+  --out .dart_tool/validation/consumer-full-plan.json
+dart run tool/testing/validation.dart run --plan .dart_tool/validation/consumer-full-plan.json --dry-run
+dart run tool/testing/validation.dart run --plan .dart_tool/validation/consumer-full-plan.json
+```
+
+Repeat with `compact` and its own inputs and output paths. These profiles require
+physical DDP Android. The runner pushes the locked GGUF to the consumer smoke's
+shell path, selects `MainActivityTest` explicitly and collects
+`android_qualification/<nonce>` alongside `instrument.log`, `logcat.txt` and
+the provider session receipt. The run directory also retains the source/runtime
+binding, APK hashes and local launch evidence. Assessment checks both public
+CPU cases, decodes the raw export and requires the process log to show the
+same PID launching and finishing without a crash. The remote verdict also
+requires a passing terminal provider result and verified cleanup.
+
 ## Firebase setup, submission and collection
 
 Firebase Test Lab is the legacy physical route; prefer the DDP targets above.

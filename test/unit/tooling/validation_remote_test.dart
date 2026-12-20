@@ -1802,6 +1802,94 @@ void main() {
         );
       });
 
+      const consumerSettings = {
+        'android_consumer_device': {
+          'model': 'SM-A057G',
+          'api': 35,
+          'class': 'old',
+        },
+      };
+
+      test(
+        'consumer plans reject other providers and missing device facts',
+        () {
+          for (final (target, settings) in [
+            ('ddp-android', <String, dynamic>{}),
+            (
+              'ddp-android',
+              {...consumerSettings, 'allow_virtual_device': true},
+            ),
+            (
+              'firebase-android',
+              {
+                ...consumerSettings,
+                'device_model': 'a05s',
+                'device_version': '35',
+              },
+            ),
+          ]) {
+            expect(
+              () => ddpPlan(
+                target: target,
+                settings: settings,
+                profile: 'android-consumer-full',
+                staged: true,
+              ),
+              throwsFormatException,
+            );
+          }
+        },
+      );
+
+      test('consumer submits the separately staged model and exact tuple', () async {
+        final selected = ddpPlan(
+          profile: 'android-consumer-compact',
+          settings: consumerSettings,
+          staged: true,
+        );
+        final fake = _DdpFake(scratch);
+        await fake.ddp().start(selected, (_) {});
+        final submit = fake.calls.singleWhere(
+          (call) => call.contains('submit'),
+        );
+        expect(
+          submit,
+          containsAll([
+            '--flaky-test-attempts=1',
+            '--test-targets=class=com.example.llamadart_chat_example.MainActivityTest',
+            '--test-runner-class=androidx.test.runner.AndroidJUnitRunner',
+            '--other-files-to-push=gs://ddp-qa-ddp/inputs/staged-model.gguf=/data/local/tmp/llamadart-smoke.gguf',
+            '--additional-test-options=stageModel=true,androidQualificationScenario=consumer-cpu,androidConsumerDeviceClass=old,androidConsumerDeviceModel=SM-A057G,androidConsumerDeviceApi=35',
+            '--paths-to-pull=/sdcard/Android/data/com.example.llamadart_chat_example/files/android_qualification',
+          ]),
+        );
+        expect(submit.join(' '), isNot(contains('validationStageModel')));
+      });
+
+      test('consumer plan cannot consume a shared or wrong-profile bundle', () {
+        final selected = ddpPlan(
+          profile: 'android-consumer-full',
+          settings: consumerSettings,
+          staged: true,
+        );
+        final manifest = {
+          'target': 'android',
+          'profile': 'android-consumer-full',
+          'android_staged_model': true,
+        };
+        expect(
+          () => requireRemoteBundleTarget(selected, manifest),
+          throwsStateError,
+        );
+        expect(
+          () => requireRemoteBundleTarget(selected, {
+            ...manifest,
+            'android_consumer_cpu_profile': 'compact',
+          }),
+          throwsStateError,
+        );
+      });
+
       test('an unstaged Android plan pushes no model', () async {
         final fake = _DdpFake(scratch);
         await fake.ddp().preflight(ddpPlan());

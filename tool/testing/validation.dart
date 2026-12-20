@@ -35,7 +35,8 @@ Future<void> main(List<String> arguments) async {
         '  report --out <run-directory>\n'
         '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile|npu-mediatek-mt6989 [--model <file>] [--kit <directory>] [--out <new-json>]\n'
         '  plan --target firebase-android|firebase-ios|ddp-android|ddp-ios|gce-linux-cuda|gce-windows-cuda|gce-linux-arm64-cpu --config <local-json> --bundle <directory> --out <plan.json>\n'
-        '  run --plan <plan.json>\n'
+        '  admit-android-consumer --profile full|compact --app-apk <file> --test-apk <file> --prepared <directory> --launch <json> --launch-log <file> --model <file> --apkanalyzer <file> --out <directory>\n'
+        '  run --plan <plan.json> [--dry-run]\n'
         '  status|collect|cleanup --run-id <id>\n'
         '  reassess --run-id <saved-id> --out <new-directory> (offline, prepared dependencies required)\n'
         '  reconcile --run-id <id> --remote-id <matrix-or-numeric-instance-id>\n'
@@ -50,7 +51,8 @@ Future<void> main(List<String> arguments) async {
       aggregate: command == 'aggregate',
       speech: command == 'speech',
       voice: command == 'voice',
-      build: command == 'build',
+      dryRun: command == 'build' || command == 'run',
+      consumer: command == 'admit-android-consumer',
     );
     if (options.containsKey('internal-diagnostic-run-id') &&
         command != 'build') {
@@ -167,6 +169,20 @@ Future<void> main(List<String> arguments) async {
       stdout.writeln(encoded);
       // No hardware execution means no qualification, even if inputs match.
       exitCode = report['dispatch_allowed'] == true ? 0 : 1;
+    } else if (command == 'admit-android-consumer') {
+      final bundle = await admitAndroidConsumerBundle(
+        root,
+        required('out'),
+        variant: required('profile'),
+        appApk: required('app-apk'),
+        testApk: required('test-apk'),
+        prepared: required('prepared'),
+        launchReceipt: required('launch'),
+        launchInstrumentLog: required('launch-log'),
+        model: required('model'),
+        apkanalyzer: required('apkanalyzer'),
+      );
+      stdout.writeln('Bundle: ${bundle.path}');
     } else if (command == 'build') {
       final dryRun = options.containsKey('dry-run');
       final bundle = await buildValidationBundle(
@@ -295,6 +311,9 @@ Future<void> main(List<String> arguments) async {
       };
       final plan = RemotePlan(json);
       plan.validateBudget(DateTime.now().toUtc());
+      if (plan.consumerVariant != null) {
+        requireRemoteBundleTarget(plan, manifest);
+      }
       File(required('out')).writeAsStringSync(
         const JsonEncoder.withIndent('  ').convert(json),
         flush: true,
@@ -324,6 +343,13 @@ Future<void> main(List<String> arguments) async {
             jsonDecode(File(required('plan')).readAsStringSync())
                 as Map<String, dynamic>,
           );
+          if (options.containsKey('dry-run')) {
+            await controller.dryRun(plan);
+            stdout.writeln(
+              'Dry run: verified ${plan.profile} bundle for ${plan.target}; no remote resources created',
+            );
+            return;
+          }
           state = await controller.run(plan);
         } else if ([
           'status',
@@ -375,7 +401,8 @@ Map<String, String> _options(
   bool aggregate = false,
   bool speech = false,
   bool voice = false,
-  bool build = false,
+  bool dryRun = false,
+  bool consumer = false,
 }) {
   final allowed = coverage || aggregate
       ? {
@@ -388,6 +415,18 @@ Map<String, String> _options(
       ? {'pack', 'backend', 'out', 'model', 'projector', 'tokenizer', 'cache'}
       : voice
       ? {'out', 'cache', 'chat-model', 'chat-profile'}
+      : consumer
+      ? {
+          'profile',
+          'app-apk',
+          'test-apk',
+          'prepared',
+          'launch',
+          'launch-log',
+          'model',
+          'apkanalyzer',
+          'out',
+        }
       : {
           'team',
           'target',
@@ -406,7 +445,7 @@ Map<String, String> _options(
         };
   final options = <String, String>{};
   for (var i = 0; i < args.length; i++) {
-    if (build && args[i] == '--dry-run') {
+    if (dryRun && args[i] == '--dry-run') {
       if (options.containsKey('dry-run')) {
         throw const FormatException('Unknown/duplicate option: dry-run');
       }

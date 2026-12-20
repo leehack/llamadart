@@ -327,6 +327,19 @@ model-free release pipeline pair), using an explicitly selected
 or zero executed tests is not a launch result. Keep this evidence separate from
 the model/device qualification below.
 
+For the maintained DDP route, save the raw `am instrument -w -r` result and a
+`launch.json` receipt with `kind: "consumer-pair"`, `build_mode: "release"`,
+`app_apk_sha256`, `test_apk_sha256`, `instrument_log_sha256` and
+`device_build` (the local device fingerprint). Set `test_class` to
+`com.example.llamadart_chat_example.MainActivityTest` and `component` to
+`com.example.llamadart_chat_example.test/androidx.test.runner.AndroidJUnitRunner`.
+A separately built model-free release control uses
+`kind: "model-free-release-pipeline"`, its own APK hashes, a full
+`source_commit`, and its distinct `test_target`. Keep both the raw launch result
+and the receipt with the pair. See the
+[DDP consumer route](../../../../doc/cross_platform_validation.md#android-full-and-compact-consumer-release-smoke)
+for admission and dispatch commands.
+
 Run **both APK pairs on both admitted device classes**, zero flaky retries.
 Before dispatch, freeze exact old/modern device model, API, build and CPU/ISA
 facts and record why the old device has lower ISA support. The operator supplies:
