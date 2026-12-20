@@ -209,10 +209,16 @@ void main() {
     Future<
       (_PrefixBackend, ModelHubController, ChatWorkspaceController, String)
     >
-    mtpWorkspace(LlamaUnsupportedException? failure) async {
+    mtpWorkspace(
+      LlamaUnsupportedException? failure, {
+      StudioConversationStore? conversationStore,
+    }) async {
       final backend = _PrefixBackend()..speculativeFailure = failure;
       final (port, assets) = await createPort(backend);
-      final (hub, chat, shell, _) = await _prefixWorkspace(port);
+      final (hub, chat, shell, _) = await _prefixWorkspace(
+        port,
+        conversationStore: conversationStore,
+      );
       await shell.updateSettings(
         (s) => s.copyWith(speculativeMode: StudioSpeculativeMode.mtp),
       );
@@ -259,6 +265,46 @@ void main() {
       ]);
       final reloadedReply = chat.state.activeConversation!.activeBranch.last;
       expect(reloadedReply.speculativeFallbackNotice, isNull);
+    });
+
+    test('rearms prefill only after a warm Send completes', () async {
+      final store = _GatedConversationStore();
+      final (backend, _, chat, _) = await mtpWorkspace(
+        mtpFailure,
+        conversationStore: store,
+      );
+      await chat.sendMessage('Hello!');
+      expect(backend.preparations, 0);
+
+      await chat.createConversation();
+      await backend.started.future.timeout(const Duration(seconds: 2));
+      expect(backend.preparations, 1);
+
+      store.delayNextSave = true;
+      final send = chat.sendMessage('Again.');
+      final int whileSubmitting;
+      try {
+        await store.saveEntered.future.timeout(const Duration(seconds: 2));
+        expect(chat.state.isSubmitting, isTrue);
+        expect(chat.state.activeConversation!.activeBranch, isEmpty);
+        await Future<void>.delayed(Duration.zero);
+        whileSubmitting = backend.preparations;
+      } finally {
+        store.releaseSave.complete();
+        await send;
+      }
+
+      final afterSend = backend.preparations;
+      await chat.createConversation();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        (
+          whileSubmitting: whileSubmitting,
+          afterSend: afterSend,
+          inNextChat: backend.preparations - afterSend,
+        ),
+        (whileSubmitting: 1, afterSend: 1, inNextChat: 1),
+      );
     });
 
     test('does not prepare while MTP decoding works', () async {
@@ -1213,13 +1259,16 @@ Future<
     SkillRegistry,
   )
 >
-_prefixWorkspace(DirectLlamaInferencePort port) async {
+_prefixWorkspace(
+  DirectLlamaInferencePort port, {
+  StudioConversationStore? conversationStore,
+}) async {
   final kv = InMemoryKeyValueStore();
   final shell = StudioShellController(keyValueStore: kv);
   final skills = SkillRegistry(keyValueStore: kv);
   final storage = FakeStudioStoragePort();
   final chat = ChatWorkspaceController(
-    conversationStore: KeyValueConversationStore(kv),
+    conversationStore: conversationStore ?? KeyValueConversationStore(kv),
     inferencePort: port,
     shellController: shell,
     skillRegistry: skills,
@@ -1253,6 +1302,24 @@ _prefixWorkspace(DirectLlamaInferencePort port) async {
   await skills.initialize();
   await chat.initialize();
   return (hub, chat, shell, skills);
+}
+
+class _GatedConversationStore extends KeyValueConversationStore {
+  _GatedConversationStore() : super(InMemoryKeyValueStore());
+
+  bool delayNextSave = false;
+  final saveEntered = Completer<void>();
+  final releaseSave = Completer<void>();
+
+  @override
+  Future<void> save(StudioConversation conversation) async {
+    if (delayNextSave) {
+      delayNextSave = false;
+      saveEntered.complete();
+      await releaseSave.future;
+    }
+    await super.save(conversation);
+  }
 }
 
 class _MetricsBackend extends FakeSpeculativeFallbackBackend
