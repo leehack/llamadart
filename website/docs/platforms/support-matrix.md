@@ -33,7 +33,7 @@ unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 | Platform | GGUF backends | LiteRT-LM backends | Minimum OS | Speech to text | Text to speech | Decision models | Image generation (Preview) | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Android (arm64, x64) | CPU by default; Vulkan experimental, [Qualcomm and Imagination proprietary drivers excluded](./known-platform-issues#android); OpenCL opt-in on supported Adreno GPUs; [Qualcomm Hexagon HTP opt-in on arm64](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64) (experimental, device and teardown evidence in the guide) | CPU, GPU ([Qwen3.5 0.8B int8 refused on Pixel 9 Pro](./known-platform-issues#android)), [NPU on arm64 with placement ABI 1](../guides/android-npu) | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Untested | arm64 CPU; validated on Pixel 9 Pro, Galaxy S24 and A53 | Supported |
-| iOS (arm64, arm64 simulator, x86_64 simulator) | CPU, Metal; on a simulator the GPU cannot run llama.cpp's Metal kernels, so it uses the CPU and `ComputeDevice.gpu` throws ([#950](https://github.com/leehack/llamadart/issues/950)) | CPU, GPU; none on the x86_64 simulator | iOS 16.4 deployment target; LiteRT-LM run on devices only on iOS 18.3.2 to 26.5.2 | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | Metal, iOS 16.4; validated on iPhone 16 Pro and SE 3; `vaeDirectConvolution: true` throws on Metal ([#1044](https://github.com/leehack/llamadart/issues/1044)) | Supported |
+| iOS (arm64, arm64 simulator, x86_64 simulator) | CPU, Metal; on a simulator the GPU cannot run llama.cpp's Metal kernels, so it uses the CPU and `ComputeDevice.gpu` throws ([#950](https://github.com/leehack/llamadart/issues/950)) | CPU, GPU; none on the x86_64 simulator | iOS 16.4 deployment target; LiteRT-LM tested on physical devices on iOS 18.3.2, 26.5.2 and 27.2 | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS | Untested | Metal, iOS 16.4; validated on iPhone 16 Pro and SE 3; `vaeDirectConvolution: true` throws on Metal ([#1044](https://github.com/leehack/llamadart/issues/1044)) | Supported |
 | macOS (arm64, x86_64) | CPU, Metal; on x86_64, Rosetta included, `auto` uses the CPU because Metal returns garbled output on Intel Macs with AMD GPUs ([#1597](https://github.com/leehack/llamadart/issues/1597)) | arm64: CPU, GPU; x86_64: none ([litert-lm-native#72](https://github.com/leehack/litert-lm-native/issues/72)) | macOS 14.0 (Flutter) | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Validated on Metal and CPU | Metal, macOS 13.3; validated on arm64 | Supported |
 | Linux (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA, HIP opt-in; [experimental OpenVINO NPU opt-in](../guides/backend-selection#openvino-npu-on-linux-x64), Intel hardware qualification pending [#2554](https://github.com/leehack/llamadart/issues/2554) | arm64: CPU; x64: CPU, explicit GPU | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Untested | CPU or Vulkan; x64 needs AVX2; validated on x64 (CPU, NVIDIA L4) | Supported |
 | Windows (arm64, x64) | CPU, Vulkan; BLAS opt-in; x64: CUDA opt-in | x64: CPU, explicit GPU (Qwen3-0.6B and Gemma 4 E2B run on an NVIDIA L4 over Direct3D 12, GRID 596.86, runtime `v0.19.1-5`; [details](./known-platform-issues#linux-and-windows)); arm64: none | Not set by llamadart | Qwen3-ASR (GGUF); LiteRT-LM ASR on x64 | Qwen3-TTS; LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro, VoxCPM2 | Untested | x64 CPU or Vulkan, needs AVX2; validated on Windows Server 2022 (CPU, NVIDIA L4) | Supported |
@@ -369,7 +369,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-1` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-2` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -381,7 +381,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.2.0` and
-`litert-lm-native` tag `v0.21.0-1` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-2` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0`
 XCFramework.
@@ -389,8 +389,11 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-published native v0.21.0-1 (owner `872f8e2a` / upstream `a38b9962`) with C API 1.2.0.
-The v0.21.0-1 bundles omit the removed Gemma FST provider.
+published native v0.21.0-2 (owner `a37a1572` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-2 bundles omit the removed Gemma FST provider. Android arm64
+and x64 are built for API 28. The pinned runtime loads and runs the
+full Qwen3-0.6B CPU chat profile on an Android 10 (API 29) arm64 emulator.
+[Android 10 verification](https://github.com/leehack/llamadart/issues/2874#issuecomment-7881490477).
 On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
 throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.
 `ComputeDevice.auto` retries on the CPU. [#2946](https://github.com/leehack/llamadart/issues/2946),

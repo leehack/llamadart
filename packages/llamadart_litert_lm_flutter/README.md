@@ -39,7 +39,7 @@ dependencies:
   llamadart_litert_lm_flutter: ^0.33.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.21.0-1`.
+The Apple SwiftPM manifest pins `leehack/litert-lm-native@v0.21.0-2`.
 The runtime loads dedicated ASR `.litertlm` containers such as Whisper tiny.
 
 ## Requirements and limits

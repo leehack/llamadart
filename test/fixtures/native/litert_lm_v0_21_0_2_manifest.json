@@ -1,0 +1,1272 @@
+{
+  "abi": {
+    "asrBridge": 1,
+    "streamProxyCallback": 2,
+    "upstreamC": "c/engine.h"
+  },
+  "artifacts": [
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "libLiteRtLm.so",
+      "path": "bin/android/arm64/libLiteRtLm.so",
+      "platform": "android",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "907993a42bbcfee4c20f99d572c1a6e8740ee3276a444a64baae28ee10c23c1f",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "fileName": "libwebgpu_dawn.so",
+      "path": "bin/android/arm64/libwebgpu_dawn.so",
+      "platform": "android",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "libLiteRtLm.so",
+      "path": "bin/android/x64/libLiteRtLm.so",
+      "platform": "android",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "e65b1f8b4a35ccb4a2fbe6465d4a3b09754f550d248dd4c3f3554ac9bd62e885",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "fileName": "libwebgpu_dawn.so",
+      "path": "bin/android/x64/libwebgpu_dawn.so",
+      "platform": "android",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "fcfb9a0b902f7dd3f81f01295f381c10b22a2d5774f95ee0db813f284a0ab087",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "CLiteRTLM",
+      "path": "bin/ios/arm64/CLiteRTLM.framework/CLiteRTLM",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "6350484ce91fb1ab8d68ea78b90e806eac92274f06173deb15764df321403af6",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "Info.plist",
+      "path": "bin/ios/arm64/CLiteRTLM.framework/Info.plist",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "5873179cbb12c31c333fcbbac89d0f15c93e9befff03a32167f597e97d2fc5ae",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "Info.plist",
+      "path": "bin/ios/arm64/LiteRtLm.framework/Info.plist",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "c37c410a689a5450505826a0ad324404a5974166489c7727b98fbbdc71fc900a",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "LiteRtLm",
+      "path": "bin/ios/arm64/LiteRtLm.framework/LiteRtLm",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "dc1c27c110d5757e1f13d1a136792f875f94c36b263e310e80eab016df939ce7",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "libLiteRtLm.dylib",
+      "path": "bin/ios/arm64/libLiteRtLm.dylib",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "dd15b2ffad848758900fae3d73be71d05d7d55bb8507ab92f4b0194528cca70f",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "fileName": "CLiteRTLM",
+      "path": "bin/ios/arm64-sim/CLiteRTLM.framework/CLiteRTLM",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "3206ca22c03d8ca9334ef1058e5e8e719564d2145ddff15c29ad7a409ed27a45",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "fileName": "Info.plist",
+      "path": "bin/ios/arm64-sim/CLiteRTLM.framework/Info.plist",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "154d84161580ebee24030cb901d816f43edecee78b829feb942c98a7eb39b584",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "fileName": "Info.plist",
+      "path": "bin/ios/arm64-sim/LiteRtLm.framework/Info.plist",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "025b44d8381f1346b86c57dadb6b9a1db39192c815e890ab8e04b39058135567",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "fileName": "LiteRtLm",
+      "path": "bin/ios/arm64-sim/LiteRtLm.framework/LiteRtLm",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "509d4e0a4c6e7262b5e3d9b82cde6b41b6c7d840f6683bbda9b3358232e13c44",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "fileName": "libLiteRtLm.dylib",
+      "path": "bin/ios/arm64-sim/libLiteRtLm.dylib",
+      "platform": "ios",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "bc5bd34ade94e59206a3cea2fba4ccb5c9dd065f281778775c5a405fda4d372c",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "libLiteRtLm.so",
+      "path": "bin/linux/arm64/libLiteRtLm.so",
+      "platform": "linux",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "fbdb448026751ef46b8351aa54d46ec62737dd32495783b8867354dcf72cbec3",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "fileName": "libwebgpu_dawn.so",
+      "path": "bin/linux/arm64/libwebgpu_dawn.so",
+      "platform": "linux",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "94d28a81d315c95c801c3af5ca9492d6156cd86beac602adf3a40d273ad1da2b",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "libLiteRtLm.so",
+      "path": "bin/linux/x64/libLiteRtLm.so",
+      "platform": "linux",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "ef1cbedfb2176750bf7a4cc0a15388eaa41599a6360f73869574187b9c946314",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "fileName": "libwebgpu_dawn.so",
+      "path": "bin/linux/x64/libwebgpu_dawn.so",
+      "platform": "linux",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "5a580dad39418377e75a79e01501ca001611223c1b2f4f844ae6a16c372db0cc",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "libCLiteRTLM_mac.dylib",
+      "path": "bin/macos/arm64/libCLiteRTLM_mac.dylib",
+      "platform": "macos",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "8fde094d7a7f4eac06c5602e61b8f5587beabf0278f98f59348030226c281052",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "fileName": "libLiteRtLm.dylib",
+      "path": "bin/macos/arm64/libLiteRtLm.dylib",
+      "platform": "macos",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "4be9768959d8103132b0547c688f6d1981361ac327ff569606ab27c045686256",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "fileName": "libwebgpu_dawn.dylib",
+      "path": "bin/macos/arm64/libwebgpu_dawn.dylib",
+      "platform": "macos",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "b8d1fe558c84f31b596e67d030abf3d05dd0fa03e608cb50ed4797661b3b56ea",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "LiteRtLm.dll",
+      "path": "bin/windows/x64/LiteRtLm.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "5f82229718cce7aa3fd9d3efb19462ae1e06317eb7290701fc3dc8d7bf4610c6",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "dxcompiler.dll",
+      "path": "bin/windows/x64/dxcompiler.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "b86a738ece4c05dbe2d9bbb29668a2ccb28a0740773c9b027cdc61e8d07b4d75",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "dxil.dll",
+      "path": "bin/windows/x64/dxil.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "058f2f52a680c38b223a5615b7df969def21f77e577562e5099d971dede992de",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "msvcp140.dll",
+      "path": "bin/windows/x64/msvcp140.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "59d325227321d52b9a523ea401ce6787a5d59f78229a0ff3a6f124e5d3445685",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "vcruntime140.dll",
+      "path": "bin/windows/x64/vcruntime140.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "eb1ee979bf02324712346e5bdbfc59c785388bc50d18cc2688aae4b0734915a0",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "vcruntime140_1.dll",
+      "path": "bin/windows/x64/vcruntime140_1.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "a14b4a42a2c6df04d6d53a8340816023d953406f7f3d94996c7cab30c414ff63",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": "x64",
+      "fileName": "vcruntime140_threads.dll",
+      "path": "bin/windows/x64/vcruntime140_threads.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "44a0a0b925242699f2b31bf40a43b54ab3513584dfe7869521d1983e40ea1f06",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "fileName": "webgpu_dawn.dll",
+      "path": "bin/windows/x64/webgpu_dawn.dll",
+      "platform": "windows",
+      "releaseTag": "v0.21.0-2",
+      "runtime": "native",
+      "sha256": "8b694074db202ecc19a68a7e683f3d296b6ccdc75130fb42d6e2b03f6588070f",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "CLiteRTLM.xcframework.zip",
+      "path": "dist/official/v0.21.0/CLiteRTLM.xcframework.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "1bc82b9f478bd4dff4435adf8c23ebf499aa1891c44240a79476b916c7fa5ec5",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "CLiteRTLM_mac.xcframework.zip",
+      "path": "dist/official/v0.21.0/CLiteRTLM_mac.xcframework.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "66eaa42dd57674203788a013d002fc6ac16da82a2608b84ebe25f98ac5da224e",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert_lm_c_api-1.2.0.zip",
+      "path": "dist/official/v0.21.0/litert_lm_c_api-1.2.0.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "798d425d570e70a2d505e64e22658cd7791cbc449259e2b40b15c0268faf03b7",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert_lm_main.android_x86_64",
+      "path": "dist/official/v0.21.0/litert_lm_main.android_x86_64",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "c83316e2836a655648ca183422b250abd5706f3b67e1bab8cc0415bf13cc131c",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert_lm_main.linux_x86_64",
+      "path": "dist/official/v0.21.0/litert_lm_main.linux_x86_64",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "4153ca67e45e42cfa706c436b9bb03f673404daaf44b28169b5fddc5c2f6be75",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert-lm-native-apple-CLiteRTLM-xcframework-v0.21.0-2.zip",
+      "path": "dist/spm/v0.21.0-2/litert-lm-native-apple-CLiteRTLM-xcframework-v0.21.0-2.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "3d3d85b4d605d90e4ecda78b725e02cbed9609ce42244c44e2fb050a0b798f77",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.21.0-2.zip",
+      "path": "dist/spm/v0.21.0-2/litert-lm-native-apple-CLiteRTLMMac-xcframework-v0.21.0-2.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "25990a7ab6ef2bd8873af734781d5811317293c7583f97c223132815fd995743",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [],
+      "arch": null,
+      "fileName": "litert-lm-native-apple-LiteRtLm-xcframework-v0.21.0-2.zip",
+      "path": "dist/spm/v0.21.0-2/litert-lm-native-apple-LiteRtLm-xcframework-v0.21.0-2.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "8e9c17578bfe78eb2ffc4c1dd7d9069624615de1fa1223e901352ed36c41f11a",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": null,
+      "fileName": "litert-lm-native-apple-WebgpuDawn-xcframework-v0.21.0-2.zip",
+      "path": "dist/spm/v0.21.0-2/litert-lm-native-apple-WebgpuDawn-xcframework-v0.21.0-2.zip",
+      "platform": null,
+      "releaseTag": "v0.21.0-2",
+      "runtime": "archive",
+      "sha256": "e3cabb700bf6684a3d3a5a091edcd03b49ec71ec125d21541c6ce204c68ba3e7",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+      "upstreamTag": "v0.21.0"
+    }
+  ],
+  "capabilities": {
+    "asr": true,
+    "officialUpstreamAssets": true,
+    "streamChunkAccessors": true,
+    "streaming": true,
+    "textGeneration": true
+  },
+  "native": {
+    "commit": "a37a157247e2198df78d6ddc41b8751ffdfa31c7",
+    "repository": "leehack/litert-lm-native"
+  },
+  "package": "litert-lm-native",
+  "platforms": [
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "artifactPaths": [
+        "bin/android/arm64/libLiteRtLm.so",
+        "bin/android/arm64/libwebgpu_dawn.so"
+      ],
+      "platform": "android",
+      "releaseAsset": "litert-lm-native-runtime-android-arm64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "artifactPaths": [
+        "bin/android/x64/libLiteRtLm.so",
+        "bin/android/x64/libwebgpu_dawn.so"
+      ],
+      "platform": "android",
+      "releaseAsset": "litert-lm-native-runtime-android-x64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64",
+      "artifactPaths": [
+        "bin/ios/arm64/CLiteRTLM.framework/CLiteRTLM",
+        "bin/ios/arm64/CLiteRTLM.framework/Info.plist",
+        "bin/ios/arm64/LiteRtLm.framework/Info.plist",
+        "bin/ios/arm64/LiteRtLm.framework/LiteRtLm",
+        "bin/ios/arm64/libLiteRtLm.dylib"
+      ],
+      "platform": "ios",
+      "releaseAsset": "litert-lm-native-runtime-ios-arm64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [],
+      "arch": "arm64-sim",
+      "artifactPaths": [
+        "bin/ios/arm64-sim/CLiteRTLM.framework/CLiteRTLM",
+        "bin/ios/arm64-sim/CLiteRTLM.framework/Info.plist",
+        "bin/ios/arm64-sim/LiteRtLm.framework/Info.plist",
+        "bin/ios/arm64-sim/LiteRtLm.framework/LiteRtLm",
+        "bin/ios/arm64-sim/libLiteRtLm.dylib"
+      ],
+      "platform": "ios",
+      "releaseAsset": "litert-lm-native-runtime-ios-arm64-sim-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "artifactPaths": [
+        "bin/linux/arm64/libLiteRtLm.so",
+        "bin/linux/arm64/libwebgpu_dawn.so"
+      ],
+      "platform": "linux",
+      "releaseAsset": "litert-lm-native-runtime-linux-arm64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "artifactPaths": [
+        "bin/linux/x64/libLiteRtLm.so",
+        "bin/linux/x64/libwebgpu_dawn.so"
+      ],
+      "platform": "linux",
+      "releaseAsset": "litert-lm-native-runtime-linux-x64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "arm64",
+      "artifactPaths": [
+        "bin/macos/arm64/libCLiteRTLM_mac.dylib",
+        "bin/macos/arm64/libLiteRtLm.dylib",
+        "bin/macos/arm64/libwebgpu_dawn.dylib"
+      ],
+      "platform": "macos",
+      "releaseAsset": "litert-lm-native-runtime-macos-arm64-v0.21.0-2.tar.gz"
+    },
+    {
+      "accelerators": [
+        "webgpu"
+      ],
+      "arch": "x64",
+      "artifactPaths": [
+        "bin/windows/x64/LiteRtLm.dll",
+        "bin/windows/x64/dxcompiler.dll",
+        "bin/windows/x64/dxil.dll",
+        "bin/windows/x64/msvcp140.dll",
+        "bin/windows/x64/vcruntime140.dll",
+        "bin/windows/x64/vcruntime140_1.dll",
+        "bin/windows/x64/vcruntime140_threads.dll",
+        "bin/windows/x64/webgpu_dawn.dll"
+      ],
+      "platform": "windows",
+      "releaseAsset": "litert-lm-native-runtime-windows-x64-v0.21.0-2.tar.gz"
+    }
+  ],
+  "realModelSmokes": [
+    {
+      "abiVersion": 1,
+      "arch": "x64",
+      "backend": "cpu",
+      "expectation": {
+        "type": "case-insensitive-substring",
+        "value": "country"
+      },
+      "fixture": {
+        "fileName": "jfk.wav",
+        "sampleCount": 176000,
+        "sampleRateHz": 16000,
+        "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+      },
+      "id": "litert_lm_asr_moonshine",
+      "library": {
+        "fileName": "libLiteRtLm.so",
+        "sha256": "ef1cbedfb2176750bf7a4cc0a15388eaa41599a6360f73869574187b9c946314"
+      },
+      "model": {
+        "fileName": "moonshine_tiny_5s_i8.tflite",
+        "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
+      },
+      "nativeCommit": "a37a157247e2198df78d6ddc41b8751ffdfa31c7",
+      "platform": "linux",
+      "result": "pass",
+      "source": {
+        "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
+        "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-linux-x64-v0.21.0-2.tar.gz",
+        "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
+      },
+      "tokenizer": {
+        "fileName": "moonshine_tokenizer.json",
+        "sha256": "6579793438bc4fbafffacf699169ff53e3769c5a0a0f5e71cdee8853e8130deb"
+      },
+      "transcript": "And so my fellow Americans ask not. what your country can do for you. ask what you can do for your country.",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"
+    },
+    {
+      "abiVersion": 1,
+      "arch": "arm64",
+      "backend": "cpu",
+      "expectation": {
+        "type": "case-insensitive-substring",
+        "value": "country"
+      },
+      "fixture": {
+        "fileName": "jfk.wav",
+        "sampleCount": 176000,
+        "sampleRateHz": 16000,
+        "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+      },
+      "id": "litert_lm_asr_moonshine",
+      "library": {
+        "fileName": "libLiteRtLm.dylib",
+        "sha256": "4be9768959d8103132b0547c688f6d1981361ac327ff569606ab27c045686256"
+      },
+      "model": {
+        "fileName": "moonshine_tiny_5s_i8.tflite",
+        "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
+      },
+      "nativeCommit": "a37a157247e2198df78d6ddc41b8751ffdfa31c7",
+      "platform": "macos",
+      "result": "pass",
+      "source": {
+        "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
+        "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-macos-arm64-v0.21.0-2.tar.gz",
+        "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
+      },
+      "tokenizer": {
+        "fileName": "moonshine_tokenizer.json",
+        "sha256": "6579793438bc4fbafffacf699169ff53e3769c5a0a0f5e71cdee8853e8130deb"
+      },
+      "transcript": "And so my fellow Americans, ask not. what your country can do for you. ask what you can do for your country.",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"
+    },
+    {
+      "abiVersion": 1,
+      "arch": "x64",
+      "backend": "cpu",
+      "expectation": {
+        "type": "case-insensitive-substring",
+        "value": "country"
+      },
+      "fixture": {
+        "fileName": "jfk.wav",
+        "sampleCount": 176000,
+        "sampleRateHz": 16000,
+        "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e"
+      },
+      "id": "litert_lm_asr_moonshine",
+      "library": {
+        "fileName": "LiteRtLm.dll",
+        "sha256": "5f82229718cce7aa3fd9d3efb19462ae1e06317eb7290701fc3dc8d7bf4610c6"
+      },
+      "model": {
+        "fileName": "moonshine_tiny_5s_i8.tflite",
+        "sha256": "97abdeea122d579229091659c24c59d988c6419d453a200f6471241a53b9a9b9"
+      },
+      "nativeCommit": "a37a157247e2198df78d6ddc41b8751ffdfa31c7",
+      "platform": "windows",
+      "result": "pass",
+      "source": {
+        "fixture": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/592feef04a1802b18cbeffd0fd0eb5d02570c2ec/samples/jfk.wav",
+        "model": "https://huggingface.co/litert-community/moonshine-tiny/resolve/beb49ee5028b4fb21eb989bcbd2db30a433373db/moonshine_tiny_5s_i8.tflite",
+        "runtimeReleaseAsset": "litert-lm-native-runtime-windows-x64-v0.21.0-2.tar.gz",
+        "tokenizer": "https://huggingface.co/UsefulSensors/moonshine-tiny/resolve/390624ed33d594443aa4aa221f5b9f283b545b5a/tokenizer.json"
+      },
+      "tokenizer": {
+        "fileName": "moonshine_tokenizer.json",
+        "sha256": "6579793438bc4fbafffacf699169ff53e3769c5a0a0f5e71cdee8853e8130deb"
+      },
+      "transcript": "And so my fellow Americans ask not. what your country can do for you. ask what you can do for your country.",
+      "upstreamCommit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6"
+    }
+  ],
+  "release": {
+    "channel": "stable",
+    "githubPrerelease": true,
+    "kind": "rebuild",
+    "rebuild": 2,
+    "tag": "v0.21.0-2"
+  },
+  "schemaVersion": 2,
+  "upstream": {
+    "commit": "a38b9962f8f24a65b23d2d870770e43d7da2c8f6",
+    "compatibilityTag": "v0.21.0",
+    "developmentIdentity": "ga38b9962f8f2",
+    "prebuiltOverrides": [
+      {
+        "sha256": "7282aacdb076ce89f0c9d93107a145b991b99eb1dfbd5b5746dd0d99466ab3c3",
+        "sourceCommit": "f73637c57f0940b53da184e0d5adfc52a4e55eef",
+        "sourcePath": "prebuilt/android_arm64/libwebgpu_dawn.so",
+        "sourceRepository": "google-ai-edge/LiteRT-LM",
+        "targetPath": "bin/android/arm64/libwebgpu_dawn.so"
+      },
+      {
+        "sha256": "fcfb9a0b902f7dd3f81f01295f381c10b22a2d5774f95ee0db813f284a0ab087",
+        "sourceCommit": "f73637c57f0940b53da184e0d5adfc52a4e55eef",
+        "sourcePath": "prebuilt/android_x86_64/libwebgpu_dawn.so",
+        "sourceRepository": "google-ai-edge/LiteRT-LM",
+        "targetPath": "bin/android/x64/libwebgpu_dawn.so"
+      }
+    ],
+    "repository": "google-ai-edge/LiteRT-LM",
+    "sourcePatches": [
+      {
+        "id": "asr-untimed-overlap",
+        "path": "native/bridge/asr_untimed_overlap_v019.patch",
+        "postimageSha256Lf": "4a7949344fb79d7c7e7c6fc4261b74031b1244f6bb83f741229483775efdd835",
+        "preimageSha256Lf": "f6091439b29114fdb6cb010480e9b9b3961cd7c868925dc08f458f822ddecd65",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "2be46da7db4c25567b6a447ce5faafd2527046ecfc1cd868b563bb672286f9b9",
+        "source": "omni/speech2text/timestamp_text_merger.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "81be6e9fee280aa07a03c8133e5ce98d27b8517e0be2662eeaa10d753e9bfe35",
+        "preimageSha256Lf": "e4b12e28bf51ad029d6d9c4f542c6b6bd5a34276bbb8f9b0cfb829c8fc8f1f96",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/conversation/BUILD"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "3b4501671414239c0e4018cdd5120e9e5b3f8845295a631236e726bd0a1d5a84",
+        "preimageSha256Lf": "ca30bd2fed4b960290bf5f0c0abf917b60b9703d3d54b26b40caeb3d452957bc",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/conversation/conversation.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "ab12415a41fda0851b316205aeaf75e27dbf044e09bfae0db9ce7d664aa09449",
+        "preimageSha256Lf": "d7cf554879e31e5952a923aa28762c164be4998149b21b8027b59b6d619667dd",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/executor/BUILD"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "58ec4b68bf6dd442e7ab096e107aab08671dd826f8c60aebd41fb78c5e445451",
+        "preimageSha256Lf": "5d1ba4482ea92c5d374c32255c0f25713ed134a7e3f585efad4b553b28188e22",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/executor/llm_litert_compiled_model_executor.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "7b2ff5b773c34a2e14e5a72af338f451cba169e66c6649559db98ef21326d32e",
+        "preimageSha256Lf": "e3323f660c52e15fab7c897d139f8ddf317c87536e26d911edc8c3fffabad0c5",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/executor/llm_litert_npu_compiled_model_executor.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "0f2baea5784f6c1f2cf6f9130c3f4c1778a43d42a4a99c0deb66b60c752e9c55",
+        "preimageSha256Lf": "b23cc3c78a8c3163855b7b84c51acbb846c4fd7a8bc13ef0f5749af308611e43",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/framework/resource_management/BUILD"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "479171a4176e94bdedc5f591945963f7e27614b8bed10d23512366e10debb6ba",
+        "preimageSha256Lf": "558fed761995955dd9120f6f3645d410bd7189ed04768b019db264cbdab17a3d",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/framework/resource_management/serial_execution_manager.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_lm_v021.patch",
+        "postimageSha256Lf": "3bb28964327d27cc17afa154dd1a41483b8b53f087042fae1dbefbf28cb9764e",
+        "preimageSha256Lf": "2c969f4fb17d8de02e35b24bbe45e856bf532e24e5edfec4df71ba02f404768f",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "fad2758734a7bd230c7c377f4b5e919d451922f90d00247481fb6cef97a1b640",
+        "source": "runtime/framework/resource_management/threaded_execution_manager.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "0aac0b6b63b49490210b40a2c9356d359e154137358ccd547a2017dc48e53aa3",
+        "preimageSha256Lf": "60683e9652f57a90a6d890e44758218a78467824c486298c840436ea8e7dcae3",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/BUILD"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "51271afe6ca282d9a3e319f18698d5ccc36941ffed2ea45bf66cdc76a852e496",
+        "preimageSha256Lf": "03e700c140c1a136ee2e77d73e7daa22e832cc43d26bed0b2f2dbd6ab5c52c09",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/compiled_model.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "ffb2574e05ae23d603cac6eb290c6b75562f152615ce48e281ae48cded493106",
+        "preimageSha256Lf": "e75503dd12b87cb548af655201d22b0d1034d608baba3d1f2e54bb1713a2d4b9",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/compiled_model.h"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "843c2abfb829ab9522ca597864ffb511f17d6cd62e241f4a1365e3a5f02d4374",
+        "preimageSha256Lf": "108286ebfced0a675f1fa5e6b7bad120c07e8dc81c1e14b56c6029f5e3ad7b98",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/dispatch/BUILD"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "d5d6183b16fa5bce7c5bb3937cf58ced62d04d917cd4054827f240ebd697c5f4",
+        "preimageSha256Lf": "6c5530c0ce6a96deaa27d39b28db1dbaf709ea224d305a116c9e12f6308775d2",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/dispatch/dispatch_delegate_kernel.cc"
+      },
+      {
+        "id": "npu-placement-observation",
+        "path": "native/bridge/npu_placement_litert_v020.patch",
+        "postimageSha256Lf": "36a03a87ea00ddca08a66db176646d66e51b271a952b7c270d386f5ea50c278e",
+        "preimageSha256Lf": "923dc3665ead4c99c9c4b7a5d48eedfc4084a63ffb1fdcdbbf5cb13bb7de873a",
+        "scope": "Android source-built runtimes; primary model and completed vendor dispatch",
+        "sha256": "10f5ad787854adef5bb61ae1c71f434d228fd9c3da8632e33b5879ce0e6d1450",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/dispatch/litert_dispatch.cc"
+      },
+      {
+        "id": "npu-resolved-settings",
+        "path": "native/bridge/npu_resolved_settings_v021.patch",
+        "postimageSha256Lf": "f13b06f1a912c4403ec32cd30034a55ea30861c9d0bce6d27435edadc411c1bc",
+        "preimageSha256Lf": "ab12415a41fda0851b316205aeaf75e27dbf044e09bfae0db9ce7d664aa09449",
+        "scope": "Android source-built runtimes; NPU executor option resolution",
+        "sha256": "ea55a8fb8d0ce909c80e07e97edab597d63aa4083600b65677118cb2a83ca74f",
+        "source": "runtime/executor/BUILD"
+      },
+      {
+        "id": "npu-resolved-settings",
+        "path": "native/bridge/npu_resolved_settings_v021.patch",
+        "postimageSha256Lf": "f41d4d762fbff1a210762b23fec89cd7bdbce662f2e824d5128f0a23dc4d65a7",
+        "preimageSha256Lf": "52f51e86737a3575281c50ae3c8bb1e1366677dc7109ace3c589a09cb81d891e",
+        "scope": "Android source-built runtimes; NPU executor option resolution",
+        "sha256": "ea55a8fb8d0ce909c80e07e97edab597d63aa4083600b65677118cb2a83ca74f",
+        "source": "runtime/executor/llm_litert_compiled_model_executor_factory.cc"
+      },
+      {
+        "id": "npu-resolved-settings",
+        "path": "native/bridge/npu_resolved_settings_v021.patch",
+        "postimageSha256Lf": "47e28442299415632969bd634bdb19562c35068509460f4ef893e922bdf9d538",
+        "preimageSha256Lf": "7b2ff5b773c34a2e14e5a72af338f451cba169e66c6649559db98ef21326d32e",
+        "scope": "Android source-built runtimes; NPU executor option resolution",
+        "sha256": "ea55a8fb8d0ce909c80e07e97edab597d63aa4083600b65677118cb2a83ca74f",
+        "source": "runtime/executor/llm_litert_npu_compiled_model_executor.cc"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "7476f0a86f33815a2e9ce0ebddf98aa42ce000056449b8fd63ec1f520600985c",
+        "preimageSha256Lf": "20de74cd86e40224e4ca2d3628d5e728e52dc171c2224bc67c14580eedb7f2df",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "c/c_api_internal.h"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "aff7cb156ee6d811595e6263c7c7211ff976284134a0f4c05321cfdcaebd8d1e",
+        "preimageSha256Lf": "1c577da7f0838aaa47fa676ed1bb8968e190a7e9bf97a7e0980cb74a0c57a436",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "c/conversation.cc"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "f0778651ee6dc3a2a1ff474e235ba3537f4c9aaa6f4c37e5a0d19fb1e8641030",
+        "preimageSha256Lf": "a76b71ff9fdf95ca989e14900f083e3bf421661483e9312bf1e54f2130d59224",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "c/engine_internal.h"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "09348fbfac681ff0c94ff1ce35afabc5808c75b7786507f36c04220245946a97",
+        "preimageSha256Lf": "cb208e241fedb610aa3b46660e635a1dacf5ce1b469d9969a006b240687473ec",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "runtime/conversation/conversation.cc"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "b40a35b4abb3ee7d9d2e495fbdbe12e39e2821a25e050d012e1e82ecc0a7aa21",
+        "preimageSha256Lf": "dab5341612fee7340c1f4bba81fd8f59bd66249f916286cec8977d93cb413e16",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "runtime/conversation/conversation.h"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "f9de78820c1820821d3e3810ff5a22676e28d25d99337a39dee1a3dbe5e71308",
+        "preimageSha256Lf": "316e674b589d8937b3b96e4606070b9cd2b8ed3223506b704126947e2af58078",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "runtime/core/tasks.cc"
+      },
+      {
+        "id": "stream-finish-reason",
+        "path": "native/bridge/stream_finish_reason_v021.patch",
+        "postimageSha256Lf": "0144ba328c2cb1ca364d6555940e961c3b654ffea2b7361dbd9f7277abfbfa64",
+        "preimageSha256Lf": "8e0134a86094804dd2ecf842f3096a60fade51cfbbf5e1e05b4a563f44d49abb",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "24d2a95e15a16ffe042bcd1ff6fdd080edb60340dcb86be430710dbbb1fe1a1e",
+        "source": "runtime/engine/io_types.h"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "14d1a5090e12e6c2221f1fa4fb930ba1ae6e8c9663f6a67968087749203e1eda",
+        "preimageSha256Lf": "7476f0a86f33815a2e9ce0ebddf98aa42ce000056449b8fd63ec1f520600985c",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "c/c_api_internal.h"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "84aff99d9bd7b8071a7192d77acdcc99cbb1a6822d1662f45960e541965d4c59",
+        "preimageSha256Lf": "aff7cb156ee6d811595e6263c7c7211ff976284134a0f4c05321cfdcaebd8d1e",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "c/conversation.cc"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "ab569b5c896f7b0c454e64fda1a73f89cea13ccb65e3ae0928e02df957d1baca",
+        "preimageSha256Lf": "f0778651ee6dc3a2a1ff474e235ba3537f4c9aaa6f4c37e5a0d19fb1e8641030",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "c/engine_internal.h"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "e4b12e28bf51ad029d6d9c4f542c6b6bd5a34276bbb8f9b0cfb829c8fc8f1f96",
+        "preimageSha256Lf": "5d8d765245a8adad244191c8104d88e9867c687c892a3bc5d1fe9549f8639e23",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/conversation/BUILD"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "ca30bd2fed4b960290bf5f0c0abf917b60b9703d3d54b26b40caeb3d452957bc",
+        "preimageSha256Lf": "09348fbfac681ff0c94ff1ce35afabc5808c75b7786507f36c04220245946a97",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/conversation/conversation.cc"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "db104e24bc9ffdea1a0a567ca99506cdb94ac4ec9fe38d11b11a58caf996bdf8",
+        "preimageSha256Lf": "b40a35b4abb3ee7d9d2e495fbdbe12e39e2821a25e050d012e1e82ecc0a7aa21",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/conversation/conversation.h"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "0eef15c1a1a2762ad63b364905e1f165d457ba6180a0234fb1e0bf7a038164c7",
+        "preimageSha256Lf": "3f8da4055347f14f6bd74121355f4e01c4f5ec88fdb1adc37e7b6cbe0dbc4623",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/core/BUILD"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "c76b844d0f2b9ae9c618bfa72b3489a14e56a2909740f5f87bc5c530e59b5134",
+        "preimageSha256Lf": "f9de78820c1820821d3e3810ff5a22676e28d25d99337a39dee1a3dbe5e71308",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/core/tasks.cc"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "b23cc3c78a8c3163855b7b84c51acbb846c4fd7a8bc13ef0f5749af308611e43",
+        "preimageSha256Lf": "005075131a21d5849dc2f84171524619066872ec8606ba9184abe3e2baf45488",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/framework/resource_management/BUILD"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "558fed761995955dd9120f6f3645d410bd7189ed04768b019db264cbdab17a3d",
+        "preimageSha256Lf": "dc2bd08d7781c289ac2c5166d0d76b084b8b92a485b25146a35ed84df58ee81a",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/framework/resource_management/serial_execution_manager.cc"
+      },
+      {
+        "id": "stream-usage",
+        "path": "native/bridge/stream_usage_v021.patch",
+        "postimageSha256Lf": "2c969f4fb17d8de02e35b24bbe45e856bf532e24e5edfec4df71ba02f404768f",
+        "preimageSha256Lf": "6a596e2bb2797e308beb0780462e9514f9493debbe3ff1208318b958fd47aea7",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "56456b908d70c8013340a7cd597b71427d16804ca668bb7d861ab9859283500f",
+        "source": "runtime/framework/resource_management/threaded_execution_manager.cc"
+      },
+      {
+        "id": "android-qwen3-gpu-safety",
+        "path": "native/bridge/android_gpu_safety_v020.patch",
+        "postimageSha256Lf": "151e74043e7f47296001bff659380b9a2c0d63ecaa8232fb691bb47a52b35ec9",
+        "preimageSha256Lf": "c2d6ffa33af3f33675880809e1f22738f4876c2789e28a0b817362dc437aa235",
+        "scope": "source-built runtimes only; Android C API guard; excludes official upstream prebuilts",
+        "sha256": "c210c243dd950860386e657ef9ac810841a08345e2114e9cd5b2e590b8120e83",
+        "source": "c/BUILD"
+      },
+      {
+        "id": "android-qwen3-gpu-safety",
+        "path": "native/bridge/android_gpu_safety_v020.patch",
+        "postimageSha256Lf": "68334173c67f497484c51f42be3e28175895bd19b2015d2ef45313df673148b1",
+        "preimageSha256Lf": "3c6ad33671d109a8a5699ef1a857d54cada074583828659a6515506d0ba08d3c",
+        "scope": "source-built runtimes only; Android C API guard; excludes official upstream prebuilts",
+        "sha256": "c210c243dd950860386e657ef9ac810841a08345e2114e9cd5b2e590b8120e83",
+        "source": "c/engine.cc"
+      },
+      {
+        "id": "android-automatic-gpu",
+        "path": "native/bridge/android_automatic_gpu_v020.patch",
+        "postimageSha256Lf": "d7cf554879e31e5952a923aa28762c164be4998149b21b8027b59b6d619667dd",
+        "preimageSha256Lf": "2820421d945e95b77df59006e0addb982756fb360ad04ba2409218d78ccaf862",
+        "scope": "Android source-built runtimes only; combined accelerator and both static samplers",
+        "sha256": "ccce881fbc440227a81bacd21de91b25b61c5dc46b534a3f3f54a72ec33ab793",
+        "source": "runtime/executor/BUILD"
+      },
+      {
+        "id": "android-automatic-gpu",
+        "path": "native/bridge/android_automatic_gpu_v020.patch",
+        "postimageSha256Lf": "51de2304edcfba97749de4ff2cc86666b5bd76dec2c17a78335728247d9caf30",
+        "preimageSha256Lf": "9a451f204750e23aca69c8055f498cb7ed8b5653801aca69a8a7203b874db94b",
+        "scope": "Android source-built runtimes only; combined accelerator and both static samplers",
+        "sha256": "ccce881fbc440227a81bacd21de91b25b61c5dc46b534a3f3f54a72ec33ab793",
+        "source": "runtime/components/BUILD"
+      },
+      {
+        "id": "xnnpack-pf32-sme2",
+        "path": "native/bridge/xnnpack_pf32_sme2.patch",
+        "postimageSha256Lf": "4d5eca5b3c85e0e9fabdcb65bf234857cb2303e20553f7196fb2394a158b1d95",
+        "preimageSha256Lf": "3db269548d20e12249653bef09dec068147cf14e43b4ac558b7b02f4139263a0",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "0b317707e8033d6ab1320816b8088b7d7b182b91f4c1183dff4b2c88a480378b",
+        "source": "XNNPACK@3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0/src/configs/gemm-config.c"
+      },
+      {
+        "id": "xnnpack-pf32-sme2",
+        "path": "native/bridge/xnnpack_pf32_sme2.patch",
+        "postimageSha256Lf": "5d9972ed94ad8382fa184ffd66709cccaf932aa2a20b91b419834ca45c04f7b8",
+        "preimageSha256Lf": "777115eb004977880b26ec4313d94a09f73157cbc44f3196585a1497411cbcc7",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "0b317707e8033d6ab1320816b8088b7d7b182b91f4c1183dff4b2c88a480378b",
+        "source": "XNNPACK@3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0/src/pf32-gemm/pf32-gemm-1x32-minmax-neonsme2.c"
+      },
+      {
+        "id": "xnnpack-pf32-sme2",
+        "path": "native/bridge/xnnpack_pf32_sme2.patch",
+        "postimageSha256Lf": "aa692a7cfbfa6c88df6185caba1938502842d92219c9fe3e728cf1a08aa95301",
+        "preimageSha256Lf": "f101b386705e62f257c8c7e613474dd811d968316e968e2ff415fefe064f3abe",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "0b317707e8033d6ab1320816b8088b7d7b182b91f4c1183dff4b2c88a480378b",
+        "source": "XNNPACK@3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0/src/pf32-gemm/pf32-gemm-32x32-minmax-neonsme2.c"
+      },
+      {
+        "id": "xnnpack-pf32-sme2",
+        "path": "native/bridge/xnnpack_pf32_sme2.patch",
+        "postimageSha256Lf": "5aa0176053653592a86ebc848261029f2494e23f9c9be25cc9923afc901345c0",
+        "preimageSha256Lf": "820b6c397d740e63efb03ab23be9a0c337b147a302dbce139ddcf55b7b8216f8",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "0b317707e8033d6ab1320816b8088b7d7b182b91f4c1183dff4b2c88a480378b",
+        "source": "XNNPACK@3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0/src/x32-pack-lh/x32-packlh-neonsme2.c"
+      },
+      {
+        "id": "xnnpack-pqs8-qc4w-sme2",
+        "path": "native/bridge/xnnpack_pqs8_qc4w_sme2.patch",
+        "postimageSha256Lf": "64f54964d9036d1c72d8560c9c33b2b0af8e5d6e21dbb5ae0c2202d3663da19a",
+        "preimageSha256Lf": "4d5eca5b3c85e0e9fabdcb65bf234857cb2303e20553f7196fb2394a158b1d95",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "2a8e900cd16f53ce33bc05fd6746900808e4fe72130f133a613651a8863f6c8b",
+        "source": "XNNPACK@3d9b1d60035b59d6808abe82ca1ae5bfc05df5a0/src/configs/gemm-config.c"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "90c3ba535c27aa79fa6ecb58b3955d52851fb65950922d04ae8aac55efc28a29",
+        "preimageSha256Lf": "d7f39d0c85dd401b585d23e596a139999850507827a8fcc751048028f82bb522",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "runtime/components/constrained_decoding/BUILD"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "1472d61e281b68edce477a1fc2628959961548284e730d7fe407415f1b2d38f8",
+        "preimageSha256Lf": "5cf44da27af4fda504748e8cd0693b265f3fe437230e9919f737b6a93509e8e7",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "runtime/components/constrained_decoding/llg_constraint_provider.cc"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "117ab89ab377a2067b34f8ea84a9fdc2d054d0b3303a49c85f24ff3542660c01",
+        "preimageSha256Lf": "8d7f0fb096e24f468057dd4a4d276962e898693857dedb0743805be388117610",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "support/tokenizer/BUILD"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "57bea0c19e669b058d222ee0b0721fb8842809e5295eee90a84cc9ac8b01567d",
+        "preimageSha256Lf": "a009cbb8b99d28bdbfaf46b3b36fbeb165789a2b382c5f2d2c7026a2c7fd99db",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "support/tokenizer/huggingface_tokenizer.cc"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "b207230ebb4beb3a526d3451478b3df3824e25bfb5d8be1c493c9525f6254fce",
+        "preimageSha256Lf": "e50382dea206a9cda6a342f021179a93995d7efa1796931068d7094388647bf2",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "support/tokenizer/huggingface_tokenizer.h"
+      },
+      {
+        "id": "huggingface-token-bytes",
+        "path": "native/bridge/huggingface_token_bytes_v020.patch",
+        "postimageSha256Lf": "c175acb7e8b655b7b30dcc34d66a0165625a406821900dc47d34a3a200aa9e15",
+        "preimageSha256Lf": "0fc03ac1ced4d33dfbcb68937d8d72eb0061fba9baafdbca87aeed85f3e6611a",
+        "scope": "source-built runtimes only; excludes official upstream prebuilts",
+        "sha256": "359e0a66e7ae1f3a0830d3c628839902d8ae71e2be6502d142dea01660f41ebd",
+        "source": "support/tokenizer/tokenizer.h"
+      },
+      {
+        "id": "litert-opencl-device-record",
+        "path": "native/bridge/litert_opencl_device_record_v0201.patch",
+        "postimageSha256Lf": "861540a683afdc7af8f8b27ce3e12be9a7fb12b3713331a4babd37bba56b035f",
+        "preimageSha256Lf": "1224996fb7ca48dd8070d65141522fd53f048acc8a01bfe026c5e5da5e933dbe",
+        "scope": "Android source-built runtimes; one runtime log record naming the OpenCL device LiteRT creates",
+        "sha256": "3e210ed608147557b69b4ef697d230d0c4192d74cbdc9bc1ba71a5436f82b5f8",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/litert/runtime/gpu_environment.cc"
+      },
+      {
+        "id": "litert-windows-anonymous-mmap",
+        "path": "native/bridge/litert_windows_anonymous_mmap_v0201.patch",
+        "postimageSha256Lf": "3cf825a59ea3710c04ed3ee23dcd9fd8c9afeebc5e6dc32a64d2dedc593265b1",
+        "preimageSha256Lf": "7bb0fff8a448802c0571b166b0412719be2593a8451940305cd8c43d3c87bbbf",
+        "scope": "Windows source-built runtimes with an ML Drift weight cache",
+        "sha256": "dec6f2a6808e0b5c827b1d355cba07e4f98db1d17bbda4c6562c08da744d867f",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/ml_drift_delegate/delegate/serialization_weight_cache/mmap_handle.cc"
+      },
+      {
+        "id": "litert-windows-mmap-handle",
+        "path": "native/bridge/litert_windows_mmap_handle_v0201.patch",
+        "postimageSha256Lf": "db88eb438a705e4b734ed78ee4539b7231a7a91ee05deeeb86a18a7b3e880a85",
+        "preimageSha256Lf": "3cf825a59ea3710c04ed3ee23dcd9fd8c9afeebc5e6dc32a64d2dedc593265b1",
+        "scope": "Windows source-built runtimes with an ML Drift weight cache",
+        "sha256": "e72d7c606ce350ab9bf92143ac3cd4a3ff6ae2f5c3f0bd8e6176bcebf69801c2",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/ml_drift_delegate/delegate/serialization_weight_cache/mmap_handle.cc"
+      },
+      {
+        "id": "litert-xnnpack-fresh-cache",
+        "path": "native/bridge/litert_xnnpack_fresh_cache_v020.patch",
+        "postimageSha256Lf": "b631d777e28428269bb0847fe6231d1b69224583dc4591c51e56c6c76a3db0b8",
+        "preimageSha256Lf": "5f238b538442da647631dcfcab88bb840e60f46d4246f6ac1c01f4154883b644",
+        "scope": "Linux source-built runtimes with a newly created path-owned XNNPACK cache",
+        "sha256": "b04cd60a0c7f1c05e4a53f7e1a8c0337de58267befc6f92ba449a7bb1001d479",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/tflite/delegates/xnnpack/weight_cache.cc"
+      },
+      {
+        "id": "litert-xnnpack-fresh-cache",
+        "path": "native/bridge/litert_xnnpack_fresh_cache_v020.patch",
+        "postimageSha256Lf": "6ab466fcb9afa7df93898f356d6476789bc4c9d9d6a47ba354f167f086396f20",
+        "preimageSha256Lf": "d8cda8ddb2371d679c01debaa6db9e7ac2ea6642aca662c21d8960009e097e62",
+        "scope": "Linux source-built runtimes with a newly created path-owned XNNPACK cache",
+        "sha256": "b04cd60a0c7f1c05e4a53f7e1a8c0337de58267befc6f92ba449a7bb1001d479",
+        "source": "LiteRT@e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765/tflite/delegates/xnnpack/weight_cache.h"
+      },
+      {
+        "id": "ml-drift-weights-description-init",
+        "path": "native/bridge/ml_drift_weights_description_init_v021.patch",
+        "postimageSha256Lf": "3dac168d48cb42562172085020bb5eae7dcc306b89a86b60f0fffcb8123ffe00",
+        "preimageSha256Lf": "8324aed17a6e4ffbb4a387c6ed106970b0c97758465d0dc007065414a44e4013",
+        "scope": "Source-built ML Drift runtimes",
+        "sha256": "d89a94ac95e10c64d0232b07d1ea8953732b145a0866686d6c4d84dc7d7de32e",
+        "source": "ml-drift@22c0ba79714537e735efaa5cbb79589f066d5c95/ml_drift/common/task/weights_layout.h"
+      },
+      {
+        "id": "ml-drift-weights-description-init",
+        "path": "native/bridge/ml_drift_weights_description_init_v021.patch",
+        "postimageSha256Lf": "ec06e830d8cb083af857e4c1b378f563e3e31a20183fdcbd98d1133038e39560",
+        "preimageSha256Lf": "4f8adc01273d8322e5517f92f20cd75776d09ad596faf8793b66dceaec93fe26",
+        "scope": "Source-built ML Drift runtimes",
+        "sha256": "d89a94ac95e10c64d0232b07d1ea8953732b145a0866686d6c4d84dc7d7de32e",
+        "source": "ml-drift@22c0ba79714537e735efaa5cbb79589f066d5c95/ml_drift/common/task/weights_layout_test.cc"
+      }
+    ],
+    "tag": "v0.21.0"
+  }
+}
