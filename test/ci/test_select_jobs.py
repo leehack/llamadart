@@ -129,7 +129,7 @@ class SelectionTest(unittest.TestCase):
         cases = (
             ('TOOLS_STATIC', '556472e4b6d67c50f6d957d041d77852059b6c7f9db4a1fd5bc1a4e9e9c63564',
              static, False, False),
-            ('TOOLS_LINUX_VM', 'b8312397a94f5090403b51e8ce33884c96beb22700461da80097988c22117cd4',
+            ('TOOLS_LINUX_VM', '633dc2fcf461a0f896d7b6ebcb97f9b2834eb7f432feec026c529ee5f36a0670',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
@@ -210,7 +210,7 @@ class SelectionTest(unittest.TestCase):
         cases = (
             (vm, False, False, (
                 'collect_pr_changelog.dart', 'nonpublishing_auth_probe.py',
-                'patch_branch.dart', 'reopen_unreleased_changelog.dart',
+                'patch_branch.dart',
             )),
             (hosts, True, False, (
                 'genkit_release_helpers.sh', 'verify_release_candidate.sh',
@@ -272,7 +272,7 @@ class SelectionTest(unittest.TestCase):
                     if name.decode() != Path(reader).name
                 )
         references.sort()
-        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '6ca53cb0a62b8420457625731040564993325e33f2fb660e3059b4134e69b23e',
+        self.assertEqual(sha256('\n'.join(references).encode()).hexdigest(), '4394475b53d26062aa487fe286b187b4df5dd3c26b24dbe74c504636d12798c7',
                          'Trace new readers before updating the pin:\n' + '\n'.join(references))
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):

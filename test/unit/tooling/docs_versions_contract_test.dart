@@ -6,7 +6,6 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-const _reopenScript = 'tool/release/reopen_unreleased_changelog.dart';
 const _generated = [
   'website/versions.json',
   'website/versioned_docs',
@@ -118,34 +117,6 @@ void main() {
     test('CI docs build includes the untagged release candidate', () {
       final docsCheck = workflow('ci')['jobs']['docs-check'];
       expect(docsCheck['env']['DOCS_CANDIDATE'], '1');
-    });
-  });
-
-  // The v0.20.2 tag's docs workflow still runs this command.
-  group(_reopenScript, () {
-    late Directory directory;
-    setUp(() {
-      directory = Directory.systemTemp.createTempSync('reopen-changelog-');
-    });
-    tearDown(() => directory.deleteSync(recursive: true));
-
-    ProcessResult run(List<String> arguments) => Process.runSync(
-      Platform.resolvedExecutable,
-      [File(_reopenScript).absolute.path, ...arguments],
-      workingDirectory: directory.path,
-    );
-
-    test('writes nothing', () {
-      final result = run(const []);
-      expect(result.exitCode, 0, reason: '${result.stderr}');
-      expect(directory.listSync(), isEmpty);
-    });
-
-    test('rejects arguments', () {
-      final result = run(['--write']);
-      expect(result.exitCode, 64, reason: '${result.stderr}');
-      expect(result.stderr, contains('Usage: dart $_reopenScript'));
-      expect(directory.listSync(), isEmpty);
     });
   });
 }
