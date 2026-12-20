@@ -5039,6 +5039,56 @@ dev_dependencies:
       expect(missingKit.stderr, contains('--kit'));
     });
 
+    test(
+      'Studio Gemma 4 TTFT previews a build without an Android device',
+      () async {
+        const scenario = 'android-studio-gemma4-ttft';
+        final result = await runLocalE2e(
+          const ['--scenario', scenario, '--dry-run'],
+          environment: const {},
+          displayShell: LocalE2eDisplayShell.posix,
+          foregroundStepRun: (_) async =>
+              throw StateError('Dry-run must not build an APK'),
+        );
+        expect(result.exitCode, 0, reason: result.stderr);
+        expect(
+          result.stdout,
+          contains(
+            'ORG_GRADLE_PROJECT_studioAllowDebugSigningForQualification=true',
+          ),
+        );
+        expect(
+          result.stdout,
+          contains(
+            'packages/llamadart_studio/tool/build_android_release_acceptance.py',
+          ),
+        );
+        expect(
+          result.stdout,
+          contains(
+            "--flutter-sdk '<studio-flutter-sdk>' --android-sdk '<android-sdk>'",
+          ),
+        );
+        expect(
+          result.stdout,
+          contains(
+            '--suite gemma4-ttft --model-sha256 0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99',
+          ),
+        );
+        final missingSdk = await runLocalE2e(
+          const ['--scenario', scenario],
+          environment: const {},
+          foregroundStepRun: (_) async =>
+              throw StateError('Missing SDK paths must prevent building'),
+        );
+        expect(missingSdk.exitCode, 64);
+        expect(
+          missingSdk.stderr,
+          allOf(contains('STUDIO_FLUTTER_SDK'), contains('ANDROID_HOME')),
+        );
+      },
+    );
+
     test('Hexagon rejects an unpinned archive before writing a stage', () {
       final temporary = Directory.systemTemp.createTempSync('hexagon-stage-');
       addTearDown(() => temporary.deleteSync(recursive: true));

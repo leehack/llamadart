@@ -17,6 +17,8 @@ import verify_android_tensor_dispatch as tensor_dispatch
 APP = Path(__file__).resolve().parents[1]
 REPO = APP.parents[1]
 TARGET = "integration_test/cloud_mobile_acceptance_test.dart"
+GEMMA4_TTFT_TARGET = "integration_test/gemma4_ttft_benchmark_test.dart"
+SUITES = ("diagnostic", "default-workflows", "gemma4-ttft")
 PLUGIN = "dev.flutter.plugins.integration_test.IntegrationTestPlugin"
 RUNNER = "dev.flutter.plugins.integration_test.FlutterTestRunner"
 
@@ -28,16 +30,19 @@ def digest(path):
 
 
 def build_commands(source, model_sha, ordinary=False, suite="diagnostic", identity=None):
-    if suite not in ("diagnostic", "default-workflows"):
+    if suite not in SUITES:
         raise ValueError("Unknown acceptance suite")
     if ordinary and suite != "diagnostic":
         raise ValueError("Ordinary builds cannot select an acceptance suite")
     defines = [] if ordinary or suite == "default-workflows" else [
-        "STUDIO_CLOUD_ACCEPTANCE=true",
+        ("STUDIO_GEMMA4_TTFT_BENCHMARK=true" if suite == "gemma4-ttft"
+         else "STUDIO_CLOUD_ACCEPTANCE=true"),
         "STUDIO_CLOUD_SOURCE_COMMIT=" + source,
         "STUDIO_CLOUD_MODEL_SHA256=" + model_sha,
     ]
     target = "lib/main.dart" if ordinary else TARGET
+    if suite == "gemma4-ttft":
+        target = GEMMA4_TTFT_TARGET
     if not ordinary and suite == "default-workflows":
         target = mobile.TARGET
         defines = ["STUDIO_MOBILE_DEFAULT_ACCEPTANCE=true",
@@ -87,7 +92,7 @@ def main():
     parser.add_argument("--build-tools", default="36.1.0")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--model-sha256")
-    parser.add_argument("--suite", choices=("diagnostic", "default-workflows"), default="diagnostic")
+    parser.add_argument("--suite", choices=SUITES, default="diagnostic")
     parser.add_argument("--models", type=Path, help="Verified local allowlist directory for default-workflows")
     parser.add_argument("--ordinary", action="store_true",
                         help="Build lib/main.dart and verify release test-plugin exclusion")
@@ -101,7 +106,7 @@ def main():
         mobile.verify_stage(args.models)
     elif args.models:
         parser.error("--models is only valid with default-workflows")
-    if not args.ordinary and args.suite == "diagnostic" and not re.fullmatch(r"[a-f0-9]{64}", args.model_sha256 or ""):
+    if not args.ordinary and args.suite != "default-workflows" and not re.fullmatch(r"[a-f0-9]{64}", args.model_sha256 or ""):
         parser.error("--model-sha256 requires the admitted model SHA-256")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)

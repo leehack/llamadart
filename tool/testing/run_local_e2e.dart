@@ -281,6 +281,7 @@ class LocalE2eScenario {
 
 const _tensorG6NpuScenario = 'android-litert-npu-tensor-g6';
 const _androidHexagonScenario = 'android-llama-cpp-hexagon';
+const _studioGemma4TtftScenario = 'android-studio-gemma4-ttft';
 const _tensorG6NpuProfile = 'npu-tensor-g6';
 const _safariCacheWarmReload = 'web-safari-cache-warm-reload';
 
@@ -366,6 +367,33 @@ List<LocalE2eCommandStep> _androidHexagonSteps(LocalE2eRunContext context) {
     ),
   ];
 }
+
+List<LocalE2eCommandStep> _studioGemma4TtftSteps(
+  LocalE2eRunContext context,
+) => [
+  LocalE2eCommandStep(
+    workingDirectory: context.projectRoot,
+    executable: context.python,
+    arguments: [
+      'packages/llamadart_studio/tool/build_android_release_acceptance.py',
+      '--flutter-sdk',
+      context.environment['STUDIO_FLUTTER_SDK'] ?? '<studio-flutter-sdk>',
+      '--android-sdk',
+      context.environment['ANDROID_HOME'] ?? '<android-sdk>',
+      '--suite',
+      'gemma4-ttft',
+      '--model-sha256',
+      '0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99',
+      '--output',
+      p.join(context.projectRoot, '.dart_tool', _studioGemma4TtftScenario),
+    ],
+    description:
+        'Build the Studio release app and Gemma 4 TTFT instrumentation APKs',
+    environment: const {
+      'ORG_GRADLE_PROJECT_studioAllowDebugSigningForQualification': 'true',
+    },
+  ),
+];
 
 List<LocalE2eCommandStep> _tensorG6NpuSteps(LocalE2eRunContext context) {
   final profile =
@@ -853,6 +881,14 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       description: 'Build the DDP llama.cpp Hexagon CPU/HTP0 and refusal test.',
       requiresDevice: false,
       stepsBuilder: _androidHexagonSteps,
+    ),
+    LocalE2eScenario(
+      name: _studioGemma4TtftScenario,
+      group: LocalE2eScenarioGroup.androidDevice,
+      description:
+          'Build the DDP Studio Gemma 4 CPU time-to-first-text benchmark.',
+      requiresDevice: false,
+      stepsBuilder: _studioGemma4TtftSteps,
     ),
     LocalE2eScenario(
       name: 'root-template-e2e',
@@ -4353,6 +4389,19 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           'Supply --kit <directory containing the pinned Hexagon archive>.\n',
     );
+  }
+  if (scenario.name == _studioGemma4TtftScenario && !parsed.dryRun) {
+    final env = environment ?? Platform.environment;
+    if ([
+      'STUDIO_FLUTTER_SDK',
+      'ANDROID_HOME',
+    ].any((name) => env[name]?.trim().isNotEmpty != true)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'Set STUDIO_FLUTTER_SDK to the pinned Studio Flutter SDK and ANDROID_HOME to the Android SDK.\n',
+      );
+    }
   }
   if (scenario.name == 'openvino-npu-smoke' && !parsed.dryRun) {
     if (!Platform.isLinux || Abi.current() != Abi.linuxX64) {
