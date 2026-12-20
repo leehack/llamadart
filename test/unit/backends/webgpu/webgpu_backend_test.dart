@@ -11008,6 +11008,92 @@ void main() {
           },
         );
 
+        for (final auto in [false, true]) {
+          final backendName = auto ? 'WebAutoBackend' : 'WebGpuLlamaBackend';
+          for (final cancel in [false, true]) {
+            final end = cancel ? 'worker cancellation' : 'normal completion';
+            test(
+              'releases the held-back stop tail on $end ($backendName)',
+              () async {
+                newBridge = () => FakeFeatureBridge(withTokenLogprobs: true)
+                  ..completionCapabilities['topLogprobs'] = true
+                  ..completionPieces = ['aS', '']
+                  ..completionLogprobPieces = [
+                    (token: 1, bytes: utf8.encode('aS')),
+                    (token: 2, bytes: []),
+                  ];
+                final engine = LlamaEngine(
+                  auto ? WebAutoBackend(webBackend: backend) : backend,
+                );
+                addTearDown(engine.dispose);
+                await engine.loadModelFromUrl('model.gguf');
+
+                var workerAborted = false;
+                if (cancel) {
+                  final bridge = fake().object;
+                  final complete = bridge.getProperty<JSFunction>(
+                    'createCompletion'.toJS,
+                  );
+                  bridge['createCompletion'] =
+                      ((String prompt, JSObject options) {
+                        final signal = options.getProperty<AbortSignal>(
+                          'signal'.toJS,
+                        );
+                        return JSPromise<JSAny?>(
+                          ((JSFunction _, JSFunction reject) {
+                            signal.addEventListener(
+                              'abort',
+                              ((JSAny? _) {
+                                workerAborted = signal.aborted;
+                                reject.callAsFunction(
+                                  null,
+                                  DOMException(
+                                    'Generation was cancelled.',
+                                    'AbortError',
+                                  ),
+                                );
+                              }).toJS,
+                            );
+                            complete.callAsFunction(
+                              bridge,
+                              prompt.toJS,
+                              options,
+                            );
+                            engine.cancelGeneration();
+                          }).toJS,
+                        );
+                      }).toJS;
+                }
+
+                final generation = engine.generate(
+                  'Hello',
+                  params: const GenerationParams(
+                    topLogprobs: 1,
+                    stopSequences: ['ST'],
+                  ),
+                );
+                final text = await generation.join();
+                final entries = rawTokenLogprobs(generation);
+                expect(workerAborted, cancel);
+                expect(
+                  [
+                    text,
+                    entries?.map((entry) => entry.sampled.token),
+                    entries?.map((entry) => entry.sampled.bytes),
+                    entries?.map((entry) => entry.top.length),
+                  ],
+                  [
+                    'aS',
+                    [1, 2],
+                    [utf8.encode('aS'), <int>[]],
+                    [1, 1],
+                  ],
+                );
+              },
+            );
+          }
+        }
+
         test(
           'refuses bounds and speculative decoding before dispatch',
           () async {
