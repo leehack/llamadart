@@ -9,6 +9,8 @@ import 'package:web/web.dart';
 
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
+import '../../core/engine/stop_sequence_buffer.dart';
+import '../../core/engine/token_logprobs.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/content_part.dart';
@@ -64,6 +66,7 @@ typedef _WebGpuCompletionCapabilities = ({
   bool penaltyPromptTokensWithGrammar,
   bool lazyGrammar,
   bool ignoreEos,
+  bool topLogprobs,
   Set<SamplerControl> samplerControls,
   Set<SpeculativeDecodingStrategy> speculativeDecoding,
 });
@@ -101,6 +104,7 @@ class WebGpuLlamaBackend
         BackendGenerationCapabilitiesSupport,
         BackendGenerationUsageReporting,
         BackendGenerationLimitReporting,
+        BackendTokenLogprobsReporting,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendNextTokenScoring,
@@ -142,6 +146,7 @@ class WebGpuLlamaBackend
     penaltyPromptTokensWithGrammar: false,
     lazyGrammar: false,
     ignoreEos: false,
+    topLogprobs: false,
     samplerControls: <SamplerControl>{},
     speculativeDecoding: <SpeculativeDecodingStrategy>{},
   );
@@ -187,6 +192,8 @@ class WebGpuLlamaBackend
 
   final Expando<BackendGenerationLimit> _generationLimits =
       Expando<BackendGenerationLimit>();
+  final Expando<List<LlamaGeneratedTokenLogprobs>> _generationLogprobs =
+      Expando<List<LlamaGeneratedTokenLogprobs>>();
 
   /// Creates a bridge-backed web backend.
   WebGpuLlamaBackend({
@@ -282,6 +289,13 @@ class WebGpuLlamaBackend
     final constructor = bridge.getProperty('constructor'.toJS);
     return constructor.isA<JSFunction>() &&
         _jsBoolProperty(constructor as JSFunction, 'supportsCompletionUsage') ==
+            true;
+  }
+
+  bool _bridgeSupportsTokenLogprobs(LlamaWebGpuBridge bridge) {
+    final constructor = bridge.getProperty('constructor'.toJS);
+    return constructor.isA<JSFunction>() &&
+        _jsBoolProperty(constructor as JSFunction, 'supportsTokenLogprobs') ==
             true;
   }
 
@@ -1624,6 +1638,9 @@ class WebGpuLlamaBackend
         ),
         lazyGrammar: reported(capabilities.lazyGrammar),
         ignoreEos: reported(capabilities.ignoreEos),
+        topLogprobs:
+            _bridgeSupportsTokenLogprobs(bridge) &&
+            reported(capabilities.topLogprobs),
         samplerControls: Set<SamplerControl>.unmodifiable({
           if (reported(capabilities.typicalP)) SamplerControl.typicalP,
           if (reported(capabilities.topNSigma)) SamplerControl.topNSigma,
@@ -2837,7 +2854,20 @@ class WebGpuLlamaBackend
         'nonempty grammar or thinkingBudget.',
       );
     }
-    rejectUnsupportedTokenLogprobs(params, 'WebGPU');
+    final topLogprobs = params.topLogprobs;
+    if (topLogprobs != null) {
+      if (topLogprobs < 0 || topLogprobs > GenerationParams.maxTopLogprobs) {
+        throw LlamaArgumentException(
+          'GenerationParams.topLogprobs must be between 0 and '
+          '${GenerationParams.maxTopLogprobs}.',
+          name: 'topLogprobs',
+          invalidValue: topLogprobs,
+        );
+      }
+      if (!capabilities.topLogprobs) {
+        throw LlamaUnsupportedException(webGpuTopLogprobsRequired);
+      }
+    }
     rejectUnsupportedContextShift(params, 'WebGPU');
     if (params.minP != 0.0 && !capabilities.minP) {
       throw LlamaUnsupportedException(
@@ -2875,6 +2905,11 @@ class WebGpuLlamaBackend
       );
     }
     final speculativeConfig = params.resolvedSpeculativeDecodingConfig;
+    if (topLogprobs != null && speculativeConfig != null) {
+      throw LlamaUnsupportedException(
+        'GenerationParams.topLogprobs cannot be combined with speculative decoding.',
+      );
+    }
     if (speculativeConfig != null &&
         speculativeConfig.draftModel is! WebModelSource) {
       requireWebGpuSpeculativeSupport(
@@ -2995,7 +3030,13 @@ class WebGpuLlamaBackend
     final tokenEventFlushChars = hasStopSequences
         ? null
         : (mediaParts == null ? 48 : 24);
-    final emittedOutputBytes = hasStopSequences ? null : <int>[];
+    final emittedOutputBytes = hasStopSequences || topLogprobs != null
+        ? null
+        : <int>[];
+    final rawStopBuffer = topLogprobs == null
+        ? null
+        : StopSequenceBuffer(stopSequences);
+    final logprobQueue = topLogprobs == null ? null : TokenLogprobQueue();
 
     void emitBytes(List<int> bytes) {
       if (bytes.isEmpty || controller.isClosed) {
@@ -3007,6 +3048,20 @@ class WebGpuLlamaBackend
 
     void emitText(String text) {
       emitBytes(utf8.encode(text));
+    }
+
+    void emitRawLogprobBytes(List<int> bytes) {
+      final released = logprobQueue!.release(bytes.length);
+      if (released.isNotEmpty) {
+        (_generationLogprobs[generation] ??= []).addAll(released);
+      }
+      emitBytes(bytes);
+    }
+
+    void finishRawLogprobs() {
+      if (!stoppedBySequence && !canceledByCaller && !controller.isClosed) {
+        emitRawLogprobBytes(rawStopBuffer!.finish());
+      }
     }
 
     void releaseHeldBackText() {
@@ -3095,7 +3150,7 @@ class WebGpuLlamaBackend
       speculativeDecoding: speculative?.options,
       mediaMaxImagePixels: mediaMaxImagePixels,
       mediaMaxImageEdge: mediaMaxImageEdge,
-      onToken: onToken as JSFunction,
+      onToken: topLogprobs == null ? onToken as JSFunction : null,
       onUsage: _bridgeSupportsCompletionUsage(bridge)
           ? ((JSAny? usage) {
               reportedUsage = _generationUsageFromJs(usage);
@@ -3107,13 +3162,41 @@ class WebGpuLlamaBackend
                       'length';
             }).toJS
           : null,
-      emitCurrentTextOnToken: hasStopSequences,
+      emitCurrentTextOnToken: hasStopSequences && topLogprobs == null,
       tokenEventEncoding: 'bytes',
       tokenEventFlushMs: tokenEventFlushMs,
       tokenEventFlushChars: tokenEventFlushChars,
       parts: mediaParts,
       signal: abortController.signal,
     );
+    if (topLogprobs != null) {
+      options
+        ..topLogprobs = topLogprobs
+        ..onTokenLogprobs = ((JSArray<JSObject> batch) {
+          // Bridge text is decoded and re-encoded. Raw pieces keep stop
+          // matching and logprob offsets in the same byte coordinate space.
+          for (final entry in batch.toDart) {
+            if (stoppedBySequence || canceledByCaller || controller.isClosed) {
+              break;
+            }
+            final sampled = _parseTokenLogprob(
+              entry.getProperty<JSObject>('sampled'.toJS),
+            );
+            logprobQueue!.add(
+              LlamaGeneratedTokenLogprobs(
+                sampled: sampled,
+                top: _parseTokenLogprobs(entry.getProperty('top'.toJS)),
+              ),
+            );
+            if (sampled.bytes.isEmpty) continue;
+            emitRawLogprobBytes(rawStopBuffer!.add(sampled.bytes));
+            if (rawStopBuffer.isStopped) {
+              stoppedBySequence = true;
+              abortController.abort();
+            }
+          }
+        }).toJS;
+    }
     if (params.ignoreEos) {
       options.ignoreEos = true;
     }
@@ -3211,7 +3294,9 @@ class WebGpuLlamaBackend
           final completion = bridge.createCompletion(normalizedPrompt, options);
           final completionResult = await _toFuture(completion);
 
-          if (hasStopSequences && !stoppedBySequence) {
+          if (topLogprobs != null) {
+            finishRawLogprobs();
+          } else if (hasStopSequences && !stoppedBySequence) {
             releaseHeldBackText();
           } else if (!hasStopSequences) {
             final emittedBytes = emittedOutputBytes!;
@@ -3228,7 +3313,11 @@ class WebGpuLlamaBackend
             // cancelGeneration aborts the signal, where the direct path and
             // native llama.cpp end normally with the text held back for stop
             // sequences.
-            if (!stoppedBySequence) releaseHeldBackText();
+            if (topLogprobs != null) {
+              finishRawLogprobs();
+            } else if (!stoppedBySequence) {
+              releaseHeldBackText();
+            }
           } else if (!stoppedBySequence &&
               !canceledByCaller &&
               !controller.isClosed) {
@@ -3375,6 +3464,15 @@ class WebGpuLlamaBackend
   @override
   LlamaGenerationUsage? generationUsageOf(Stream<List<int>> generation) =>
       _generationUsages[generation];
+
+  @override
+  List<LlamaGeneratedTokenLogprobs> takeTokenLogprobs(
+    Stream<List<int>> generation,
+  ) {
+    final entries = _generationLogprobs[generation];
+    _generationLogprobs[generation] = null;
+    return entries ?? const [];
+  }
 
   @override
   BackendGenerationLimit? generationLimitOf(Stream<List<int>> generation) =>
@@ -3638,6 +3736,8 @@ class WebGpuLlamaBackend
       ignoreEos: capabilities.ignoreEos,
       samplerControls: capabilities.samplerControls,
       samplerControlsRequirement: webGpuSamplerControlsRequired,
+      tokenLogprobs: capabilities.topLogprobs,
+      tokenLogprobsRequirement: webGpuTopLogprobsRequired,
       speculativeDecodingStrategies: capabilities.speculativeDecoding,
     );
   }
@@ -4093,22 +4193,23 @@ class WebGpuLlamaBackend
     final entries = value as JSArray;
     final out = <LlamaTokenLogprob>[];
     for (var i = 0; i < entries.length; i++) {
-      final entry = entries.getProperty<JSObject>(i.toJS);
-      final bytes = entry.getProperty<JSAny?>('bytes'.toJS);
-      final logprob = entry.getProperty<JSAny?>('logprob'.toJS);
-      out.add(
-        LlamaTokenLogprob(
-          token: entry.getProperty<JSNumber>('token'.toJS).toDartInt,
-          bytes: bytes.isA<JSUint8Array>()
-              ? (bytes as JSUint8Array).toDart
-              : const <int>[],
-          logprob: logprob.isA<JSNumber>()
-              ? (logprob as JSNumber).toDartDouble
-              : double.negativeInfinity,
-        ),
-      );
+      out.add(_parseTokenLogprob(entries.getProperty<JSObject>(i.toJS)));
     }
     return out;
+  }
+
+  LlamaTokenLogprob _parseTokenLogprob(JSObject entry) {
+    final bytes = entry.getProperty<JSAny?>('bytes'.toJS);
+    final logprob = entry.getProperty<JSAny?>('logprob'.toJS);
+    return LlamaTokenLogprob(
+      token: entry.getProperty<JSNumber>('token'.toJS).toDartInt,
+      bytes: bytes.isA<JSUint8Array>()
+          ? (bytes as JSUint8Array).toDart
+          : const <int>[],
+      logprob: logprob.isA<JSNumber>()
+          ? (logprob as JSNumber).toDartDouble
+          : double.negativeInfinity,
+    );
   }
 
   bool _isAbortError(Object error) {

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:llamadart/src/backends/llama_cpp/stop_sequence_buffer.dart';
+import 'package:llamadart/src/core/engine/stop_sequence_buffer.dart';
 import 'package:test/test.dart';
 
 void main() {

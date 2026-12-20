@@ -705,7 +705,7 @@ Important fields:
   On native llama.cpp, model suppression and `ignoreEos` take precedence over
   a positive bias. DRY can also exhaust the remaining candidates when the
   penalty overflows, including after temperature scaling.
-- `topLogprobs`: native llama.cpp reports the log-probability of each
+- `topLogprobs`: native llama.cpp and supported WebGPU bridges report the log-probability of each
   generated token. `null` (the default) reports none, 0 reports the sampled
   token, and N up to 20 adds the N most probable alternatives. See
   [Token log-probabilities](#token-log-probabilities).
@@ -870,7 +870,7 @@ reject unsupported non-default options as described below.
 | `penalty` | `supportsPenalty` | Yes | Yes | Runtime export resolves | No |
 | `presencePenalty` | `supportsPresencePenalty` | Yes | Bridge reports | Runtime export resolves | No |
 | `frequencyPenalty`, `penaltyLastN`, `logitBias`, `typicalP`, `topNSigma`, XTC, dynamic temperature, `mirostat`, adaptive-p, DRY | `samplerControls` | Yes | No | No | No |
-| `topLogprobs` | `supportsTokenLogprobs` | Yes, without speculative decoding | No | No | No |
+| `topLogprobs` | `supportsTokenLogprobs` | Yes, without speculative decoding | Bridge assets v0.1.112+ with runtime support, without speculative decoding | No | No |
 | `contextShift` | `supportsContextShift` | Yes, for text generation with shiftable memory and without speculation or infill | No | No | No |
 | `minP` | `supportsMinP` | Yes | Bridge reports | No | No |
 | `thinkingBudget` | `supportsThinkingBudget` | Runtime export resolves | Bridge reports | Runtime export resolves and the bundle declares a thinking channel | No |
@@ -888,11 +888,12 @@ at generation start. Advertising a strategy does not waive these requirements.
 
 ### Token log-probabilities
 
-With `GenerationParams(topLogprobs: N)`, native llama.cpp reports one
+With `GenerationParams(topLogprobs: N)`, native llama.cpp and WebGPU with
+compatible bridge assets v0.1.112+ report one
 `LlamaGeneratedTokenLogprobs` per generated token: the sampled token and the N
 most probable alternatives, each with its token ID, UTF-8 bytes and natural-log
 probability. Check `(await engine.capabilities).supportsTokenLogprobs` first;
-WebGPU, LiteRT-LM and custom backends that do not report them throw
+older WebGPU assets, LiteRT-LM and custom backends that do not report them throw
 `LlamaUnsupportedException`, as does speculative decoding, and a value outside
 0 to 20 throws `LlamaArgumentException`.
 
@@ -935,10 +936,12 @@ await for (final text in stream) {
   streamed bytes even when a character spans two tokens. `text` replaces a
   partial character with U+FFFD.
 - **Stop sequences.** A token a stop sequence removes entirely is not
-  reported; a token it cuts into is, with all its bytes.
-- **Cost.** Each token costs one pass over the vocabulary logits in Dart
-  (about 0.5 ms at a 152,000-token vocabulary) plus the top-N selection;
-  requests without `topLogprobs` pay one null check per token.
+  reported; a token it cuts into is, with all its bytes. On WebGPU, opt-in
+  logprobs use the raw sampled bytes for the stream and match stop sequences
+  before decoding UTF-8, as native does.
+- **Cost.** Each recorded token costs one pass over the vocabulary logits plus
+  the top-N selection. On native llama.cpp this runs in Dart and costs about
+  0.5 ms at a 152,000-token vocabulary. On WebGPU it runs in the Wasm core.
 
 The capability flags are `false` and the sampler and strategy sets are empty
 before a load. Native

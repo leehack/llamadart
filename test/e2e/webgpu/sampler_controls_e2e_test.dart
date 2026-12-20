@@ -134,8 +134,96 @@ void main() {
               expect(await generate(_sample), plain);
             },
           );
+          test(
+            'refuses topLogprobs with the bridge version requirement',
+            () async {
+              expect(
+                (await engine.capabilities).supportsTokenLogprobs,
+                isFalse,
+              );
+              final plain = await generate(_sample);
+              await expectLater(
+                generate(_sample.copyWith(topLogprobs: 0)),
+                throwsA(
+                  isA<LlamaUnsupportedException>().having(
+                    (error) => error.message,
+                    'message',
+                    allOf(contains('topLogprobs'), contains('v0.1.112+')),
+                  ),
+                ),
+              );
+              expect(await generate(_sample), plain);
+            },
+          );
           return;
         }
+
+        test('streams sampled logprobs from the raw distribution', () async {
+          expect((await engine.capabilities).supportsTokenLogprobs, isTrue);
+          final raw = await engine.scoreNextToken(_samplePrompt, topK: 3);
+          final greedy = _sample.copyWith(
+            temp: 0,
+            maxTokens: 1,
+            topLogprobs: 0,
+          );
+          final plain = engine.generate(_samplePrompt, params: greedy);
+          final plainText = await plain.join();
+          final plainLogprobs = rawTokenLogprobs(plain)!.single;
+          expect(plainLogprobs.top, isEmpty);
+          expect(plainLogprobs.sampled.token, raw.top.first.token);
+          expect(
+            plainLogprobs.sampled.logprob,
+            closeTo(raw.top.first.logprob, 1e-3),
+          );
+
+          final forcedText = plainText == '!' ? '?' : '!';
+          final forcedParams = greedy.copyWith(
+            grammar: 'root ::= ${jsonEncode(forcedText)}',
+            topLogprobs: 3,
+            maxTokens: 4,
+          );
+          final forced = engine.generate(_samplePrompt, params: forcedParams);
+          expect(await forced.join(), forcedText);
+          final logprobs = rawTokenLogprobs(forced)!.single;
+          expect(logprobs.sampled.token, isNot(plainLogprobs.sampled.token));
+          expect(logprobs.sampled.bytes, utf8.encode(forcedText));
+          expect(
+            logprobs.top.map((entry) => entry.token),
+            raw.top.map((entry) => entry.token),
+          );
+          for (final (index, entry) in logprobs.top.indexed) {
+            expect(entry.logprob, closeTo(raw.top[index].logprob, 1e-3));
+          }
+          final score = await engine.scoreNextToken(
+            _samplePrompt,
+            candidates: [logprobs.sampled.token],
+          );
+          expect(
+            logprobs.sampled.logprob,
+            closeTo(score.candidates.single.logprob, 1e-3),
+          );
+
+          final stopped = engine.generate(
+            _samplePrompt,
+            params: forcedParams.copyWith(stopSequences: [forcedText]),
+          );
+          expect(await stopped.join(), isEmpty);
+          expect(rawTokenLogprobs(stopped), isEmpty);
+
+          final canceled = engine.generate(
+            _samplePrompt,
+            params: greedy.copyWith(
+              grammar: 'root ::= ${jsonEncode('x ' * 64)}',
+              stopSequences: ['unused stop'],
+              maxTokens: 64,
+            ),
+          );
+          await for (final _ in canceled) {
+            engine.cancelGeneration();
+          }
+          expect(rawTokenLogprobs(canceled)!.length, inInclusiveRange(1, 63));
+          expect(await generate(forcedParams), forcedText);
+        });
 
         test(
           'suppresses end-of-generation even with positive EOS bias',

@@ -173,8 +173,8 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Whether the loaded runtime reports [GenerationParams.topLogprobs].
   ///
   /// A request with `topLogprobs` set throws `LlamaUnsupportedException`
-  /// when this is false, and also for speculative decoding on native
-  /// llama.cpp.
+  /// when this is false, and also for speculative decoding. WebGPU requires
+  /// bridge assets v0.1.112+ whose loaded runtime reports support.
   final bool supportsTokenLogprobs;
 
   /// Whether the runtime applies [GenerationParams.contextShift].

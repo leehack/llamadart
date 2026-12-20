@@ -10940,24 +10940,256 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
-      test('rejects token log-probabilities on WebGPU', () async {
-        await loadModel();
-        expect(
-          () => backend.generate(
+      group('topLogprobs', () {
+        FakeFeatureBridge byteFallbackBridge() =>
+            FakeFeatureBridge(withTokenLogprobs: true)
+              ..completionCapabilities['topLogprobs'] = true
+              ..completionPieces = ['', '\uFFFD!', 'tail']
+              ..completionLogprobPieces = [
+                (token: 1, bytes: [0xc3]),
+                (token: 2, bytes: [0x21]),
+                (token: 3, bytes: [0x74, 0x61, 0x69, 0x6c]),
+              ];
+
+        test('does not report a stop token after malformed UTF-8', () async {
+          newBridge = byteFallbackBridge;
+          final engine = LlamaEngine(WebAutoBackend(webBackend: backend));
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.gguf');
+          final generation = engine.generate(
+            'Hello',
+            params: const GenerationParams(
+              topLogprobs: 0,
+              stopSequences: ['!'],
+            ),
+          );
+
+          final text = await generation.join();
+          expect(text, utf8.decode([0xc3], allowMalformed: true));
+          expect(
+            rawTokenLogprobs(generation)?.map((entry) => entry.sampled.token),
+            [1],
+          );
+          expect(rawTokenLogprobs(generation)!.single.sampled.bytes, [0xc3]);
+          expect(rawTokenLogprobs(generation)!.single.top, isEmpty);
+          expect(fake().completionOption('topLogprobs'), 0);
+        });
+
+        test(
+          'forwards alternatives and reports a split character in order',
+          () async {
+            newBridge = () => FakeFeatureBridge(withTokenLogprobs: true)
+              ..completionCapabilities['topLogprobs'] = true
+              ..completionPieces = ['', '', 'é']
+              ..completionLogprobPieces = [
+                (token: 1, bytes: [0xc3]),
+                (token: 2, bytes: []),
+                (token: 3, bytes: [0xa9]),
+              ];
+            final engine = LlamaEngine(backend);
+            addTearDown(engine.dispose);
+            await engine.loadModelFromUrl('model.gguf');
+            final generation = engine.generate(
+              'Hello',
+              params: const GenerationParams(topLogprobs: 3),
+            );
+            await for (final text in generation) {
+              expect(text, 'é');
+              final entries = rawTokenLogprobs(generation)!;
+              expect(entries.map((entry) => entry.sampled.token), [1, 2, 3]);
+              expect(entries.map((entry) => entry.sampled.bytes), [
+                [0xc3],
+                [],
+                [0xa9],
+              ]);
+              expect(entries.map((entry) => entry.top.length), [3, 3, 3]);
+            }
+            expect(fake().completionOption('topLogprobs'), 3);
+          },
+        );
+
+        test(
+          'refuses bounds and speculative decoding before dispatch',
+          () async {
+            newBridge = byteFallbackBridge;
+            await loadModel();
+            for (final value in [-1, 21]) {
+              expect(
+                () => backend.generate(
+                  1,
+                  'Hello',
+                  GenerationParams(topLogprobs: value),
+                ),
+                throwsA(isA<LlamaArgumentException>()),
+              );
+            }
+            expect(
+              () => backend.generate(
+                1,
+                'Hello',
+                const GenerationParams(
+                  topLogprobs: 0,
+                  speculativeDecodingConfig: SpeculativeDecodingConfig(
+                    strategy: SpeculativeDecodingStrategy.ngramSimple,
+                  ),
+                ),
+              ),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('cannot be combined with speculative decoding'),
+                ),
+              ),
+            );
+            expect(fake().completionCalls, 0);
+          },
+        );
+
+        test(
+          'maps refusal after a successful probe and clears on unload',
+          () async {
+            newBridge = byteFallbackBridge;
+            final engine = LlamaEngine(backend);
+            addTearDown(engine.dispose);
+            await engine.loadModelFromUrl('model.gguf');
+            expect((await engine.capabilities).supportsTokenLogprobs, isTrue);
+            fake().object['createCompletion'] = ((String _, JSObject options) {
+              return _rejectPromise(
+                _jsError(
+                  'The loaded WebGPU core does not support CompletionOptions.topLogprobs.',
+                ),
+              );
+            }).toJS;
+            await expectLater(
+              engine.generate(
+                'Hello',
+                params: const GenerationParams(topLogprobs: 0),
+              ),
+              emitsError(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('v0.1.112+'),
+                ),
+              ),
+            );
+            await engine.unloadModel();
+            expect(
+              (await backend.generationCapabilities()).tokenLogprobs,
+              isFalse,
+            );
+          },
+        );
+
+        test(
+          'collects chat chunks with logprobs through WebAutoBackend',
+          () async {
+            newBridge = byteFallbackBridge;
+            final engine = LlamaEngine(WebAutoBackend(webBackend: backend));
+            addTearDown(engine.dispose);
+            await engine.loadModelFromUrl('model.gguf');
+            final chunks = await engine.create(
+              [LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hi')],
+              params: const GenerationParams(
+                topLogprobs: 3,
+                stopSequences: ['!'],
+              ),
+            ).toList();
+            final entries = chunks.expand(
+              (chunk) => chunk.choices.first.logprobs ?? [],
+            );
+            expect(entries.map((entry) => entry.sampled.token), [1]);
+            final completion = await Stream.fromIterable(chunks).collect();
+            expect(completion.logprobs!.single.sampled.bytes, [0xc3]);
+            expect(completion.logprobs!.single.top, hasLength(3));
+          },
+        );
+
+        test(
+          'keeps delivered entries once when completion fails mid-stream',
+          () async {
+            newBridge = () => FakeFeatureBridge(withTokenLogprobs: true)
+              ..completionCapabilities['topLogprobs'] = true
+              ..completionPieces = ['a']
+              ..completionLogprobPieces = [
+                (token: 1, bytes: [0x61]),
+              ]
+              ..completionTailError = 'Bridge worker crashed during generation';
+            final engine = LlamaEngine(backend);
+            addTearDown(engine.dispose);
+            await engine.loadModelFromUrl('model.gguf');
+            final generation = engine.generate(
+              'Hello',
+              params: const GenerationParams(topLogprobs: 0),
+            );
+            await expectLater(
+              generation,
+              emitsInOrder([
+                'a',
+                emitsError(isA<LlamaInferenceException>()),
+                emitsDone,
+              ]),
+            );
+            expect(
+              rawTokenLogprobs(generation)?.map((entry) => entry.sampled.token),
+              [1],
+            );
+            expect(fake().completionCalls, 1);
+          },
+        );
+
+        test('keeps the existing bytes when capture is unset', () async {
+          newBridge = byteFallbackBridge;
+          await loadModel();
+          final generation = backend.generate(
             1,
             'Hello',
-            const GenerationParams(topLogprobs: 0),
-          ),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              allOf(contains('WebGPU'), contains('topLogprobs')),
-            ),
-          ),
-        );
-        expect((await backend.generationCapabilities()).tokenLogprobs, isFalse);
-        expect(fake().completionCalls, 0);
+            const GenerationParams(stopSequences: ['!']),
+          );
+          expect((await generation.toList()).expand((bytes) => bytes), [
+            0xef,
+            0xbf,
+            0xbd,
+          ]);
+          expect(fake().hasCompletionOption('topLogprobs'), isFalse);
+          expect(fake().hasCompletionOption('onTokenLogprobs'), isFalse);
+        });
+
+        for (final (wrapper, core) in [
+          (false, true),
+          (true, false),
+          (false, false),
+        ]) {
+          test(
+            'requires both wrapper $wrapper and core $core support',
+            () async {
+              newBridge = () =>
+                  FakeFeatureBridge(withTokenLogprobs: wrapper)
+                    ..completionCapabilities['topLogprobs'] = core;
+              await loadModel();
+              expect(
+                () => backend.generate(
+                  1,
+                  'Hello',
+                  const GenerationParams(topLogprobs: 0),
+                ),
+                throwsA(
+                  isA<LlamaUnsupportedException>().having(
+                    (error) => error.message,
+                    'message',
+                    allOf(contains('topLogprobs'), contains('v0.1.112+')),
+                  ),
+                ),
+              );
+              expect(
+                (await backend.generationCapabilities()).tokenLogprobs,
+                isFalse,
+              );
+              expect(fake().completionCalls, 0);
+            },
+          );
+        }
       });
 
       test('rejects context shift on WebGPU', () async {

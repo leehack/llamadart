@@ -44,6 +44,11 @@ if ((await engine.capabilities).supportsIgnoreEos) {
 The Web bridge requires v0.1.97+ and a core that reports support. Context
 limits, stop sequences and cancellation still apply.
 
+Web bridge assets v0.1.112+ can stream raw-distribution logprobs through
+`GenerationParams(topLogprobs: 3)`. Check
+`(await engine.capabilities).supportsTokenLogprobs` after loading and read
+`rawTokenLogprobs(stream)` while consuming the stream from `engine.generate`.
+
 ## Run locally in Chrome
 
 Requires Flutter 3.47+ and Dart 3.13+ (for `material_ui`). From the repository

@@ -376,6 +376,8 @@ extension type WebGpuCompletionOptions._(JSObject _) implements JSObject {
   external set penaltyPromptTokensWithGrammar(bool value);
 
   external set ignoreEos(bool value);
+  external set topLogprobs(int value);
+  external set onTokenLogprobs(JSFunction value);
   external set typicalP(double value);
   external set topNSigma(double value);
   external set xtcProbability(double value);
@@ -505,6 +507,9 @@ extension type WebGpuCompletionCapabilities._(JSObject _) implements JSObject {
 
   /// Whether the core suppresses end-of-generation tokens when requested.
   external JSAny? get ignoreEos;
+
+  /// Whether the loaded runtime reports generated-token logprobs.
+  external JSAny? get topLogprobs;
 
   /// Whether the core applies non-default locally typical sampling.
   external JSAny? get typicalP;

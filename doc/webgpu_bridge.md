@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.111`.
+Default pinned tag in the example is `v0.1.112`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.111 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.112 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.111';
+  window.__llamadartBridgeAssetsTag = 'v0.1.112';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.111` differs from the native runtime tag
-`v1.2.0`. Provenance for this immutable consumer artifact: release `488825476`,
-tag commit `7bc29d1593ca541c478167f177f61c67626e0bd2`, bridge source
-`290aa74cb80fc63c12fe7241e2d736fc5b9d29ed`, and manifest SHA-256
-`96d1eefb649894eebe3612987fcfdf6461c5a313418f367bca03dc2bff757d6f`.
+even though the bridge asset tag `v0.1.112` differs from the native runtime tag
+`v1.2.0`. Provenance for this immutable consumer artifact: release `489744985`,
+tag commit `803780a7cb83f61df33503e6c68a6ccc285f6627`, bridge source
+`cab88d4d8e04a79543ea18b210c32256acd2a5e2`, and manifest SHA-256
+`1d8ed4d62ca993164559171db227d847d6d13ab5f717ed09c85cae823caef930`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -125,6 +125,11 @@ The bridge manifest records native release `v1.2.0` as its build source.
 With bridge assets `v0.1.111+`, the Wasm Wuffs decoder accepts BMP, GIF, JPEG,
 Netpbm (PNM), PNG, and TGA. PSD, Radiance HDR, and Softimage PIC are no longer
 decoded by the Wasm core.
+
+Bridge assets `v0.1.112+` add streamed token logprobs, return the original
+worker error after streaming begins, and let cancellation reach runs of
+empty-byte tokens. Image model prefetch reports `STORAGE_QUOTA_EXCEEDED` for
+known insufficient OPFS space and write-time quota failures.
 
 The loaded core must report literal `thinkingBudgetMultiEnd: true` for a
 template-derived XML budget. Direct and worker generation receive the ordered
@@ -745,6 +750,13 @@ tag:
 - The same probe gates `ignoreEos` in direct and worker mode. Dart sends
   `ignoreEos: true` only on request and refuses it with a nonempty grammar.
   The bridge suppresses end-of-generation tokens in target sampling.
+- Streamed token logprobs need bridge assets v0.1.112+ with a literal `true`
+  from both `LlamaWebGpuBridge.supportsTokenLogprobs` and the loaded runtime's
+  `getCompletionCapabilities().topLogprobs` flag. Dart requests raw sampled
+  bytes through `onTokenLogprobs` and applies the native byte-based stop
+  matcher before exposing the bytes and their logprobs. With no
+  `topLogprobs` request it uses the existing `onToken` text path. Speculative
+  decoding and missing support throw `LlamaUnsupportedException`.
 - Lazy grammars and custom grammar roots require `lazyGrammar: true` from the
   same strict per-load probe (`v0.1.75+` assets). Missing/failed probes and
   non-boolean flags mean unsupported. `supportsLazyGrammar` reports the same

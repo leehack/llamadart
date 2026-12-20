@@ -991,5 +991,6 @@ infill as unavailable for these models. Follow
 [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 
 To read the probability of each token a generation produces instead, set
-`GenerationParams.topLogprobs` on native llama.cpp; see
+`GenerationParams.topLogprobs` on native llama.cpp or WebGPU with bridge
+assets v0.1.112+ and `supportsTokenLogprobs`; see
 [Token log-probabilities](../configuration/runtime-parameters#token-log-probabilities).

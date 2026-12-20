@@ -623,13 +623,18 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.111`, which include the
+This llamadart version pins bridge assets `v0.1.112`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.111` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0`.
+- The pinned `v0.1.112` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0`.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
   It no longer decodes PSD, Radiance HDR, or Softimage PIC.
+- Bridge assets v0.1.112+ stream generated-token logprobs when the loaded
+  runtime reports support. Worker failures after streamed output surface the
+  original error, and cancellation can reach empty-byte generation steps.
+- Image model prefetch reports `STORAGE_QUOTA_EXCEEDED` for insufficient OPFS
+  space and write-time quota failures.
 - A model that generation recovery moved to CPU is reloaded on CPU when a
   replacement worker or the main-thread fallback replays it.
 - The assets also carry the opt-in image generation files
@@ -662,7 +667,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.111 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.112 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -670,7 +675,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.111';
+  window.__llamadartBridgeAssetsTag = 'v0.1.112';
 </script>
 ```
 
