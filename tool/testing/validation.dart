@@ -347,7 +347,7 @@ Future<void> main(List<String> arguments) async {
         stdout.writeln(
           jsonEncode({
             'phase': state['phase'],
-            if (deviceHardware != null) 'device_hardware_type': deviceHardware,
+            'device_hardware_type': ?deviceHardware,
             if (deviceHardware == 'VIRTUAL')
               'packaging_passed': state['packaging_passed'],
             'cleanup': state['cleanup'],

@@ -740,7 +740,7 @@ Future<Map<String, dynamic>> reassessSavedRun(
         .convert(utf8.encode(jsonEncode(plan.json)))
         .toString(),
     'assertions_passed': assertions,
-    if (deviceHardware != null) 'device_hardware_type': deviceHardware,
+    'device_hardware_type': ?deviceHardware,
     'historical': {
       'provider': state['remote'],
       'provider_passed': providerPassed,

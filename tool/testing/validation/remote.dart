@@ -923,7 +923,7 @@ class RemoteController {
     ).writeAsStringSync(
       jsonEncode({
         'qualified': state['qualified'],
-        if (deviceHardware != null) 'device_hardware_type': deviceHardware,
+        'device_hardware_type': ?deviceHardware,
         if (deviceHardware == 'VIRTUAL') 'packaging_passed': passed,
         'provider_passed': providerPassed,
         'assertions_passed': assertions,
