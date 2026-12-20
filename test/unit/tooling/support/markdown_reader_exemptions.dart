@@ -86,11 +86,11 @@ const Map<String, String> _ciToolFiles = {
   'tool/git/safe_pr_head_update.dart': 'git cat-file @ff9f5dd7',
   'tool/native/sync_native_headers_and_bindings.sh': 'find @36697c8d',
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/ @562cf726',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @6290783b',
   'tool/native/test_native_header_archive.py': 'copytree | listdir @e67f9a50',
   'tool/native/test_sync_native_headers_and_bindings.py': 'glob @5c5c2a7e',
   'tool/native/test_sync_native_release_pins.py':
-      '.md | CHANGELOG | README | copytree | find | git archive | glob | listdir | website/ @637199d0',
+      '.md | CHANGELOG | README | copytree | find | git archive | glob | listdir | website/ @ac9a5860',
   'tool/native/test_sync_stable_diffusion_bindings.py':
       'glob | listdir @91842abd',
   'tool/prepare_workspace.dart': 'listSync @df152aa5',
@@ -156,7 +156,7 @@ const Map<String, String> _releaseToolFiles = {
 
 const Map<String, String> _pinTableFiles = {
   'tool/native/sync_native_release_pins.py':
-      '.md | CHANGELOG | README | find | git archive | git show | website/ @562cf726',
+      '.md | CHANGELOG | README | find | git archive | git show | website/ @6290783b',
 };
 
 /// Files discovery follows only through their directives, because their
