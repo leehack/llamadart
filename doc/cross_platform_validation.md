@@ -750,6 +750,8 @@ Android Studio JBR), else `JAVA_HOME`. Like Flutter, this replaces a different
 
 Desktop bundles include `bin/llamadart-validate`, `bin/llamadart-report`, native
 code assets, profiles and remote wrappers.
+Add `--dry-run` to a desktop build command to check its inputs and see the
+profile, build host and destination without building the bundle.
 The hidden `.dart_tool/llamadart/litert_lm/` directory inside desktop bundles
 contains the pinned LiteRT runtime, re-extracted from its SHA256-verified archive.
 Preserve it when copying or extracting a bundle; the public runtime discovers it
@@ -1242,19 +1244,36 @@ of per-step GPU execution.
 
 ## GCE setup and teardown
 
-Run the GCE controller from the owned Mac or Linux. Windows is supported as the
-CUDA test guest; Windows-hosted GCE orchestration is not yet qualified.
+Run the GCE controller from the owned Mac or Linux. Windows is supported as a
+test guest. Windows-hosted GCE orchestration is not yet qualified.
 
-Copy `tool/testing/validation/gce.example.json` to an ignored path. Configure an
-immutable **GPU-ready image**, exact expected driver, compatible machine/accelerator,
-zone, an existing network and a targeted IAP TCP/22 firewall tag. Linux needs
-Python, `timeout` and `sha256sum`; Windows needs Google-supported SSH and PowerShell.
-This initial adapter consumes an already qualified image; it does not install GPU
-drivers or change project networking. Check quotas and image/machine compatibility
-before the first approved run. Instance readiness rechecks the actual driver.
+Copy `tool/testing/validation/gce.example.json` to an ignored path. Set a named
+image (`projects/PROJECT/global/images/IMAGE`), zone, machine type, existing
+network and tagged IAP TCP/22 rule. Linux images need Python 3, `timeout`,
+`sha256sum` and the runtime's system libraries. Windows needs Google-supported
+SSH and PowerShell. Prepare the networking and image before dispatch.
 
-The GCE profile must explicitly select GGUF CUDA and the uploaded desktop bundle
-must be built for the destination x64 OS. Each run requires fresh evidence that
+| Target | Bundle OS and ABI | Profiles | Image and machine settings |
+| --- | --- | --- | --- |
+| `gce-linux-cuda` | Linux x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. |
+| `gce-windows-cuda` | Windows x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. |
+| `gce-linux-arm64-cpu` | Linux arm64 | GGUF CPU and LiteRT CPU. | `t2a-standard-8`, arm64 image, omit `accelerator`, `driver_version`, and `gpu_ready_image`. |
+
+The x64 targets check the NVIDIA driver even for CPU profiles. The arm64
+target neither probes NVIDIA nor requires GPU tools. Build its desktop bundle
+on Linux arm64 with the pinned Flutter SDK and retain the complete bundle layout.
+Make the GPU image with the packages listed below, then verify NVIDIA and Vulkan
+on the intended accelerator. Use an Ubuntu arm64 image with `libgomp1` for the
+CPU target. Record the image ID and package versions when baking each image.
+
+Set `iap_tag` to the rule's target tag. For example, to create the rule on the
+configured network with the chosen project and account:
+
+```sh
+gcloud compute firewall-rules create llamadart-validation-iap --project "$GCE_PROJECT" --account "$GCE_ACCOUNT" --network "$GCE_NETWORK" --direction INGRESS --allow tcp:22 --source-ranges 35.235.240.0/20 --target-tags llamadart-validation-iap
+```
+
+Each adapter run requires fresh evidence that
 promotional credit applies to **all** expected costs, has at least twice the
 estimated run cost available, and expires at least two hours after dispatch.
 The receipt is an operator-verified billing-console record, not an automatic
@@ -1265,13 +1284,14 @@ dart run tool/testing/validation.dart plan --target gce-linux-cuda --profile tin
 dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
 ```
 
-Use `gce-windows-cuda` with a Windows x64 bundle and Windows-ready image. The
-adapter records intent before creating one VM, requires provider-confirmed deletion
-after 60 minutes, persists instance/disk IDs before setup, verifies the driver,
+The adapter records intent before creating one VM, requires provider-confirmed deletion
+after 60 minutes, persists instance/disk IDs before setup, checks guest prerequisites,
 uploads/checks the bundle over IAP, runs under a 20-minute watchdog, collects
 results, deletes the owned VM/boot disk, and reads the inventories back.
 It creates no reusable volumes, static IPs or service accounts. An ephemeral
 public IP provides outbound model download access and belongs in the cost estimate.
+For a manual Linux arm64 guest run, use `sh run-remote.sh PROFILE cpu` from the
+extracted bundle directory. Use a fresh extraction per profile.
 
 Deletion is the default cleanup. **Stopped VMs can retain charged disks**; stopping
 also clears the runtime deadline. Provider deletion deadlines and local finally

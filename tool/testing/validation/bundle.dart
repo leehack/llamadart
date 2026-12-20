@@ -292,7 +292,8 @@ const _mavenRateLimitBackoff = [
 
 Future<void> _sleep(Duration duration) => Future<void>.delayed(duration);
 
-/// Creates a portable bundle and an exhaustive checksum inventory.
+/// Creates a portable bundle and an exhaustive checksum inventory, or checks
+/// desktop build inputs without building when [dryRun] is set.
 Future<Directory> buildValidationBundle(
   String root,
   String target,
@@ -304,10 +305,14 @@ Future<Directory> buildValidationBundle(
   String? model,
   String executionPath = 'public_api',
   String? internalDiagnosticRunId,
+  bool dryRun = false,
   CommandExecutor execute = executeCommand,
   Map<String, String>? environment,
   Future<void> Function(Duration) delay = _sleep,
 }) async {
+  if (dryRun && target != 'desktop') {
+    throw const FormatException('--dry-run requires --target desktop');
+  }
   if (internalDiagnosticRunId != null && target != 'android') {
     throw const FormatException('Internal diagnostic reports require Android');
   }
@@ -374,6 +379,7 @@ Future<Directory> buildValidationBundle(
       'NPU APK builder currently uses a macOS/Linux build host',
     );
   }
+  if (dryRun) return destination;
   final app = p.join(root, 'example', 'chat_app');
   final sourceIdentity = await readValidationProvenance(root, execute: execute);
   final source = sourceIdentity['source_commit'] as String;

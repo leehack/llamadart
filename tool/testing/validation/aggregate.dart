@@ -276,6 +276,7 @@ String? _platform(Map environment, Object? target) {
     'firebase-android' || 'ddp-android' => 'android-arm64',
     'firebase-ios' || 'ddp-ios' => 'ios-arm64',
     'gce-linux-cuda' => 'linux-x64',
+    'gce-linux-arm64-cpu' => 'linux-arm64',
     'gce-windows-cuda' => 'windows-x64',
     _ => null,
   };

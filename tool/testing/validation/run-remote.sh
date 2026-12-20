@@ -23,7 +23,9 @@ for name, expected in manifest['files'].items():
     if digest != expected['sha256']:
         raise SystemExit('Bundle checksum mismatch')
 PY
-nvidia-smi -q > results/gpu.txt
+if [ "${2:-gpu}" != cpu ]; then
+    nvidia-smi -q > results/gpu.txt
+fi
 set +e
 timeout --signal=TERM --kill-after=10s 20m ./bin/llamadart-validate \
   --profile "$1" --out results --cache model-cache \

@@ -922,10 +922,35 @@ void main() {
     );
   }, timeout: validationCliTimeout);
 
+  test(
+    'desktop build --dry-run describes the bundle without building',
+    () async {
+      final output = p.join(scratch.path, 'desktop-dry-run');
+      final result = await Process.run(Platform.resolvedExecutable, [
+        '--packages=${File('.dart_tool/package_config.json').absolute.path}',
+        File('tool/testing/validation.dart').absolute.path,
+        'build',
+        '--target',
+        'desktop',
+        '--dry-run',
+        '--out',
+        output,
+        '--profile',
+        'chat-litert-cpu',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('chat-litert-cpu'));
+      expect(result.stdout, contains(output));
+      expect(Directory(output).existsSync(), isFalse);
+    },
+    timeout: validationCliTimeout,
+  );
+
   RemotePlan plan({
     String id = 'qa-one',
     String target = 'firebase-android',
     String profile = 'tiny-gguf-cpu',
+    Map<String, Object?> settings = const {},
   }) => RemotePlan({
     'schema_version': 1,
     'run_id': id,
@@ -962,6 +987,7 @@ void main() {
         'maximum_run_usd': 3,
         'expires_at': now.add(const Duration(days: 2)).toIso8601String(),
       },
+      ...settings,
     },
   });
   RemoteController controller(FakeProvider provider, {bool pass = true}) =>
@@ -972,6 +998,12 @@ void main() {
         delay: (_) async {},
         assess: (_, _) async => pass,
       );
+
+  const arm64CpuSettings = {
+    'machine_type': 't2a-standard-8',
+    'gpu_ready_image': null,
+    'driver_version': null,
+  };
 
   group('DDP targets', () {
     const device = 'caiman-35';
@@ -5292,42 +5324,37 @@ Future<void> main(List<String> arguments) async {
       expect(provider.calls, isEmpty);
     },
   );
-  test(
-    'wrong desktop OS and CPU profile on CUDA target fail before provisioning',
-    () async {
-      final provider = FakeProvider();
-      await writeBundleManifest(bundle, {
-        'target': 'desktop',
-        'source_dirty': false,
-        'build_os': 'macos',
-        'build_abi': 'macos_arm64',
-      });
-      expect(
-        (await controller(
-          provider,
-        ).run(plan(target: 'gce-linux-cuda')))['phase'],
-        'PREFLIGHT_FAILED',
-      );
-      final assets = Directory(p.join(bundle.path, 'assets/profiles'))
-        ..createSync(recursive: true);
-      File(
-        p.join(bundle.path, 'profile.json'),
-      ).copySync(p.join(assets.path, 'tiny-gguf-cpu.json'));
-      await writeBundleManifest(bundle, {
-        'target': 'desktop',
-        'source_dirty': false,
-        'build_os': 'linux',
-        'build_abi': 'linux_x64',
-      });
-      expect(
-        (await controller(
-          provider,
-        ).run(plan(id: 'qa-two', target: 'gce-linux-cuda')))['phase'],
-        'PREFLIGHT_FAILED',
-      );
-      expect(provider.calls, isEmpty);
-    },
-  );
+  test('wrong desktop OS and ABI fail before provisioning', () async {
+    final provider = FakeProvider();
+    await writeBundleManifest(bundle, {
+      'target': 'desktop',
+      'source_dirty': false,
+      'build_os': 'macos',
+      'build_abi': 'macos_arm64',
+    });
+    expect(
+      (await controller(provider).run(plan(target: 'gce-linux-cuda')))['phase'],
+      'PREFLIGHT_FAILED',
+    );
+    final assets = Directory(p.join(bundle.path, 'assets/profiles'))
+      ..createSync(recursive: true);
+    File(
+      p.join(bundle.path, 'profile.json'),
+    ).copySync(p.join(assets.path, 'tiny-gguf-cpu.json'));
+    await writeBundleManifest(bundle, {
+      'target': 'desktop',
+      'source_dirty': false,
+      'build_os': 'linux',
+      'build_abi': 'linux_arm64',
+    });
+    expect(
+      (await controller(
+        provider,
+      ).run(plan(id: 'qa-two', target: 'gce-linux-cuda')))['phase'],
+      'PREFLIGHT_FAILED',
+    );
+    expect(provider.calls, isEmpty);
+  });
   test('Firebase rejects WebGPU chat bundles before preflight', () async {
     for (final (target, id, rejected) in [
       ('firebase-android', 'chat-gguf-webgpu', true),
@@ -5350,50 +5377,142 @@ Future<void> main(List<String> arguments) async {
       expect(provider.calls, rejected ? isEmpty : ['preflight'], reason: id);
     }
   });
-  test(
-    'GCE accepts the CUDA decision profile and rejects its CPU and WebGPU twins',
-    () async {
+  test('GCE x64 admits desktop GGUF and LiteRT profiles', () async {
+    for (final os in ['linux', 'windows']) {
       final assets = Directory(p.join(bundle.path, 'assets/profiles'))
         ..createSync(recursive: true);
-      for (final backend in ['cpu', 'cuda', 'webgpu']) {
+      const profiles = {
+        'decision-gguf-cuda': true,
+        'decision-gguf-cpu': true,
+        'tiny-gguf-vulkan': true,
+        'chat-litert-cpu': true,
+        'chat-litert-gpu': true,
+        'decision-gguf-webgpu': false,
+        'tiny-gguf-metal': false,
+      };
+      for (final id in profiles.keys) {
         File(
-          'packages/llamadart_validation/assets/profiles/decision-gguf-$backend.json',
-        ).copySync(p.join(assets.path, 'decision-gguf-$backend.json'));
+          'packages/llamadart_validation/assets/profiles/$id.json',
+        ).copySync(p.join(assets.path, '$id.json'));
       }
       await writeBundleManifest(bundle, {
         'target': 'desktop',
         'source_dirty': false,
-        'build_os': 'linux',
-        'build_abi': 'linux_x64',
+        'build_os': os,
+        'build_abi': '${os}_x64',
       });
+      for (final MapEntry(key: id, value: accepted) in profiles.entries) {
+        final provider = FakeProvider()..preflightFails = true;
+        await controller(
+          provider,
+        ).run(plan(id: 'qa-$os-$id', target: 'gce-$os-cuda', profile: id));
+        expect(
+          provider.calls,
+          accepted ? ['preflight'] : isEmpty,
+          reason: '$os $id',
+        );
+      }
+    }
+  });
+
+  test('GCE Tau T2A admits only Linux arm64 CPU runs', () async {
+    const target = 'gce-linux-arm64-cpu';
+    const profiles = {
+      'tiny-gguf-cpu': true,
+      'chat-gguf-cpu': true,
+      'gemma4-gguf-cpu': true,
+      'chat-litert-cpu': true,
+      'tiny-gguf-cuda': false,
+      'tiny-gguf-vulkan': false,
+      'chat-litert-gpu': false,
+    };
+    final assets = Directory(p.join(bundle.path, 'assets/profiles'))
+      ..createSync(recursive: true);
+    for (final id in profiles.keys) {
+      File(
+        'packages/llamadart_validation/assets/profiles/$id.json',
+      ).copySync(p.join(assets.path, '$id.json'));
+    }
+    await writeBundleManifest(bundle, {
+      'target': 'desktop',
+      'source_dirty': false,
+      'build_os': 'linux',
+      'build_abi': 'linux_arm64',
+    });
+    for (final MapEntry(key: id, value: accepted) in profiles.entries) {
       final provider = FakeProvider()..preflightFails = true;
-      await controller(
-        provider,
-      ).run(plan(target: 'gce-linux-cuda', profile: 'decision-gguf-cuda'));
-      expect(provider.calls, ['preflight']);
-      expect(
-        (await controller(provider).run(
-          plan(
-            id: 'qa-two',
-            target: 'gce-linux-cuda',
-            profile: 'decision-gguf-cpu',
-          ),
-        ))['phase'],
-        'PREFLIGHT_FAILED',
+      await controller(provider).run(
+        plan(
+          id: 'qa-arm64-$id',
+          target: target,
+          profile: id,
+          settings: arm64CpuSettings,
+        ),
       );
-      expect(
-        (await controller(provider).run(
-          plan(
-            id: 'qa-three',
-            target: 'gce-linux-cuda',
-            profile: 'decision-gguf-webgpu',
-          ),
-        ))['phase'],
-        'PREFLIGHT_FAILED',
-      );
-      expect(provider.calls, ['preflight']);
-    },
-  );
+      expect(provider.calls, accepted ? ['preflight'] : isEmpty, reason: id);
+    }
+    expect(() => plan(target: target), throwsFormatException);
+    expect(
+      () => plan(
+        target: target,
+        settings: {...arm64CpuSettings, 'accelerator': 'nvidia-l4'},
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => requireRemoteBundleTarget(
+        plan(target: target, settings: arm64CpuSettings),
+        {'target': 'desktop', 'build_os': 'linux', 'build_abi': 'linux_x64'},
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('GCE Tau T2A starts the CPU wrapper without a GPU probe', () async {
+    File(p.join(bundle.path, 'run-remote.sh')).writeAsStringSync('fixture');
+    await writeBundleManifest(bundle, {
+      'target': 'desktop',
+      'source_dirty': false,
+      'build_os': 'linux',
+      'build_abi': 'linux_arm64',
+    });
+    final calls = <List<String>>[];
+    final checkpoints = <Map<String, dynamic>>[];
+    final provider = GcloudProvider(
+      execute: (_, args, {directory, timeout, environment}) async {
+        calls.add(args);
+        if (args.contains('create')) {
+          return CommandResult(
+            0,
+            jsonEncode([
+              {
+                'id': '123',
+                'disks': [
+                  {'source': 'owned-boot'},
+                ],
+                'scheduling': {
+                  'instanceTerminationAction': 'DELETE',
+                  'terminationTime': '2026-09-18T14:00:00Z',
+                },
+              },
+            ]),
+            '',
+          );
+        }
+        expect(args, everyElement(isNot(contains('nvidia-smi'))));
+        return const CommandResult(0, '', '');
+      },
+    );
+    await provider.start(
+      plan(target: 'gce-linux-arm64-cpu', settings: arm64CpuSettings),
+      checkpoints.add,
+    );
+    expect(calls.first, contains('--machine-type=t2a-standard-8'));
+    expect(calls.first, everyElement(isNot(startsWith('--accelerator='))));
+    expect(calls[1], contains(contains('command -v sha256sum')));
+    expect(calls.last, contains(contains("run-remote.sh 'tiny-gguf-cpu' cpu")));
+    expect(checkpoints.first['instance_id'], '123');
+  });
   for (final target in ['gce-windows-cuda', 'gce-linux-cuda']) {
     test(
       '$target selects the supported transfer protocol for upload and collection',
