@@ -156,9 +156,9 @@ interface does not establish backend/model support; read `await engine.capabilit
 - Before restoring state, compare the saved model, adapter and projector digests
   and use `saved.matches(await engine.stateIdentity())`. Identity needs native
   `v0.7.0-3+` or Web bridge `v0.1.103+`; Web identities compare only with Web.
-  Upgrading native `v1.2.0` to `v1.2.0-1` changes the build identity. With
-  `FlashAttention.auto`, old fallback files also have a different V layout
-  from new fallback contexts. Same-build identities may match across devices
+  Native `v1.2.0-2` changes the build identity. The `v1.2.0-1` fix also
+  changed the V layout of `FlashAttention.auto` fallback contexts compared
+  with `v1.2.0`. Same-build identities may match across devices
   even when `auto` chooses a different layout. If identity checks fail or
   `stateLoadFile` throws `LlamaStateException`, re-evaluate and save new state.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
@@ -218,7 +218,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   options. A `npuMetadataMissing` load adjustment
   can identify older cached bundles that should be refreshed.
   For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.2.0-1`, call
+  `hexagon` sidecar from `llamadart-native v1.2.0-2`, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 matched CPU

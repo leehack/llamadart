@@ -17,6 +17,14 @@ faster on the Mali-G715 measured; a llama.cpp runtime older than ggml `0.28.0`
 also limits native Qwen3.5 there to ordinary text. See
 [Android Vulkan](../platforms/known-platform-issues#android).
 
+On Android arm64 Tensor G6, `llamadart-native v1.2.0-2` disables
+KleidiAI SME by default. With SME disabled on `v1.2.0-1`, the owner
+measured 17–21% faster Qwen3.5-0.8B Q4_K_M and 41–42% faster Gemma 4 E2B
+Q4_K_S CPU decode in paired four-thread runs. To compare with SME enabled,
+start a fresh app process with `GGML_KLEIDIAI_SME=1` set before its first
+KleidiAI initialization.
+[Owner measurements](https://github.com/leehack/llamadart-native/blob/v1.2.0-2/docs/v120_2_wrapper_rebuild.md).
+
 ## Pick a tuning goal
 
 - First-token latency: tune load-time setup, prompt size and prompt evaluation
@@ -492,7 +500,7 @@ the same module's `Engine`, `Backend` and `SpeculativeDecodingMode` exports.
 
 DSpark (`SpeculativeDecodingConfig.draftDspark(draftModel: ...)`) is an
 experimental, opt-in llama.cpp external-draft strategy mapped to upstream
-`draft-dspark`. The default `v1.2.0-1` runtime supports it, including
+`draft-dspark`. The default `v1.2.0-2` runtime supports it, including
 speculators-format checkpoints. Native recurrent/hybrid target pairs such as
 LFM2 remain subject to the rollback restriction above. It is never
 selected automatically, and support still depends on the target, draft and

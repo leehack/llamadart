@@ -349,6 +349,12 @@ feature. For which runtime supports which feature, see the
   37). A custom `v1.1.0` or `v1.1.0-1` runtime override keeps the slow path.
   See [llamadart-native#251](https://github.com/leehack/llamadart-native/pull/251).
 
+- On Android arm64 Tensor G6, `llamadart-native v1.2.0-2` defaults KleidiAI
+  SME off to avoid contention in Q4_K CPU decode and reduce repacking
+  memory. Set `GGML_KLEIDIAI_SME=1` in the app process before the first
+  KleidiAI initialization to opt in with a one-thread cap.
+  [Native issue #333](https://github.com/leehack/llamadart-native/issues/333).
+
 ## Vulkan and the web
 
 - Some Vulkan drivers crash in the cooperative-matrix path; see

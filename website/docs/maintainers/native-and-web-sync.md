@@ -1080,6 +1080,12 @@ audio input. On main the hook identifies `0.35.0` as the first companion
 release with the matching SwiftPM pin. Release prep sets the companion version
 and core constraint.
 
+The [`v1.2.0-2` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-2)
+keeps the upstream commit, binding headers and ABI. Patch 0015 defaults
+KleidiAI SME off on Android arm64 Tensor G6 and changes the native build
+identity. The hook and Apple SwiftPM companion use the new checksums.
+Release prep sets the matching companion version and core constraint.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are
