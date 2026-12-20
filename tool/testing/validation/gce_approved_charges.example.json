@@ -1,0 +1,23 @@
+{
+  "account": "your-account@example.com",
+  "project": "your-approved-project",
+  "settings": {
+    "zone": "your-zone",
+    "machine_type": "g2-standard-4",
+    "image": "projects/your-project/global/images/your-qualified-gpu-image",
+    "gpu_ready_image": true,
+    "driver_version": "REPLACE_WITH_QUALIFIED_DRIVER",
+    "network": "your-existing-network",
+    "iap_tag": "your-iap-ssh-tag",
+    "billing_account": "REPLACE_WITH_APPROVED_BILLING_ACCOUNT",
+    "budget": {
+      "funding": "approved_charges",
+      "verified_at": "REPLACE_WITH_CURRENT_UTC_TIME",
+      "window_start": "REPLACE_WITH_APPROVAL_WINDOW_START",
+      "expires_at": "REPLACE_WITH_APPROVAL_WINDOW_END",
+      "maximum_run_usd": 0,
+      "maximum_total_usd": 0,
+      "evidence": "REPLACE_WITH_CHECKED_APPROVAL_AND_CURRENT_GROSS_PRICING"
+    }
+  }
+}

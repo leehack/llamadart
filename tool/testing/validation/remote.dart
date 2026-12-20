@@ -61,6 +61,12 @@ class RemotePlan {
   bool get ddp => target.startsWith('ddp-');
   bool get allowsVirtualDevice => settings['allow_virtual_device'] == true;
   bool get mobile => firebase || ddp;
+  bool get gceBudget => !mobile && settings.containsKey('budget');
+  bool get gceApprovedCharges =>
+      gceBudget &&
+      settings['budget'] is Map &&
+      (settings['budget'] as Map)['funding'] == 'approved_charges';
+  int get gceDiskGb => settings['disk_gb'] as int? ?? (windows ? 60 : 40);
   String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
   String get ddpBucket => 'ddp-$runId';
   bool get androidStagedModel => json['android_staged_model'] == true;
@@ -75,6 +81,15 @@ class RemotePlan {
       settings['test_timeout_minutes'] as int? ?? firebaseTimeoutMinutes;
   bool get usesFreeAllowance =>
       blaze && (settings['budget'] as Map?)?['funding'] == 'free_allowance';
+
+  static final _billingAccountPattern = RegExp(
+    r'^[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}$',
+  );
+
+  bool get _hasBillingAccount {
+    final account = settings['billing_account'];
+    return account is String && _billingAccountPattern.hasMatch(account);
+  }
 
   /// Gross cost reservation, before any free allowance or promotional credit.
   /// Fractional cents round up; exact decimal cents remain unchanged.
@@ -178,10 +193,7 @@ class RemotePlan {
           'Firebase billing_mode must be spark or blaze',
         );
       }
-      if (blaze &&
-          !RegExp(
-            r'^[A-F0-9]{6}-[A-F0-9]{6}-[A-F0-9]{6}$',
-          ).hasMatch(settings['billing_account'] as String? ?? '')) {
+      if (blaze && !_hasBillingAccount) {
         throw const FormatException(
           'Blaze requires an exact billing account ID',
         );
@@ -247,16 +259,22 @@ class RemotePlan {
           ).hasMatch(settings['accelerator'] as String)) {
         throw const FormatException('Invalid accelerator type');
       }
-      final disk = settings['disk_gb'] as int? ?? 40;
-      if (disk < 20 || disk > 100) {
-        throw const FormatException('Disk size must be 20-100 GB');
+      final minimumDisk = windows ? 50 : 20;
+      if (gceDiskGb < minimumDisk || gceDiskGb > 100) {
+        throw FormatException('Disk size must be $minimumDisk-100 GB');
+      }
+      if (gceApprovedCharges && !_hasBillingAccount) {
+        throw const FormatException(
+          'GCE approved charges require an exact billing account ID',
+        );
       }
     }
   }
 
-  /// Enforces dated quota/credit evidence; this is not a billing guarantee.
+  /// Enforces dated quota, credit and spend authorization evidence.
   void validateBudget(DateTime now) {
     if (ddp) return _validateDdpBudget(now);
+    if (gceBudget) return _validateGceBudget(now);
     final receipt = _receipt(firebase ? 'quota' : 'credit', now);
     if (firebase) {
       if ((receipt['remaining_physical'] as int? ?? 0) < 1) {
@@ -269,8 +287,8 @@ class RemotePlan {
   }
 
   Map _receipt(String name, DateTime now) {
-    final receipt = settings[name] as Map?;
-    if (receipt == null) {
+    final receipt = settings[name];
+    if (receipt is! Map) {
       throw StateError('Missing current $name evidence');
     }
     final verified = DateTime.tryParse(receipt['verified_at'] as String? ?? '');
@@ -323,6 +341,32 @@ class RemotePlan {
       throw StateError(
         'DDP requires a bounded budget covering the timeout at the per-minute rate',
       );
+    }
+  }
+
+  void _validateGceBudget(DateTime now) {
+    final budget = _receipt('budget', now);
+    final start = DateTime.tryParse(budget['window_start'] as String? ?? '');
+    final end = DateTime.tryParse(budget['expires_at'] as String? ?? '');
+    final perRun = budget['maximum_run_usd'];
+    final total = budget['maximum_total_usd'];
+    final funding = budget['funding'];
+    if (start == null ||
+        end == null ||
+        start.isAfter(now) ||
+        end.difference(now) < const Duration(hours: 1) ||
+        end.difference(start) > const Duration(hours: 24) ||
+        perRun is! num ||
+        total is! num ||
+        !perRun.isFinite ||
+        !total.isFinite ||
+        perRun <= 0 ||
+        total < perRun ||
+        !const ['credit', 'approved_charges'].contains(funding)) {
+      throw StateError('GCE requires a bounded, authorized gross-cost budget');
+    }
+    if (funding == 'credit') {
+      _validateCredit(_receipt('credit', now), now, requiredUsd: total);
     }
   }
 
@@ -691,9 +735,9 @@ class RemoteController {
             'Four physical submissions already dispatched in the last 24 hours',
           );
         }
-      } else if (plan.ddp) {
+      } else if (plan.ddp || plan.gceBudget) {
+        _requireBudgetRoom(plan);
         state['reserved_usd_cents'] = plan.reservedUsdCents;
-        _requireDdpBudgetRoom(plan);
       }
       await _verifyUpload(plan);
       if (plan.consumerVariant != null) {
@@ -866,9 +910,10 @@ class RemoteController {
     return state;
   }
 
-  /// Earlier DDP reservations in this window plus this one must fit the total.
-  void _requireDdpBudgetRoom(RemotePlan plan) {
+  /// Includes earlier submissions for this provider and project in the window.
+  void _requireBudgetRoom(RemotePlan plan) {
     final budget = plan.settings['budget'] as Map;
+    final provider = plan.ddp ? 'DDP' : 'GCE';
     final start = DateTime.parse(budget['window_start'] as String);
     var reserved = BigInt.from(plan.reservedUsdCents);
     for (final directory in root.listSync().whereType<Directory>()) {
@@ -876,23 +921,33 @@ class RemoteController {
       if (!file.existsSync()) continue;
       final previous = jsonDecode(file.readAsStringSync()) as Map;
       final earlier = previous['plan'] as Map?;
+      final target = earlier?['target'] as String? ?? '';
+      final sameProvider = plan.ddp
+          ? target.startsWith('ddp-')
+          : target.startsWith('gce-') &&
+                ((earlier?['settings'] as Map?)?.containsKey('budget') ??
+                    false);
       if (DateTime.tryParse(
                 previous['dispatched_at'] as String? ?? '',
               )?.isBefore(start) !=
               false ||
           earlier?['project'] != plan.project ||
-          !((earlier?['target'] as String? ?? '').startsWith('ddp-'))) {
+          !sameProvider) {
         continue;
       }
       final cost = previous['reserved_usd_cents'];
       if (cost is! int || cost <= 0) {
-        throw StateError('Earlier DDP submission has no cost reservation');
+        throw StateError(
+          'Earlier $provider submission has no cost reservation',
+        );
       }
       reserved += BigInt.from(cost);
     }
     if (reserved >
         _usdCents(budget['maximum_total_usd'] as num, roundUp: false)) {
-      throw StateError('DDP budget is already reserved by earlier submissions');
+      throw StateError(
+        '$provider budget is already reserved by earlier submissions',
+      );
     }
   }
 
@@ -1319,6 +1374,13 @@ class GcloudProvider implements RemoteProvider {
       if (billing['billingEnabled'] != true) {
         throw StateError('GCE project has no active billing/credit link');
       }
+      if (plan.gceApprovedCharges &&
+          billing['billingAccountName'] !=
+              'billingAccounts/${plan.settings['billing_account']}') {
+        throw StateError(
+          'GCE billing account does not match the approved plan',
+        );
+      }
       final result = await command(plan, [
         'compute',
         'instances',
@@ -1581,6 +1643,92 @@ class GcloudProvider implements RemoteProvider {
     '--command=$script',
   ], timeout: const Duration(minutes: 3));
 
+  String _windowsSshScript(String script) =>
+      'powershell -NoProfile -NonInteractive -Command "$script"';
+
+  String _windowsTaskName(RemotePlan plan) =>
+      powershellQuote('llamadart-validation-${plan.runId}');
+
+  String _startWindowsTask(RemotePlan plan, String base) => _windowsSshScript(
+    r"$ErrorActionPreference = 'Stop'; "
+    r'$bundleDir = (Resolve-Path -LiteralPath '
+    '${powershellQuote(base)}).Path; '
+    r"$wrapper = Join-Path $bundleDir 'run-remote.ps1'; "
+    r'$arguments = '
+    '${powershellQuote('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ')} + '
+    r'[char]34 + $wrapper + [char]34 + '
+    '${powershellQuote(' -Profile ${plan.profile}')}; '
+    r"$action = New-ScheduledTaskAction -Execute 'powershell.exe' "
+    r'-Argument $arguments -WorkingDirectory $bundleDir; '
+    r"$principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' "
+    '-LogonType ServiceAccount -RunLevel Highest; '
+    r'$settings = New-ScheduledTaskSettingsSet '
+    '-ExecutionTimeLimit ([TimeSpan]::FromMinutes(25)) '
+    '-MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; '
+    'Register-ScheduledTask -TaskName ${_windowsTaskName(plan)} '
+    r'-Action $action -Principal $principal -Settings $settings | Out-Null; '
+    'Start-ScheduledTask -TaskName ${_windowsTaskName(plan)}',
+  );
+
+  Future<Map<String, dynamic>> _windowsVmStatus(
+    RemotePlan plan,
+    Object? vmState,
+  ) async {
+    final task = _windowsTaskName(plan);
+    final exitFile = powershellQuote('validation/${plan.runId}/exit-code.txt');
+    final result = await _ssh(
+      plan,
+      _windowsSshScript(
+        r"$ErrorActionPreference = 'Stop'; "
+        r'$task = Get-ScheduledTask -TaskName '
+        '$task -ErrorAction SilentlyContinue; '
+        r'$state = $null; $lastResult = $null; $exitCode = $null; '
+        r'if ($task) { $state = [string]$task.State; '
+        r'$lastResult = (Get-ScheduledTaskInfo -TaskName '
+        '$task -ErrorAction Stop).LastTaskResult }; '
+        r'$contents = Get-Content -LiteralPath '
+        '$exitFile -Raw -ErrorAction SilentlyContinue; '
+        r'$parsed = 0; if ([int]::TryParse([string]$contents, [ref]$parsed)) { '
+        r'$exitCode = $parsed }; '
+        r'@{exit_code = $exitCode; task_state = $state; last_task_result = $lastResult} | ConvertTo-Json -Compress',
+      ),
+    );
+    if (result.code != 0) return {'terminal': false, 'state': vmState};
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(result.output.trim());
+    } on FormatException {
+      throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+    }
+    final status = decoded;
+    final exitCode = status['exit_code'];
+    final state = status['task_state'];
+    final lastResult = status['last_task_result'];
+    if (!status.containsKey('exit_code') ||
+        !status.containsKey('task_state') ||
+        !status.containsKey('last_task_result') ||
+        (exitCode != null && exitCode is! int) ||
+        (state != null && state is! String) ||
+        (lastResult != null && lastResult is! int)) {
+      throw const RemoteProviderFailure(RemoteFailureKind.invalidResponse);
+    }
+    const taskHasNotRun = 0x41303;
+    final pending =
+        state == 'Running' ||
+        state == 'Queued' ||
+        (state == 'Ready' && lastResult == taskHasNotRun);
+    return {
+      'terminal': exitCode != null || !pending,
+      'test_exit_code': exitCode,
+      'state': vmState,
+      'task_state': state,
+      'last_task_result': lastResult,
+    };
+  }
+
   Future<Map<String, dynamic>> _startVm(
     RemotePlan plan,
     void Function(Map<String, dynamic>) checkpoint,
@@ -1599,7 +1747,7 @@ class GcloudProvider implements RemoteProvider {
                 '--zone=${plan.settings['zone']}',
                 '--machine-type=${plan.settings['machine_type']}',
                 '--image=${plan.settings['image']}',
-                '--boot-disk-size=${plan.settings['disk_gb'] ?? 40}GB',
+                '--boot-disk-size=${plan.gceDiskGb}GB',
                 '--boot-disk-auto-delete',
                 '--labels=llamadart-validation=${plan.runId}',
                 '--termination-time=$deadline',
@@ -1655,7 +1803,12 @@ class GcloudProvider implements RemoteProvider {
       final prerequisites = await _ssh(
         plan,
         plan.windows
-            ? 'powershell -NoProfile -Command "if (-not (Get-Command Get-FileHash)) { exit 65 }"'
+            ? _windowsSshScript(
+                'foreach ($command in @('
+                "'Get-FileHash', 'Register-ScheduledTask', 'Start-ScheduledTask', "
+                "'Get-ScheduledTask', 'Get-ScheduledTaskInfo')) { "
+                r'if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { exit 65 } }',
+              )
             : 'python3 --version && timeout --version && command -v sha256sum',
       );
       ready = prerequisites.code == 0;
@@ -1697,7 +1850,7 @@ class GcloudProvider implements RemoteProvider {
     }
     // The execution wrapper must be included and checksum-verified in the bundle.
     final script = plan.windows
-        ? 'powershell -NoProfile -Command "Start-Process powershell -ArgumentList ${powershellQuote('-NoProfile -File $base/run-remote.ps1 -Profile ${plan.profile}')}"'
+        ? _startWindowsTask(plan, base)
         : 'cd ${shellQuote(base)} && { nohup sh run-remote.sh ${shellQuote(plan.profile)}${plan.gceArm64Cpu ? ' cpu' : ''} > supervisor.log 2>&1 < /dev/null & }';
     if ((await _ssh(plan, script)).code != 0) {
       throw StateError('Uncertain VM job start; do not rerun');
@@ -1716,11 +1869,10 @@ class GcloudProvider implements RemoteProvider {
     if (vm['status'] == 'TERMINATED') {
       return {'terminal': true, 'state': 'STOPPED'};
     }
+    if (plan.windows) return _windowsVmStatus(plan, vm['status']);
     final result = await _ssh(
       plan,
-      plan.windows
-          ? 'powershell -NoProfile -Command "Get-Content validation/${plan.runId}/exit-code.txt"'
-          : 'cat validation/${plan.runId}/exit-code.txt',
+      'cat validation/${plan.runId}/exit-code.txt',
     );
     final code = int.tryParse(result.output.trim());
     return {

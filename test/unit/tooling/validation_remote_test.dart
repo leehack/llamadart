@@ -5499,6 +5499,173 @@ Future<void> main(List<String> arguments) async {
       expect(provider.calls, isEmpty);
     },
   );
+  group('GCE budget receipts', () {
+    const target = 'gce-linux-cuda';
+    const account = '123456-ABCDEF-123456';
+
+    Map<String, Object?> budget() => {
+      'funding': 'approved_charges',
+      'verified_at': now.toIso8601String(),
+      'window_start': now.toIso8601String(),
+      'expires_at': now.add(const Duration(hours: 4)).toIso8601String(),
+      'maximum_run_usd': 1.10,
+      'maximum_total_usd': 2.20,
+      'evidence': 'operator checked approval and prices',
+    };
+
+    test('validates funding, account, freshness, window and caps', () {
+      RemotePlan configured(Map<String, Object?> settings) =>
+          plan(target: target, settings: settings);
+      configured({
+        'credit': null,
+        'budget': budget(),
+        'billing_account': account,
+      }).validateBudget(now);
+      configured({}).validateBudget(now);
+      configured({
+        'budget': {...budget(), 'funding': 'credit'},
+      }).validateBudget(now);
+      expect(
+        () => configured({
+          'budget': {...budget(), 'funding': 'credit'},
+          'credit': null,
+        }).validateBudget(now),
+        throwsStateError,
+      );
+      for (final invalid in [
+        {'funding': null},
+        {'funding': 'free_allowance'},
+        {'evidence': ''},
+        {'verified_at': now.subtract(const Duration(minutes: 16)).toString()},
+        {'window_start': now.add(const Duration(minutes: 1)).toString()},
+        {'expires_at': now.add(const Duration(days: 2)).toString()},
+        {'expires_at': now.add(const Duration(minutes: 59)).toString()},
+        {'maximum_run_usd': 0},
+        {'maximum_total_usd': 1},
+      ]) {
+        expect(
+          () => configured({
+            'budget': {...budget(), ...invalid},
+            'billing_account': account,
+          }).validateBudget(now),
+          throwsStateError,
+          reason: invalid.toString(),
+        );
+      }
+      for (final invalid in [null, 'placeholder']) {
+        expect(
+          () => configured({'budget': budget(), 'billing_account': invalid}),
+          throwsFormatException,
+        );
+      }
+    });
+
+    test('checks the live billing account before provisioning', () async {
+      var liveAccount = 'billingAccounts/654321-ABCDEF-123456';
+      final provider = GcloudProvider(
+        execute: (_, args, {directory, timeout, environment}) async {
+          final Object payload = switch (args[1]) {
+            'projects' => {
+              'billingEnabled': true,
+              'billingAccountName': liveAccount,
+            },
+            'instances' => [],
+            'firewall-rules' => [
+              {
+                'direction': 'INGRESS',
+                'network': 'global/networks/validation',
+                'sourceRanges': ['35.235.240.0/20'],
+                'targetTags': ['validation-ssh'],
+                'allowed': [
+                  {
+                    'IPProtocol': 'tcp',
+                    'ports': ['22'],
+                  },
+                ],
+              },
+            ],
+            'images' => {'status': 'READY', 'architecture': 'X86_64'},
+            _ => throw StateError('Unexpected gcloud command'),
+          };
+          return CommandResult(0, jsonEncode(payload), '');
+        },
+      );
+      final selected = plan(
+        target: target,
+        settings: {'budget': budget(), 'billing_account': account},
+      );
+      await expectLater(
+        provider.preflight(selected),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('billing account'),
+          ),
+        ),
+      );
+      await provider.preflight(plan(target: target));
+      liveAccount = 'billingAccounts/$account';
+      await provider.preflight(selected);
+    }, skip: Platform.isWindows ? 'GCE controller is POSIX-only.' : false);
+
+    test(
+      'reserves cents across GCE targets and fails closed on missing cents',
+      () async {
+        final assets = Directory(p.join(bundle.path, 'assets/profiles'))
+          ..createSync(recursive: true);
+        File(
+          'packages/llamadart_validation/assets/profiles/tiny-gguf-cuda.json',
+        ).copySync(p.join(assets.path, 'tiny-gguf-cuda.json'));
+        final provider = FakeProvider();
+        final control = controller(provider);
+        Future<Map<String, dynamic>> run(
+          String id,
+          String os, {
+          bool legacy = false,
+          num total = 2.20,
+        }) async {
+          await writeBundleManifest(bundle, {
+            'target': 'desktop',
+            'source_dirty': false,
+            'build_os': os,
+            'build_abi': '${os}_x64',
+          });
+          return control.run(
+            plan(
+              id: id,
+              target: 'gce-$os-cuda',
+              profile: 'tiny-gguf-cuda',
+              settings: legacy
+                  ? {}
+                  : {
+                      'budget': {...budget(), 'maximum_total_usd': total},
+                      'billing_account': account,
+                    },
+            ),
+          );
+        }
+
+        expect(
+          (await run('qa-legacy', 'linux', legacy: true))['phase'],
+          'COMPLETE',
+        );
+        expect((await run('qa-linux', 'linux'))['reserved_usd_cents'], 110);
+        expect((await run('qa-windows', 'windows'))['reserved_usd_cents'], 110);
+        expect((await run('qa-over', 'linux'))['phase'], 'PREFLIGHT_FAILED');
+        final journal = File(
+          p.join(runs.path, 'qa-linux', 'orchestration.json'),
+        );
+        final earlier = (jsonDecode(journal.readAsStringSync()) as Map)
+          ..remove('reserved_usd_cents');
+        journal.writeAsStringSync(jsonEncode(earlier));
+        final missing = await run('qa-missing', 'linux', total: 10);
+        expect(missing['phase'], 'PREFLIGHT_FAILED');
+        expect(provider.starts, 3);
+      },
+    );
+  });
+
   test('wrong desktop OS and ABI fail before provisioning', () async {
     final provider = FakeProvider();
     await writeBundleManifest(bundle, {
@@ -5683,11 +5850,187 @@ Future<void> main(List<String> arguments) async {
       checkpoints.add,
     );
     expect(calls.first, contains('--machine-type=t2a-standard-8'));
+    expect(calls.first, contains('--boot-disk-size=40GB'));
     expect(calls.first, everyElement(isNot(startsWith('--accelerator='))));
     expect(calls[1], contains(contains('command -v sha256sum')));
     expect(calls.last, contains(contains("run-remote.sh 'tiny-gguf-cpu' cpu")));
     expect(checkpoints.first['instance_id'], '123');
   });
+  test(
+    'GCE Windows requires at least 50 GB and reserves 60 GB by default',
+    () async {
+      const target = 'gce-windows-cuda';
+      for (final size in [49, 101]) {
+        expect(
+          () => plan(target: target, settings: {'disk_gb': size}),
+          throwsFormatException,
+        );
+      }
+      plan(target: target, settings: {'disk_gb': 50});
+      plan(target: 'gce-linux-cuda', settings: {'disk_gb': 20});
+      File(p.join(bundle.path, 'run-remote.ps1')).writeAsStringSync('fixture');
+      await writeBundleManifest(bundle, {
+        'target': 'desktop',
+        'source_dirty': false,
+        'build_os': 'windows',
+        'build_abi': 'windows_x64',
+      });
+      final scripts = <String>[];
+      final provider = GcloudProvider(
+        execute: (_, args, {directory, timeout, environment}) async {
+          if (args.contains('create')) {
+            expect(args, contains('--boot-disk-size=60GB'));
+            return CommandResult(
+              0,
+              jsonEncode([
+                {
+                  'id': '123',
+                  'disks': [
+                    {'source': 'owned-boot'},
+                  ],
+                  'scheduling': {
+                    'instanceTerminationAction': 'DELETE',
+                    'terminationTime': '2026-09-18T14:00:00Z',
+                  },
+                },
+              ]),
+              '',
+            );
+          }
+          for (final argument in args.where(
+            (argument) => argument.startsWith('--command='),
+          )) {
+            scripts.add(argument);
+          }
+          return CommandResult(
+            0,
+            args.any((arg) => arg.contains('nvidia-smi')) ? '550' : '',
+            '',
+          );
+        },
+      );
+      await provider.start(
+        plan(target: target, profile: 'tiny-gguf-cuda'),
+        (_) {},
+      );
+      for (final cmdlet in [
+        'Get-FileHash',
+        'Register-ScheduledTask',
+        'Start-ScheduledTask',
+        'Get-ScheduledTask',
+        'Get-ScheduledTaskInfo',
+      ]) {
+        expect(scripts[1], contains(cmdlet));
+      }
+      expect(scripts[1], contains('exit 65'));
+      final launch = scripts.last;
+      for (final fragment in [
+        'Resolve-Path',
+        'llamadart-validation-qa-one',
+        'NT AUTHORITY\\SYSTEM',
+        '-LogonType ServiceAccount -RunLevel Highest',
+        '-WorkingDirectory',
+        '[char]34',
+        '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ',
+        " -Profile tiny-gguf-cuda",
+        'FromMinutes(25)',
+        '-MultipleInstances IgnoreNew',
+        '-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries',
+        'Register-ScheduledTask',
+        'Start-ScheduledTask',
+      ]) {
+        expect(launch, contains(fragment));
+      }
+      expect(launch, isNot(contains('Start-Process')));
+      expect(launch, isNot(contains('-Trigger')));
+    },
+  );
+
+  test(
+    'GCE Windows polls task before the completion file and fails closed',
+    () async {
+      final selected = plan(target: 'gce-windows-cuda');
+      var ssh = const CommandResult(0, '', '');
+      final provider = GcloudProvider(
+        execute: (_, args, {directory, timeout, environment}) async {
+          if (args.contains('describe')) {
+            return const CommandResult(
+              0,
+              '{"id":"123","status":"RUNNING"}',
+              '',
+            );
+          }
+          final command = args.singleWhere(
+            (arg) => arg.startsWith('--command='),
+          );
+          expect(
+            command,
+            contains(
+              r"$task = Get-ScheduledTask -TaskName 'llamadart-validation-qa-one'",
+            ),
+          );
+          final exitFile = command.indexOf('exit-code.txt');
+          expect(
+            command.indexOf('Get-ScheduledTask '),
+            inInclusiveRange(0, exitFile - 1),
+          );
+          expect(
+            command.indexOf('Get-ScheduledTaskInfo '),
+            inInclusiveRange(0, exitFile - 1),
+          );
+          return ssh;
+        },
+      );
+      for (final (state, lastResult, exitCode, terminal) in [
+        ('Running', 0, null, false),
+        ('Queued', 0, null, false),
+        ('Ready', 267011, null, false),
+        ('Ready', 0, null, true),
+        ('Ready', 1, null, true),
+        ('Disabled', 267011, null, true),
+        (null, null, null, true),
+        ('Running', 267011, 0, true),
+        ('Ready', 0, 7, true),
+      ]) {
+        ssh = CommandResult(
+          0,
+          jsonEncode({
+            'task_state': state,
+            'last_task_result': lastResult,
+            'exit_code': exitCode,
+          }),
+          '',
+        );
+        final result = await provider.status(selected, {'instance_id': '123'});
+        expect(
+          result['terminal'],
+          terminal,
+          reason: '$state/$lastResult/$exitCode',
+        );
+        expect(result['test_exit_code'], exitCode);
+      }
+      ssh = const CommandResult(255, 'IAP reconnecting', '');
+      expect((await provider.status(selected, {}))['terminal'], false);
+      for (final invalid in [
+        'garbled',
+        '[]',
+        '{}',
+        '{"exit_code":"0","task_state":null,"last_task_result":null}',
+      ]) {
+        ssh = CommandResult(0, invalid, '');
+        await expectLater(
+          provider.status(selected, {}),
+          throwsA(
+            isA<RemoteProviderFailure>().having(
+              (failure) => failure.kind,
+              'kind',
+              RemoteFailureKind.invalidResponse,
+            ),
+          ),
+        );
+      }
+    },
+  );
   for (final target in ['gce-windows-cuda', 'gce-linux-cuda']) {
     test(
       '$target selects the supported transfer protocol for upload and collection',
