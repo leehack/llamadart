@@ -243,10 +243,7 @@ class ValidationProfile {
       );
     }
     if (focusFeatures.any(litertRoutingFeatures.contains) &&
-        (!const [
-              'litert_bundle_routing',
-              'litert_bundle_routing,litert_qwen3_thinking_switch',
-            ].contains(focusFeatures.join(',')) ||
+        (!focusFeatures.every(litertRoutingFeatures.contains) ||
             runtime != 'litert' ||
             backend != 'cpu' ||
             !isChat ||
@@ -329,6 +326,7 @@ class ValidationProfile {
                         ...catalogTwentyFourFeatures,
                         ...loraAndTextEmbeddingFeatures,
                         ...litertRoutingFeatures,
+                        ...litertRoutingV2Fixtures,
                       }.contains(entry.key) &&
                       (entry.value as Map).isNotEmpty) ||
                   (entry.value as Map).entries.any(
@@ -636,6 +634,9 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < litertRoutingV2CatalogVersion) {
+      litertRoutingV2Fixtures.forEach(resolved.remove);
+    }
     if (version < litertRoutingCatalogVersion) {
       litertRoutingFeatures.forEach(resolved.remove);
     }
@@ -741,6 +742,16 @@ class ValidationProfile {
       throw const ValidationProfileException(
         'LiteRT-LM routing selections require catalog '
         '$litertRoutingCatalogVersion or newer',
+      );
+    }
+    if (version < litertRoutingV2CatalogVersion &&
+        (focusFeatures.join(',') == 'litert_qwen3_thinking_switch' ||
+            litertRoutingV2Fixtures.any(
+              (key) => overrides?.containsKey(key) == true,
+            ))) {
+      throw const ValidationProfileException(
+        'Legacy Qwen3 routing selection or new routing fixtures require '
+        'catalog $litertRoutingV2CatalogVersion or newer',
       );
     }
     if (version < loraAndTextEmbeddingCatalogVersion &&

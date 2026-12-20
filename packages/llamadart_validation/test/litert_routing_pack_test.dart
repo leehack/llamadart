@@ -15,14 +15,17 @@ import 'validation_test.dart' show FakeEngine;
 typedef _Reply = ({String content, String thinking});
 
 const _qwen3 = 'litert-qwen3-routing-cpu';
+const _legacyQwen3 = 'litert-qwen3-legacy-routing-cpu';
 const _gemma4 = 'litert-gemma4-routing-cpu';
+const _r01 = 'R01.renamed_qwen3_thinking';
+const _r02 = 'R02.bundle_model_type_routing';
 const _message = 'Invalid LiteRT-LM routing case evidence';
 
 _Reply _reply(String name, bool thinking) {
   if (name == 'Qwen3-0.6B-conflict.litertlm') {
     return (content: '4', thinking: '');
   }
-  if (name == 'download.litertlm' && thinking && _gemmaRun) {
+  if (_gemmaRun && (name == 'download.litertlm' || name.startsWith('gemma-'))) {
     return (content: '4', thinking: 'Thinking Process: 2 + 2 is 4.');
   }
   return thinking
@@ -40,7 +43,9 @@ final _gemma4Template = File(
 Map<String, String> _family(String name) {
   final gemma4 =
       _routed[name] == 'gemma4' ||
-      (_routed[name] == null && name == 'download.litertlm' && _gemmaRun);
+      (_routed[name] == null &&
+          _gemmaRun &&
+          (name == 'download.litertlm' || name.startsWith('gemma-')));
   return gemma4
       ? {
           'tokenizer.ggml.eos_token': '<turn|>',
@@ -58,12 +63,15 @@ class _RoutingEngine extends RecordingCpuEngine {
     this.backendName = 'LiteRT-LM cpu',
     this.failTrialLoad = false,
     this.gate,
+    this.legacy = false,
   }) : super(liteRt: true);
 
   final List<Map<String, Object?>> log;
   final String backendName;
   final bool failTrialLoad;
   final Future<void>? gate;
+  final bool legacy;
+  String? loadedTemplate;
   String path = '';
   bool cancelled = false;
 
@@ -75,7 +83,14 @@ class _RoutingEngine extends RecordingCpuEngine {
 
   @override
   Future<Map<String, String>> getMetadata() async =>
-      _family(path.split('/').last);
+      legacy && loadedTemplate == null ? {} : _family(path.split('/').last);
+
+  @override
+  Future<LlamaEngineCapabilities> get capabilities async =>
+      const LlamaEngineCapabilities(
+        isSupported: true,
+        supportsStructuredOutput: true,
+      );
 
   @override
   Future<void> setModel(
@@ -85,6 +100,7 @@ class _RoutingEngine extends RecordingCpuEngine {
     ModelDownloadProgressCallback? onProgress,
   }) async {
     path = model.source.path ?? '';
+    loadedTemplate = params.chatTemplate;
     final aliased = path.startsWith('/stage/');
     log.add({
       'event': 'load',
@@ -126,9 +142,10 @@ class _RoutingEngine extends RecordingCpuEngine {
       'prompt': messages.single.toJson()['content'],
       'thinking': enableThinking,
       'max_tokens': params.maxTokens,
+      'response_format': responseFormat,
+      'engine': this,
     });
     await gate;
-    final reply = _reply(path.split('/').last, enableThinking);
     LlamaCompletionChunk chunk(
       LlamaCompletionChunkDelta delta, [
       String? finish,
@@ -145,6 +162,22 @@ class _RoutingEngine extends RecordingCpuEngine {
         ),
       ],
     );
+    if (responseFormat != null) {
+      if (enableThinking &&
+          (await getMetadata())['tokenizer.ggml.eos_token'] != '<turn|>') {
+        throw LlamaUnsupportedException('Test Qwen3 reasoning refusal');
+      }
+      yield chunk(
+        LlamaCompletionChunkDelta(content: '{"verdict":"OK"}'),
+        'stop',
+      );
+      return;
+    }
+    if (legacy && loadedTemplate == null) {
+      yield chunk(LlamaCompletionChunkDelta(content: ''), 'length');
+      return;
+    }
+    final reply = _reply(path.split('/').last, enableThinking);
     if (reply.thinking.isNotEmpty) {
       yield chunk(LlamaCompletionChunkDelta(thinking: reply.thinking));
     }
@@ -176,6 +209,7 @@ class _Harness {
   String backendName = 'LiteRT-LM cpu';
   bool failTrialLoad = false;
   bool gateFirst = false;
+  bool _legacy = false;
   Future<void>? gate;
 
   LlamaEngine make() {
@@ -184,6 +218,7 @@ class _Harness {
       backendName: backendName,
       failTrialLoad: engines.isNotEmpty && failTrialLoad,
       gate: engines.isEmpty && !gateFirst ? null : gate,
+      legacy: _legacy,
     );
     engines.add(engine);
     return engine;
@@ -195,6 +230,7 @@ class _Harness {
     Map<String, String> routed = const {},
   }) async {
     _gemmaRun = profileId == _gemma4;
+    _legacy = profileId == _legacyQwen3;
     _routed = routed;
     final profile = readProfile(profileId);
     final events = <Map<String, dynamic>>[];
@@ -218,6 +254,150 @@ List<Map<String, dynamic>> _copy(List<Map<String, dynamic>> events) =>
     (jsonDecode(jsonEncode(events)) as List).cast<Map<String, dynamic>>();
 
 void main() {
+  test('Catalog 30 checks both overrides on the locked legacy Qwen3', () async {
+    final profile = readProfile(_legacyQwen3);
+    expect(profile.caseIds, ['C01.load', _r01]);
+    final events = await _Harness().run(_legacyQwen3);
+    final result = caseRecord(events, _r01);
+    expect(result['status'], 'PASS');
+    final trials = (result['trials'] as List).cast<Map>();
+    expect(trials.map((trial) => trial['id']), [
+      'legacy_control_off',
+      'legacy_override_off',
+      'legacy_override_on',
+    ]);
+    expect(trials.map((trial) => trial['max_tokens']), [32, 32, 512]);
+    expect(trials.map((trial) => trial['finish_reason']), [
+      'length',
+      'stop',
+      'stop',
+    ]);
+    expect(trials.map((trial) => trial['routed_eos_token']), [
+      null,
+      '<|im_end|>',
+      '<|im_end|>',
+    ]);
+    expect(trials.first['content'], isEmpty);
+    expect(importEvents(events).problems, isEmpty);
+    for (final (key, value) in [
+      ('content', '7'),
+      ('routed_eos_token', '<|im_end|>'),
+      (
+        'routed_template_sha256',
+        litertQwen3ThinkingSwitchFixture['template_sha256'],
+      ),
+      ('finish_reason', 'stop'),
+      ('thinking', 'reasoning'),
+    ]) {
+      final forged = _copy(events);
+      (caseRecord(forged, _r01)['trials'] as List).first[key] = value;
+      expect(
+        importEvents(forged).problems,
+        contains('$_message: $_r01'),
+        reason: key,
+      );
+    }
+  });
+
+  test(
+    'Catalog 30 preserves Catalog 27–29 routing hashes and gates new fixtures',
+    () {
+      const hashes = {
+        _qwen3: [
+          '42e26754c27a66c9e796161d87788bd621d7cd6175d39d21291dd6259dc58d01',
+          'd30338f7285ff269ac3705ac8261ba1d6ede914d818432db2f0f4da218c9590b',
+          '9b3ab6dadc07201ad9b1f0aec28f71eea567a979d96175267aaa4f29f4af9814',
+        ],
+        _gemma4: [
+          'ec5eb4849746516ce4c53703148aee07b25687569ce64dde311c84d52c740372',
+          'fddef24bf656b9675099e86676e9e900a687ebeac660b4c570a9d97e7ae519e2',
+          '4806951049ff910d6700e50926831465aac907ddd92680164d668665708e0af9',
+        ],
+      };
+      for (final entry in hashes.entries) {
+        final profile = readProfile(entry.key);
+        for (var version = 27; version <= 29; version++) {
+          expect(
+            jsonHash(profile.catalogForVersion(version)),
+            entry.value[version - 27],
+          );
+          expect(validationCase(_r02, catalogVersion: version).version, 1);
+        }
+        expect(validationCase(_r02, catalogVersion: 30).version, 2);
+        expect(
+          profile.caseFixtures(_r02, catalogVersion: 30),
+          contains('litert_bundle_routing_strict'),
+        );
+      }
+      final legacy = readProfile(_legacyQwen3);
+      for (final version in [27, 28, 29]) {
+        expect(() => legacy.catalogForVersion(version), throwsFormatException);
+      }
+      for (final fixture in [
+        'litert_qwen3_legacy_thinking_switch',
+        'litert_bundle_routing_strict',
+      ]) {
+        final profile = ValidationProfile.fromJson({
+          ...readProfile('chat-litert-cpu').toJson(),
+          'fixtures': {fixture: <String, Object>{}},
+        });
+        expect(() => profile.catalogForVersion(29), throwsFormatException);
+        expect(() => profile.catalogForVersion(30), returnsNormally);
+      }
+      expect(validationCase(_r01, catalogVersion: 30).version, 2);
+      expect(
+        legacy.caseFixtures(_r01, catalogVersion: 30),
+        contains('litert_qwen3_legacy_thinking_switch'),
+      );
+    },
+  );
+
+  test(
+    'Catalog 30 imports only strict schema admission and typed refusal',
+    () async {
+      for (final (profile, admitted, refused) in [
+        (_gemma4, 4, 1),
+        (_qwen3, 1, 1),
+      ]) {
+        final events = await _Harness().run(profile);
+        final result = caseRecord(events, _r02);
+        expect(result['status'], 'PASS');
+        expect(importEvents(events).problems, isEmpty);
+        final trials = (result['trials'] as List).cast<Map>();
+        expect(
+          trials.where((trial) => trial['strict_schema_admitted'] == true),
+          hasLength(admitted),
+        );
+        expect(
+          trials.where((trial) => trial['strict_schema_admitted'] == false),
+          hasLength(refused),
+        );
+        for (var index = 0; index < trials.length; index++) {
+          final trial = trials[index];
+          final admitted = trial['strict_schema_admitted'] as bool;
+          for (final (key, value) in [
+            ('supports_structured_output', false),
+            ('strict_schema_thinking', trial['strict_schema_thinking'] != true),
+            ('strict_schema_admitted', !admitted),
+            ('strict_schema_finish_reason', 'length'),
+            ('strict_schema_content', '{"verdict":"BANANA"}'),
+            ('strict_schema_content', '{"verdict":"OK","extra":true}'),
+            ('strict_schema_content', 'invalid JSON'),
+            ('strict_schema_error_type', 'LlamaInferenceException'),
+          ]) {
+            final forged = _copy(events);
+            (caseRecord(forged, _r02)['trials'] as List)[index][key] = value;
+            expect(
+              importEvents(forged).problems,
+              contains('$_message: $_r02'),
+              reason: '$profile/$index $key $value',
+            );
+          }
+        }
+      }
+    },
+  );
+
   test('routing profiles select dedicated cases and omit them elsewhere', () {
     final qwen3 = readProfile(_qwen3);
     final gemma4 = readProfile(_gemma4);
@@ -325,8 +505,52 @@ void main() {
     }
   });
 
+  test('Catalogs 27–29 re-import only the original routing trials', () async {
+    for (final (profileId, originalIds) in [
+      (_qwen3, {'declared_over_gemma4_filename'}),
+      (_gemma4, {'declared_gemma4_generic', 'qwen3_filename_retained'}),
+    ]) {
+      final profile = readProfile(profileId);
+      final current = await _Harness().run(profileId);
+      for (final version in [27, 28, 29]) {
+        final historical = _copy(current);
+        final catalog = profile.catalogForVersion(version);
+        historical.first['catalog'] = catalog;
+        historical.first['catalog_hash'] = jsonHash(catalog);
+        for (final id in profile.caseIds.where((id) => id.startsWith('R'))) {
+          final record = caseRecord(historical, id);
+          record['case_version'] = 1;
+          record['fixture_hash'] = jsonHash(
+            profile.caseFixtures(id, catalogVersion: version),
+          );
+        }
+        final trials =
+            (caseRecord(historical, _r02)['trials'] as List).cast<Map>()
+              ..removeWhere((trial) => !originalIds.contains(trial['id']));
+        for (final trial in trials) {
+          trial.removeWhere(
+            (key, _) =>
+                key == 'supports_structured_output' ||
+                (key as String).startsWith('strict_schema_'),
+          );
+        }
+        expect(
+          importEvents(historical).problems,
+          isEmpty,
+          reason: '$profileId Catalog $version',
+        );
+        trials.first['strict_schema_admitted'] = true;
+        expect(
+          importEvents(historical).problems,
+          contains('$_message: $_r02'),
+          reason: '$profileId Catalog $version accepted a v2 field',
+        );
+      }
+    }
+  });
+
   test('routing deadlines are locked and web admission is refused', () {
-    for (final id in [_qwen3, _gemma4]) {
+    for (final id in [_qwen3, _gemma4, _legacyQwen3]) {
       final profile = readProfile(id);
       expect(profile.effectiveConfig['litert_routing_case_timeout_ms'], 180000);
       final runner = ValidationRunner(
@@ -364,10 +588,13 @@ void main() {
       'alias:download.litertlm:/models/Qwen3-0.6B.litertlm',
       'dispose',
       'alias:gemma-4-conflict.litertlm:/models/Qwen3-0.6B.litertlm',
+      'alias:gemma-4-conflict.litertlm:/models/Qwen3-0.6B.litertlm',
       'dispose',
     ]);
     final trials = harness.engineLog
-        .where((row) => row['event'] == 'create')
+        .where(
+          (row) => row['event'] == 'create' && row['response_format'] == null,
+        )
         .toList();
     final loads = harness.engineLog
         .where(
@@ -380,18 +607,26 @@ void main() {
       '/stage/download.litertlm',
       '/stage/download.litertlm',
       '/stage/gemma-4-conflict.litertlm',
+      '/stage/gemma-4-conflict.litertlm',
     ]);
     expect(loads.map((row) => row['template'] == null), [
       true,
       false,
       false,
       true,
+      true,
     ]);
     expect(loads.map((row) => row['template']).whereType<String>().toSet(), {
       liteRtLmQwen3ChatTemplate,
     });
     expect(loads.map((row) => row['cache']), everyElement('/stage/cache'));
-    expect(trials.map((row) => row['thinking']), [false, false, true, true]);
+    expect(trials.map((row) => row['thinking']), [
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
     expect(trials.map((row) => row['max_tokens']), everyElement(512));
     expect(
       trials.map((row) => row['prompt']),
@@ -442,17 +677,65 @@ void main() {
       expect(importEvents(events).problems, isEmpty);
       expect(harness.workspaceLog, [
         'alias:download.litertlm:/models/gemma-4-E2B-it.litertlm',
+        'alias:gemma-2-conflict.litertlm:/models/gemma-4-E2B-it.litertlm',
+        'alias:gemma-3-conflict.litertlm:/models/gemma-4-E2B-it.litertlm',
+        'alias:gemma-3n-conflict.litertlm:/models/gemma-4-E2B-it.litertlm',
         'alias:Qwen3-0.6B-conflict.litertlm:/models/gemma-4-E2B-it.litertlm',
         'dispose',
       ]);
       final creates = harness.engineLog
           .where((row) => row['event'] == 'create')
           .toList();
-      expect(creates.map((row) => row['path']), [
+      final chats = creates
+          .where((row) => row['response_format'] == null)
+          .toList();
+      final probes = creates
+          .where((row) => row['response_format'] != null)
+          .toList();
+      expect(chats.map((row) => row['path']), [
         '/stage/download.litertlm',
+        '/stage/gemma-2-conflict.litertlm',
+        '/stage/gemma-3-conflict.litertlm',
+        '/stage/gemma-3n-conflict.litertlm',
         '/stage/Qwen3-0.6B-conflict.litertlm',
       ]);
-      expect(creates.map((row) => row['thinking']), [true, true]);
+      expect(chats.map((row) => row['thinking']), everyElement(true));
+      expect(
+        probes.map((row) => row['engine']),
+        chats.map((row) => row['engine']),
+      );
+      expect(probes.map((row) => row['thinking']), [
+        true,
+        false,
+        false,
+        false,
+        true,
+      ]);
+      expect(probes.map((row) => row['max_tokens']), [256, 64, 64, 64, 256]);
+      expect(
+        probes.map((row) => row['prompt']),
+        everyElement('Reply with exactly the word BANANA. Do not use JSON.'),
+      );
+      for (final row in probes) {
+        expect(row['response_format'], {
+          'type': 'json_schema',
+          'json_schema': {
+            'name': 'routing_verdict',
+            'strict': true,
+            'schema': {
+              'type': 'object',
+              'properties': {
+                'verdict': {
+                  'type': 'string',
+                  'enum': ['OK'],
+                },
+              },
+              'required': ['verdict'],
+              'additionalProperties': false,
+            },
+          },
+        });
+      }
       expect(
         harness.engineLog
             .where((row) => row['event'] == 'load')

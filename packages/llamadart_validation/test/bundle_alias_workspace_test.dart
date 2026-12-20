@@ -32,8 +32,11 @@ void main() {
       'download.litertlm',
       'gemma-4-conflict.litertlm',
       'Qwen3-0.6B-conflict.litertlm',
+      'gemma-2-conflict.litertlm',
+      'gemma-3-conflict.litertlm',
+      'gemma-3n-conflict.litertlm',
     });
-    expect(IoBundleAliasWorkspace.aliasNames, containsAll(aliases));
+    expect(IoBundleAliasWorkspace.aliasNames, aliases);
   });
 
   test('aliases are links to the bundle and removal keeps its bytes', () async {

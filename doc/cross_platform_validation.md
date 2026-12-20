@@ -3572,22 +3572,17 @@ directory is removed after each case without touching the verified bundle.
 The locked Qwen3-0.6B revision declares Qwen3 in its bundle metadata, so native
 routing selects the Qwen3 template without the override. `R01` therefore checks
 the thinking-off and thinking-on behavior of the public override on a declared
-bundle; it passes with the override removed and does not prove that an
-undeclared legacy bundle needs it, so the renamed Qwen3 thinking switch stays an
-open [#1196](https://github.com/leehack/llamadart/issues/1196) coverage
-exemption. It still fails when native routing stops recognizing the declared
-Qwen3 bundle. The local-only `litert_lm_renamed_qwen3_e2e_test.dart` keeps the
-undeclared case and needs the legacy bundle.
+bundle. The Catalog 27 trials pass with the override removed and fail when
+native routing stops recognizing the declared Qwen3 bundle. Catalog 30 adds
+the legacy case tracked in [#1196](https://github.com/leehack/llamadart/issues/1196).
+The local-only `litert_lm_renamed_qwen3_e2e_test.dart` also uses the legacy bundle.
 
 `R02` observes the selected family, so it fails when the Gemma 4 filename veto
 (#2647) is removed, when the declared Gemma 4 fallback (#2613) is removed, or
-when a declared Gemma 4 bundle takes precedence over a Qwen3 filename. It does
-not load a Gemma 2, 3 or 3n filename over a declared Gemma 4 bundle and does not
-check strict `responseFormat` admission, so the LiteRT-LM bundle model-type
-routing matrix row stays an open
-[#1196](https://github.com/leehack/llamadart/issues/1196) coverage exemption
-beside the model-free host tests. The profiles refuse LiteRT-LM Web, whose family
-detection uses the filename only and which cannot set the Qwen3 template.
+when a declared Gemma 4 bundle takes precedence over a Qwen3 filename.
+Catalog 30 adds the older Gemma filename conflicts and strict `responseFormat`
+checks. The profiles refuse LiteRT-LM Web, whose family detection uses the
+filename only and which cannot set the Qwen3 template.
 
 ```sh
 dart run tool/testing/validation.dart local --profile litert-qwen3-routing-cpu
@@ -3709,6 +3704,42 @@ fresh, advancing turn ID. The first needs consistent terminal placement,
 including a requested abort. The uncancelled restart must show NPU
 participation. Catalogs 28 and earlier retain their existing placement grades.
 `C08.overlap` remains outside placement grading.
+
+## Catalog 30: Legacy Qwen3 thinking switch and Gemma 2/3/3n strict schema routing
+
+Catalog 30 adds a two-thread native LiteRT-LM CPU profile for the locked Qwen3
+bundle with no family declaration. It versions both routing cases while
+preserving the Catalog 27–29 trials and journal import.
+
+| Case and profile | Required observation |
+| --- | --- |
+| `R01.renamed_qwen3_thinking`, `litert-qwen3-legacy-routing-cpu` | The renamed `download.litertlm` control has no selected EOS or template, no visible answer, and finishes with `length` at 32 tokens. The canonical override selects Qwen3. Thinking off returns `7` or `3 + 4 = 7` without reasoning at the same budget. Thinking on returns `7` with separated reasoning within 512 tokens. Both overrides finish with `stop`. |
+| `R02.bundle_model_type_routing`, `litert-gemma4-routing-cpu` | Generic and conflicting Gemma 2, 3 and 3n filenames select declared Gemma 4. The strict probe reports structured output support and returns JSON conforming to the `verdict: OK` schema. The generic probe enables thinking. The Qwen3 filename keeps its route and refuses strict schema with thinking via `LlamaUnsupportedException`. |
+| `R02.bundle_model_type_routing`, `litert-qwen3-routing-cpu` | Under `gemma-4-conflict.litertlm`, declared Qwen3 reports structured output support, returns schema-conforming JSON with thinking off, and refuses strict schema with thinking on via `LlamaUnsupportedException`. |
+
+Each trial uses the same engine for its chat turn and strict probe. The re-import
+checks the capability, requested thinking mode, admission, finish reason,
+decoded schema result and exception type against the locked trial.
+
+```sh
+TMPDIR="$(mktemp -d)" dart run tool/testing/validation.dart local \
+  --profile litert-qwen3-legacy-routing-cpu --model /models/legacy/Qwen3-0.6B.litertlm \
+  --out /receipts/litert-qwen3-legacy-routing-cpu
+TMPDIR="$(mktemp -d)" dart run tool/testing/validation.dart local \
+  --profile litert-qwen3-routing-cpu --model /models/declared/Qwen3-0.6B.litertlm \
+  --out /receipts/litert-qwen3-routing-cpu
+TMPDIR="$(mktemp -d)" dart run tool/testing/validation.dart local \
+  --profile litert-gemma4-routing-cpu --model /models/gemma-4-E2B-it.litertlm \
+  --out /receipts/litert-gemma4-routing-cpu
+dart run tool/testing/validation.dart report --out /receipts/litert-qwen3-legacy-routing-cpu
+dart run tool/testing/validation.dart report --out /receipts/litert-qwen3-routing-cpu
+dart run tool/testing/validation.dart report --out /receipts/litert-gemma4-routing-cpu
+```
+
+Check `summary.problems` in each `results.json`. The source-local runs can
+pass every case and still report unverified portable-bundle provenance.
+LiteRT-LM Web uses filename matching and these profiles refuse it. Other
+bundles, accelerators and hosts need separate qualification.
 
 ## Speech and image capability packs
 

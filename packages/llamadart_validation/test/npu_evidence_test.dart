@@ -500,8 +500,11 @@ void main() {
     final profile = ValidationProfile.fromJson(
       manifest['profile'] as Map<String, dynamic>,
     );
-    expect(validationCatalogVersion, 29);
-    expect(profile.catalog, {...profile.catalogForVersion(28), 'version': 29});
+    expect(validationCatalogVersion, greaterThanOrEqualTo(29));
+    expect(profile.catalogForVersion(29), {
+      ...profile.catalogForVersion(28),
+      'version': 29,
+    });
   });
 
   test('schema v2 requires fresh placement for cancellation and restart', () {

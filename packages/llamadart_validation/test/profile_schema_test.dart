@@ -242,13 +242,19 @@ void main() {
   test('LiteRT routing profiles lock a focused two-thread CPU chat model', () {
     final qwen3 = profiles['litert-qwen3-routing-cpu.json'];
     final gemma4 = profiles['litert-gemma4-routing-cpu.json'];
+    final legacy = profiles['litert-qwen3-legacy-routing-cpu.json'];
     expect(qwen3, isNotNull);
     expect(gemma4, isNotNull);
-    for (final profile in [qwen3!, gemma4!]) {
+    expect(legacy, isNotNull);
+    for (final profile in [qwen3!, gemma4!, legacy!]) {
       expect(_violations(profile, schema), isEmpty);
       expect(() => ValidationProfile.fromJson(profile), returnsNormally);
     }
-    for (final (name, profile) in [('qwen3', qwen3), ('gemma4', gemma4)]) {
+    for (final (name, profile) in [
+      ('qwen3', qwen3),
+      ('gemma4', gemma4),
+      ('legacy', legacy),
+    ]) {
       for (final (label, bad) in <(String, Map<String, dynamic>)>[
         ('gpu', {...profile, 'backend': 'gpu'}),
         ('four threads', {...profile, 'threads': 4}),
@@ -278,10 +284,13 @@ void main() {
           },
         ),
         (
-          'bundle feature dropped',
+          'duplicate feature',
           {
             ...profile,
-            'focus_features': ['litert_qwen3_thinking_switch'],
+            'focus_features': [
+              'litert_bundle_routing',
+              'litert_bundle_routing',
+            ],
           },
         ),
       ]) {
@@ -323,8 +332,8 @@ void main() {
       ...qwen3,
       'focus_features': ['litert_qwen3_thinking_switch'],
     };
-    expect(_violations(qwenOnly, schema), isNotEmpty);
-    expect(() => ValidationProfile.fromJson(qwenOnly), throwsFormatException);
+    expect(_violations(qwenOnly, schema), isEmpty);
+    expect(() => ValidationProfile.fromJson(qwenOnly), returnsNormally);
   });
 
   test('text embedding uses a focused CPU GGUF model without a projector', () {
@@ -543,6 +552,7 @@ void main() {
                   ...catalogTwentyFourFeatures,
                   ...loraAndTextEmbeddingFeatures,
                   ...litertRoutingFeatures,
+                  ...litertRoutingV2Fixtures,
                 }.contains(entry.key) &&
                 field.value is String)
               field.key: const {'type': 'string'},

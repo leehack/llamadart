@@ -493,6 +493,9 @@ class IoBundleAliasWorkspace implements BundleAliasWorkspace {
   static const aliasNames = {
     'download.litertlm',
     'Qwen3-0.6B-conflict.litertlm',
+    'gemma-2-conflict.litertlm',
+    'gemma-3-conflict.litertlm',
+    'gemma-3n-conflict.litertlm',
     'gemma-4-conflict.litertlm',
   };
 
