@@ -61,6 +61,8 @@ const Map<String, String> _ciToolFiles = {
       'git clone | git ls-tree | git show @cd14beba',
   'packages/genkit_llamadart/.github/check_docs.py':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ | glob | skills/ @27169964',
+  'packages/llamadart_studio/tool/build_android_release_acceptance.py':
+      'copytree | git archive | glob @4a92e613',
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
   'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
   'scripts/build_chat_app_web.sh': 'git diff @cc11519e',

@@ -37,6 +37,17 @@ class TestMatrixRow {
 /// The canonical contributor-facing validation matrix.
 const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
   TestMatrixRow(
+    id: 'android-studio-gemma4-ttft',
+    tier: 'platform',
+    mode: 'local release APKs; physical Android DDP',
+    covers:
+        'Studio Chat CPU time to first text, default skill cost, and prefix preparation after load or MTP fallback',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-studio-gemma4-ttft --dry-run',
+    useWhen:
+        'Qualifying changes to the Studio Chat prompt, prewarm, or MTP fallback with Gemma 4 E2B Q4_K_S on Android.',
+  ),
+  TestMatrixRow(
     id: 'genkit-contracts',
     tier: 'targeted',
     mode: 'CI + local; model-free',

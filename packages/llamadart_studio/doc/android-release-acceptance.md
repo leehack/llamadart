@@ -3,6 +3,9 @@
 The default target below remains the fixed-profile diagnostic. For the separate
 production-bootstrap suite and explicit `--suite default-workflows` route, see
 [mobile default workflow preparation](mobile-default-acceptance.md).
+Use `--suite gemma4-ttft --model-sha256 <64-hex>` for the local-only
+[Studio Gemma 4 TTFT benchmark](../../../doc/testing_matrix.md#android-studio-gemma-4-ttft).
+It reuses `stageModel=true` with the admitted Gemma 4 E2B GGUF.
 
 `integration_test/cloud_mobile_acceptance_test.dart` needs both the SDK's native
 completion plugin in the app and `FlutterTestRunner` on the instrumentation

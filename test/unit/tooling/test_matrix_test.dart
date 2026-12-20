@@ -106,6 +106,18 @@ void main() {
     expect(missing, isEmpty);
   });
 
+  test('Studio Gemma 4 TTFT device row previews the release builder', () async {
+    final row = testMatrixRows.singleWhere(
+      (item) => item.id == 'android-studio-gemma4-ttft',
+    );
+    expect(row.tier, 'platform');
+    expect(row.mode, contains('DDP'));
+    expect(row.command, contains('--scenario ${row.id} --dry-run'));
+    final dryRun = await runLocalE2e(['--scenario', row.id, '--dry-run']);
+    expect(dryRun.exitCode, 0, reason: dryRun.stderr);
+    expect(dryRun.stdout, contains('--suite gemma4-ttft'));
+  });
+
   test('documents the native CPU strict grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',

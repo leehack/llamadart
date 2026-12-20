@@ -150,6 +150,7 @@ Pick targeted rows based on the touched surface:
 | Native sync tooling under `tool/native/`, `lib/src/hook/native_release_pins.dart`, `sync_native_bindings.yml`, an Apple companion `Package.swift`, or a runtime pin constant | `native-sync-python-suites`, `native-release-digests` |
 | Native-assets hook, runtime pin, bundle layout | `native-hook-bundles`, `litert-lm-engine-smoke`, and relevant `platform` rows such as `android-arm64-device-smoke` |
 | Android llama.cpp Hexagon sidecar or HTP routing | [`android-llama-cpp-hexagon`](#android-llamacpp-hexagon) |
+| Studio Chat TTFT, default skill cost, and Gemma 4 prefix reuse | [`android-studio-gemma4-ttft`](#android-studio-gemma-4-ttft) |
 | Ordinary default llama.cpp consumer and distributed AOT | `native-default-consumer-aot` (explicit local/manual macOS arm64 and Windows x64 with independent acceptance for each exact native pin) |
 | Windows llama.cpp registry or native-module override loading | `root-vm`, including `test/integration/windows_ggml_registry_test.dart`; model-free regression for the registry fallback |
 | llama.cpp / GGUF generation, prompt reuse, context reuse | `native-prompt-reuse-parity`, `native-inference-benchmark`, `gguf-chat-features-smoke`, `native-prompt-cancel` |
@@ -1535,6 +1536,71 @@ covers generation and cooperative engine disposal. Forced process exit is tracke
 
 [hexagon-qwen]: https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_0.gguf
 [hexagon-release]: https://github.com/leehack/llamadart-native/releases
+
+## Android Studio Gemma 4 TTFT
+
+This local-only benchmark uses Studio's release Chat view and native llama.cpp
+with Gemma 4 E2B IT Q4_K_S GGUF on CPU, zero GPU layers, 4/4 threads, context
+8192, temperature 0, a 128-token cap, and thinking and tools disabled.
+It compares three fresh load-and-prewarm trials with the default skill enabled
+and three with it disabled, six alternating cold trials, and an MTP fallback
+turn followed by three fresh-chat prewarm trials. Each MTP Send records its
+prefill dispatch count, which must be zero. If a later fresh chat does not
+dispatch prefill, the benchmark records it and re-establishes fallback.
+
+Prepare the workspace on a clean checkout with the root Flutter pin. Commit the
+source, export `STUDIO_FLUTTER_SDK` for Studio's separate pinned SDK and
+`ANDROID_HOME` and `JAVA_HOME` for Android build tools, then preview and run:
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario android-studio-gemma4-ttft --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario android-studio-gemma4-ttft
+```
+
+Keep the build receipt and the generated `app.apk` and `test.apk` under
+`.dart_tool/android-studio-gemma4-ttft/`. The target uses debug-signed
+qualification APKs. Verify the staged model is 3,043,932,288 bytes with SHA-256
+`0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99`.
+
+For the approved DDP run, use `kodiak-37` (Pixel 11 Pro XL, API 37), or
+`grizzly-37` (Pixel 11 Pro, API 37) if the XL is unavailable. Record the
+actual device. Set `DDP_PROJECT`, `DDP_BUCKET`, `DDP_DEVICE`, and `MODEL` to
+the approved project, scratch bucket, device, and verified GGUF path. Use a
+unique prefix for each submission:
+
+```sh
+APK_DIR=.dart_tool/android-studio-gemma4-ttft
+PREFIX="gs://$DDP_BUCKET/s2452-ttft-$(date -u +%Y%m%dT%H%M%SZ)"
+gcloud --configuration=personal --project="$DDP_PROJECT" storage cp \
+  "$APK_DIR/app.apk" "$APK_DIR/test.apk" "$MODEL" "$PREFIX/"
+gcloud --configuration=personal --project="$DDP_PROJECT" alpha device-run sessions submit instrumentation \
+  --location=global --device="$DDP_DEVICE" --bucket-name="$DDP_BUCKET" \
+  --target-app="$PREFIX/app.apk" --test="$PREFIX/test.apk" \
+  --test-targets=class=dev.llamadart.studio.MainActivityTest \
+  --test-runner-class=androidx.test.runner.AndroidJUnitRunner \
+  --instrumentation-timeout=15m --flaky-test-attempts=1 \
+  --other-files-to-push="$PREFIX/$(basename "$MODEL")=/data/local/tmp/llamadart-smoke.gguf" \
+  --additional-test-options=stageModel=true \
+  --paths-to-pull=/sdcard/Android/data/dev.llamadart.studio/files/studio-acceptance \
+  --labels=issue=llamadart-2452,model=gemma4-e2b-q4ks --async
+```
+
+Save the session JSON and copy the session's result prefixes to local evidence
+with `gcloud storage cp --recursive`. Preserve the session outcome, JUnit XML,
+logcat, and the pulled `studio-acceptance/*-gemma4-ttft/` directory. Match the
+recorded source commit and model digest to the APK receipt. A complete run
+contains three samples per warm arm, six cold samples, and the initial MTP
+fallback plus three confirmed post-fallback warm samples. Compare
+`send_to_first_text_ms`, `send_to_first_render_ms`, and `prewarm_ms` separately.
+`send_to_first_render_ms` observes the first Flutter frame with the streaming
+assistant Markdown widget. Use `perf_context.promptEvalTokens` to grade
+prefix reuse and `load_report` to confirm the effective CPU profile.
+
+After verifying the local copies, delete the unique input prefix and the
+session-owned result prefixes reported by DDP with `gcloud storage rm
+--recursive`. Use `gcloud storage ls --recursive` on each exact prefix to
+confirm removal. Keep the build artifacts, session and cost receipts, raw
+timing data, and the cleanup verification together.
 
 ## Test timing and shards
 
