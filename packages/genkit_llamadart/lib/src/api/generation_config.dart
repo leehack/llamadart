@@ -203,9 +203,10 @@ class LlamaDartGenerationConfig {
 
   /// Continues past end-of-generation tokens when true. Defaults to false.
   ///
-  /// Native llama.cpp still stops at token or context limits, stop sequences
-  /// and cancellation. Grammar-constrained output and active tools are
-  /// incompatible with this option.
+  /// Requires runtime support. This includes native llama.cpp and capable
+  /// llama.cpp Web cores with llamadart 0.34 or later. Token and context limits,
+  /// stop sequences and cancellation still apply. Grammar-constrained output
+  /// and active tools are incompatible with this option.
   final bool? ignoreEos;
 
   /// Additional strings that stop generation when encountered.

@@ -19,7 +19,8 @@ confirmed. Metadata includes `llamadartCapabilities` with:
 - `state`: `unloaded`, `unverified` (a pending/failed probe or no provider), or `verified`
 - `ready`: whether the last checked runtime reports a loaded, usable model
 - `generation`: `penalty`, `minP`, `presencePenalty`, `thinkingBudget`, `streamBatching`,
-  `ignoreEos` (boolean; true only on native llama.cpp), `promptPrefixControl`, and
+  `ignoreEos` (boolean; supported by native llama.cpp and capable llama.cpp Web
+  cores with llamadart 0.34+ and bridge v0.1.97+), `promptPrefixControl`, and
   `speculativeDecodingStrategies` from the last ready snapshot; false flags and an empty strategy list before verification
 - `embedding`: the last probed `text`, `image` and `audio` embedding modalities;
   chat vision/audio support is never substituted for media embedding probes

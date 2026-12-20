@@ -10,7 +10,7 @@ import 'package:yaml/yaml.dart';
 import 'support/genkit_dependency_ceiling.dart';
 
 /// Raise together with the adapter's tested llamadart range, docs and changelog.
-const _expectedCeiling = '0.33.0';
+const _expectedCeiling = '0.35.0';
 
 void main() {
   final ceiling = genkitLlamadartCeiling(
@@ -43,15 +43,15 @@ void main() {
   });
 
   test(
-    'DartPad example requires llamadart 0.32.x within the adapter range',
+    'DartPad example requires llamadart 0.32.0 through the adapter ceiling',
     () {
       final example = File(
         'packages/genkit_llamadart/example/dartpad/pubspec.yaml',
       ).readAsStringSync();
       final dependencies =
           (loadYaml(example) as YamlMap)['dependencies'] as YamlMap;
-      expect(dependencies['llamadart'], '^0.32.0');
-      expect(genkitLlamadartCeiling(example) <= ceiling, isTrue);
+      expect(dependencies['llamadart'], '>=0.32.0 <$_expectedCeiling');
+      expect(genkitLlamadartCeiling(example), Version.parse(_expectedCeiling));
     },
   );
 
