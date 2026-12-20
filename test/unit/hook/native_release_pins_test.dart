@@ -11,7 +11,9 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/hook/native_bundle_config.dart';
 import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:pub_semver/pub_semver.dart';
 import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
 
 void main() {
   final sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
@@ -54,24 +56,56 @@ void main() {
     });
   });
 
-  test('Apple companion version is the first release pinning llamaCppTag', () {
+  test('Apple companion floor accepts the minor release after a backport', () {
+    final pinningSections = _llamaCppPinningSections("""
+## 0.34.0
+
+- Updated Apple SwiftPM native pin to `leehack/llamadart-native@$llamaCppTag`.
+
+## 0.33.1
+
+- Updated Apple SwiftPM native pin to `leehack/llamadart-native@$llamaCppTag`.
+
+## 0.33.0
+
+- Require core 0.33.x.
+""").toList();
+    final minorFloor = _releasedLlamaCppCompanionFloor(
+      pinningSections,
+      coreVersion: '0.34.0',
+    );
+    expect('0.34.0', minorFloor);
+    expect('0.33.1', minorFloor);
+    expect('0.33.0', isNot(minorFloor));
+    expect('0.34.1', isNot(minorFloor));
+    expect(
+      '0.34.0',
+      _releasedLlamaCppCompanionFloor(pinningSections, coreVersion: '0.34.1'),
+    );
+
+    final backportSections = pinningSections.skip(1).toList();
+    final patchFloor = _releasedLlamaCppCompanionFloor(
+      backportSections,
+      coreVersion: '0.33.1',
+    );
+    expect('0.33.1', patchFloor);
+    expect('0.34.0', isNot(patchFloor));
+    expect(
+      '0.34.0',
+      isNot(
+        _releasedLlamaCppCompanionFloor(
+          backportSections,
+          coreVersion: '0.34.0',
+        ),
+      ),
+    );
+  });
+
+  test('Apple companion floor follows the llama.cpp pin history', () {
     const companion = 'packages/llamadart_llama_cpp_flutter';
     final changelog = File('$companion/CHANGELOG.md').readAsStringSync();
-    final sections = RegExp(
-      r'^## (.+)$',
-      multiLine: true,
-    ).allMatches(changelog).toList();
-    String? firstPinning;
-    for (final (index, section) in sections.indexed) {
-      final end = index + 1 < sections.length
-          ? sections[index + 1].start
-          : changelog.length;
-      if (changelog
-          .substring(section.end, end)
-          .contains('leehack/llamadart-native@$llamaCppTag`')) {
-        firstPinning = section.group(1);
-      }
-    }
+    final pinningSections = _llamaCppPinningSections(changelog).toList();
+    final firstPinning = pinningSections.lastOrNull;
     if (firstPinning == 'Unreleased') {
       final inGitCheckout =
           FileSystemEntity.typeSync('.git') != FileSystemEntityType.notFound;
@@ -111,7 +145,15 @@ void main() {
         );
       }
     } else {
-      expect(llamaCppAppleCompanionVersion, firstPinning);
+      final pubspec =
+          loadYaml(File('pubspec.yaml').readAsStringSync()) as YamlMap;
+      expect(
+        llamaCppAppleCompanionVersion,
+        _releasedLlamaCppCompanionFloor(
+          pinningSections,
+          coreVersion: pubspec['version'] as String,
+        ),
+      );
     }
   });
 
@@ -494,4 +536,39 @@ void main() {
     }
     expect(selectable, specs);
   });
+}
+
+Iterable<String> _llamaCppPinningSections(String changelog) sync* {
+  final sections = RegExp(
+    r'^## (.+)$',
+    multiLine: true,
+  ).allMatches(changelog).toList();
+  for (final (index, section) in sections.indexed) {
+    final end = index + 1 < sections.length
+        ? sections[index + 1].start
+        : changelog.length;
+    if (changelog
+        .substring(section.end, end)
+        .contains('leehack/llamadart-native@$llamaCppTag`')) {
+      yield section.group(1)!;
+    }
+  }
+}
+
+Matcher _releasedLlamaCppCompanionFloor(
+  List<String> pinningSections, {
+  required String coreVersion,
+}) {
+  final firstPinning = pinningSections.lastOrNull;
+  final core = Version.parse(coreVersion);
+  final coreMinor = Version(core.major, core.minor, 0);
+  final minorFloor = coreMinor.toString();
+  // A patch backport can predate the first matching companion in this minor.
+  if (firstPinning != null && pinningSections.contains(minorFloor)) {
+    final first = Version.parse(firstPinning);
+    if (Version(first.major, first.minor, 0) < coreMinor) {
+      return anyOf(firstPinning, minorFloor);
+    }
+  }
+  return equals(firstPinning);
 }
