@@ -83,6 +83,17 @@ void main() {
     }
   });
 
+  test('Hexagon device row points to the DDP fixture', () async {
+    final row = testMatrixRows.singleWhere(
+      (item) => item.id == 'android-llama-cpp-hexagon',
+    );
+    expect(row.mode, contains('DDP Snapdragon and Tensor control'));
+    expect(row.command, contains('--scenario ${row.id} --dry-run'));
+    final dryRun = await runLocalE2e(['--scenario', row.id, '--dry-run']);
+    expect(dryRun.exitCode, 0, reason: dryRun.stderr);
+    expect(dryRun.stdout, contains('android_hexagon_qualification_test.dart'));
+  });
+
   test('every tool or script a row command names exists', () {
     final script = RegExp(
       r'(?<![\w/.-])(?:tool|scripts)/[\w./-]*\w\.(?:dart|py|sh)\b',

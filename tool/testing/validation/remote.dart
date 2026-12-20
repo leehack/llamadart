@@ -56,6 +56,7 @@ class RemotePlan {
   bool get firebase => target.startsWith('firebase-');
   bool get blaze => firebase && settings['billing_mode'] == 'blaze';
   bool get windows => target == 'gce-windows-cuda';
+  bool get gceArm64Cpu => target == 'gce-linux-arm64-cpu';
   bool get ddp => target.startsWith('ddp-');
   bool get mobile => firebase || ddp;
   String get mobilePlatform => target.endsWith('-ios') ? 'ios' : 'android';
@@ -98,6 +99,7 @@ class RemotePlan {
           'firebase-ios',
           'gce-linux-cuda',
           'gce-windows-cuda',
+          'gce-linux-arm64-cpu',
           'ddp-android',
           'ddp-ios',
         ].contains(target)) {
@@ -190,7 +192,16 @@ class RemotePlan {
           'Use an immutable GCE image, not an image family',
         );
       }
-      if (settings['gpu_ready_image'] != true ||
+      if (gceArm64Cpu) {
+        if (settings['machine_type'] != 't2a-standard-8' ||
+            !const [null, false].contains(settings['gpu_ready_image']) ||
+            settings['driver_version'] != null ||
+            settings['accelerator'] != null) {
+          throw const FormatException(
+            'Linux arm64 CPU requires t2a-standard-8 without GPU settings',
+          );
+        }
+      } else if (settings['gpu_ready_image'] != true ||
           (settings['driver_version'] as String? ?? '').isEmpty) {
         throw const FormatException(
           'A qualified GPU-ready image and expected driver version are required',
@@ -406,9 +417,7 @@ class _OperationLock {
 
 /// Binds uploaded and replayed bundles to the saved target, including GCE ABI.
 void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
-  final expectedTarget = plan.mobile
-      ? (plan.windows ? 'invalid' : plan.mobilePlatform)
-      : 'desktop';
+  final expectedTarget = plan.mobile ? plan.mobilePlatform : 'desktop';
   if (manifest['target'] != expectedTarget) {
     throw StateError('Bundle target mismatch');
   }
@@ -421,12 +430,23 @@ void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
   if (plan.iosStagedModel != (manifest['ios_staged_model'] == true)) {
     throw StateError('iOS staged model plan and bundle mismatch');
   }
-  if (!plan.mobile &&
-      (manifest['build_os'] != (plan.windows ? 'windows' : 'linux') ||
-          manifest['build_abi'] !=
-              (plan.windows ? 'windows_x64' : 'linux_x64'))) {
-    throw StateError('GCE requires a matching x64 OS bundle');
+  if (!plan.mobile) {
+    final os = plan.windows ? 'windows' : 'linux';
+    final arch = plan.gceArm64Cpu ? 'arm64' : 'x64';
+    if (manifest['build_os'] != os || manifest['build_abi'] != '${os}_$arch') {
+      throw StateError('GCE requires a matching $arch OS bundle');
+    }
   }
+}
+
+bool _supportsGceProfile(RemotePlan plan, Map profile) {
+  final backend = profile['backend'];
+  if (plan.gceArm64Cpu && backend != 'cpu') return false;
+  return switch (profile['runtime']) {
+    'gguf' => const ['cpu', 'cuda', 'vulkan'].contains(backend),
+    'litert' => const ['cpu', 'gpu'].contains(backend),
+    _ => false,
+  };
 }
 
 /// Persists intent before mutation and never replaces an uncertain submission.
@@ -507,8 +527,7 @@ class RemoteController {
       await verifyNpuApks(checkout.path, bundle);
     }
     if (profile['id'] != plan.profile ||
-        (!plan.mobile &&
-            (profile['backend'] != 'cuda' || profile['runtime'] != 'gguf'))) {
+        (!plan.mobile && !_supportsGceProfile(plan, profile))) {
       throw StateError('Profile/backend is incompatible with remote target');
     }
     final digest = await sha256
@@ -1286,8 +1305,11 @@ class GcloudProvider implements RemoteProvider {
           '--format=json',
         ]),
       );
-      if (image['status'] != 'READY') {
-        throw StateError('Pinned GPU-ready image is unavailable');
+      if (image['status'] != 'READY' ||
+          image['architecture'] != (plan.gceArm64Cpu ? 'ARM64' : 'X86_64')) {
+        throw StateError(
+          'Pinned GCE image is unavailable or has the wrong architecture',
+        );
       }
     }
   }
@@ -1549,34 +1571,36 @@ class GcloudProvider implements RemoteProvider {
         scheduling?['terminationTime'] == null) {
       throw StateError('Provider did not confirm deletion deadline');
     }
-    // SSH-ready images include pinned GPU drivers and (on Windows) Google SSH.
     var ready = false;
     final readyDeadline = DateTime.now().add(const Duration(minutes: 15));
     while (DateTime.now().isBefore(readyDeadline)) {
       checkpoint(remote);
-      final probe = await _ssh(
-        plan,
-        'nvidia-smi --query-gpu=driver_version --format=csv,noheader',
-      );
-      if (probe.code == 0 &&
-          probe.output.trim().isNotEmpty &&
-          probe.output
-              .trim()
-              .split('\n')
-              .every((v) => v.trim() == plan.settings['driver_version'])) {
-        final prerequisites = await _ssh(
+      if (!plan.gceArm64Cpu) {
+        final probe = await _ssh(
           plan,
-          plan.windows
-              ? 'powershell -NoProfile -Command "if (-not (Get-Command Get-FileHash)) { exit 65 }"'
-              : 'python3 --version && timeout --version && command -v sha256sum',
+          'nvidia-smi --query-gpu=driver_version --format=csv,noheader',
         );
-        ready = prerequisites.code == 0;
-        break;
+        if (probe.code != 0 ||
+            !probe.output
+                .trim()
+                .split('\n')
+                .every((v) => v.trim() == plan.settings['driver_version'])) {
+          await Future<void>.delayed(const Duration(seconds: 15));
+          continue;
+        }
       }
+      final prerequisites = await _ssh(
+        plan,
+        plan.windows
+            ? 'powershell -NoProfile -Command "if (-not (Get-Command Get-FileHash)) { exit 65 }"'
+            : 'python3 --version && timeout --version && command -v sha256sum',
+      );
+      ready = prerequisites.code == 0;
+      if (ready) break;
       await Future<void>.delayed(const Duration(seconds: 15));
     }
     if (!ready) {
-      throw StateError('Pinned GPU image/driver did not become ready');
+      throw StateError('Pinned GCE image did not meet guest prerequisites');
     }
     final base = 'validation/${plan.runId}';
     final make = plan.windows
@@ -1611,7 +1635,7 @@ class GcloudProvider implements RemoteProvider {
     // The execution wrapper must be included and checksum-verified in the bundle.
     final script = plan.windows
         ? 'powershell -NoProfile -Command "Start-Process powershell -ArgumentList ${powershellQuote('-NoProfile -File $base/run-remote.ps1 -Profile ${plan.profile}')}"'
-        : 'cd ${shellQuote(base)} && nohup sh run-remote.sh ${shellQuote(plan.profile)} > supervisor.log 2>&1 < /dev/null &';
+        : 'cd ${shellQuote(base)} && { nohup sh run-remote.sh ${shellQuote(plan.profile)}${plan.gceArm64Cpu ? ' cpu' : ''} > supervisor.log 2>&1 < /dev/null & }';
     if ((await _ssh(plan, script)).code != 0) {
       throw StateError('Uncertain VM job start; do not rerun');
     }

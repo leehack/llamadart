@@ -463,13 +463,21 @@ Future<String> runHexagonGguf(
 
 ### Hexagon device evidence
 
+The pinned `v1.2.0` sidecar passed the maintained
+[`android-llama-cpp-hexagon` scenario](https://github.com/leehack/llamadart/blob/main/doc/testing_matrix.md#android-llamacpp-hexagon)
+on a DDP Galaxy S24 (SM8650/v75, Android 14). Both installed library hashes
+matched the owner manifest. Explicit CPU and HTP0 runs both answered
+`Paris` with Qwen3-0.6B Q4_0, and FastRPC opened the v75 skeleton on CDSP.
+A Pixel 9 Pro (Tensor G4, Android 15) generated on CPU and returned
+`missingFastRpc` and `LlamaUnsupportedException` for the explicit NPU path.
+
 A Flutter 3.47.1 arm64 release APK ran Qwen3-0.6B Q4_0 through the public
 `LlamaEngine` with the published `llamadart-native v1.1.0-6` core and sidecar.
 The first successful device run measured three generations per backend, with
 two CPU threads, a 58-token prompt, and prompt-prefix reuse disabled.
 Throughput is the median native prefill and decode rate in tokens per second.
 Load time is the first model load in each process and excludes the explicit
-model-free HTP probe. The pinned `v1.2.0` sidecar has not run on a device yet.
+model-free HTP probe.
 
 | Device | CPU / HTP0 prefill | CPU / HTP0 decode | CPU / HTP0 model load |
 | --- | ---: | ---: | ---: |

@@ -221,8 +221,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   `hexagon` sidecar from `llamadart-native v1.2.0`, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
-  and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 generated on
-  Galaxy S24 (SM8650/v75) and S25 Ultra (SM8750/v79). Await
+  and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 matched CPU
+  on Galaxy S24 (SM8650/v75) with `v1.2.0`. Await
   `engine.dispose()` before shutdown. Forced C process exit can produce
   fatal signals. Under `auto` LiteRT-LM
   retries a GPU engine that fails to start on the CPU with a warning
