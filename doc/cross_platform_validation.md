@@ -1293,24 +1293,44 @@ of per-step GPU execution.
 Run the GCE controller from the owned Mac or Linux. Windows is supported as a
 test guest. Windows-hosted GCE orchestration is not yet qualified.
 
-Copy `tool/testing/validation/gce.example.json` to an ignored path. Set a named
-image (`projects/PROJECT/global/images/IMAGE`), zone, machine type, existing
-network and tagged IAP TCP/22 rule. Linux images need Python 3, `timeout`,
-`sha256sum` and the runtime's system libraries. Windows needs Google-supported
-SSH and PowerShell. Prepare the networking and image before dispatch.
+Set a named image (`projects/PROJECT/global/images/IMAGE`), zone, machine type,
+existing network and tagged IAP TCP/22 rule in an ignored config. Linux images
+need Python 3, `timeout`, `sha256sum` and the runtime's system libraries.
+Windows needs Google-supported SSH, PowerShell and the Scheduled Tasks cmdlets.
+Prepare the networking and image before dispatch.
 
 | Target | Bundle OS and ABI | Profiles | Image and machine settings |
 | --- | --- | --- | --- |
-| `gce-linux-cuda` | Linux x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. |
-| `gce-windows-cuda` | Windows x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. |
-| `gce-linux-arm64-cpu` | Linux arm64 | GGUF CPU and LiteRT CPU. | `t2a-standard-8`, arm64 image, omit `accelerator`, `driver_version`, and `gpu_ready_image`. |
+| `gce-linux-cuda` | Linux x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. Disk defaults to 40 GB (20–100 GB). |
+| `gce-windows-cuda` | Windows x64 | GGUF CPU, CUDA, Vulkan. LiteRT CPU, GPU. | GPU-ready image and exact NVIDIA driver. Disk defaults to 60 GB (50–100 GB). |
+| `gce-linux-arm64-cpu` | Linux arm64 | GGUF CPU and LiteRT CPU. | `t2a-standard-8`, arm64 image, omit `accelerator`, `driver_version`, and `gpu_ready_image`. Disk defaults to 40 GB (20–100 GB). |
 
 The x64 targets check the NVIDIA driver even for CPU profiles. The arm64
 target neither probes NVIDIA nor requires GPU tools. Build its desktop bundle
 on Linux arm64 with the pinned Flutter SDK and retain the complete bundle layout.
-Make the GPU image with the packages listed below, then verify NVIDIA and Vulkan
-on the intended accelerator. Use an Ubuntu arm64 image with `libgomp1` for the
-CPU target. Record the image ID and package versions when baking each image.
+Bake the image with Bash, Python 3, `jq` and `gcloud`. Select `linux-x64`,
+`linux-arm64` or `windows-x64`. Use a new evidence directory outside the
+checkout, and review the plan with `--dry-run` before running it.
+
+```sh
+bash tool/testing/validation/gce_images/bake_gce_image.sh \
+  --target windows-x64 --project "$GCE_PROJECT" --configuration "$GCE_CONFIGURATION" \
+  --zone "$GCE_ZONE" --image-name "$GCE_IMAGE" --evidence-dir "$GCE_EVIDENCE" --dry-run
+```
+
+The bake keeps the source disk identity, serial output, resulting image ID and
+cleanup inventories. The Linux x64 image uses NVIDIA 580, Vulkan and CUDA 12
+runtime libraries. The arm64 image uses Ubuntu and runs on CPU. The Windows
+image uses the latest Server 2022 Datacenter base from the `windows-2022` family.
+It installs the SHA-256-pinned NVIDIA GRID 621.40 driver on an L4, verifies the
+driver after reboot, imports Windows Update root certificates and runs
+`GCESysprep` before capture. Verify the resulting image on the intended guest
+and backend before using it for qualification.
+
+| Image | Numeric ID | Guest prerequisites |
+| --- | --- | --- |
+| `llamadart-validation-linux-x64-nvidia580-20261219` | `5501030850617847095` | NVIDIA L4, driver 580.196.07, CUDA 12 and Vulkan |
+| `llamadart-validation-linux-arm64-20261219` | `4828434277664992622` | Tau T2A, Ubuntu 24.04 and CPU runtime libraries |
 
 Set `iap_tag` to the rule's target tag. For example, to create the rule on the
 configured network with the chosen project and account:
@@ -1319,11 +1339,25 @@ configured network with the chosen project and account:
 gcloud compute firewall-rules create llamadart-validation-iap --project "$GCE_PROJECT" --account "$GCE_ACCOUNT" --network "$GCE_NETWORK" --direction INGRESS --allow tcp:22 --source-ranges 35.235.240.0/20 --target-tags llamadart-validation-iap
 ```
 
-Each adapter run requires fresh evidence that
-promotional credit applies to **all** expected costs, has at least twice the
-estimated run cost available, and expires at least two hours after dispatch.
-The receipt is an operator-verified billing-console record, not an automatic
-credit API lookup. A budget alert is not a guarantee against charges.
+Use `tool/testing/validation/gce.example.json` for legacy credit-only runs.
+Verify that promotional credit applies to **all** expected costs, covers at
+least twice the estimated run cost and remains valid for at least two hours.
+
+Use `tool/testing/validation/gce_approved_charges.example.json` for explicit
+out-of-pocket spend authorization. Record the authorization and current gross
+pricing as evidence, and set the exact `billing_account` linked to the project.
+The adapter checks that link before provisioning. Under `funding: "credit"`,
+the same bounded budget can be used with a credit receipt that covers at least
+twice the full batch estimate.
+
+Verify the budget receipt within 15 minutes of dispatch. Set a fixed
+`window_start` and `expires_at` at most 24 hours apart, with at least one hour
+remaining. The journal reserves `maximum_run_usd` in rounded-up cents before
+dispatch and rejects submissions exceeding `maximum_total_usd`, rounded down
+to cents. Earlier budget-mode dispatches in the same project and window count
+across all GCE targets, including failures and cancellations. Keep a shared run
+journal for the batch. Budget reservations are a local submission control.
+Include VM, disk, Windows licensing, IP and network costs in the estimate.
 
 ```sh
 dart run tool/testing/validation.dart plan --target gce-linux-cuda --profile tiny-gguf-cuda --config .dart_tool/validation/gce.json --bundle .dart_tool/validation/bundles/linux --out .dart_tool/validation/plan.json
@@ -1334,6 +1368,9 @@ The adapter records intent before creating one VM, requires provider-confirmed d
 after 60 minutes, persists instance/disk IDs before setup, checks guest prerequisites,
 uploads/checks the bundle over IAP, runs under a 20-minute watchdog, collects
 results, deletes the owned VM/boot disk, and reads the inventories back.
+On Windows the adapter starts a one-shot SYSTEM Scheduled Task so the wrapper
+survives SSH disconnect. The task has a 25-minute limit, and a completed task
+without the wrapper's exit-code file fails the run.
 It creates no reusable volumes, static IPs or service accounts. An ephemeral
 public IP provides outbound model download access and belongs in the cost estimate.
 For a manual Linux arm64 guest run, use `sh run-remote.sh PROFILE cpu` from the
@@ -1343,8 +1380,8 @@ Deletion is the default cleanup. **Stopped VMs can retain charged disks**; stopp
 also clears the runtime deadline. Provider deletion deadlines and local finally
 cleanup are complementary, not a zero-cost guarantee. If identity is uncertain,
 cleanup refuses to delete a potentially unrelated resource, records UNKNOWN and
-blocks another run. No cloud run is permitted under the $0-out-of-pocket policy
-when applicable credit cannot be verified.
+blocks another run. Credit-funded runs require independently verified credit
+eligibility. An approved-charges run requires explicit spend authorization.
 
 - The GCE `ubuntu-accelerator-2404-amd64-with-nvidia-580` image ships the
   NVIDIA driver but not the CUDA 12 runtime libraries (`libcudart.so.12`,
