@@ -252,14 +252,14 @@ class LlamaStateException extends LlamaException {
   LlamaStateException(super.message, [super.details]);
 }
 
-/// The WebAssembly core unloaded the current Web model after an abort.
+/// The Web runtime lost the current model and could not recover it.
 ///
 /// Reload the model before retrying the operation. Reload any projector,
 /// draft model, or LoRA adapters the operation needs.
 final class LlamaModelUnloadedException extends LlamaStateException {
   /// Creates an error requiring a fresh model load.
   LlamaModelUnloadedException()
-    : super('The Web model was unloaded after a core abort. Reload the model.');
+    : super('The Web model was unloaded. Reload the model.');
 }
 
 /// Exception thrown by `ModelDownloadManager.remove` and `clear` when they

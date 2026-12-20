@@ -5741,22 +5741,23 @@ void main() {
       expect(lastTokenEventFlushChars, 48);
     });
 
-    for (final errorShape in ['direct', 'worker', 'message only']) {
+    for (final (errorShape, code) in [
+      ('direct core abort', 'MODEL_UNLOADED_AFTER_CORE_ABORT'),
+      ('worker core abort', 'MODEL_UNLOADED_AFTER_CORE_ABORT'),
+      ('failed worker fallback', 'MODEL_UNLOADED_AFTER_WORKER_FALLBACK'),
+      ('message only', null),
+    ]) {
       test(
         'maps model-unloaded bridge errors by identity ($errorShape)',
         () async {
           final error = _jsError(
             'The native core aborted and unloaded the model.',
           );
-          if (errorShape == 'direct') {
+          if (errorShape == 'direct core abort' ||
+              errorShape == 'failed worker fallback') {
             error.setProperty('name'.toJS, 'ModelUnloadedError'.toJS);
           }
-          if (errorShape != 'message only') {
-            error.setProperty(
-              'code'.toJS,
-              'MODEL_UNLOADED_AFTER_CORE_ABORT'.toJS,
-            );
-          }
+          if (code != null) error.setProperty('code'.toJS, code.toJS);
           bridge.setProperty(
             'createCompletion'.toJS,
             ((String prompt, JSObject options) => _rejectPromise(error)).toJS,
@@ -5767,17 +5768,16 @@ void main() {
             const ModelParams(),
           );
 
-          final expected = errorShape == 'message only'
-              ? 'LlamaInferenceException'
-              : 'LlamaModelUnloadedException';
           await expectLater(
             backend.generate(1, 'Hello', const GenerationParams()),
             emitsError(
-              isA<LlamaException>().having(
-                (error) => error.runtimeType.toString(),
-                'runtime type',
-                expected,
-              ),
+              code == null
+                  ? isA<LlamaInferenceException>()
+                  : isA<LlamaModelUnloadedException>().having(
+                      (error) => error.message,
+                      'message',
+                      'The Web model was unloaded. Reload the model.',
+                    ),
             ),
           );
         },
