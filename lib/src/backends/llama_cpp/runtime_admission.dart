@@ -1,6 +1,7 @@
 import 'dart:ffi';
 
 import '../../core/exceptions.dart';
+import '../../hook/native_release_pins.dart';
 import 'build_identity.dart';
 
 /// The only llama.cpp commit whose struct layouts the generated bindings
@@ -42,7 +43,7 @@ LlamaUnsupportedException runtimeNotAdmitted({
     '$capability needs a llamadart-native runtime built from llama.cpp '
     '$admittedLlamaCppRelease ($admittedLlamaCppCommit), and the loaded '
     'runtime reports $reported. Use the llamadart-native '
-    '$admittedLlamaCppRelease release and remove any native release override.',
+    '$llamaCppTag release and remove any native release override.',
   );
 }
 

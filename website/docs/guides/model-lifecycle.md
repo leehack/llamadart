@@ -547,10 +547,18 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-A matching identity does not guarantee the load: flash attention `auto`
-resolves per device, and llama.cpp then rejects a different V layout with
-`LlamaStateException`, which you handle by evaluating the prompt again. Nor do
-resumed scores equal a fresh evaluation exactly (see the caveats above).
+When upgrading from `llamadart-native v1.2.0` to `v1.2.0-1`, the changed
+runtime build identity makes stored identities fail `matches()`. Evaluate the
+prompt again and save a new state file. In particular, an old file saved with
+`FlashAttention.auto` on a backend that disabled flash attention has a
+different V layout from a new auto-fallback context. Loading it directly with
+`stateLoadFile(...)` throws `LlamaStateException`.
+
+When moving between devices on the same build, the identity can match even
+when the actual KV layout differs. It records the requested flash-attention
+mode, and `auto` resolves per device. Catch `LlamaStateException` on load,
+evaluate the prompt again and save a new file, as described by
+[`LlamaStateIdentity`](https://pub.dev/documentation/llamadart/latest/llamadart/LlamaStateIdentity-class.html).
 LiteRT-LM, custom backends without `BackendStateIdentity`, native runtimes older
 than `v0.7.0-3`, and Web bridge assets without the state identity API throw
 `LlamaUnsupportedException`. A runtime that reports no build identity also
