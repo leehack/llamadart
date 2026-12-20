@@ -64,8 +64,10 @@ description: >-
   loading a model. See [generation controls](../../doc/usage.md#generation-settings).
 - `ModelFormat` and `LiteRtLmActivationDataType` are re-exported for source/load
   configuration; use `ComputeDevice` instead of deprecated device selectors.
-- Use `ignoreEos: true` with a bounded `maxTokens` for native llama.cpp text
-  benchmarks. Omit it for active tools, constrained JSON, WebGPU and LiteRT-LM.
+- Use `ignoreEos: true` with a bounded `maxTokens` for llama.cpp text benchmarks
+  when `inspectModel` reports `supportsIgnoreEos`. This includes capable Web
+  cores with llamadart 0.34+ and bridge v0.1.97+. Omit it for active tools,
+  constrained JSON and LiteRT-LM.
 - Stream with `ai.generateStream<Object?, LlamaDartGenerationConfig>(...)`:
   iterate the chunks for `chunk.text`, then `await stream.onResult` for the
   final response.

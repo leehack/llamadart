@@ -393,12 +393,14 @@ Additional request controls include:
 - `sourceLangCode` and `targetLangCode`: language hints for translation-style templates
 - `chatTemplateKwargs`: extra globals passed through to the model chat template
 
-For bounded text benchmarks on native llama.cpp, use
+For bounded text benchmarks on a supported llama.cpp runtime, use
 `LlamaDartGenerationConfig(ignoreEos: true, maxTokens: 128)`. Explicit stops,
 context limits and cancellation still apply. Check
 `(await plugin.inspectModel(name)).capabilities?.supportsIgnoreEos` after
-loading the model. WebGPU, LiteRT-LM, grammar-constrained output and active
-tools reject the option with Genkit `UNIMPLEMENTED`.
+loading the model. Native llama.cpp supports it. On Web, llamadart 0.34+
+supports it when the bridge core advertises the capability (bridge v0.1.97+).
+Unsupported runtimes, including LiteRT-LM, grammar-constrained output and
+active tools reject the option with Genkit `UNIMPLEMENTED`.
 
 ### Model-specific sampling
 

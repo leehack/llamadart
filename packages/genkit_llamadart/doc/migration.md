@@ -1,9 +1,9 @@
 # Migration guide
 
-## Using llamadart 0.32
+## Using llamadart 0.32 through 0.34
 
-The adapter in this checkout supports llamadart 0.32.x. Upgrade any installed
-Apple runtime companions to the same minor version as core.
+The adapter in this checkout supports llamadart 0.32.x through 0.34.x. Upgrade
+any installed Apple runtime companions to the same minor version as core.
 
 ## Using llamadart 0.28 through 0.31
 
