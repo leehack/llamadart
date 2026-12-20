@@ -1975,7 +1975,9 @@ On the pinned bridge, the test biases EOS to verify that `ignoreEos`
 suppresses it in both execution modes.
 It also verifies streamed logprobs against `scoreNextToken`, grammar steering,
 stop trimming and recovery after cancellation, with typed refusals on older
-assets and a mixed legacy core.
+assets and a mixed legacy core. A worker fixture fails after delivering text.
+The interrupted stream reports the worker error, and the same engine must
+complete the next request without an explicit reload.
 The test checks visible sampler effects, token bans and DRY breakers, typed
 argument and combination errors, and version-skew refusals through the public
 engine. It also loads the older core behind the pinned facade and worker.

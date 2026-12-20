@@ -282,6 +282,10 @@ Future<void> printBrowserSetupReport() async {
   decoding, or LiteRT-LM Web throws `LlamaUnsupportedException`. WebGPU matches
   stop sequences against raw sampled bytes for this opt-in stream. Use
   `scoreNextToken` to read probabilities for a single position.
+- With bridge assets v0.1.113+, a worker failure after delivering text or
+  token logprobs surfaces the original error and the bridge recovers for the
+  next request. Reload the model if the next request reports
+  `LlamaModelUnloadedException`.
 - Web has no `scoreNextTokenFromTokens` or `tokenize(parseSpecial: false)`;
   both throw `LlamaUnsupportedException`.
 - For LiteRT-LM MTP, use WebGPU with `@litert-lm/core` 0.20.0+ and a
