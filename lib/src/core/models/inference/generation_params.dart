@@ -1282,9 +1282,9 @@ class GenerationParams {
   /// overhead. Higher values reduce overhead but emit larger chunks.
   final int streamBatchByteThreshold;
 
-  /// Requests per-token log-probabilities on native llama.cpp: `null` (the
-  /// default) reports none, 0 reports the sampled token, and N from 1 to 20
-  /// also reports the N most probable alternatives at each position.
+  /// Requests per-token log-probabilities on native llama.cpp and WebGPU.
+  /// The default `null` reports none. Zero reports the sampled token. Values
+  /// from 1 to 20 also report that many alternatives at each position.
   ///
   /// `LlamaEngine.create` returns them as `LlamaCompletionChunkChoice.logprobs`
   /// and `LlamaCompletion.logprobs`, and `rawTokenLogprobs` returns them for
@@ -1292,11 +1292,12 @@ class GenerationParams {
   /// logits for each position, before logit bias, penalties, grammar and
   /// temperature, as `llama-server` reports by default. A token that a stop
   /// sequence removes entirely is not reported. Turning them on costs a pass
-  /// over the vocabulary logits per token, in Dart.
+  /// over the vocabulary logits per token.
   ///
-  /// Check `LlamaEngineCapabilities.supportsTokenLogprobs`. Speculative
-  /// decoding, WebGPU and LiteRT-LM throw `LlamaUnsupportedException`;
-  /// post-sampling probabilities are not available.
+  /// Check `LlamaEngineCapabilities.supportsTokenLogprobs`. WebGPU needs
+  /// bridge assets v0.1.112+ that report support. Speculative decoding and
+  /// LiteRT-LM throw `LlamaUnsupportedException`. Post-sampling probabilities
+  /// are unavailable.
   final int? topLogprobs;
 
   /// The largest [topLogprobs] a runtime accepts.

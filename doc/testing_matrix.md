@@ -1973,6 +1973,9 @@ Write `build/web_sampler_controls/config.json`:
 Run `dart run tool/testing/run_local_e2e.dart --scenario web-sampler-controls`.
 On the pinned bridge, the test biases EOS to verify that `ignoreEos`
 suppresses it in both execution modes.
+It also verifies streamed logprobs against `scoreNextToken`, grammar steering,
+stop trimming and recovery after cancellation, with typed refusals on older
+assets and a mixed legacy core.
 The test checks visible sampler effects, token bans and DRY breakers, typed
 argument and combination errors, and version-skew refusals through the public
 engine. It also loads the older core behind the pinned facade and worker.

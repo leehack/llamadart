@@ -132,7 +132,8 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   `supportsLiteralTokenization` and `supportsTokenPromptScoring`; Web and
   LiteRT-LM have neither.
 - To read the probabilities of a generated answer instead, set
-  `GenerationParams(topLogprobs: n)` on native llama.cpp (check
+  `GenerationParams(topLogprobs: n)` on native llama.cpp or WebGPU with
+  compatible bridge assets v0.1.112+ (check
   `supportsTokenLogprobs`): each generated token reports its raw-distribution
   log-probability and alternatives, and `scoreNextToken` stays the cheaper
   choice for one slot.

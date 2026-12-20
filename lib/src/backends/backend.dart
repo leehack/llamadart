@@ -1299,6 +1299,9 @@ class BackendGenerationCapabilities {
   /// such as one with speculative decoding.
   final bool tokenLogprobs;
 
+  /// Additional requirements to report when token logprobs are unavailable.
+  final String? tokenLogprobsRequirement;
+
   /// Whether this runtime applies [GenerationParams.contextShift].
   /// Native llama.cpp can still refuse it for a particular model or request.
   final bool contextShift;
@@ -1328,6 +1331,7 @@ class BackendGenerationCapabilities {
     this.samplerControls = const {},
     this.samplerControlsRequirement,
     this.tokenLogprobs = false,
+    this.tokenLogprobsRequirement,
     this.contextShift = false,
     this.tokenPromptGeneration = false,
     this.infill = false,

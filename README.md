@@ -181,8 +181,12 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.2.0` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.21.0-1` |
-| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.111` |
+| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.112` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.21.0` |
+
+Native llama.cpp and compatible WebGPU runtimes stream generated-token
+logprobs with `GenerationParams.topLogprobs`. Check
+`(await engine.capabilities).supportsTokenLogprobs` after loading the model.
 
 The LiteRT-LM pin is published native
 [v0.21.0-1](https://github.com/leehack/litert-lm-native/releases/tag/v0.21.0-1)

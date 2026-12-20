@@ -4624,15 +4624,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       );
     }
     final candidate = backend;
-    final supported = (await _generationCapabilities()).tokenLogprobs;
+    final capabilities = await _generationCapabilities();
     if (_modelEpoch != requestEpoch) {
       throw LlamaStateException('The model changed during generation setup.');
     }
-    if (supported && candidate is BackendTokenLogprobsReporting) return;
+    if (capabilities.tokenLogprobs &&
+        candidate is BackendTokenLogprobsReporting) {
+      return;
+    }
+    final requirement =
+        capabilities.tokenLogprobsRequirement ??
+        'Token log-probabilities are available on native llama.cpp and '
+            'compatible WebGPU bridge assets v0.1.112+.';
     throw LlamaUnsupportedException(
       '${await _backendNameOf(candidate)} does not support '
-      'GenerationParams.topLogprobs. Token log-probabilities are available '
-      'on native llama.cpp.',
+      'GenerationParams.topLogprobs. $requirement',
     );
   }
 

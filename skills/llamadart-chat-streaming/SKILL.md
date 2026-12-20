@@ -249,15 +249,15 @@ modalities and speculative strategies before offering them.
   progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
   seeded parity, including eligible requests with DRY, thinking budgets or `topLogprobs`.
   Adaptive-p and stochastic requests with `topK > 128` or no truncation use the full scan.
-- Check `(await engine.capabilities).supportsTokenLogprobs` before setting
-  `GenerationParams(topLogprobs: n)` (0 to 20) on native llama.cpp. They are
-  raw-distribution values, before logit bias, penalties, grammar and
+- Check `supportsTokenLogprobs` before setting `GenerationParams(topLogprobs: n)`
+  (0 to 20) on native llama.cpp or WebGPU with compatible v0.1.112+ assets.
+  Logprobs describe the raw distribution before logit bias, penalties, grammar and
   temperature, so the sampled token can be outside `top`. Read them from
   `chunk.choices.first.logprobs` (the tokens that arrived since the previous
   chunk, which can lead the chunk's text), `LlamaCompletion.logprobs`, or
-  `rawTokenLogprobs(stream)` for `generate`. Entry `bytes` concatenate to the
-  streamed bytes, so decode them whole rather than per token. Speculative
-  decoding, WebGPU and LiteRT-LM throw `LlamaUnsupportedException`.
+  `rawTokenLogprobs(stream)` for `generate`. Use the stream for stop-trimmed text.
+  Speculative decoding and LiteRT-LM throw `LlamaUnsupportedException`. Opt-in WebGPU
+  logprobs use raw bytes for stop matching.
 - Native llama.cpp throws `LlamaArgumentException` before decoding for a
   non-finite `temp`, `topP`, `minP`, `penalty` or `presencePenalty`, a `penalty`
   outside 0.001-100, a `presencePenalty` outside -100-100, or a positive `temp`

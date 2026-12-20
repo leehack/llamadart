@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:llamadart/src/backends/llama_cpp/stop_sequence_buffer.dart';
+import 'package:llamadart/src/core/engine/stop_sequence_buffer.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/models/chat/chat_template_result.dart';
 import 'package:llamadart/src/core/models/chat/completion_chunk.dart';

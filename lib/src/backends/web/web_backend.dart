@@ -63,6 +63,7 @@ class WebAutoBackend
         BackendDecision,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationUsageReporting,
+        BackendTokenLogprobsReporting,
         BackendLiteRtLmNpuPlacementReporting,
         BackendGenerationLimitReporting,
         BackendGenerationLimitSupport,
@@ -875,6 +876,18 @@ class WebAutoBackend
             generation,
           )
         : null;
+  }
+
+  @override
+  List<LlamaGeneratedTokenLogprobs> takeTokenLogprobs(
+    Stream<List<int>> generation,
+  ) {
+    final delegate = _delegate;
+    return delegate is BackendTokenLogprobsReporting
+        ? (delegate as BackendTokenLogprobsReporting).takeTokenLogprobs(
+            generation,
+          )
+        : const [];
   }
 
   @override

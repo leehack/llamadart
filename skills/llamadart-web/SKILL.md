@@ -276,9 +276,12 @@ Future<void> printBrowserSetupReport() async {
   temperature, Mirostat and DRY (`dryMultiplier`) settings with
   `LlamaUnsupportedException`. If XTC, dynamic temperature or Mirostat is
   disabled, reset the tuning fields named in the error to their defaults.
-- WebGPU and LiteRT-LM Web reject `GenerationParams.topLogprobs` with
-  `LlamaUnsupportedException`; `supportsTokenLogprobs` is false. Use
-  `scoreNextToken` on WebGPU to read next-token probabilities.
+- WebGPU bridge assets v0.1.112+ can stream raw-distribution
+  `GenerationParams.topLogprobs` in direct and worker mode. Check
+  `supportsTokenLogprobs` after model load. A missing capability, speculative
+  decoding, or LiteRT-LM Web throws `LlamaUnsupportedException`. WebGPU matches
+  stop sequences against raw sampled bytes for this opt-in stream. Use
+  `scoreNextToken` to read probabilities for a single position.
 - Web has no `scoreNextTokenFromTokens` or `tokenize(parseSpecial: false)`;
   both throw `LlamaUnsupportedException`.
 - For LiteRT-LM MTP, use WebGPU with `@litert-lm/core` 0.20.0+ and a

@@ -719,7 +719,8 @@
         "capability:LlamaEngineCapabilities.supportsTokenLogprobs",
         "matrix:topLogprobs"
       ],
-      "pack": "sampler_controls"
+      "pack": "sampler_controls",
+      "notes": "The sampler_controls pack covers native generated-token logprobs. The web-sampler-controls row covers the raw score distribution, grammar steering, stop trimming, cancellation recovery and version-skew refusal in direct and worker CPU Wasm. Chrome unit tests cover malformed and split UTF-8, empty-byte tokens and the unchanged default text path. This mapping does not qualify hardware WebGPU."
     },
     {
       "surfaces": [

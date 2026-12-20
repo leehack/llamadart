@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:llamadart/src/backends/webgpu/interop.dart';
 
@@ -63,7 +64,13 @@ class FakeFeatureBridge {
     this.withCompletionProbe = true,
     this.withLoraApi = true,
     this.withDraftModelApi = true,
+    bool withTokenLogprobs = false,
   }) {
+    if (withTokenLogprobs) {
+      final constructor = (() {}).toJS
+        ..setProperty('supportsTokenLogprobs'.toJS, true.toJS);
+      object.setProperty('constructor'.toJS, constructor);
+    }
     _installModelApi();
     if (withCompletionProbe) _installCompletionProbe();
     if (withLoraApi) _installLoraApi();
@@ -141,6 +148,7 @@ class FakeFeatureBridge {
   /// Rejection messages for matching calls.
   String? completionProbeError,
       completionError,
+      completionTailError,
       loraProbeError,
       loraLoadError,
       loraSetError,
@@ -155,6 +163,9 @@ class FakeFeatureBridge {
   /// Pieces `createCompletion` streams through `onToken`, with the running
   /// text as `currentText`.
   List<String> completionPieces = const <String>['Hello'];
+
+  /// Raw metadata paired with [completionPieces], before UTF-8 decoding.
+  List<({int token, List<int> bytes})> completionLogprobPieces = const [];
 
   /// Every feature call, in order, such as `load`, `probe`, `lora:load`,
   /// `lora:set 7 0.5`, `draft:load` or `draft:unload`.
@@ -208,8 +219,29 @@ class FakeFeatureBridge {
           final error = completionError;
           if (error != null) return rejectWithMessage(error);
           final onToken = options.getProperty<JSAny?>('onToken'.toJS);
+          final onTokenLogprobs = options.getProperty<JSAny?>(
+            'onTokenLogprobs'.toJS,
+          );
+          final topCount =
+              options.getProperty<JSNumber?>('topLogprobs'.toJS)?.toDartInt ??
+              0;
           var text = '';
-          for (final piece in completionPieces) {
+          for (final (index, piece) in completionPieces.indexed) {
+            if (index < completionLogprobPieces.length &&
+                onTokenLogprobs.isA<JSFunction>()) {
+              final (:token, :bytes) = completionLogprobPieces[index];
+              final sampled = JSObject()
+                ..['token'] = token.toJS
+                ..['bytes'] = Uint8List.fromList(bytes).toJS
+                ..['logprob'] = (-0.5).toJS;
+              final entry = JSObject()
+                ..['sampled'] = sampled
+                ..['top'] = List<JSObject>.filled(topCount, sampled).toJS;
+              (onTokenLogprobs as JSFunction).callAsFunction(
+                null,
+                [entry].toJS,
+              );
+            }
             text += piece;
             if (onToken.isA<JSFunction>()) {
               (onToken as JSFunction).callAsFunction(
@@ -219,6 +251,8 @@ class FakeFeatureBridge {
               );
             }
           }
+          final tailError = completionTailError;
+          if (tailError != null) return rejectWithMessage(tailError);
           return Future<JSString>.value(text.toJS).toJS;
         }).toJS,
       )

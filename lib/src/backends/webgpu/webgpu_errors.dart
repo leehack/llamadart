@@ -24,6 +24,7 @@ T webGpuValidateArguments<T>(T Function() call) {
 // Source emissions and routing: doc/webgpu_bridge.md, "Request errors".
 final RegExp _bridgeArgument = RegExp(
   r'^(?:CompletionOptions\.(?:presencePenalty|minP) must be a finite number|'
+  r'CompletionOptions\.topLogprobs must be an integer from 0 to 20|'
   r'CompletionOptions\.(?:typicalP|topNSigma|xtcProbability|xtcThreshold|'
   r'dynatempRange|dynatempExponent|mirostat(?:Tau|Eta)?|dryMultiplier|dryBase|'
   r'dryAllowedLength|dryPenaltyLastN|temp|penalty) must be a finite number |'
@@ -75,7 +76,7 @@ const _samplerOption =
     r'(?:typicalP|topNSigma|xtcProbability|dynatempRange|mirostat|dryMultiplier|logitBias)';
 const _optionalCompletion =
     r'(?:presencePenalty|minP|thinkingBudget\.(?:pauseGrammar|naturalEndTags)|thinkingBudget|grammarLazy|grammarRoot|penaltyPromptTokensWithGrammar|speculativeDecoding|'
-    'ignoreEos|$_samplerOption)';
+    'ignoreEos|topLogprobs|$_samplerOption)';
 final _bridgeUnsupportedCompletion = RegExp(
   r'^The loaded WebGPU core does not support CompletionOptions\.'
   '$_optionalCompletion'
@@ -99,6 +100,12 @@ const String webGpuSamplerControlsRequired =
 const String webGpuIgnoreEosRequired =
     'WebGPU GenerationParams.ignoreEos requires bridge assets v0.1.97+ and '
     'ignoreEos: true from getCompletionCapabilities() on the loaded core.';
+
+/// Bridge release and runtime requirements for WebGPU token logprobs.
+const String webGpuTopLogprobsRequired =
+    'WebGPU GenerationParams.topLogprobs requires bridge assets v0.1.112+ '
+    'with supportsTokenLogprobs and topLogprobs: true from '
+    'getCompletionCapabilities().';
 
 /// Required core capability for template-derived thinking-budget ends.
 const String webGpuThinkingBudgetMultiEndRequired =
@@ -195,9 +202,11 @@ LlamaException? webGpuBridgeRequestError(
   final message = webGpuBridgeErrorText(error, sourceUrls: sourceUrls);
   final missingSampler = _bridgeUnsupportedSampler.hasMatch(message);
   final missingIgnoreEos = message.contains('CompletionOptions.ignoreEos');
+  final missingLogprobs = message.contains('CompletionOptions.topLogprobs');
   if (name == 'Error' &&
       (missingSampler ||
           missingIgnoreEos ||
+          missingLogprobs ||
           message.contains('CompletionOptions.grammar') ||
           message.contains('CompletionOptions.thinkingBudget') ||
           message.contains(
@@ -211,8 +220,17 @@ LlamaException? webGpuBridgeRequestError(
           webGpuThinkingBudgetMultiEndRequired,
         if (missingSampler) webGpuSamplerControlsRequired,
         if (missingIgnoreEos) webGpuIgnoreEosRequired,
+        if (missingLogprobs) webGpuTopLogprobsRequired,
       ].join(' '),
     );
+  }
+  if (name == 'Error' &&
+      (message ==
+              'CompletionOptions.topLogprobs cannot be combined with speculativeDecoding.' ||
+          message.startsWith(
+            'Failed to start generation: topLogprobs cannot be combined with speculativeDecoding',
+          ))) {
+    return LlamaUnsupportedException(message);
   }
   if (name == 'Error' &&
       (message ==
