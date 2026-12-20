@@ -336,6 +336,29 @@ class ValidationReport {
         problems.add('Invalid sampler-control case evidence: $id');
       }
       if (profile != null &&
+          id.startsWith('R') &&
+          event['status'] == 'PASS' &&
+          !validLitertRoutingCaseEvidence(
+            id,
+            event,
+            profile,
+            catalogVersion: knownCatalog ?? validationCatalogVersion,
+            web: (manifest['environment'] as Map?)?['web'] == true,
+            diagnostics:
+                events
+                    .where(
+                      (entry) =>
+                          entry['case_id'] == 'C01.load' &&
+                          entry['status'] == 'PASS',
+                    )
+                    .map((entry) => entry['diagnostics'])
+                    .whereType<Map>()
+                    .firstOrNull ??
+                const {},
+          )) {
+        problems.add('Invalid LiteRT-LM routing case evidence: $id');
+      }
+      if (profile != null &&
           id.startsWith('P') &&
           event['status'] == 'PASS' &&
           !validStateCaseEvidence(
@@ -363,7 +386,6 @@ class ValidationReport {
         'F' => validSpeculativeCaseEvidence,
         'L' => validLoraCaseEvidence,
         'X' => validTextEmbeddingCaseEvidence,
-        'R' => validLitertRoutingCaseEvidence,
         _ => null,
       };
       if (profile != null &&
@@ -388,7 +410,6 @@ class ValidationReport {
           )) {
         problems.add(switch (id[0]) {
           'L' || 'X' => 'Invalid LoRA or text embedding case evidence: $id',
-          'R' => 'Invalid LiteRT-LM routing case evidence: $id',
           _ => 'Invalid catalog 24 case evidence: $id',
         });
       }

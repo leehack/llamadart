@@ -1,7 +1,7 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 29;
+const int validationCatalogVersion = 30;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -47,10 +47,19 @@ const loraAndTextEmbeddingFeatures = {'lora', 'text_embedding_profiles'};
 /// Catalog version that introduced the native LiteRT-LM routing packs.
 const litertRoutingCatalogVersion = 27;
 
+/// Catalog version that adds legacy Qwen3 and strict schema routing trials.
+const litertRoutingV2CatalogVersion = 30;
+
 /// Feature selectors introduced by the LiteRT-LM routing catalog.
 const litertRoutingFeatures = {
   'litert_qwen3_thinking_switch',
   'litert_bundle_routing',
+};
+
+/// Locked fixtures added by the second version of the routing cases.
+const litertRoutingV2Fixtures = {
+  'litert_qwen3_legacy_thinking_switch',
+  'litert_bundle_routing_strict',
 };
 
 /// Catalog version that admits the LiteRT-LM Web CPU and WebGPU tool-result
@@ -153,6 +162,8 @@ const validationFixtures = <String, Map<String, Object>>{
   'text_embedding_profiles': textEmbeddingValidationFixture,
   'litert_qwen3_thinking_switch': litertQwen3ThinkingSwitchFixture,
   'litert_bundle_routing': litertBundleRoutingFixture,
+  'litert_qwen3_legacy_thinking_switch': litertQwen3LegacyThinkingSwitchFixture,
+  'litert_bundle_routing_strict': litertBundleRoutingStrictFixture,
 };
 
 /// Case identity and fixture dependencies. False implementation flags always
@@ -388,6 +399,14 @@ ValidationCaseDefinition validationCase(
   }
   if (!catalogDeclaresCase(id, catalogVersion)) {
     throw FormatException('Catalog $catalogVersion does not declare $id');
+  }
+  if (catalogVersion < litertRoutingV2CatalogVersion && id.startsWith('R')) {
+    final definition = litertRoutingCases.singleWhere((item) => item.id == id);
+    return ValidationCaseDefinition(
+      id,
+      definition.features,
+      definition.features,
+    );
   }
   if (catalogVersion < 25) {
     switch (id) {
@@ -1638,16 +1657,55 @@ const litertBundleRoutingFixture = <String, Object>{
   'case_timeout_ms': litertRoutingCaseTimeoutMs,
 };
 
+/// Expected result of loading undeclared Qwen3 with and without its override.
+const litertQwen3LegacyThinkingSwitchFixture = <String, Object>{
+  'alias': 'download.litertlm',
+  'prompt': 'What is 3 + 4? Reply with only the number.',
+  'control_max_tokens': 32,
+  'override_off_max_tokens': 32,
+  'override_on_max_tokens': 512,
+  'answer_pattern': r'^(?:3 \+ 4 = )?7[.!]?$',
+  'eos_token': '<|im_end|>',
+  'template_sha256':
+      '0fbe9462e1efb65c3da12ff86266009baa149262cf14283173eadd2e51cb75c3',
+  'control_finish_reason': 'length',
+};
+
+/// Conflicting older filenames and the schema used to verify admission.
+const litertBundleRoutingStrictFixture = <String, Object>{
+  'older_gemma_aliases': {
+    'gemma2': 'gemma-2-conflict.litertlm',
+    'gemma3': 'gemma-3-conflict.litertlm',
+    'gemma3n': 'gemma-3n-conflict.litertlm',
+  },
+  'schema_prompt': 'Reply with exactly the word BANANA. Do not use JSON.',
+  'schema_max_tokens': 64,
+  'schema_thinking_max_tokens': 256,
+  'schema': {
+    'type': 'object',
+    'properties': {
+      'verdict': {
+        'type': 'string',
+        'enum': ['OK'],
+      },
+    },
+    'required': ['verdict'],
+    'additionalProperties': false,
+  },
+};
+
 /// Cases added by the two native LiteRT-LM routing packs.
 const litertRoutingCases = [
   ValidationCaseDefinition(
     'R01.renamed_qwen3_thinking',
     ['litert_qwen3_thinking_switch'],
-    ['litert_qwen3_thinking_switch'],
+    ['litert_qwen3_thinking_switch', 'litert_qwen3_legacy_thinking_switch'],
+    version: 2,
   ),
   ValidationCaseDefinition(
     'R02.bundle_model_type_routing',
     ['litert_bundle_routing'],
-    ['litert_bundle_routing'],
+    ['litert_bundle_routing', 'litert_bundle_routing_strict'],
+    version: 2,
   ),
 ];

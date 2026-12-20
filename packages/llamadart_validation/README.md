@@ -186,11 +186,16 @@ template and with `liteRtLmQwen3ChatTemplate` for thinking off and on, and as
 `gemma-4-conflict.litertlm` to check that its declared Qwen3 family wins. Each
 trial records the family the engine reports as selected. The
 Gemma 4 E2B profile loads it as `download.litertlm` and as
-`Qwen3-0.6B-conflict.litertlm`. The routing coverage row stays an open
-exemption because the pack does not load other Gemma filenames or check strict
-`responseFormat` admission. Both use two CPU threads and refuse Web, where
-only filenames select a family. See the
-[Catalog 27 runbook](../../doc/cross_platform_validation.md#catalog-27-litert-lm-routing-profiles).
+`Qwen3-0.6B-conflict.litertlm`.
+
+Catalog 30 adds an undeclared legacy Qwen3 bundle whose renamed control
+returns no answer at the token limit until the public override selects Qwen3.
+The routing case adds Gemma 2, 3 and 3n filename conflicts and checks strict
+`responseFormat` admission after the chat turn. Gemma 4 produces
+schema-conforming JSON, while Qwen3 admits the schema with thinking disabled
+and gives a typed refusal with thinking enabled. All three profiles use two
+CPU threads and refuse LiteRT-LM Web, where only filenames select a family.
+See the [Catalog 30 runbook](../../doc/cross_platform_validation.md#catalog-30-legacy-qwen3-thinking-switch-and-gemma-233n-strict-schema-routing).
 
 ## Web history, tool and tool-result media profiles
 

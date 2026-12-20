@@ -1,5 +1,13 @@
 part of 'runner.dart';
 
+/// Strict JSON schema request issued on the engine already loaded for routing.
+typedef LiteRtRoutingSchemaProbe = ({
+  Map<String, dynamic> responseFormat,
+  String prompt,
+  int maxTokens,
+  bool thinking,
+});
+
 /// Host-owned temporary filenames for a verified bundle. Common and browser
 /// code never imports IO.
 abstract interface class BundleAliasWorkspace {
@@ -19,7 +27,8 @@ abstract interface class BundleAliasWorkspace {
 /// the bundle in a separate engine under the staged filename.
 abstract interface class LiteRtRoutingValidationEngine {
   /// Loads [aliasPath] with the profile's parameters, [chatTemplate] when
-  /// given and [cacheDirectory], then answers [prompt] and disposes the engine.
+  /// given and [cacheDirectory], then answers [prompt], runs [schemaProbe]
+  /// when supplied, and disposes the engine.
   Future<Map<String, dynamic>> routedTurn(
     String aliasPath,
     ValidationProfile profile, {
@@ -28,6 +37,7 @@ abstract interface class LiteRtRoutingValidationEngine {
     required int maxTokens,
     required bool enableThinking,
     String? chatTemplate,
+    LiteRtRoutingSchemaProbe? schemaProbe,
   });
 }
 
@@ -44,6 +54,7 @@ mixin _PublicLiteRtRoutingValidation implements LiteRtRoutingValidationEngine {
     required int maxTokens,
     required bool enableThinking,
     String? chatTemplate,
+    LiteRtRoutingSchemaProbe? schemaProbe,
   }) async {
     final llama = _routingEngine =
         _engineFactory?.call() ?? LlamaEngine(LlamaBackend());
@@ -79,10 +90,58 @@ mixin _PublicLiteRtRoutingValidation implements LiteRtRoutingValidationEngine {
         'finish_reason': completion.finishReason?.wireValue,
         'content': completion.text,
         'thinking': completion.thinking,
+        if (schemaProbe != null)
+          ...await _probeStrictSchema(llama, schemaProbe),
       };
     } finally {
       _routingEngine = null;
       await llama.dispose();
+    }
+  }
+
+  Future<Map<String, dynamic>> _probeStrictSchema(
+    LlamaEngine llama,
+    LiteRtRoutingSchemaProbe probe,
+  ) async {
+    final result = <String, dynamic>{
+      'supports_structured_output':
+          (await llama.capabilities).supportsStructuredOutput,
+      'strict_schema_thinking': probe.thinking,
+    };
+    try {
+      final completion = await llama
+          .create(
+            [
+              LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: probe.prompt,
+              ),
+            ],
+            params: GenerationParams(
+              maxTokens: probe.maxTokens,
+              temp: 0,
+              seed: 1,
+              reusePromptPrefix: false,
+            ),
+            enableThinking: probe.thinking,
+            responseFormat: probe.responseFormat,
+          )
+          .collect();
+      return {
+        ...result,
+        'strict_schema_admitted': true,
+        'strict_schema_finish_reason': completion.finishReason?.wireValue,
+        'strict_schema_content': completion.text,
+        'strict_schema_error_type': null,
+      };
+    } on LlamaUnsupportedException catch (error) {
+      return {
+        ...result,
+        'strict_schema_admitted': false,
+        'strict_schema_finish_reason': null,
+        'strict_schema_content': null,
+        'strict_schema_error_type': error.runtimeType.toString(),
+      };
     }
   }
 }
@@ -98,8 +157,18 @@ extension _LiteRtRoutingValidation on ValidationRunner {
     }
     final adapter = engine as LiteRtRoutingValidationEngine;
     final diagnostics = await _checked(engine.diagnostics);
-    final plan = litertRoutingTrials(id, profile);
-    if (!litertRoutingPackApplies(profile, diagnostics, web: engine.isWeb) ||
+    const catalogVersion = validationCatalogVersion;
+    final plan = litertRoutingTrials(
+      id,
+      profile,
+      catalogVersion: catalogVersion,
+    );
+    if (!litertRoutingPackApplies(
+          profile,
+          diagnostics,
+          web: engine.isWeb,
+          catalogVersion: catalogVersion,
+        ) ||
         plan.isEmpty) {
       return {
         'status': 'NOT_RUN',
@@ -117,6 +186,7 @@ extension _LiteRtRoutingValidation on ValidationRunner {
           () => workspace.alias(spec.alias, location),
         );
         final template = spec.template ? liteRtLmQwen3ChatTemplate : null;
+        final strict = spec.strictSchema;
         final turn = await _checked(
           () => adapter.routedTurn(
             alias,
@@ -126,6 +196,9 @@ extension _LiteRtRoutingValidation on ValidationRunner {
             maxTokens: spec.maxTokens,
             enableThinking: spec.thinking,
             chatTemplate: template,
+            schemaProbe: strict == null
+                ? null
+                : _strictSchemaProbe(strict.thinking),
           ),
         );
         trials.add({
@@ -153,9 +226,27 @@ extension _LiteRtRoutingValidation on ValidationRunner {
             profile,
             web: engine.isWeb,
             diagnostics: diagnostics,
+            catalogVersion: catalogVersion,
           )
           ? 'PASS'
           : 'FAIL',
     };
+  }
+
+  LiteRtRoutingSchemaProbe _strictSchemaProbe(bool thinking) {
+    const fixture = litertBundleRoutingStrictFixture;
+    final output = LlamaStructuredOutput<Object?>.jsonSchema(
+      name: 'routing_verdict',
+      schema: fixture['schema'] as Map<String, dynamic>,
+      decoder: (value) => value,
+    );
+    return (
+      responseFormat: output.responseFormat,
+      prompt: fixture['schema_prompt'] as String,
+      maxTokens:
+          fixture[thinking ? 'schema_thinking_max_tokens' : 'schema_max_tokens']
+              as int,
+      thinking: thinking,
+    );
   }
 }
