@@ -657,7 +657,10 @@ void main() {
         isA<LlamaStateException>().having(
           (e) => e.message,
           'message',
-          contains('llama_state_load_file failed for'),
+          allOf(
+            contains('llama_state_load_file failed for'),
+            contains('KV layout mismatch'),
+          ),
         ),
       ),
     );

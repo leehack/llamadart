@@ -635,7 +635,7 @@ This llamadart version pins bridge assets `v0.1.114`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.114` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0`.
+- The pinned `v0.1.114` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-1`.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
   It no longer decodes PSD, Radiance HDR, or Softimage PIC.
 - Bridge assets v0.1.112+ stream generated-token logprobs when the loaded

@@ -10655,7 +10655,7 @@ class LlamaCppService {
         }
         throw LlamaStateException(
           'llama_state_load_file failed for "$path" '
-          '(corrupt file, version mismatch, or capacity too small)',
+          '(corrupt file, version mismatch, KV layout mismatch, or capacity too small)',
         );
       }
       final actual = countPtr.value;
