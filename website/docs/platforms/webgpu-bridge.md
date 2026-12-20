@@ -492,6 +492,14 @@ The feature-by-runtime table is in the
   snapshot rejects too and the current context state is kept. With `v0.1.103+` assets,
   `stateIdentity()` reports the loaded Wasm core build and context digest in
   both direct and worker mode.
+- Bridge assets `v0.1.114+` use transposed V when `flashAttention: auto`
+  falls back to disabled on WebGPU without subgroups, avoiding a transpose
+  per layer and token during decode. States saved under that fallback on
+  older assets have the old layout. A stored `LlamaStateIdentity` from the
+  earlier build fails `matches()` against the new Wasm build identity.
+  Trying to load an older auto-fallback state into the corrected context
+  throws `LlamaStateException`. Evaluate the original prompt again and save
+  a new state.
 - A character split across tokens, including at the start of a response,
   streams once complete instead of as a wrong character, and `detokenize`
   returns U+FFFD for invalid bytes or an incomplete tail instead of wrong
@@ -623,11 +631,11 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.113`, which include the
+This llamadart version pins bridge assets `v0.1.114`, which include the
 staging capability flag, API-version-1 media embedding contract, and
 `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.113` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-1`.
+- The pinned `v0.1.114` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-1`.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
   It no longer decodes PSD, Radiance HDR, or Softimage PIC.
 - Bridge assets v0.1.112+ stream generated-token logprobs when the loaded
@@ -670,7 +678,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.113 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.114 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -678,7 +686,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.113';
+  window.__llamadartBridgeAssetsTag = 'v0.1.114';
 </script>
 ```
 

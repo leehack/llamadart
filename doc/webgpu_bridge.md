@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.113`.
+Default pinned tag in the example is `v0.1.114`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.113 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.114 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,21 +106,31 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.113';
+  window.__llamadartBridgeAssetsTag = 'v0.1.114';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0-1`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.113` differs from the native runtime tag
-`v1.2.0-1`. Provenance for this immutable consumer artifact: release `489997750`,
-tag commit `e29bd09b0dd924d7ab3d0007982a3ef6ca192741`, bridge source
-`d31e2ee4f7f46a7b5639b34557c04480abb3f907`, and manifest SHA-256
-`13a7f4b708ff4aa89e88e252cfe1ad3c15c13cc30adfe196f06d29f2d0fa0b30`.
+even though the bridge asset tag `v0.1.114` differs from the native runtime tag
+`v1.2.0-1`. Provenance for this immutable consumer artifact: release `490245086`,
+tag commit `3e4db73c87be4bccb44e748d2d950d19161a02f5`, bridge source
+`78438aa4ff26270eac9e3a39a8fd5ff939ceaf3c`, and manifest SHA-256
+`77dfdd45c2a784f1c3aa95728d4f4fa4131d90c0b655332fc4cd253f91aad72a`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
 The bridge manifest records native release `v1.2.0` as its build source.
+
+With bridge assets `v0.1.114+`, when `flashAttention: auto` resolves to
+disabled on WebGPU without subgroups, llama.cpp recreates the empty KV cache
+with transposed V to avoid a transpose per layer and token during decode.
+Earlier states saved on that fallback path have the old layout. A stored
+`LlamaStateIdentity` from the earlier Wasm build fails `matches()` against
+the new build identity, which includes the bridge source and carried patches.
+Trying to load an older auto-fallback state into the corrected context throws
+`LlamaStateException`.
+Evaluate the original prompt again and save a new state.
 
 With bridge assets `v0.1.111+`, the Wasm Wuffs decoder accepts BMP, GIF, JPEG,
 Netpbm (PNM), PNG, and TGA. PSD, Radiance HDR, and Softimage PIC are no longer

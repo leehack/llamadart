@@ -405,7 +405,7 @@ const String bridgeLlamaCppTag = 'v1.2.0';
 const String bridgeLlamaCppCommit = '7b923e60af99239b876f33c192b736623ab573cf';
 
 /// The exact bridge source commit used to build the pinned bridge assets.
-const String bridgeSourceCommit = 'd31e2ee4f7f46a7b5639b34557c04480abb3f907';
+const String bridgeSourceCommit = '78438aa4ff26270eac9e3a39a8fd5ff939ceaf3c';
 
 /// Canonical repository identities recorded in the approved manifest.
 const String bridgeAssetsRepository = 'leehack/llama-web-bridge-assets';
@@ -420,10 +420,10 @@ const String bridgeNativeReleaseTag = 'v1.2.0';
 const String bridgeApprovedNativePin = 'v1.2.0-1';
 
 /// The asset repository release that published the pinned bridge assets.
-const String bridgeAssetsReleaseId = '489997750';
+const String bridgeAssetsReleaseId = '490245086';
 
 /// The asset repository commit the pinned bridge asset tag points at.
-const String bridgeAssetsTagCommit = 'e29bd09b0dd924d7ab3d0007982a3ef6ca192741';
+const String bridgeAssetsTagCommit = '3e4db73c87be4bccb44e748d2d950d19161a02f5';
 
 /// SHA-256 hash of the exact approved published manifest.json.
 ///
