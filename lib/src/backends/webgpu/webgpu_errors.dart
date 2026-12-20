@@ -75,7 +75,7 @@ const _samplerOption =
     r'(?:typicalP|topNSigma|xtcProbability|dynatempRange|mirostat|dryMultiplier|logitBias)';
 const _optionalCompletion =
     r'(?:presencePenalty|minP|thinkingBudget\.(?:pauseGrammar|naturalEndTags)|thinkingBudget|grammarLazy|grammarRoot|penaltyPromptTokensWithGrammar|speculativeDecoding|'
-    '$_samplerOption)';
+    'ignoreEos|$_samplerOption)';
 final _bridgeUnsupportedCompletion = RegExp(
   r'^The loaded WebGPU core does not support CompletionOptions\.'
   '$_optionalCompletion'
@@ -94,6 +94,11 @@ const String webGpuSamplerControlsRequired =
     'WebGPU typicalP, topNSigma, XTC, dynamic temperature, Mirostat, DRY and '
     'logit bias require bridge assets v0.1.104+ and the corresponding flags '
     'from getCompletionCapabilities() on the loaded core.';
+
+/// Bridge release and loaded-core requirements for end-of-generation suppression.
+const String webGpuIgnoreEosRequired =
+    'WebGPU GenerationParams.ignoreEos requires bridge assets v0.1.97+ and '
+    'ignoreEos: true from getCompletionCapabilities() on the loaded core.';
 
 /// Required core capability for template-derived thinking-budget ends.
 const String webGpuThinkingBudgetMultiEndRequired =
@@ -189,8 +194,10 @@ LlamaException? webGpuBridgeRequestError(
   }
   final message = webGpuBridgeErrorText(error, sourceUrls: sourceUrls);
   final missingSampler = _bridgeUnsupportedSampler.hasMatch(message);
+  final missingIgnoreEos = message.contains('CompletionOptions.ignoreEos');
   if (name == 'Error' &&
       (missingSampler ||
+          missingIgnoreEos ||
           message.contains('CompletionOptions.grammar') ||
           message.contains('CompletionOptions.thinkingBudget') ||
           message.contains(
@@ -203,6 +210,7 @@ LlamaException? webGpuBridgeRequestError(
         if (message.contains('CompletionOptions.thinkingBudget.naturalEndTags'))
           webGpuThinkingBudgetMultiEndRequired,
         if (missingSampler) webGpuSamplerControlsRequired,
+        if (missingIgnoreEos) webGpuIgnoreEosRequired,
       ].join(' '),
     );
   }

@@ -63,6 +63,7 @@ typedef _WebGpuCompletionCapabilities = ({
   bool penaltyPromptTokens,
   bool penaltyPromptTokensWithGrammar,
   bool lazyGrammar,
+  bool ignoreEos,
   Set<SamplerControl> samplerControls,
   Set<SpeculativeDecodingStrategy> speculativeDecoding,
 });
@@ -140,6 +141,7 @@ class WebGpuLlamaBackend
     penaltyPromptTokens: false,
     penaltyPromptTokensWithGrammar: false,
     lazyGrammar: false,
+    ignoreEos: false,
     samplerControls: <SamplerControl>{},
     speculativeDecoding: <SpeculativeDecodingStrategy>{},
   );
@@ -1621,6 +1623,7 @@ class WebGpuLlamaBackend
           capabilities.penaltyPromptTokensWithGrammar,
         ),
         lazyGrammar: reported(capabilities.lazyGrammar),
+        ignoreEos: reported(capabilities.ignoreEos),
         samplerControls: Set<SamplerControl>.unmodifiable({
           if (reported(capabilities.typicalP)) SamplerControl.typicalP,
           if (reported(capabilities.topNSigma)) SamplerControl.topNSigma,
@@ -2792,10 +2795,14 @@ class WebGpuLlamaBackend
         'assets do not.',
       );
     }
-    if (params.ignoreEos) {
+    if (params.ignoreEos && !capabilities.ignoreEos) {
+      throw LlamaUnsupportedException(webGpuIgnoreEosRequired);
+    }
+    final hasGrammar = params.grammar?.isNotEmpty ?? false;
+    if (params.ignoreEos && hasGrammar) {
       throw LlamaUnsupportedException(
-        'WebGPU does not support GenerationParams.ignoreEos; it is available '
-        'on native llama.cpp only.',
+        'WebGPU GenerationParams.ignoreEos cannot be combined with a nonempty '
+        'grammar, including a grammar from tools or a response format.',
       );
     }
     final samplerControls = requestedSamplerControls(params);
@@ -2815,12 +2822,13 @@ class WebGpuLlamaBackend
     final bansTokens = params.logitBias.values.contains(
       double.negativeInfinity,
     );
-    final hasMask =
-        (params.grammar?.isNotEmpty ?? false) || params.thinkingBudget != null;
-    if (params.dynatempRange > 0 && (hasMask || bansTokens)) {
+    final hasMask = hasGrammar || params.thinkingBudget != null;
+    if (params.dynatempRange > 0 &&
+        (hasMask || params.ignoreEos || bansTokens)) {
       throw LlamaUnsupportedException(
         'WebGPU GenerationParams.dynatempRange cannot be combined with a '
-        'nonempty grammar, thinkingBudget, or a negative-infinity logitBias.',
+        'nonempty grammar, thinkingBudget, ignoreEos, or a negative-infinity '
+        'logitBias.',
       );
     }
     if (bansTokens && hasMask) {
@@ -3106,6 +3114,9 @@ class WebGpuLlamaBackend
       parts: mediaParts,
       signal: abortController.signal,
     );
+    if (params.ignoreEos) {
+      options.ignoreEos = true;
+    }
     if (samplerControls.contains(SamplerControl.typicalP)) {
       options.typicalP = params.typicalP;
     }
@@ -3624,6 +3635,7 @@ class WebGpuLlamaBackend
       presencePenalty: capabilities.presencePenalty,
       minP: capabilities.minP,
       thinkingBudget: capabilities.thinkingBudget,
+      ignoreEos: capabilities.ignoreEos,
       samplerControls: capabilities.samplerControls,
       samplerControlsRequirement: webGpuSamplerControlsRequired,
       speculativeDecodingStrategies: capabilities.speculativeDecoding,

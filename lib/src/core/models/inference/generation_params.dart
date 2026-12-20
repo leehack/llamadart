@@ -1179,8 +1179,8 @@ class GenerationParams {
   /// Whether to keep generating past the model's end-of-generation tokens, as
   /// llama.cpp's `--ignore-eos` CLI option does.
   ///
-  /// Native llama.cpp gives every end-of-generation token a bias of negative
-  /// infinity, so generation runs until [maxTokens], the context limit, a stop
+  /// Supported llama.cpp runtimes suppress every end-of-generation token,
+  /// so generation runs until [maxTokens], the context limit, a stop
   /// sequence (including a chat template's own stop strings) or cancellation.
   /// Speculative decoding verifies drafts with the same sampler, so a drafted
   /// end-of-generation token is never accepted. Useful for benchmarks that
@@ -1189,8 +1189,9 @@ class GenerationParams {
   /// model cannot close a tool call with this set.
   ///
   /// A non-empty grammar, whether set through [grammar] or derived from tools
-  /// or a response format, throws `LlamaUnsupportedException` on native
-  /// llama.cpp. WebGPU and LiteRT-LM reject the option.
+  /// or a response format, throws `LlamaUnsupportedException`. On Web this
+  /// requires bridge assets v0.1.97+ whose loaded core reports `ignoreEos`
+  /// through `getCompletionCapabilities()`. LiteRT-LM rejects the option.
   final bool ignoreEos;
 
   /// GBNF grammar string for structured output (e.g., "root ::= \"hello\" | \"world\"").

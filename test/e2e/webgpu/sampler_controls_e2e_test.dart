@@ -138,6 +138,34 @@ void main() {
         }
 
         test(
+          'suppresses end-of-generation even with positive EOS bias',
+          () async {
+            expect((await engine.capabilities).supportsIgnoreEos, isTrue);
+            final metadata = await engine.getMetadata();
+            final eos = (await engine.tokenize(
+              metadata['tokenizer.ggml.eos_token']!,
+              addSpecial: false,
+            )).single;
+            final word = (await engine.tokenize(
+              ' world',
+              addSpecial: false,
+            )).last;
+            final greedy = _sample.copyWith(
+              temp: 0,
+              maxTokens: 1,
+              topK: 1,
+              logitBias: {eos: 1000, word: 900},
+            );
+            expect(await generate(greedy), isEmpty);
+            expect(
+              await generate(greedy.copyWith(ignoreEos: true)),
+              await engine.detokenize([word]),
+            );
+            expect(await generate(greedy), isEmpty);
+          },
+        );
+
+        test(
           'reports the sampler controls and applies each sampling shape',
           () async {
             expect(

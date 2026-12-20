@@ -179,12 +179,15 @@ Future<void> printBrowserSetupReport() async {
     unless `withTextHistory()` is used and the loaded runtime supports them. Unreported
     controls throw `LlamaUnsupportedException`; `engine.runtime` names the
     runtime, so never sniff the `.litertlm` extension after loading.
-    `supportsIgnoreEos` is false on every Web runtime, and
-    `GenerationParams(ignoreEos: true)` throws there.
+  - Check `supportsIgnoreEos` before requesting
+    `GenerationParams(ignoreEos: true)`. Bridge assets v0.1.97+ can report
+    `ignoreEos` on the loaded core in direct and worker mode. A missing flag
+    or a nonempty grammar throws `LlamaUnsupportedException`. LiteRT-LM
+    Web rejects it.
   - Check `samplerControls` after loading. Bridge assets v0.1.104+ can report
     `SamplerControl.typicalP`, `topNSigma`, `xtc`, `dynamicTemperature`,
     `mirostat`, `dry` and `logitBias`. Dynamic temperature excludes a grammar,
-    thinking budget and token bans. Negative-infinity logit biases also
+    thinking budget, `ignoreEos` and token bans. Negative-infinity logit biases also
     exclude a grammar and thinking budget.
   - A `ThinkingBudget` with an eager `think-body` or `seed-thought` root needs
     assets that report `thinkingBudgetPauseGrammar`. This includes Granite

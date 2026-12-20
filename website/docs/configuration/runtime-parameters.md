@@ -837,8 +837,8 @@ Important fields:
   See [Speculative decoding](../guides/performance-tuning#speculative-decoding).
 - `seed`: deterministic replay when set.
 - `grammar`: constrained decoding with GBNF.
-- `ignoreEos`: native llama.cpp gives every end-of-generation token a bias of
-  negative infinity, as the `--ignore-eos` CLI option does, so generation
+- `ignoreEos`: supported llama.cpp runtimes suppress all end-of-generation
+  tokens in target sampling, as the `--ignore-eos` CLI option does, so generation
   runs until `maxTokens`, the context limit, a stop sequence (including the
   chat template's own stop strings) or cancellation, for benchmarks that need
   a fixed token count. From llamadart-native `v1.1.1-1`, speculative drafts
@@ -850,7 +850,9 @@ Important fields:
   end-of-generation, so a model cannot close a tool call with it set. A
   non-empty grammar, including tool-call grammars (any `ToolChoice` but
   `none`) and `responseFormat` grammars, throws `LlamaUnsupportedException`.
-  WebGPU and LiteRT-LM reject it.
+  On Web, bridge assets v0.1.97+ must report `ignoreEos` on the loaded core.
+  Check `(await engine.capabilities).supportsIgnoreEos` after loading. LiteRT-LM
+  rejects it.
 
 Native llama.cpp checks these values before decoding and throws
 `LlamaArgumentException` for a non-finite or out-of-range value. Overflowing
@@ -874,7 +876,7 @@ reject unsupported non-default options as described below.
 | `thinkingBudget` | `supportsThinkingBudget` | Runtime export resolves | Bridge reports | Runtime export resolves and the bundle declares a thinking channel | No |
 | `grammar`, `grammarTriggers`, `preservedTokens` | `supportsGrammar` | Yes | Yes | No | No |
 | `grammarLazy` | `supportsLazyGrammar` | Yes | With the `lazyGrammar` runtime probe | No | No |
-| `ignoreEos` | `supportsIgnoreEos` | Yes, without a grammar | No | No | No |
+| `ignoreEos` | `supportsIgnoreEos` | Yes, without a grammar | Bridge assets v0.1.97+ with the loaded-core flag, without a grammar | No | No |
 | Stream batching thresholds | `supportsStreamBatching` | Yes | Ignored | Yes | No |
 | Speculative strategies | `speculativeDecodingStrategies` | All, subject to draft/model requirements | Bridge reports | `backendDefault`, `mtp` unless the bundle declares no drafter | None |
 

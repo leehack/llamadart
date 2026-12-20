@@ -462,6 +462,10 @@ The feature-by-runtime table is in the
   with grammar, thinking budget, `ignoreEos` or token bans. The Web text sampler
   does not apply native llama.cpp's model-suppressed token list.
   [Sampler options](../configuration/runtime-parameters#sampler-controls).
+- `GenerationParams(ignoreEos: true)` needs bridge assets v0.1.97+ whose
+  loaded core reports `ignoreEos`. Check
+  `(await engine.capabilities).supportsIgnoreEos` after loading. A missing
+  flag or a nonempty grammar throws `LlamaUnsupportedException`.
 - Repeat and presence penalties count a text prompt without a grammar (the
   probe reports `penaltyPromptTokens`), as native llama.cpp does. `ToolChoice.auto` requests that skip the lazy tool-call
   grammar keep the prompt out, as native does under that grammar
@@ -708,6 +712,7 @@ checks the probe.
 | `v0.1.84+` | A thinking budget keeps a grammar that takes the thought applied (`thinkingBudgetPauseGrammar`) | That combination throws `LlamaUnsupportedException` |
 | `v0.1.85+` | A page without cross-origin isolation rejects the load at once (`CrossOriginIsolationError`); `gpu_unavailable:<reason>` runtime note; 0 GPU layers skip the WebGPU backend | Minutes of init timeout, then a generic error; no reason note; the WebGPU backend is created anyway |
 | `v0.1.89+` | Format-independent model cache queries and cache-aware projector loads | Whole-response Cache Storage lookup and blob URLs for cached projectors |
+| `v0.1.97+` | Loaded cores can report `ignoreEos` for target sampling in direct and worker mode | `GenerationParams(ignoreEos: true)` throws `LlamaUnsupportedException` |
 | `v0.1.99+` | Cancelling an opt-in WasmFS (fetch-backed) load stops its in-flight requests (`supportsRemoteFetchAbort`) | A warning is logged and the load ends when the transfer settles |
 | `v0.1.100+` | Full-VAE image decoding when both `supportsFullVaeDecode` and `capabilities.fullVaeDecode` are boolean `true` | Full-VAE checkpoints throw `LlamaUnsupportedException` |
 | `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |

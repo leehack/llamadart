@@ -375,6 +375,7 @@ extension type WebGpuCompletionOptions._(JSObject _) implements JSObject {
   @JS('penaltyPromptTokensWithGrammar')
   external set penaltyPromptTokensWithGrammar(bool value);
 
+  external set ignoreEos(bool value);
   external set typicalP(double value);
   external set topNSigma(double value);
   external set xtcProbability(double value);
@@ -501,6 +502,9 @@ extension type WebGpuCompletionCapabilities._(JSObject _) implements JSObject {
   /// Whether the loaded core applies lazy grammars and custom grammar roots.
   @JS('lazyGrammar')
   external JSAny? get lazyGrammar;
+
+  /// Whether the core suppresses end-of-generation tokens when requested.
+  external JSAny? get ignoreEos;
 
   /// Whether the core applies non-default locally typical sampling.
   external JSAny? get typicalP;

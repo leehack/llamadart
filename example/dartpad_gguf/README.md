@@ -28,6 +28,22 @@ prompt. The stats show the active backend and elapsed time while streaming,
 then token count and throughput when available. **Stop** keeps the partial
 reply, including text the runtime flushes as it finishes.
 
+For a fixed-length text generation benchmark, check the loaded engine's
+`supportsIgnoreEos` capability before enabling end-of-generation suppression:
+
+```dart
+if ((await engine.capabilities).supportsIgnoreEos) {
+  final output = await engine.generate(
+    'List ten cities.',
+    params: const GenerationParams(maxTokens: 64, ignoreEos: true),
+  ).join();
+  print(output);
+}
+```
+
+The Web bridge requires v0.1.97+ and a core that reports support. Context
+limits, stop sequences and cancellation still apply.
+
 ## Run locally in Chrome
 
 Requires Flutter 3.47+ and Dart 3.13+ (for `material_ui`). From the repository

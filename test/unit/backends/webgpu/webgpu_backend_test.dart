@@ -10695,6 +10695,7 @@ void main() {
           newBridge = () => FakeFeatureBridge()
             ..completionCapabilities.addAll({
               'dynatemp': true,
+              'ignoreEos': true,
               'logitBias': true,
             });
           await loadModel();
@@ -10717,6 +10718,10 @@ void main() {
                 dynatempRange: 0.5,
                 logitBias: {3: double.negativeInfinity},
               ),
+            ),
+            (
+              'ignoreEos',
+              GenerationParams(dynatempRange: 0.5, ignoreEos: true),
             ),
           ];
           for (final (option, params) in cases) {
@@ -10974,23 +10979,106 @@ void main() {
         expect(fake().completionCalls, 0);
       });
 
-      test('rejects ignoreEos', () async {
-        await loadModel();
-        expect(
-          () => backend.generate(
-            1,
-            'Hello',
-            const GenerationParams(ignoreEos: true),
-          ),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
+      group('ignoreEos', () {
+        const params = GenerationParams(ignoreEos: true);
+        final requiresCapability = throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
               contains('GenerationParams.ignoreEos'),
+              contains('v0.1.97+'),
+              contains('getCompletionCapabilities()'),
             ),
           ),
         );
-        expect(fake().completionCalls, 0);
+
+        test('forwards true and omits the default', () async {
+          newBridge = () =>
+              FakeFeatureBridge()..completionCapabilities['ignoreEos'] = true;
+          final engine = LlamaEngine(backend);
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.gguf');
+
+          await engine.generate('Hello', params: params).drain<void>();
+          expect(fake().completionOption('ignoreEos'), isTrue);
+          expect((await engine.capabilities).supportsIgnoreEos, isTrue);
+
+          await engine.generate('Hello').drain<void>();
+          expect(fake().hasCompletionOption('ignoreEos'), isFalse);
+          await engine.unloadModel();
+          expect((await backend.generationCapabilities()).ignoreEos, isFalse);
+        });
+
+        test(
+          'refuses missing, false, or malformed capability reports',
+          () async {
+            for (final report in [
+              const <String, Object>{},
+              {'ignoreEos': false},
+              {'ignoreEos': 'true'},
+              {'ignoreEos': 1},
+            ]) {
+              newBridge = () =>
+                  FakeFeatureBridge()
+                    ..completionCapabilitiesResult = report.jsify();
+              await loadModel();
+              expect(
+                (await backend.generationCapabilities()).ignoreEos,
+                isFalse,
+              );
+              await expectLater(generate(params), requiresCapability);
+              expect(fake().completionCalls, 0, reason: '$report');
+              await generate(const GenerationParams());
+              expect(fake().hasCompletionOption('ignoreEos'), isFalse);
+              await backend.modelFree(1);
+            }
+          },
+        );
+
+        test('refuses a nonempty grammar before bridge completion', () async {
+          newBridge = () =>
+              FakeFeatureBridge()..completionCapabilities['ignoreEos'] = true;
+          await loadModel();
+          await expectLater(
+            generate(params.copyWith(grammar: 'root ::= "Hello"')),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('GenerationParams.ignoreEos cannot be combined'),
+              ),
+            ),
+          );
+          expect(fake().completionCalls, 0);
+        });
+
+        test('preserves a bridge refusal after a successful probe', () async {
+          newBridge = () =>
+              FakeFeatureBridge()..completionCapabilities['ignoreEos'] = true;
+          await loadModel();
+          fake().object.setProperty(
+            'createCompletion'.toJS,
+            ((JSAny? _, JSAny? _) => _rejectPromise(
+              _jsError(
+                'The loaded WebGPU core does not support CompletionOptions.ignoreEos.',
+              ),
+            )).toJS,
+          );
+          await expectLater(
+            generate(params),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('CompletionOptions.ignoreEos'),
+                  contains('v0.1.97+'),
+                ),
+              ),
+            ),
+          );
+        });
       });
 
       test('rejects every option after a failed or malformed probe', () async {
