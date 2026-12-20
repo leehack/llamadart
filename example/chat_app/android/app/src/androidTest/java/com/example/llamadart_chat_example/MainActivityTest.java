@@ -32,10 +32,48 @@ public class MainActivityTest {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         stageValidationModel(arguments, instrumentation);
         if ("true".equals(arguments.getString("stageModel"))) stageModel(arguments, instrumentation);
+        stageHexagon(arguments, instrumentation);
         forwardReloadMemoryArguments(arguments, instrumentation);
         forwardMicroBatchSweepArguments(arguments, instrumentation);
         forwardAndroidQualificationArguments(arguments, instrumentation);
         forwardPixelQwen35GuardArguments(arguments, instrumentation);
+    }
+
+    private static void stageHexagon(Bundle arguments, Instrumentation instrumentation)
+            throws IOException {
+        String expectedDevice = arguments.getString("hexagonQualificationDevice");
+        if (expectedDevice == null) return;
+        if (!expectedDevice.matches("e1q|pa3q|caiman")) {
+            throw new IOException("Unknown Hexagon qualification device");
+        }
+        Context context = instrumentation.getTargetContext();
+        File directory = new File(context.getCacheDir(), "hexagon-" + Process.myPid());
+        if (!directory.mkdir()) throw new IOException("Cannot create fresh Hexagon directory");
+        String assetDir = "llamadart_hexagon";
+        for (String name : context.getAssets().list(assetDir)) {
+            try (InputStream input = context.getAssets().open(assetDir + "/" + name);
+                 FileOutputStream output = new FileOutputStream(new File(directory, name))) {
+                byte[] buffer = new byte[65536];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            }
+        }
+        try {
+            JSONObject config = new JSONObject();
+            config.put("expected_device", expectedDevice);
+            config.put("device", Build.DEVICE);
+            config.put("device_model", Build.MODEL);
+            config.put("device_build", Build.FINGERPRINT);
+            config.put("android_api", Build.VERSION.SDK_INT);
+            config.put("soc_model", Build.SOC_MODEL);
+            config.put("soc_manufacturer", Build.SOC_MANUFACTURER);
+            config.put("native_directory", context.getApplicationInfo().nativeLibraryDir);
+            config.put("apk", context.getPackageCodePath());
+            write(new File(context.getCacheDir(), "hexagon-device-" + Process.myPid() + ".json"),
+                config.toString());
+        } catch (JSONException error) {
+            throw new IOException(error);
+        }
     }
 
     private static void stageValidationModel(Bundle arguments, Instrumentation instrumentation)

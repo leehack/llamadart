@@ -113,6 +113,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Tensor G6 kit, Android validation model delivery or NPU placement evidence changes.',
   ),
   TestMatrixRow(
+    id: 'android-llama-cpp-hexagon',
+    tier: 'platform',
+    mode: 'opt-in; physical DDP Snapdragon and Tensor control',
+    covers:
+        'installed Hexagon sidecar SHA-256, explicit HTP0 generation versus CPU, and typed refusal',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-llama-cpp-hexagon --dry-run; see doc/testing_matrix.md for DDP execution',
+    useWhen:
+        'Android Hexagon sidecar, NPU routing or llama.cpp native pin changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-model-core',
     tier: 'platform',
     mode: 'opt-in; owned hardware or explicit remote run',
