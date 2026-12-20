@@ -140,7 +140,6 @@ TOOLS_LINUX_VM = {
     'tool/release/collect_pr_changelog.dart',
     'tool/release/nonpublishing_auth_probe.py',
     'tool/release/patch_branch.dart',
-    'tool/release/reopen_unreleased_changelog.dart',
     'tool/testing/carry_readiness_evidence.dart',
     'tool/testing/gemma4_mtp_smoke.dart',
     'tool/testing/run_llama_cpp_chat_tests.sh',
