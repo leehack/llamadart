@@ -106,8 +106,7 @@ void main() {
       record({'type': 'verified_model', ...identity});
 
       final kv = InMemoryKeyValueStore();
-      final temp = await Directory('${cache.path}/gemma4-ttft-workspace')
-          .createTemp();
+      final temp = await cache.createTemp('gemma4-ttft-workspace-');
       addTearDown(() => temp.delete(recursive: true));
       final direct = DirectLlamaInferencePort();
       final observer = Gemma4TtftObserver(
