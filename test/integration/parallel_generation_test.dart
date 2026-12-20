@@ -217,6 +217,38 @@ void main() {
         expect(await replacement, expected[0]);
       });
 
+      test('normal completion frees a slot while the other streams are '
+          'still running', () async {
+        final shortParams = _greedy(maxTokens: 16);
+        final longParams = _greedy(maxTokens: 160);
+        final replacementParams = _seeded(slots);
+        final expected = [
+          await reference('short0', _prompts[0], shortParams),
+          for (var i = 1; i < slots; i++)
+            await reference('long$i', _prompts[i], longParams),
+          await reference('s$slots', _prompts[slots], replacementParams),
+        ];
+
+        var completedOthers = 0;
+        final short = _bytes(parallel.generate(_prompts[0], shortParams));
+        final others = [
+          for (var i = 1; i < slots; i++)
+            _bytes(parallel.generate(_prompts[i], longParams)).whenComplete(() {
+              completedOthers++;
+            }),
+        ];
+        final shortBytes = await short;
+        expect(completedOthers, 0);
+        final replacement = _bytes(
+          parallel.generate(_prompts[slots], replacementParams),
+        );
+
+        expect([
+          shortBytes,
+          ...await Future.wait([...others, replacement]),
+        ], expected);
+      });
+
       test('cancelGeneration ends every running stream', () async {
         final params = _greedy(maxTokens: 400);
         final running = [

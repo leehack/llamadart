@@ -383,6 +383,10 @@ of thumb:
 - On the web, GGUF URLs use the llama.cpp WebGPU/CPU bridge and web-compatible
   `.litertlm` URLs use `@litert-lm/core`.
 
+| Feature | Native llama.cpp | Web llama.cpp | Native LiteRT-LM | LiteRT-LM Web |
+| --- | --- | --- | --- | --- |
+| [Parallel generations](./generation-and-streaming#parallel-generations) (`maxParallelGenerations`) | Supported for decoder-only models on CPU and supported GPUs. | Values above 1 throw `LlamaUnsupportedException`. | Values above 1 throw `LlamaUnsupportedException`. | Values above 1 throw `LlamaUnsupportedException`. |
+
 Load-time controls differ by runtime:
 
 - Both: `device`.
