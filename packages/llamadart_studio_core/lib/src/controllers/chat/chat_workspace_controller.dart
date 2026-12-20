@@ -105,7 +105,7 @@ class ChatWorkspaceController {
   }
 
   void _refreshChatPrefix() {
-    if (!_inference.runtimeStore.state.isReady) return;
+    if (state.isSubmitting || !_inference.runtimeStore.state.isReady) return;
     final inference = _inference as StudioChatPrefixPreparation;
     final conversation = state.activeConversation;
     // Plain decoding after a speculative fallback reuses a prefix, so an empty
