@@ -1060,7 +1060,7 @@ def main() -> int:
             pending_writes[llama_cpp_package_swift_path] = swift_text
             package_root = companion_package_root(llama_cpp_package_swift_path)
             next_companion_version = (
-                next_tagged_companion_patch(repo_root, package_root)
+                next_llama_cpp_companion_version(repo_root, package_root)
                 if swift_text != original_swift_text
                 else None
             )
@@ -4895,7 +4895,7 @@ def update_companion_package_metadata(
         raise ReleaseError(f"Missing companion package CHANGELOG {changelog_path}")
 
     pubspec_text = pubspec_path.read_text(encoding="utf-8")
-    current_version = companion_pubspec_version(pubspec_text, pubspec_path)
+    current_version = read_pubspec_version(pubspec_text, pubspec_path)
     version = (
         (next_version or next_tagged_companion_patch(repo_root, package_root))
         if bump_version
@@ -5036,7 +5036,7 @@ def update_project_doc_dependency_versions(
         )
 
 
-def companion_pubspec_version(pubspec_text: str, pubspec_path: Path) -> str:
+def read_pubspec_version(pubspec_text: str, pubspec_path: Path) -> str:
     match = re.search(
         r"^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$",
         pubspec_text,
@@ -5047,11 +5047,32 @@ def companion_pubspec_version(pubspec_text: str, pubspec_path: Path) -> str:
     return match.group(1)
 
 
+def next_llama_cpp_companion_version(repo_root: Path, package_root: Path) -> str:
+    try:
+        branch = subprocess.run(
+            ["git", "-C", str(repo_root), "branch", "--show-current"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise ReleaseError("Could not read the native sync checkout branch") from error
+    if re.fullmatch(r"release/[0-9]+\.[0-9]+\.x", branch):
+        return next_tagged_companion_patch(repo_root, package_root)
+
+    pubspec = repo_root / "pubspec.yaml"
+    if not pubspec.exists():
+        raise ReleaseError(f"Missing core pubspec {pubspec}")
+    version = read_pubspec_version(pubspec.read_text(encoding="utf-8"), pubspec)
+    major, minor, _ = version.split(".")
+    return f"{major}.{int(minor) + 1}.0"
+
+
 def next_tagged_companion_patch(repo_root: Path, package_root: Path) -> str:
     pubspec = package_root / "pubspec.yaml"
     if not pubspec.exists():
         raise ReleaseError(f"Missing companion package pubspec {pubspec}")
-    version = companion_pubspec_version(pubspec.read_text(encoding="utf-8"), pubspec)
+    version = read_pubspec_version(pubspec.read_text(encoding="utf-8"), pubspec)
     series, patch = version.rsplit(".", 1)
     prefix = f"{package_root.name}-v{series}."
     try:

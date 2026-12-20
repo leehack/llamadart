@@ -4932,6 +4932,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         for relative in (
             "lib/src/hook/native_release_pins.dart",
             "CHANGELOG.md",
+            "pubspec.yaml",
             *pins.DEFAULT_LLAMA_CPP_PROJECT_DOCS,
             f"{self.COMPANION}/pubspec.yaml",
             f"{self.COMPANION}/README.md",
@@ -5097,12 +5098,15 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         upstream = pins.parse_native_release_tag(current).upstream_tag
         build = int(current.rsplit("-", 1)[1]) if "-" in current else 0
         target = f"{upstream}-{build + 1}"
-        version = pins.companion_pubspec_version(
+        version = pins.read_pubspec_version(
             (self.repo_root / self.COMPANION / "pubspec.yaml").read_text(),
             self.repo_root / self.COMPANION / "pubspec.yaml",
         )
-        series, patch = version.rsplit(".", 1)
-        next_version = f"{series}.{int(patch) + 1}"
+        core_pubspec = self.repo_root / "pubspec.yaml"
+        major, minor, _ = pins.read_pubspec_version(
+            core_pubspec.read_text(), core_pubspec
+        ).split(".")
+        next_version = f"{major}.{int(minor) + 1}.0"
         for extra, pubspec_version in (
             ((), version),
             (("--bump-companion-versions",), next_version),
@@ -5147,34 +5151,30 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 self.assertIn("cleared compatible Apple llama.cpp companion tags", result.stdout)
                 self.assertIn("v0.0.1-1", result.stdout)
 
-    def test_a_lockstep_pin_move_records_the_next_same_minor_companion(
-        self,
-    ) -> None:
-        # From core 0.13.0 the hook names this constant when it shares the
-        # core MAJOR.MINOR, so a pin moved inside a minor must record the
-        # first companion release of that minor that pins it.
-        current = pins.read_hook_native_tag(self.pins.read_text(encoding="utf-8"))
-        upstream = pins.parse_native_release_tag(current).upstream_tag
-        build = int(current.rsplit("-", 1)[1]) if "-" in current else 0
-        target = f"{upstream}-{build + 1}"
+    def test_main_pin_move_records_the_next_core_minor_companion(self) -> None:
+        target = self.next_wrapper_tag()
         for extra in ((), ("--bump-companion-versions",)):
             with self.subTest(extra=extra):
                 self.make_repo()
+                (self.repo_root / "pubspec.yaml").write_text("version: 0.33.0\n")
                 pubspec = self.repo_root / self.COMPANION / "pubspec.yaml"
                 pubspec.write_text(
                     pins.replace_pubspec_version(
-                        pubspec.read_text(encoding="utf-8"), "0.13.0", pubspec
+                        pubspec.read_text(encoding="utf-8"), "0.33.0", pubspec
                     ),
                     encoding="utf-8",
                 )
                 result = self.run_sync(target, *extra)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(
-                    "const llamaCppAppleCompanionVersion = '0.13.1';",
-                    self.pins.read_text(encoding="utf-8"),
+                self.assertEqual(
+                    re.search(
+                        r"const llamaCppAppleCompanionVersion = '([^']+)';",
+                        self.pins.read_text(encoding="utf-8"),
+                    ).group(1),
+                    "0.34.0",
                 )
                 self.assertIn(
-                    f"version: {'0.13.1' if extra else '0.13.0'}\n",
+                    f"version: {'0.34.0' if extra else '0.33.0'}\n",
                     pubspec.read_text(encoding="utf-8"),
                 )
 
@@ -5184,13 +5184,24 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         build = int(current.rsplit("-", 1)[1]) if "-" in current else 0
         return f"{upstream}-{build + 1}"
 
-    def test_pin_move_skips_companion_patches_from_release_branches(self) -> None:
+    def test_release_branch_pin_move_skips_published_companion_patches(self) -> None:
         for extra in ((), ("--bump-companion-versions",)):
             with self.subTest(extra=extra):
                 self.make_repo()
                 package_root = self.repo_root / self.COMPANION
                 _seed_companion_release_tags(self.repo_root, package_root)
                 pubspec = package_root / "pubspec.yaml"
+                (self.repo_root / "pubspec.yaml").write_text("version: 0.25.0\n")
+                subprocess.run(
+                    ["git", "switch", "-q", "release/0.25.x"],
+                    cwd=self.repo_root,
+                    check=True,
+                )
+                subprocess.run(
+                    ["git", "restore", "--source=main", "--", str(pubspec)],
+                    cwd=self.repo_root,
+                    check=True,
+                )
                 result = self.run_sync(self.next_wrapper_tag(), *extra)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(

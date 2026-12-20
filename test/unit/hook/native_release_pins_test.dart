@@ -56,10 +56,6 @@ void main() {
 
   test('Apple companion version is the first release pinning llamaCppTag', () {
     const companion = 'packages/llamadart_llama_cpp_flutter';
-    final version = RegExp(
-      r'^version: (\d+)\.(\d+)\.(\d+)$',
-      multiLine: true,
-    ).firstMatch(File('$companion/pubspec.yaml').readAsStringSync())!;
     final changelog = File('$companion/CHANGELOG.md').readAsStringSync();
     final sections = RegExp(
       r'^## (.+)$',
@@ -77,14 +73,33 @@ void main() {
       }
     }
     if (firstPinning == 'Unreleased') {
-      // Release-branch patches can already have used the next patches.
-      final parts = llamaCppAppleCompanionVersion.split('.');
-      expect(
-        parts.take(2).join('.'),
-        '${version.group(1)}.${version.group(2)}',
-      );
-      expect(int.parse(parts[2]), greaterThan(int.parse(version.group(3)!)));
-      if (FileSystemEntity.typeSync('.git') != FileSystemEntityType.notFound) {
+      final inGitCheckout =
+          FileSystemEntity.typeSync('.git') != FileSystemEntityType.notFound;
+      var branch = Platform.environment['GITHUB_BASE_REF'] ?? '';
+      if (branch.isEmpty && inGitCheckout) {
+        final checkout = Process.runSync('git', ['branch', '--show-current']);
+        expect(checkout.exitCode, 0, reason: checkout.stderr.toString());
+        branch = checkout.stdout.toString().trim();
+      }
+      final patch = RegExp(r'^release/\d+\.\d+\.x$').hasMatch(branch);
+      final version = RegExp(r'^version: (\d+)\.(\d+)\.(\d+)$', multiLine: true)
+          .firstMatch(
+            File(
+              patch ? '$companion/pubspec.yaml' : 'pubspec.yaml',
+            ).readAsStringSync(),
+          )!;
+      final major = version.group(1);
+      final minor = int.parse(version.group(2)!);
+      if (patch) {
+        // Later tags in this series may already have used the next patches.
+        final parts = llamaCppAppleCompanionVersion.split('.');
+        expect(parts.take(2).join('.'), '$major.$minor');
+        expect(int.parse(parts[2]), greaterThan(int.parse(version.group(3)!)));
+      } else {
+        expect(llamaCppAppleCompanionVersion, '$major.${minor + 1}.0');
+      }
+
+      if (inGitCheckout) {
         final tag =
             'llamadart_llama_cpp_flutter-v$llamaCppAppleCompanionVersion';
         final tags = Process.runSync('git', ['tag', '--list', tag]);

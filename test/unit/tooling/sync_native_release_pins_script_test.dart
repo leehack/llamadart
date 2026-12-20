@@ -228,7 +228,7 @@ else:
       'sync_native_release_pins_',
     );
     addTearDown(() => root.delete(recursive: true));
-    await _initGitFixture(root);
+    await _initSyncRepo(root);
 
     final pinsFile = File(path.join(root.path, _pinsPath));
     await pinsFile.parent.create(recursive: true);
@@ -804,15 +804,15 @@ paths=(
     final releasePrepPubspec = await File(
       path.join(root.path, 'packages/llamadart_llama_cpp_flutter/pubspec.yaml'),
     ).readAsString();
-    expect(releasePrepPubspec, contains('version: 0.0.2'));
+    expect(releasePrepPubspec, contains('version: 0.2.0'));
     final releasePrepReadme = await File(
       path.join(root.path, 'packages/llamadart_llama_cpp_flutter/README.md'),
     ).readAsString();
-    expect(releasePrepReadme, contains('llamadart_llama_cpp_flutter: ^0.0.2'));
+    expect(releasePrepReadme, contains('llamadart_llama_cpp_flutter: ^0.2.0'));
     final releasePrepChangelog = await File(
       path.join(root.path, 'packages/llamadart_llama_cpp_flutter/CHANGELOG.md'),
     ).readAsString();
-    expect(releasePrepChangelog, startsWith('## 0.0.2'));
+    expect(releasePrepChangelog, startsWith('## 0.2.0'));
     expect(releasePrepChangelog, isNot(contains('## Unreleased')));
     expect(
       releasePrepChangelog,
@@ -838,7 +838,7 @@ paths=(
     ).readAsString();
     expect(
       releasePrepRootReadme,
-      contains('llamadart_llama_cpp_flutter: ^0.0.2'),
+      contains('llamadart_llama_cpp_flutter: ^0.2.0'),
     );
   });
 
@@ -2031,7 +2031,7 @@ print("parent exited after spawning child", flush=True)
 
 Future<_LlamaSyncSetup> _writeLlamaOnlyRepo(String currentTag) async {
   final root = await Directory.systemTemp.createTemp('native_semver_sync_');
-  await _initGitFixture(root);
+  await _initSyncRepo(root);
   final pinsFile = File(path.join(root.path, _pinsPath));
   await pinsFile.parent.create(recursive: true);
   await pinsFile.writeAsString('''
@@ -2057,12 +2057,16 @@ ${_llamaCppAppleCompanionPins()}''');
   return _LlamaSyncSetup(root, releaseDir);
 }
 
-Future<void> _initGitFixture(Directory root) async {
+Future<void> _initSyncRepo(Directory root) async {
   final result = await Process.run('git', [
     'init',
     '--quiet',
+    '--initial-branch=main',
   ], workingDirectory: root.path);
   expect(result.exitCode, 0, reason: '${result.stderr}');
+  await File(
+    path.join(root.path, 'pubspec.yaml'),
+  ).writeAsString('name: llamadart\nversion: 0.1.0\n');
 }
 
 Future<ProcessResult> _runLlamaSync(
