@@ -262,12 +262,12 @@ modalities and speculative strategies before offering them.
   non-finite `temp`, `topP`, `minP`, `penalty` or `presencePenalty`, a `penalty`
   outside 0.001-100, a `presencePenalty` outside -100-100, or a positive `temp`
   outside 0.000001-1000000.
-- `GenerationParams(ignoreEos: true)` suppresses end-of-generation tokens until
-  `maxTokens`, the context limit, a stop sequence (including template stops)
-  or cancellation. On pinned native llama.cpp (`supportsIgnoreEos`), drafts
-  honor `ignoreEos` and `logitBias`. A tool-call grammar (any `ToolChoice` but
-  `none`), a `responseFormat` grammar or a non-empty `grammar` throws
-  `LlamaUnsupportedException`.
+- Check `supportsIgnoreEos` after loading. `GenerationParams(ignoreEos: true)`
+  suppresses end-of-generation tokens. Token/context limits, stop sequences
+  and cancellation still apply. Web bridge v0.1.97+ supports target suppression
+  when the core reports `ignoreEos`. Pinned native drafts honor it and `logitBias`.
+  A nonempty grammar, including tool-call grammars (`ToolChoice` other than
+  `none`) and `responseFormat` grammars, throws `LlamaUnsupportedException`.
 - Read optional `usage` on the final chat chunk, `rawGenerationUsage(stream)` after raw text, token prompt or infill EOF,
   or `(await task.done).usage` for `generateTask`. Engine cancellation can preserve partial usage after backend EOF.
   Early subscription cancellation, failure and missing backend counters yield null.

@@ -340,6 +340,9 @@ physical playback, intelligibility or speaker-reference fidelity.
   direct and worker mode. `LlamaEngine.stateIdentity()` reports the Wasm core
   build and the Web context digest. An older bridge, worker, or core that
   cannot report an identity surfaces `LlamaUnsupportedException`.
+- `v0.1.97+`: `ignoreEos` suppresses end-of-generation tokens in target
+  sampling on cores that report it via `getCompletionCapabilities()`
+  ([llama-web-bridge#365](https://github.com/leehack/llama-web-bridge/pull/365)).
 - `v0.1.104+`: typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat,
   DRY and logit bias are available on cores that report them via
   `getCompletionCapabilities()` ([llama-web-bridge#432](https://github.com/leehack/llama-web-bridge/pull/432),
@@ -737,9 +740,11 @@ tag:
   and their tuning fields go on the wire. Logit bias is a JavaScript record
   keyed by decimal token ID, so a negative-infinity ban survives worker
   cloning. Missing flags reject before generation. Dynamic temperature with
-  a nonempty grammar, thinking budget or token bans, and token bans with
-  grammar or thinking budget, throw `LlamaUnsupportedException`. Web continues
-  to reject `ignoreEos`.
+  a nonempty grammar, thinking budget, `ignoreEos` or token bans, and token
+  bans with grammar or thinking budget, throw `LlamaUnsupportedException`.
+- The same probe gates `ignoreEos` in direct and worker mode. Dart sends
+  `ignoreEos: true` only on request and refuses it with a nonempty grammar.
+  The bridge suppresses end-of-generation tokens in target sampling.
 - Lazy grammars and custom grammar roots require `lazyGrammar: true` from the
   same strict per-load probe (`v0.1.75+` assets). Missing/failed probes and
   non-boolean flags mean unsupported. `supportsLazyGrammar` reports the same

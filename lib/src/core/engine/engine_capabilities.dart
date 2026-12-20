@@ -158,8 +158,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// them.
   final bool supportsStreamBatching;
 
-  /// Whether [GenerationParams.ignoreEos] is applied. True on native
-  /// llama.cpp only.
+  /// Whether the loaded runtime applies [GenerationParams.ignoreEos].
+  ///
+  /// Supported by native llama.cpp and Web bridge cores that report it.
   final bool supportsIgnoreEos;
 
   /// Optional sampler controls applied by the loaded runtime.
