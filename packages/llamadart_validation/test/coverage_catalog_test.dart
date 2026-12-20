@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../tool/testing/validation/coverage_catalog.dart';
@@ -183,12 +184,24 @@ void main() {
         );
       }
     }
-    final library = Directory(
-      '${isolated.path}/packages/llamadart_validation/lib/src',
-    )..createSync(recursive: true);
-    for (final source in Directory('lib/src').listSync().whereType<File>()) {
+    final library = Directory('lib');
+    final libraryCopy = p.join(
+      isolated.path,
+      'packages',
+      'llamadart_validation',
+      'lib',
+    );
+    // The root CLI imports the harness entrypoints and their private sources.
+    for (final source
+        in library
+            .listSync(recursive: true, followLinks: false)
+            .whereType<File>()) {
       if (source.path.endsWith('.dart')) {
-        source.copySync('${library.path}/${source.uri.pathSegments.last}');
+        final copy = File(
+          p.join(libraryCopy, p.relative(source.path, from: library.path)),
+        );
+        copy.parent.createSync(recursive: true);
+        source.copySync(copy.path);
       }
     }
     // The image grader reuses the chat app's model lock and evidence verifier.
