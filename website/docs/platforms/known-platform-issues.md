@@ -373,13 +373,19 @@ feature. For which runtime supports which feature, see the
     (no memory64; Safari caps 64-bit memory at 4 GiB). It keeps one GPU layer
     by default ([llama-web-bridge#217](https://github.com/leehack/llama-web-bridge/issues/217)),
     and media embeddings run on the CPU.
+  - Firefox 160 with bridge assets `v0.1.85`: Qwen3.5-0.8B Q4_K_M passed the
+    chat smoke on WebAssembly CPU
+    ([#1025](https://github.com/leehack/llamadart/issues/1025#issuecomment-6878095487)).
+    On an isolated page with zero GPU layers, CPU generation reached 640 to
+    762 tok/s (stories15M, 32 tokens, up from 10 tok/s). WebGPU ran at about
+    0.7 tok/s with Firefox syncing the GPU on a 100 ms tick. Prefer CPU on
+    this configuration.
   - Firefox 162.0.1 on macOS 27.2.1 (Apple M4 Max): Qwen3.5-0.8B Q4_K_M
     passed one chat turn with WebGPU active, the two-layer model cap, and the
     threaded Wasm32 worker on bridge release 0.1.111. The page used
-    `Cross-Origin-Embedder-Policy: require-corp`
-    ([#2010](https://github.com/leehack/llamadart/issues/2010)). Firefox 160
-    passed the same chat smoke on WebAssembly CPU with bridge assets `v0.1.85`
-    ([#1025](https://github.com/leehack/llamadart/issues/1025#issuecomment-6878095487)).
+    `Cross-Origin-Embedder-Policy: require-corp`. Throughput on Firefox
+    162.0.1 remains unmeasured
+    ([#2010](https://github.com/leehack/llamadart/issues/2010)).
   - Chrome 157 on Linux with an NVIDIA L4: WebGPU is active, text matches the
     CPU and embedding cosine similarity is at least 0.9999, but only with
     NVIDIA driver 615.71 or newer. Older drivers make Chrome hide `shader-f16`,
