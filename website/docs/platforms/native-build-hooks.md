@@ -101,7 +101,7 @@ hooks:
   ABI checks and requires macOS 14+ before loading even an explicit path or
   legacy library. Public selection admits C API 1.0.x, 1.1.x and 1.2.x
   and refuses unknown versions. The hook and Apple companion source pin native
-  `v0.21.0-1`, which ships C API 1.2.0 and links the GPU accelerators into
+  `v0.21.0-2`, which ships C API 1.2.0 and links the GPU accelerators into
   LiteRT-LM. The Windows bundle uses `webgpu_dawn.dll`.
 - An empty or all-unknown selection falls back to `llama_cpp` and
   `litert_lm`; one that leaves no runtime, such as `none`, fails the build.

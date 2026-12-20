@@ -163,7 +163,7 @@ void main() {
     final manifest =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_21_0_1_manifest.json',
+                'test/fixtures/native/litert_lm_v0_21_0_2_manifest.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
@@ -179,7 +179,7 @@ void main() {
     final release =
         jsonDecode(
               File(
-                'tool/native/fixtures/litert_lm_v0210_1_owner_release.json',
+                'tool/native/fixtures/litert_lm_v0210_2_owner_release.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;

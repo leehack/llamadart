@@ -87,6 +87,11 @@ const _s24LiteRtInProcessProvenance = {
     manifest:
         'b51d83765273f23c0beb53649f0f94bebba1f7fab2086cb3a02c70816158f4c7',
   ),
+  'v0.21.0-2': (
+    ownerCommit: 'a37a157247e2198df78d6ddc41b8751ffdfa31c7',
+    manifest:
+        'b5c16dc997b308fca64030a39b13771418998b4b9a21ee23e116ad959ce6cc68',
+  ),
 };
 
 /// Owner runtime tags the S24 binding admits. `v0.19.1-2` changes only the
@@ -124,6 +129,7 @@ const s24LiteRtRuntimeTags = {
   'v0.20.1-5',
   'v0.20.2',
   'v0.21.0-1',
+  'v0.21.0-2',
 };
 
 // Pin the exact Android archive for every tag, including rebuilds that share
@@ -244,6 +250,12 @@ const _s24LiteRtPublishedDigests =
         libraries:
             '4ee2651963b7eef43718d3532595b2c52bb2bd068a34e8eaff800f7ce171516e',
       ),
+      'v0.21.0-2': (
+        archive:
+            'e04d2134d389ae9fcaf14b4052f613501f1a77e885f6beb19bbffe3ca0240134',
+        libraries:
+            '808ddfc04c9e7a436254ac9eb4d130031a450b1e89bf4da9245c24e7d7d18b4d',
+      ),
     };
 
 // These rebuilds retain byte-identical Android libraries (#1808, #1798, #1911).
@@ -341,7 +353,7 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
   final published = _s24LiteRtPublishedDigests[runtimeTag];
   final provenance = _s24LiteRtInProcessProvenance[runtimeTag];
   final requiredLibraries = switch (runtimeTag) {
-    'v0.21.0-1' => const {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    'v0.21.0-1' || 'v0.21.0-2' => const {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
     _ when provenance != null => _s24LiteRtV020NativeLibraries,
     _ => s24LiteRtNativeLibraries,
   };
@@ -423,7 +435,8 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
       runtimeTag == 'v0.20.1-4' ||
       runtimeTag == 'v0.20.1-5' ||
       runtimeTag == 'v0.20.2' ||
-      runtimeTag == 'v0.21.0-1') {
+      runtimeTag == 'v0.21.0-1' ||
+      runtimeTag == 'v0.21.0-2') {
     _require(
       !inventory.containsKey('libLiteRt.so') &&
           !s24LiteRtNativeLibraries

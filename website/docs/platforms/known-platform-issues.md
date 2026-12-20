@@ -29,7 +29,7 @@ feature. For which runtime supports which feature, see the
   below the model's 2.59 GB size. LiteRT-LM `v0.20.2` includes the upstream
   Metal 31-buffer limit patch. The owner reproduced the fix in a macOS source
   build using the native Metal delegate. Packaged macOS builds use WebGPU on
-  Metal. Gemma 4 E2B GPU on physical iOS devices remains `NOT_RUN` at the `v0.21.0-1` pin.
+  Metal. Gemma 4 E2B GPU on physical iOS devices remains `NOT_RUN` at the `v0.21.0-2` pin.
   [Owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 - The LiteRT-LM `v0.20.2` ML Drift patch changes kernel-argument budgeting
   across GPU backends. OpenCL's budget dropped from 128 to 124 arguments.
@@ -202,7 +202,7 @@ feature. For which runtime supports which feature, see the
   [#1677](https://github.com/leehack/llamadart/issues/1677).
   `ModelParams(device: ComputeDevice.cpu)` skips the GPU attempt. Gemma 4
   E2B has separate GPU evidence; it does not qualify Qwen3.
-- The LiteRT-LM native `v0.21.0-1` pin retains the refusal of GPU engine creation for the exact
+- The LiteRT-LM native `v0.21.0-2` pin retains the refusal of GPU engine creation for the exact
   `Qwen3.5-0.8B_int8.litertlm` artifact on Pixel 9 Pro (Mali-G715). With
   `ComputeDevice.gpu`, first use throws `LlamaUnsupportedException` with
   `Android GPU safety restriction` and a CPU recommendation.

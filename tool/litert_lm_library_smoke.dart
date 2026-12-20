@@ -111,7 +111,8 @@ bool liteRtLmSmokeUsesCApiV1(String releaseTag) {
     'v0.20.1-5' ||
     'v0.20.2' ||
     'v0.21.0' ||
-    'v0.21.0-1' => true,
+    'v0.21.0-1' ||
+    'v0.21.0-2' => true,
     'v0.18.1-4' => false,
     _ => throw UnsupportedError(
       'LiteRT-LM library smoke has no reviewed C API inventory for $releaseTag.',
