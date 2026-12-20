@@ -378,19 +378,24 @@ void main() {
     null: appleCompanionConstraint(
       checkoutCore,
       firstPinningRelease: llamaCppAppleCompanionVersion,
-    )!,
+    ),
     for (final core in ['0.12.2', '0.13.0-dev.1'])
       core: '^$llamaCppAppleCompanionVersion',
     '0.13.0': null,
     '0.13.3': null,
   };
+  const resolveMatchingCompanion =
+      'Resolve llamadart_llama_cpp_flutter with a Package.swift pin matching '
+      'leehack/llamadart-native@$llamaCppTag and rerun flutter pub get.';
   final coreRequirements = <String?, String>{
-    null: appleCompanionRequirement(
-      packageName: 'llamadart_llama_cpp_flutter',
-      coreVersion: checkoutCore,
-      nativePin: 'leehack/llamadart-native@$llamaCppTag',
-      firstPinningRelease: llamaCppAppleCompanionVersion,
-    )!,
+    null:
+        appleCompanionRequirement(
+          packageName: 'llamadart_llama_cpp_flutter',
+          coreVersion: checkoutCore,
+          nativePin: 'leehack/llamadart-native@$llamaCppTag',
+          firstPinningRelease: llamaCppAppleCompanionVersion,
+        ) ??
+        resolveMatchingCompanion,
     for (final core in ['0.12.2', '0.13.0-dev.1'])
       core:
           'Depend on `llamadart_llama_cpp_flutter: '
@@ -398,10 +403,7 @@ void main() {
           'leehack/llamadart-native@$llamaCppTag, in pubspec.yaml and rerun '
           'flutter pub get; a caret constraint on an earlier 0.0.x release '
           'never resolves it.',
-    for (final core in ['0.13.0', '0.13.3'])
-      core:
-          'Resolve llamadart_llama_cpp_flutter with a Package.swift pin matching '
-          'leehack/llamadart-native@$llamaCppTag and rerun flutter pub get.',
+    for (final core in ['0.13.0', '0.13.3']) core: resolveMatchingCompanion,
   };
   HookProjectRoot coreRoot(String? core) {
     final root = HookProjectRoot.create(coreVersion: core);

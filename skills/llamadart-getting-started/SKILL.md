@@ -153,14 +153,14 @@ interface does not establish backend/model support; read `await engine.capabilit
   Use a `tokenCapacity` within 1..context size and large enough for the saved
   tokens. On a ready, idle native llama.cpp context, capacity outside those
   bounds throws `LlamaArgumentException` without invalidating the context.
-- `stateLoadFile` checks the llama.cpp session version and KV layout, not the
-  runtime build or RoPE settings. Before loading a state file another process
-  saved, compare the `LlamaStateIdentity` stored with it to
-  `await engine.stateIdentity()` with `matches`, and compare a digest of the
-  model file, adapters and projector you store yourself; on a mismatch, or a
-  `LlamaStateException` from a matching file, evaluate the prompt again.
-  Native llama.cpp needs `llamadart-native` `v0.7.0-3`+. Web needs bridge assets
-  `v0.1.103+` and its identities compare only with other Web identities.
+- Before restoring state, compare the saved model, adapter and projector digests
+  and use `saved.matches(await engine.stateIdentity())`. Identity needs native
+  `v0.7.0-3+` or Web bridge `v0.1.103+`; Web identities compare only with Web.
+  Upgrading native `v1.2.0` to `v1.2.0-1` changes the build identity. With
+  `FlashAttention.auto`, old fallback files also have a different V layout
+  from new fallback contexts. Same-build identities may match across devices
+  even when `auto` chooses a different layout. If identity checks fail or
+  `stateLoadFile` throws `LlamaStateException`, re-evaluate and save new state.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
   an HTTP(S) URL, or a local path) and pass `params:` (`ModelParams`),
   `download:` (`ModelLoadOptions`) and `onProgress:` to `LlamaEngine.load` or
@@ -218,7 +218,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   options. A `npuMetadataMissing` load adjustment
   can identify older cached bundles that should be refreshed.
   For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.2.0`, call
+  `hexagon` sidecar from `llamadart-native v1.2.0-1`, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 matched CPU

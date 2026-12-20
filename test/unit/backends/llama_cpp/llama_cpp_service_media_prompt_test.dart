@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
@@ -161,6 +162,47 @@ void main() {
       await sendMedia(_image);
       expect(fake.evaluations, 1);
     });
+
+    final video = utf8.encode(
+      'YUV4MPEG2 W2 H2 F4:1 Ip A1:1 C420jpeg\nFRAME\n'
+      '\x10\x10\x10\x10\x80\x80',
+    );
+    for (final (modality, part) in [
+      ('image', LlamaImageContent(bytes: video)),
+      ('audio', LlamaAudioContent(bytes: video)),
+    ]) {
+      test('rejects video bytes submitted as $modality and recovers', () async {
+        // The owner releases the lazy bitmap and decoder before returning null.
+        fake.encodedBitmapLoads = false;
+        await expectLater(
+          _drain(
+            (cancel) => service.generate(
+              context,
+              '<__media__><__media__>Describe the input.',
+              _greedy,
+              cancel,
+              parts: [
+                LlamaAudioContent(samples: Float32List(2)),
+                part,
+              ],
+            ),
+          ),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (error) => error.message,
+              'message',
+              contains('Could not decode $modality part 1'),
+            ),
+          ),
+        );
+        expect(fake.freedBitmaps, hasLength(1));
+        expect(fake.prompts, isEmpty);
+
+        fake.encodedBitmapLoads = true;
+        await sendMedia(_image);
+        expect(fake.evaluations, 1);
+      });
+    }
 
     test(_nativeLogTest, () async {
       final probePath = Platform.environment[_nativeLogProbePath];

@@ -417,7 +417,7 @@ const String bridgeNativeRepository = 'leehack/llamadart-native';
 const String bridgeNativeReleaseTag = 'v1.2.0';
 
 /// The native pin approved beside the pinned bridge assets.
-const String bridgeApprovedNativePin = 'v1.2.0';
+const String bridgeApprovedNativePin = 'v1.2.0-1';
 
 /// The asset repository release that published the pinned bridge assets.
 const String bridgeAssetsReleaseId = '489997750';

@@ -5,7 +5,7 @@
 library;
 
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
-const llamaCppTag = 'v1.2.0';
+const llamaCppTag = 'v1.2.0-1';
 
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
@@ -16,7 +16,7 @@ const llamaCppTag = 'v1.2.0';
 /// `MAJOR.MINOR`, and its own minor's first release otherwise. The native pin
 /// sync sets it to the companion's next release whenever it moves the
 /// companion pin.
-const llamaCppAppleCompanionVersion = '0.33.0';
+const llamaCppAppleCompanionVersion = '0.35.0';
 
 /// Earlier `leehack/llamadart-native` tags that a published Apple llama.cpp
 /// companion pins and the build still accepts, each mapped to what its
@@ -32,7 +32,8 @@ const llamaCppCompatibleAppleCompanionTags = <String, String>{};
 /// Native pin sync preserves this proof on a same-tag refresh and replaces it
 /// with the newly published artifact's checksum when the pin moves.
 const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
-  'v1.2.0': '163f2a43470c835a25fa90df2db66656490926cec8e726337406d3bcc9f149ae',
+  'v1.2.0-1':
+      '7acd69de19f8ae7f7b5188e103ceccccb1b335c86678430f6195e219d2f0c909',
 };
 
 /// SHA-256 of each published `llamadart-native-<bundle>-<llamaCppTag>.tar.gz`
@@ -42,27 +43,27 @@ const llamaCppCompatibleAppleCompanionChecksums = <String, String>{
 /// against this map before extracting it.
 const llamaCppBundleSha256 = <String, String>{
   'android-arm64':
-      'ec50a9d36f7f172c6a88f718b53c9c07618f700471d21857ef65b3d7e19f4e3d',
+      '9c41e50aa254d8b7074dc4e2b4c2197f1580d7e3a0a88520e1cf044ef1c27122',
   'android-x64':
-      '81d323de76bb58ab1e5860f5673a43f45d90c388c49dc457f1b94384253b5500',
+      '5921521e81d5e1c76a3ef7e69a68d5adb489871b4b9a93f2f72f0bc737eadd67',
   'ios-arm64':
-      'eb348904c1ec3a1e3c240f8d4a4a98cb5db8c5f9071c57f6571867c9dcdfbb7c',
+      '5ba9647c0ed0f8844f9d5b71309c538fa28c70a283c942c968d68096ba276789',
   'ios-arm64-sim':
-      'ea9a4335395516885f7f8b0552aad205d210448074506e0888c978575af268f3',
+      '67fd3044b33f49926b0e18073c9c9efdc7ec950247a19441df83f9a1659f1e0c',
   'ios-x86_64-sim':
-      '47bbfebf652e2d1247f81004829b5cf0b350cc3c836b7e14e2a0668a55afa405',
+      '8ac8df14cbd9a922dd9933d1882a632b0a42b90e8b7fcbb8cd2b4a45270ca13d',
   'linux-arm64':
-      '27b8baa46f76ae038c3537e3cc0acc92b43fab52469eeb4b94ed511f9de7d5c0',
+      '39ef41aaec55502b45e81c35114ec09985c6a2d1604a64fd22436ae4922c6d24',
   'linux-x64':
-      '685d71d5f7c276ff88a646f37df1627f7f0d6b7226d3defa00f19fcfb07ddc16',
+      'dda68fc84aff4540e8f24e0b9858bd269bbf66123bc969e566df739fffe45987',
   'macos-arm64':
-      'e21b390b1f591043d9d4c0c4308aef982cbde8ee37e9ab5d230b329776794f65',
+      '7f96c0274d13904a998bb8da652e65330eeb4ceece4dd0f3a7a18e338d379e68',
   'macos-x86_64':
-      '7e7276f638713c6ff8aad5e3c69d3d406b365570cd2b48453ceadb82db551e60',
+      '84db0ce77ccbb5fe96f7770a0210c1040627f952c2888dd8d40fde97ae106993',
   'windows-arm64':
-      '0217d63fd25261b189057858e462458d87351424a14b6d80362647cb77434d0c',
+      '03cfba5ed3cf2fb1b208927490b6f1f9cb17e27fcbcc8d9bdf0c23d32606e442',
   'windows-x64':
-      'c01e1e8e20131de693dc28082952c9b91f83cb11c96d8fad4d3e5d5b9389b0b3',
+      '073c305b574f9b3ba77e5753447120057bfe3e56817b1e19ee3e0c6a57b7afdc',
 };
 
 /// The `hook_contract_version` of the [llamaCppTag] release's `assets.json`.
@@ -99,19 +100,19 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     bundle: 'android-arm64',
     backend: 'hexagon',
     archive: 'android-arm64-hexagon',
-    sha256: '92d44f27f1c9647db93bd6a5398b2641db53187776f96990919d249dc95ecdad',
+    sha256: '319ae4be222728ef2f508cb6a3d2d9421a272da0e49280908380a5f7b83fbf76',
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'linux-x64',
     backend: 'openvino',
     archive: 'linux-x64-openvino',
-    sha256: 'b20eacd26e189babe568f27077df97d3ef1dc277ea2b79ea5baec5c7f29b1a81',
+    sha256: 'f535a6fa4ae6a8c5dc67f30ace45fa57d30dda6fec729ec03e398edbac875be8',
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
-    sha256: '276377fa08eefa0227516e49b357914f233f3d3189edbb75ef1e19178b343f8d',
+    sha256: '1e363b6749f824f8a22b9d571bfc9592ff1dfac6723c1db01f79f464720a3613',
   ),
 ];
 

@@ -1072,6 +1072,14 @@ larger `mtmd_helper_init_opt`, `mtmd_helper_video_init_params` and
 empty. Release prep pairs the new SwiftPM pin with companion `0.33.0` and a
 core constraint of `>=0.33.0 <0.34.0`.
 
+The [`v1.2.0-1` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-1)
+keeps the same upstream commit and ABI. Patch 0014 recreates the KV cache
+when automatic flash attention resolves to disabled. The MTMD bitmap
+constructors also free lazy video results and reject them as invalid image or
+audio input. On main the hook identifies `0.35.0` as the first companion
+release with the matching SwiftPM pin. Release prep sets the companion version
+and core constraint.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are
