@@ -124,6 +124,22 @@ void main() {
         gaps: ['assertion_failure'],
       );
       evidence('functional', platform: 'linux_x64', remote: true);
+      evidence('virtual', platform: 'android_arm64', remote: true);
+      write('virtual', 'orchestration.json', {
+        'plan': {
+          'run_id': 'virtual',
+          'profile': 'gemma4-gguf-cpu',
+          'target': 'ddp-android',
+        },
+      });
+      write('virtual', 'remote-summary.json', {
+        'device_hardware_type': 'VIRTUAL',
+        'qualified': false,
+        'provider_passed': true,
+        'assertions_passed': true,
+        'collection': 'COMPLETE',
+        'cleanup': 'VERIFIED',
+      });
       evidence('wrong-model', changedModel: true);
       evidence('wrong-abi', platform: 'macos_riscv64');
       evidence('wrong-arch', platform: 'linux_arm64', remote: true);
@@ -147,6 +163,12 @@ void main() {
       expect(
         (linux['runs'] as List).single['gaps'],
         contains('cleanup_unverified'),
+      );
+      final android = row('android-arm64/gguf/cpu/gemma4-e2b/chat');
+      expect(android['status'], 'functional');
+      expect(
+        (android['runs'] as List).single['gaps'],
+        contains('virtual_device'),
       );
       expect(row('ios-arm64/gguf/cpu/gemma4-e2b/chat')['status'], 'not_run');
       final exempt = row('ios-arm64/litert/npu/gemma4-e2b/chat');

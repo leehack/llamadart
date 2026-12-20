@@ -823,9 +823,11 @@ profile until its loads fit a case bound.
 targets. Copy `tool/testing/validation/ddp.example.json` to an ignored local
 path and fill the account, project, exact device ID from
 `gcloud alpha device-run devices list`, the timeout (1-30 minutes) and the
-per-minute rate. Only a physical automation device whose platform matches the
-target is accepted. Use the `android` bundle for `ddp-android` and the signed
-`ios` bundle for `ddp-ios`.
+per-minute rate. By default, preflight requires a physical automation device
+whose platform matches the target. Use the `android` bundle for `ddp-android`
+and the signed `ios` bundle for `ddp-ios`. For Android packaging checks on
+emulators, set `"allow_virtual_device": true` inside the `ddp-android` config's
+`settings` and use the current emulator rate in the budget receipt.
 
 ```sh
 dart run tool/testing/validation.dart plan --target ddp-android --config .dart_tool/validation/ddp.json --bundle .dart_tool/validation/bundles/android --out .dart_tool/validation/plan.json
@@ -865,8 +867,12 @@ dart run tool/testing/validation.dart run --plan .dart_tool/validation/plan.json
   cleanup if either step failed.
 - **Verdict.** `remote-summary.json` is `qualified` only when the session
   result is `PASSED`, the shared report validates the collected journal and
-  provenance, and cleanup is verified; the provider result alone never
-  qualifies a run. For staged models, DDP uploads the sidecar to
+  provenance, and cleanup is verified on a physical device. The provider
+  catalog supplies `device_hardware_type` in the orchestration and summary
+  receipts. A passing virtual run records `device_hardware_type: VIRTUAL`,
+  `packaging_passed: true` and `qualified: false`. Its on-device page size is in
+  `manifest.environment.page_size_bytes` in the report's `results.json`.
+  For staged models, DDP uploads the sidecar to
   `gs://ddp-<run-id>/inputs/` and pushes it with `--other-files-to-push`.
   See [Android staging](#private-model-staging-for-android-instrumentation)
   and [iOS staging](#private-model-staging-for-ios-xctest-ddp).
