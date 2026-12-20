@@ -1953,7 +1953,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'geckodriver (binary from FIREFOX_EXECUTABLE), served cross-origin '
         'isolated (require-corp); plain chat, CPU Wasm or WebGPU '
         '(--backend webgpu requests 99 layers and requires isGpuActive()); no '
-        'tool, speech or mmproj coverage; UNQUALIFIED, not yet run in Firefox',
+        'tool, speech or mmproj coverage. Qwen3.5-0.8B Q4_K_M: CPU passed '
+        'in Firefox 160 with bridge 0.1.85; WebGPU passed in Firefox 162.0.1 '
+        'on Apple M4 Max with bridge 0.1.111 and the two-layer GPU cap.',
     command:
         'FIREFOX_EXECUTABLE=<firefox> dart run tool/testing/run_local_e2e.dart '
         '--scenario chat-app-web-real-model-smoke --browser firefox '

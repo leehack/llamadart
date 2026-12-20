@@ -1996,8 +1996,12 @@ default stays CPU Wasm. It requests 99 layers, but llamadart caps some models
 - Firefox runs the binary in `FIREFOX_EXECUTABLE` through the geckodriver in
   `GECKODRIVER` (default: `PATH`). geckodriver's script sandbox sees page
   objects through wrappers, so the helper installs its capture hooks and runs
-  its page-state reads as page `<script>` elements. `web-real-model-smoke-firefox`
-  is unqualified until a real Firefox run passes.
+  its page-state reads as page `<script>` elements. With Qwen3.5-0.8B Q4_K_M,
+  Firefox 160 passed on Wasm CPU with bridge 0.1.85
+  ([#1025](https://github.com/leehack/llamadart/issues/1025#issuecomment-6878095487)).
+  Firefox 162.0.1 with geckodriver 0.37.1 passed with WebGPU active on macOS
+  27.2.1 (Apple M4 Max), bridge 0.1.111, and the model's two-layer GPU cap
+  ([#2010](https://github.com/leehack/llamadart/issues/2010)).
 - Both cover plain chat only: no tool-call, speech or mmproj checks.
 - The Dart web scenarios (`web-lazy-grammar`, `web-webgpu-generation` and the
   other `dart test -p chrome*` scenarios) reject `--browser safari|firefox`:

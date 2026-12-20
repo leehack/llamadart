@@ -843,6 +843,22 @@ with TemporaryDirectory() as directory:
     expect(doc, contains('## Safari and Firefox chat-app smoke'));
   });
 
+  test('the Firefox row distinguishes measured CPU and GPU runs', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-real-model-smoke-firefox',
+    );
+    expect(
+      row.covers,
+      contains('CPU passed in Firefox 160 with bridge 0.1.85'),
+    );
+    expect(
+      row.covers,
+      contains('WebGPU passed in Firefox 162.0.1 on Apple M4 Max'),
+    );
+    expect(row.covers, contains('bridge 0.1.111'));
+    expect(row.covers, isNot(contains('UNQUALIFIED')));
+  });
+
   test(
     'the WebGPU generation row reaches its scenario and test file',
     () async {
