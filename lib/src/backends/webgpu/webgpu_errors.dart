@@ -112,15 +112,18 @@ const String webGpuThinkingBudgetMultiEndRequired =
     'WebGPU template-derived thinking-budget ends require bridge assets '
     'v0.1.87+ whose core reports thinkingBudgetMultiEnd.';
 
-/// Maps the bridge's stable post-abort state error on either runtime.
+/// Maps stable bridge errors that require the caller to reload the model.
 LlamaModelUnloadedException? webGpuModelUnloadedError(Object error) {
   if (error is LlamaModelUnloadedException) return error;
   try {
     final object = error as JSObject;
     final code = object.getProperty<JSAny?>('code'.toJS);
-    if (code.isA<JSString>() &&
-        (code as JSString).toDart == 'MODEL_UNLOADED_AFTER_CORE_ABORT') {
-      return LlamaModelUnloadedException();
+    if (code.isA<JSString>()) {
+      return switch ((code as JSString).toDart) {
+        'MODEL_UNLOADED_AFTER_CORE_ABORT' ||
+        'MODEL_UNLOADED_AFTER_WORKER_FALLBACK' => LlamaModelUnloadedException(),
+        _ => null,
+      };
     }
   } catch (_) {
     // Primitive rejections carry no bridge error code.

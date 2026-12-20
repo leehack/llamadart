@@ -64,7 +64,7 @@ To pick a runtime and device, see
 
 ```yaml
 dependencies:
-  llamadart: ^0.33.0
+  llamadart: ^0.34.0
 ```
 
 Requires Dart SDK `>=3.10.7`. Flutter apps need Flutter `>=3.38.6`, iOS `16.4`
@@ -126,10 +126,10 @@ Companions share the core's `MAJOR.MINOR`; see
 
 ```yaml
 dependencies:
-  llamadart: ^0.33.0
-  llamadart_llama_cpp_flutter: ^0.33.0 # GGUF / llama.cpp
-  llamadart_litert_lm_flutter: ^0.33.0 # Apple .litertlm / LiteRT-LM targets
-  llamadart_stable_diffusion_flutter: ^0.33.0 # Apple image generation, opt-in
+  llamadart: ^0.34.0
+  llamadart_llama_cpp_flutter: ^0.34.0 # GGUF / llama.cpp
+  llamadart_litert_lm_flutter: ^0.34.0 # Apple .litertlm / LiteRT-LM targets
+  llamadart_stable_diffusion_flutter: ^0.34.0 # Apple image generation, opt-in
 ```
 
 **Web.** Run `dart run llamadart:web_setup` once to add the bridge assets; see
@@ -181,7 +181,7 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.2.0` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.21.0-2` |
-| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.112` |
+| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.113` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.21.0` |
 
 Native llama.cpp and compatible WebGPU runtimes stream generated-token

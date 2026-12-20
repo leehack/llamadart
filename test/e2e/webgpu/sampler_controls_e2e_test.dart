@@ -52,6 +52,101 @@ void main() {
             as Map<String, Object?>;
   });
 
+  Future<LlamaEngine> loadEngine({
+    required Uri Function(String) asset,
+    required Uri Function(String) core,
+    required bool worker,
+    String? workerUrl,
+  }) async {
+    final module = await importModule(
+      asset('llama_webgpu_bridge.js').toString().toJS,
+    ).toDart;
+    final constructor = module['LlamaWebGpuBridge']! as JSFunction;
+    final engine = LlamaEngine(
+      WebGpuLlamaBackend(
+        bridgeFactory: ([_]) =>
+            constructor.callAsConstructor<LlamaWebGpuBridge>(
+              JSObject()
+                ..['disableWorker'] = (!worker).toJS
+                ..['workerUrl'] =
+                    (workerUrl ??
+                            asset('llama_webgpu_bridge_worker.js').toString())
+                        .toJS
+                ..['coreModuleUrl'] = core(
+                  'llama_webgpu_core.js',
+                ).toString().toJS
+                ..['wasmUrl'] = core('llama_webgpu_core.wasm').toString().toJS,
+            ),
+      ),
+    );
+    try {
+      await engine.setModel(
+        LlamaModel(ModelSource.url(fixture('model'))),
+        params: const ModelParams(
+          contextSize: 256,
+          numberOfThreads: 1,
+          numberOfThreadsBatch: 1,
+          gpuLayers: 0,
+          preferredBackend: GpuBackend.cpu,
+        ),
+      );
+      final metadata = await engine.getMetadata();
+      expect(
+        metadata['llamadart.webgpu.execution'],
+        worker ? 'worker' : 'main-thread',
+      );
+      expect(metadata['llamadart.webgpu.worker_fallback_reason'], isNull);
+      expect(metadata['llamadart.webgpu.core_variant'], 'wasm32');
+      return engine;
+    } catch (_) {
+      await engine.dispose();
+      rethrow;
+    }
+  }
+
+  test(
+    'the same engine generates after a worker fails after delivery',
+    () async {
+      final assets = fixture('assets');
+      final workerUrl = Uri.base.resolve('worker_crash_fixture_worker.js');
+      final engine = await loadEngine(
+        asset: assets.resolve,
+        core: assets.resolve,
+        worker: true,
+        workerUrl: workerUrl.toString(),
+      );
+      addTearDown(engine.dispose);
+
+      final interrupted = engine.generate(
+        'Simulate a completion worker crash:',
+        params: _sample.copyWith(
+          grammar: 'root ::= "${'x ' * 64}"',
+          maxTokens: 64,
+        ),
+      );
+      await expectLater(
+        interrupted,
+        emitsInOrder([
+          startsWith('x'),
+          emitsError(
+            isA<LlamaInferenceException>().having(
+              (error) => error.details,
+              'details',
+              contains('Worker failed after delivering a token'),
+            ),
+          ),
+          emitsDone,
+        ]),
+      );
+
+      final next = engine.generate(
+        _samplePrompt,
+        params: _sample.copyWith(grammar: 'root ::= "ok"', maxTokens: 8),
+      );
+      expect(await next.join(), 'ok');
+    },
+  );
+
   for (final worker in [false, true]) {
     for (final (label, assetsKey, coreKey) in [
       ('pinned', 'assets', 'assets'),
@@ -68,47 +163,11 @@ void main() {
         ]) => engine.generate(prompt, params: params).join();
 
         setUpAll(() async {
-          String asset(String key, String name) =>
-              fixture(key).resolve(name).toString();
-          final module = await importModule(
-            asset(assetsKey, 'llama_webgpu_bridge.js').toJS,
-          ).toDart;
-          final constructor = module['LlamaWebGpuBridge']! as JSFunction;
-          engine = LlamaEngine(
-            WebGpuLlamaBackend(
-              bridgeFactory: ([_]) =>
-                  constructor.callAsConstructor<LlamaWebGpuBridge>(
-                    JSObject()
-                      ..['disableWorker'] = (!worker).toJS
-                      ..['workerUrl'] = asset(
-                        assetsKey,
-                        'llama_webgpu_bridge_worker.js',
-                      ).toJS
-                      ..['coreModuleUrl'] = asset(
-                        coreKey,
-                        'llama_webgpu_core.js',
-                      ).toJS
-                      ..['wasmUrl'] = asset(
-                        coreKey,
-                        'llama_webgpu_core.wasm',
-                      ).toJS,
-                  ),
-            ),
+          engine = await loadEngine(
+            asset: fixture(assetsKey).resolve,
+            core: fixture(coreKey).resolve,
+            worker: worker,
           );
-          await engine.setModel(
-            LlamaModel(ModelSource.url(fixture('model'))),
-            params: const ModelParams(
-              contextSize: 256,
-              numberOfThreads: 1,
-              numberOfThreadsBatch: 1,
-              gpuLayers: 0,
-              preferredBackend: GpuBackend.cpu,
-            ),
-          );
-          final metadata = await engine.getMetadata();
-          expect(metadata['llamadart.webgpu.execution'], execution);
-          expect(metadata['llamadart.webgpu.worker_fallback_reason'], isNull);
-          expect(metadata['llamadart.webgpu.core_variant'], 'wasm32');
         });
         tearDownAll(() => engine.dispose());
 

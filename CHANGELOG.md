@@ -1,6 +1,19 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.34.0
+
+- Enable GGUF CPU and Vulkan and LiteRT-LM profiles in GCE validation, add a Linux arm64 CPU target, and fix desktop bundle dry runs.
+- Document verified v1.2.0 Android Hexagon HTP inference on Galaxy S24 and add a repeatable device qualification scenario.
+- Document a Firefox WebGPU GGUF chat smoke on Apple silicon.
+- Enable `GenerationParams(ignoreEos: true)` on Web with bridge assets v0.1.97+ whose loaded core reports support.
+- Stream sampled-token logprobs and up to 20 alternatives on WebGPU with compatible bridge assets, including stop-sequence filtering.
+- Report image model storage quota failures on WebGPU, prevent output replay after worker failures, and allow cancellation during runs of empty-byte tokens.
+- Update native LiteRT-LM to v0.21.0-2 so the runtime loads on Android 10 (API 29).
+- Aligned the default WebGPU bridge assets to `v0.1.113` so the same engine can serve the next request after a worker fails after delivering output. Failed recovery that unloads the model surfaces `LlamaModelUnloadedException`.
+
+Runtime baseline: native llama.cpp `v1.2.0` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `13a7f4b708ff4aa89e88e252cfe1ad3c15c13cc30adfe196f06d29f2d0fa0b30`.
+
 ## 0.33.0
 
 - Adopt `llamadart-native v1.2.0` and require native runtime overrides built from llama.cpp `v1.2.0`. Earlier builds throw `LlamaUnsupportedException`.

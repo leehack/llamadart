@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.112`.
+Default pinned tag in the example is `v0.1.113`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.112 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.113 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.112';
+  window.__llamadartBridgeAssetsTag = 'v0.1.113';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.112` differs from the native runtime tag
-`v1.2.0`. Provenance for this immutable consumer artifact: release `489744985`,
-tag commit `803780a7cb83f61df33503e6c68a6ccc285f6627`, bridge source
-`cab88d4d8e04a79543ea18b210c32256acd2a5e2`, and manifest SHA-256
-`1d8ed4d62ca993164559171db227d847d6d13ab5f717ed09c85cae823caef930`.
+even though the bridge asset tag `v0.1.113` differs from the native runtime tag
+`v1.2.0`. Provenance for this immutable consumer artifact: release `489997750`,
+tag commit `e29bd09b0dd924d7ab3d0007982a3ef6ca192741`, bridge source
+`d31e2ee4f7f46a7b5639b34557c04480abb3f907`, and manifest SHA-256
+`13a7f4b708ff4aa89e88e252cfe1ad3c15c13cc30adfe196f06d29f2d0fa0b30`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -906,8 +906,13 @@ retirement surfaces `LlamaModelUnloadedException` when the bridge reports
 `MODEL_UNLOADED_AFTER_CORE_ABORT`. Reload the model and any required
 projector, draft model or LoRA adapters. The call that triggered retirement
 still reports the original failure. Worker mode normally replaces the worker
-and restores the model and its active LoRA adapters on demand. A plain error
-message containing "aborted" does not trigger the Dart load retry policy.
+and restores the model and its active LoRA adapters on demand. With assets
+`v0.1.113+`, recovery also runs when a worker fails after delivering text or
+token logprobs. The interrupted request reports the original failure. If the
+recovery retry fails with an untyped load error, the bridge reports
+`MODEL_UNLOADED_AFTER_WORKER_FALLBACK` and Dart throws
+`LlamaModelUnloadedException`. A plain error message containing "aborted"
+does not trigger the Dart load retry policy.
 
 With assets `v0.1.96+`, a model the core rejects or cannot read rejects
 `loadModelFromUrl()` with `Failed to load GGUF model` and no `core_abort`
