@@ -349,7 +349,7 @@ output and grammars, sampling controls and speculative decoding. Guides:
 [Embeddings](../guides/embeddings),
 [Observing operations](../guides/generation-and-streaming#observing-operations).
 
-### LiteRT-LM Android per-request usage
+## LiteRT-LM Android per-request usage
 
 Gemma 4 E2B `.litertlm` passed with the published `litert-lm-native`
 `v0.21.0-3` Android arm64 runtime on CPU and hardware OpenCL in
