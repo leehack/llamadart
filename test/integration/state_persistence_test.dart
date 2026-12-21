@@ -4,8 +4,10 @@ library;
 
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:test/test.dart';
+
 import 'package:llamadart/llamadart.dart';
+import 'package:test/test.dart';
+
 import '../test_helper.dart';
 
 /// Round-trip integration test for `llama_state_save_file` and
@@ -173,6 +175,180 @@ void main() async {
       }
     },
   );
+
+  group('CPU KV state recovery', () {
+    const contextSize = 256;
+    const prompt = 'Once upon a time there was a little girl named Lily';
+    const continued = '$prompt who lived beside a forest';
+
+    Future<LlamaEngine> loadCpuEngine(FlashAttention flashAttention) async {
+      final engine = LlamaEngine(LlamaBackend());
+      addTearDown(engine.dispose);
+      await engine.loadModel(
+        modelFile.path,
+        modelParams: ModelParams(
+          contextSize: contextSize,
+          numberOfThreads: 2,
+          numberOfThreadsBatch: 2,
+          gpuLayers: 0,
+          preferredBackend: GpuBackend.cpu,
+          flashAttention: flashAttention,
+        ),
+      );
+      return engine;
+    }
+
+    for (final (sourceMode, targetMode) in [
+      (FlashAttention.enabled, FlashAttention.disabled),
+      (FlashAttention.disabled, FlashAttention.enabled),
+    ]) {
+      test(
+        'rejects ${sourceMode.name} → ${targetMode.name} and recovers',
+        () async {
+          final source = await loadCpuEngine(sourceMode);
+          final target = await loadCpuEngine(targetMode);
+          final sourceIdentity = await source.stateIdentity();
+          expect(sourceIdentity.matches(await target.stateIdentity()), isFalse);
+
+          final tokens = await source.tokenize(prompt);
+          final incompatiblePath = '${tmpDir.path}/fa-${sourceMode.name}.bin';
+          final validPath = '${tmpDir.path}/valid-fa-${targetMode.name}.bin';
+          await source.scoreNextToken(
+            prompt,
+            topK: 1,
+            reusePromptPrefix: false,
+          );
+          expect(
+            await source.stateSaveFile(incompatiblePath, tokens: tokens),
+            isTrue,
+          );
+          await target.scoreNextToken(
+            prompt,
+            topK: 1,
+            reusePromptPrefix: false,
+          );
+          expect(await target.stateSaveFile(validPath, tokens: tokens), isTrue);
+
+          await expectLater(
+            target.stateLoadFile(incompatiblePath, tokenCapacity: contextSize),
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                contains('KV layout mismatch'),
+              ),
+            ),
+          );
+
+          final recovered = await target.scoreNextToken(
+            continued,
+            topK: 4,
+            reusePromptPrefix: true,
+          );
+          final recoveredPerf = (await target.getPerformanceContext())!;
+          final candidates = [for (final token in recovered.top) token.token];
+          final fresh = await target.scoreNextToken(
+            continued,
+            candidates: candidates,
+            reusePromptPrefix: false,
+          );
+          final freshPerf = (await target.getPerformanceContext())!;
+          for (var i = 0; i < recovered.top.length; i++) {
+            expect(
+              recovered.top[i].logprob,
+              closeTo(fresh.candidates[i].logprob, 0.01),
+              reason: 'token ${recovered.top[i].token}',
+            );
+          }
+          expect(
+            recoveredPerf.promptEvalTokens,
+            freshPerf.promptEvalTokens,
+            reason: 'the rejected load must invalidate the cached prefix',
+          );
+
+          await target.scoreNextToken(
+            'A different story',
+            topK: 1,
+            reusePromptPrefix: false,
+          );
+          final loaded = await target.stateLoadFile(
+            validPath,
+            tokenCapacity: contextSize,
+          );
+          expect(loaded.tokens, tokens);
+          final restored = await target.scoreNextToken(
+            continued,
+            candidates: candidates,
+            reusePromptPrefix: true,
+          );
+          final restoredPerf = (await target.getPerformanceContext())!;
+          expect(
+            restoredPerf.promptEvalTokens,
+            inInclusiveRange(1, freshPerf.promptEvalTokens - 1),
+            reason: 'the valid load must restore a reusable KV prefix',
+          );
+          for (var i = 0; i < candidates.length; i++) {
+            expect(
+              restored.candidates[i].logprob,
+              closeTo(fresh.candidates[i].logprob, 0.01),
+              reason: 'restored token ${candidates[i]}',
+            );
+          }
+        },
+      );
+    }
+
+    test('saves and reuses restored KV after cancellation', () async {
+      final engine = await loadCpuEngine(FlashAttention.auto);
+      final tokens = await engine.tokenize(prompt);
+      const maxTokens = 128;
+      var outputLength = 0;
+      await for (final chunk in engine.generate(
+        prompt,
+        params: const GenerationParams(
+          maxTokens: maxTokens,
+          streamBatchTokenThreshold: 1,
+          grammar: 'root ::= "a" root',
+        ),
+      )) {
+        if (chunk.isNotEmpty && outputLength == 0) {
+          engine.cancelGeneration();
+        }
+        outputLength += chunk.length;
+      }
+      expect(outputLength, inInclusiveRange(1, maxTokens - 1));
+
+      final statePath = '${tmpDir.path}/after-cancellation.bin';
+      expect(await engine.stateSaveFile(statePath, tokens: tokens), isTrue);
+      await engine.scoreNextToken(
+        'A different story',
+        topK: 1,
+        reusePromptPrefix: false,
+      );
+      final restored = await engine.stateLoadFile(
+        statePath,
+        tokenCapacity: contextSize,
+      );
+      expect(restored.tokens, tokens);
+
+      final output = await engine
+          .generate(
+            continued,
+            params: const GenerationParams(
+              maxTokens: 3,
+              temp: 0,
+              reusePromptPrefix: true,
+            ),
+          )
+          .join();
+      expect(output, isNotEmpty);
+      final continuedTokens = await engine.tokenize(continued);
+      expect(continuedTokens.take(tokens.length), tokens);
+      final perf = (await engine.getPerformanceContext())!;
+      expect(perf.promptEvalTokens, continuedTokens.length - tokens.length);
+    });
+  });
+
   group('token capacity validation through the worker', () {
     late LlamaEngine guarded;
 
