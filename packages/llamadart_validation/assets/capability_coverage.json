@@ -1216,6 +1216,16 @@
         "issue": "https://github.com/leehack/llamadart/issues/2554",
         "reason": "Host contracts cover opt-in packaging, exact files and manifest verification, native status and version-skew refusals, GPU exclusion, NPU routing and operation limits. A local Linux x64 CPU-plugin overlay exercises owner FFI open, decode, default-device isolation and cleanup. The local-only openvino-npu-smoke row requires a physical Intel NPU. Intel Lunar Lake and Panther Lake NPU execution and Windows sidecar qualification remain pending on this issue."
       }
+    },
+    {
+      "surfaces": [
+        "capability:LlamaEngineCapabilities.supportsConstrainedToolCalling"
+      ],
+      "exemption": {
+        "id": "litert-lm-tool-constraints",
+        "issue": "https://github.com/leehack/llamadart/issues/2996",
+        "reason": "C fixture, skew/ABI, mutation, service, worker, planner and engine capability tests cover probe-gated native tool-call constraints on LiteRT-LM v0.21.0-3+ and grammar-backed runtimes. The local-only litert-lm-tool-constraints scenario verifies Gemma 4 E2B and Qwen3-0.6B on CPU; a versioned validation-pack profile and broader hardware qualification remain open in #2996."
+      }
     }
   ]
 }

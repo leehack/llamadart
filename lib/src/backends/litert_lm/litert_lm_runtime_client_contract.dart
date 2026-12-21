@@ -73,6 +73,14 @@ abstract interface class LiteRtLmRuntimeClientContract {
   /// rather than forcing thinking off.
   bool get supportsJsonSchemaThinking;
 
+  /// Whether the admitted runtime exposes the tool-call constraint probe ABI 1
+  /// and optional-args `tool_choice` setter.
+  bool get supportsToolCallConstraintProbe;
+
+  /// Probes whether the loaded engine compiles native tool-call constraints
+  /// for [toolsJson] and optional [toolChoiceJson].
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson});
+
   /// Whether native message rendering is available on the selected runtime.
   bool get supportsMessageRendering;
 
@@ -146,6 +154,7 @@ abstract interface class LiteRtLmRuntimeClientContract {
     bool npuBackend = false,
     String? loraPath,
     bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
   });
 
   /// Updates the native logging threshold on the selected library.
@@ -178,6 +187,7 @@ abstract interface class LiteRtLmRuntimeClientContract {
     double? presencePenalty,
     int? thinkingTokenBudget,
     String? jsonSchema,
+    String? toolChoiceJson,
   });
 
   /// Runs benchmark-style prompt loops and returns the final text and metrics.

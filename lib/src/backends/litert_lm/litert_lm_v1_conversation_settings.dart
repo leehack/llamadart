@@ -51,6 +51,7 @@ final class LiteRtLmV1ConversationSettings {
   factory LiteRtLmV1ConversationSettings({
     int maxOutputTokens = 32,
     bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
     LiteRtLmV1SamplerSettings? sampler,
     String? systemMessage,
     List<Map<String, Object?>>? messages,
@@ -58,6 +59,11 @@ final class LiteRtLmV1ConversationSettings {
     Map<String, Object?>? extraContext,
     String? promptTemplate,
   }) {
+    if (jsonSchemaConstraints && toolCallConstraints) {
+      throw LlamaUnsupportedException(
+        'Cannot combine jsonSchemaConstraints and toolCallConstraints in a C API 1.0 conversation.',
+      );
+    }
     if (maxOutputTokens <= 0 || maxOutputTokens > 0x7fffffff) {
       throw LlamaArgumentException(
         'C API 1.0 maxOutputTokens must be a positive signed C int.',
@@ -101,6 +107,7 @@ final class LiteRtLmV1ConversationSettings {
     return LiteRtLmV1ConversationSettings._(
       maxOutputTokens,
       jsonSchemaConstraints,
+      toolCallConstraints,
       sampler,
       Map.unmodifiable(preface),
     );
@@ -108,6 +115,7 @@ final class LiteRtLmV1ConversationSettings {
   const LiteRtLmV1ConversationSettings._(
     this.maxOutputTokens,
     this.jsonSchemaConstraints,
+    this.toolCallConstraints,
     this.sampler,
     this._preface,
   );
@@ -117,6 +125,9 @@ final class LiteRtLmV1ConversationSettings {
 
   /// Enables native JSON Schema decoding with thinking disabled.
   final bool jsonSchemaConstraints;
+
+  /// Enables native tool-call constrained decoding.
+  final bool toolCallConstraints;
 
   /// Explicit CPU/GPU override, or null for native inheritance.
   final LiteRtLmV1SamplerSettings? sampler;

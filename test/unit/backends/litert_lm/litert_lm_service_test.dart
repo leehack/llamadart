@@ -10880,6 +10880,264 @@ void main() {
     expect(jsonDecode(shown.prompt), [history?.last, active]);
   });
 
+  group('native tool-call constraints', () {
+    final validTool = ToolDefinition(
+      name: 'set_mode',
+      description: 'Sets mode.',
+      parameters: [
+        ToolParam.enumType('mode', values: ['alpha', 'beta']),
+      ],
+    ).toJson();
+
+    test(
+      'required enables constraints only on the seeded conversation',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+          rendersMessages: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        try {
+          final modelHandle = await service.loadModel(
+            modelFile.path,
+            const ModelParams(preferredBackend: GpuBackend.cpu),
+          );
+          final contextHandle = service.createContext(
+            modelHandle,
+            const ModelParams(preferredBackend: GpuBackend.cpu),
+          );
+
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: [validTool],
+              toolChoice: ToolChoice.required,
+            ),
+            isTrue,
+          );
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: [validTool],
+              toolChoice: ToolChoice.none,
+            ),
+            isFalse,
+          );
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: const [],
+              toolChoice: ToolChoice.auto,
+            ),
+            isFalse,
+          );
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: [
+                {'description': 'missing name'},
+              ],
+              toolChoice: ToolChoice.auto,
+            ),
+            isFalse,
+          );
+          expect(fake.probes.length, 1);
+
+          await service
+              .generateChat(
+                contextHandle,
+                const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'Set mode',
+                  ),
+                ],
+                const GenerationParams(maxTokens: 32),
+                tools: [validTool],
+                toolChoice: ToolChoice.required,
+              )
+              .drain<void>();
+          // First createConversation is the unseeded bundle-template probe.
+          expect(fake.conversationConstraints.length, 2);
+          expect(fake.conversationConstraints.first, isFalse);
+          expect(fake.conversationConstraints.last, isTrue);
+          expect(fake.sentToolChoices.last, '"required"');
+
+          final probesBeforeAuto = fake.probes.length;
+          await service
+              .generateChat(
+                contextHandle,
+                const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'Auto mode',
+                  ),
+                ],
+                const GenerationParams(maxTokens: 32),
+                tools: [validTool],
+                toolChoice: ToolChoice.auto,
+              )
+              .drain<void>();
+          expect(fake.probes.length, probesBeforeAuto);
+          expect(fake.conversationConstraints.last, isFalse);
+          expect(fake.sentToolChoices.last, isNull);
+
+          final probesBeforeNone = fake.probes.length;
+          await service
+              .generateChat(
+                contextHandle,
+                const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'No tools',
+                  ),
+                ],
+                const GenerationParams(maxTokens: 32),
+                tools: [validTool],
+                toolChoice: ToolChoice.none,
+              )
+              .drain<void>();
+          expect(fake.probes.length, probesBeforeNone);
+          expect(fake.conversationConstraints.last, isFalse);
+          expect(fake.sentToolChoices.last, isNull);
+
+          // Malformed tool never reaches native probe.
+          final probesBeforeMalformed = fake.probes.length;
+          await expectLater(
+            service
+                .generateChat(
+                  contextHandle,
+                  const [
+                    LlamaChatMessage.fromText(
+                      role: LlamaChatRole.user,
+                      text: 'Bad tool',
+                    ),
+                  ],
+                  const GenerationParams(maxTokens: 32),
+                  tools: [
+                    {'description': 'no name'},
+                  ],
+                  toolChoice: ToolChoice.required,
+                )
+                .drain<void>(),
+            throwsA(isA<UnsupportedError>()),
+          );
+          expect(fake.probes.length, probesBeforeMalformed);
+        } finally {
+          service.dispose();
+        }
+      },
+    );
+
+    for (final vision in [false, true]) {
+      test(
+        'probe reuses the engine with ${vision ? 'vision' : 'speculation'}',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          );
+          final service = LiteRtLmService(runtimeClientFactory: () => fake);
+          addTearDown(service.dispose);
+          const modelParams = ModelParams(device: ComputeDevice.cpu);
+          final modelHandle = await service.loadModel(
+            modelFile.path,
+            modelParams,
+          );
+          final context = service.createContext(modelHandle, modelParams);
+          final messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                const LlamaTextContent('Set mode'),
+                if (vision)
+                  LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+              ],
+            ),
+          ];
+          Future<void> generate() => service
+              .generateChat(
+                context,
+                messages,
+                GenerationParams(maxTokens: 32, speculativeDecoding: !vision),
+                tools: [validTool],
+              )
+              .drain<void>();
+
+          await generate();
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: [validTool],
+              toolChoice: ToolChoice.required,
+            ),
+            isTrue,
+          );
+          await generate();
+
+          expect(fake.engineInits, [(!vision, vision ? 'cpu' : null)]);
+        },
+      );
+    }
+
+    test('probe false keeps auto unconstrained and rejects required', () async {
+      final fake = _ToolConstraintRuntimeClient(
+        probeSupported: true,
+        probeAnswer: false,
+      );
+      final service = LiteRtLmService(runtimeClientFactory: () => fake);
+      try {
+        final modelHandle = await service.loadModel(
+          modelFile.path,
+          const ModelParams(preferredBackend: GpuBackend.cpu),
+        );
+        final contextHandle = service.createContext(
+          modelHandle,
+          const ModelParams(preferredBackend: GpuBackend.cpu),
+        );
+
+        await service
+            .generateChat(
+              contextHandle,
+              const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: 'Auto mode',
+                ),
+              ],
+              const GenerationParams(maxTokens: 32),
+              tools: [validTool],
+              toolChoice: ToolChoice.auto,
+            )
+            .drain<void>();
+        expect(fake.conversationConstraints.last, isFalse);
+        expect(fake.sentToolChoices.last, isNull);
+
+        await expectLater(
+          service
+              .generateChat(
+                contextHandle,
+                const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'Required mode',
+                  ),
+                ],
+                const GenerationParams(maxTokens: 32),
+                tools: [validTool],
+                toolChoice: ToolChoice.required,
+              )
+              .drain<void>(),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (error) => error.message,
+              'message',
+              contains('ToolChoice.required enforcement'),
+            ),
+          ),
+        );
+      } finally {
+        service.dispose();
+      }
+    });
+  });
+
   test(
     'rejects native required tool choice before runtime initialization',
     () async {
@@ -12876,6 +13134,7 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
     bool npuBackend = false,
     String? loraPath,
     bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
   }) {}
 
   @override
@@ -12896,6 +13155,7 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
     double? presencePenalty,
     int? thinkingTokenBudget,
     String? jsonSchema,
+    String? toolChoiceJson,
   }) => Stream.value('ok');
 
   @override
@@ -12941,6 +13201,165 @@ final class _FakeEmbeddingRuntimeClient
     await _blocker?.future;
     return _FakeEmbeddingSession();
   }
+
+  @override
+  void dispose() {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _ToolConstraintRuntimeClient
+    implements LiteRtLmRuntimeClientContract {
+  _ToolConstraintRuntimeClient({
+    required this.probeSupported,
+    required this.probeAnswer,
+    this.rendersMessages = false,
+  });
+
+  final bool probeSupported;
+  final bool probeAnswer;
+  final bool rendersMessages;
+  final List<(bool, String?)> engineInits = [];
+  final List<(String, String?)> probes = [];
+  final List<bool> conversationConstraints = [];
+  final List<String?> sentToolChoices = [];
+
+  @override
+  bool get supportsToolCallConstraintProbe => probeSupported;
+
+  @override
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) {
+    probes.add((toolsJson, toolChoiceJson));
+    return probeAnswer;
+  }
+
+  @override
+  bool get supportsMessageRendering => rendersMessages;
+
+  @override
+  bool get supportsFinishReasons => true;
+
+  @override
+  bool get supportsSamplingPenalties => false;
+
+  @override
+  bool get supportsThinkingBudget => false;
+
+  @override
+  bool get supportsJsonSchemaConstraints => false;
+
+  @override
+  bool get supportsJsonSchemaThinking => false;
+
+  @override
+  bool get supportsAsrBridge => false;
+
+  @override
+  String? get textLoraUnsupportedReason => 'unsupported';
+
+  @override
+  LiteRtLmNativeSettlement get nativeSettlement =>
+      LiteRtLmNativeSettlement.settled;
+
+  @override
+  LiteRtLmFinishReason? get lastFinishReason => LiteRtLmFinishReason.stop;
+
+  @override
+  LiteRtLmTurnUsage? get lastTurnUsage => null;
+
+  @override
+  int? resolveDefaultVisualTokenBudget(int preferredBudget) => null;
+
+  @override
+  void configureResponseThinkingTags({
+    required String startTag,
+    required String endTag,
+  }) {}
+
+  @override
+  ({bool vision, bool audio, bool speculativeDecoding})? bundleCapabilities(
+    String modelPath,
+  ) => (vision: false, audio: false, speculativeDecoding: false);
+
+  @override
+  Future<void> initialize({
+    required String modelPath,
+    String backend = 'gpu',
+    String? visionBackend,
+    String? audioBackend,
+    int maxTokens = 4096,
+    int outputTokens = 256,
+    int? prefillTokens,
+    int? maxNumImages,
+    String? cacheDir,
+    bool speculativeDecoding = true,
+    int minLogLevel = 3,
+    LiteRtLmActivationDataType? activationDataType,
+    int? prefillChunkSize,
+    bool? parallelFileSectionLoading,
+    String? dispatchLibDir,
+    int? numberOfThreads,
+    List<String>? selectedSignatures,
+  }) async {
+    engineInits.add((speculativeDecoding, visionBackend));
+  }
+
+  @override
+  void createConversation({
+    String? systemMessage,
+    String? promptTemplate,
+    List<Map<String, dynamic>>? messages,
+    List<Map<String, dynamic>>? tools,
+    Map<String, dynamic>? extraContext,
+    double temperature = 0.8,
+    int topK = 40,
+    double topP = 0.95,
+    int seed = 1,
+    bool npuBackend = false,
+    String? loraPath,
+    bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
+  }) {
+    conversationConstraints.add(toolCallConstraints);
+  }
+
+  @override
+  String renderMessageToString(Map<String, dynamic> message) => 'rendered';
+
+  @override
+  Stream<String> generateMessageJson(
+    String messageJson, {
+    Map<String, dynamic>? extraContext,
+    int? visualTokenBudget,
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+    int? thinkingTokenBudget,
+    String? jsonSchema,
+    String? toolChoiceJson,
+  }) {
+    sentToolChoices.add(toolChoiceJson);
+    return Stream.value('ok');
+  }
+
+  @override
+  List<int> tokenize(String text, {bool addSpecial = true}) => text.codeUnits;
+
+  @override
+  void cancel() {}
+
+  @override
+  LiteRtLmRuntimeMetrics readMetrics({required int wallMilliseconds}) =>
+      LiteRtLmRuntimeMetrics(
+        inputTokens: 0,
+        outputTokens: 0,
+        timeToFirstTokenSeconds: null,
+        initSeconds: null,
+        prefillTokensPerSecond: null,
+        decodeTokensPerSecond: null,
+        wallMilliseconds: wallMilliseconds,
+      );
 
   @override
   void dispose() {}

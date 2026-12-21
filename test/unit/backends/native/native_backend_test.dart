@@ -1279,6 +1279,10 @@ void main() {
           message.sendPort.send(
             LiteRtLmJsonSchemaAdmissionResponse(thinking: false),
           );
+        } else if (message is LiteRtLmToolConstraintProbeRequest) {
+          message.sendPort.send(
+            LiteRtLmToolConstraintProbeResponse(supported: false),
+          );
         } else if (message is LiteRtLmBundleCapabilitiesRequest) {
           message.sendPort.send(LiteRtLmBundleCapabilitiesResponse(null));
         } else if (message is LiteRtLmGenerationControlsRequest) {
@@ -1338,6 +1342,10 @@ void main() {
         } else if (message is LiteRtLmJsonSchemaPrepareRequest) {
           message.sendPort.send(
             LiteRtLmJsonSchemaAdmissionResponse(thinking: false),
+          );
+        } else if (message is LiteRtLmToolConstraintProbeRequest) {
+          message.sendPort.send(
+            LiteRtLmToolConstraintProbeResponse(supported: false),
           );
         } else if (message is LiteRtLmBundleCapabilitiesRequest) {
           message.sendPort.send(LiteRtLmBundleCapabilitiesResponse(null));

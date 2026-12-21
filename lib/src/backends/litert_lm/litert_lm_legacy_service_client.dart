@@ -1,4 +1,5 @@
 import '../../core/engine/litert_lm_npu_placement_report.dart';
+import '../../core/exceptions.dart';
 import '../../core/models/inference/model_params.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_runtime.dart';
@@ -26,6 +27,40 @@ typedef LiteRtLmServiceInitializer =
       required List<String> selectedSignatures,
     });
 
+/// Creates a conversation with optional tool-call constraints on the internal
+/// ABI-aware service boundary.
+typedef LiteRtLmServiceConversationCreator =
+    void Function({
+      String? systemMessage,
+      String? promptTemplate,
+      List<Map<String, dynamic>>? messages,
+      List<Map<String, dynamic>>? tools,
+      Map<String, dynamic>? extraContext,
+      double temperature,
+      int topK,
+      double topP,
+      int seed,
+      bool npuBackend,
+      String? loraPath,
+      bool jsonSchemaConstraints,
+      bool toolCallConstraints,
+    });
+
+/// Streams a structured message with optional per-turn `toolChoiceJson` on the
+/// internal ABI-aware service boundary.
+typedef LiteRtLmServiceMessageGenerator =
+    Stream<String> Function(
+      String messageJson, {
+      Map<String, dynamic>? extraContext,
+      int? visualTokenBudget,
+      int? maxOutputTokens,
+      double? repetitionPenalty,
+      double? presencePenalty,
+      int? thinkingTokenBudget,
+      String? jsonSchema,
+      String? toolChoiceJson,
+    });
+
 /// Keeps the public legacy client and its extension dispatch unchanged while
 /// adapting the worker service to a version-specific runtime boundary.
 final class LiteRtLmLegacyServiceClient
@@ -40,6 +75,11 @@ final class LiteRtLmLegacyServiceClient
     void Function()? clearNpuTurnPlacement,
     void Function(int)? seedNpuTurnIdFloor,
     LiteRtLmServiceInitializer? initializeWithSelectedSignatures,
+    bool Function()? supportsToolCallConstraintProbe,
+    bool Function(String toolsJson, {String? toolChoiceJson})?
+    probeToolCallConstraint,
+    LiteRtLmServiceConversationCreator? createConversationWithToolConstraints,
+    LiteRtLmServiceMessageGenerator? generateMessageJsonWithToolChoice,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
        _probeTextLora = probeTextLora,
        _readLastTurnUsage = readLastTurnUsage,
@@ -47,7 +87,12 @@ final class LiteRtLmLegacyServiceClient
            readNpuResolvedSettingsAbiUnsupportedReason,
        _clearNpuTurnPlacement = clearNpuTurnPlacement,
        _seedNpuTurnIdFloor = seedNpuTurnIdFloor,
-       _initializeWithSelectedSignatures = initializeWithSelectedSignatures;
+       _initializeWithSelectedSignatures = initializeWithSelectedSignatures,
+       _supportsToolCallConstraintProbe = supportsToolCallConstraintProbe,
+       _probeToolCallConstraint = probeToolCallConstraint,
+       _createConversationWithToolConstraints =
+           createConversationWithToolConstraints,
+       _generateMessageJsonWithToolChoice = generateMessageJsonWithToolChoice;
 
   final LiteRtLmRuntimeClient _client;
   final int? Function(int)? _resolveVisualTokenBudget;
@@ -57,6 +102,12 @@ final class LiteRtLmLegacyServiceClient
   final void Function()? _clearNpuTurnPlacement;
   final void Function(int)? _seedNpuTurnIdFloor;
   final LiteRtLmServiceInitializer? _initializeWithSelectedSignatures;
+  final bool Function()? _supportsToolCallConstraintProbe;
+  final bool Function(String toolsJson, {String? toolChoiceJson})?
+  _probeToolCallConstraint;
+  final LiteRtLmServiceConversationCreator?
+  _createConversationWithToolConstraints;
+  final LiteRtLmServiceMessageGenerator? _generateMessageJsonWithToolChoice;
 
   @override
   void configureResponseThinkingTags({
@@ -77,6 +128,16 @@ final class LiteRtLmLegacyServiceClient
       _client.supportsJsonSchemaConstraints;
   @override
   bool get supportsJsonSchemaThinking => _client.supportsJsonSchemaThinking;
+  @override
+  bool get supportsToolCallConstraintProbe =>
+      _supportsToolCallConstraintProbe?.call() ?? false;
+  @override
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+      _probeToolCallConstraint?.call(
+        toolsJson,
+        toolChoiceJson: toolChoiceJson,
+      ) ??
+      false;
   @override
   bool get supportsMessageRendering => _client.supportsMessageRendering;
   @override
@@ -203,20 +264,49 @@ final class LiteRtLmLegacyServiceClient
     bool npuBackend = false,
     String? loraPath,
     bool jsonSchemaConstraints = false,
-  }) => _client.createConversation(
-    systemMessage: systemMessage,
-    promptTemplate: promptTemplate,
-    messages: messages,
-    tools: tools,
-    extraContext: extraContext,
-    temperature: temperature,
-    topK: topK,
-    topP: topP,
-    seed: seed,
-    npuBackend: npuBackend,
-    loraPath: loraPath,
-    jsonSchemaConstraints: jsonSchemaConstraints,
-  );
+    bool toolCallConstraints = false,
+  }) {
+    final creator = _createConversationWithToolConstraints;
+    if (creator != null) {
+      creator(
+        systemMessage: systemMessage,
+        promptTemplate: promptTemplate,
+        messages: messages,
+        tools: tools,
+        extraContext: extraContext,
+        temperature: temperature,
+        topK: topK,
+        topP: topP,
+        seed: seed,
+        npuBackend: npuBackend,
+        loraPath: loraPath,
+        jsonSchemaConstraints: jsonSchemaConstraints,
+        toolCallConstraints: toolCallConstraints,
+      );
+      return;
+    }
+    if (toolCallConstraints) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM native tool-call constraints require a runtime exporting '
+        'tool-call constraint probe ABI 1 and optional_args_set_tool_choice.',
+      );
+    }
+    _client.createConversation(
+      systemMessage: systemMessage,
+      promptTemplate: promptTemplate,
+      messages: messages,
+      tools: tools,
+      extraContext: extraContext,
+      temperature: temperature,
+      topK: topK,
+      topP: topP,
+      seed: seed,
+      npuBackend: npuBackend,
+      loraPath: loraPath,
+      jsonSchemaConstraints: jsonSchemaConstraints,
+    );
+  }
+
   @override
   void setMinLogLevel(int level) => _client.setMinLogLevel(level);
   @override
@@ -249,16 +339,40 @@ final class LiteRtLmLegacyServiceClient
     double? presencePenalty,
     int? thinkingTokenBudget,
     String? jsonSchema,
-  }) => _client.generateMessageJson(
-    messageJson,
-    extraContext: extraContext,
-    visualTokenBudget: visualTokenBudget,
-    maxOutputTokens: maxOutputTokens,
-    repetitionPenalty: repetitionPenalty,
-    presencePenalty: presencePenalty,
-    thinkingTokenBudget: thinkingTokenBudget,
-    jsonSchema: jsonSchema,
-  );
+    String? toolChoiceJson,
+  }) {
+    final generator = _generateMessageJsonWithToolChoice;
+    if (generator != null) {
+      return generator(
+        messageJson,
+        extraContext: extraContext,
+        visualTokenBudget: visualTokenBudget,
+        maxOutputTokens: maxOutputTokens,
+        repetitionPenalty: repetitionPenalty,
+        presencePenalty: presencePenalty,
+        thinkingTokenBudget: thinkingTokenBudget,
+        jsonSchema: jsonSchema,
+        toolChoiceJson: toolChoiceJson,
+      );
+    }
+    if (toolChoiceJson != null) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM per-turn toolChoiceJson requires a runtime exporting '
+        'litert_lm_conversation_optional_args_set_tool_choice.',
+      );
+    }
+    return _client.generateMessageJson(
+      messageJson,
+      extraContext: extraContext,
+      visualTokenBudget: visualTokenBudget,
+      maxOutputTokens: maxOutputTokens,
+      repetitionPenalty: repetitionPenalty,
+      presencePenalty: presencePenalty,
+      thinkingTokenBudget: thinkingTokenBudget,
+      jsonSchema: jsonSchema,
+    );
+  }
+
   @override
   Future<LiteRtLmRuntimeResult> run({
     required String prompt,

@@ -69,6 +69,7 @@ export 'src/backends/backend.dart'
         BackendMultimodalImageTokenBudgetSupport,
         BackendMultimodalSupport,
         BackendNativeChatGeneration,
+        BackendNativeToolConstraintGeneration,
         BackendNextTokenScoring,
         BackendNextTokenScoringSupport,
         BackendPerfContextData,

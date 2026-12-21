@@ -417,6 +417,18 @@ abstract class BackendNativeChatGeneration {
   });
 }
 
+/// Optional native chat capability for probing whether the loaded model
+/// enforces native tool-call constraints for a specific tool set and choice.
+abstract class BackendNativeToolConstraintGeneration
+    implements BackendNativeChatGeneration {
+  /// Returns whether native constrained tool calling compiles for [tools]
+  /// and [toolChoice] on the currently loaded model.
+  Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+  });
+}
+
 /// Internal validation before Dart template rendering reads message roles.
 abstract class BackendChatMessageValidation {
   /// Whether this runtime must validate chat rather than fall back to a string.

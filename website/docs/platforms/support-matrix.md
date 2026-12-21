@@ -296,7 +296,7 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 | Operation observers | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `liteRtLm` | Yes; after a load, `runtime` is `liteRtLm` |
 | Multi-turn `ChatSession` | Yes | Yes | Yes | `LlamaBackend.withTextHistory()` or `LiteRtLmBackend.withTextHistory()` (existing defaults retain single-user-text): system/user/assistant text when the loaded runtime consumes `preface` and exposes `getHistory()` (`@litert-lm/core@0.21.0`), plus assistant tool calls and tool results when it also reads `preface.tools` (`supportsToolCalling`); final user or tool result message required; model/browser qualification is separate |
 | Deterministic session template time | `TemplateTimeChatSession`, Dart-rendered templates | Same Dart template path | Dart-side rendering only; runtime-owned template clock unchanged | No: runtime-owned clock; explicit template time rejected |
-| Tool calling | Yes | Yes | Yes, through the `LlamaEngine` parser; LiteRT-native constrained tool execution is not wired | Manual only, with `withTextHistory()` when the loaded runtime reads `preface.tools`: calls come from the runtime's `tool_calls`, checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; `ToolChoice.required` and tool-result `content` throw; default constructors report no tool calling |
+| Tool calling | Yes | Yes | Yes, through the `LlamaEngine` parser. `v0.21.0-3`+ constrains `ToolChoice.required` after a successful model/tool probe (for example Gemma 4 E2B on CPU). `auto` stays unconstrained. If the probe fails, Hermes-style templates such as Qwen3 throw `LlamaUnsupportedException` for `required`. Other templates can use a rendered prompt without native enforcement | Manual only, with `withTextHistory()` when the loaded runtime reads `preface.tools`: calls come from the runtime's `tool_calls`, checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; `ToolChoice.required` and tool-result `content` throw; default constructors report no tool calling |
 | Incomplete tool diagnostics | LFM raw `partialToolCalls` at reported length limits | Same parser when the runtime reports a length limit | Same Dart parser at reported length limits | Unqualified: calls come from the runtime's `tool_calls` |
 | Canonical JSON Schema tools | Supported subset and selected formats | Selected formats; lazy grammars require the `lazyGrammar` runtime probe | No | No |
 | Deferred tools (`deferLoading`, `toolReferences`) | Chat templates that render them, such as LFM3; see [deferred tools](../guides/tool-calling#deferred-tools) | Same Dart template check | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` |
@@ -369,7 +369,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-2` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-2` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -381,7 +381,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.2.0-2` and
-`litert-lm-native` tag `v0.21.0-2` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-3` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0-2`
 XCFramework.
@@ -389,8 +389,9 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-published native v0.21.0-2 (owner `a37a1572` / upstream `a38b9962`) with C API 1.2.0.
-The v0.21.0-2 bundles omit the removed Gemma FST provider. Android arm64
+published native v0.21.0-3 (owner `568cac5b` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-3 bundles omit the removed Gemma FST provider and export tool-call
+constraint probe ABI 1. Android arm64
 and x64 are built for API 28. The pinned runtime loads and runs the
 full Qwen3-0.6B CPU chat profile on an Android 10 (API 29) arm64 emulator.
 [Android 10 verification](https://github.com/leehack/llamadart/issues/2874#issuecomment-7881490477).

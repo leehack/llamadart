@@ -447,6 +447,7 @@ void main() {
       'BackendMultimodalImageTokenBudgetSupport',
       'BackendMultimodalSupport',
       'BackendNativeChatGeneration',
+      'BackendNativeToolConstraintGeneration',
       'BackendNextTokenScoring',
       'BackendNextTokenScoringSupport',
       'BackendPerfContextData',

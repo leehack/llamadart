@@ -693,8 +693,16 @@ argument shapes without explaining their meaning to the model. Inspect
 your system instruction or use a template with native tool support.
 
 `ToolChoice.none` disables the fallback tool instruction and tool grammar for
-these templates. Backend restrictions still apply: in particular, this
-fallback does not add grammar enforcement to LiteRT-LM. See
+these templates. On native LiteRT-LM `v0.21.0-3`+, `ToolChoice.required`
+uses native constraints when the loaded model's processor compiles them for
+the requested tools, as Gemma 4 E2B can. `ToolChoice.auto` uses
+unconstrained decoding. `(await engine.capabilities).supportsConstrainedToolCalling`
+reports whether a canonical single-tool `required` probe succeeds. If the
+request's probe fails, Hermes-style templates (including Qwen3) throw
+`LlamaUnsupportedException` for `required`. Other templates can use their
+rendered-prompt fallback without native enforcement.
+`ToolDefinition.fromJsonSchema` remains unsupported on LiteRT-LM because
+LLGuidance compiles only a parameter subset. See
 [Chat templates and output parsing](./chat-template-and-parsing) for runtime
 routing and [model families](../getting-started/model-families) for formats.
 

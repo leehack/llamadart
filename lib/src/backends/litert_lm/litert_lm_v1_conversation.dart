@@ -54,11 +54,13 @@ final class LiteRtLmV1Conversation {
       _runtime._validateMediaMessages(jsonDecode(history) as List);
     }
     _schemaEnabled = options.jsonSchemaConstraints;
+    _toolCallConstraints = options.toolCallConstraints;
     _schemaThinking =
         _schemaEnabled &&
         _thinkingExtraContext != null &&
         (jsonDecode(_thinkingExtraContext) as Map)['enable_thinking'] == true;
     if (_schemaEnabled) _V1JsonSchema(_runtime).requireSupport();
+    if (_toolCallConstraints) _V1ToolConstraints(_runtime).requireSupport();
     final library = _runtime._library;
     for (final symbol in _symbols) {
       if (!library.providesSymbol(symbol)) {
@@ -149,7 +151,7 @@ final class LiteRtLmV1Conversation {
       _runtime._check(
         _runtime._library.lookupFunction<_SetBoolN, _SetBoolD>(
           'litert_lm_conversation_config_set_enable_constrained_decoding',
-        )(config, false),
+        )(config, _toolCallConstraints),
         'set_enable_constrained_decoding',
       );
       if (_schemaEnabled) {
@@ -200,6 +202,7 @@ final class LiteRtLmV1Conversation {
   bool _quarantined = false;
   legacy.LiteRtLmRuntimeMetrics? _releasedMetrics;
   late final bool _schemaEnabled;
+  late final bool _toolCallConstraints;
   late final bool _schemaThinking;
 
   /// Only a final callback followed by successful native drain settles a turn.
@@ -323,6 +326,11 @@ final class LiteRtLmV1Conversation {
     if (settings?.jsonSchema != null && !_schemaEnabled) {
       throw LlamaUnsupportedException(
         'Create the C API 1.0 conversation with jsonSchemaConstraints before sending a schema.',
+      );
+    }
+    if (settings?.toolChoiceJson != null && !_toolCallConstraints) {
+      throw LlamaUnsupportedException(
+        'Create the C API 1.0 conversation with toolCallConstraints before sending toolChoiceJson.',
       );
     }
     settings?._validate(_runtime, extraContext: extraContext);

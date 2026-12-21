@@ -3494,6 +3494,35 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'litert-lm-tool-constraints',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Verify probe-gated native tool-call constraints on Gemma 4 E2B and Qwen3 with --backend cpu or gpu.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '-j',
+            '1',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/litert_lm_tool_constraints_e2e_test.dart',
+          ],
+          environment: {
+            'LITERT_LM_MODEL': context.modelPath ?? '',
+            'LITERT_LM_BACKEND': context.backend,
+          },
+          description: 'Probe-gated native tool-call constraints and fallback',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'litert-lm-chat-features-smoke',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -4638,6 +4667,7 @@ Future<LocalE2eResult> runLocalE2e(
     );
   }
   if ((scenario.name == 'litert-lm-json-schema' ||
+          scenario.name == 'litert-lm-tool-constraints' ||
           scenario.name == 'chat-app-litert-json-schema') &&
       parsed.modelPath == null) {
     return LocalE2eResult(
@@ -4663,6 +4693,7 @@ Future<LocalE2eResult> runLocalE2e(
     }
   }
   if ((scenario.name == 'litert-lm-json-schema' ||
+          scenario.name == 'litert-lm-tool-constraints' ||
           scenario.name == 'chat-app-litert-json-schema') &&
       (!parsed.backendProvided ||
           (parsed.backend != 'cpu' && parsed.backend != 'gpu'))) {
@@ -4988,6 +5019,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-media-preservation' ||
           scenario.name == 'litert-lm-utility-preservation' ||
           scenario.name == 'litert-lm-json-schema' ||
+          scenario.name == 'litert-lm-tool-constraints' ||
           scenario.name == 'litert-lm-multimodal-embedding' ||
           scenario.name == 'litert-lm-web-text-history' ||
           scenario.name == 'litert-lm-web-tool-calling' ||

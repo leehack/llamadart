@@ -49,6 +49,7 @@ import 'litert_lm_legacy_service_client.dart';
 import 'litert_lm_sampler_params.dart';
 import 'litert_lm_speculative_options.dart';
 import 'litert_lm_tensor_npu_guard.dart';
+import 'litert_lm_v1_runtime.dart';
 
 const int _gemma4DefaultVisualTokenBudget = 280;
 const int _functionGemmaModelType = 3;
@@ -223,6 +224,12 @@ class LiteRtLmService {
        _injectedFinishReasonProbe = runtimeClientFactory == null
            ? null
            : (() => runtimeClientFactory().supportsFinishReasons),
+       _injectedToolCallConstraintProbe = runtimeClientFactory != null
+           ? (() => runtimeClientFactory().supportsToolCallConstraintProbe)
+           : clientFactory != null
+           ? (() => false)
+           : null,
+       _runtimeLibraryPath = runtimeLibraryPath,
        _readBundleCapabilities =
            readBundleCapabilities ??
            ((modelPath) => runtimeClientFactory == null
@@ -259,7 +266,9 @@ class LiteRtLmService {
   final LiteRtLmBundleTextSignaturesReader _readBundleTextSignatures;
   final bool _compactGpuSignatures;
   final String? _finishReasonProbeLibraryPath;
+  final String? _runtimeLibraryPath;
   final bool Function()? _injectedFinishReasonProbe;
+  final bool Function()? _injectedToolCallConstraintProbe;
   final Directory? _linkParentDirectory;
   final LiteRtLmLinkCreator? _createLink;
   final bool _useTempCacheDir;
@@ -341,6 +350,7 @@ class LiteRtLmService {
   ({List<int> tokens, String text, bool plainText})? _startToken;
   ({bool penalties, bool thinkingBudget})? _runtimeGenerationControls;
   bool? _runtimeFinishReasons;
+  bool? _runtimeToolCallConstraintProbe;
   BackendGenerationLimit? _lastGenerationLimit;
   LlamaGenerationUsage? _lastGenerationUsage;
   bool? _bundleDeclaresThinkingChannel;
@@ -948,6 +958,85 @@ class LiteRtLmService {
     speculativeDecoding: params.isSpeculativeDecodingEnabled,
   );
 
+  bool _supportsToolCallConstraintProbe() {
+    final active = _client;
+    if (active != null) return active.supportsToolCallConstraintProbe;
+    final injected = _injectedToolCallConstraintProbe;
+    if (injected != null) return injected();
+    return _runtimeToolCallConstraintProbe ??=
+        createLiteRtLmSelectedServiceClient(
+          libraryPath: _runtimeLibraryPath,
+          npuDispatchResolver: _npuDispatchResolver,
+        ).supportsToolCallConstraintProbe;
+  }
+
+  String? _encodeValidToolConstraintProbe(
+    List<Map<String, dynamic>> tools, {
+    required String toolChoiceJson,
+  }) {
+    final String toolsJson;
+    try {
+      toolsJson = jsonEncode(tools);
+    } on Object {
+      return null;
+    }
+    return isValidLiteRtLmToolConstraintProbeInput(
+          toolsJson,
+          toolChoiceJson: toolChoiceJson,
+        )
+        ? toolsJson
+        : null;
+  }
+
+  /// Probes whether the loaded LiteRT-LM model compiles native tool-call
+  /// constraints for [tools] and [toolChoice].
+  Future<bool> probeNativeToolCallConstraints({
+    required List<Map<String, dynamic>> tools,
+    required ToolChoice toolChoice,
+  }) async {
+    _requireConversationEngine();
+    if (toolChoice == ToolChoice.none || tools.isEmpty) {
+      return false;
+    }
+    if (!_supportsToolCallConstraintProbe()) {
+      return false;
+    }
+    final toolChoiceJson = switch (toolChoice) {
+      ToolChoice.auto => '"auto"',
+      ToolChoice.required => '"required"',
+      ToolChoice.none => null,
+    };
+    if (toolChoiceJson == null) return false;
+    final toolsJson = _encodeValidToolConstraintProbe(
+      tools,
+      toolChoiceJson: toolChoiceJson,
+    );
+    if (toolsJson == null) {
+      return false;
+    }
+    if (nativeSettlement != LiteRtLmNativeSettlement.settled) {
+      throw LlamaStateException(
+        'Settle LiteRT-LM native work before probing tool-call constraints.',
+      );
+    }
+    _cancelRequested = false;
+    final client = _client ?? await _ensureClientForRuntime();
+    if (_cancelRequested) return false;
+    return client.probeToolCallConstraint(
+      toolsJson,
+      toolChoiceJson: toolChoiceJson,
+    );
+  }
+
+  UnsupportedError _requiredToolChoiceUnsupportedError() => UnsupportedError(
+    'LiteRtLmBackend native chat generation does not expose '
+    'ToolChoice.required enforcement. Use LlamaEngine.create so a '
+    'compatible template can select its rendered-prompt fallback. For '
+    'Hermes/Qwen, use ToolChoice.auto only when best-effort tool calling '
+    'is acceptable, or use a grammar-capable backend such as llama.cpp '
+    'for required tool calls.',
+  );
+
   Stream<List<int>> _generateChat(
     int contextHandle,
     List<LlamaChatMessage> messages,
@@ -976,15 +1065,22 @@ class LiteRtLmService {
         'as the active turn.',
       );
     }
+    const requiredChoiceJson = '"required"';
+    final nativeTools = _nativeToolsFor(toolChoice, tools);
+    String? requiredToolsJson;
     if (toolChoice == ToolChoice.required) {
-      throw UnsupportedError(
-        'LiteRtLmBackend native chat generation does not expose '
-        'ToolChoice.required enforcement. Use LlamaEngine.create so a '
-        'compatible template can select its rendered-prompt fallback. For '
-        'Hermes/Qwen, use ToolChoice.auto only when best-effort tool calling '
-        'is acceptable, or use a grammar-capable backend such as llama.cpp '
-        'for required tool calls.',
+      if (nativeTools == null ||
+          jsonSchema != null ||
+          !_supportsToolCallConstraintProbe()) {
+        throw _requiredToolChoiceUnsupportedError();
+      }
+      requiredToolsJson = _encodeValidToolConstraintProbe(
+        nativeTools,
+        toolChoiceJson: requiredChoiceJson,
       );
+      if (requiredToolsJson == null) {
+        throw _requiredToolChoiceUnsupportedError();
+      }
     }
     if (parallelToolCalls) {
       throw UnsupportedError(
@@ -1019,7 +1115,15 @@ class LiteRtLmService {
     }
     final backend =
         _activeBackend ?? _backendNameFor(_modelParams ?? const ModelParams());
-    final nativeTools = _nativeToolsFor(toolChoice, tools);
+    if (requiredToolsJson != null &&
+        (!client.supportsToolCallConstraintProbe ||
+            !client.probeToolCallConstraint(
+              requiredToolsJson,
+              toolChoiceJson: requiredChoiceJson,
+            ))) {
+      throw _requiredToolChoiceUnsupportedError();
+    }
+    final useToolCallConstraints = requiredToolsJson != null;
     final loraPath = _activeTextLoraPath();
     final extraContext = _nativeExtraContext(
       chatTemplateKwargs: chatTemplateKwargs,
@@ -1050,6 +1154,7 @@ class LiteRtLmService {
           npuBackend: backend == 'npu',
           loraPath: loraPath,
           jsonSchemaConstraints: jsonSchema != null,
+          toolCallConstraints: seeded && useToolCallConstraints,
         );
     if (promptTemplate == null) {
       _createBundleTemplateConversation(
@@ -1079,6 +1184,7 @@ class LiteRtLmService {
         client.generateMessageJson(
           activeMessageJson,
           jsonSchema: jsonSchema,
+          toolChoiceJson: useToolCallConstraints ? requiredChoiceJson : null,
           visualTokenBudget: maxNumImages == null
               ? null
               : client.resolveDefaultVisualTokenBudget(
