@@ -463,9 +463,10 @@ runs Qwen3 0.6B; the Gemma 4 bundles do not load on CPU.
 LiteRT-LM Web rejects `ToolChoice.required`, `parallelToolCalls`, tool-result
 `content`, media and user/system thinking parts, a final
 assistant/system message, custom templates (including an empty override),
-`enableThinking: false`, template kwargs, explicit template clocks and native-only
-`liteRtLm*` controls. Default thinking remains the model's behavior; no template
-replacement or thinking-budget support is implied. Raw `generate` wraps the
+template kwargs, explicit template clocks and native-only `liteRtLm*` controls.
+The text-history factories support [turning off thinking](./generation-and-streaming#turn-off-thinking-on-litert-lm-web)
+on runtimes that read the thinking config. Thinking budgets are unavailable.
+Raw `generate` wraps the
 prompt in one user turn of the bundle's template
 ([#1863](https://github.com/leehack/llamadart/issues/1863)). Low-level `backend.applyChatTemplate` accepts one user message only; use
 `engine.create` for structured history. The default constructors report no

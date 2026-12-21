@@ -10,11 +10,12 @@ const _usage = '''
 usage: litert_text_history_web_e2e.dart [-h] --model-path MODEL_PATH
                                         [--backend {cpu,gpu}]
                                         [--browser {chrome,safari}]
-                                        [--suite {speculative,text-history,tool-calling,truncation}]
+                                        [--suite {speculative,text-history,thinking,tool-calling,truncation}]
                                         [--expect-unsupported EXPECT_UNSUPPORTED]''';
 
 const _suites = {
   'text-history': ('text_history', 'LITERT_TEXT_HISTORY_INPUT'),
+  'thinking': ('thinking', 'LITERT_THINKING_INPUT'),
   'tool-calling': ('tool_calling', 'LITERT_TOOLS_INPUT'),
   'truncation': ('truncation', 'LITERT_TRUNCATION_INPUT'),
   'speculative': ('speculative', 'LITERT_SPECULATIVE_INPUT'),
@@ -33,7 +34,7 @@ options:
   --model-path MODEL_PATH
   --backend {cpu,gpu}
   --browser {chrome,safari}
-  --suite {speculative,text-history,tool-calling,truncation}
+  --suite {speculative,text-history,thinking,tool-calling,truncation}
   --expect-unsupported EXPECT_UNSUPPORTED''',
     names: ['model-path', 'backend', 'browser', 'suite', 'expect-unsupported'],
     required: ['model-path'],
@@ -123,6 +124,7 @@ Future<int> runLiteRtWebSuite({
       'test',
       '-p',
       platform,
+      if (suite == 'thinking') ...['-r', 'expanded'],
       '--run-skipped',
       '-t',
       'local-only',
