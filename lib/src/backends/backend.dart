@@ -435,16 +435,40 @@ typedef BackendToolConstraintTurn = ({
   GenerationParams params,
 });
 
-/// Internal extension for runtimes whose engine configuration depends on the
-/// turn being probed.
-abstract class BackendNativeToolConstraintTurnProbe
-    implements BackendNativeToolConstraintGeneration {
-  @override
-  Future<bool> supportsNativeToolCallConstraints({
-    required List<ToolDefinition> tools,
-    required ToolChoice toolChoice,
-    BackendToolConstraintTurn? turn,
-  });
+/// Internal probe that can select the engine for a specific chat turn.
+typedef NativeToolConstraintTurnProbe =
+    Future<bool> Function({
+      required List<ToolDefinition> tools,
+      required ToolChoice toolChoice,
+      required BackendToolConstraintTurn turn,
+    });
+
+final _nativeToolConstraintTurnProbes =
+    Expando<NativeToolConstraintTurnProbe>();
+
+/// Registers turn-aware probing without changing the public backend SPI.
+void registerNativeToolConstraintTurnProbe(
+  BackendNativeToolConstraintGeneration backend,
+  NativeToolConstraintTurnProbe probe,
+) {
+  _nativeToolConstraintTurnProbes[backend] = probe;
+}
+
+/// Probes on the turn's engine when the backend supports selecting it.
+Future<bool> probeNativeToolCallConstraints(
+  BackendNativeToolConstraintGeneration backend, {
+  required List<ToolDefinition> tools,
+  required ToolChoice toolChoice,
+  BackendToolConstraintTurn? turn,
+}) {
+  final probe = _nativeToolConstraintTurnProbes[backend];
+  if (probe != null && turn != null) {
+    return probe(tools: tools, toolChoice: toolChoice, turn: turn);
+  }
+  return backend.supportsNativeToolCallConstraints(
+    tools: tools,
+    toolChoice: toolChoice,
+  );
 }
 
 /// Internal validation before Dart template rendering reads message roles.

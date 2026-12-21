@@ -50,7 +50,7 @@ class LiteRtLmBackend
         BackendMultimodalEmbeddings,
         BackendStatePersistenceSupport,
         BackendNativeChatGeneration,
-        BackendNativeToolConstraintTurnProbe,
+        BackendNativeToolConstraintGeneration,
         BackendJsonSchemaThinkingChatGeneration,
         BackendDartLogLevel {
   // Native callbacks can outlive a failed Dart request. Retained workers keep
@@ -132,6 +132,10 @@ class LiteRtLmBackend
        _workerEntryPoint = workerEntryPoint ?? liteRtLmWorkerEntry {
     registerGenerationLimitReporter(this, _generationLimits);
     registerRuntimePromptTokenizer(this, _RuntimePromptTokenizer(this));
+    registerNativeToolConstraintTurnProbe(
+      this,
+      _probeNativeToolCallConstraints,
+    );
     if (initialSendPort != null) {
       _sendPort = initialSendPort;
       _isReady = true;
@@ -478,6 +482,11 @@ class LiteRtLmBackend
 
   @override
   Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+  }) => _probeNativeToolCallConstraints(tools: tools, toolChoice: toolChoice);
+
+  Future<bool> _probeNativeToolCallConstraints({
     required List<ToolDefinition> tools,
     required ToolChoice toolChoice,
     BackendToolConstraintTurn? turn,
