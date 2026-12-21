@@ -124,11 +124,12 @@ Key format-specific behavior and exceptions:
   `<think>`, Gemma 4's thought channel, or Mistral's `[THINK]`, the parser
   returns reasoning separately from the reply. See
   [Text generation and streaming](../guides/generation-and-streaming).
-- **Apertus v1.5:** The `apertus15` format is template-tested against llama.cpp
-  v1.1.1 for text, reasoning, tool calls, and JSON responses. Text GGUF
-  conversion and device execution are tracked in
-  [#2581](https://github.com/leehack/llamadart/issues/2581). Image, audio,
-  and Web execution have separate qualification requirements.
+- **Apertus v1.5:** The 8B Q4_K_M text GGUF passed chat with thinking on and
+  off, streamed legacy tool calls, and stop-token and output-vocabulary
+  checks on macOS arm64 CPU and Metal. The 70B checkpoint and browser
+  execution remain unqualified. Image and audio input are outside the pinned
+  runtime's Apertus support.
+  [Tested artifact and cases](../maintainers/feature-validation#native-apertus-v15-text-chat).
 - **Qwen3.5 `.litertlm` bundles:** These bundles render their own embedded chat
   template ([#1134](https://github.com/leehack/llamadart/issues/1134)), so
   `ModelParams.chatTemplate` is ignored for them. The `Qwen3.5-0.8B_int8`,
