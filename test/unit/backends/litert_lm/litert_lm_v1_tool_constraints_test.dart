@@ -21,6 +21,7 @@ void main() {
     'set_tool_choice': '-DOMIT_OPTIONAL_ARGS_SET_TOOL_CHOICE',
     'args_create': '-DOMIT_TURN_CREATE',
     'args_delete': '-DOMIT_TURN_DELETE',
+    'clear_last_error': '-DOMIT_CLEAR_LAST_ERROR',
     'abi_0': '-DTOOL_CONSTRAINT_PROBE_ABI=0',
     'abi_2': '-DTOOL_CONSTRAINT_PROBE_ABI=2',
   };
@@ -132,6 +133,26 @@ void main() {
       runtime.dispose();
     });
   }
+
+  test('a failed probe leaves no error for a later native failure', () {
+    final runtime = loaded();
+    addTearDown(runtime.dispose);
+    writeInt(library, 'set_tool_constraint_probe_status', 3);
+    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+
+    // Stage 10 fails the response read without writing a native error.
+    writeInt(library, 'fail', 10);
+    expect(
+      () => runtime.generateText('hello'),
+      throwsA(
+        isA<LlamaModelException>().having(
+          (error) => error.message,
+          'message',
+          'responses_get_response_text_at failed: LiteRT-LM reported INTERNAL (13).',
+        ),
+      ),
+    );
+  });
 
   for (final entry in omitFlags.keys) {
     test('skew variant $entry reports unsupported and never probes', () {
