@@ -1650,6 +1650,49 @@ measure job duration after runner assignment. Both macOS shards must finish
 within 10 minutes, and each host shard may take up to two minutes longer than
 the longest Linux VM shard.
 
+## LiteRT-LM Android per-request usage
+
+`chat-app-litert-usage` exercises the published Android arm64 usage ABI with
+`gemma-4-E2B-it.litertlm` (2,588,147,712 bytes, SHA-256
+`181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`). It runs
+explicit CPU and GPU cases. The test checks usage on a completed turn, prompt
+counts with zero, one and two history pairs, a 128-token output cap against
+visible retokenization, and null usage on early cancellation followed by a
+successful reset and new turn.
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario chat-app-litert-usage \
+  --device <android> --model-path <device-path-to-model.litertlm> --dry-run
+```
+
+For exact-artifact qualification, follow the
+[DDP procedure](cross_platform_validation.md#developer-device-platform-setup-submission-and-collection).
+Build debug instrumentation for `integration_test/litert_lm_usage_e2e_test.dart`
+from `example/chat_app`. Use `LLAMADART_ANDROID_QUALIFICATION_STAGE` with an
+empty staging directory to preserve the shipped native libraries in the app
+APK. Compare the APK's arm64 `libLiteRtLm.so` and `libwebgpu_dawn.so` digests
+with the published archive before submitting. Omit the `LITERT_LM_MODEL`
+define for DDP and submit the matched APK pair using `MainActivityTest`.
+Push the model to `/data/local/tmp/llamadart-validation-model.litertlm` and
+pass `validationStageModelName`, `validationStageModelSha256` and
+`validationStageModelBytes` as instrumentation options. Instrumentation
+copies the model to the app's files directory and the Dart test checks its
+digest before opening it.
+
+Retain the APK and library digests, the DDP session and the raw Android logs.
+Grade the `LITERT_USAGE` records for each requested backend and confirm GPU
+selection in the native log. A CPU fallback does not qualify GPU usage.
+
+The [v0.21.0-3 DDP run](https://console.cloud.google.com/storage/browser/llamadart-cuda-qa-20260916-devicerun/automation/sessions/session-8736b85a-4d97-4de6-82ff-24136b9d2e28/)
+passed on Pixel 9 Pro (`caiman-35`), Galaxy S24 (`e1q-36`) and Pixel 11 Pro
+(`grizzly-37`) on both CPU and OpenCL. All six device/backend combinations
+recorded the expected prompt and completion counts, positive first-text time,
+null usage on early cancellation, and fresh usage after reset. The APK used
+llamadart source `6222be84380dd6e7d2f64e205baab1e0531e5d95` with the usage
+test and matched the published Android arm64 archive (SHA-256
+`4c19d39846d246237ed86fd4407b283076d444d48d56f5bd66a95203c28a1af2`) for both
+`libLiteRtLm.so` and `libwebgpu_dawn.so`.
+
 ## LiteRT-LM Web text history
 
 `litert-lm-web-text-history` serves an existing local model on loopback port
