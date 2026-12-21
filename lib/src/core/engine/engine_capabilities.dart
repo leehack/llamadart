@@ -109,12 +109,12 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// trigger.
   final bool supportsToolCalling;
 
-  /// Whether tool calling is enforced by native grammar or constrained
-  /// decoding for `ToolChoice.auto` and `ToolChoice.required`.
+  /// Whether the backend can constrain decoding for `ToolChoice.required`.
   ///
   /// True when [supportsToolCalling] and [supportsGrammar] are true. On
   /// native LiteRT-LM `v0.21.0-3`+ runtimes, probes a canonical single-tool
-  /// request for both `auto` and `required` against the loaded model.
+  /// request for `required` against the loaded model. `ToolChoice.auto` uses
+  /// unconstrained decoding on LiteRT-LM.
   /// `ToolDefinition.fromJsonSchema` tools remain unsupported on LiteRT-LM.
   final bool supportsConstrainedToolCalling;
 

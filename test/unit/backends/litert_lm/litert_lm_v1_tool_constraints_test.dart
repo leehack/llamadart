@@ -12,6 +12,8 @@ import 'package:test/test.dart';
 void main() {
   late Directory directory;
   late DynamicLibrary library;
+  late DynamicLibrary callbackSkew;
+  late DynamicLibrary reusedEngineAddress;
   final variants = <String, DynamicLibrary>{};
   const omitFlags = <String, String>{
     'probe_abi': '-DOMIT_TOOL_CONSTRAINT_PROBE_ABI',
@@ -63,6 +65,11 @@ void main() {
     }
 
     library = await build('full');
+    callbackSkew = await build('callback_skew', '-DPROXY_ABI=1');
+    reusedEngineAddress = await build(
+      'reused_address',
+      '-DREUSE_ENGINE_ADDRESS',
+    );
     for (final entry in omitFlags.entries) {
       variants[entry.key] = await build(entry.key, entry.value);
     }
@@ -146,7 +153,7 @@ void main() {
     });
   }
 
-  test('memoizes per (engine, tools, choice) and clears on reload/dispose', () {
+  test('memoizes by tool definitions and choice on a loaded engine', () {
     final runtime = loaded();
     expect(
       runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
@@ -173,18 +180,43 @@ void main() {
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 3);
 
+    runtime.dispose();
+    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+  });
+
+  test('probes again when a replacement engine reuses the old address', () {
+    final runtime = loaded(reusedEngineAddress);
+    addTearDown(() {
+      runtime.dispose();
+      expect(readInt(reusedEngineAddress, 'live'), 0);
+    });
+    final lastEngine = reusedEngineAddress
+        .lookupFunction<IntPtr Function(), int Function()>(
+          'fixture_tool_constraint_last_engine',
+        );
+    expect(runtime.probeToolCallConstraint(validWrapped), isTrue);
+    final firstAddress = lastEngine();
+    expect(firstAddress, isNot(0));
+
     runtime.loadConfigured(
-      '/secret/model.litertlm',
+      '/secret/replacement.litertlm',
       const LiteRtLmV1EngineSettings(),
     );
-    expect(
-      runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
-      isTrue,
-    );
-    expect(readInt(library, 'tool_constraint_probe_count'), 4);
-    runtime.dispose();
-
+    writeInt(reusedEngineAddress, 'set_tool_constraint_probe_status', 12);
     expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+    expect(readInt(reusedEngineAddress, 'tool_constraint_probe_count'), 2);
+    expect(lastEngine(), firstAddress);
+  });
+
+  test('client refuses the probe when the callback ABI is unsupported', () {
+    final runtime = LiteRtLmV1Runtime(callbackSkew);
+    addTearDown(runtime.dispose);
+    final client = LiteRtLmV1RuntimeClient(callbackSkew);
+    addTearDown(client.dispose);
+    expect(runtime.supportsToolCallConstraintProbe, isTrue);
+    expect(client.supportsToolCallConstraintProbe, isFalse);
+    expect(client.probeToolCallConstraint(validWrapped), isFalse);
+    expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
   });
 
   for (final invalidTools in <String>[

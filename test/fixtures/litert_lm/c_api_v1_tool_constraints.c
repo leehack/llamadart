@@ -1,4 +1,27 @@
+#ifdef REUSE_ENGINE_ADDRESS
+#define litert_lm_engine_create fixture_base_engine_create
+#define litert_lm_engine_delete fixture_base_engine_delete
+#endif
 #include "c_api_v1_client.c"
+
+#ifdef REUSE_ENGINE_ADDRESS
+#undef litert_lm_engine_create
+#undef litert_lm_engine_delete
+
+// Use one address for both engine lifetimes so stale memo entries collide.
+int litert_lm_engine_create(void *settings, void **out) {
+  static int engine;
+  assert(settings);
+  *out = &engine;
+  ++live;
+  return 0;
+}
+
+void litert_lm_engine_delete(void *engine) {
+  assert(engine);
+  --live;
+}
+#endif
 
 #ifndef TOOL_CONSTRAINT_PROBE_ABI
 #define TOOL_CONSTRAINT_PROBE_ABI 1

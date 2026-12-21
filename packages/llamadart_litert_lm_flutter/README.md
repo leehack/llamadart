@@ -79,8 +79,8 @@ rotation did not rerun it (NOT_RUN). Gemma 4 E2B was not run on iPhone SE 3
 because its 2,098 MB app limit was below the model's 2.59 GB size.
 LiteRT-LM `v0.20.2` includes the upstream Metal 31-buffer limit patch. The
 owner reproduced the fix in a macOS source build using the native Metal
-delegate. Packaged macOS builds use WebGPU on Metal. Gemma 4 E2B GPU on
-physical iOS devices remains `NOT_RUN` at the `v0.21.0-2` pin.
+delegate. Packaged macOS builds use WebGPU on Metal. At `v0.21.0-2`,
+Gemma 4 E2B GPU on physical iOS devices was `NOT_RUN`.
 See the [owner qualification](https://github.com/leehack/litert-lm-native/blob/8e479bcf/docs/v0202_qualification.md).
 Results and pins:
 [llamadart#2871](https://github.com/leehack/llamadart/issues/2871); open rows:

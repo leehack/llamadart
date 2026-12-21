@@ -1014,8 +1014,13 @@ class LiteRtLmService {
     if (toolsJson == null) {
       return false;
     }
+    if (nativeSettlement != LiteRtLmNativeSettlement.settled) {
+      throw LlamaStateException(
+        'Settle LiteRT-LM native work before probing tool-call constraints.',
+      );
+    }
     _cancelRequested = false;
-    final client = await _ensureClientForGeneration(const GenerationParams());
+    final client = _client ?? await _ensureClientForRuntime();
     if (_cancelRequested) return false;
     return client.probeToolCallConstraint(
       toolsJson,
@@ -1060,17 +1065,20 @@ class LiteRtLmService {
         'as the active turn.',
       );
     }
+    const requiredChoiceJson = '"required"';
+    final nativeTools = _nativeToolsFor(toolChoice, tools);
+    String? requiredToolsJson;
     if (toolChoice == ToolChoice.required) {
-      final precheckTools = _nativeToolsFor(toolChoice, tools);
-      if (precheckTools == null ||
-          precheckTools.isEmpty ||
+      if (nativeTools == null ||
           jsonSchema != null ||
-          !_supportsToolCallConstraintProbe() ||
-          _encodeValidToolConstraintProbe(
-                precheckTools,
-                toolChoiceJson: '"required"',
-              ) ==
-              null) {
+          !_supportsToolCallConstraintProbe()) {
+        throw _requiredToolChoiceUnsupportedError();
+      }
+      requiredToolsJson = _encodeValidToolConstraintProbe(
+        nativeTools,
+        toolChoiceJson: requiredChoiceJson,
+      );
+      if (requiredToolsJson == null) {
         throw _requiredToolChoiceUnsupportedError();
       }
     }
@@ -1107,35 +1115,15 @@ class LiteRtLmService {
     }
     final backend =
         _activeBackend ?? _backendNameFor(_modelParams ?? const ModelParams());
-    final nativeTools = _nativeToolsFor(toolChoice, tools);
-    var useToolCallConstraints = false;
-    String? turnToolChoiceJson;
-    if (jsonSchema == null &&
-        nativeTools != null &&
-        nativeTools.isNotEmpty &&
-        toolChoice != ToolChoice.none) {
-      final desiredChoiceJson = toolChoice == ToolChoice.required
-          ? '"required"'
-          : '"auto"';
-      final toolsJson = _encodeValidToolConstraintProbe(
-        nativeTools,
-        toolChoiceJson: desiredChoiceJson,
-      );
-      final supported =
-          toolsJson != null &&
-          client.supportsToolCallConstraintProbe &&
-          client.probeToolCallConstraint(
-            toolsJson,
-            toolChoiceJson: desiredChoiceJson,
-          );
-      if (toolChoice == ToolChoice.required && !supported) {
-        throw _requiredToolChoiceUnsupportedError();
-      }
-      if (supported) {
-        useToolCallConstraints = true;
-        turnToolChoiceJson = desiredChoiceJson;
-      }
+    if (requiredToolsJson != null &&
+        (!client.supportsToolCallConstraintProbe ||
+            !client.probeToolCallConstraint(
+              requiredToolsJson,
+              toolChoiceJson: requiredChoiceJson,
+            ))) {
+      throw _requiredToolChoiceUnsupportedError();
     }
+    final useToolCallConstraints = requiredToolsJson != null;
     final loraPath = _activeTextLoraPath();
     final extraContext = _nativeExtraContext(
       chatTemplateKwargs: chatTemplateKwargs,
@@ -1196,7 +1184,7 @@ class LiteRtLmService {
         client.generateMessageJson(
           activeMessageJson,
           jsonSchema: jsonSchema,
-          toolChoiceJson: turnToolChoiceJson,
+          toolChoiceJson: useToolCallConstraints ? requiredChoiceJson : null,
           visualTokenBudget: maxNumImages == null
               ? null
               : client.resolveDefaultVisualTokenBudget(

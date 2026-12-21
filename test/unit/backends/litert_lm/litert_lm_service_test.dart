@@ -10890,7 +10890,7 @@ void main() {
     ).toJson();
 
     test(
-      'auto and required probe, enable constraints, and enforce seeded guard',
+      'required enables constraints only on the seeded conversation',
       () async {
         final fake = _ToolConstraintRuntimeClient(
           probeSupported: true,
@@ -10960,6 +10960,7 @@ void main() {
           expect(fake.conversationConstraints.last, isTrue);
           expect(fake.sentToolChoices.last, '"required"');
 
+          final probesBeforeAuto = fake.probes.length;
           await service
               .generateChat(
                 contextHandle,
@@ -10974,8 +10975,9 @@ void main() {
                 toolChoice: ToolChoice.auto,
               )
               .drain<void>();
-          expect(fake.conversationConstraints.last, isTrue);
-          expect(fake.sentToolChoices.last, '"auto"');
+          expect(fake.probes.length, probesBeforeAuto);
+          expect(fake.conversationConstraints.last, isFalse);
+          expect(fake.sentToolChoices.last, isNull);
 
           final probesBeforeNone = fake.probes.length;
           await service
@@ -11023,6 +11025,56 @@ void main() {
         }
       },
     );
+
+    for (final vision in [false, true]) {
+      test(
+        'probe reuses the engine with ${vision ? 'vision' : 'speculation'}',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          );
+          final service = LiteRtLmService(runtimeClientFactory: () => fake);
+          addTearDown(service.dispose);
+          const modelParams = ModelParams(device: ComputeDevice.cpu);
+          final modelHandle = await service.loadModel(
+            modelFile.path,
+            modelParams,
+          );
+          final context = service.createContext(modelHandle, modelParams);
+          final messages = [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                const LlamaTextContent('Set mode'),
+                if (vision)
+                  LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+              ],
+            ),
+          ];
+          Future<void> generate() => service
+              .generateChat(
+                context,
+                messages,
+                GenerationParams(maxTokens: 32, speculativeDecoding: !vision),
+                tools: [validTool],
+              )
+              .drain<void>();
+
+          await generate();
+          expect(
+            await service.probeNativeToolCallConstraints(
+              tools: [validTool],
+              toolChoice: ToolChoice.required,
+            ),
+            isTrue,
+          );
+          await generate();
+
+          expect(fake.engineInits, [(!vision, vision ? 'cpu' : null)]);
+        },
+      );
+    }
 
     test('probe false keeps auto unconstrained and rejects required', () async {
       final fake = _ToolConstraintRuntimeClient(
@@ -13168,6 +13220,7 @@ final class _ToolConstraintRuntimeClient
   final bool probeSupported;
   final bool probeAnswer;
   final bool rendersMessages;
+  final List<(bool, String?)> engineInits = [];
   final List<(String, String?)> probes = [];
   final List<bool> conversationConstraints = [];
   final List<String?> sentToolChoices = [];
@@ -13248,7 +13301,9 @@ final class _ToolConstraintRuntimeClient
     String? dispatchLibDir,
     int? numberOfThreads,
     List<String>? selectedSignatures,
-  }) async {}
+  }) async {
+    engineInits.add((speculativeDecoding, visionBackend));
+  }
 
   @override
   void createConversation({

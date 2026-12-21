@@ -163,18 +163,15 @@ void main() {
               enableThinking: false,
             ),
           );
-          expect(
-            autoReply.content.trim().isNotEmpty ||
-                autoReply.toolCalls.isNotEmpty,
-            isTrue,
-          );
+          expect(autoReply.content.trim(), isNotEmpty);
+          expect(autoReply.toolCalls, isEmpty);
 
           final badTool = ToolDefinition(
             name: 'bad tool name',
             description: 'Invalid identifier rejected by LLGuidance.',
             parameters: [ToolParam.string('x', required: true)],
           );
-          final badAutoReply = await _collect(
+          final fallbackReply = await _collect(
             engine.create(
               const [
                 LlamaChatMessage.fromText(
@@ -184,11 +181,11 @@ void main() {
               ],
               params: _params,
               tools: [badTool],
-              toolChoice: ToolChoice.auto,
+              toolChoice: ToolChoice.required,
               enableThinking: false,
             ),
           );
-          expect(badAutoReply.content.trim(), isNotEmpty);
+          expect(fallbackReply.content.trim(), isNotEmpty);
 
           final schemaTool = ToolDefinition.fromJsonSchema(
             name: 'schema_tool',

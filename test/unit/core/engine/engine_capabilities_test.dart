@@ -499,7 +499,7 @@ void main() {
       );
     });
 
-    test('probes canonical ping tool for auto and required', () async {
+    test('probes canonical ping tool for required only', () async {
       final supported = _ToolConstraintBackend(
         onProbe: (tools, choice) => true,
       );
@@ -508,15 +508,10 @@ void main() {
         (await engine.capabilities).supportsConstrainedToolCalling,
         isTrue,
       );
-      expect(supported.probes.length, 2);
-      expect(supported.probes.map((p) => p.$2), [
-        ToolChoice.auto,
-        ToolChoice.required,
-      ]);
-      for (final probe in supported.probes) {
-        expect(probe.$1.single.name, 'ping');
-        expect(probe.$1.single.parameters.single.name, 'x');
-      }
+      final probe = supported.probes.single;
+      expect(probe.$2, ToolChoice.required);
+      expect(probe.$1.single.name, 'ping');
+      expect(probe.$1.single.parameters.single.name, 'x');
 
       final requiredUnsupported = _ToolConstraintBackend(
         onProbe: (tools, choice) => choice == ToolChoice.auto,
@@ -604,9 +599,11 @@ void main() {
         );
         final done = stream.drain<void>();
         await started.future;
+        final nativeChatChecks = cancelling.nativeChatChecks;
         engineCancel.cancelGeneration();
         gate.complete();
         await done;
+        expect(cancelling.nativeChatChecks, nativeChatChecks);
         expect(cancelling.generateChatCalls, 0);
       },
     );
@@ -630,11 +627,15 @@ class _ToolConstraintBackend extends _RuntimeBackend
   final Completer<void>? probeStarted;
   final Completer<void>? probeGate;
   final List<(List<ToolDefinition>, ToolChoice)> probes = [];
+  int nativeChatChecks = 0;
   int generateChatCalls = 0;
   ToolChoice? lastToolChoice;
 
   @override
-  bool get supportsNativeChatGeneration => true;
+  bool get supportsNativeChatGeneration {
+    nativeChatChecks++;
+    return true;
+  }
 
   @override
   Future<bool> supportsNativeToolCallConstraints({

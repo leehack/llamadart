@@ -304,15 +304,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       );
       final prober = candidate as BackendNativeToolConstraintGeneration;
       try {
-        constrainedToolCalling =
-            await prober.supportsNativeToolCallConstraints(
-              tools: [probeTool],
-              toolChoice: ToolChoice.auto,
-            ) &&
-            await prober.supportsNativeToolCallConstraints(
-              tools: [probeTool],
-              toolChoice: ToolChoice.required,
-            );
+        constrainedToolCalling = await prober.supportsNativeToolCallConstraints(
+          tools: [probeTool],
+          toolChoice: ToolChoice.required,
+        );
       } on LlamaException {
         constrainedToolCalling = false;
       }

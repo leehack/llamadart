@@ -366,12 +366,13 @@ description: >-
   masks tokens. A positive `dryMultiplier` works with tools; settings whose
   penalty can overflow the one token a grammar may leave throw
   `LlamaArgumentException`.
-- Runtime limits: native LiteRT-LM `v0.21.0-3`+ enables probe-gated native
-  tool-call constraints (`ToolChoice.auto` and `ToolChoice.required`) on models
-  whose processor compiles constraints (for example Gemma 4 E2B); unsupported
-  models (for example Qwen3-0.6B) stay unconstrained for `auto` and throw
-  `LlamaUnsupportedException` for `required`, and `supportsGrammar` remains
-  false. LiteRT-LM on web forwards tools only through
+- Native LiteRT-LM `v0.21.0-3`+ constrains `ToolChoice.required` when the
+  model's processor compiles constraints for the requested tools (for example
+  Gemma 4 E2B). `ToolChoice.auto` uses unconstrained decoding. If the probe
+  fails, Hermes-style templates (including Qwen3) throw
+  `LlamaUnsupportedException` for `required`. Other templates can use their
+  rendered-prompt fallback without native enforcement. `supportsGrammar`
+  remains false. LiteRT-LM on web forwards tools only through
   `LlamaBackend.withTextHistory()` (`ToolChoice.required`, `parallelToolCalls`
   and tool-result `content` throw), and WebGPU `ToolChoice.auto` parses calls
   best-effort. `(await engine.capabilities).supportsToolCalling`,
