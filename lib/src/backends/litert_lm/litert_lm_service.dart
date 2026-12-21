@@ -787,9 +787,24 @@ class LiteRtLmService {
     return true;
   }
 
+  bool get _hasDefaultTextEngine =>
+      _client != null &&
+      !_recreateClientAfterImageCancellation &&
+      _activeSpeculativeDecoding == false &&
+      _activeVisionEnabled == false &&
+      _activeAudioEnabled == false;
+
   /// Admits the actual native provider, rather than relying on setter exports.
-  Future<void> prepareJsonSchemaChat() async {
-    if (_jsonSchemaAdmitted) return;
+  Future<void> prepareJsonSchemaChat() =>
+      _prepareJsonSchemaChat(requireDefaultEngine: false);
+
+  Future<void> _prepareJsonSchemaChat({
+    required bool requireDefaultEngine,
+  }) async {
+    if (_jsonSchemaAdmitted &&
+        (!requireDefaultEngine || _hasDefaultTextEngine)) {
+      return;
+    }
     _requireConversationEngine();
     final qualified = _jsonSchemaQualifiedBackends();
     Never refuseBackend(String backend) => throw LlamaUnsupportedException(
@@ -820,7 +835,12 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    final client = await _ensureClientForGeneration(const GenerationParams());
+    final client = requireDefaultEngine
+        ? await _ensureClientForGeneration(
+            const GenerationParams(),
+            enableAudio: false,
+          )
+        : await _ensureClientForRuntime();
     // An automatic GPU load can run on the CPU instead.
     if (!qualified.contains(_activeBackend)) refuseBackend(_activeBackend!);
     if (!client.supportsJsonSchemaConstraints) {
@@ -880,7 +900,7 @@ class LiteRtLmService {
     _cancelRequested = false;
     validateJsonSchemaChatRequest(messages, params);
     jsonSchemaChatPayload(jsonDecode(jsonSchema) as Map<String, dynamic>);
-    await prepareJsonSchemaChat();
+    await _prepareJsonSchemaChat(requireDefaultEngine: true);
     if (_cancelRequested) return;
     validateJsonSchemaChatRequest(
       messages,
