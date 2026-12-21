@@ -297,6 +297,15 @@ void runLiteRtLmWorkerForTesting(
               ),
             );
 
+          case LiteRtLmToolConstraintProbeRequest():
+            final supported = await service.probeNativeToolCallConstraints(
+              tools: message.tools,
+              toolChoice: message.toolChoice,
+            );
+            message.sendPort.send(
+              LiteRtLmToolConstraintProbeResponse(supported: supported),
+            );
+
           case LiteRtLmModelFreeRequest():
             message.sendPort.send(const LiteRtLmNativeTeardownStarted());
             service.freeModel(message.modelHandle);

@@ -44,6 +44,7 @@ part 'litert_lm_v1_runtime_client.dart';
 part 'litert_lm_v1_tokenizer.dart';
 part 'litert_lm_v1_turn_settings.dart';
 part 'litert_lm_v1_thinking.dart';
+part 'litert_lm_v1_tool_constraints.dart';
 
 typedef _CreateN = Int Function(Pointer<Pointer<Void>>);
 typedef _CreateD = int Function(Pointer<Pointer<Void>>);
@@ -181,6 +182,17 @@ final class LiteRtLmV1Runtime {
   bool _disposed = false;
   LiteRtLmV1Conversation? _conversation;
   List<String> _diagnosticPaths = const [];
+  final Map<(int, String, String?), bool> _toolConstraintProbeCache = {};
+
+  /// Whether the loaded library exports the tool-call constraint probe ABI 1
+  /// and optional-args `tool_choice` setter.
+  bool get supportsToolCallConstraintProbe =>
+      _V1ToolConstraints(this).supported;
+
+  /// Probes whether the loaded engine compiles native tool-call constraints
+  /// for [toolsJson] and optional [toolChoiceJson].
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+      _V1ToolConstraints(this).probe(toolsJson, toolChoiceJson: toolChoiceJson);
 
   /// Native lifetime, independent of whether a turn's done future rejected.
   LiteRtLmNativeSettlement get nativeSettlement => _pendingCreation != null
@@ -532,6 +544,7 @@ final class LiteRtLmV1Runtime {
     }
     _requireNoConversation();
     _disposed = true;
+    _toolConstraintProbeCache.clear();
     if (_engine != nullptr) _engineDelete(_engine);
     _engine = nullptr;
   }

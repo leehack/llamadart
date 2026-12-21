@@ -1013,6 +1013,76 @@ void main() {
         expect(plan.parseToolCallsEnabled, isTrue);
       },
     );
+    test(
+      'nativeRequiredToolConstraint admits required tool choice to native chat including Hermes',
+      () {
+        final plan = ChatCompletionRequestPlanner.build(
+          backend: _NoGrammarNativeChatBackend(),
+          templateResult: LlamaChatTemplateResult(
+            prompt: 'prompt',
+            format: ChatFormat.hermes.index,
+          ),
+          messages: const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+          ],
+          tools: [_weatherTool],
+          toolChoice: ToolChoice.required,
+          parallelToolCalls: false,
+          nativeRequiredToolConstraint: true,
+        );
+
+        expect(plan.usesNativeChatGeneration, isTrue);
+        expect(plan.parseToolCallsEnabled, isTrue);
+
+        final parallelPlan = ChatCompletionRequestPlanner.build(
+          backend: _NoGrammarNativeChatBackend(),
+          templateResult: LlamaChatTemplateResult(
+            prompt: 'prompt',
+            format: ChatFormat.hermes.index,
+          ),
+          messages: const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hello'),
+          ],
+          tools: [_weatherTool],
+          toolChoice: ToolChoice.required,
+          parallelToolCalls: true,
+          nativeRequiredToolConstraint: true,
+        );
+        expect(parallelPlan.usesNativeChatGeneration, isFalse);
+
+        expect(
+          () => ChatCompletionRequestPlanner.build(
+            backend: _NoGrammarNativeChatBackend(),
+            templateResult: LlamaChatTemplateResult(
+              prompt: 'prompt',
+              format: ChatFormat.hermes.index,
+            ),
+            messages: const [
+              LlamaChatMessage.fromText(
+                role: LlamaChatRole.user,
+                text: 'hello',
+              ),
+            ],
+            tools: [
+              ToolDefinition.fromJsonSchema(
+                name: 'schema_tool',
+                description: 'Uses canonical schema.',
+                schema: const {
+                  'type': 'object',
+                  'properties': {
+                    'x': {'type': 'string'},
+                  },
+                },
+              ),
+            ],
+            toolChoice: ToolChoice.required,
+            parallelToolCalls: false,
+            nativeRequiredToolConstraint: true,
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      },
+    );
   });
 }
 

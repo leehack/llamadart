@@ -92,6 +92,11 @@ const _s24LiteRtInProcessProvenance = {
     manifest:
         'b5c16dc997b308fca64030a39b13771418998b4b9a21ee23e116ad959ce6cc68',
   ),
+  'v0.21.0-3': (
+    ownerCommit: '568cac5bd7e580cbb4ac17de8fc0f975728160b3',
+    manifest:
+        'ecd453133548bd9b71b2d47d618736f7b57277715827c0523f2a3fbeca3261a2',
+  ),
 };
 
 /// Owner runtime tags the S24 binding admits. `v0.19.1-2` changes only the
@@ -130,6 +135,7 @@ const s24LiteRtRuntimeTags = {
   'v0.20.2',
   'v0.21.0-1',
   'v0.21.0-2',
+  'v0.21.0-3',
 };
 
 // Pin the exact Android archive for every tag, including rebuilds that share
@@ -256,6 +262,12 @@ const _s24LiteRtPublishedDigests =
         libraries:
             '808ddfc04c9e7a436254ac9eb4d130031a450b1e89bf4da9245c24e7d7d18b4d',
       ),
+      'v0.21.0-3': (
+        archive:
+            '4c19d39846d246237ed86fd4407b283076d444d48d56f5bd66a95203c28a1af2',
+        libraries:
+            '225340f5a69579c1265079d8211ac50d08c7ee77afc196b4e01d6ca26de2a87e',
+      ),
     };
 
 // These rebuilds retain byte-identical Android libraries (#1808, #1798, #1911).
@@ -353,7 +365,9 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
   final published = _s24LiteRtPublishedDigests[runtimeTag];
   final provenance = _s24LiteRtInProcessProvenance[runtimeTag];
   final requiredLibraries = switch (runtimeTag) {
-    'v0.21.0-1' || 'v0.21.0-2' => const {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
+    'v0.21.0-1' ||
+    'v0.21.0-2' ||
+    'v0.21.0-3' => const {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
     _ when provenance != null => _s24LiteRtV020NativeLibraries,
     _ => s24LiteRtNativeLibraries,
   };
@@ -436,7 +450,8 @@ void requireS24LiteRtBinding(Map<String, dynamic> value) {
       runtimeTag == 'v0.20.1-5' ||
       runtimeTag == 'v0.20.2' ||
       runtimeTag == 'v0.21.0-1' ||
-      runtimeTag == 'v0.21.0-2') {
+      runtimeTag == 'v0.21.0-2' ||
+      runtimeTag == 'v0.21.0-3') {
     _require(
       !inventory.containsKey('libLiteRt.so') &&
           !s24LiteRtNativeLibraries

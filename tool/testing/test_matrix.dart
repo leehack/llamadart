@@ -1700,6 +1700,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Changing native schema constraints, the schema contract, provider admission or request transport. Run once per fixed model (Qwen3-0.6B, Gemma 4 E2B) and per qualified backend (cpu, gpu); no Web qualification.',
   ),
   TestMatrixRow(
+    id: 'litert-lm-tool-constraints',
+    tier: 'high-risk',
+    mode: 'local-only; native host CPU or GPU',
+    covers:
+        'Probe-gated LiteRT-LM native tool-call constraints on Gemma 4 E2B (capability true, required enum with thinking on/off, auto valid, bad tool name unconstrained fallback, fromJsonSchema refusal) and Qwen3-0.6B (capability false, auto unconstrained, required refusal)',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-tool-constraints --model-path <Qwen3-0.6B-or-gemma-4-E2B-it.litertlm> --backend cpu',
+    useWhen:
+        'Changing LiteRT-LM native tool-call constraint probing, v0.21.0-3+ runtime pins, supportsConstrainedToolCalling, or ToolChoice.required routing.',
+  ),
+  TestMatrixRow(
     id: 'litert-lm-chat-features-smoke',
     tier: 'targeted',
     mode: 'local-only',

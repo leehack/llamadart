@@ -102,6 +102,22 @@ class LiteRtLmJsonSchemaPrepareRequest extends LiteRtLmWorkerRequest {
   LiteRtLmJsonSchemaPrepareRequest(super.sendPort);
 }
 
+/// Requests a native tool-call constraint probe for [tools] and [toolChoice].
+class LiteRtLmToolConstraintProbeRequest extends LiteRtLmWorkerRequest {
+  /// Serialized tool definitions to validate against the loaded model.
+  final List<Map<String, dynamic>> tools;
+
+  /// Requested tool choice mode (`auto` or `required`).
+  final ToolChoice toolChoice;
+
+  /// Creates a tool-call constraint probe request.
+  LiteRtLmToolConstraintProbeRequest(
+    super.sendPort, {
+    required this.tools,
+    required this.toolChoice,
+  });
+}
+
 /// Request to generate text.
 class LiteRtLmGenerateRequest extends LiteRtLmWorkerRequest {
   /// The context handle.
@@ -411,6 +427,15 @@ class LiteRtLmJsonSchemaAdmissionResponse {
 
   /// Creates an admission response.
   LiteRtLmJsonSchemaAdmissionResponse({required this.thinking});
+}
+
+/// Response to a native tool-call constraint probe request.
+class LiteRtLmToolConstraintProbeResponse {
+  /// Whether the loaded model compiles native constraints for the request.
+  final bool supported;
+
+  /// Creates a probe response.
+  LiteRtLmToolConstraintProbeResponse({required this.supported});
 }
 
 /// Response containing what the loaded bundle declares, or nothing when no

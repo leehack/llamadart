@@ -112,6 +112,18 @@ final class LiteRtLmV1RuntimeClient
   bool get supportsJsonSchemaThinking => supportsJsonSchemaConstraints;
 
   @override
+  bool get supportsToolCallConstraintProbe =>
+      _callbacksAdmitted && _runtime.supportsToolCallConstraintProbe;
+
+  @override
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+      _callbacksAdmitted &&
+      _runtime.probeToolCallConstraint(
+        toolsJson,
+        toolChoiceJson: toolChoiceJson,
+      );
+
+  @override
   bool get supportsMessageRendering =>
       _hasSymbols(const ['litert_lm_conversation_render_message_to_string']);
 
@@ -413,6 +425,7 @@ final class LiteRtLmV1RuntimeClient
     bool npuBackend = false,
     String? loraPath,
     bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
   }) {
     _lastTurnUsage = null;
     clearNpuTurnPlacement();
@@ -426,12 +439,14 @@ final class LiteRtLmV1RuntimeClient
       );
     }
     if (jsonSchemaConstraints) _V1JsonSchema(_runtime).requireSupport();
+    if (toolCallConstraints) _V1ToolConstraints(_runtime).requireSupport();
     if (npuBackend && _backend != ComputeDevice.npu) {
       throw LlamaArgumentException('npuBackend requires a loaded NPU engine.');
     }
     final settings = LiteRtLmV1ConversationSettings(
       maxOutputTokens: _outputTokens,
       jsonSchemaConstraints: jsonSchemaConstraints,
+      toolCallConstraints: toolCallConstraints,
       sampler: _backend == ComputeDevice.npu
           ? null
           : LiteRtLmV1SamplerSettings(
@@ -542,6 +557,7 @@ final class LiteRtLmV1RuntimeClient
     double? presencePenalty,
     int? thinkingTokenBudget,
     String? jsonSchema,
+    String? toolChoiceJson,
   }) {
     _lastTurnUsage = null;
     clearNpuTurnPlacement();
@@ -578,6 +594,7 @@ final class LiteRtLmV1RuntimeClient
           presencePenalty: presencePenalty,
           thinkingTokenBudget: thinkingTokenBudget,
           jsonSchema: jsonSchema,
+          toolChoiceJson: toolChoiceJson,
         ),
       );
     } on Object {

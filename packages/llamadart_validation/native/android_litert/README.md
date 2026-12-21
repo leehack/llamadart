@@ -275,6 +275,7 @@ digests.
 | --- | --- | --- |
 | `v0.21.0-1` | NOT_RUN. Superseded as core default; a Galaxy S24 fixed-graph device run is pending. | `v0.21.0-1`, `libLiteRtLm.so` SHA-256 `4e294974a8b7e0dd567f49749b8717d49902f286149f103cbde62cc6bd142545` |
 | `v0.21.0-2` | NOT_RUN. A Galaxy S24 fixed-graph device run is pending. | `v0.21.0-2`, `libLiteRtLm.so` SHA-256 `907993a42bbcfee4c20f99d572c1a6e8740ee3276a444a64baae28ee10c23c1f` |
+| `v0.21.0-3` | NOT_RUN. A Galaxy S24 fixed-graph device run is pending. | `v0.21.0-3`, `libLiteRtLm.so` SHA-256 `f95073851d1e07a90f26f4146585a88e5fab8f5698716f694ff1fed4c45fb9b1` |
 | `v0.20.2` | NOT_RUN. Superseded as core default. | `v0.20.2`, `libLiteRtLm.so` SHA-256 `7cc68c6a26d7f8b2e1d8d35ac5abe594c1989c8a658d5284d503ecfa330753f8` |
 | `v0.20.1-5` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-5`, `libLiteRtLm.so` SHA-256 `b1faaa54f93bb6230aabf622870189fec1dee6c940b10342e36c4a3f3cd601ff` |
 | `v0.20.1-4` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1-4`, `libLiteRtLm.so` SHA-256 `ae7b31edc8efb0512f80262ca4c9d105e66366e68faa7c00db89e3839190e467` |
@@ -285,7 +286,7 @@ digests.
 
 The December 4, 2026 maintainer decision advanced the core default to
 `v0.20.1`. Its rebuilds through `v0.20.1-5` and the `v0.20.2` release followed. The
-`v0.21.0-1` and `v0.21.0-2` arm64 archives contain only `libLiteRtLm.so` and `libwebgpu_dawn.so`.
+`v0.21.0-1`, `v0.21.0-2`, and `v0.21.0-3` arm64 archives contain only `libLiteRtLm.so` and `libwebgpu_dawn.so`.
 Admission lets a run start. The last qualified artifact stays `v0.20.0-2`
 until a passing run is recorded for an admitted artifact.
 

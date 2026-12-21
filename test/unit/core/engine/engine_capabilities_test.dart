@@ -463,4 +463,210 @@ void main() {
     expect(capabilities.isSupported, isFalse);
     expect(capabilities.unsupportedReason, contains('disposed'));
   });
+
+  group('supportsConstrainedToolCalling', () {
+    test('defaults false and is true for toolCalling with grammar', () async {
+      expect(
+        const LlamaEngineCapabilities(
+          isSupported: true,
+        ).supportsConstrainedToolCalling,
+        isFalse,
+      );
+      final withGrammar = await loaded(
+        _RuntimeBackend(
+          runtime: LlamaRuntime.llamaCpp,
+          generation: _llamaCppGeneration,
+          supportsGrammarConstraints: true,
+          supportsToolCalling: true,
+        ),
+      );
+      expect(
+        (await withGrammar.capabilities).supportsConstrainedToolCalling,
+        isTrue,
+      );
+
+      final withoutToolCalling = await loaded(
+        _RuntimeBackend(
+          runtime: LlamaRuntime.llamaCpp,
+          generation: _llamaCppGeneration,
+          supportsGrammarConstraints: true,
+          supportsToolCalling: false,
+        ),
+      );
+      expect(
+        (await withoutToolCalling.capabilities).supportsConstrainedToolCalling,
+        isFalse,
+      );
+    });
+
+    test('probes canonical ping tool for auto and required', () async {
+      final supported = _ToolConstraintBackend(
+        onProbe: (tools, choice) => true,
+      );
+      final engine = await loaded(supported);
+      expect(
+        (await engine.capabilities).supportsConstrainedToolCalling,
+        isTrue,
+      );
+      expect(supported.probes.length, 2);
+      expect(supported.probes.map((p) => p.$2), [
+        ToolChoice.auto,
+        ToolChoice.required,
+      ]);
+      for (final probe in supported.probes) {
+        expect(probe.$1.single.name, 'ping');
+        expect(probe.$1.single.parameters.single.name, 'x');
+      }
+
+      final requiredUnsupported = _ToolConstraintBackend(
+        onProbe: (tools, choice) => choice == ToolChoice.auto,
+      );
+      final engine2 = await loaded(requiredUnsupported);
+      expect(
+        (await engine2.capabilities).supportsConstrainedToolCalling,
+        isFalse,
+      );
+
+      final throwing = _ToolConstraintBackend(
+        onProbe: (_, _) => throw LlamaUnsupportedException('no probe'),
+      );
+      final engine3 = await loaded(throwing);
+      expect(
+        (await engine3.capabilities).supportsConstrainedToolCalling,
+        isFalse,
+      );
+    });
+
+    test(
+      'engine.create routes required tool choice on probe true and stops on cancel',
+      () async {
+        final backend = _ToolConstraintBackend(onProbe: (_, _) => true);
+        final engine = await loaded(backend);
+        final tool = ToolDefinition(
+          name: 'set_mode',
+          description: 'Sets mode.',
+          parameters: [
+            ToolParam.enumType('mode', values: ['alpha', 'beta']),
+          ],
+        );
+        await engine
+            .create(
+              const [
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ],
+              tools: [tool],
+              toolChoice: ToolChoice.required,
+            )
+            .drain<void>();
+        expect(backend.generateChatCalls, 1);
+        expect(backend.lastToolChoice, ToolChoice.required);
+
+        // fromJsonSchema tools stay refused without probing.
+        backend.probes.clear();
+        await expectLater(
+          engine
+              .create(
+                const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'hi',
+                  ),
+                ],
+                tools: [
+                  ToolDefinition.fromJsonSchema(
+                    name: 'schema_tool',
+                    description: 'Schema tool.',
+                    schema: const {'type': 'object'},
+                  ),
+                ],
+                toolChoice: ToolChoice.required,
+              )
+              .drain<void>(),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(backend.probes, isEmpty);
+
+        // Cancel while awaiting probe prevents generateChat.
+        final gate = Completer<void>();
+        final started = Completer<void>();
+        final cancelling = _ToolConstraintBackend(
+          onProbe: (_, _) => true,
+          probeStarted: started,
+          probeGate: gate,
+        );
+        final engineCancel = await loaded(cancelling);
+        final stream = engineCancel.create(
+          const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+          ],
+          tools: [tool],
+          toolChoice: ToolChoice.required,
+        );
+        final done = stream.drain<void>();
+        await started.future;
+        engineCancel.cancelGeneration();
+        gate.complete();
+        await done;
+        expect(cancelling.generateChatCalls, 0);
+      },
+    );
+  });
+}
+
+class _ToolConstraintBackend extends _RuntimeBackend
+    implements BackendNativeToolConstraintGeneration {
+  _ToolConstraintBackend({
+    required this.onProbe,
+    this.probeStarted,
+    this.probeGate,
+  }) : super(
+         runtime: LlamaRuntime.liteRtLm,
+         generation: _liteRtLmNativeGeneration,
+         supportsGrammarConstraints: false,
+         supportsToolCalling: true,
+       );
+
+  final bool Function(List<ToolDefinition>, ToolChoice) onProbe;
+  final Completer<void>? probeStarted;
+  final Completer<void>? probeGate;
+  final List<(List<ToolDefinition>, ToolChoice)> probes = [];
+  int generateChatCalls = 0;
+  ToolChoice? lastToolChoice;
+
+  @override
+  bool get supportsNativeChatGeneration => true;
+
+  @override
+  Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+  }) async {
+    probes.add((tools, toolChoice));
+    if (probeStarted != null && !probeStarted!.isCompleted) {
+      probeStarted!.complete();
+    }
+    await probeGate?.future;
+    return onProbe(tools, toolChoice);
+  }
+
+  @override
+  Stream<List<int>> generateChat(
+    int contextHandle,
+    List<LlamaChatMessage> messages,
+    GenerationParams params, {
+    List<ToolDefinition>? tools,
+    ToolChoice toolChoice = ToolChoice.auto,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? chatTemplateKwargs,
+    @Deprecated("Use chatTemplateKwargs: {'source_lang_code': ...} instead.")
+    String? sourceLangCode,
+    @Deprecated("Use chatTemplateKwargs: {'target_lang_code': ...} instead.")
+    String? targetLangCode,
+    DateTime? templateNow,
+  }) {
+    generateChatCalls++;
+    lastToolChoice = toolChoice;
+    return Stream.value(const [1]);
+  }
 }

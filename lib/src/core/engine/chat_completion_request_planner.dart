@@ -88,6 +88,7 @@ class ChatCompletionRequestPlanner {
     required ToolChoice toolChoice,
     required bool parallelToolCalls,
     bool enableThinking = false,
+    bool nativeRequiredToolConstraint = false,
     GenerationParams? params,
     List<ToolDefinition>? tools,
     Map<String, dynamic>? responseFormat,
@@ -140,6 +141,7 @@ class ChatCompletionRequestPlanner {
       );
     }
     if (!backendSupportsGrammarConstraints &&
+        !nativeRequiredToolConstraint &&
         toolChoice == ToolChoice.required &&
         tools != null &&
         tools.isNotEmpty &&
@@ -249,6 +251,7 @@ class ChatCompletionRequestPlanner {
             messages,
             toolChoice: toolChoice,
             parallelToolCalls: parallelToolCalls,
+            nativeRequiredToolConstraint: nativeRequiredToolConstraint,
           );
     final requestedThinkingBudget = params?.thinkingBudget;
     // Qwen3-Coder XML counts to its tool opener under every grammar.
@@ -421,6 +424,7 @@ class ChatCompletionRequestPlanner {
     List<LlamaChatMessage> messages, {
     required ToolChoice toolChoice,
     required bool parallelToolCalls,
+    required bool nativeRequiredToolConstraint,
   }) {
     if (backend is! BackendNativeChatGeneration) {
       return null;
@@ -436,6 +440,7 @@ class ChatCompletionRequestPlanner {
           messages,
           toolChoice: toolChoice,
           parallelToolCalls: parallelToolCalls,
+          nativeRequiredToolConstraint: nativeRequiredToolConstraint,
         )
         ? nativeBackend
         : null;
@@ -446,6 +451,7 @@ class ChatCompletionRequestPlanner {
     List<LlamaChatMessage> messages, {
     required ToolChoice toolChoice,
     required bool parallelToolCalls,
+    required bool nativeRequiredToolConstraint,
   }) {
     if (!backend.supportsNativeChatGeneration || messages.isEmpty) {
       return false;
@@ -453,7 +459,8 @@ class ChatCompletionRequestPlanner {
     if (messages.last.role == LlamaChatRole.system) {
       return false;
     }
-    if (toolChoice == ToolChoice.required || parallelToolCalls) {
+    if ((toolChoice == ToolChoice.required && !nativeRequiredToolConstraint) ||
+        parallelToolCalls) {
       return false;
     }
     return true;

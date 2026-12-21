@@ -337,6 +337,13 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
   bool get supportsJsonSchemaThinking => false;
 
   @override
+  bool get supportsToolCallConstraintProbe => false;
+
+  @override
+  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+      false;
+
+  @override
   bool get supportsMessageRendering => rendersMessages;
 
   @override
@@ -443,6 +450,7 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
     bool npuBackend = false,
     String? loraPath,
     bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
   }) {
     events.add('create');
     conversations += 1;
@@ -464,6 +472,7 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
     double? presencePenalty,
     int? thinkingTokenBudget,
     String? jsonSchema,
+    String? toolChoiceJson,
   }) {
     events.add('send');
     this.messageJson = messageJson;

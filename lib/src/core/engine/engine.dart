@@ -56,6 +56,7 @@ import '../models/model_source.dart';
 import '../models/model_target_file.dart';
 import '../models/download/model_download_manager.dart';
 import '../models/tools/tool_definition.dart';
+import '../models/tools/tool_param.dart';
 import '../speech/speech_engine_lease.dart';
 import '../template/handlers/translate_gemma_handler.dart';
 import '../template/media_placeholders.dart';
@@ -292,6 +293,30 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
     final lazyGrammar =
         grammar && ChatCompletionRequestPlanner.supportsLazyGrammar(candidate);
+    var constrainedToolCalling = toolCalling && grammar;
+    if (!constrainedToolCalling &&
+        toolCalling &&
+        candidate is BackendNativeToolConstraintGeneration) {
+      final probeTool = ToolDefinition(
+        name: 'ping',
+        description: 'Probe tool constraint support.',
+        parameters: [ToolParam.string('x', required: true)],
+      );
+      final prober = candidate as BackendNativeToolConstraintGeneration;
+      try {
+        constrainedToolCalling =
+            await prober.supportsNativeToolCallConstraints(
+              tools: [probeTool],
+              toolChoice: ToolChoice.auto,
+            ) &&
+            await prober.supportsNativeToolCallConstraints(
+              tools: [probeTool],
+              toolChoice: ToolChoice.required,
+            );
+      } on LlamaException {
+        constrainedToolCalling = false;
+      }
+    }
 
     final BackendGenerationCapabilities generation;
     final ({bool vision, bool audio}) media;
@@ -330,6 +355,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsLiteralTokenization: literalTokenization,
       supportsMultiTurnChat: multiTurnChat,
       supportsToolCalling: toolCalling,
+      supportsConstrainedToolCalling: constrainedToolCalling,
       supportsStructuredOutput: grammar || nativeSchema,
       supportsGrammar: grammar,
       supportsLazyGrammar: lazyGrammar,
@@ -2404,6 +2430,25 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           if (toolResultMediaIn(messages).isNotEmpty) {
             _validateBackendChatMessages(messages);
           }
+          var nativeRequiredToolConstraint = false;
+          if (!ChatCompletionRequestPlanner.supportsGrammarConstraints(
+                backend,
+              ) &&
+              effectiveToolChoice == ToolChoice.required &&
+              effectiveTools != null &&
+              effectiveTools.isNotEmpty &&
+              !parallelToolCalls &&
+              responseFormatSchema(responseFormat) == null &&
+              !effectiveTools.any(toolUsesJsonSchema) &&
+              backend is BackendNativeToolConstraintGeneration) {
+            nativeRequiredToolConstraint =
+                await (backend as BackendNativeToolConstraintGeneration)
+                    .supportsNativeToolCallConstraints(
+                      tools: effectiveTools,
+                      toolChoice: effectiveToolChoice,
+                    );
+            if (request.isCancelled()) return;
+          }
           final plan = ChatCompletionRequestPlanner.build(
             backend: backend,
             templateResult: result,
@@ -2413,6 +2458,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             toolChoice: effectiveToolChoice,
             parallelToolCalls: parallelToolCalls,
             enableThinking: enableThinking,
+            nativeRequiredToolConstraint: nativeRequiredToolConstraint,
             responseFormat: responseFormat,
           );
           if (plan.usesNativeChatGeneration &&

@@ -50,6 +50,7 @@ class LiteRtLmBackend
         BackendMultimodalEmbeddings,
         BackendStatePersistenceSupport,
         BackendNativeChatGeneration,
+        BackendNativeToolConstraintGeneration,
         BackendJsonSchemaThinkingChatGeneration,
         BackendDartLogLevel {
   // Native callbacks can outlive a failed Dart request. Retained workers keep
@@ -473,6 +474,37 @@ class LiteRtLmBackend
     }
     _jsonSchemaThinking = admission.thinking;
     _jsonSchemaAdmitted = true;
+  }
+
+  @override
+  Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+  }) async {
+    if (!_isReady ||
+        _embeddingEngine ||
+        tools.isEmpty ||
+        toolChoice == ToolChoice.none ||
+        tools.any(toolUsesJsonSchema)) {
+      return false;
+    }
+    final generation = _jsonSchemaEpoch;
+    final response = _expect<LiteRtLmToolConstraintProbeResponse>(
+      await _sendRequest(
+        (sendPort) => LiteRtLmToolConstraintProbeRequest(
+          sendPort,
+          tools: tools.map((tool) => tool.toJson()).toList(growable: false),
+          toolChoice: toolChoice,
+        ),
+      ),
+      'tool-call constraint probe',
+    );
+    if (generation != _jsonSchemaEpoch || !_isReady) {
+      throw LlamaStateException(
+        'The model changed during tool-call constraint probing.',
+      );
+    }
+    return response.supported;
   }
 
   @override

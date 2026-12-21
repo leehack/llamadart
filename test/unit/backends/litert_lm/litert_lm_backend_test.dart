@@ -35,6 +35,103 @@ import '../../../support/dart_script_snapshot.dart';
 
 void main() {
   test(
+    'native tool-call constraint probe roundtrips worker and delegates via NativeAutoBackend',
+    () async {
+      final worker = _FakeLiteRtLmWorker(
+        tokenizeResponse: const [],
+        detokenizeResponse: '',
+      );
+      final direct = LiteRtLmBackend(initialSendPort: worker.sendPort);
+      final backend = NativeAutoBackend(liteRtLmFactory: () => direct);
+      final tool = ToolDefinition(
+        name: 'set_mode',
+        description: 'Sets mode.',
+        parameters: const [],
+      );
+      try {
+        expect(
+          await backend.supportsNativeToolCallConstraints(
+            tools: [tool],
+            toolChoice: ToolChoice.auto,
+          ),
+          isFalse,
+        );
+        await backend.modelLoad(
+          'Gemma4.litertlm',
+          const ModelParams(device: api.ComputeDevice.cpu),
+        );
+        expect(
+          await backend.supportsNativeToolCallConstraints(
+            tools: const [],
+            toolChoice: ToolChoice.auto,
+          ),
+          isFalse,
+        );
+        expect(
+          await backend.supportsNativeToolCallConstraints(
+            tools: [tool],
+            toolChoice: ToolChoice.none,
+          ),
+          isFalse,
+        );
+        expect(
+          await backend.supportsNativeToolCallConstraints(
+            tools: [
+              ToolDefinition.fromJsonSchema(
+                name: 'schema_tool',
+                description: 'Schema.',
+                schema: const {'type': 'object'},
+              ),
+            ],
+            toolChoice: ToolChoice.required,
+          ),
+          isFalse,
+        );
+        expect(
+          worker.requests.whereType<LiteRtLmToolConstraintProbeRequest>(),
+          isEmpty,
+        );
+
+        worker.toolConstraintProbeResult = true;
+        expect(
+          await backend.supportsNativeToolCallConstraints(
+            tools: [tool],
+            toolChoice: ToolChoice.required,
+          ),
+          isTrue,
+        );
+        final probe = worker.requests
+            .whereType<LiteRtLmToolConstraintProbeRequest>()
+            .single;
+        expect(probe.toolChoice, ToolChoice.required);
+        expect(probe.tools.single['function']['name'], 'set_mode');
+
+        // Model change while probing throws LlamaStateException.
+        final started = worker.toolConstraintProbeStarted = Completer<void>();
+        final gate = worker.toolConstraintProbeGate = Completer<void>();
+        final pending = backend.supportsNativeToolCallConstraints(
+          tools: [tool],
+          toolChoice: ToolChoice.auto,
+        );
+        await started.future;
+        await backend.contextCreate(
+          1,
+          const ModelParams(device: api.ComputeDevice.cpu),
+        );
+        final rejected = expectLater(
+          pending,
+          throwsA(isA<LlamaStateException>()),
+        );
+        gate.complete();
+        await rejected;
+      } finally {
+        await backend.dispose();
+        worker.close();
+      }
+    },
+  );
+
+  test(
     'native schema admission is delegated, request scoped and reset on reload',
     () async {
       final worker = _FakeLiteRtLmWorker(
@@ -4231,6 +4328,9 @@ class _FakeLiteRtLmWorker {
   bool schemaAdmitsThinking = false;
   Completer<void>? schemaAdmissionStarted;
   Completer<void>? schemaAdmissionGate;
+  bool toolConstraintProbeResult = false;
+  Completer<void>? toolConstraintProbeStarted;
+  Completer<void>? toolConstraintProbeGate;
   void Function()? onMetadata;
   final ReceivePort _receivePort = ReceivePort();
   final List<Object?> requests = <Object?>[];
@@ -4327,6 +4427,17 @@ class _FakeLiteRtLmWorker {
           unawaited(
             gate.future.then((_) => message.sendPort.send(admission())),
           );
+        }
+      case LiteRtLmToolConstraintProbeRequest():
+        toolConstraintProbeStarted?.complete();
+        final gate = toolConstraintProbeGate;
+        Object reply() => LiteRtLmToolConstraintProbeResponse(
+          supported: toolConstraintProbeResult,
+        );
+        if (gate == null) {
+          message.sendPort.send(reply());
+        } else {
+          unawaited(gate.future.then((_) => message.sendPort.send(reply())));
         }
       case LiteRtLmModelLoadRequest():
         final loadError = modelLoadErrorResponse;

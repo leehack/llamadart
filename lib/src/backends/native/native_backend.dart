@@ -77,6 +77,7 @@ class NativeAutoBackend
         BackendStreamingSpeechToText,
         BackendGrammarConstraintsSupport,
         BackendNativeChatGeneration,
+        BackendNativeToolConstraintGeneration,
         BackendJsonSchemaThinkingChatGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
@@ -165,6 +166,22 @@ class NativeAutoBackend
     return delegate is BackendJsonSchemaThinkingChatGeneration &&
         (delegate as BackendJsonSchemaThinkingChatGeneration)
             .supportsJsonSchemaChatThinking;
+  }
+
+  @override
+  Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+  }) {
+    final delegate = _delegate;
+    if (delegate is BackendNativeToolConstraintGeneration) {
+      return (delegate as BackendNativeToolConstraintGeneration)
+          .supportsNativeToolCallConstraints(
+            tools: tools,
+            toolChoice: toolChoice,
+          );
+    }
+    return Future<bool>.value(false);
   }
 
   @override

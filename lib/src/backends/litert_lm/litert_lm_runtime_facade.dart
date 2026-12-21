@@ -80,6 +80,12 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
         client._selected?.clearReportedNpuTurnPlacement(),
     seedNpuTurnIdFloor: client._seedNpuTurnIdFloor,
     initializeWithSelectedSignatures: client._initialize,
+    supportsToolCallConstraintProbe: () =>
+        client._supportsToolCallConstraintProbe,
+    probeToolCallConstraint: (toolsJson, {toolChoiceJson}) => client
+        ._probeToolCallConstraint(toolsJson, toolChoiceJson: toolChoiceJson),
+    createConversationWithToolConstraints: client._createConversation,
+    generateMessageJsonWithToolChoice: client._generateMessageJson,
   );
 }
 
@@ -228,6 +234,90 @@ class LiteRtLmRuntimeClient {
   /// Whether a schema constraint can follow an enabled reasoning channel,
   /// rather than the runtime forcing thinking off for constrained chat.
   bool get supportsJsonSchemaThinking => _runtime.supportsJsonSchemaThinking;
+
+  bool get _supportsToolCallConstraintProbe {
+    try {
+      return _runtime.supportsToolCallConstraintProbe;
+    } on Object {
+      return false;
+    }
+  }
+
+  bool _probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) {
+    try {
+      return _runtime.probeToolCallConstraint(
+        toolsJson,
+        toolChoiceJson: toolChoiceJson,
+      );
+    } on Object {
+      return false;
+    }
+  }
+
+  void _createConversation({
+    String? systemMessage,
+    String? promptTemplate,
+    List<Map<String, dynamic>>? messages,
+    List<Map<String, dynamic>>? tools,
+    Map<String, dynamic>? extraContext,
+    double temperature = 0.8,
+    int topK = 40,
+    double topP = 0.95,
+    int seed = 1,
+    bool npuBackend = false,
+    String? loraPath,
+    bool jsonSchemaConstraints = false,
+    bool toolCallConstraints = false,
+  }) {
+    rejectLiteRtLmDeferredToolJson(tools: tools, messages: messages);
+    _runtime.createConversation(
+      systemMessage: systemMessage,
+      promptTemplate: promptTemplate,
+      messages: messages,
+      tools: tools,
+      extraContext: extraContext,
+      temperature: temperature,
+      topK: topK,
+      topP: topP,
+      seed: seed,
+      npuBackend: npuBackend,
+      loraPath: loraPath,
+      jsonSchemaConstraints: jsonSchemaConstraints,
+      toolCallConstraints: toolCallConstraints,
+    );
+  }
+
+  Stream<String> _generateMessageJson(
+    String messageJson, {
+    Map<String, dynamic>? extraContext,
+    int? visualTokenBudget,
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+    int? thinkingTokenBudget,
+    String? jsonSchema,
+    String? toolChoiceJson,
+  }) {
+    _validateLiteRtLmSendArguments(
+      visualTokenBudget: visualTokenBudget,
+      maxOutputTokens: maxOutputTokens,
+      repetitionPenalty: repetitionPenalty,
+      presencePenalty: presencePenalty,
+      thinkingTokenBudget: thinkingTokenBudget,
+    );
+    rejectLiteRtLmDeferredToolMessageJson(messageJson);
+    return _runtime.generateMessageJson(
+      messageJson,
+      extraContext: extraContext,
+      visualTokenBudget: visualTokenBudget,
+      maxOutputTokens: maxOutputTokens,
+      repetitionPenalty: repetitionPenalty,
+      presencePenalty: presencePenalty,
+      thinkingTokenBudget: thinkingTokenBudget,
+      jsonSchema: jsonSchema,
+      toolChoiceJson: toolChoiceJson,
+    );
+  }
 
   /// Whether a runtime is loaded and provides the entry point of
   /// [renderMessageToString].

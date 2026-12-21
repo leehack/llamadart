@@ -14,6 +14,7 @@ final class LiteRtLmV1TurnSettings {
     this.presencePenalty,
     this.thinkingTokenBudget,
     this.jsonSchema,
+    this.toolChoiceJson,
   });
 
   /// Positive signed C-int total output cap, including any reasoning tokens.
@@ -34,6 +35,10 @@ final class LiteRtLmV1TurnSettings {
   /// JSON Schema for a conversation explicitly created with constraints enabled.
   final String? jsonSchema;
 
+  /// JSON-encoded `tool_choice` for a conversation created with tool-call
+  /// constraints enabled.
+  final String? toolChoiceJson;
+
   bool get _hasPenalties =>
       repetitionPenalty != null || presencePenalty != null;
   bool get _hasArgs =>
@@ -41,9 +46,24 @@ final class LiteRtLmV1TurnSettings {
       visualTokenBudget != null ||
       _hasPenalties ||
       jsonSchema != null ||
+      toolChoiceJson != null ||
       thinkingTokenBudget != null;
 
   void _validate(LiteRtLmV1Runtime runtime, {String? extraContext}) {
+    if (toolChoiceJson case final choice?) {
+      if (choice.isEmpty || choice.contains('\u0000')) {
+        throw LlamaArgumentException(
+          'C API 1.0 toolChoiceJson must be nonempty without NUL.',
+        );
+      }
+      try {
+        jsonDecode(choice);
+      } on FormatException {
+        throw LlamaArgumentException(
+          'C API 1.0 toolChoiceJson must be valid JSON.',
+        );
+      }
+    }
     if (jsonSchema case final schema?) {
       if (schema.isEmpty || schema.contains('\u0000')) {
         throw LlamaArgumentException(
@@ -126,6 +146,8 @@ final class LiteRtLmV1TurnSettings {
         'litert_lm_conversation_optional_args_set_max_output_tokens',
       if (visualTokenBudget != null)
         'litert_lm_conversation_optional_args_set_visual_token_budget',
+      if (toolChoiceJson != null)
+        'litert_lm_conversation_optional_args_set_tool_choice',
       if (_hasPenalties) ...[
         'litert_lm_repetition_penalty_config_create',
         'litert_lm_repetition_penalty_config_delete',
@@ -220,6 +242,19 @@ final class LiteRtLmV1TurnSettings {
       }
       if (thinkingTokenBudget case final budget?) {
         _V1ThinkingBudget(runtime).apply(args, budget);
+      }
+      if (toolChoiceJson case final choice?) {
+        final text = choice.toNativeUtf8(allocator: calloc);
+        try {
+          runtime._check(
+            library.lookupFunction<_SetStringN, _SetStringD>(
+              'litert_lm_conversation_optional_args_set_tool_choice',
+            )(args, text),
+            'optional_args_set_tool_choice',
+          );
+        } finally {
+          calloc.free(text);
+        }
       }
       return args;
     } on Object {

@@ -117,10 +117,10 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
 ];
 
 /// `leehack/litert-lm-native` release tag downloaded for the LiteRT-LM runtime.
-const liteRtLmReleaseTag = 'v0.21.0-2';
+const liteRtLmReleaseTag = 'v0.21.0-3';
 
 /// LiteRT-LM cache directory version derived from [liteRtLmReleaseTag].
-const liteRtLmVersion = '0.21.0-2';
+const liteRtLmVersion = '0.21.0-3';
 
 /// A published LiteRT-LM runtime archive and the libraries it must contain.
 class LiteRtLmBundleSpec {
@@ -145,27 +145,27 @@ class LiteRtLmBundleSpec {
 const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   LiteRtLmBundleSpec(
     'android-arm64',
-    sha256: 'e04d2134d389ae9fcaf14b4052f613501f1a77e885f6beb19bbffe3ca0240134',
+    sha256: '4c19d39846d246237ed86fd4407b283076d444d48d56f5bd66a95203c28a1af2',
     requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
   ),
   LiteRtLmBundleSpec(
     'android-x64',
-    sha256: 'b3a8ad1b3223cb6329bde35860e8f9e9fef9899cc9cbe751e83be6726d817441',
+    sha256: '7a8ad414dc676020daf57b5dcb50cd9188e57c3262b8e6ee1119707dbbe93e4c',
     requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
   ),
   LiteRtLmBundleSpec(
     'ios-arm64',
-    sha256: '9ceac35bb13a47411c5e3d5abc00d86ee109f6c9ccc06554e7243b1c543da8d4',
+    sha256: 'cb4799d417f6160982aa00b7ad3ce471bc954e7c0f96d05779beff9ef1567973',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'ios-arm64-sim',
-    sha256: '99577ee70ad236f9fda5803ee65dcc759eea8dbf57de63e7c55886d30ad5fbb6',
+    sha256: 'ef61d2d0f3d473d9a7a80a3b6973c6accce51e74578171ffc74ba2edfef3a484',
     requiredLibraries: {'CLiteRTLM', 'LiteRtLm'},
   ),
   LiteRtLmBundleSpec(
     'macos-arm64',
-    sha256: '55d5e200089c1ecf8fefa55588229b38c98688d6120db2b5a3a3a44bedae1271',
+    sha256: '6cc996ceb5c60786307bf4ba68c77757a5c5051efccb6a507db2185011fa4afc',
     requiredLibraries: {
       'libCLiteRTLM_mac.dylib',
       'libLiteRtLm.dylib',
@@ -174,17 +174,17 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
   ),
   LiteRtLmBundleSpec(
     'linux-arm64',
-    sha256: '15e603156497a48ce3cb0769ed2c1b593e45b25adf06cc7c4ca0c82db27afd34',
+    sha256: '089b0e11ef1942e2cc96f7dc8c6248d8f748271dc62b05acafb07105a091e28c',
     requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
   ),
   LiteRtLmBundleSpec(
     'linux-x64',
-    sha256: '8ecc986b271618e5cda197a7839c5393c18cefe302ad22314a768b805764daed',
+    sha256: '800f3513fa4db7a89c0361eead62d8d24209b51a660e4f3e925614579f91fd29',
     requiredLibraries: {'libLiteRtLm.so', 'libwebgpu_dawn.so'},
   ),
   LiteRtLmBundleSpec(
     'windows-x64',
-    sha256: '668cb84472d6a1db5b37ae1f085ed279cdcf0dfe52a74992d74cf76347150425',
+    sha256: '7188b22b0bac16d69201d6e4132c3282ddf802ab0fa5c7dd8becd13f34b0f2bb',
     requiredLibraries: {
       'LiteRtLm.dll',
       'dxcompiler.dll',

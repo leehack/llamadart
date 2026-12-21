@@ -90,6 +90,7 @@ extension _V1EngineCreation on LiteRtLmV1Runtime {
   }) {
     if (_engine != nullptr) _engineDelete(_engine);
     _engine = engine;
+    _toolConstraintProbeCache.clear();
     _engineModelPath = diagnosticPaths.first;
     _engineOptions = options;
     _mediaSupport = null;

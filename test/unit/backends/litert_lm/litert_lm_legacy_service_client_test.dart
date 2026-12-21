@@ -13,6 +13,35 @@ import 'package:test/test.dart';
 
 void main() {
   test(
+    'legacy client reports no tool-call constraint probe and refuses constrained calls',
+    () {
+      final legacy = _LegacyClient();
+      final client = LiteRtLmLegacyServiceClient(legacy);
+      addTearDown(client.dispose);
+      expect(client.supportsToolCallConstraintProbe, isFalse);
+      expect(
+        client.probeToolCallConstraint(
+          '[{"name":"ping"}]',
+          toolChoiceJson: '"auto"',
+        ),
+        isFalse,
+      );
+      expect(
+        () => client.createConversation(toolCallConstraints: true),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(
+        () => client.generateMessageJson(
+          '{"role":"user","content":"hi"}',
+          toolChoiceJson: '"required"',
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(legacy.initializations, 0);
+    },
+  );
+
+  test(
     'rejects selected signatures before initializing the legacy engine',
     () async {
       final legacy = _LegacyClient();
