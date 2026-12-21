@@ -1133,9 +1133,14 @@ void main() {
         ),
       );
 
-      for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
-        test('refuses explicit OpenCL under ${device.name}', () {
-          startWith([cpu, adreno750], isAndroid: true);
+      for (final (device, openClDevice) in [
+        (ComputeDevice.auto, adreno750),
+        (ComputeDevice.gpu, adreno750),
+        (ComputeDevice.gpu, openClWithDescription('ADRENO 750')),
+      ]) {
+        test('refuses explicit OpenCL under ${device.name} '
+            'on ${openClDevice.description}', () {
+          startWith([cpu, openClDevice], isAndroid: true);
           expect(
             () => service.loadModel(
               model,
@@ -1155,6 +1160,8 @@ void main() {
         'QUALCOMM Adreno(TM)', // Tab S9's OpenCL device description.
         'QUALCOMM Adreno(TM) 740',
         'QUALCOMM Adreno(TM) 830',
+        'QUALCOMM Adreno(TM) 7500',
+        'Intel(R) Arc(TM) A750 Graphics',
       ]) {
         test('allows explicit OpenCL on $description', () {
           startWith([cpu, openClWithDescription(description)], isAndroid: true);
