@@ -102,6 +102,7 @@ void main() {
             contextSize: 2048,
             device: device,
             liteRtLmCacheDir: cacheDir.path,
+            numberOfThreads: 2,
           ),
         );
         final capabilities = await engine.capabilities;
