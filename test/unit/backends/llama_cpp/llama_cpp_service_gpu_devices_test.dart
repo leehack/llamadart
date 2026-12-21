@@ -1021,7 +1021,7 @@ void main() {
     );
   });
 
-  group('auxiliaries follow a model load that selects no GPU', () {
+  group('model and auxiliary device selection', () {
     final cpu = GgmlDeviceEntry(
       name: 'CPU',
       registry: 'CPU',
@@ -1074,6 +1074,12 @@ void main() {
           for (final device in registered)
             if (device.registry.toLowerCase() == backend.name) device.device!,
         ],
+        deviceTypes: (backend) => [
+          for (final device in registered)
+            if (backend == GpuBackend.auto ||
+                device.registry.toLowerCase() == backend.name)
+              device.type,
+        ],
         probe: probe,
       );
       loadCpuFixture();
@@ -1103,6 +1109,102 @@ void main() {
       numberOfThreads: 2,
       numberOfThreadsBatch: 2,
     );
+
+    group('Adreno 750 OpenCL refusal', () {
+      GgmlDeviceEntry openClWithDescription(String description) =>
+          GgmlDeviceEntry(
+            name: openCl.name,
+            registry: openCl.registry,
+            type: openCl.type,
+            device: openCl.device,
+            description: description,
+          );
+
+      final adreno750 = openClWithDescription('QUALCOMM Adreno(TM) 750');
+      final unsupported = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          allOf(
+            contains('Adreno 750'),
+            contains('incorrect output'),
+            contains('llamadart-native/issues/367'),
+          ),
+        ),
+      );
+
+      for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
+        test('refuses explicit OpenCL under ${device.name}', () {
+          startWith([cpu, adreno750], isAndroid: true);
+          expect(
+            () => service.loadModel(
+              model,
+              diagnosticParams.copyWith(
+                device: device,
+                preferredBackend: GpuBackend.opencl,
+              ),
+            ),
+            unsupported,
+          );
+          expect(recorder.calls, isNot(contains(_load)));
+          allocator.expectAllFreed();
+        });
+      }
+
+      for (final description in [
+        'QUALCOMM Adreno(TM)', // Tab S9's OpenCL device description.
+        'QUALCOMM Adreno(TM) 740',
+        'QUALCOMM Adreno(TM) 830',
+      ]) {
+        test('allows explicit OpenCL on $description', () {
+          startWith([cpu, openClWithDescription(description)], isAndroid: true);
+          service.loadModel(
+            model,
+            diagnosticParams.copyWith(
+              device: ComputeDevice.gpu,
+              preferredBackend: GpuBackend.opencl,
+            ),
+          );
+          expect(service.getActiveBackendName(), 'OpenCL');
+        });
+      }
+
+      test('Android auto still loads on CPU with OpenCL registered', () {
+        startWith([cpu, adreno750], isAndroid: true);
+        final handle = service.loadModel(model, diagnosticParams);
+        expect(service.getActiveBackendName(), 'CPU');
+        expectCpuAuxiliaries(handle);
+      });
+
+      test('refuses OpenCL selected from the registry', () {
+        startWith([cpu, adreno750]);
+        expect(() => service.loadModel(model, diagnosticParams), unsupported);
+        expect(recorder.calls, isNot(contains(_load)));
+      });
+
+      test('checks the OpenCL device again before loading a draft', () {
+        startWith([cpu, openCl], isAndroid: true);
+        final handle = service.loadModel(
+          model,
+          diagnosticParams.copyWith(preferredBackend: GpuBackend.opencl),
+        );
+        registered = [cpu, adreno750];
+        expect(() => _loadDraft(service, handle, model), unsupported);
+        expect(recorder.loadDevices, hasLength(1));
+        allocator.expectAllFreed();
+      });
+
+      test('refuses OpenCL selected by the projector default', () {
+        final cuda = _fake('CUDA0', 'CUDA', 0x5000);
+        startWith([cpu, adreno750, cuda]);
+        final handle = service.loadModel(
+          model,
+          diagnosticParams.copyWith(splitMode: ModelSplitMode.none, mainGpu: 1),
+        );
+        expect(service.getActiveBackendName(), 'CUDA');
+        expect(() => projector(handle), unsupported);
+      });
+    });
 
     group('auto backend diagnostics', () {
       final cuda = _fake('CUDA0', 'CUDA', 0x5000);

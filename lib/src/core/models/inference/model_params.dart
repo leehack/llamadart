@@ -172,6 +172,10 @@ class ModelParams {
   /// explicitly selects a registered non-Vulkan GPU such as
   /// [GpuBackend.opencl]. When refused, [ComputeDevice.gpu] throws and a GPU
   /// attempt under [ComputeDevice.auto] falls back to the CPU with a warning.
+  /// A llama.cpp load that selects OpenCL on Adreno 750 throws
+  /// `LlamaUnsupportedException` even under [ComputeDevice.auto], because its
+  /// OpenCL kernels can produce incorrect output. Android's default CPU
+  /// route with [GpuBackend.auto] remains available.
   final ComputeDevice device;
 
   /// Number of model layers to offload to the GPU (n_gpu_layers).

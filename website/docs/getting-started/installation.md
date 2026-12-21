@@ -88,8 +88,9 @@ The chat example includes this declaration.
 Without it, `libggml-opencl.so` cannot load `libOpenCL.so`, so the llama.cpp
 `opencl` module is unavailable. `ComputeDevice.auto` then runs on the CPU or
 another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws
-`LlamaUnsupportedException`. ggml-opencl admits only Adreno (and Intel) GPUs;
-it drops Mali at registration.
+`LlamaUnsupportedException`. ggml-opencl admits only Adreno and Intel GPUs.
+At model load, llamadart also
+[refuses OpenCL on Adreno 750](../platforms/known-platform-issues#android).
 
 This enables library discovery, not model/device qualification. A GPU engine
 can still fail because of driver or buffer limits. `ComputeDevice.auto`
