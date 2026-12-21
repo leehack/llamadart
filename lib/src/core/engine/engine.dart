@@ -2436,12 +2436,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               responseFormatSchema(responseFormat) == null &&
               !effectiveTools.any(toolUsesJsonSchema) &&
               backend is BackendNativeToolConstraintGeneration) {
+            final prober = backend as BackendNativeToolConstraintGeneration;
             nativeRequiredToolConstraint =
-                await (backend as BackendNativeToolConstraintGeneration)
-                    .supportsNativeToolCallConstraints(
-                      tools: effectiveTools,
-                      toolChoice: effectiveToolChoice,
-                    );
+                await (prober is BackendNativeToolConstraintTurnProbe
+                    ? prober.supportsNativeToolCallConstraints(
+                        tools: effectiveTools,
+                        toolChoice: effectiveToolChoice,
+                        turn: (
+                          messages: messages,
+                          params: params ?? const GenerationParams(),
+                        ),
+                      )
+                    : prober.supportsNativeToolCallConstraints(
+                        tools: effectiveTools,
+                        toolChoice: effectiveToolChoice,
+                      ));
             if (request.isCancelled()) return;
           }
           final plan = ChatCompletionRequestPlanner.build(

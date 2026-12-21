@@ -102,6 +102,29 @@ class LiteRtLmJsonSchemaPrepareRequest extends LiteRtLmWorkerRequest {
   LiteRtLmJsonSchemaPrepareRequest(super.sendPort);
 }
 
+/// The engine settings required by a turn, without transmitting media bytes.
+typedef LiteRtLmToolConstraintTurn = ({
+  GenerationParams params,
+  int? maxNumImages,
+  bool enableAudio,
+});
+
+/// Extracts the media requirements of the conversation history.
+({int? maxNumImages, bool enableAudio}) liteRtLmChatMedia(
+  List<LlamaChatMessage> messages,
+) {
+  var imageCount = 0;
+  var enableAudio = false;
+  for (final part in messages.expand((message) => message.parts)) {
+    if (part is LlamaImageContent) imageCount++;
+    if (part is LlamaAudioContent) enableAudio = true;
+  }
+  return (
+    maxNumImages: imageCount == 0 ? null : imageCount,
+    enableAudio: enableAudio,
+  );
+}
+
 /// Requests a native tool-call constraint probe for [tools] and [toolChoice].
 class LiteRtLmToolConstraintProbeRequest extends LiteRtLmWorkerRequest {
   /// Serialized tool definitions to validate against the loaded model.
@@ -110,11 +133,15 @@ class LiteRtLmToolConstraintProbeRequest extends LiteRtLmWorkerRequest {
   /// Requested tool choice mode (`auto` or `required`).
   final ToolChoice toolChoice;
 
+  /// The engine configuration to use for a generation routing probe.
+  final LiteRtLmToolConstraintTurn? turn;
+
   /// Creates a tool-call constraint probe request.
   LiteRtLmToolConstraintProbeRequest(
     super.sendPort, {
     required this.tools,
     required this.toolChoice,
+    this.turn,
   });
 }
 

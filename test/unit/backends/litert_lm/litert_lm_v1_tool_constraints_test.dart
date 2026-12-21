@@ -208,16 +208,25 @@ void main() {
     expect(lastEngine(), firstAddress);
   });
 
-  test('client refuses the probe when the callback ABI is unsupported', () {
-    final runtime = LiteRtLmV1Runtime(callbackSkew);
-    addTearDown(runtime.dispose);
-    final client = LiteRtLmV1RuntimeClient(callbackSkew);
-    addTearDown(client.dispose);
-    expect(runtime.supportsToolCallConstraintProbe, isTrue);
-    expect(client.supportsToolCallConstraintProbe, isFalse);
-    expect(client.probeToolCallConstraint(validWrapped), isFalse);
-    expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
-  });
+  test(
+    'client refuses the probe when the callback ABI is unsupported',
+    () async {
+      final runtime = LiteRtLmV1Runtime(callbackSkew);
+      addTearDown(runtime.dispose);
+      final client = LiteRtLmV1RuntimeClient(callbackSkew);
+      addTearDown(client.dispose);
+      await client.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'cpu',
+        speculativeDecoding: false,
+      );
+      expect(readInt(callbackSkew, 'live'), 1);
+      expect(runtime.supportsToolCallConstraintProbe, isTrue);
+      expect(client.supportsToolCallConstraintProbe, isFalse);
+      expect(client.probeToolCallConstraint(validWrapped), isFalse);
+      expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
+    },
+  );
 
   for (final invalidTools in <String>[
     '',

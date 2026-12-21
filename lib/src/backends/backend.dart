@@ -429,6 +429,24 @@ abstract class BackendNativeToolConstraintGeneration
   });
 }
 
+/// The input of a chat turn being considered for native tool constraints.
+typedef BackendToolConstraintTurn = ({
+  List<LlamaChatMessage> messages,
+  GenerationParams params,
+});
+
+/// Internal extension for runtimes whose engine configuration depends on the
+/// turn being probed.
+abstract class BackendNativeToolConstraintTurnProbe
+    implements BackendNativeToolConstraintGeneration {
+  @override
+  Future<bool> supportsNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+    BackendToolConstraintTurn? turn,
+  });
+}
+
 /// Internal validation before Dart template rendering reads message roles.
 abstract class BackendChatMessageValidation {
   /// Whether this runtime must validate chat rather than fall back to a string.

@@ -13,6 +13,7 @@ import 'package:llamadart/llamadart.dart' as api;
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
@@ -27,6 +28,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/worker.dart';
+import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -10889,6 +10891,74 @@ void main() {
       ],
     ).toJson();
 
+    for (final configuration in ['speculation', 'vision', 'audio']) {
+      test('first required turn uses one $configuration engine', () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        final handshake = ReceivePort();
+        addTearDown(handshake.close);
+        runLiteRtLmWorkerForTesting(
+          handshake.sendPort,
+          service,
+          exitOnDispose: false,
+        );
+        final worker = await handshake.first as SendPort;
+        final engine = api.LlamaEngine(
+          NativeAutoBackend(
+            liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+          ),
+        );
+        addTearDown(engine.dispose);
+        await engine.loadModel(
+          (await modelFile.copy('${tempDir.path}/Gemma4-E2B.litertlm')).path,
+          modelParams: const ModelParams(device: ComputeDevice.cpu),
+        );
+        expect(fake.engineInits, isEmpty);
+
+        await engine
+            .create(
+              [
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.user,
+                  content: [
+                    const LlamaTextContent('Set mode'),
+                    if (configuration == 'vision')
+                      LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+                    if (configuration == 'audio')
+                      LlamaAudioContent(bytes: Uint8List.fromList([1, 2, 3])),
+                  ],
+                ),
+              ],
+              params: GenerationParams(
+                maxTokens: 32,
+                speculativeDecoding: configuration == 'speculation',
+              ),
+              tools: [
+                ToolDefinition(
+                  name: 'set_mode',
+                  description: 'Sets mode.',
+                  parameters: const [],
+                ),
+              ],
+              toolChoice: ToolChoice.required,
+            )
+            .drain<void>();
+
+        expect(fake.probes, hasLength(2));
+        expect(fake.sentToolChoices.single, '"required"');
+        expect(fake.engineInits, [
+          (
+            configuration == 'speculation',
+            configuration == 'vision' ? 'cpu' : null,
+          ),
+        ]);
+        expect(fake.lastAudioBackend, configuration == 'audio' ? 'cpu' : null);
+      });
+    }
+
     test(
       'required enables constraints only on the seeded conversation',
       () async {
@@ -13221,6 +13291,7 @@ final class _ToolConstraintRuntimeClient
   final bool probeAnswer;
   final bool rendersMessages;
   final List<(bool, String?)> engineInits = [];
+  String? lastAudioBackend;
   final List<(String, String?)> probes = [];
   final List<bool> conversationConstraints = [];
   final List<String?> sentToolChoices = [];
@@ -13303,6 +13374,7 @@ final class _ToolConstraintRuntimeClient
     List<String>? selectedSignatures,
   }) async {
     engineInits.add((speculativeDecoding, visionBackend));
+    lastAudioBackend = audioBackend;
   }
 
   @override

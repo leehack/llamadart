@@ -50,7 +50,7 @@ class LiteRtLmBackend
         BackendMultimodalEmbeddings,
         BackendStatePersistenceSupport,
         BackendNativeChatGeneration,
-        BackendNativeToolConstraintGeneration,
+        BackendNativeToolConstraintTurnProbe,
         BackendJsonSchemaThinkingChatGeneration,
         BackendDartLogLevel {
   // Native callbacks can outlive a failed Dart request. Retained workers keep
@@ -480,6 +480,7 @@ class LiteRtLmBackend
   Future<bool> supportsNativeToolCallConstraints({
     required List<ToolDefinition> tools,
     required ToolChoice toolChoice,
+    BackendToolConstraintTurn? turn,
   }) async {
     if (!_isReady ||
         _embeddingEngine ||
@@ -489,12 +490,22 @@ class LiteRtLmBackend
       return false;
     }
     final generation = _jsonSchemaEpoch;
+    LiteRtLmToolConstraintTurn? probeTurn;
+    if (turn != null) {
+      final (:maxNumImages, :enableAudio) = liteRtLmChatMedia(turn.messages);
+      probeTurn = (
+        params: turn.params,
+        maxNumImages: maxNumImages,
+        enableAudio: enableAudio,
+      );
+    }
     final response = _expect<LiteRtLmToolConstraintProbeResponse>(
       await _sendRequest(
         (sendPort) => LiteRtLmToolConstraintProbeRequest(
           sendPort,
           tools: tools.map((tool) => tool.toJson()).toList(growable: false),
           toolChoice: toolChoice,
+          turn: probeTurn,
         ),
       ),
       'tool-call constraint probe',

@@ -50,6 +50,7 @@ import 'litert_lm_sampler_params.dart';
 import 'litert_lm_speculative_options.dart';
 import 'litert_lm_tensor_npu_guard.dart';
 import 'litert_lm_v1_runtime.dart';
+import 'worker_messages.dart';
 
 const int _gemma4DefaultVisualTokenBudget = 280;
 const int _functionGemmaModelType = 3;
@@ -941,22 +942,25 @@ class LiteRtLmService {
     bool enableThinking = true,
     Map<String, dynamic>? chatTemplateKwargs,
     DateTime? templateNow,
-  }) => _explainUndeclaredFailure(
-    _generateChat(
-      contextHandle,
-      messages,
-      params,
-      tools: tools,
-      toolChoice: toolChoice,
-      parallelToolCalls: parallelToolCalls,
-      enableThinking: enableThinking,
-      chatTemplateKwargs: chatTemplateKwargs,
-      templateNow: templateNow,
-    ),
-    hasImages: _maxNumImagesFor(messages) != null,
-    hasAudio: _hasAudioFor(messages),
-    speculativeDecoding: params.isSpeculativeDecodingEnabled,
-  );
+  }) {
+    final (:maxNumImages, :enableAudio) = liteRtLmChatMedia(messages);
+    return _explainUndeclaredFailure(
+      _generateChat(
+        contextHandle,
+        messages,
+        params,
+        tools: tools,
+        toolChoice: toolChoice,
+        parallelToolCalls: parallelToolCalls,
+        enableThinking: enableThinking,
+        chatTemplateKwargs: chatTemplateKwargs,
+        templateNow: templateNow,
+      ),
+      hasImages: maxNumImages != null,
+      hasAudio: enableAudio,
+      speculativeDecoding: params.isSpeculativeDecodingEnabled,
+    );
+  }
 
   bool _supportsToolCallConstraintProbe() {
     final active = _client;
@@ -993,6 +997,7 @@ class LiteRtLmService {
   Future<bool> probeNativeToolCallConstraints({
     required List<Map<String, dynamic>> tools,
     required ToolChoice toolChoice,
+    LiteRtLmToolConstraintTurn? turn,
   }) async {
     _requireConversationEngine();
     if (toolChoice == ToolChoice.none || tools.isEmpty) {
@@ -1020,7 +1025,13 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    final client = _client ?? await _ensureClientForRuntime();
+    final client = turn == null
+        ? _client ?? await _ensureClientForRuntime()
+        : await _ensureClientForGeneration(
+            turn.params,
+            maxNumImages: turn.maxNumImages,
+            enableAudio: turn.enableAudio,
+          );
     if (_cancelRequested) return false;
     return client.probeToolCallConstraint(
       toolsJson,
@@ -1103,8 +1114,7 @@ class LiteRtLmService {
     final activeMessageJson = jsonEncode(
       _chatMessageToNativeJson(messages.last),
     );
-    final maxNumImages = _maxNumImagesFor(messages);
-    final enableAudio = _hasAudioFor(messages);
+    final (:maxNumImages, :enableAudio) = liteRtLmChatMedia(messages);
     final client = await _ensureClientForGeneration(
       params,
       maxNumImages: maxNumImages,
@@ -2469,21 +2479,6 @@ class LiteRtLmService {
           part is LlamaAudioContent ||
           part is LlamaVideoContent,
     );
-  }
-
-  int? _maxNumImagesFor(List<LlamaChatMessage> messages) {
-    final imageCount = messages
-        .expand((message) => message.parts)
-        .whereType<LlamaImageContent>()
-        .length;
-    return imageCount == 0 ? null : imageCount;
-  }
-
-  bool _hasAudioFor(List<LlamaChatMessage> messages) {
-    return messages
-        .expand((message) => message.parts)
-        .whereType<LlamaAudioContent>()
-        .isNotEmpty;
   }
 
   /// Whether a GPU engine that failed to start may retry on the CPU: only
