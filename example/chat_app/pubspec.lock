@@ -421,21 +421,21 @@ packages:
       path: "../.."
       relative: true
     source: path
-    version: "0.34.0"
+    version: "0.35.0"
   llamadart_litert_lm_flutter:
     dependency: "direct main"
     description:
       path: "../../packages/llamadart_litert_lm_flutter"
       relative: true
     source: path
-    version: "0.34.0"
+    version: "0.35.0"
   llamadart_llama_cpp_flutter:
     dependency: "direct main"
     description:
       path: "../../packages/llamadart_llama_cpp_flutter"
       relative: true
     source: path
-    version: "0.34.0"
+    version: "0.35.0"
   llamadart_model_store:
     dependency: "direct main"
     description:
@@ -449,7 +449,7 @@ packages:
       path: "../../packages/llamadart_stable_diffusion_flutter"
       relative: true
     source: path
-    version: "0.34.0"
+    version: "0.35.0"
   llamadart_validation:
     dependency: "direct main"
     description:
