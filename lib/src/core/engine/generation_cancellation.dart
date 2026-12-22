@@ -59,6 +59,7 @@ final class GenerationRequest {
   final List<Future<void> Function()> _stops = <Future<void> Function()>[];
   int? _listenedAt;
   bool _subscriptionCancelled = false;
+  bool _backendCancelled = false;
 
   GenerationRequest._(this._owner, this._parent);
 
@@ -67,8 +68,20 @@ final class GenerationRequest {
   /// listened to.
   bool isCancelled() =>
       _subscriptionCancelled ||
+      _backendCancelled ||
       (_listenedAt != null && _listenedAt != _owner._epoch) ||
       (_parent?.isCancelled() ?? false);
+
+  /// Records backend cancellation for the request and any task that owns it.
+  void cancelFromBackend() {
+    for (
+      GenerationRequest? request = this;
+      request != null;
+      request = request._parent
+    ) {
+      request._backendCancelled = true;
+    }
+  }
 
   /// Calls [stop] when the subscription of this request or of any ancestor
   /// is cancelled, before that cancel returns.

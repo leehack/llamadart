@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:test/test.dart';
@@ -124,7 +125,7 @@ void main() {
     runtime.dispose();
   });
 
-  for (final code in [12, 3, 9, 13]) {
+  for (final code in [12, 3, 9]) {
     test('probe status $code returns false without leaking paths', () {
       final runtime = loaded();
       writeInt(library, 'set_tool_constraint_probe_status', code);
@@ -137,6 +138,34 @@ void main() {
       );
       expect(readInt(library, 'tool_constraint_probe_count'), 1);
       runtime.dispose();
+    });
+  }
+
+  test('native cancelled status is a cancellation signal', () {
+    final runtime = loaded();
+    addTearDown(runtime.dispose);
+    writeInt(library, 'set_tool_constraint_probe_status', 1);
+    expect(
+      () => runtime.probeToolCallConstraint(validWrapped),
+      throwsA(isA<NativeToolConstraintProbeCancelled>()),
+    );
+  });
+
+  for (final status in [4, 13, 14]) {
+    test('probe failure status $status is not a constraint refusal', () {
+      final runtime = loaded();
+      addTearDown(runtime.dispose);
+      writeInt(library, 'set_tool_constraint_probe_status', status);
+      expect(
+        () => runtime.probeToolCallConstraint(validWrapped),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (error) => error.message,
+            'message',
+            'LiteRT-LM native tool-constraint probe failed with status $status.',
+          ),
+        ),
+      );
     });
   }
 

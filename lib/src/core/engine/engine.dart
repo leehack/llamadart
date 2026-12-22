@@ -2450,6 +2450,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                       onSubscriptionCancel: request.onSubscriptionCancel,
                     ),
                   );
+            } on NativeToolConstraintProbeCancelled {
+              request.cancelFromBackend();
+              return;
             } catch (error, stackTrace) {
               Error.throwWithStackTrace(
                 _generationFailure('Native chat generation', error),

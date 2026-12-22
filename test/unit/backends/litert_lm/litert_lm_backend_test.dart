@@ -2790,7 +2790,7 @@ void main() {
         expect(worker.requests.whereType<LiteRtLmGenerateRequest>(), isEmpty);
         expect(
           worker.requests.whereType<LiteRtLmCancelGenerationRequest>(),
-          hasLength(1),
+          isEmpty,
         );
       } finally {
         await backend.dispose();

@@ -166,7 +166,11 @@ final class _V1ToolConstraints {
         0 => LiteRtLmToolConstraintProbeResult.supported,
         12 when _processorLacksConstraints() =>
           LiteRtLmToolConstraintProbeResult.modelUnsupported,
-        _ => LiteRtLmToolConstraintProbeResult.rejected,
+        3 || 9 || 12 => LiteRtLmToolConstraintProbeResult.rejected,
+        1 => throw const NativeToolConstraintProbeCancelled(),
+        _ => throw LlamaInferenceException(
+          'LiteRT-LM native tool-constraint probe failed with status $status.',
+        ),
       };
     } finally {
       // The probe's thread-local error must not leak into a later failure.

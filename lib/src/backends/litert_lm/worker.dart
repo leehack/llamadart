@@ -4,6 +4,7 @@ import 'dart:isolate';
 import '../../core/llama_logger.dart';
 import '../../core/engine/json_schema_chat_request.dart';
 import '../../core/models/inference/tool_choice.dart';
+import '../backend.dart';
 import '../native_token_stream_batcher.dart';
 import 'litert_lm_service.dart';
 import 'worker_messages.dart';
@@ -34,7 +35,8 @@ void runLiteRtLmWorkerForTesting(
   SendPort? activeEmbedding;
   final toolProbes = <SendPort, bool>{};
   SendPort? activeToolProbe;
-  var generationInFlight = false;
+  SendPort? generationPort;
+  SendPort? runningGenerationPort;
   var generationCancelRequested = false;
   var shuttingDown = false;
   var forwardsLogs = false;
@@ -204,12 +206,18 @@ void runLiteRtLmWorkerForTesting(
     }
 
     if (message is LiteRtLmCancelGenerationRequest) {
-      cancellationSerial++;
-      if (generationInFlight) {
-        generationCancelRequested = true;
+      final target = message.generationPort;
+      if (target == null) {
+        cancellationSerial++;
+        toolProbes.updateAll((_, _) => true);
+      }
+      if (target == null || target == generationPort) {
+        generationCancelRequested = generationPort != null;
       }
       try {
-        service.cancelGeneration();
+        if (target == null || target == runningGenerationPort) {
+          service.cancelGeneration();
+        }
         message.sendPort.send(
           LiteRtLmDoneResponse(nativeSettlement: service.nativeSettlement),
         );
@@ -226,7 +234,7 @@ void runLiteRtLmWorkerForTesting(
 
     if (message is LiteRtLmGenerateRequest ||
         message is LiteRtLmGenerateChatRequest) {
-      if (generationInFlight) {
+      if (generationPort != null) {
         message.sendPort.send(
           LiteRtLmErrorResponse(
             'LiteRT-LM generation is already in progress.',
@@ -235,7 +243,7 @@ void runLiteRtLmWorkerForTesting(
         );
         return;
       }
-      generationInFlight = true;
+      generationPort = message.sendPort;
     }
 
     if (message is LiteRtLmEmbedRequest) {
@@ -249,11 +257,9 @@ void runLiteRtLmWorkerForTesting(
       try {
         if (message is LiteRtLmToolConstraintProbeRequest &&
             message.turn != null &&
-            (shuttingDown ||
-                requestCancellationSerial != cancellationSerial ||
-                toolProbes[message.sendPort] == true)) {
+            (shuttingDown || toolProbes[message.sendPort] == true)) {
           message.sendPort.send(
-            LiteRtLmToolConstraintProbeResponse(supported: false),
+            const LiteRtLmToolConstraintProbeCancelledResponse(),
           );
           return;
         }
@@ -266,6 +272,10 @@ void runLiteRtLmWorkerForTesting(
             ),
           );
           return;
+        }
+        if (message is LiteRtLmGenerateRequest ||
+            message is LiteRtLmGenerateChatRequest) {
+          runningGenerationPort = message.sendPort;
         }
         switch (message) {
           case LiteRtLmEmbeddingCapabilitiesRequest():
@@ -323,14 +333,20 @@ void runLiteRtLmWorkerForTesting(
 
           case LiteRtLmToolConstraintProbeRequest():
             activeToolProbe = message.sendPort;
-            final supported = await service.probeNativeToolCallConstraints(
-              tools: message.tools,
-              toolChoice: message.toolChoice,
-              turn: message.turn,
-            );
-            message.sendPort.send(
-              LiteRtLmToolConstraintProbeResponse(supported: supported),
-            );
+            try {
+              final supported = await service.probeNativeToolCallConstraints(
+                tools: message.tools,
+                toolChoice: message.toolChoice,
+                turn: message.turn,
+              );
+              message.sendPort.send(
+                LiteRtLmToolConstraintProbeResponse(supported: supported),
+              );
+            } on NativeToolConstraintProbeCancelled {
+              message.sendPort.send(
+                const LiteRtLmToolConstraintProbeCancelledResponse(),
+              );
+            }
 
           case LiteRtLmModelFreeRequest():
             message.sendPort.send(const LiteRtLmNativeTeardownStarted());
@@ -575,7 +591,8 @@ void runLiteRtLmWorkerForTesting(
         if (message is LiteRtLmGenerateRequest ||
             message is LiteRtLmGenerateChatRequest) {
           generationCancelRequested = false;
-          generationInFlight = false;
+          generationPort = null;
+          runningGenerationPort = null;
         }
       }
     });

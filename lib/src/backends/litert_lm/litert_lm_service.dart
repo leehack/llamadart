@@ -344,6 +344,9 @@ class LiteRtLmService {
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
   bool? _modelProcessorImplementsToolConstraints;
+  (Object, StackTrace)? _toolConstraintBuildFailure;
+  ({bool speculativeDecoding, int? maxNumImages, bool vision, bool audio})?
+  _lastWorkingEngineSettings;
   _ToolConstraintProbeRetry _toolConstraintProbeRetry =
       _ToolConstraintProbeRetry.none;
   List<String>? _bundleTextSignatures;
@@ -433,6 +436,8 @@ class LiteRtLmService {
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
     _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
+    _toolConstraintBuildFailure = null;
+    _lastWorkingEngineSettings = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -466,6 +471,8 @@ class LiteRtLmService {
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
     _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
+    _toolConstraintBuildFailure = null;
+    _lastWorkingEngineSettings = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -1053,6 +1060,14 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
+    if (turn != null &&
+        _client == null &&
+        _modelProcessorImplementsToolConstraints == null &&
+        _toolConstraintProbeRetry ==
+            _ToolConstraintProbeRetry.afterFailedBuild) {
+      await _recoverEngineForToolConstraintProbe(toolsJson, toolChoiceJson);
+      if (_modelProcessorImplementsToolConstraints == false) return false;
+    }
     final LiteRtLmRuntimeClientContract client;
     try {
       client = turn == null
@@ -1068,22 +1083,72 @@ class LiteRtLmService {
             );
     } on _LiteRtLmCacheCreationCancelled {
       if (turn == null) rethrow;
-      return false;
+      throw const NativeToolConstraintProbeCancelled();
+    } on NativeToolConstraintProbeCancelled {
+      rethrow;
     } catch (error, stackTrace) {
       if (turn == null) rethrow;
+      if (_cancelRequested &&
+          nativeSettlement == LiteRtLmNativeSettlement.settled) {
+        // Cancellation during lock release can leave a retry without an error.
+        if (_toolConstraintProbeRetry ==
+                _ToolConstraintProbeRetry.afterFailedBuild &&
+            _toolConstraintBuildFailure == null) {
+          _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
+        }
+        throw const NativeToolConstraintProbeCancelled();
+      }
       final explanation = _explainUndeclaredFailure(
         error,
         hasImages: turn.maxNumImages != null,
         hasAudio: turn.enableAudio,
         speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
       );
-      if (explanation == null) rethrow;
-      Error.throwWithStackTrace(UnsupportedError(explanation), stackTrace);
+      final failure = explanation == null
+          ? error
+          : UnsupportedError(explanation);
+      if (_toolConstraintProbeRetry ==
+          _ToolConstraintProbeRetry.afterFailedBuild) {
+        _toolConstraintBuildFailure ??= (failure, stackTrace);
+      }
+      Error.throwWithStackTrace(failure, stackTrace);
     }
-    if (_cancelRequested || _modelProcessorImplementsToolConstraints == false) {
-      return false;
-    }
+    if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+    if (_modelProcessorImplementsToolConstraints == false) return false;
     return _probeToolConstraints(client, toolsJson, toolChoiceJson);
+  }
+
+  Future<void> _recoverEngineForToolConstraintProbe(
+    String toolsJson,
+    String toolChoiceJson,
+  ) async {
+    final original = _toolConstraintBuildFailure!;
+    _toolConstraintBuildFailure = null;
+    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+    final settings = _lastWorkingEngineSettings;
+    try {
+      final client = await _ensureClientForRuntime(
+        speculativeDecoding: settings?.speculativeDecoding,
+        maxNumImages: settings?.maxNumImages,
+        enableVision: settings?.vision,
+        enableAudio: settings?.audio,
+      );
+      if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+      _probeToolConstraints(client, toolsJson, toolChoiceJson);
+    } on _LiteRtLmCacheCreationCancelled {
+      throw const NativeToolConstraintProbeCancelled();
+    } on NativeToolConstraintProbeCancelled {
+      rethrow;
+    } catch (_) {
+      if (_cancelRequested &&
+          nativeSettlement == LiteRtLmNativeSettlement.settled) {
+        throw const NativeToolConstraintProbeCancelled();
+      }
+      Error.throwWithStackTrace(original.$1, original.$2);
+    }
+    if (_modelProcessorImplementsToolConstraints == null) {
+      Error.throwWithStackTrace(original.$1, original.$2);
+    }
   }
 
   bool _probeToolConstraints(
@@ -1100,8 +1165,10 @@ class LiteRtLmService {
     switch (result) {
       case LiteRtLmToolConstraintProbeResult.modelUnsupported:
         _modelProcessorImplementsToolConstraints = false;
+        _toolConstraintBuildFailure = null;
       case LiteRtLmToolConstraintProbeResult.supported:
         _modelProcessorImplementsToolConstraints = true;
+        _toolConstraintBuildFailure = null;
       case LiteRtLmToolConstraintProbeResult.rejected:
         break;
     }
@@ -1975,6 +2042,7 @@ class LiteRtLmService {
         _toolConstraintProbeRetry ==
             _ToolConstraintProbeRetry.afterFailedBuild) {
       _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+      _toolConstraintBuildFailure = null;
       _probeToolConstraints(
         existing,
         admissionProbe.toolsJson,
@@ -2415,6 +2483,12 @@ class LiteRtLmService {
     _activeVisionEnabled = resolvedVisionEnabled;
     _activeAudioEnabled = resolvedAudioEnabled;
     _activeBackend = engineBackend;
+    _lastWorkingEngineSettings = (
+      speculativeDecoding: resolvedSpeculativeDecoding,
+      maxNumImages: resolvedMaxNumImages,
+      vision: resolvedVisionEnabled,
+      audio: resolvedAudioEnabled,
+    );
     _engineSettled = true;
     return engine.client;
   }

@@ -235,26 +235,17 @@ class LiteRtLmRuntimeClient {
   /// rather than the runtime forcing thinking off for constrained chat.
   bool get supportsJsonSchemaThinking => _runtime.supportsJsonSchemaThinking;
 
-  bool get _supportsToolCallConstraintProbe {
-    try {
-      return _runtime.supportsToolCallConstraintProbe;
-    } on Object {
-      return false;
-    }
-  }
+  bool get _supportsToolCallConstraintProbe =>
+      _runtime.supportsToolCallConstraintProbe;
 
   LiteRtLmToolConstraintProbeResult _probeToolCallConstraint(
     String toolsJson, {
     String? toolChoiceJson,
   }) {
-    try {
-      return _runtime.probeToolCallConstraint(
-        toolsJson,
-        toolChoiceJson: toolChoiceJson,
-      );
-    } on Object {
-      return LiteRtLmToolConstraintProbeResult.rejected;
-    }
+    return _runtime.probeToolCallConstraint(
+      toolsJson,
+      toolChoiceJson: toolChoiceJson,
+    );
   }
 
   void _createConversation({
