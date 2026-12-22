@@ -2265,11 +2265,17 @@ void main() {
         expect(customProvider.settings.thinkingBudgetTokens, 256);
         liteRtWebFakeThinkingRequests.clear();
 
+        if (!supportsThinkingOff) {
+          liteRtWebFakeOutput = '<think>plan</think>ok';
+        }
         await customProvider.sendMessage('hello');
         expect(liteRtWebFakeThinkingRequests, [
           supportsThinkingOff ? false : null,
         ]);
         expect(customProvider.messages.last.text, 'ok');
+        if (!supportsThinkingOff) {
+          expect(customProvider.messages.last.thinkingText, 'plan');
+        }
 
         if (supportsThinkingOff) {
           liteRtWebFakeReadsThinking = false;

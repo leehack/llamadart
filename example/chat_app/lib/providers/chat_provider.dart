@@ -617,7 +617,9 @@ class ChatProvider extends ChangeNotifier {
   String get defaultToolDeclarations => _defaultToolDeclarationsJson;
   String? get toolDeclarationsError => _toolDeclarationsError;
   int get declaredToolCount => _declaredTools.length;
-  bool get thinkingEnabled => _settings.thinkingEnabled;
+  bool get thinkingEnabled =>
+      _settings.thinkingEnabled ||
+      (usesLiteRtLmWeb && !_thinkingControlsSupported);
   int get thinkingBudgetTokens => _settings.thinkingBudgetTokens;
   bool get singleTurnMode => _settings.singleTurnMode;
 
@@ -1858,10 +1860,6 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-  bool get _enableThinkingForTurn =>
-      _settings.thinkingEnabled ||
-      (usesLiteRtLmWeb && !_thinkingControlsSupported);
-
   Map<String, dynamic>? _thinkingTemplateKwargs() {
     if (usesLiteRtLmWeb ||
         (_settings.thinkingEnabled && _settings.thinkingBudgetTokens <= 0)) {
@@ -1914,7 +1912,7 @@ class ChatProvider extends ChangeNotifier {
         tools: tools,
         toolChoice: ToolChoice.auto,
         parallelToolCalls: _requestParallelToolCalls,
-        enableThinking: _enableThinkingForTurn,
+        enableThinking: thinkingEnabled,
         chatTemplateKwargs: _thinkingTemplateKwargs(),
         includeTokenCount: false,
       );
@@ -2198,6 +2196,7 @@ class ChatProvider extends ChangeNotifier {
           : const Duration(seconds: 240);
 
       final templateKwargs = _thinkingTemplateKwargs();
+      final enableThinking = thinkingEnabled;
       context.session.systemPrompt = _sessionSystemPrompt();
 
       generationResult = await _chatGenerationService
@@ -2208,10 +2207,10 @@ class ChatProvider extends ChangeNotifier {
               tools: toolsForTurn,
               toolChoice: toolsForTurn != null ? ToolChoice.auto : null,
               parallelToolCalls: _requestParallelToolCalls,
-              enableThinking: _enableThinkingForTurn,
+              enableThinking: enableThinking,
               chatTemplateKwargs: templateKwargs,
             ),
-            thinkingEnabled: _settings.thinkingEnabled,
+            thinkingEnabled: enableThinking,
             uiNotifyIntervalMs: 16,
             cleanResponse: (response) => response,
             shouldContinue: () => _generationContextMatches(context),
@@ -2292,7 +2291,7 @@ class ChatProvider extends ChangeNotifier {
         );
         var finalText = normalized.text;
         var finalThinking = normalized.thinking;
-        if (!_settings.thinkingEnabled) {
+        if (!enableThinking) {
           finalThinking = '';
         }
 

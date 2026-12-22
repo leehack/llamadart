@@ -343,6 +343,7 @@ jobs:
           dart test -p chrome
           test/api/runtime_owner/browser_guard_test.dart
           test/integration/genkit/plugin/bidi_browser_guard_test.dart
+          test/integration/genkit/plugin/litert_web_thinking_test.dart
           test/integration/genkit/plugin/reasoning_history_test.dart
           test/integration/genkit/converters/constrained_value_validation_test.dart
           test/integration/genkit/media/browser_guards_test.dart
@@ -1194,6 +1195,7 @@ jobs:
           test/chat_generation_service_test.dart test/image_generation_screen_test.dart
           test/unit_test.dart test/conversation_state_service_test.dart
           test/model_service_web_test.dart
+          test/manage_models_screen_download_test.dart
 
       - name: Upload chat app Chrome diagnostics
         if: always()

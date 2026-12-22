@@ -2451,10 +2451,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                         ),
                       ),
                     SwitchListTile.adaptive(
-                      value:
-                          provider.thinkingEnabled ||
-                          (provider.usesLiteRtLmWeb &&
-                              !provider.thinkingControlsSupported),
+                      value: provider.thinkingEnabled,
                       title: Text(
                         provider.usesLiteRtLmWeb
                             ? 'Use model default thinking'

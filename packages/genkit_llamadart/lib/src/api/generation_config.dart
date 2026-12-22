@@ -39,7 +39,7 @@ class LlamaDartGenerationConfig {
   /// Default maximum generated tokens.
   static const int defaultMaxTokens = 4096;
 
-  /// Whether thinking is enabled when the request omits [enableThinking].
+  /// Default thinking setting for runtimes with a thinking control.
   static const bool defaultEnableThinking = false;
 
   /// Default parallel tool-call behavior.
@@ -221,8 +221,9 @@ class LlamaDartGenerationConfig {
 
   /// Whether the chat template enables model thinking.
   ///
-  /// Null uses [defaultEnableThinking]. This controls model/template behavior,
-  /// rather than merely hiding reasoning parts in the response.
+  /// Null uses [defaultEnableThinking] except on legacy LiteRT-LM Web chat,
+  /// where null and true use the model default and false is unsupported.
+  /// This controls model/template behavior.
   final bool? enableThinking;
 
   /// Whether the chat template permits multiple tool calls in one turn.

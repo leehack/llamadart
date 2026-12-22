@@ -490,7 +490,16 @@ void main() {
         if (expected) {
           expect((await request).map((c) => c.text).join(), 'ok');
         } else {
-          await expectLater(request, throwsA(isA<LlamaUnsupportedException>()));
+          await expectLater(
+            request,
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('@litert-lm/core@0.21.0 or later'),
+              ),
+            ),
+          );
           expect(prompts, 0);
           expect(
             (await engine.create(const [
@@ -1317,7 +1326,11 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (e) => e.message,
               'message',
-              allOf(contains('preface.tools'), contains('@0.21.0')),
+              allOf(
+                contains('preface.tools'),
+                contains('@litert-lm/core@0.21.0 or later'),
+                isNot(contains('withTextHistory()')),
+              ),
             ),
           ),
         );

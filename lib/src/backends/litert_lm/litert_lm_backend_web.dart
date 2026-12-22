@@ -2284,7 +2284,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       throw LlamaUnsupportedException(
         'The loaded LiteRT-LM Web runtime did not consume preface.messages '
         'or expose getHistory. Text history and system prompts require '
-        'the published @litert-lm/core@0.21.0 conversation APIs.',
+        'the conversation APIs in @litert-lm/core@0.21.0 or later.',
       );
     }
     if (carriesTools && !supportsToolCalling) throw _toolsUnavailable();
@@ -2294,8 +2294,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
   LlamaUnsupportedException _toolsUnavailable() => LlamaUnsupportedException(
     'The loaded LiteRT-LM Web runtime did not read preface.tools when it '
     'created a conversation, so tool calling is unavailable. It requires '
-    'the published @litert-lm/core@0.21.0 conversation tools and a backend '
-    'from LlamaBackend.withTextHistory().',
+    'the conversation tools in @litert-lm/core@0.21.0 or later.',
   );
 
   @override

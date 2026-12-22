@@ -125,6 +125,7 @@ void main() {
           structured: structured,
         );
         final params = runtime.lastGenerationParams!;
+        expect(runtime.lastEnableThinking, isFalse);
         expect(params.presencePenalty, 0);
         expect(params.thinkingBudget, isNull);
         expect(params.resolvedSpeculativeDecodingConfig, isNull);

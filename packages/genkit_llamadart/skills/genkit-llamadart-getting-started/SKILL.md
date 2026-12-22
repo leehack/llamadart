@@ -50,7 +50,9 @@ description: >-
   Tune a request with `LlamaDartGenerationConfig` (`temperature`, `topP`,
   `topK`, `minP`, `penalty`, `presencePenalty`, `maxTokens`, `stop`, `seed`, `enableThinking`,
   `parallelToolCalls`, `chatTemplateKwargs`). Defaults: temperature 0.8,
-  maxTokens 4096, thinking off.
+  maxTokens 4096, thinking off on native and llama.cpp Web. Legacy LiteRT-LM
+  Web chat uses the model default for omitted `enableThinking` or `true`
+  and throws `LlamaUnsupportedException` for explicit `false`.
 - Thinking budgets use `ThinkingBudget(maxTokens: ...)`, separate from
   `enableThinking`. Delimiters are resolved from the template for chat and JSON.
   `SpeculativeDecodingConfig` selects core strategies; the legacy-style boolean
