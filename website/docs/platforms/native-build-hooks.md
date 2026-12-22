@@ -252,8 +252,9 @@ On Android, the `opencl` module needs
 in the app manifest ([setup](../getting-started/installation#android-litert-lm-setup)).
 Without it the module cannot load: `ComputeDevice.auto` runs on the CPU or
 another GPU backend, and `ComputeDevice.gpu` with `GpuBackend.opencl` throws.
-ggml-opencl admits only Adreno (and Intel) GPUs; Mali is dropped at
-registration. On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
+ggml-opencl admits only Adreno and Intel GPUs. At model load, llamadart
+also [refuses OpenCL on Adreno 750](./known-platform-issues#android).
+On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
 the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
 sidecar from the pinned `v1.2.0-2` release. The hook checks the pinned archive
 SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,

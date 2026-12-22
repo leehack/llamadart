@@ -400,7 +400,7 @@
       ],
       "exemption": {
         "id": "gpu-device-placement",
-        "reason": "ModelParams.gpuDevices and tensorSplit have maintained validation, runtime-rejection, listGpuDevices index mapping, refusal (missing index, split length, several backends, CPU fallback, unusable Vulkan device) and native devices/tensor_split/draft-load tests, decision-head and projector device tests (fake listed devices plus one real Metal GPU), plus the local-only LLAMADART_GPU_MODEL scenario that loads on every GPU of a backend with an even split and keeps greedy output. It ran on one Metal GPU; no multi-GPU host has qualified it, and no validation-pack profile covers device placement. VM probe, placement and service tests cover the Android Qualcomm and Imagination proprietary Vulkan refusals and CPU fallback using device facts from the Qualcomm report at https://github.com/leehack/llamadart/issues/2348 and the Imagination PowerVR device runs. For https://github.com/leehack/llamadart/issues/3076, VM tests cover explicit OpenCL placement of the model, projector and decision head alongside registered Adreno Vulkan, plus refusals when OpenCL registers no GPU. Pixel 11 (Tensor G6) measurements: https://github.com/leehack/llamadart/pull/2384. Separate Tensor G5 report: https://github.com/ggml-org/llama.cpp/issues/28502.",
+        "reason": "ModelParams.gpuDevices and tensorSplit have maintained validation, runtime-rejection, listGpuDevices index mapping, refusal (missing index, split length, several backends, CPU fallback, unusable Vulkan device) and native devices/tensor_split/draft-load tests, decision-head and projector device tests (fake listed devices plus one real Metal GPU), plus the local-only LLAMADART_GPU_MODEL scenario that loads on every GPU of a backend with an even split and keeps greedy output. It ran on one Metal GPU; no multi-GPU host has qualified it, and no validation-pack profile covers device placement. VM probe, placement and service tests cover the Android Qualcomm and Imagination proprietary Vulkan refusals and CPU fallback using device facts from the Qualcomm report at https://github.com/leehack/llamadart/issues/2348 and the Imagination PowerVR device runs. For https://github.com/leehack/llamadart/issues/3076, VM tests cover explicit OpenCL placement of the model, projector and decision head alongside registered Adreno Vulkan, plus refusals when OpenCL registers no GPU. VM tests for https://github.com/leehack/llamadart-native/issues/367 cover the Adreno 750 OpenCL refusal, other Adreno descriptions and the Android auto CPU route. Pixel 11 (Tensor G6) measurements: https://github.com/leehack/llamadart/pull/2384. Separate Tensor G5 report: https://github.com/ggml-org/llama.cpp/issues/28502.",
         "issue": "https://github.com/leehack/llamadart/issues/916"
       }
     },
@@ -616,6 +616,16 @@
         "id": "lfm3-native-chat",
         "issue": "https://github.com/leehack/llamadart/issues/1616",
         "reason": "The existing packs use other model families. The local-only lfm3_native_chat_e2e_test.dart pins LiquidAI's LFM3-1.7B and LFM3-VL-2B Q4_K_M model bytes and the matching Q8_0 projector. It checks text, thinking, XML tool parsing, JSON-schema output, image OCR and refusal without the projector on the native CPU path."
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:Apertus v1.5 text chat"
+      ],
+      "exemption": {
+        "id": "apertus15-native-chat",
+        "issue": "https://github.com/leehack/llamadart/issues/2581",
+        "reason": "The existing packs use other model families. The local-only apertus15_native_chat_e2e_test.dart verifies the pinned 8B Q4_K_M GGUF against llama-server 7b923e60 on macOS arm64 CPU and Metal. It covers thinking modes, streamed legacy tool calls, EOT/EOM and masking of input-only tokens. The 70B checkpoint and browser execution remain unqualified."
       }
     },
     {

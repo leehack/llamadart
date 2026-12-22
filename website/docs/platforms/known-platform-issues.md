@@ -228,6 +228,13 @@ feature. For which runtime supports which feature, see the
   Android 15) logged `drop unsupported device 'Mali-G715 r0p0'` and ran on
   the CPU in the OpenCL qualification run.
   [OpenCL device filter](https://github.com/ggml-org/llama.cpp/blob/171527522610996f5f0acf12334e185156ca8f44/ggml/src/ggml-opencl/ggml-opencl.cpp#L9665-L9702).
+  Selecting llama.cpp OpenCL on Adreno 750 throws `LlamaUnsupportedException`
+  because upstream Adreno kernels can produce incorrect output. This applies
+  to an explicit OpenCL request under either `ComputeDevice.auto` or
+  `ComputeDevice.gpu`. Use `ComputeDevice.cpu` or keep the default Android
+  CPU route. Other Adreno devices, including the Tab S9's Adreno 740, can
+  still use OpenCL.
+  [llamadart-native#367](https://github.com/leehack/llamadart-native/issues/367).
 - Android llama.cpp Vulkan is experimental and device-dependent. The default
   `ComputeDevice.auto` without a backend preference runs on the CPU. Use
   `ComputeDevice.gpu` or prefer `GpuBackend.vulkan` to request Vulkan.
