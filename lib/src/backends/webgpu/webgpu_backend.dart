@@ -172,6 +172,7 @@ class WebGpuLlamaBackend
   bool? _activeJsBackedModelStaging;
   bool _isReady = false;
   int _embeddingCancelEpoch = 0;
+  Future<void>? _rerankingTail;
   String? _chatTemplate;
   String? _singleThreadPreflightNotes;
   LlamaLogLevel _logLevel = LlamaLogLevel.info;
@@ -3826,7 +3827,17 @@ class WebGpuLlamaBackend
     if (reranking == null) {
       throw LlamaContextException('Load a reranker model first.');
     }
-    return reranking.rerank(query, documents);
+    // Keep queued requests on the Dart side until their cancellation can be checked.
+    final previous = _rerankingTail;
+    final finished = Completer<void>();
+    _rerankingTail = finished.future;
+    try {
+      if (previous != null) await previous;
+      return await reranking.rerank(query, documents);
+    } finally {
+      if (identical(_rerankingTail, finished.future)) _rerankingTail = null;
+      finished.complete();
+    }
   }
 
   static const String _mediaEmbeddingRequirement =

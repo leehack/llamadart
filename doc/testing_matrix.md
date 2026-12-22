@@ -1483,8 +1483,8 @@ The test checks each file against the SHA-256 in
 [`reference.json`](../test/fixtures/web_reranking/reference.json).
 The runner fetches the default pinned bridge and a separate
 [legacy asset set](../test/fixtures/web_reranking/legacy_assets_tag.txt) for
-the old-asset control. To qualify a local bridge before publication, stage its
-assets under `build/web_reranking/bridge/` and set
+the old-asset and mixed-worker controls. To qualify a local bridge before
+publication, stage its assets under `build/web_reranking/bridge/` and set
 `LLAMADART_WEB_RERANK_LOCAL_BRIDGE=1`.
 
 ```bash
@@ -1504,7 +1504,7 @@ GPU refusal. That check requires active WebGPU and makes no GPU scoring claim.
 To regenerate the reference, build stock llama.cpp at the commit in the
 fixture with `GGML_NATIVE=OFF`, `GGML_METAL=OFF`, `GGML_BLAS=OFF`, and
 `GGML_ACCELERATE=ON` on macOS. Use the
-[pinned bridge oracle](https://github.com/leehack/llama-web-bridge/blob/d958ad0fa80078906c0de3e77dcf5a5a0c8bd781/scripts/smoke/reranking_reference.cpp).
+[pinned bridge oracle](https://github.com/leehack/llama-web-bridge/blob/6d4b7a7acaad828261d52a922b0fce7d4ddc8ad1/scripts/smoke/reranking_reference.cpp).
 Set `BRIDGE_SRC`, `LLAMA_SRC`, and `LLAMA_BUILD` to the pinned source and
 build directories, and `MODEL` to one of the checksum-verified files above.
 Run from the llamadart checkout:

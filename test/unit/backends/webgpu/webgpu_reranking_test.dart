@@ -38,12 +38,12 @@ Map<String, Object?> _caps({
 };
 
 JSObject _error(
-  String code, {
+  String? code, {
   String name = 'RerankingError',
   String message = 'internal bridge diagnostic',
   Map<String, int> fields = const {},
 }) =>
-    {'name': name, 'code': code, 'message': message, ...fields}.jsify()
+    {'name': name, 'code': ?code, 'message': message, ...fields}.jsify()
         as JSObject;
 
 Matcher _unsupported(String hint) => isA<LlamaUnsupportedException>().having(
@@ -203,16 +203,16 @@ void main() {
       await load();
       for (final error in [
         _error('RERANKING_CAPABILITY_UNAVAILABLE'),
-        _error(
-          '',
-          name: 'TypeError',
-          message: 'bridge[method] is not a function',
-        ),
+        _error(null, name: 'Error', message: 'e[c] is not a function'),
       ]) {
         probeError = error;
         expect(
           (await reranker.capabilities).unsupportedReason,
           contains('v0.1.115+'),
+        );
+        await expectLater(
+          reranker.rerank('q', ['d']),
+          throwsA(_unsupported('v0.1.115+')),
         );
         await expectLater(loadOwned(), throwsA(_unsupported('v0.1.115+')));
       }
@@ -221,6 +221,15 @@ void main() {
       await expectLater(
         reranker.rerank('q', ['d']),
         throwsA(_unsupported('v0.1.115+')),
+      );
+      scoreError = _error(
+        null,
+        name: 'TypeError',
+        message: 'e[c] is not a function',
+      );
+      await expectLater(
+        reranker.rerank('q', ['d']),
+        throwsA(_inference('The Web runtime could not rerank.')),
       );
     },
   );
@@ -413,6 +422,42 @@ void main() {
       expect(await reranker.rerank('q', ['d', 'e']), hasLength(2));
     },
   );
+
+  test('bridge rejection after cancellation reports cancellation', () async {
+    await load();
+    final held = pendingScore = Completer<void>();
+    final spi = backend as BackendReranking;
+    final cancelled = expectLater(
+      spi.rerank(1, 'q', ['d', 'e']),
+      throwsA(_inference('cancelled')),
+    );
+    expect(calls, 1);
+    reranker.cancel();
+    held.completeError(LlamaContextException('The bridge rejected scoring.'));
+    await cancelled;
+  });
+
+  test('cancelled second reranker never dispatches scoring', () async {
+    await load();
+    final held = pendingScore = Completer<void>();
+    final cancelled = throwsA(_inference('cancelled'));
+    final first = expectLater(reranker.rerank('first', ['a', 'b']), cancelled);
+    await pumpEventQueue();
+    expect(calls, 1);
+
+    final second = expectLater(
+      LlamaReranker(engine).rerank('second', ['c', 'd']),
+      cancelled,
+    );
+    await pumpEventQueue();
+    reranker.cancel();
+    held.complete();
+    await Future.wait([first, second]);
+    expect(calls, 1);
+
+    expect(await reranker.rerank('q', ['d', 'e']), hasLength(2));
+    expect(calls, 2);
+  });
 
   test(
     'unknown failures redact URL secrets and direct core retirement stays typed',

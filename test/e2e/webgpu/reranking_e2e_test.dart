@@ -16,7 +16,12 @@ import 'package:web/web.dart';
 @JS('Function')
 external JSFunction _function(String argument, String body);
 
-const _modelIds = ['bge', 'jina', 'qwen3'];
+const _cpuWasmGates = {
+  'bge': 0.166,
+  'jina': 2.8192996978759766e-5,
+  'qwen3': 0.393,
+};
+final _modelIds = _cpuWasmGates.keys;
 final _testRoot = Uri.base.resolve('../../../');
 final _stage = _testRoot.resolve('build/web_reranking/');
 final _fixtures = _testRoot.resolve('test/fixtures/web_reranking/');
@@ -58,6 +63,7 @@ void _installBridge(
   JSFunction constructor, {
   required bool worker,
   required void Function(LlamaWebGpuBridge) onCreate,
+  Uri? workerDirectory,
 }) {
   final previous = globalContext['LlamaWebGpuBridge'];
   addTearDown(() => globalContext['LlamaWebGpuBridge'] = previous);
@@ -66,7 +72,10 @@ void _installBridge(
   final create = ((JSObject config) {
     config
       ..['disableWorker'] = (!worker).toJS
-      ..['workerUrl'] = asset('llama_webgpu_bridge_worker.js').toJS
+      ..['workerUrl'] = (workerDirectory ?? directory)
+          .resolve('llama_webgpu_bridge_worker.js')
+          .toString()
+          .toJS
       ..['coreModuleUrl'] = asset('llama_webgpu_core.js').toJS
       ..['wasmUrl'] = asset('llama_webgpu_core.wasm').toJS
       ..['coreModuleUrlMem64'] = asset('llama_webgpu_core_mem64.js').toJS
@@ -179,6 +188,11 @@ void main() {
         .cast<Map<String, dynamic>>();
     models = reference['models'] as Map<String, dynamic>;
     for (final id in _modelIds) {
+      expect(
+        models[id]['cpu_wasm_gate'],
+        _cpuWasmGates[id],
+        reason: 'CPU Wasm gate for $id',
+      );
       final Uri uri = _stage.resolve('models/$id.gguf');
       expect(
         await _sha256(uri),
@@ -199,6 +213,7 @@ void main() {
         'candidate_wasm32_sha256': await _sha256(candidateDir.resolve('llama_webgpu_core.wasm')),
         'candidate_wasm64_sha256': await _sha256(candidateDir.resolve('llama_webgpu_core_mem64.wasm')),
         'legacy_facade_sha256': await _sha256(legacyDir.resolve('llama_webgpu_bridge.js')),
+        'legacy_worker_sha256': await _sha256(legacyDir.resolve('llama_webgpu_bridge_worker.js')),
         'model_sha256': {for (final id in _modelIds) id: models[id]['model_sha256']},
       })}',
     );
@@ -229,7 +244,7 @@ void main() {
             expect(bridge.isGpuActive(), isFalse);
             final caps = await reranker.capabilities;
             final expected = models[id] as Map<String, dynamic>;
-            final gate = (expected['cpu_wasm_gate'] as num).toDouble();
+            final gate = _cpuWasmGates[id]!;
             expect(caps.isSupported, isTrue);
             expect(caps.classifierLabels, expected['classifier_labels']);
             expect(caps.maxInputTokens, 512);
@@ -327,4 +342,36 @@ void main() {
       print('WEB_RERANK_LEGACY_REFUSED $execution');
     });
   }
+
+  test(
+    'published facade with a legacy worker reports the asset floor',
+    () async {
+      _installBridge(
+        candidateDir,
+        assets['candidate']!,
+        worker: true,
+        onCreate: (_) {},
+        workerDirectory: legacyDir,
+      );
+      final engine = LlamaEngine(LlamaBackend());
+      addTearDown(engine.dispose);
+      await engine.setModel(model('qwen3'), params: _params());
+      expect(
+        (await engine.getMetadata())['llamadart.webgpu.execution'],
+        'worker',
+      );
+      final reranker = LlamaReranker(engine);
+      expect(
+        (await reranker.capabilities).unsupportedReason,
+        contains('v0.1.115+'),
+      );
+      final refusal = _throwsMessage<LlamaUnsupportedException>('v0.1.115+');
+      await expectLater(reranker.rerank('q', ['doc']), refusal);
+      await expectLater(
+        LlamaReranker.load(model('qwen3'), params: _params()),
+        refusal,
+      );
+      print('WEB_RERANK_MIXED_WORKER_REFUSED');
+    },
+  );
 }

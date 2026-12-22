@@ -88,7 +88,10 @@ class WebGpuReranking {
     if (!_exposesApi) return oldAssets;
     final JSAny? raw;
     try {
-      raw = await _call(() => _bridge.getRerankingCapabilities());
+      raw = await _call(
+        () => _bridge.getRerankingCapabilities(),
+        probing: true,
+      );
     } on LlamaUnsupportedException catch (error) {
       return (capabilities: _unsupported(error.message), reason: null);
     }
@@ -123,7 +126,10 @@ class WebGpuReranking {
     );
   }
 
-  Future<JSAny?> _call(JSPromise<JSAny?>? Function() dispatch) async {
+  Future<JSAny?> _call(
+    JSPromise<JSAny?>? Function() dispatch, {
+    bool probing = false,
+  }) async {
     _checkCancelled();
     webGpuThrowIfModelUnloaded(_bridge);
     final JSAny? raw;
@@ -135,7 +141,7 @@ class WebGpuReranking {
       raw = await promise.toDart;
     } catch (error) {
       _checkCancelled();
-      throw _bridgeError(error);
+      throw _bridgeError(error, probing: probing);
     }
     _checkCancelled();
     return raw;
@@ -160,29 +166,27 @@ LlamaInferenceException _invalidOutput() => LlamaInferenceException(
   'Web reranking returned invalid classifier scores.',
 );
 
-LlamaException _bridgeError(Object error) {
+LlamaException _bridgeError(Object error, {required bool probing}) {
   if (error is LlamaException) return error;
-  if (error == 'bridge[method] is not a function') {
-    return LlamaUnsupportedException(_bridgeRequirement);
-  }
   final unloaded = webGpuModelUnloadedError(error);
   if (unloaded != null) return unloaded;
-  final JSObject? object;
+  JSObject? object;
   try {
     object = error as JSObject;
   } catch (_) {
-    return LlamaInferenceException(
-      'The Web runtime could not rerank.',
-      webGpuBridgeErrorText(error),
-    );
+    // The rejection can also be a bare string.
   }
   if (_string(_property(object, 'name')) == 'AbortError') {
     return LlamaInferenceException('Web reranking cancelled.');
   }
   final code = _string(_property(object, 'code'));
-  if (code == 'RERANKING_CAPABILITY_UNAVAILABLE' ||
-      _string(_property(object, 'message')) ==
-          'bridge[method] is not a function') {
+  if (code == 'RERANKING_CAPABILITY_UNAVAILABLE') {
+    return LlamaUnsupportedException(_bridgeRequirement);
+  }
+  // Legacy workers forward a minified missing-method message without a code.
+  if (probing &&
+      (code == null || code.isEmpty) &&
+      webGpuBridgeErrorText(error).endsWith(' is not a function')) {
     return LlamaUnsupportedException(_bridgeRequirement);
   }
   return switch (code) {

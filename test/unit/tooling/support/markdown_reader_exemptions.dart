@@ -233,7 +233,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'The browser test fetches bridge assets, GGUF weights and JSON fixtures. '
         'The doc literals are query/document input.',
-    evidence: {'test/e2e/webgpu/reranking_e2e_test.dart': 'doc/ @6db475ea'},
+    evidence: {'test/e2e/webgpu/reranking_e2e_test.dart': 'doc/ @11e917aa'},
     gate: 'local-only',
   ),
   'test/integration/apple_companion_flutter_cache_test.dart': (
