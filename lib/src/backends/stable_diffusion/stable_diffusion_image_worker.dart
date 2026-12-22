@@ -458,7 +458,7 @@ LlamaModelException stableDiffusionModelLoadFailure(
       if (!_textEncoderRoles.any(files.containsKey))
         'Standalone diffusion weights need their text encoders: clipL, '
             'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, and llm '
-            'for Z-Image and Qwen-Image.',
+            'for Z-Image, Qwen-Image and Nucleus-Image.',
     ],
   ];
   final message = [

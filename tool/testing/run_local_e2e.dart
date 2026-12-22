@@ -675,6 +675,16 @@ const List<String> _referenceEditComponentVariables = [
   'LLAMADART_REFERENCE_EDIT_T5XXL',
 ];
 
+const _nucleusComponentVariables = [
+  'LLAMADART_NUCLEUS_LLM',
+  'LLAMADART_NUCLEUS_VAE',
+];
+
+const _nucleusOptionalDecoderVariables = [
+  'LLAMADART_NUCLEUS_MISMATCHED_DECODER',
+  'LLAMADART_NUCLEUS_WRONG_VAE',
+];
+
 /// Scenarios whose Dart tests run under `dart test -p chrome*`; those pages are
 /// not served with COOP/COEP headers.
 const Set<String> _dartWebE2eScenarios = {
@@ -1957,6 +1967,45 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-hires-fix',
           },
           description: 'Bounded hires-fix qualification',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-nucleus',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify Nucleus-Image text-to-image, cancellation, reload and '
+          'split-weight refusals on macOS CPU or Metal. --model-path is the '
+          'transformer. See doc/image_nucleus.md for the other files.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '--reporter',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_nucleus_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_NUCLEUS_DIFFUSION': context.modelPath!,
+            'LLAMADART_NUCLEUS_DEVICE':
+                context.environment['LLAMADART_NUCLEUS_DEVICE']!,
+            for (final name in _nucleusComponentVariables)
+              name: context.environment[name]!,
+            for (final name in _nucleusOptionalDecoderVariables)
+              name: ?context.environment[name],
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                '${context.projectRoot}/build/image-nucleus',
+          },
+          description: 'Nucleus-Image text-to-image qualification',
+          inheritStdio: true,
         ),
       ],
     ),
@@ -4958,6 +5007,23 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path <sd15-checkpoint> and LLAMADART_SD15_LORA are '
           'required for image-lora; see doc/image_lora.md.\n',
     );
+  }
+  if (scenario.name == 'image-nucleus') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        _nucleusComponentVariables.any(
+          (name) => env[name]?.trim().isNotEmpty != true,
+        ) ||
+        !const {'cpu', 'gpu'}.contains(env['LLAMADART_NUCLEUS_DEVICE'])) {
+      return LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <Nucleus-Image transformer>, '
+            '${_nucleusComponentVariables.join(', ')} and '
+            'LLAMADART_NUCLEUS_DEVICE=cpu|gpu are required for image-nucleus. '
+            'See doc/image_nucleus.md.\n',
+      );
+    }
   }
   if (scenario.name == 'image-reference-editing') {
     final env = environment ?? Platform.environment;

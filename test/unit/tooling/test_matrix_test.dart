@@ -1024,6 +1024,19 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-hires-fix'));
     expect(row.command, contains('LLAMADART_HIRES_DEVICE='));
   });
+  test('Nucleus matrix identifies local macOS CPU and Metal qualification', () {
+    final row = testMatrixRows.singleWhere((r) => r.id == 'image-nucleus');
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('macOS CPU or Metal'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (s) => s.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-nucleus'));
+    expect(row.command, contains('LLAMADART_NUCLEUS_DEVICE='));
+  });
   test('reference-editing matrix identifies the v0.4.0 Metal refusal', () {
     final row = testMatrixRows.singleWhere(
       (r) => r.id == 'image-reference-editing',
