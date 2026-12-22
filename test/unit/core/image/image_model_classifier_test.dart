@@ -100,7 +100,49 @@ void main() {
           ImageModelRole.diffusionModel,
           16,
         ),
+        'Nucleus-Image diffusion': (
+          ImageModelHeaders.nucleusImageDiffusion,
+          ImageModelRole.diffusionModel,
+          16,
+        ),
+        'Nucleus-Image safetensors diffusion': (
+          ImageModelHeaders.nucleusImageDiffusionSafetensors,
+          ImageModelRole.diffusionModel,
+          16,
+        ),
+        'Qwen-Image 2.1 diffusion': (
+          ImageModelHeaders.qwenImage21Diffusion,
+          ImageModelRole.checkpoint,
+          null,
+        ),
+        'Qwen-Image VAE': (
+          ImageModelHeaders.qwenImageVae,
+          ImageModelRole.vae,
+          16,
+        ),
+        'Qwen-Image VAE GGUF': (
+          ImageModelHeaders.qwenImageVaeGguf,
+          ImageModelRole.vae,
+          16,
+        ),
+        'Qwen-Image VAE folded GGUF': (
+          ImageModelHeaders.qwenImageVaeFoldedGguf,
+          ImageModelRole.vae,
+          16,
+        ),
+        'Qwen-Image VAE Diffusers': (
+          ImageModelHeaders.qwenImageVaeDiffusers,
+          ImageModelRole.vae,
+          16,
+        ),
+        'Wan 2.2 VAE': (ImageModelHeaders.wan22Vae, ImageModelRole.vae, 48),
+        'Qwen-Image 2.1 VAE': (
+          ImageModelHeaders.qwenImage21Vae,
+          ImageModelRole.vae,
+          64,
+        ),
         'FLUX ae': (ImageModelHeaders.fluxVae, ImageModelRole.vae, 16),
+        'FLUX ae GGUF': (ImageModelHeaders.fluxVaeGguf, ImageModelRole.vae, 16),
         'SDXL VAE': (ImageModelHeaders.sdxlVae, ImageModelRole.vae, 4),
         'TAESD': (ImageModelHeaders.taesd, ImageModelRole.taesd, 4),
         'TAEF1': (ImageModelHeaders.taef1, ImageModelRole.taesd, 16),
@@ -916,6 +958,69 @@ void main() {
         ImageModelRole.diffusionModel,
         ImageModelRole.vae,
         ImageModelRole.llm,
+      ]);
+    });
+
+    test('Nucleus-Image loads with the Qwen-Image VAE in every published '
+        'layout and refuses the Wan 2.2 one', () async {
+      for (final vae in [
+        ImageModelHeaders.qwenImageVae,
+        ImageModelHeaders.qwenImageVaeGguf,
+        ImageModelHeaders.qwenImageVaeFoldedGguf,
+        ImageModelHeaders.qwenImageVaeDiffusers,
+      ]) {
+        for (final diffusion in [
+          ImageModelHeaders.nucleusImageDiffusion,
+          ImageModelHeaders.nucleusImageDiffusionSafetensors,
+        ]) {
+          final assignment = await _assign([
+            diffusion,
+            ImageModelHeaders.qwen3Llm,
+            vae,
+          ]);
+          expect(assignment.roles, {
+            ImageModelRole.diffusionModel: 0,
+            ImageModelRole.llm: 1,
+            ImageModelRole.vae: 2,
+          });
+          expect(assignment.fluxKontextRecipeVerified, isFalse);
+          expect(assignment.vaeTilingDecoderVerified, isFalse);
+          expect(assignment.controlNetRecipeVerified, isFalse);
+          expect(assignment.decodesWithTinyAutoencoder, isFalse);
+        }
+      }
+      await expectLater(
+        _assign([
+          ImageModelHeaders.nucleusImageDiffusion,
+          ImageModelHeaders.qwen3Llm,
+          ImageModelHeaders.wan22Vae,
+        ]),
+        _modelError(
+          'The vae file (component 2) decodes 48-channel latents, but the '
+          'diffusion weights (the main file) produce 16-channel latents. Use '
+          'the decoder made for this model family.',
+        ),
+      );
+      await expectLater(
+        _assign([
+          ImageModelHeaders.nucleusImageDiffusion,
+          ImageModelHeaders.qwen3Llm,
+          ImageModelHeaders.sdxlVae,
+        ]),
+        _modelError(contains('decodes 4-channel latents')),
+      );
+    });
+
+    test('Qwen-Image 2.1 keeps loading with its 64-channel VAE', () async {
+      final assignment = await _assign([
+        ImageModelHeaders.qwenImage21Diffusion,
+        ImageModelHeaders.qwen3Llm,
+        ImageModelHeaders.qwenImage21Vae,
+      ]);
+      expect(assignment.roles.keys, [
+        ImageModelRole.checkpoint,
+        ImageModelRole.llm,
+        ImageModelRole.vae,
       ]);
     });
 

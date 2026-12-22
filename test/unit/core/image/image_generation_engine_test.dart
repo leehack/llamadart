@@ -3202,12 +3202,83 @@ void main() {
       expect((await engine.capabilities).isSupported, isTrue);
     });
 
+    const nucleus = '/models/nucleus-image.gguf';
+    const qwenVae = '/models/qwen-image-vae.safetensors';
+    const wanVae = '/models/wan22-vae.safetensors';
+    const qwen = '/models/qwen3.gguf';
+
+    ImageGenerationModel split(String main, List<String> components) =>
+        ImageGenerationModel(
+          _local(main),
+          components: [
+            for (final path in components)
+              ImageModelComponent.auto(_local(path)),
+          ],
+        );
+
+    group('Nucleus-Image split model', () {
+      setUp(() {
+        driver
+          ..sizes.addAll({
+            nucleus: _gib,
+            qwen: _gib,
+            qwenVae: _gib,
+            wanVae: _gib,
+          })
+          ..headers.addAll({
+            nucleus: ImageModelHeaders.nucleusImageDiffusion,
+            qwen: ImageModelHeaders.qwen3Llm,
+            qwenVae: ImageModelHeaders.qwenImageVae,
+            wanVae: ImageModelHeaders.wan22Vae,
+          });
+        driver.session.modelVersion = 'Nucleus-Image';
+      });
+
+      test('refuses mismatched latents before starting the runtime', () async {
+        await expectLater(
+          load(split(nucleus, [qwen, wanVae])),
+          throwsA(_plainModelException(contains('decodes 48-channel latents'))),
+        );
+        expect(driver.started, isEmpty);
+      });
+
+      test('keeps text-to-image capabilities and refuses editing', () async {
+        final engine = await load(split(nucleus, [qwen, qwenVae]));
+        final capabilities = await engine.capabilities;
+        expect(capabilities.modelVersion, 'Nucleus-Image');
+        expect(capabilities.supportsImageEditing, isFalse);
+        expect(capabilities.supportsReferenceImageEditing, isFalse);
+        expect(capabilities.supportsHiresFix, isFalse);
+        expect(capabilities.supportsControlNet, isFalse);
+        expect(capabilities.supportsLoras, isFalse);
+
+        final pixels = ImageEditingPixels.rgb(
+          width: 64,
+          height: 64,
+          pixels: Uint8List(64 * 64 * 3),
+        );
+        for (final request in [
+          ImageEditingRequest(prompt: 'edit', initialImage: pixels),
+          ReferenceImageEditingRequest(
+            prompt: 'edit',
+            recipe: ImageReferenceEditingRecipe.fluxKontext,
+            references: [pixels],
+          ),
+        ]) {
+          await expectLater(
+            engine.generate(request),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+        expect(driver.session.requests, isEmpty);
+      });
+    });
+
     test('passes each role to the runtime under its runtime name', () async {
       const sd35 = '/models/sd35.gguf';
       const clipG = '/models/clip_g.gguf';
       const taesd3 = '/models/taesd3.safetensors';
       const zImage = '/models/z_image.gguf';
-      const qwen = '/models/qwen3.gguf';
       driver
         ..sizes.addAll({
           sd35: _gib,
@@ -3215,6 +3286,8 @@ void main() {
           taesd3: 1 << 20,
           zImage: _gib,
           qwen: _gib,
+          nucleus: _gib,
+          qwenVae: _gib,
         })
         ..headers.addAll({
           sd35: ImageModelHeaders.sd35Diffusion,
@@ -3222,16 +3295,9 @@ void main() {
           taesd3: ImageModelHeaders.taef1,
           zImage: ImageModelHeaders.zImageDiffusion,
           qwen: ImageModelHeaders.qwen3Llm,
+          nucleus: ImageModelHeaders.nucleusImageDiffusion,
+          qwenVae: ImageModelHeaders.qwenImageVae,
         });
-      ImageGenerationModel split(String main, List<String> components) =>
-          ImageGenerationModel(
-            _local(main),
-            components: [
-              for (final path in components)
-                ImageModelComponent.auto(_local(path)),
-            ],
-          );
-
       for (final (model, files) in [
         (
           _sdxs(_local(_model), _local(_taesd)),
@@ -3250,6 +3316,10 @@ void main() {
         (
           split(qwen, [_ae, zImage]),
           {'diffusionModel': zImage, 'vae': _ae, 'llm': qwen},
+        ),
+        (
+          split(qwen, [qwenVae, nucleus]),
+          {'diffusionModel': nucleus, 'vae': qwenVae, 'llm': qwen},
         ),
       ]) {
         final engine = await load(model);
