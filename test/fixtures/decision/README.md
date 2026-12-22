@@ -37,3 +37,33 @@ A regenerated file needs its new SHA256 in the harness's `decision` fixture
 
 The Laya checkpoint and the `laya` package are by Convai Innovations, licensed
 under Apache-2.0. The fixture contains their outputs, not model weights.
+
+## LFM3 d1 decision GGUF reference
+
+`lfm3_d1_llama_cpp_7b923e60_reference.json` records 15 single-question
+requests per model and backend, with full responses from unmodified
+llama.cpp `7b923e60`. Each model entry includes the source revision, GGUF
+filename and SHA-256. CPU uses no offload and disables flash attention,
+matching the native Dart CPU context. Metal uses `MTL0`. Both use two CPU
+threads, a 4096-token context, and batch and micro-batch limits of 4096.
+
+`cross_backend_near_ties` lists cases where upstream selects different
+answers, or a choice's top-two probability gap or a score's distance to the
+median threshold is at most 0.01. On `e968f657`, the ten-level score is 3 on
+CPU and 4 on Metal. The service-outage score selects level 3 on both backends
+for both production GGUFs, with over 0.40 cumulative-mass margin. Dart's
+selected answers, scores and usage must match its own backend reference.
+Probabilities are compared at `1e-5`.
+
+To regenerate, build `llama-server` at the recorded commit using the fixture's
+`cmake_flags`, and place the three files at `<8-char revision>.gguf` under the
+model directory. Run:
+
+```sh
+python3 test/fixtures/decision/lfm3_d1_ref_dump.py \
+  /path/to/llama-server /path/to/models \
+  test/fixtures/decision/lfm3_d1_llama_cpp_7b923e60_reference.json
+```
+
+`lfm3_d1_systemone.jinja` is the `tokenizer.chat_template.systemone` metadata
+from the tested checkpoints, used by the model-free prompt tests.

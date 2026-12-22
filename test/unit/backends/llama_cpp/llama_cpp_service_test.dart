@@ -3266,6 +3266,7 @@ void main() {
     group('decisionModelUnsupportedReason', () {
       String? reason({
         String? architecture = 'modern-bert',
+        String? decisionType,
         int clsToken = 1,
         int sepToken = 2,
         int maskToken = 3,
@@ -3273,6 +3274,7 @@ void main() {
         int outputSize = 0,
       }) => LlamaCppService.decisionModelUnsupportedReason(
         architecture: architecture,
+        decisionType: decisionType,
         vocabSize: 10,
         clsToken: clsToken,
         sepToken: sepToken,
@@ -3285,6 +3287,13 @@ void main() {
       test('accepts a ModernBERT encoder with its special tokens', () {
         expect(reason(), isNull);
         expect(reason(outputSize: 8), isNull);
+      });
+
+      test('directs single-GGUF callers to the GGUF constructor', () {
+        expect(
+          reason(architecture: 'lfm3', decisionType: 'lfm3-d1'),
+          allOf(contains('lfm3-d1'), contains('DecisionModel.gguf')),
+        );
       });
 
       test('names another or a missing architecture', () {

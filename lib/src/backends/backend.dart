@@ -1464,6 +1464,51 @@ abstract class BackendGenerationCapabilitiesSupport {
   Future<BackendGenerationCapabilities> generationCapabilities();
 }
 
+/// Allocated context and vocabulary information for a one-pass decision.
+class BackendDecisionLogitsInfo {
+  /// Reports this context's support and limits.
+  const BackendDecisionLogitsInfo({
+    required this.isSupported,
+    this.unsupportedReason,
+    this.maxPromptTokens = 0,
+    this.hiddenSize = 0,
+    this.deviceName = '',
+    this.controlTokenTexts = const <Uint8List>[],
+  });
+
+  /// Whether the context and runtime support decision logits.
+  final bool isSupported;
+
+  /// Actionable reason when [isSupported] is false.
+  final String? unsupportedReason;
+
+  /// The smaller of the context, batch and micro-batch token limits.
+  final int maxPromptTokens;
+
+  /// The model's hidden size.
+  final int hiddenSize;
+
+  /// The device the model's layers run on.
+  final String deviceName;
+
+  /// UTF-8 control spellings of two or more bytes, in vocabulary order.
+  final List<Uint8List> controlTokenTexts;
+}
+
+/// Optional backend capability for single-GGUF decision models.
+abstract class BackendDecisionLogits {
+  /// Reports support on the loaded [contextHandle].
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(int contextHandle);
+
+  /// Runs [promptTokens] in one batch and returns last-position logits for
+  /// [labelTokens], in order.
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  );
+}
+
 /// Runtime support for an optional backend decision-model path.
 class BackendDecisionCapabilities {
   /// Whether decision heads can run on the loaded model.

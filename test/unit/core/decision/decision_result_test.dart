@@ -42,6 +42,34 @@ void main() {
     expect(jsonEncode(noul().toJson()), noulJson);
   });
 
+  test('serializes each d1 answer without action and omits noul confidence', () {
+    final choice = ChoiceAnswer(
+      choice: 'a',
+      probabilities: {'a': 0.75, 'b': 0.25},
+      confidence: 0.75,
+      actProbability: null,
+    );
+    final score = ScoreAnswer(
+      score: 1,
+      legend: {'0': 'low', '1': 'high'},
+      probabilities: {'0': 0.25, '1': 0.75},
+      confidence: 0.75,
+      actProbability: null,
+    );
+    final noul = NoulAnswer(noul: 0.2, confidence: 0.8, actProbability: null);
+    expect(
+      jsonEncode(choice.toJson()),
+      '{"type":"choice","choice":"a","probabilities":{"a":0.75,"b":0.25},"confidence":0.75}',
+    );
+    expect(
+      jsonEncode(score.toJson()),
+      '{"type":"score","score":${jsonEncode(1.0)},"legend":{"0":"low","1":"high"},'
+      '"probabilities":{"0":0.25,"1":0.75},"confidence":0.75}',
+    );
+    expect(jsonEncode(noul.toJson()), '{"type":"noul","noul":0.2}');
+    expect(noul.confidence, 0.8);
+  });
+
   group('answers', () {
     test('serialize to the Laya answer shapes', () {
       expect(choice().toJson(), {

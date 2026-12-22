@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -6134,6 +6135,34 @@ extension LlamaEngineBackendHooks on LlamaEngine {
         mmContextHandle,
       ),
     );
+  }
+
+  /// Reports single-GGUF decision support on the loaded context.
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfoBackend() {
+    final decision = _decisionLogitsBackend();
+    return _contextCall(() => decision.decisionLogitsInfo(_contextHandle!));
+  }
+
+  /// Evaluates one prompt and returns the last-position logits of the labels.
+  Future<Float32List> runDecisionLogitsBackend(
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) {
+    final decision = _decisionLogitsBackend();
+    return _contextCall(
+      () => decision.decisionLogits(_contextHandle!, promptTokens, labelTokens),
+    );
+  }
+
+  BackendDecisionLogits _decisionLogitsBackend() {
+    _ensureReady(requireContext: true);
+    final candidate = backend;
+    if (candidate is! BackendDecisionLogits) {
+      throw LlamaUnsupportedException(
+        'The active backend does not support single-GGUF decision logits.',
+      );
+    }
+    return candidate as BackendDecisionLogits;
   }
 
   /// Returns decision-model support for the loaded model.

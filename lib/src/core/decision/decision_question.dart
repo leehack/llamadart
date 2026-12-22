@@ -8,7 +8,7 @@ enum DecisionQuestionType {
   /// Pick one label from a set of options.
   choice,
 
-  /// Rate on ordered levels; the answer is the expected level.
+  /// Rate on ordered levels.
   score,
 
   /// Yes or no ("noul", from Jev); the answer is the probability of true.
@@ -16,13 +16,14 @@ enum DecisionQuestionType {
 }
 
 /// A question with a typed answer (pick one, rate, or yes/no), asked about
-/// a state, in Laya's `system_one` format.
+/// a state.
 ///
 /// Instructions are text, or a JSON-like value that becomes Laya's
 /// `json.dumps(value)` text with `ensure_ascii=True`. Values in criteria,
 /// levels and noul descriptions must be JSON-like too: `null`, [bool], [num],
 /// [String], or a [List] or [Map] with [String] keys of JSON-like values. They
-/// are deep-copied into unmodifiable collections.
+/// are deep-copied into unmodifiable collections. LFM3 d1 reads [instructions]
+/// as text.
 sealed class DecisionQuestion {
   DecisionQuestion._(Object instructions)
     : instructions = _instructionText(instructions);
@@ -91,7 +92,7 @@ sealed class DecisionQuestion {
     };
   }
 
-  /// The question text the model reads, Laya's `instructions`.
+  /// The question text the model reads.
   final String instructions;
 
   /// Kind of this question.
@@ -134,7 +135,7 @@ final class ChoiceQuestion extends DecisionQuestion {
   };
 }
 
-/// A rating question: the answer places the state on ordered [levels].
+/// A rating question over ordered [levels]. LFM3 d1 takes 2 to 10 levels.
 final class ScoreQuestion extends DecisionQuestion {
   /// Creates a score question with [levels] from lowest to highest.
   ///

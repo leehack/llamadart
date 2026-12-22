@@ -16,12 +16,15 @@ import '../models/model_resolver.dart';
 import '../models/model_source.dart';
 import '../models/model_target_file.dart';
 import 'decision_decoder.dart';
+import 'decision_family.dart';
 import 'decision_key.dart';
 import 'decision_model.dart';
 import 'decision_model_params.dart';
 import 'decision_question.dart';
 import 'decision_result.dart';
 import 'decision_sequence.dart';
+import 'lfm3_d1_answer.dart';
+import 'lfm3_d1_prompt.dart';
 
 part 'decision_task.dart';
 
@@ -68,26 +71,30 @@ class DecisionModelInfo {
     required this.maxTokens,
     required this.headMaxTokens,
     required this.deviceName,
+    this.family = 'laya',
   });
 
-  /// Hidden size shared by the encoder and the head.
+  /// Hidden size of the model.
   final int hiddenSize;
 
-  /// Maximum tokens per question sequence, Laya's `max_len`.
+  /// Maximum tokens per question sequence. For Laya this is `max_len`.
   final int maxTokens;
 
-  /// Token budget for the question text and options, Laya's `head_max_len`.
+  /// Laya's `head_max_len` budget for the question text and options.
+  /// For single-GGUF models this equals [maxTokens].
   final int headMaxTokens;
 
-  /// Name of the device the head runs on.
+  /// Name of the device the model's decision computation runs on.
   final String deviceName;
+
+  /// `laya` for an encoder with a head, or the GGUF decision type.
+  final String family;
 }
 
-/// Answers typed questions about a state with a Laya-style decision model.
+/// Answers typed questions about a state with one model pass per question.
 ///
-/// A decision model is a bidirectional encoder GGUF, run by a [LlamaEngine],
-/// plus a decision head; see [DecisionModel]. Each question is answered in
-/// one encoder pass without generating text.
+/// Supports Laya's encoder and decision head and text questions on LFM3 d1
+/// via [DecisionModel.gguf] on native llama.cpp. See [DecisionModel].
 ///
 /// [load] creates the [LlamaEngine], loads the whole model and owns it:
 /// [dispose] frees everything. [attach] loads a head on an engine that
@@ -105,8 +112,7 @@ class DecisionModelInfo {
 /// - *criteria*: a question's options: labels with descriptions, ordered
 ///   levels, or descriptions of yes and no.
 /// - *choice*: pick one option ([ChoiceQuestion], [ChoiceAnswer]).
-/// - *score*: rate on ordered levels; the answer is the expected level, so it
-///   can fall between levels ([ScoreQuestion], [ScoreAnswer]).
+/// - *score*: rate on ordered levels ([ScoreQuestion], [ScoreAnswer]).
 /// - *noul*: yes/no; the answer is the probability that the statement is
 ///   true ([NoulQuestion], [NoulAnswer.noul]).
 /// - *confidence*: how sure the model is of an answer, from 0 to 1
@@ -140,32 +146,15 @@ class DecisionModelInfo {
 class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
   DecisionEngine._(
     this._engine,
-    this._head,
-    this._config,
+    this._runner,
     this._modelEpoch, {
     required bool ownsEngine,
-  }) : _ownsEngine = ownsEngine,
-       info = DecisionModelInfo(
-         hiddenSize: _head.hiddenSize,
-         maxTokens: _config.maxTokens,
-         headMaxTokens: _config.headMaxTokens,
-         deviceName: _head.deviceName,
-       ),
-       _spec = DecisionSequenceSpec(
-         clsToken: _head.clsToken,
-         sepToken: _head.sepToken,
-         maskToken: _head.maskToken,
-         maskText: _head.maskText,
-         maxTokens: _config.maxTokens,
-         headMaxTokens: _config.headMaxTokens,
-       );
+  }) : _ownsEngine = ownsEngine;
 
   final LlamaEngine _engine;
   final bool _ownsEngine;
-  final BackendDecisionHeadInfo _head;
-  final DecisionHeadConfig _config;
+  final _DecisionRunner _runner;
   final int? _modelEpoch;
-  final DecisionSequenceSpec _spec;
   final Set<DecisionTask<Object>> _tasks = {};
   int _activeCalls = 0;
   Completer<void>? _idle;
@@ -224,7 +213,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
   /// fraction.
   ///
   /// The encoder loads with [DecisionModelParams.encoderModelParams] of
-  /// [params], then the head. [download]'s cancel token is checked again
+  /// [params], then the head. A single GGUF uses [DecisionModelParams.maxInputTokens]. [download]'s cancel token is checked again
   /// after each file resolves, after the encoder loads and after the head
   /// loads.
   ///
@@ -235,7 +224,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
   /// - [LlamaUnsupportedException] for [ComputeDevice.npu]; for
   ///   [ComputeDevice.gpu] when the encoder cannot load on a GPU; when
   ///   [download] sets [ModelLoadOptions.sha256], which cannot apply to
-  ///   several files; when the encoder's [ModelSource.format] is
+  ///   several files; for `maxInputTokens` on a head model; when the encoder's [ModelSource.format] is
   ///   [ModelFormat.liteRtLm]; on Web for a [download] option the backend
   ///   fetch cannot apply; and when the backend or encoder cannot run
   ///   decision heads.
@@ -272,7 +261,13 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
         invalidValue: params.threads,
       );
     }
-    if (download.sha256 != null) {
+    final hasHead = model.head != null;
+    if (hasHead && params.maxInputTokens != null) {
+      throw LlamaUnsupportedException(
+        'DecisionModelParams.maxInputTokens applies only to DecisionModel.gguf.',
+      );
+    }
+    if (hasHead && download.sha256 != null) {
       throw LlamaUnsupportedException(
         'DecisionEngine.load loads several files, so ModelLoadOptions.sha256 '
         'cannot apply to them. Leave it unset.',
@@ -284,19 +279,46 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
         'ModelFormat.liteRtLm.',
       );
     }
+    final modelParams = hasHead
+        ? params.encoderModelParams
+        : ggufDecisionModelParams(params);
+    final backend = (debugDecisionBackendFactory ?? LlamaBackend.new)();
+    if (!hasHead && backend is! BackendDecisionLogits) {
+      throw LlamaUnsupportedException(
+        'DecisionModel.gguf needs a native llama.cpp backend with '
+        'single-GGUF decision logits support.',
+      );
+    }
     final (engine, targets) = await loadLlamaEngine(
       LlamaModel(model.encoder),
-      params: params.encoderModelParams,
+      params: modelParams,
       download: download,
       onProgress: onProgress,
       store: store,
-      backend: (debugDecisionBackendFactory ?? LlamaBackend.new)(),
+      backend: backend,
       operation: _loadingOperation,
       assetType: 'decision model',
-      companions: [model.head, ?model.config],
+      companions: [?model.head, ?model.config],
     );
     try {
       final modelEpoch = modelUnloadEpoch(engine);
+      if (!hasHead) {
+        final family = DecisionFamily.fromMetadata(await engine.getMetadata());
+        final logitsInfo = await engine.decisionLogitsInfoBackend();
+        if (!logitsInfo.isSupported) {
+          throw LlamaUnsupportedException(
+            logitsInfo.unsupportedReason ??
+                'Single-GGUF decision logits are unavailable.',
+          );
+        }
+        _throwIfCancelled(download);
+        return DecisionEngine._(
+          engine,
+          _GgufDecisionRunner(engine, family, logitsInfo),
+          modelEpoch,
+          ownsEngine: true,
+        );
+      }
       await _probe(engine, modelEpoch);
       final decisions = await _loadHead(
         engine,
@@ -433,8 +455,11 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
       }
       return DecisionEngine._(
         engine,
-        head,
-        decodeDecisionHeadConfig(head.configJson),
+        _HeadDecisionRunner(
+          engine,
+          head,
+          decodeDecisionHeadConfig(head.configJson),
+        ),
         modelEpoch,
         ownsEngine: ownsEngine,
       );
@@ -525,7 +550,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
   }
 
   /// Limits and device of the loaded model.
-  final DecisionModelInfo info;
+  DecisionModelInfo get info => _runner.info;
 
   /// Whether [dispose] has been called.
   @override
@@ -558,11 +583,10 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
     return results.single;
   });
 
-  /// Answers the questions of several states at once, in one backend call,
-  /// in order.
+  /// Answers the questions of several states in order.
   ///
-  /// All questions are validated and tokenized before the model runs, and
-  /// all sequences run in one backend call. The call answers [requests] as
+  /// A head model runs all sequences in one backend call. A single-GGUF model
+  /// evaluates one question per call. The call answers [requests] as
   /// they are when it starts; later changes to the list do not affect it. An
   /// empty [requests] gives an empty list. Throws like [systemOne].
   Future<List<DecisionResult>> systemOneBatch(List<DecisionRequest> requests) {
@@ -632,7 +656,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
     return task;
   }
 
-  /// Frees the decision head after in-flight calls finish, then the
+  /// Waits for in-flight calls, then releases the head if present and the
   /// [LlamaEngine] when [load] created it.
   ///
   /// Idempotent. Calls made after it throw [LlamaStateException]. An engine
@@ -657,7 +681,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
       await (_idle = Completer<void>()).future;
     }
     try {
-      await _engine.freeDecisionHeadBackend(_head.handle);
+      await _runner.dispose();
     } finally {
       if (_ownsEngine) await _engine.dispose();
     }
@@ -690,7 +714,7 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
       throw LlamaStateException(_modelUnloadedMessage);
     }
     try {
-      return await _run(requests, checkpoint: checkpoint);
+      return await _runner.run(requests, checkpoint: checkpoint);
     } on _DecisionTaskCancelled {
       rethrow;
     } on LlamaDecisionException {
@@ -708,7 +732,73 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
     }
   }
 
-  Future<List<DecisionResult>> _run(
+  static const String _loadingOperation = 'Decision model loading';
+
+  static const String _loadInterruptedMessage =
+      'The model was unloaded while the DecisionEngine was loading. Load the '
+      'model and the DecisionEngine again.';
+
+  static const String _modelUnloadedMessage =
+      'The model this DecisionEngine was loaded for was unloaded. Load the '
+      'DecisionEngine again.';
+
+  static bool _hasModel(LlamaEngine engine, int? modelEpoch) =>
+      engine.isReady && modelUnloadEpoch(engine) == modelEpoch;
+
+  static Future<String?> _backendNameOf(LlamaEngine engine) async {
+    try {
+      return await engine.getBackendName();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _unsupportedReason(BackendDecisionCapabilities capabilities) =>
+      capabilities.unsupportedReason ??
+      'The active backend cannot run decision models.';
+}
+
+abstract interface class _DecisionRunner {
+  DecisionModelInfo get info;
+
+  Future<List<DecisionResult>> run(
+    List<DecisionRequest> requests, {
+    void Function()? checkpoint,
+  });
+
+  Future<void> dispose();
+}
+
+final class _HeadDecisionRunner implements _DecisionRunner {
+  _HeadDecisionRunner(this._engine, this._head, this._config)
+    : info = DecisionModelInfo(
+        hiddenSize: _head.hiddenSize,
+        maxTokens: _config.maxTokens,
+        headMaxTokens: _config.headMaxTokens,
+        deviceName: _head.deviceName,
+      ),
+      _spec = DecisionSequenceSpec(
+        clsToken: _head.clsToken,
+        sepToken: _head.sepToken,
+        maskToken: _head.maskToken,
+        maskText: _head.maskText,
+        maxTokens: _config.maxTokens,
+        headMaxTokens: _config.headMaxTokens,
+      );
+
+  final LlamaEngine _engine;
+  final BackendDecisionHeadInfo _head;
+  final DecisionHeadConfig _config;
+  final DecisionSequenceSpec _spec;
+
+  @override
+  final DecisionModelInfo info;
+
+  @override
+  Future<void> dispose() => _engine.freeDecisionHeadBackend(_head.handle);
+
+  @override
+  Future<List<DecisionResult>> run(
     List<DecisionRequest> requests, {
     void Function()? checkpoint,
   }) async {
@@ -784,29 +874,86 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
     }
     return results;
   }
+}
 
-  static const String _loadingOperation = 'Decision model loading';
+final class _GgufDecisionRunner implements _DecisionRunner {
+  _GgufDecisionRunner(
+    this._engine,
+    this._family,
+    BackendDecisionLogitsInfo backend,
+  ) : _promptBuilder = Lfm3D1PromptBuilder(
+        _family.template,
+        backend.controlTokenTexts,
+      ),
+      info = DecisionModelInfo(
+        hiddenSize: backend.hiddenSize,
+        maxTokens: backend.maxPromptTokens,
+        headMaxTokens: backend.maxPromptTokens,
+        deviceName: backend.deviceName,
+        family: _family.type,
+      );
 
-  static const String _loadInterruptedMessage =
-      'The model was unloaded while the DecisionEngine was loading. Load the '
-      'model and the DecisionEngine again.';
+  final LlamaEngine _engine;
+  final DecisionFamily _family;
+  final Lfm3D1PromptBuilder _promptBuilder;
 
-  static const String _modelUnloadedMessage =
-      'The model this DecisionEngine was loaded for was unloaded. Load the '
-      'DecisionEngine again.';
+  @override
+  final DecisionModelInfo info;
 
-  static bool _hasModel(LlamaEngine engine, int? modelEpoch) =>
-      engine.isReady && modelUnloadEpoch(engine) == modelEpoch;
+  @override
+  Future<void> dispose() async {}
 
-  static Future<String?> _backendNameOf(LlamaEngine engine) async {
-    try {
-      return await engine.getBackendName();
-    } catch (_) {
-      return null;
+  @override
+  Future<List<DecisionResult>> run(
+    List<DecisionRequest> requests, {
+    void Function()? checkpoint,
+  }) async {
+    final results = <DecisionResult>[];
+    for (final request in requests) {
+      final answers = <String, DecisionAnswer>{};
+      var inputTokens = 0;
+      for (final MapEntry(key: id, value: question)
+          in request.questions.entries) {
+        checkpoint?.call();
+        _family.checkQuestion(question);
+        final prompt = await _promptBuilder.build(
+          id,
+          request.state,
+          question,
+          (label) =>
+              _engine.tokenize(label, addSpecial: false, parseSpecial: false),
+        );
+        final tokens = await _engine.tokenize(prompt.text, addSpecial: false);
+        if (tokens.length > info.maxTokens) {
+          throw LlamaContextException(
+            'LFM3 d1 needs ${tokens.length} prompt tokens in one batch; '
+            'the context accepts ${info.maxTokens}. Increase maxInputTokens.',
+          );
+        }
+        checkpoint?.call();
+        final logits = await _engine.runDecisionLogitsBackend(
+          Int32List.fromList(tokens),
+          Int32List.fromList([
+            for (final group in prompt.labelGroups) ...group,
+          ]),
+        );
+        answers[id] = decodeLfm3D1Answer(
+          question,
+          prompt.labelGroups,
+          logits,
+          _family.temperatures,
+        );
+        inputTokens += tokens.length;
+      }
+      results.add(
+        DecisionResult(
+          model: _family.name,
+          answers: answers,
+          questions: request.questions,
+          usage: DecisionUsage(inputTokens: inputTokens, outputTokens: 0),
+        ),
+      );
     }
+    return results;
   }
-
-  static String _unsupportedReason(BackendDecisionCapabilities capabilities) =>
-      capabilities.unsupportedReason ??
-      'The active backend cannot run decision models.';
 }

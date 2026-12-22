@@ -1,16 +1,13 @@
 ---
 title: Decision models for typed answers
 sidebar_label: Decision models
-description: Answer typed choice, score, and yes/no questions about a state with Laya-style encoder decision models on llama.cpp.
+description: Answer typed choice, score, and yes/no questions about a state with Laya and single-GGUF LFM3 d1 models on llama.cpp.
 ---
 
-`DecisionEngine` answers typed questions about a state with a Laya-style
-decision model: a ModernBERT encoder GGUF, run by llama.cpp, plus a small
-decision head stored as safetensors. Each question takes one encoder pass and
-generates no text. Requests and responses follow the `system_one` format of
-[Laya](https://huggingface.co/convaiinnovations/laya), so most questions
-written for Laya carry over unchanged; [Laya wire format](#laya-wire-format)
-and [Known limits](#known-limits) list the exceptions.
+`DecisionEngine` answers typed questions about a state with one pass per question
+and no text generation. Load a ModernBERT encoder GGUF with a Laya safetensors
+head, or load an [LFM3 d1 decision GGUF](#load-an-lfm3-d1-gguf) on native
+llama.cpp. Both use the same question and answer types.
 
 Use it for classification-style decisions where a chat model would be slow or
 would need output parsing: routing a ticket, rating urgency, or checking a
@@ -22,7 +19,7 @@ ticket questions below from the command line, as
 in a Flutter app.
 
 Clef and Clef-Omni GGUFs contain their own decision head. The
-`DecisionEngine` API supports the ModernBERT and Laya combination above.
+`DecisionEngine` supports Laya and LFM3 d1.
 When Clef is loaded in `LlamaEngine`, autoregressive generation and
 next-token scoring throw `LlamaUnsupportedException`. See
 [Embeddings](./embeddings) for Clef's two-token minimum.
@@ -40,19 +37,19 @@ The API keeps the names of TypeSafe's
 | instructions | The question text | `DecisionQuestion.instructions` |
 | criteria | A question's options: labels with descriptions, ordered levels, or descriptions of yes and no | `ChoiceQuestion.criteria`, `ScoreQuestion.levels`, `NoulQuestion.whenTrue`/`whenFalse` |
 | choice | Pick one option | `ChoiceQuestion`, `ChoiceAnswer.choice` |
-| score | Rate on ordered levels; the answer is the expected level, so it can fall between levels | `ScoreQuestion`, `ScoreAnswer.score` |
+| score | Rate on ordered levels; Laya reports the expected level; LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
 | legend | A score question's level descriptions, keyed `'0'`, `'1'`, ... | `ScoreAnswer.legend` |
 | noul | Yes/no; the answer is the probability that the statement is true | `NoulQuestion`, `NoulAnswer.noul` |
-| confidence | How sure the model is of an answer, from 0 to 1 | `DecisionAnswer.confidence` |
-| act probability | Laya's action signal, which Laya documents as carrying no usable signal yet; gate on confidence instead | `DecisionAnswer.actProbability` |
+| confidence | Model-family confidence, from 0 to 1 | `DecisionAnswer.confidence` |
+| act probability | Laya's action signal; null for LFM3 d1 | `DecisionAnswer.actProbability` |
 | head | The small trained network on top of the encoder that turns its output into answers | `DecisionModel.head` |
 
 ## Current support matrix
 
 | Runtime | `DecisionEngine` |
 | --- | --- |
-| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested |
-| WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. See [Web](#web) |
+| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. LFM3 d1 text decisions are experimental and validated on macOS arm64 CPU and Metal. |
+| WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. LFM3 d1 requires the native runtime. See [Web](#web) |
 | Native LiteRT-LM / `.litertlm` | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 | LiteRT-LM Web | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 
@@ -74,6 +71,58 @@ No trained head? With an instruction model, put lettered options in a chat
 prompt and read `engine.scoreNextToken(...)` over the letter tokens; check
 `engine.supportsNextTokenScoring` first. See
 [Next-token scores](./generation-and-streaming#next-token-scores).
+
+## Load an LFM3 d1 GGUF
+
+```dart
+final decisions = await DecisionEngine.load(
+  DecisionModel.gguf(ModelSource.huggingFace(
+    repoId: 'LiquidAI/d1-2B-GGUF',
+    revision: '929bede74eacc1f46df9785207e979717818c639',
+    filePath: 'd1-2B-Q4_K_M.gguf',
+  )),
+  params: const DecisionModelParams(device: ComputeDevice.cpu, threads: 2),
+);
+try {
+  final result = await decisions.systemOne(
+    state: 'I was billed twice for my order.',
+    questions: {'refund': DecisionQuestion.noul('Is a refund requested?')},
+  );
+  print(result.nouls['refund']!.noul);
+} finally {
+  await decisions.dispose();
+}
+```
+
+Use `DecisionModel.gguf` for the `lfm3-d1` family and
+`decisions.info.family` to identify the model after loading. Each question
+is read alone, including questions submitted through the batch or task APIs.
+This corresponds to `set_size: 1` on llama.cpp builds that expose it.
+llama.cpp v1.2.0 can pack multiple questions in a request by default.
+
+LFM3 d1 reports the first score level whose cumulative probability reaches
+one half. A borderline score can differ by one level between backends.
+Confidence is the largest option probability. Dart computes yes/no
+confidence from the two options, while llama.cpp omits it from yes/no JSON.
+`actProbability` is null and `toJson()` omits `action`. A single GGUF can
+be verified with `ModelLoadOptions.sha256`.
+
+`DecisionModelParams.maxInputTokens` sets the context, batch and micro-batch
+budget per question. Its default is 2048. Prompts that exceed the allocated
+context limit throw `LlamaContextException`. Score takes 2 to 10 levels
+and choice takes at most 255 options. State may be text, JSON or null.
+
+This path handles text only. WebGPU, LiteRT-LM, other decision families
+(including `lfm3-d1-omni`), and score questions with GGUF score-bias metadata
+throw `LlamaUnsupportedException`. Use `DecisionEngine.load` for single
+GGUFs. `attach` and `capabilitiesFor` apply to encoder-plus-head models.
+A missing System One template or invalid temperature throws
+`LlamaModelException`.
+
+Validated with llamadart-native `v1.2.0-2` on macOS arm64 CPU and Metal,
+using d1-2B Q4_K_M revisions `e968f657` and `929bede7`. The local parity
+scenario compares each backend with the matching llama.cpp v1.2.0
+reference.
 
 ## Load a decision model
 
@@ -197,11 +246,12 @@ There are three question types:
 | Question | Options | Answer |
 | --- | --- | --- |
 | `DecisionQuestion.choice` | `criteria` maps each label to a description; `null` or `''` means no description | `ChoiceAnswer.choice` is the most probable label; `probabilities` maps every label, in option order |
-| `DecisionQuestion.score` | `levels` in order, level 0 first | `ScoreAnswer.score` is the expected level, the probability-weighted mean of the level indices; `legend` and `probabilities` are keyed `'0'`, `'1'`, and so on |
+| `DecisionQuestion.score` | `levels` in order, level 0 first | `ScoreAnswer.score` is the expected level for Laya or the median level for LFM3 d1; `legend` and `probabilities` are keyed `'0'`, `'1'`, and so on |
 | `DecisionQuestion.noul` | optional `whenTrue` and `whenFalse` descriptions | `NoulAnswer.noul` is the probability that the statement is true |
 
-Every answer also has `confidence`, from 0 to 1, and `actProbability`, Laya's
-`action.act_probability`. Choice and score confidence is `1 - H(p) / ln K`,
+Every answer has `confidence` from 0 to 1. For Laya, `actProbability`
+exposes `action.act_probability`. Laya choice and score confidence is
+`1 - H(p) / ln K`,
 one minus the entropy of the answer's `K` probabilities divided by its
 maximum; noul confidence is `max(noul, 1 - noul)`. Values are unrounded
 doubles; Laya rounds its JSON to 4 decimals.

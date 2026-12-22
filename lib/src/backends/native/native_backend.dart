@@ -32,6 +32,7 @@ import '../litert_lm/litert_lm_runtime.dart';
 import '../llama_cpp/llama_cpp_backend.dart';
 import '../llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'model_format_probe.dart';
+import 'dart:typed_data';
 
 /// Creates the native backend for the current platform.
 LlamaBackend createBackend() => NativeAutoBackend();
@@ -85,6 +86,7 @@ class NativeAutoBackend
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
+        BackendDecisionLogits,
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
@@ -1016,6 +1018,42 @@ class NativeAutoBackend
     }
     return (delegate as BackendGenerationCapabilitiesSupport)
         .generationCapabilities();
+  }
+
+  @override
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(
+    int contextHandle,
+  ) async {
+    final delegate = _delegate;
+    if (delegate is! BackendDecisionLogits) {
+      return const BackendDecisionLogitsInfo(
+        isSupported: false,
+        unsupportedReason:
+            'The loaded runtime does not support single-GGUF decision logits.',
+      );
+    }
+    return (delegate as BackendDecisionLogits).decisionLogitsInfo(
+      contextHandle,
+    );
+  }
+
+  @override
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) async {
+    final delegate = _delegate;
+    if (delegate is! BackendDecisionLogits) {
+      throw LlamaUnsupportedException(
+        'The loaded runtime does not support single-GGUF decision logits.',
+      );
+    }
+    return (delegate as BackendDecisionLogits).decisionLogits(
+      contextHandle,
+      promptTokens,
+      labelTokens,
+    );
   }
 
   @override

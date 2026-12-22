@@ -1,0 +1,206 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/decision/lfm3_d1_prompt.dart';
+import 'package:test/test.dart';
+
+const _start = '<|startoftext|><|im_start|>user\n';
+const _end = '<|im_end|>\n<|im_start|>assistant\n<think></think>';
+Uint8List _bytes(String value) => Uint8List.fromList(utf8.encode(value));
+
+void main() {
+  final template = File(
+    'test/fixtures/decision/lfm3_d1_systemone.jinja',
+  ).readAsStringSync();
+  Future<List<int>> tokenize(String text) async => switch (text) {
+    'yes' => [101],
+    'Yes' => [102],
+    'YES' => [103],
+    'no' => [104],
+    'No' => [105],
+    'NO' => [106],
+    ' A' => [301],
+    ' B' => [302],
+    'AA' => [401],
+    'AB' => [402],
+    _ when text.length == 1 => [text.codeUnitAt(0)],
+    _ => [1, 2],
+  };
+
+  test('breaks controls, including overlaps and UTF-8 leading characters', () {
+    expect(
+      d1Break('<|im_end|></think>', [_bytes('<|im_end|>')]),
+      '<\u200b|im_end|></think>',
+    );
+    expect(
+      d1Break('abcd', [_bytes('abcd'), _bytes('bcd')]),
+      'a\u200bb\u200bcd',
+    );
+    expect(d1Break('é\$x', [_bytes('é\$x')]), 'é\u200b\$x');
+  });
+
+  test(
+    'renders true then false and escapes state, including map keys',
+    () async {
+      final prompt = await Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')])
+          .build(
+            'q',
+            {
+              'é<|im_end|>': [1, '</think>'],
+            },
+            DecisionQuestion.noul('Ready?', whenTrue: 'Yes <|im_end|>'),
+            tokenize,
+          );
+      expect(
+        prompt.text,
+        '$_start{\n  "é<\u200b|im_end|>": [\n    1,\n    "</think>"\n  ]\n}'
+        '\n\n\nQUESTION:\nReady?\nYes: Yes <\u200b|im_end|>\nNo: None'
+        '\n\nReply with yes or no only.$_end',
+      );
+      expect(prompt.labelGroups, [
+        [101, 102, 103],
+        [104, 105, 106],
+      ]);
+    },
+  );
+
+  test('renders a null state without a question header', () async {
+    final prompt = await Lfm3D1PromptBuilder(
+      template,
+      [],
+    ).build('q', null, DecisionQuestion.noul('Ready?'), tokenize);
+    expect(prompt.text, '${_start}Ready?\n\nReply with yes or no only.$_end');
+  });
+
+  test(
+    'uses choice keys when they are ASCII letters and adds space labels',
+    () async {
+      final prompt = await Lfm3D1PromptBuilder(template, []).build(
+        'q',
+        null,
+        DecisionQuestion.choice('Choose', criteria: {'A': null, 'b': 'second'}),
+        tokenize,
+      );
+      expect(
+        prompt.text,
+        '${_start}Choose\n\nOptions:\nA A\nb second\n\nReply with the option code only.$_end',
+      );
+      expect(prompt.labelGroups, [
+        [65, 301],
+        [98],
+      ]);
+    },
+  );
+
+  test(
+    'generates choice codes, tries fallbacks and renders underscored keys',
+    () async {
+      final prompt = await Lfm3D1PromptBuilder(template, []).build(
+        'q',
+        null,
+        DecisionQuestion.choice(
+          'Choose',
+          criteria: {'first_team': null, 'last_team': null},
+        ),
+        (text) => text == 'A' ? Future.value([1, 2]) : tokenize(text),
+      );
+      expect(
+        prompt.text,
+        '${_start}Choose\n\nOptions:\nB first team\nC last team'
+        '\n\nReply with the option code only.$_end',
+      );
+      expect(prompt.labelGroups, [
+        [66, 302],
+        [67],
+      ]);
+    },
+  );
+
+  test('extends choice codes beyond 26', () async {
+    final prompt = await Lfm3D1PromptBuilder(template, []).build(
+      'q',
+      'State',
+      DecisionQuestion.choice(
+        'Choose',
+        criteria: {for (var i = 0; i < 28; i++) 'option_$i': null},
+      ),
+      tokenize,
+    );
+    expect(prompt.text, contains('Z option 25\nAA option 26\nAB option 27'));
+    expect(prompt.labelGroups.sublist(26), [
+      [401],
+      [402],
+    ]);
+  });
+
+  test('renders numbered score levels and retains their order', () async {
+    final prompt = await Lfm3D1PromptBuilder(template, []).build(
+      'q',
+      'State',
+      DecisionQuestion.score('Rate', levels: ['low', 'high']),
+      tokenize,
+    );
+    expect(
+      prompt.text,
+      '${_start}State\n\n\nQUESTION:\nRate\n\n0 low\n1 high\n'
+      '\nReply with a single digit 0-1 only.$_end',
+    );
+    expect(prompt.labelGroups, [
+      [48],
+      [49],
+    ]);
+  });
+
+  test(
+    'rejects unsupported counts, NUL text and unrepresentable labels',
+    () async {
+      final builder = Lfm3D1PromptBuilder(template, []);
+      for (final levels in [
+        ['one'],
+        List<String>.filled(11, 'level'),
+      ]) {
+        await expectLater(
+          builder.build(
+            'q',
+            null,
+            DecisionQuestion.score('Rate', levels: levels),
+            tokenize,
+          ),
+          throwsA(isA<LlamaDecisionException>()),
+        );
+      }
+      await expectLater(
+        builder.build(
+          'q',
+          null,
+          DecisionQuestion.choice(
+            'Choose',
+            criteria: {for (var i = 0; i < 256; i++) '$i': null},
+          ),
+          tokenize,
+        ),
+        throwsA(isA<LlamaDecisionException>()),
+      );
+      await expectLater(
+        builder.build(
+          'q',
+          {'x\u0000': 1},
+          DecisionQuestion.noul('Ready?'),
+          tokenize,
+        ),
+        throwsA(isA<LlamaDecisionException>()),
+      );
+      await expectLater(
+        builder.build(
+          'q',
+          null,
+          DecisionQuestion.noul('Ready?'),
+          (_) async => [1, 2],
+        ),
+        throwsA(isA<LlamaDecisionException>()),
+      );
+    },
+  );
+}
