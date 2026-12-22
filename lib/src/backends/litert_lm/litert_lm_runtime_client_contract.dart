@@ -45,6 +45,18 @@ typedef LiteRtLmTurnUsage = ({
   int? cachedPromptTokens,
 });
 
+/// Native tool-constraint admission for a specific probe request.
+enum LiteRtLmToolConstraintProbeResult {
+  /// This engine compiled constraints for the supplied tools and choice.
+  supported,
+
+  /// This probe did not admit the request.
+  rejected,
+
+  /// The loaded bundle's model processor does not implement tool constraints.
+  modelUnsupported,
+}
+
 /// Internal service boundary; each native ABI implements every operation rather
 /// than inheriting calls that may have a different arity or ownership contract.
 abstract interface class LiteRtLmRuntimeClientContract {
@@ -79,7 +91,10 @@ abstract interface class LiteRtLmRuntimeClientContract {
 
   /// Probes whether the loaded engine compiles native tool-call constraints
   /// for [toolsJson] and optional [toolChoiceJson].
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson});
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  });
 
   /// Whether native message rendering is available on the selected runtime.
   bool get supportsMessageRendering;

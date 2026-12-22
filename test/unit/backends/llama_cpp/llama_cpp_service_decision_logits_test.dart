@@ -1,0 +1,190 @@
+@TestOn('vm')
+library;
+
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:test/test.dart';
+
+import '../../../support/fake_native_barrier.dart';
+import '../../../support/recording_exit_teardown.dart';
+
+void main() {
+  final context = Pointer<llama_context>.fromAddress(100);
+  final batch = Pointer<llama_batch_ext>.fromAddress(200);
+  late Pointer<Float> logitRow;
+  late FakeNativeBarrier barrier;
+  late List<Object> calls;
+  late int result;
+  late bool causal;
+  late bool hasMemory;
+
+  setUp(() {
+    logitRow = calloc<Float>(4);
+    logitRow.asTypedList(4).setAll(0, [0.25, 0.5, 0.75, 1]);
+    barrier = FakeNativeBarrier();
+    calls = [];
+    result = 0;
+    causal = false;
+    hasMemory = false;
+  });
+  tearDown(() {
+    calloc.free(logitRow);
+    barrier.dispose();
+  });
+
+  LlamaCppObjectCalls objectCalls({bool hasApi = true, bool hasOutput = true}) {
+    final exit = RecordingExitTeardown(
+      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+    );
+    return LlamaCppObjectCalls.tracked(
+      exit.api,
+      barrier: barrier.api,
+      mixedBatchResolver: () => hasApi
+          ? LlamaCppMixedBatchApi(
+              init: (ctx) {
+                calls.add(('init', ctx));
+                return batch;
+              },
+              addToken: (owner, sequence, token) {
+                calls.add(('add', owner, sequence, token));
+                return token - 1;
+              },
+              setPosition: (owner, row, position) {
+                calls.add(('position', owner, row, position.value));
+                return true;
+              },
+              setLogitsRow: hasOutput
+                  ? (owner, row, enabled) {
+                      calls.add(('output', owner, row, enabled));
+                      return true;
+                    }
+                  : null,
+              process: (ctx, type, owner) {
+                calls.add(('process', ctx, type, owner));
+                return result;
+              },
+              getLogits: (ctx, row) {
+                calls.add(('logits', ctx, row));
+                return logitRow;
+              },
+              free: (owner) => calls.add(('free', owner)),
+              getMemory: (_) =>
+                  hasMemory ? llama_memory_t.fromAddress(300) : nullptr,
+              isCausal: (_) => causal,
+              decisionCapacity: (_) => 3,
+            )
+          : null,
+    );
+  }
+
+  Float32List evaluate(LlamaCppObjectCalls api) => api.decisionBatchLogits(
+    context,
+    Int32List.fromList([1, 2, 3]),
+    Int32List.fromList([3, 0, 3]),
+    vocabSize: 4,
+  );
+
+  test('reads only the last position of one guarded extended batch', () {
+    final logits = evaluate(objectCalls());
+    logitRow[3] = -1;
+    expect(logits, [1, 0.25, 1]);
+    expect(calls, [
+      ('init', context),
+      ('add', batch, 0, 1),
+      ('position', batch, 0, 0),
+      ('add', batch, 0, 2),
+      ('position', batch, 1, 1),
+      ('add', batch, 0, 3),
+      ('position', batch, 2, 2),
+      ('output', batch, 2, true),
+      ('process', context, 1, batch),
+      ('logits', context, -1),
+      ('free', batch),
+    ]);
+  });
+
+  test('frees the batch on process failure and reads no logits', () {
+    result = -1;
+    expect(
+      () => evaluate(objectCalls()),
+      throwsA(isA<LlamaInferenceException>()),
+    );
+    expect(calls.sublist(calls.length - 2), [
+      ('process', context, 1, batch),
+      ('free', batch),
+    ]);
+    expect(calls.whereType<(String, Pointer<llama_context>, int)>(), isEmpty);
+  });
+
+  test(
+    'rejects a prompt exceeding the actual micro-batch before allocation',
+    () {
+      expect(
+        () => objectCalls().decisionBatchLogits(
+          context,
+          Int32List.fromList([0, 1, 2, 3]),
+          Int32List.fromList([0]),
+          vocabSize: 4,
+        ),
+        throwsA(
+          isA<LlamaContextException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('4 tokens'), contains('3 tokens')),
+          ),
+        ),
+      );
+      expect(calls, isEmpty);
+    },
+  );
+
+  test(
+    'refuses memory, causal attention and older runtimes before dispatch',
+    () {
+      final supported = objectCalls();
+      hasMemory = true;
+      expect(
+        () => evaluate(supported),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      hasMemory = false;
+      causal = true;
+      expect(
+        () => evaluate(supported),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      causal = false;
+      for (final api in [
+        objectCalls(hasApi: false),
+        objectCalls(hasOutput: false),
+      ]) {
+        expect(
+          () => evaluate(api),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('llamadart-native v0.8.0'),
+            ),
+          ),
+        );
+      }
+      expect(calls, isEmpty);
+    },
+  );
+
+  test('service rejects a context handle that has not been loaded', () {
+    final service = LlamaCppService();
+    expect(
+      () => service.decisionLogitsInfo(7),
+      throwsA(isA<LlamaStateException>()),
+    );
+  });
+}

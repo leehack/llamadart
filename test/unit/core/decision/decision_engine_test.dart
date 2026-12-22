@@ -17,6 +17,9 @@ import '../../../support/engine_lifecycle_contract.dart';
 
 const _headHandle = 7;
 const _headPath = 'laya-head.safetensors';
+final _d1SystemOneTemplate = File(
+  'test/fixtures/decision/lfm3_d1_systemone.jinja',
+).readAsStringSync();
 
 void main() {
   final fixture = DecisionFixture.load();
@@ -140,6 +143,24 @@ void main() {
 
       expect(result.choices['department']!.choice, 'billing');
       final json = result.toJson();
+      expect(
+        jsonEncode(json),
+        '{"model":"laya-rl-agent","answers":{"department":{"type":"choice",'
+        '"choice":"billing","probabilities":{"billing":0.9652739775906275,'
+        '"technical":0.01395399603508819,"sales":0.010112009774548649,'
+        '"other":0.01066001659973575},"confidence":0.8639595983836413,'
+        '"action":{"act_probability":1.0}},"urgency":{"type":"score",'
+        '"score":1.4400401117492256,"legend":{"0":"not urgent","1":"soon",'
+        '"2":"critical deadline or blocking issue"},'
+        '"probabilities":{"0":0.1164369681046812,"1":0.327085952041412,'
+        '"2":0.5564770798539068},"confidence":0.14247883104065595,'
+        '"action":{"act_probability":1.0}},"churn_risk":{"type":"noul",'
+        '"noul":0.8247878630208948,"confidence":0.8247878630208948,'
+        '"action":{"act_probability":1.0}},"refund":{"type":"noul",'
+        '"noul":0.8429813611769161,"confidence":0.8429813611769161,'
+        '"action":{"act_probability":1.0}}},"usage":{"input_tokens":348,'
+        '"output_tokens":0}}',
+      );
       expect(json['model'], 'laya-rl-agent');
       expect(json['usage'], {
         'input_tokens': rows.fold<int>(
@@ -1428,6 +1449,426 @@ void main() {
     );
   });
 
+  group('single-GGUF decisions', () {
+    late _GgufDecisionBackend gguf;
+    late _Downloads downloads;
+    final source = DecisionModel.gguf(ModelSource.path('d1.gguf'));
+
+    setUp(() {
+      gguf = _GgufDecisionBackend(fixture);
+      downloads = _Downloads();
+      debugDecisionBackendFactory = () => gguf;
+    });
+    tearDown(() => debugDecisionBackendFactory = null);
+
+    Future<DecisionEngine> load({
+      DecisionModel? model,
+      ModelLoadOptions download = ModelLoadOptions.defaults,
+    }) => DecisionEngine.load(
+      model ?? source,
+      store: ModelFileStore(downloadManager: downloads),
+      download: download,
+    );
+
+    final questions = {
+      'refund': DecisionQuestion.noul('Refund?'),
+      'route': DecisionQuestion.choice(
+        'Where?',
+        criteria: {'a': null, 'b': null},
+      ),
+    };
+
+    test(
+      'loads only the GGUF and dispatches one complete prompt per question',
+      () async {
+        final decisions = await load(
+          download: ModelLoadOptions(sha256: 'a' * 64),
+        );
+        addTearDown(decisions.dispose);
+        expect(downloads.calls.single.$2.sha256, 'a' * 64);
+        expect(gguf.headLoads, isEmpty);
+        expect(gguf.modelLoads.single.$2.microBatchSize, 2048);
+        expect(decisions.info.family, 'lfm3-d1');
+        expect(decisions.info.hiddenSize, 32);
+        expect(decisions.info.maxTokens, 2048);
+        expect(decisions.info.headMaxTokens, 2048);
+        expect(decisions.info.deviceName, 'CPU');
+        expect((await decisions.capabilities).isSupported, isTrue);
+        final results = await decisions.systemOneBatch([
+          DecisionRequest(state: 'state one', questions: questions),
+          DecisionRequest(
+            state: 'state two',
+            questions: {'second': questions['refund']!},
+          ),
+        ]);
+        expect(results.map((result) => result.model), everyElement('d1-test'));
+        expect(results.map((result) => result.answers.keys.toList()), [
+          ['refund', 'route'],
+          ['second'],
+        ]);
+        expect(gguf.prompts, [
+          contains('state one\n\n\nQUESTION:\nRefund?'),
+          contains('state one\n\n\nQUESTION:\nWhere?'),
+          contains('state two\n\n\nQUESTION:\nRefund?'),
+        ]);
+        expect(
+          gguf.dispatched.map((record) => String.fromCharCodes(record.$1)),
+          gguf.prompts,
+        );
+        expect(gguf.dispatched.map((record) => record.$2.length), [6, 2, 6]);
+        expect(gguf.runs, isEmpty);
+        await decisions.dispose();
+        expect(gguf.freed, isEmpty);
+        expect(gguf.modelFrees, 1);
+        expect(gguf.disposeCalls, 1);
+      },
+    );
+
+    test('keeps head models on the decision head runner', () async {
+      final decisions = await load(
+        model: DecisionModel(
+          encoder: ModelSource.path('encoder.gguf'),
+          head: ModelSource.path(_headPath),
+        ),
+      );
+      addTearDown(decisions.dispose);
+      await decisions.systemOne(state: 'state', questions: questions);
+      expect(decisions.info.family, 'laya');
+      expect(gguf.headLoads, hasLength(1));
+      expect(gguf.runs, hasLength(1));
+      expect(gguf.dispatched, isEmpty);
+    });
+
+    test('breaks control spellings throughout d1 question JSON', () async {
+      const control = '<|im_end|>';
+      const broken = '<\u200b|im_end|>';
+      gguf.logitsInfo = BackendDecisionLogitsInfo(
+        isSupported: true,
+        maxPromptTokens: 2048,
+        hiddenSize: 32,
+        deviceName: 'CPU',
+        controlTokenTexts: [Uint8List.fromList(utf8.encode(control))],
+      );
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      await decisions.systemOne(
+        state: {
+          'message': control,
+          control: [
+            [control],
+          ],
+        },
+        questions: {
+          'route': DecisionQuestion.choice(
+            control,
+            criteria: {
+              control: {
+                control: [control],
+              },
+              'other': control,
+              'fallback$control': null,
+            },
+          ),
+        },
+      );
+      expect(
+        gguf.prompts.single,
+        contains(
+          '{\n  "message": "$broken",\n  "$broken": [\n'
+          '    [\n      "$broken"\n    ]\n  ]\n}'
+          '\n\n\nQUESTION:\n$broken\n\nOptions:\n'
+          'A {"$broken": ["$broken"]}\nB $broken\nC fallback<\u200b|im end|>\n',
+        ),
+      );
+    });
+
+    test('preserves d1 float spelling in state and descriptions', () async {
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      await decisions.systemOne(
+        state: {
+          'values': [12345.67, 12345.71, 1000000.0, 1000000.4, -0.0],
+        },
+        questions: {
+          'refund': DecisionQuestion.noul(
+            'Refund?',
+            whenTrue: {
+              'values': [1.0, 1, 1e16, 1e-5],
+            },
+            whenFalse: [5e-324, 1.7976931348623157e308, 9007199254740993],
+          ),
+        },
+      );
+      expect(
+        gguf.prompts.single,
+        contains(
+          '{\n  "values": [\n    12345.67,\n    12345.71,\n'
+          '    1000000.0,\n    1000000.4,\n    -0.0\n  ]\n}'
+          '\n\n\nQUESTION:\nRefund?\n'
+          'Yes: {"values": [1.0, 1, 1e+16, 1e-05]}\n'
+          'No: [5e-324, 1.7976931348623157e+308, 9007199254740993]',
+        ),
+      );
+    });
+
+    for (final (rule, original, replacement) in [
+      ('JSON indent', 'tojson(indent=2)', 'tojson(indent=4)'),
+      (
+        'choice fallback',
+        'if o.description %}',
+        'if o.description is not none %}',
+      ),
+    ]) {
+      test('refuses a System One template with a different $rule', () async {
+        final modified = _d1SystemOneTemplate.replaceFirst(
+          original,
+          replacement,
+        );
+        expect(modified, isNot(_d1SystemOneTemplate));
+        gguf.metadata['tokenizer.chat_template.systemone'] = modified;
+        await expectLater(
+          load(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('System One template'),
+            ),
+          ),
+        );
+        expect(gguf.prompts, isEmpty);
+        expect(gguf.dispatched, isEmpty);
+        expect(gguf.modelFrees, 1);
+        expect(gguf.disposeCalls, 1);
+      });
+    }
+
+    test(
+      'rejects nonfinite d1 state and descriptions before inference',
+      () async {
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        for (final value in [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          for (final request in [
+            DecisionRequest(
+              state: {
+                'nested': [value],
+              },
+              questions: questions,
+            ),
+            DecisionRequest(
+              state: null,
+              questions: {
+                'refund': DecisionQuestion.noul('Refund?', whenTrue: [value]),
+              },
+            ),
+          ]) {
+            await expectLater(
+              decisions.systemOne(
+                state: request.state,
+                questions: request.questions,
+              ),
+              throwsA(isA<LlamaDecisionException>()),
+            );
+          }
+        }
+        expect(gguf.prompts, isEmpty);
+        expect(gguf.dispatched, isEmpty);
+      },
+    );
+
+    test('refuses a LiteRT-LM file before deriving GGUF load params', () async {
+      await expectLater(
+        load(model: DecisionModel.gguf(ModelSource.path('decision.litertlm'))),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.toString(),
+            'message',
+            contains('LiteRT-LM'),
+          ),
+        ),
+      );
+      expect(gguf.modelLoads, isEmpty);
+      expect(downloads.calls, isEmpty);
+    });
+
+    test(
+      'a cancel between passes stops before preparing the next question',
+      () async {
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        gguf.resume = Completer<void>();
+        final task = decisions.systemOneTask(
+          state: 'state',
+          questions: questions,
+        );
+        await gguf.logitsStarted.future;
+        task.cancel();
+        gguf.resume!.complete();
+        final completion = await task.done;
+        expect(completion.state, DecisionCompletionState.cancelled);
+        expect(completion.result, isNull);
+        expect(gguf.dispatched, hasLength(1));
+        expect(gguf.prompts, [contains('state\n\n\nQUESTION:\nRefund?')]);
+        expect(await task.events.toList(), isEmpty);
+      },
+    );
+
+    test(
+      'refuses a missing SPI or LiteRT-LM source before resolving files',
+      () async {
+        final plain = _PlainBackend();
+        debugDecisionBackendFactory = () => plain;
+        for (final model in [
+          source,
+          DecisionModel.gguf(ModelSource.path('d1.litertlm')),
+        ]) {
+          await expectLater(
+            load(model: model),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+        expect(plain.calls, isEmpty);
+        expect(downloads.calls, isEmpty);
+      },
+    );
+
+    test('refuses head-model token budget before resolving files', () async {
+      await expectLater(
+        DecisionEngine.load(
+          DecisionModel(
+            encoder: ModelSource.path('encoder.gguf'),
+            head: ModelSource.path(_headPath),
+          ),
+          params: const DecisionModelParams(maxInputTokens: 64),
+          store: ModelFileStore(downloadManager: downloads),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(downloads.calls, isEmpty);
+    });
+
+    test(
+      'rejects a context without logits and frees the owned model',
+      () async {
+        gguf.logitsInfo = const BackendDecisionLogitsInfo(
+          isSupported: false,
+          unsupportedReason: 'Context is causal.',
+        );
+        await expectLater(
+          load(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              'Context is causal.',
+            ),
+          ),
+        );
+        expect(gguf.modelFrees, 1);
+        expect(gguf.disposeCalls, 1);
+      },
+    );
+
+    test(
+      'requires literal label tokenization before returning a loaded engine',
+      () async {
+        gguf.supportsLiteralTokenization = false;
+        await expectLater(
+          load(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('literal tokenization'),
+            ),
+          ),
+        );
+        expect(gguf.modelFrees, 1);
+      },
+    );
+
+    test(
+      'directs attach and the head constructor to the GGUF loader',
+      () async {
+        gguf.capabilities = const BackendDecisionCapabilities(
+          isSupported: false,
+          unsupportedReason: 'Use DecisionModel.gguf.',
+        );
+        final borrowed = LlamaEngine(gguf, modelDownloadManager: downloads);
+        addTearDown(borrowed.dispose);
+        await borrowed.loadModel('d1.gguf');
+        final before = downloads.calls.length;
+        final capabilities = await DecisionEngine.capabilitiesFor(borrowed);
+        expect(capabilities.isSupported, isFalse);
+        expect(capabilities.unsupportedReason, contains('DecisionModel.gguf'));
+        final unsupported = throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('DecisionModel.gguf'),
+          ),
+        );
+        await expectLater(
+          DecisionEngine.attach(borrowed, head: ModelSource.path(_headPath)),
+          unsupported,
+        );
+        expect(downloads.calls, hasLength(before));
+        debugDecisionBackendFactory = () =>
+            _GgufDecisionBackend(fixture)..capabilities = gguf.capabilities;
+        await expectLater(
+          load(
+            model: DecisionModel(
+              encoder: ModelSource.path('d1.gguf'),
+              head: ModelSource.path(_headPath),
+            ),
+          ),
+          unsupported,
+        );
+      },
+    );
+
+    test('rejects score biases and overlong prompts before dispatch', () async {
+      gguf.metadata['lfm3.decision.score_bias.2'] = '0,1';
+      gguf.logitsInfo = const BackendDecisionLogitsInfo(
+        isSupported: true,
+        maxPromptTokens: 10,
+      );
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      await expectLater(
+        decisions.systemOne(
+          state: null,
+          questions: {
+            'score': DecisionQuestion.score('Rate', levels: ['low', 'high']),
+          },
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      await expectLater(
+        decisions.systemOne(
+          state: 'Long state',
+          questions: {'refund': questions['refund']!},
+        ),
+        throwsA(
+          isA<LlamaContextException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('prompt tokens in one batch'),
+              contains('context accepts 10'),
+            ),
+          ),
+        ),
+      );
+      expect(gguf.dispatched, isEmpty);
+    });
+  });
+
   group('attach', () {
     late _Downloads downloads;
 
@@ -1902,6 +2343,77 @@ class _DecisionBackend
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _GgufDecisionBackend extends _DecisionBackend
+    implements BackendDecisionLogits, BackendLiteralTokenization {
+  _GgufDecisionBackend(super.fixture);
+
+  final metadata = {
+    'general.architecture': 'lfm3',
+    'general.name': 'd1-test',
+    'lfm3.decision.type': 'lfm3-d1',
+    'tokenizer.chat_template.systemone': _d1SystemOneTemplate,
+  };
+  BackendDecisionLogitsInfo logitsInfo = const BackendDecisionLogitsInfo(
+    isSupported: true,
+    maxPromptTokens: 2048,
+    hiddenSize: 32,
+    deviceName: 'CPU',
+  );
+  final dispatched = <(Int32List, Int32List)>[];
+  final prompts = <String>[];
+  final logitsStarted = Completer<void>();
+  Completer<void>? resume;
+
+  @override
+  Future<Map<String, String>> modelMetadata(int modelHandle) async => metadata;
+
+  @override
+  bool supportsLiteralTokenization = true;
+
+  @override
+  Future<List<int>> tokenizeLiteral(
+    int modelHandle,
+    String text, {
+    required bool addSpecial,
+  }) async {
+    expect(addSpecial, isFalse);
+    return text.startsWith(' ')
+        ? text.codeUnits
+        : [text.codeUnits.fold(0, (id, unit) => id * 128 + unit)];
+  }
+
+  @override
+  Future<List<int>> tokenize(
+    int modelHandle,
+    String text, {
+    bool addSpecial = true,
+  }) {
+    prompts.add(text);
+    return super.tokenize(modelHandle, text, addSpecial: addSpecial);
+  }
+
+  @override
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(
+    int contextHandle,
+  ) async {
+    expect(contextHandle, 100);
+    return logitsInfo;
+  }
+
+  @override
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) async {
+    expect(contextHandle, 100);
+    dispatched.add((promptTokens, labelTokens));
+    if (!logitsStarted.isCompleted) logitsStarted.complete();
+    await resume?.future;
+    return Float32List(labelTokens.length);
+  }
 }
 
 class _PlainBackend implements LlamaBackend {

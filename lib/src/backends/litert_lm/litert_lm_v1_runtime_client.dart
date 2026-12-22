@@ -116,12 +116,15 @@ final class LiteRtLmV1RuntimeClient
       _callbacksAdmitted && _runtime.supportsToolCallConstraintProbe;
 
   @override
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
-      _callbacksAdmitted &&
-      _runtime.probeToolCallConstraint(
-        toolsJson,
-        toolChoiceJson: toolChoiceJson,
-      );
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) => _callbacksAdmitted
+      ? _runtime.probeToolCallConstraint(
+          toolsJson,
+          toolChoiceJson: toolChoiceJson,
+        )
+      : LiteRtLmToolConstraintProbeResult.rejected;
 
   @override
   bool get supportsMessageRendering =>

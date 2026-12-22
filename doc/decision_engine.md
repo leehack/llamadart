@@ -1,6 +1,6 @@
 # Decision Engine Design
 
-`DecisionEngine` runs Laya-style decision models: a bidirectional encoder
+`DecisionEngine` runs LFM3 d1 text decision GGUFs and Laya-style decision models: a bidirectional encoder
 (ModernBERT GGUF, run by llama.cpp) plus a small decision head (safetensors),
 answering typed questions about a state in one non-autoregressive pass. The
 request and response shapes follow Laya's `system_one` and TypeSafe's Jev API,
@@ -22,16 +22,36 @@ The public API keeps the names of TypeSafe's
 | instructions | The question text | `DecisionQuestion.instructions` |
 | criteria | A question's options: labels with descriptions, ordered levels, or descriptions of yes and no | `ChoiceQuestion.criteria`, `ScoreQuestion.levels`, `NoulQuestion.whenTrue`/`whenFalse` |
 | choice | Pick one option | `ChoiceQuestion`, `ChoiceAnswer.choice` |
-| score | Rate on ordered levels; the answer is the expected level, so it can fall between levels | `ScoreQuestion`, `ScoreAnswer.score` |
+| score | Rate on ordered levels; Laya reports the expected level; LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
 | legend | A score question's level descriptions, keyed `'0'`, `'1'`, ... | `ScoreAnswer.legend` |
 | noul | Yes/no; the answer is the probability that the statement is true | `NoulQuestion`, `NoulAnswer.noul` |
-| confidence | How sure the model is of an answer, from 0 to 1 | `DecisionAnswer.confidence` |
-| act probability | Laya's action signal, which Laya documents as carrying no usable signal yet; gate on confidence instead | `DecisionAnswer.actProbability` |
+| confidence | Model-family confidence, from 0 to 1 | `DecisionAnswer.confidence` |
+| act probability | Laya's action signal; null for single-GGUF LFM3 d1 | `DecisionAnswer.actProbability` |
 | head | The small trained network on top of the encoder that turns its output into answers | `DecisionModel.head` |
 
 Reference implementation: `laya` 0.3.5 on PyPI, checkpoint
 `convaiinnovations/laya` at `1c5edc17a7acd8701df6fc341c0d179f1c62c982`
 (Apache-2.0). Parity with it is the acceptance bar.
+
+## Single-GGUF decision path
+
+`DecisionEngine.load(DecisionModel.gguf(source))` reads the model's
+`<arch>.decision.type`. For `lfm3-d1`, Dart renders the System One template
+once per question, escapes user control spellings and selects single-token
+label groups. Optional `BackendDecisionLogits` support supplies live context
+limits and vocabulary control spellings. The backend evaluates one guarded
+extended batch and copies the logits at its final position. Dart applies the
+GGUF temperatures and decodes the option probabilities. Score uses the
+median level. Choice and score confidence are the largest option probability;
+yes/no uses that rule in Dart and omits confidence in JSON. This family has
+no `action` in its JSON.
+
+The context has no memory and uses non-causal attention. If the runtime
+cannot provide single-pass logits, `DecisionEngine.load` raises
+`LlamaUnsupportedException`. A question is evaluated alone even when several
+are submitted together. The parity fixture keeps separate upstream CPU and
+Metal references. A case near a decision threshold can select different
+answers on the two backends.
 
 ## Model assets
 

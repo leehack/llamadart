@@ -28,6 +28,7 @@ void litert_lm_engine_delete(void *engine) {
 #endif
 
 static int probe_status = 0;
+static int processor_unsupported = 0;
 static int probe_count = 0;
 static int set_tool_choice_count = 0;
 static void *last_probe_engine = NULL;
@@ -39,7 +40,12 @@ void fixture_set_tool_constraint_probe_status(int status_code) {
   probe_status = status_code;
 }
 
+void fixture_set_tool_constraint_processor_unsupported(int value) {
+  processor_unsupported = value;
+}
+
 void fixture_reset_tool_constraint_probe(void) {
+  processor_unsupported = 0;
   probe_status = 0;
   probe_count = 0;
   set_tool_choice_count = 0;
@@ -87,7 +93,10 @@ int litert_lm_native_probe_tool_call_constraint(
       sizeof last_probe_tool_choice,
       "%s",
       tool_choice_json ? tool_choice_json : "(null)");
-  if (probe_status != 0) {
+  if (processor_unsupported) {
+    snprintf(last_error, sizeof last_error, "%s",
+             "UNIMPLEMENTED: CreateConstraint is not implemented.");
+  } else if (probe_status != 0) {
     snprintf(
         last_error,
         sizeof last_error,

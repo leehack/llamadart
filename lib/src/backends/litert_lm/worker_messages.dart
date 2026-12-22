@@ -145,6 +145,15 @@ class LiteRtLmToolConstraintProbeRequest extends LiteRtLmWorkerRequest {
   });
 }
 
+/// Cancels only the admission request identified by its reply port.
+final class LiteRtLmCancelToolConstraintProbe {
+  /// The probe's reply port.
+  final SendPort probePort;
+
+  /// Creates a cancellation scoped to one probe.
+  LiteRtLmCancelToolConstraintProbe(this.probePort);
+}
+
 /// Request to generate text.
 class LiteRtLmGenerateRequest extends LiteRtLmWorkerRequest {
   /// The context handle.
@@ -219,8 +228,11 @@ class LiteRtLmGenerateChatRequest extends LiteRtLmWorkerRequest {
 
 /// Request to cancel the active generation.
 class LiteRtLmCancelGenerationRequest extends LiteRtLmWorkerRequest {
+  /// The generation's reply port, or null for engine-wide cancellation.
+  final SendPort? generationPort;
+
   /// Creates a cancel request.
-  LiteRtLmCancelGenerationRequest(super.sendPort);
+  LiteRtLmCancelGenerationRequest(super.sendPort, {this.generationPort});
 }
 
 /// Request to tokenize text.
@@ -463,6 +475,12 @@ class LiteRtLmToolConstraintProbeResponse {
 
   /// Creates a probe response.
   LiteRtLmToolConstraintProbeResponse({required this.supported});
+}
+
+/// Terminal cancellation of a native tool-call constraint probe.
+final class LiteRtLmToolConstraintProbeCancelledResponse {
+  /// Creates a cancellation response.
+  const LiteRtLmToolConstraintProbeCancelledResponse();
 }
 
 /// Response containing what the loaded bundle declares, or nothing when no

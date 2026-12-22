@@ -360,8 +360,8 @@ On first run it downloads `laya-Q8_0.gguf` (421 MB) and
 `laya-head.safetensors` (106 MB) from `fr0stbit3/laya-gguf` at revision
 `ce2afdc0a8766af56a29a22dcf4a781e1f5c7d3c` into the package-managed cache, and
 reuses them on later runs.
-Each answer is printed with its `confidence` and `actProbability`; `--json`
-adds Laya's `{model, answers, usage}` response.
+The example prints `confidence` and, when supplied by the model,
+`actProbability`. The `--json` flag adds the `{model, answers, usage}` response.
 
 ```bash
 dart run bin/llamadart_decision_example.dart --json \

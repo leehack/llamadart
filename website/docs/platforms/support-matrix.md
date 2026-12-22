@@ -240,6 +240,7 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 
 | Feature | Native llama.cpp | WebGPU | Native LiteRT-LM | LiteRT-LM Web |
 | --- | --- | --- | --- | --- |
+| LFM3 d1 decision GGUFs | Experimental text decisions with the qualified System One template on macOS arm64 CPU and Metal with native v1.2.0-2. [Loading and limits](../guides/decision-models#load-an-lfm3-d1-gguf) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Decision tasks (cooperative) | Preflight stop or post-dispatch answer discard; no native interruption | Same, with decision-capable bridge assets | No | No |
 | LFM2 Python tool argument types | Declared legacy ToolParam types; copied string backslashes preserved | Same Dart parser; inference requires LFM-capable assets | N/A: LFM GGUF format | N/A: LFM GGUF format |
 | LFM2 auto Python-call grammar | Lazy schema enforcement with prompt penalties preserved; legacy ToolParam declarations | Text-only; requires v0.1.82+ loaded-core `lazyGrammar` and `penaltyPromptTokensWithGrammar` probes; otherwise typed unsupported | N/A: LFM GGUF format | N/A: LFM GGUF format |

@@ -252,7 +252,7 @@ class LiteRtLmBackend
           'LiteRT-LM embedding worker startup timed out before dispatch.',
         );
       }
-      await _cancelGeneration(embeddingPort);
+      await _cancelGeneration(embeddingPort: embeddingPort);
       throw LlamaInferenceException(
         'LiteRT-LM embedding timed out; cancellation requested. Native work settles before reuse.',
       );
@@ -484,7 +484,18 @@ class LiteRtLmBackend
   Future<bool> supportsNativeToolCallConstraints({
     required List<ToolDefinition> tools,
     required ToolChoice toolChoice,
-  }) => _probeNativeToolCallConstraints(tools: tools, toolChoice: toolChoice);
+  }) async {
+    try {
+      return await _probeNativeToolCallConstraints(
+        tools: tools,
+        toolChoice: toolChoice,
+      );
+    } on NativeToolConstraintProbeCancelled {
+      throw LlamaInferenceException(
+        'LiteRT-LM tool-constraint capability probe cancelled.',
+      );
+    }
+  }
 
   Future<bool> _probeNativeToolCallConstraints({
     required List<ToolDefinition> tools,
@@ -498,6 +509,9 @@ class LiteRtLmBackend
         tools.any(toolUsesJsonSchema)) {
       return false;
     }
+    if (turn?.isCancelled() == true) {
+      throw const NativeToolConstraintProbeCancelled();
+    }
     final generation = _jsonSchemaEpoch;
     LiteRtLmToolConstraintTurn? probeTurn;
     if (turn != null) {
@@ -508,15 +522,32 @@ class LiteRtLmBackend
         enableAudio: enableAudio,
       );
     }
-    final response = _expect<LiteRtLmToolConstraintProbeResponse>(
-      await _sendRequest(
-        (sendPort) => LiteRtLmToolConstraintProbeRequest(
+    SendPort? pendingProbe;
+    turn?.onSubscriptionCancel(() async {
+      if (pendingProbe case final probe?) {
+        _sendPort?.send(LiteRtLmCancelToolConstraintProbe(probe));
+      }
+    });
+    final Object? reply;
+    try {
+      reply = await _sendRequest((sendPort) {
+        pendingProbe = sendPort;
+        return LiteRtLmToolConstraintProbeRequest(
           sendPort,
           tools: tools.map((tool) => tool.toJson()).toList(growable: false),
           toolChoice: toolChoice,
           turn: probeTurn,
-        ),
-      ),
+        );
+      }, ensureIsolate: false);
+    } finally {
+      pendingProbe = null;
+    }
+    if (reply is LiteRtLmToolConstraintProbeCancelledResponse ||
+        turn?.isCancelled() == true) {
+      throw const NativeToolConstraintProbeCancelled();
+    }
+    final response = _expect<LiteRtLmToolConstraintProbeResponse>(
+      reply,
       'tool-call constraint probe',
     );
     if (generation != _jsonSchemaEpoch || !_isReady) {
@@ -751,7 +782,11 @@ class LiteRtLmBackend
           // Raises only this run's cancel, so a generation queued behind it
           // still starts once the worker reports that the run stopped.
           current.cancelRequested = true;
-          unawaited(_cancelGeneration());
+          if (requestSent) {
+            unawaited(
+              _cancelGeneration(generationPort: current.responsePort.sendPort),
+            );
+          }
         }
         close();
       },
@@ -1370,7 +1405,10 @@ class LiteRtLmBackend
     cleanup();
   }
 
-  Future<void> _cancelGeneration([SendPort? embeddingPort]) async {
+  Future<void> _cancelGeneration({
+    SendPort? embeddingPort,
+    SendPort? generationPort,
+  }) async {
     final sendPort = _sendPort;
     if (sendPort == null) {
       return;
@@ -1379,7 +1417,10 @@ class LiteRtLmBackend
     try {
       sendPort.send(
         embeddingPort == null
-            ? LiteRtLmCancelGenerationRequest(responsePort.sendPort)
+            ? LiteRtLmCancelGenerationRequest(
+                responsePort.sendPort,
+                generationPort: generationPort,
+              )
             : LiteRtLmCancelEmbeddingRequest(
                 embeddingPort,
                 responsePort.sendPort,

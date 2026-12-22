@@ -24,7 +24,7 @@ void main() {
           '[{"name":"ping"}]',
           toolChoiceJson: '"auto"',
         ),
-        isFalse,
+        LiteRtLmToolConstraintProbeResult.rejected,
       );
       expect(
         () => client.createConversation(toolCallConstraints: true),

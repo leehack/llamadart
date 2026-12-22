@@ -4630,6 +4630,54 @@ dev_dependencies:
       );
     });
 
+    test('dry runs d1 parity with a model and the selected backend', () async {
+      for (final backend in [null, 'metal']) {
+        final result = await runLocalE2e(
+          [
+            '--scenario',
+            'lfm3-d1-decision-smoke',
+            '--model-path',
+            'models/d1.gguf',
+            if (backend != null) ...['--backend', backend],
+            '--dry-run',
+          ],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          contains(
+            'LLAMADART_D1_MODEL_PATH=models/d1.gguf '
+            'LLAMADART_D1_BACKEND=${backend ?? "cpu"} dart test -p vm '
+            '--run-skipped -t local-only test/e2e/backends/lfm3_d1_decision_e2e_test.dart',
+          ),
+        );
+      }
+    });
+
+    test(
+      'rejects a missing d1 model or a backend without a reference',
+      () async {
+        for (final (arguments, message) in [
+          (<String>[], '--model-path is required for lfm3-d1-decision-smoke.'),
+          (
+            ['--model-path', 'models/d1.gguf', '--backend', 'cuda'],
+            'lfm3-d1-decision-smoke requires --backend cpu or metal.',
+          ),
+        ]) {
+          final result = await runLocalE2e([
+            '--scenario',
+            'lfm3-d1-decision-smoke',
+            ...arguments,
+            '--dry-run',
+          ], projectRoot: '/repo');
+          expect(result.exitCode, 64);
+          expect(result.stderr, contains(message));
+        }
+      },
+    );
+
     test('rejects a head path outside the decision scenario', () async {
       final result = await runLocalE2e(
         const [

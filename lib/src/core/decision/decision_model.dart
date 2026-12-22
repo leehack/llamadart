@@ -1,7 +1,6 @@
 import '../models/model_source.dart';
 
-/// A Laya-style decision model: an encoder GGUF, a decision head and,
-/// for heads without embedded config, the head's config file.
+/// A decision model in one GGUF or an encoder GGUF with a decision head.
 ///
 /// Each file is a `ModelSource` (local path, HTTP(S) URL or Hugging Face
 /// file) that `DecisionEngine.load` downloads if needed. On Web a local path
@@ -18,11 +17,11 @@ import '../models/model_source.dart';
 ///
 /// Building a model does no network or file access.
 class DecisionModel {
-  /// The bidirectional encoder (backbone) GGUF, such as `laya-Q8_0.gguf`.
+  /// The encoder GGUF for a head model, or the whole model for [DecisionModel.gguf].
   final ModelSource encoder;
 
-  /// The decision head safetensors file.
-  final ModelSource head;
+  /// The decision head safetensors file, or `null` for [DecisionModel.gguf].
+  final ModelSource? head;
 
   /// Laya's `rl_agent_config.json`, for a head file without `laya.config`
   /// metadata, such as the official checkpoint; `null` reads the config
@@ -30,5 +29,18 @@ class DecisionModel {
   final ModelSource? config;
 
   /// Creates a model from its [encoder], [head] and optional [config].
-  const DecisionModel({required this.encoder, required this.head, this.config});
+  const DecisionModel({
+    required this.encoder,
+    required ModelSource this.head,
+    this.config,
+  });
+
+  /// Creates a single-GGUF decision model. Its decision type names its family.
+  ///
+  /// LFM3 d1 loading requires the System One template shared by the
+  /// qualified text checkpoints.
+  const DecisionModel.gguf(ModelSource model)
+    : encoder = model,
+      head = null,
+      config = null;
 }

@@ -432,10 +432,18 @@ abstract class BackendNativeToolConstraintGeneration
   });
 }
 
+/// A turn-aware tool-constraint probe was cancelled before chat dispatch.
+final class NativeToolConstraintProbeCancelled implements Exception {
+  /// Creates the cancellation signal.
+  const NativeToolConstraintProbeCancelled();
+}
+
 /// The input of a chat turn being considered for native tool constraints.
 typedef BackendToolConstraintTurn = ({
   List<LlamaChatMessage> messages,
   GenerationParams params,
+  bool Function() isCancelled,
+  void Function(Future<void> Function()) onSubscriptionCancel,
 });
 
 /// Internal probe that can select the engine for a specific chat turn.
@@ -1507,6 +1515,51 @@ void rejectUnsupportedContextShift(
 abstract class BackendGenerationCapabilitiesSupport {
   /// Reports the controls that the loaded model's runtime applies.
   Future<BackendGenerationCapabilities> generationCapabilities();
+}
+
+/// Allocated context and vocabulary information for a one-pass decision.
+class BackendDecisionLogitsInfo {
+  /// Reports this context's support and limits.
+  const BackendDecisionLogitsInfo({
+    required this.isSupported,
+    this.unsupportedReason,
+    this.maxPromptTokens = 0,
+    this.hiddenSize = 0,
+    this.deviceName = '',
+    this.controlTokenTexts = const <Uint8List>[],
+  });
+
+  /// Whether the context and runtime support decision logits.
+  final bool isSupported;
+
+  /// Actionable reason when [isSupported] is false.
+  final String? unsupportedReason;
+
+  /// The smaller of the context, batch and micro-batch token limits.
+  final int maxPromptTokens;
+
+  /// The model's hidden size.
+  final int hiddenSize;
+
+  /// The device the model's layers run on.
+  final String deviceName;
+
+  /// UTF-8 control spellings of two or more bytes, in vocabulary order.
+  final List<Uint8List> controlTokenTexts;
+}
+
+/// Optional backend capability for single-GGUF decision models.
+abstract class BackendDecisionLogits {
+  /// Reports support on the loaded [contextHandle].
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(int contextHandle);
+
+  /// Runs [promptTokens] in one batch and returns last-position logits for
+  /// [labelTokens], in order.
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  );
 }
 
 /// Runtime support for an optional backend decision-model path.

@@ -964,6 +964,35 @@ class GenerationCapabilitiesRequest extends WorkerRequest {
 }
 
 /// Request for decision-model support of a loaded model.
+class DecisionLogitsInfoRequest extends WorkerRequest {
+  /// The live llama.cpp context.
+  final int contextHandle;
+
+  /// Requests the context's decision capabilities and vocabulary data.
+  DecisionLogitsInfoRequest(this.contextHandle, super.sendPort);
+}
+
+/// Evaluates one single-GGUF decision prompt.
+class DecisionLogitsRequest extends WorkerRequest {
+  /// The live llama.cpp context.
+  final int contextHandle;
+
+  /// Complete prompt to process in one batch.
+  final Int32List promptTokens;
+
+  /// Tokens whose logits the caller reads.
+  final Int32List labelTokens;
+
+  /// Requests the last-position logits of [labelTokens].
+  DecisionLogitsRequest(
+    this.contextHandle,
+    this.promptTokens,
+    this.labelTokens,
+    super.sendPort,
+  );
+}
+
+/// Probes a context for an encoder decision head.
 class DecisionCapabilitiesRequest extends WorkerRequest {
   @override
   bool get runsDuringGeneration => true;
@@ -1192,6 +1221,24 @@ class GenerationCapabilitiesResponse {
 }
 
 /// Worker response containing decision-model support.
+class DecisionLogitsInfoResponse {
+  /// The probed decision context.
+  final BackendDecisionLogitsInfo info;
+
+  /// Returns the probed limits and vocabulary data.
+  DecisionLogitsInfoResponse(this.info);
+}
+
+/// Returns the logits of the requested label tokens.
+class DecisionLogitsResponse {
+  /// Last-position logits in request order.
+  final Float32List logits;
+
+  /// Returns the copied logits.
+  DecisionLogitsResponse(this.logits);
+}
+
+/// Returns the encoder decision-head capability probe.
 class DecisionCapabilitiesResponse {
   /// Capability snapshot from the native runtime.
   final BackendDecisionCapabilities capabilities;
