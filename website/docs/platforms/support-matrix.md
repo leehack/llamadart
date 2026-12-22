@@ -353,14 +353,17 @@ output and grammars, sampling controls and speculative decoding. Guides:
 ## LiteRT-LM Android per-request usage
 
 Gemma 4 E2B `.litertlm` passed with the published `litert-lm-native`
-`v0.21.0-3` Android arm64 runtime on CPU and hardware OpenCL in
-[Google DDP](https://console.cloud.google.com/storage/browser/llamadart-cuda-qa-20260916-devicerun/automation/sessions/session-8736b85a-4d97-4de6-82ff-24136b9d2e28/).
-Each backend reported 23, 43 and 60 prompt tokens with zero, one and two
-history pairs, one visible completion token on natural stop, and 128 visible
-completion tokens at `maxTokens: 128`. Early cancellation left usage null.
-After reset, a new turn reported usage with empty history.
+`v0.21.0-3` Android arm64 runtime on CPU and hardware OpenCL. Each backend
+reported 23, 43 and 60 prompt tokens with zero, one and two history pairs, one
+visible completion token on natural stop, and 128 visible completion tokens
+at `maxTokens: 128`. Cancellation before dispatch emitted one empty terminal
+chunk with no usage or native performance counters. Cancellation after first
+text reported 25 prompt tokens, 4 sampled completion tokens, 1 visible token
+and positive time to first text. Both resets returned to 23 prompt tokens
+and one completion token.
+[Google Device Run receipt](https://console.cloud.google.com/storage/browser/llamadart-cuda-qa-20260916-devicerun/automation/sessions/session-89faade6-d425-43f4-877f-7d70af3b67cc/).
 
-| Device | CPU | Verified OpenCL GPU |
+| Device | CPU | OpenCL accelerator in native log |
 | --- | --- | --- |
 | Pixel 9 Pro (`caiman-35`) | Pass | Mali-G715 r0p0 |
 | Galaxy S24 (`e1q-36`) | Pass | Adreno 750 |

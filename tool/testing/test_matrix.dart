@@ -1774,7 +1774,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         '--model-path <device-path-to-model.litertlm>',
     useWhen:
         'Changing native LiteRT-LM per-request usage or qualifying a pin. '
-        'Confirm OpenCL in the native log; getBackendName() reports only '
+        'Confirm OpenCL in the native log. getBackendName() reports only '
         'the selected backend.',
   ),
   TestMatrixRow(
