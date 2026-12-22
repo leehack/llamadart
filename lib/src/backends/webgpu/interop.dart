@@ -154,6 +154,18 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   /// Probes loaded-model embedding modalities (API version 1).
   external JSPromise<JSAny?>? getEmbeddingCapabilities();
 
+  /// Probes the loaded rank-pooled context (reranking API version 1).
+  external JSPromise<JSAny?>? getRerankingCapabilities();
+
+  /// Creates or reuses the classifier model's RANK context.
+  external JSPromise<JSAny?>? createRerankingContext();
+
+  /// Scores every complete query/document pair.
+  external JSPromise<JSAny?>? rerank(
+    JSString query,
+    JSArray<JSString> documents,
+  );
+
   /// Generates one vector for a string or an ordered embedding-parts array.
   external JSPromise<JSAny?>? embed(
     JSAny input, [

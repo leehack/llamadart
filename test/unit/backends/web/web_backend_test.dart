@@ -47,6 +47,24 @@ import '../../core/engine/engine_test.dart';
 import '../../core/engine/multimodal_embeddings_test.dart';
 
 void main() {
+  test('the selected LiteRT-LM Web runtime refuses reranking', () async {
+    final router = WebAutoBackend(liteRtLmFactory: _LiteRtWebWithoutState.new);
+    final engine = LlamaEngine(router);
+    addTearDown(engine.dispose);
+    await engine.loadModel('https://example.test/model.litertlm');
+    final support = await (router as BackendReranking).getRerankingCapabilities(
+      1,
+    );
+    expect(support.isSupported, isFalse);
+    expect(support.unsupportedReason, contains('LiteRT-LM'));
+    final refusal = throwsA(isA<LlamaUnsupportedException>());
+    await expectLater(router.rerank(1, 'q', ['d']), refusal);
+    await expectLater(
+      router.createRerankingContext(1, const LiteRtLmModelParams()),
+      refusal,
+    );
+  });
+
   test('checkLoad rejects fields the named runtime ignores', () {
     final backend = WebAutoBackend();
     expect(

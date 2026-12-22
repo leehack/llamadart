@@ -1099,6 +1099,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'routing, decision engine, or WebGPU bridge pin changes.',
   ),
   TestMatrixRow(
+    id: 'web-reranking',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'Qwen3, BGE and Jina CPU Wasm raw-logit parity against the pinned F32 '
+        'oracle on wasm32 and memory64, direct and worker, with one and four '
+        'sequence slots; overflow, cancellation and reuse; active WebGPU and '
+        'legacy assets refuse reranking',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-reranking',
+    useWhen: 'Web reranking or bridge pin changes.',
+  ),
+  TestMatrixRow(
     id: 'web-lazy-grammar',
     tier: 'targeted',
     mode: 'local-only',

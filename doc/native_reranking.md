@@ -23,9 +23,10 @@ The first implementation requires complete pairs to fit the minimum of actual
 context, per-sequence context, logical batch and micro-batch limits. It
 preflights every pair before inference, packs independent sequence IDs within
 that budget and uses sequential passes with one allocated sequence slot. No
-long-prompt chunking, truncation, partial result, model instruction override,
-media input or Web/LiteRT-LM reranking is provided. Raw `embed` continues to
-reject RANK. Query/document text, duplicate indices and exact-score tie order
+long-prompt chunking, truncation, partial result, model instruction override
+or media input is provided. For CPU Wasm, see
+[Web reranking](testing_matrix.md#web-reranking). LiteRT-LM does not support
+reranking. Raw `embed` continues to reject RANK. Query/document text, duplicate indices and exact-score tie order
 are preserved. `topN` limits returned rows, not scoring compute.
 
 The worker waits for active generation before probes/scoring. Inference uses
@@ -41,9 +42,10 @@ reuse, immutable results and RPC buffer lifetime. They do not qualify a real
 reranker. The local-only scenario compares full class vectors at matching single/grouped
 geometries and the primary upstream server's output zero. The portable owner
 uses GGML_NATIVE=OFF and Apple Accelerate vector math; host-native kernels or
-disabling Accelerate gives different classifier scores.
-Batch geometry can also change scores, so no cross-geometry identity is assumed. Other platforms require separate
-receipts; do not infer their qualification from the native API or a macOS run.
+disabling Accelerate gives different classifier scores. Batch geometry can
+also change scores, so no cross-geometry identity is assumed. Other platforms
+require separate receipts; do not infer their qualification from the native API
+or a macOS run.
 
 ## Prepare exact upstream oracles
 
@@ -121,12 +123,12 @@ oracle and the server. Metal uses automatic flash attention. This aligns the
 Qwen3 attention kernels across builds. With flash attention off, a
 [llamadart-native ARM FP16 patch][arm-fp16-patch] changes F16 KV-cache math.
 
-With default CPU settings on macOS arm64, Qwen3 Q8_0 scores differed by up to
-0.27 logit from the stock build on this corpus. Stock build variants differed
-by up to 0.46 logit. Quantized CPU scores can also vary with batch position,
-so duplicate documents can receive different scores in a batch. The test
-records cross-geometry drift separately and applies the tolerance within each
-tested geometry.
+On macOS arm64, Qwen3 Q8_0 scores from `llamadart-native v1.2.0-2` differed by
+up to 0.27 logit from stock llama.cpp with `-fa off` on this corpus. Stock build
+variants differed by up to 0.46 logit. Quantized CPU scores can also vary with
+batch position, so duplicate documents can receive different scores in a batch.
+The test records cross-geometry drift separately and applies the tolerance
+within each tested geometry.
 
 The scenario also exercises overflow without partial results, early
 cancellation, reuse, raw embedding rejection and disposal. Synthetic tests
