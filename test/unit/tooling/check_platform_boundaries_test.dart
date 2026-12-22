@@ -49,6 +49,36 @@ void main() {
     expect(result.stdout, contains('[platform-boundary] OK'));
   });
 
+  const uri = 'package:dinja/src/runtime/builtins.dart';
+  for (final (label, directive, source, line) in [
+    ('plain import', 'import', "import '$uri';\n", 1),
+    ('split import', 'import', "import\n    '$uri';\n", 2),
+    (
+      'conditional import',
+      'import',
+      "import 'package:dinja/dinja.dart'\n    if (dart.library.ffi) '$uri';\n",
+      2,
+    ),
+    (
+      'conditional export',
+      'export',
+      "export 'package:dinja/dinja.dart' if (dart.library.js_interop) '$uri';",
+      1,
+    ),
+  ]) {
+    test('rejects a private Dinja $label anywhere in lib', () async {
+      final relativePath = path.join('lib', 'src', 'unused.dart');
+      final result = await _runBoundaries(
+        _fakeRepo(overrides: {relativePath: source}),
+      );
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        contains('$relativePath:$line [dinja-public-api] $directive $uri'),
+      );
+    });
+  }
+
   test('rejects dart:io and dart:ffi in the backend and bindings '
       'entrypoints', () async {
     final result = await _runBoundaries(

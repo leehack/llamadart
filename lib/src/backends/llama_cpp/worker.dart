@@ -807,6 +807,19 @@ void runLlamaWorkerForTesting(
             );
             message.sendPort.send(GenerationCapabilitiesResponse(capabilities));
 
+          case DecisionLogitsInfoRequest():
+            final info = service.decisionLogitsInfo(message.contextHandle);
+            message.sendPort.send(DecisionLogitsInfoResponse(info));
+
+          case DecisionLogitsRequest():
+            await waitForActiveGenerate();
+            final logits = service.decisionLogits(
+              message.contextHandle,
+              message.promptTokens,
+              message.labelTokens,
+            );
+            message.sendPort.send(DecisionLogitsResponse(logits));
+
           case DecisionCapabilitiesRequest():
             final capabilities = service.decisionCapabilities(
               message.modelHandle,

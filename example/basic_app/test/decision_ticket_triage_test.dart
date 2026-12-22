@@ -86,6 +86,23 @@ void main() {
     );
   });
 
+  test('formatTicketTriage omits the act signal when the model has none', () {
+    final laya = _triage();
+    final decision = DecisionResult(
+      model: 'lfm3-d1',
+      answers: {
+        ...laya.answers,
+        'refund': NoulAnswer(noul: 0.8, confidence: 0.8, actProbability: null),
+      },
+      usage: _usage,
+      questions: laya.questions,
+    );
+    expect(
+      formatTicketTriage(decision),
+      endsWith('refund (noul): 0.8000 (true)\n  confidence 0.8000\n'),
+    );
+  });
+
   test('formatTicketTriage prints the chosen Department', () {
     expect(
       formatTicketTriage(_triage(choice: 'technical')),

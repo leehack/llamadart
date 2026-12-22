@@ -260,7 +260,7 @@ final class ChoiceOf<T extends Object?> {
   double get confidence => answer.confidence;
 
   /// Laya's action signal; see [DecisionAnswer.actProbability].
-  double get actProbability => answer.actProbability;
+  double? get actProbability => answer.actProbability;
 }
 
 /// Key of a rating question ([ScoreQuestion]); reading it gives the

@@ -51,6 +51,26 @@ void main() {
     questions: questions,
   );
 
+  test('typed keys read a d1 choice without an act signal', () {
+    final result = fake({
+      department.id: ChoiceAnswer(
+        choice: 'billing',
+        probabilities: {
+          'billing': 0.7,
+          'technical': 0.1,
+          'sales': 0.1,
+          'other': 0.1,
+        },
+        confidence: 0.7,
+        actProbability: null,
+      ),
+    }, questions: DecisionKey.questionsOf([department]));
+    final answer = result.answerOf(department);
+    expect(answer.value, Department.billing);
+    expect(answer.confidence, 0.7);
+    expect(answer.actProbability, isNull);
+  });
+
   ChoiceAnswer choiceAnswer(String choice, Map<String, double> probabilities) =>
       ChoiceAnswer(
         choice: choice,

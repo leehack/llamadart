@@ -1,4 +1,6 @@
 import 'dart:ffi';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -1190,9 +1192,115 @@ final class LlamaCppObjectCalls {
     }
   }
 
+  /// Probes the guarded single-pass decision path without evaluating tokens.
+  String? decisionContextUnsupportedReason(Pointer<llama_context> context) {
+    failures.ensureUsable(context, 'This decision context');
+    final api = mixedBatch;
+    if (api == null || api.setLogitsRow == null) {
+      return 'Single-GGUF decision logits require the guarded mixed-batch API '
+          'and llama_batch_ext_set_output_logits (llamadart-native v0.8.0 or later).';
+    }
+    if (api.getMemory(context) != nullptr || api.isCausal(context)) {
+      return 'Single-GGUF decision logits require a memoryless, non-causal context.';
+    }
+    return null;
+  }
+
+  /// Actual token budget available for one complete decision pass.
+  int decisionContextCapacity(Pointer<llama_context> context) =>
+      mixedBatch!.decisionCapacity(context);
+
+  /// Reads the decision model's hidden size and control-token spellings.
+  ({int hiddenSize, List<Uint8List> controlTokenTexts}) decisionModelInfo(
+    Pointer<llama_model> model,
+  ) {
+    failures.ensureUsable(model, 'This decision model');
+    final vocab = llama_model_get_vocab(model);
+    final count = llama_vocab_n_tokens(vocab);
+    final spellings = <Uint8List>[];
+    for (var token = 0; token < count; token++) {
+      if (!llama_vocab_is_control(vocab, token)) continue;
+      final text = llama_vocab_get_text(vocab, token);
+      if (text == nullptr) continue;
+      final utf8 = text.cast<Utf8>();
+      if (utf8.length >= 2) {
+        spellings.add(
+          Uint8List.fromList(text.cast<Uint8>().asTypedList(utf8.length)),
+        );
+      }
+    }
+    return (
+      hiddenSize: llama_model_n_embd(model),
+      controlTokenTexts: spellings,
+    );
+  }
+
+  /// Evaluates a whole prompt and copies the requested logits before reuse.
+  Float32List decisionBatchLogits(
+    Pointer<llama_context> context,
+    Int32List prompt,
+    Int32List labels, {
+    required int vocabSize,
+  }) {
+    final reason = decisionContextUnsupportedReason(context);
+    if (reason != null) throw LlamaUnsupportedException(reason);
+    final capacity = decisionContextCapacity(context);
+    if (prompt.length > capacity) {
+      throw LlamaContextException(
+        'The decision prompt has ${prompt.length} tokens; the context '
+        'accepts $capacity tokens in one batch.',
+      );
+    }
+    if (prompt.isEmpty ||
+        labels.isEmpty ||
+        prompt.any((token) => token < 0 || token >= vocabSize) ||
+        labels.any((token) => token < 0 || token >= vocabSize)) {
+      throw LlamaDecisionException(
+        'Decision logits need a non-empty prompt and label list within the model vocabulary.',
+      );
+    }
+    final api = mixedBatch!;
+    final markLogits = api.setLogitsRow!;
+    final batch = _createMixedBatch(context, 'decision');
+    try {
+      return using((arena) {
+        final position = arena<llama_pos>();
+        for (final (index, token) in prompt.indexed) {
+          final row = api.addToken(batch, 0, token);
+          position.value = index;
+          if (row != index || !api.setPosition(batch, row, position)) {
+            throw LlamaInferenceException(
+              'Could not add decision prompt row $index.',
+            );
+          }
+        }
+        if (!markLogits(batch, prompt.length - 1, true)) {
+          throw LlamaInferenceException(
+            'Could not enable decision label logits.',
+          );
+        }
+        _processMixedBatch(context, batch, 'decision', 'v0.8.0');
+        final row = api.getLogits(context, -1);
+        if (row == nullptr) {
+          throw LlamaInferenceException(
+            'The decision pass returned no label logits.',
+          );
+        }
+        return Float32List.fromList([for (final token in labels) row[token]]);
+      });
+    } finally {
+      api.free(batch);
+    }
+  }
+
   /// Allocates an extended batch while protecting its context.
   Pointer<llama_batch_ext> createEmbeddingBatch(
     Pointer<llama_context> context,
+  ) => _createMixedBatch(context, 'embedding');
+
+  Pointer<llama_batch_ext> _createMixedBatch(
+    Pointer<llama_context> context,
+    String operation,
   ) {
     final batch = mixedBatch!.init(context);
     if (batch == nullptr) {
@@ -1201,7 +1309,7 @@ final class LlamaCppObjectCalls {
         LlamaInferenceException.new,
         freeOnly: [context],
       );
-      throw LlamaInferenceException('Mixed embedding batch allocation failed');
+      throw LlamaInferenceException('Mixed $operation batch allocation failed');
     }
     return batch;
   }
@@ -1210,6 +1318,13 @@ final class LlamaCppObjectCalls {
   void processEmbeddingBatch(
     Pointer<llama_context> context,
     Pointer<llama_batch_ext> batch,
+  ) => _processMixedBatch(context, batch, 'embedding', 'v0.7.0-1');
+
+  void _processMixedBatch(
+    Pointer<llama_context> context,
+    Pointer<llama_batch_ext> batch,
+    String operation,
+    String version,
   ) {
     final status = mixedBatch!.process(
       context,
@@ -1227,10 +1342,10 @@ final class LlamaCppObjectCalls {
               .LLAMA_DART_PROCESS_STATUS_UNSUPPORTED
               .value) {
         throw LlamaUnsupportedException(
-          'Native mixed embedding DECODE requires v0.7.0-1.',
+          'Native mixed $operation DECODE requires $version.',
         );
       }
-      throw LlamaInferenceException('Mixed embedding forward pass failed');
+      throw LlamaInferenceException('Mixed $operation forward pass failed');
     }
   }
 
@@ -2362,6 +2477,11 @@ final class LlamaCppMixedBatchApi {
     required this.process,
     this.setOutput = llama_set_embeddings,
     this.setOutputRow = llama_batch_ext_set_output_embd,
+    this.setLogitsRow,
+    this.getMemory = llama_get_memory,
+    this.isCausal = llama_get_causal_attn,
+    this.getLogits = llama_get_logits_ith,
+    this.decisionCapacity = _decisionCapacity,
     this.addToken = llama_batch_ext_add_token,
     this.addEmbedding = llama_batch_ext_add_embd,
     this.setPosition = llama_batch_ext_set_pos,
@@ -2383,6 +2503,26 @@ final class LlamaCppMixedBatchApi {
 
   /// `llama_batch_ext_set_output_embd`.
   final bool Function(Pointer<llama_batch_ext>, int, bool) setOutputRow;
+
+  /// Optional `llama_batch_ext_set_output_logits`.
+  final bool Function(Pointer<llama_batch_ext>, int, bool)? setLogitsRow;
+
+  /// `llama_get_memory`.
+  final llama_memory_t Function(Pointer<llama_context>) getMemory;
+
+  /// `llama_get_causal_attn`.
+  final bool Function(Pointer<llama_context>) isCausal;
+
+  /// `llama_get_logits_ith`.
+  final Pointer<Float> Function(Pointer<llama_context>, int) getLogits;
+
+  /// Token capacity available for a single decision batch.
+  final int Function(Pointer<llama_context>) decisionCapacity;
+
+  static int _decisionCapacity(Pointer<llama_context> context) => math.min(
+    llama_n_ctx(context),
+    math.min(llama_n_batch(context), llama_n_ubatch(context)),
+  );
 
   /// `llama_batch_ext_add_token`.
   final int Function(Pointer<llama_batch_ext>, int, int) addToken;
@@ -2461,7 +2601,20 @@ final class LlamaCppMixedBatchApi {
           .asFunction<
             int Function(Pointer<llama_context>, int, Pointer<llama_batch_ext>)
           >();
+      bool Function(Pointer<llama_batch_ext>, int, bool)? setLogitsRow;
+      try {
+        setLogitsRow = resolve('llama_batch_ext_set_output_logits')
+            .cast<
+              NativeFunction<
+                Bool Function(Pointer<llama_batch_ext>, Int32, Bool)
+              >
+            >()
+            .asFunction<bool Function(Pointer<llama_batch_ext>, int, bool)>();
+      } on ArgumentError {
+        setLogitsRow = null;
+      }
       return LlamaCppMixedBatchApi(
+        setLogitsRow: setLogitsRow,
         init: init,
         process: process,
         setOutput: resolve('llama_set_embeddings')
@@ -2607,6 +2760,10 @@ Pointer<NativeType> _mixedSymbol(
       Native.addressOf<
         NativeFunction<Void Function(Pointer<llama_context>, Bool)>
       >(llama_set_embeddings),
+    'llama_batch_ext_set_output_logits' =>
+      Native.addressOf<
+        NativeFunction<Bool Function(Pointer<llama_batch_ext>, Int32, Bool)>
+      >(llama_batch_ext_set_output_logits),
     'llama_batch_ext_set_output_embd' =>
       Native.addressOf<
         NativeFunction<Bool Function(Pointer<llama_batch_ext>, Int32, Bool)>

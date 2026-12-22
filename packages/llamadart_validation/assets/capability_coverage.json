@@ -893,6 +893,16 @@
     },
     {
       "surfaces": [
+        "matrix:LFM3 d1 decision GGUFs"
+      ],
+      "exemption": {
+        "id": "lfm3-d1-decision",
+        "reason": "Unit tests cover single-GGUF routing, prompt rendering and guarded logits. The local-only lfm3-d1-decision-smoke compares CPU and Metal answers against the matching native references; no validation pack covers LFM3 d1.",
+        "issue": "https://github.com/leehack/llamadart/issues/1125"
+      }
+    },
+    {
+      "surfaces": [
         "capability:DecisionCapabilities.backendName",
         "capability:DecisionCapabilities.isSupported",
         "capability:DecisionCapabilities.runtime",

@@ -1,3 +1,4 @@
+import '../exceptions.dart';
 import '../models/config/compute_device.dart';
 import '../models/inference/model_params.dart';
 
@@ -20,10 +21,16 @@ class DecisionModelParams {
   /// CPU threads of the encoder and the head. `0` uses the runtime default.
   final int threads;
 
+  /// Maximum prompt tokens per question for a single-GGUF model.
+  ///
+  /// Null uses 2048. This sets the context, batch and micro-batch sizes.
+  final int? maxInputTokens;
+
   /// Creates runtime settings.
   const DecisionModelParams({
     this.device = ComputeDevice.auto,
     this.threads = 0,
+    this.maxInputTokens,
   });
 
   /// The encoder parameters `DecisionEngine.load` uses: a 512-token context,
@@ -36,5 +43,25 @@ class DecisionModelParams {
     device: device,
     numberOfThreads: threads,
     numberOfThreadsBatch: threads,
+  );
+}
+
+/// The context parameters used to evaluate a single-GGUF decision model.
+ModelParams ggufDecisionModelParams(DecisionModelParams params) {
+  final budget = params.maxInputTokens ?? 2048;
+  if (budget <= 0) {
+    throw LlamaArgumentException(
+      'DecisionModelParams.maxInputTokens must be greater than 0.',
+      name: 'maxInputTokens',
+      invalidValue: budget,
+    );
+  }
+  return ModelParams(
+    contextSize: budget,
+    batchSize: budget,
+    microBatchSize: budget,
+    device: params.device,
+    numberOfThreads: params.threads,
+    numberOfThreadsBatch: params.threads,
   );
 }
