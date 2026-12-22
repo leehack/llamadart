@@ -1061,10 +1061,12 @@ class LiteRtLmService {
     }
     _cancelRequested = false;
     if (turn != null &&
-        _client == null &&
         _modelProcessorImplementsToolConstraints == null &&
-        _toolConstraintProbeRetry ==
-            _ToolConstraintProbeRetry.afterFailedBuild) {
+        (_toolConstraintProbeRetry ==
+                _ToolConstraintProbeRetry.probeRecovered ||
+            (_client == null &&
+                _toolConstraintProbeRetry ==
+                    _ToolConstraintProbeRetry.afterFailedBuild))) {
       await _recoverEngineForToolConstraintProbe(toolsJson, toolChoiceJson);
       if (_modelProcessorImplementsToolConstraints == false) return false;
     }
@@ -1123,17 +1125,27 @@ class LiteRtLmService {
     String toolChoiceJson,
   ) async {
     final original = _toolConstraintBuildFailure!;
+    final recovered =
+        _toolConstraintProbeRetry == _ToolConstraintProbeRetry.probeRecovered
+        ? _client!
+        : null;
     _toolConstraintBuildFailure = null;
     _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
     final settings = _lastWorkingEngineSettings;
     try {
-      final client = await _ensureClientForRuntime(
-        speculativeDecoding: settings?.speculativeDecoding,
-        maxNumImages: settings?.maxNumImages,
-        enableVision: settings?.vision,
-        enableAudio: settings?.audio,
-      );
-      if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+      final client =
+          recovered ??
+          await _ensureClientForRuntime(
+            speculativeDecoding: settings?.speculativeDecoding,
+            maxNumImages: settings?.maxNumImages,
+            enableVision: settings?.vision,
+            enableAudio: settings?.audio,
+          );
+      if (_cancelRequested) {
+        _toolConstraintBuildFailure = original;
+        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.probeRecovered;
+        throw const NativeToolConstraintProbeCancelled();
+      }
       _probeToolConstraints(client, toolsJson, toolChoiceJson);
     } on _LiteRtLmCacheCreationCancelled {
       throw const NativeToolConstraintProbeCancelled();
@@ -3437,6 +3449,10 @@ class LiteRtLmService {
     _captureLastNpuTurnId();
     _client?.dispose();
     _client = null;
+    if (_toolConstraintProbeRetry == _ToolConstraintProbeRetry.probeRecovered) {
+      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+      _toolConstraintBuildFailure = null;
+    }
     _engineSettled = false;
     _rejectedNpuPlacement = null;
     _recreateClientAfterImageCancellation = false;
@@ -3606,7 +3622,7 @@ class LiteRtLmService {
   }
 }
 
-enum _ToolConstraintProbeRetry { none, afterFailedBuild, used }
+enum _ToolConstraintProbeRetry { none, afterFailedBuild, probeRecovered, used }
 
 final class _LiteRtLmCacheCreationCancelled extends LlamaInferenceException {
   _LiteRtLmCacheCreationCancelled(super.message);

@@ -11264,6 +11264,126 @@ void main() {
       );
     }
 
+    for (final unload in [false, true]) {
+      test(
+        'required recovery cancelled by ${unload ? 'unload' : 'task'}',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: false,
+            modelLacksToolConstraints: true,
+          )..initializeError = LiteRtLmEngineCreateError('no drafter');
+          final service = _RecoveryCancellationService(fake);
+          final handshake = ReceivePort();
+          addTearDown(handshake.close);
+          runLiteRtLmWorkerForTesting(
+            handshake.sendPort,
+            service,
+            exitOnDispose: false,
+          );
+          final worker = await handshake.first as SendPort;
+          final engine = api.LlamaEngine(
+            NativeAutoBackend(
+              liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+            ),
+          );
+          addTearDown(engine.dispose);
+          final model = await modelFile.copy(
+            '${tempDir.path}/Qwen3-0.6B.litertlm',
+          );
+          Future<void> load() => engine.loadModel(
+            model.path,
+            modelParams: const ModelParams(device: ComputeDevice.cpu),
+          );
+          await load();
+
+          const messages = [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ];
+          final tools = [
+            ToolDefinition(
+              name: 'set_mode',
+              description: 'Sets mode.',
+              parameters: const [],
+            ),
+          ];
+          api.ChatGenerationTask requiredTurn({bool speculative = true}) =>
+              engine.createTask(
+                messages,
+                params: GenerationParams(
+                  maxTokens: 32,
+                  speculativeDecoding: speculative,
+                ),
+                tools: tools,
+                toolChoice: ToolChoice.required,
+              );
+
+          final initial = await requiredTurn().done;
+          expect(initial.error, isA<api.LlamaUnsupportedException>());
+          expect(fake.engineInits, [(true, null)]);
+          fake.initializeError = null;
+
+          final building = Completer<void>();
+          final finishBuild = Completer<void>();
+          fake.beforeInitialize = () {
+            if (!building.isCompleted) building.complete();
+            return finishBuild.future;
+          };
+          const patience = Duration(seconds: 3);
+          final pending = requiredTurn();
+          Future<void>? unloaded;
+          try {
+            await building.future.timeout(patience);
+            expect(fake.engineInits, [(true, null), (false, null)]);
+            if (unload) {
+              unloaded = engine.unloadModel();
+            } else {
+              pending.cancel();
+            }
+            await service.probeCancelled.future.timeout(patience);
+          } finally {
+            finishBuild.complete();
+          }
+          final cancelled = await pending.done.timeout(patience);
+          await unloaded?.timeout(patience);
+          expect(cancelled.state, api.GenerationTaskState.cancelled);
+          expect(cancelled.error, isNull);
+          expect(fake.probes, isEmpty);
+          expect(fake.sentToolChoices, isEmpty);
+
+          if (unload) {
+            fake.probeAnswer = true;
+            fake.modelLacksToolConstraints = false;
+            await load();
+            final next = await requiredTurn(speculative: false).done;
+            expect(
+              next.state,
+              api.GenerationTaskState.completed,
+              reason: '${next.error}',
+            );
+            expect(fake.engineInits, [
+              (true, null),
+              (false, null),
+              (false, null),
+            ]);
+            expect(fake.sentToolChoices.single, '"required"');
+          } else {
+            fake.initializeError = LiteRtLmEngineCreateError('no drafter');
+            for (var repeat = 0; repeat < 3; repeat++) {
+              final refused = await requiredTurn().done;
+              expect(refused.error, isA<api.LlamaUnsupportedException>());
+            }
+            expect(fake.engineInits, [(true, null), (false, null)]);
+            expect(fake.probes, hasLength(1));
+            expect(fake.sentToolChoices, isEmpty);
+          }
+        },
+      );
+    }
+
     test(
       'cancellation during failed build release leaves the next probe usable',
       () async {
@@ -14409,6 +14529,19 @@ final class _FakeEmbeddingRuntimeClient
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _RecoveryCancellationService extends LiteRtLmService {
+  _RecoveryCancellationService(_ToolConstraintRuntimeClient client)
+    : super(runtimeClientFactory: () => client);
+
+  final probeCancelled = Completer<void>();
+
+  @override
+  void cancelToolConstraintProbe() {
+    super.cancelToolConstraintProbe();
+    if (!probeCancelled.isCompleted) probeCancelled.complete();
+  }
 }
 
 final class _ToolConstraintRuntimeClient
