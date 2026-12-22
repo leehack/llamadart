@@ -15,7 +15,7 @@ The runtime defaults are Euler, a discrete schedule and flow shift 1.0.
 | `llm` | [Qwen3VL-8B-Instruct-Q4_K_M.gguf](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/blob/f982a07559d4a2f6c8744d840bf6fccab30eea96/Qwen3VL-8B-Instruct-Q4_K_M.gguf) | `67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2` |
 | `vae` | [qwen_image_vae.safetensors](https://huggingface.co/Comfy-Org/Qwen-Image/blob/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/vae/qwen_image_vae.safetensors) | `a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f` |
 | 4-channel negative probe | [TAESD diffusion_pytorch_model.safetensors](https://huggingface.co/madebyollin/taesd/blob/614f76814bbe30edbe2e627ace1c2234c81a2c0e/diffusion_pytorch_model.safetensors) | `db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549` |
-| Same-width negative probe | [FLUX.1-schnell ae.safetensors](https://huggingface.co/black-forest-labs/FLUX.1-schnell/blob/169573f54945f633efbe126a40a5676b4228363c/ae.safetensors) | `afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38` |
+| Same-width negative probe | [FLUX.1-schnell ae.safetensors](https://huggingface.co/second-state/FLUX.1-schnell-GGUF/blob/8c45a2ba25e2d02bd34230989fb54983f39e44ec/ae.safetensors) | `afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38` |
 
 Verify the file hashes with `shasum -a 256`. The three generation weights
 total 16.7 GiB.
