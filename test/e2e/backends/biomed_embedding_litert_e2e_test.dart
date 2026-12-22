@@ -31,12 +31,14 @@ void main() {
     ('740M', true, true),
   ]) {
     final variable = 'LITERT_LM_BIOMED_$model';
-    final path = Platform.environment[variable];
+    final path = Platform.environment[variable] ?? '';
+    final missingPath = 'Set $variable to a local bundle path.';
     test('$model CPU embedding contract', () async {
+      if (path.isEmpty) fail(missingPath);
       final engine = LlamaEngine(LlamaBackend());
       addTearDown(engine.dispose);
       await engine.setModel(
-        LlamaModel(ModelSource.path(path!)),
+        LlamaModel(ModelSource.path(path)),
         params: LiteRtLmModelParams(
           embeddingEngine: true,
           device: ComputeDevice.cpu,
@@ -149,7 +151,7 @@ void main() {
           '${dir.path}/dart-$model.json',
         ).writeAsStringSync(jsonEncode(evidence));
       }
-    }, skip: path == null ? 'Set $variable to a local bundle path.' : false);
+    }, skip: path.isEmpty ? missingPath : false);
   }
 }
 
