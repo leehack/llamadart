@@ -24,6 +24,11 @@
       "id": "literal-placeholders",
       "query": "What does {document} mean?",
       "documents": ["A document is a written record.", "The text {query} is a placeholder."]
+    },
+    {
+      "id": "literal-document-placeholder",
+      "query": "What is a query?",
+      "documents": ["The text {query} is a placeholder."]
     }
   ]
 }

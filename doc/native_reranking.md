@@ -9,10 +9,11 @@ LoRA/projector input; dispose frees owned engines and leaves borrowed ones alive
 wrapper and optional `BackendReranking` SPI are additive: `LlamaEngine`, its
 exported extensions and existing backend interfaces gain no members.
 
-Qualified on `llamadart-native v0.7.0-3`, upstream
-`620d2225cc436ab0b001e3200e590e3b286ef9ab`. Pair framing matches that upstream's
-`tools/server/server-common.cpp:format_prompt_rerank`; this is placeholder
-substitution, not ordinary Jinja chat rendering. Output zero matches `/rerank`.
+Pair framing follows llama.cpp v1.2.0
+(`7b923e60af99239b876f33c192b736623ab573cf`). For named templates,
+`tools/server/server-common.cpp:format_rerank_template` substitutes placeholders
+in one pass over the original template. Placeholder text inside either input
+stays literal. Output zero matches `/rerank`.
 All `n_cls_out` values and optional labels are copied before another pass.
 Native Qwen3 softmax is retained, and other scores are not normalized.
 
@@ -53,15 +54,15 @@ are needed. On macOS, the example below makes a portable CPU/Metal oracle withou
 ```bash
 mkdir -p .dart_tool/rerank_oracle/source
 # LLAMA_CPP_CHECKOUT names the existing upstream source checkout.
-git -C "$LLAMA_CPP_CHECKOUT" archive 620d2225cc436ab0b001e3200e590e3b286ef9ab \
+git -C "$LLAMA_CPP_CHECKOUT" archive 7b923e60af99239b876f33c192b736623ab573cf \
   | tar -x -C .dart_tool/rerank_oracle/source
 cmake -S .dart_tool/rerank_oracle/source -B .dart_tool/rerank_oracle/build \
   -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DGGML_METAL=ON -DGGML_BLAS=OFF -DGGML_ACCELERATE=ON \
   -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_METAL_USE_BF16=OFF \
   -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=ON \
-  -DLLAMA_BUILD_COMMIT=620d2225cc436ab0b001e3200e590e3b286ef9ab \
+  -DLLAMA_BUILD_COMMIT=7b923e60af99239b876f33c192b736623ab573cf \
   -DLLAMA_BUILD_NUMBER=0
-cmake --build .dart_tool/rerank_oracle/build --target llama-server -j 8
+cmake --build .dart_tool/rerank_oracle/build --target llama-server -j 4
 clang++ -std=c++17 test/fixtures/reranking/upstream_oracle.cpp \
   -I .dart_tool/rerank_oracle/source/include \
   -I .dart_tool/rerank_oracle/source/ggml/include \
@@ -113,10 +114,22 @@ The corpus covers relevant/irrelevant candidates, duplicates, Unicode,
 special-token-looking user text and literal placeholders. Tests compare all
 classes against direct upstream emissions, output zero against `/rerank`, and
 native single and grouped scoring against their matching upstream geometry
-with absolute tolerance `2e-4`. The full-class oracle also receives `cpu` or
-`metal`, matching offload and flash-attention settings. Cross-geometry drift
-is recorded separately and does not substitute for either parity comparison. They also
-exercise overflow without partial results, early cancellation, reuse, raw
-embedding rejection and disposal. Synthetic tests cover deterministic exact
-score ties and cancellation after a pass. This tolerance is a parity gate for
-these artifacts, not a retrieval quality benchmark or a universal score scale.
+with absolute tolerance `2e-4`. The full-class oracle receives `cpu` or
+`metal` and a fourth argument, `on` or `off`, for CPU flash attention. The
+CPU test enables it for Qwen3 and disables it for BGE and Jina in Dart, the
+oracle and the server. Metal uses automatic flash attention. This aligns the
+Qwen3 attention kernels across builds. With flash attention off, a
+[llamadart-native ARM FP16 patch][arm-fp16-patch] changes F16 KV-cache math.
+
+With default CPU settings on macOS arm64, Qwen3 Q8_0 scores differed by up to
+0.27 logit from the stock build on this corpus. Stock build variants differed
+by up to 0.46 logit. Quantized CPU scores can also vary with batch position,
+so duplicate documents can receive different scores in a batch. The test
+records cross-geometry drift separately and applies the tolerance within each
+tested geometry.
+
+The scenario also exercises overflow without partial results, early
+cancellation, reuse, raw embedding rejection and disposal. Synthetic tests
+cover deterministic exact score ties and cancellation after a pass.
+
+[arm-fp16-patch]: https://github.com/leehack/llamadart-native/blob/v1.2.0-2/patches/llama.cpp/README.md#exception-for-native-192
