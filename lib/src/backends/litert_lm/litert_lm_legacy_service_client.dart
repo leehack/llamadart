@@ -76,7 +76,10 @@ final class LiteRtLmLegacyServiceClient
     void Function(int)? seedNpuTurnIdFloor,
     LiteRtLmServiceInitializer? initializeWithSelectedSignatures,
     bool Function()? supportsToolCallConstraintProbe,
-    bool Function(String toolsJson, {String? toolChoiceJson})?
+    LiteRtLmToolConstraintProbeResult Function(
+      String toolsJson, {
+      String? toolChoiceJson,
+    })?
     probeToolCallConstraint,
     LiteRtLmServiceConversationCreator? createConversationWithToolConstraints,
     LiteRtLmServiceMessageGenerator? generateMessageJsonWithToolChoice,
@@ -103,7 +106,10 @@ final class LiteRtLmLegacyServiceClient
   final void Function(int)? _seedNpuTurnIdFloor;
   final LiteRtLmServiceInitializer? _initializeWithSelectedSignatures;
   final bool Function()? _supportsToolCallConstraintProbe;
-  final bool Function(String toolsJson, {String? toolChoiceJson})?
+  final LiteRtLmToolConstraintProbeResult Function(
+    String toolsJson, {
+    String? toolChoiceJson,
+  })?
   _probeToolCallConstraint;
   final LiteRtLmServiceConversationCreator?
   _createConversationWithToolConstraints;
@@ -132,12 +138,15 @@ final class LiteRtLmLegacyServiceClient
   bool get supportsToolCallConstraintProbe =>
       _supportsToolCallConstraintProbe?.call() ?? false;
   @override
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) =>
       _probeToolCallConstraint?.call(
         toolsJson,
         toolChoiceJson: toolChoiceJson,
       ) ??
-      false;
+      LiteRtLmToolConstraintProbeResult.rejected;
   @override
   bool get supportsMessageRendering => _client.supportsMessageRendering;
   @override

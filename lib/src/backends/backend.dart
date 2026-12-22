@@ -432,10 +432,18 @@ abstract class BackendNativeToolConstraintGeneration
   });
 }
 
+/// A turn-aware tool-constraint probe was cancelled before chat dispatch.
+final class NativeToolConstraintProbeCancelled implements Exception {
+  /// Creates the cancellation signal.
+  const NativeToolConstraintProbeCancelled();
+}
+
 /// The input of a chat turn being considered for native tool constraints.
 typedef BackendToolConstraintTurn = ({
   List<LlamaChatMessage> messages,
   GenerationParams params,
+  bool Function() isCancelled,
+  void Function(Future<void> Function()) onSubscriptionCancel,
 });
 
 /// Internal probe that can select the engine for a specific chat turn.

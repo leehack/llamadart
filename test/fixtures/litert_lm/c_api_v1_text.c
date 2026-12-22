@@ -28,7 +28,9 @@ static void copy_path(int index, const char *value) {
 }
 void fixture_fail(int stage) { failure = stage; }
 int fixture_live(void) { return live; }
+#ifndef OMIT_LAST_ERROR_MESSAGE
 const char *litert_lm_get_last_error_message(void) { return last_error; }
+#endif
 #ifndef OMIT_CLEAR_LAST_ERROR
 void litert_lm_clear_last_error(void) { last_error[0] = 0; }
 #endif

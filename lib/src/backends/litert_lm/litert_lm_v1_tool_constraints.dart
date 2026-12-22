@@ -133,15 +133,18 @@ final class _V1ToolConstraints {
     }
   }
 
-  bool probe(String toolsJson, {String? toolChoiceJson}) {
+  LiteRtLmToolConstraintProbeResult probe(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) {
     if (runtime._disposed || runtime._engine == nullptr || !supported) {
-      return false;
+      return LiteRtLmToolConstraintProbeResult.rejected;
     }
     if (!isValidLiteRtLmToolConstraintProbeInput(
       toolsJson,
       toolChoiceJson: toolChoiceJson,
     )) {
-      return false;
+      return LiteRtLmToolConstraintProbeResult.rejected;
     }
     final key = (runtime._engine.address, toolsJson, toolChoiceJson);
     final cached = runtime._toolConstraintProbeCache[key];
@@ -149,24 +152,51 @@ final class _V1ToolConstraints {
     final toolsPtr = toolsJson.toNativeUtf8(allocator: calloc);
     final choicePtr =
         toolChoiceJson?.toNativeUtf8(allocator: calloc) ?? nullptr;
-    final bool result;
+    final clearError = runtime._library
+        .lookupFunction<Void Function(), void Function()>(
+          LiteRtLmLastError.clearSymbol,
+        );
+    final LiteRtLmToolConstraintProbeResult result;
     try {
       final status = runtime._library
           .lookupFunction<_ToolConstraintProbeN, _ToolConstraintProbeD>(
             'litert_lm_native_probe_tool_call_constraint',
           )(runtime._engine, toolsPtr, choicePtr);
-      result = status == 0;
-      if (!result) {
-        // The probe's thread-local error must not leak into a later failure.
-        runtime._library.lookupFunction<Void Function(), void Function()>(
-          LiteRtLmLastError.clearSymbol,
-        )();
-      }
+      result = switch (status) {
+        0 => LiteRtLmToolConstraintProbeResult.supported,
+        12 when _processorLacksConstraints() =>
+          LiteRtLmToolConstraintProbeResult.modelUnsupported,
+        3 || 9 || 12 => LiteRtLmToolConstraintProbeResult.rejected,
+        1 => throw const NativeToolConstraintProbeCancelled(),
+        _ => throw LlamaInferenceException(
+          'LiteRT-LM native tool-constraint probe failed with status $status.',
+        ),
+      };
     } finally {
+      // The probe's thread-local error must not leak into a later failure.
+      clearError();
       calloc.free(toolsPtr);
       if (choicePtr != nullptr) calloc.free(choicePtr);
     }
     runtime._toolConstraintProbeCache[key] = result;
     return result;
+  }
+
+  bool _processorLacksConstraints() {
+    // ABI 1 forwards all native errors. Only the base processor's
+    // CreateConstraint failure proves that changing turn settings or tools
+    // cannot help.
+    const unsupported = 'UNIMPLEMENTED: CreateConstraint is not implemented.';
+    if (!runtime._library.providesSymbol(LiteRtLmLastError.messageSymbol)) {
+      return false;
+    }
+    final message = runtime._message();
+    return message != nullptr &&
+        message.length == unsupported.length &&
+        utf8.decode(
+              message.cast<Uint8>().asTypedList(unsupported.length),
+              allowMalformed: true,
+            ) ==
+            unsupported;
   }
 }
