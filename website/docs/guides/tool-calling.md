@@ -209,6 +209,11 @@ if (reply.toolCalls.isNotEmpty) {
   template format.
 - Cap the rounds: a model can keep calling tools.
 
+When a llama.cpp chat template uses `tojson`, decimal tool arguments and schema
+values keep their full precision. Dart compiled to JavaScript treats an integral
+double in the integer range as an integer. For example, `1.0` renders as `1`
+and `1e+16` as `10000000000000000`.
+
 For LFM2/LFM2.5, a quoted `<|tool_call_end|>` inside an argument is literal
 argument data. Parsed tool calls preserve it until the actual envelope closes,
 including when the response streams in small chunks.

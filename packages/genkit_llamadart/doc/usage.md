@@ -383,8 +383,12 @@ defaults:
 - `reusePromptPrefix: true`
 - `streamBatchTokenThreshold: 8` and `streamBatchByteThreshold: 512`
 - `maxTokens: 4096`
-- `enableThinking: false`
+- `enableThinking: false` by default on native and llama.cpp Web.
 - `parallelToolCalls: false`
+
+Legacy LiteRT-LM Web chat uses the model's default thinking behavior for
+omitted `enableThinking` and `true`. Explicit `false` throws
+`LlamaUnsupportedException`. The default `warmUp()` request follows the same rule.
 
 Additional request controls include:
 

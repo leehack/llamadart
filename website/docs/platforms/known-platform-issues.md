@@ -184,13 +184,14 @@ feature. For which runtime supports which feature, see the
   lacks the WebGPU sampler; 0.19.10 fixes this
   ([#1998](https://github.com/leehack/llamadart/issues/1998)). On those
   versions, declare `libOpenCL.so` (this helps only on devices with a
-  loadable OpenCL) or use `ComputeDevice.cpu`. On Adreno 750
-  (Galaxy S24), WebGPU's 128 MiB storage-buffer binding limit rejects a
-  larger Qwen3 weight buffer. `ComputeDevice.gpu` fails on GPU creation;
-  `auto` retries on the CPU with a warning
-  ([#1034](https://github.com/leehack/llamadart/issues/1034)). The legacy
-  Qwen3 FP32 artifact's four semantic failures remain unqualified under
-  [litert-lm-native#51](https://github.com/leehack/litert-lm-native/issues/51).
+  loadable OpenCL) or use `ComputeDevice.cpu`. On the Galaxy S24 (Adreno 750)
+  with native v0.21.0-3, the corrected Qwen3-0.6B bundle runs on OpenCL.
+  WebGPU refuses engine creation because the bundle needs a storage buffer
+  larger than the GPU's 128 MiB limit. In this case `ComputeDevice.gpu`
+  fails and `auto` retries on the CPU with a warning
+  ([#1034](https://github.com/leehack/llamadart/issues/1034)). The Android
+  GPU guard refuses the legacy Qwen3 FP32 bundle before engine creation
+  ([litert-lm-native#186](https://github.com/leehack/litert-lm-native/pull/186)).
   Published native v0.19.0 has accepted corrected-model default-service OpenCL
   evidence only for SC-51E / API36 / DEBUG: all 20 cases, six closed lifetimes,
   final completion and eight full-graph placement proofs, including corrected

@@ -580,7 +580,11 @@ full and split thinking tags in that body stay visible.
 With `LlamaBackend.withTextHistory()`, pass `enableThinking: false` to
 `LlamaEngine.create` or a `ChatSession` chat method. The bundle's chat
 template has to honor `enable_thinking`. Omitting the option or passing
-`true` uses the bundle default.
+`true` uses the bundle default. Legacy LiteRT-LM Web chat throws
+`LlamaUnsupportedException` for `false` and directs callers to the
+text-history factories.
+The chat app offers the switch when the loaded runtime reads the option.
+Thinking budgets remain unavailable in the app on LiteRT-LM Web.
 
 ```dart
 final session = ChatSession(engine);

@@ -60,6 +60,10 @@ void main() {
         modelParams: ModelParams(contextSize: 1024, device: device),
       );
       expect((await engine.capabilities).supportsThinkingBudget, isFalse);
+      expect(
+        await engine.getMetadata(),
+        containsPair('llamadart.litert_lm_web.thinking_off', 'true'),
+      );
       const messages = [
         LlamaChatMessage.fromText(
           role: LlamaChatRole.user,

@@ -289,12 +289,14 @@ flutter test --run-skipped -t local-only \
    - The chat app explicitly uses `LlamaBackend.withTextHistory()` to forward
      ordered system/user/assistant text through the probed LiteRT-LM Web
      conversation API. The runtime still applies its own model template.
-     Thinking controls remain unavailable: the app uses model-default
-     thinking without changing saved preferences. Function Calling runs when
+     Turn off **Use model default thinking** when the loaded runtime reads
+     the thinking option and the bundle template honors it. On older runtimes
+     the app uses model-default thinking and keeps the saved preference.
+     Thinking budgets are unavailable on LiteRT-LM Web. Function Calling runs when
      the loaded runtime reports replies cut off at a token limit
      (`@litert-lm/core@0.21.0`,
-     [#919](https://github.com/leehack/llamadart/issues/919)). Media and
-     template/thinking controls are outside this slice.
+     [#919](https://github.com/leehack/llamadart/issues/919)). Media and custom
+     templates are unavailable on this path.
      Existing core default backends and the Genkit adapter do not opt in
      automatically.
    - The Gemma 4 E2B LiteRT-LM preset uses the native `.litertlm` bundle on
