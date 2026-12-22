@@ -3638,7 +3638,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.flutterDevice,
       description:
           'Qualify native LiteRT-LM per-request usage with the pinned Gemma 4 '
-          'E2B model on CPU and GPU.',
+          'E2B model on CPU and Android GPU. Confirm OpenCL in the native '
+          'log; getBackendName() reports only the selected backend.',
       requiresDevice: true,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(

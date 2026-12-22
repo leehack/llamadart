@@ -32,6 +32,10 @@ const _history = [
   LlamaChatMessage.fromText(role: LlamaChatRole.assistant, text: 'Two.'),
 ];
 const _params = GenerationParams(maxTokens: 32, temp: 0, topK: 1, seed: 1);
+const _longPrompt =
+    'Write a numbered list of 100 distinct animals, one per line.';
+const _longPromptTokens = 25;
+const _outputCap = 128;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -54,9 +58,13 @@ void main() {
     expect((await sha256.bind(model.openRead()).first).toString(), _modelHash);
   });
 
-  for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
+  for (final device in [
+    ComputeDevice.cpu,
+    if (Platform.isAndroid) ComputeDevice.gpu,
+  ]) {
     testWidgets('native LiteRT-LM ${device.name} per-request usage', (_) async {
-      final engine = LlamaEngine(LlamaBackend());
+      final chat = _ChatObserver();
+      final engine = LlamaEngine(LlamaBackend(), observers: [chat]);
       addTearDown(engine.dispose);
       await engine.setModel(
         LlamaModel(ModelSource.path(model.path)),
@@ -125,45 +133,109 @@ void main() {
         const [
           LlamaChatMessage.fromText(
             role: LlamaChatRole.user,
-            text:
-                'Write a numbered list of 100 distinct animals, one per line.',
+            text: _longPrompt,
           ),
         ],
-        promptTokens: 25,
-        cap: 128,
+        promptTokens: _longPromptTokens,
+        cap: _outputCap,
       );
 
       final session = ChatSession(engine);
+      Future<void> resetAndComplete(String name) async {
+        session.reset();
+        expect(session.history, isEmpty);
+        await completed(name, [...session.history, _active], promptTokens: 23);
+      }
+
       _history.forEach(session.addMessage);
-      final cancelled = session
+      final earlyChunks = <LlamaCompletionChunk>[];
+      final early = session
+          .create(_active.parts, params: _params, enableThinking: false)
+          .map(earlyChunks.add)
+          .drain<void>();
+      engine.cancelGeneration();
+      await expectLater(early, throwsA(isA<LlamaStateException>()));
+      final earlyUsage = earlyChunks.map((chunk) => chunk.usage).nonNulls;
+      final earlyPerf = await engine.getPerformanceContext();
+      record({
+        'case': 'cancel_before_dispatch',
+        'chunks': earlyChunks.length,
+        'text': earlyChunks.map((chunk) => chunk.text).join(),
+        'usage': earlyUsage.lastOrNull?.toJson(),
+        'native_prompt_eval_tokens': earlyPerf?.promptEvalTokens,
+      });
+      expect(earlyChunks.map((chunk) => chunk.text).join(), isEmpty);
+      expect(earlyUsage, isEmpty);
+      expect(earlyPerf, isNull);
+      expect(session.history, _history);
+      await resetAndComplete('after_pre_dispatch_reset');
+
+      chat.result = null;
+      var sawText = false;
+      final reply = await session
           .create(
-            const [
-              LlamaTextContent('What is 2 + 2? Reply with only the number.'),
-            ],
-            params: _params,
+            const [LlamaTextContent(_longPrompt)],
+            params: _params.copyWith(
+              maxTokens: _outputCap,
+              streamBatchTokenThreshold: 1,
+            ),
             enableThinking: false,
           )
           .map((chunk) {
-            expect(chunk.usage, isNull);
-            expect(chunk.text, isEmpty);
+            if (!sawText && chunk.text.isNotEmpty) {
+              sawText = true;
+              expect(chunk.finishReason, isNull);
+              engine.cancelGeneration();
+            }
             return chunk;
           })
-          .drain<void>();
-      engine.cancelGeneration();
-      await expectLater(cancelled, throwsA(isA<LlamaStateException>()));
-      expect(session.history, _history);
-      session.reset();
+          .collect();
+      final usage = reply.usage;
+      final visible = await engine.tokenize(reply.text, addSpecial: false);
       record({
-        'case': 'cancel_and_reset',
-        'history_length': session.history.length,
-        'usage': null,
+        'case': 'cancel_after_first_text',
+        'text': reply.text,
+        'visible_tokens': visible.length,
+        'cancelled': chat.result?.cancelled,
+        'usage': usage?.toJson(),
       });
-      expect(session.history, isEmpty);
-      await completed('after_reset', [
-        ...session.history,
-        _active,
-      ], promptTokens: 23);
+      expect(sawText, isTrue);
+      expect(chat.result?.cancelled, isTrue);
+      expect(chat.result?.error, isNull);
+      expect(
+        usage,
+        isNotNull,
+        reason: 'dispatched cancellation must report usage',
+      );
+      expect(usage!.promptTokens, _longPromptTokens);
+      expect(visible, isNotEmpty);
+      // Native decoding can advance while the first text travels to Dart.
+      expect(usage.completionTokens, greaterThanOrEqualTo(visible.length));
+      expect(usage.completionTokens, lessThan(_outputCap));
+      expect(usage.cachedPromptTokens, isNull);
+      expect(usage.timeToFirstToken, greaterThan(Duration.zero));
+      expect(usage.timeToFirstToken, lessThanOrEqualTo(usage.duration!));
+      expect(reply.thinking, isEmpty);
+      expect(session.history, hasLength(2));
+      await resetAndComplete('after_dispatched_reset');
       expect(await engine.getBackendName(), 'LiteRT-LM ${device.name}');
     });
   }
+}
+
+final class _ChatObserver extends LlamaEngineObserver {
+  LlamaOperationResult? result;
+
+  @override
+  LlamaOperationObserver? onStart(LlamaOperation operation) =>
+      operation is LlamaChatOperation ? _ChatResult(this) : null;
+}
+
+final class _ChatResult extends LlamaOperationObserver {
+  _ChatResult(this.observer);
+
+  final _ChatObserver observer;
+
+  @override
+  void onEnd(LlamaOperationResult result) => observer.result = result;
 }
