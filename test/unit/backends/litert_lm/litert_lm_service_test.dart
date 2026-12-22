@@ -11264,6 +11264,92 @@ void main() {
       );
     }
 
+    for (final (tool, parameter) in [
+      ('set_"mode', 'mode'),
+      ('set_\nmode', 'mode'),
+      ('set_mode', 'mo"de'),
+      ('set_mode', 'mo\nde'),
+      ('set_mode', 'mode'),
+    ]) {
+      final name = tool == 'set_mode'
+          ? 'parameter ${jsonEncode(parameter)}'
+          : 'tool ${jsonEncode(tool)}';
+      test(
+        'Gemma required admission rejects declined constraints: $name',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: false,
+          );
+          final handshake = ReceivePort();
+          addTearDown(handshake.close);
+          runLiteRtLmWorkerForTesting(
+            handshake.sendPort,
+            LiteRtLmService(runtimeClientFactory: () => fake),
+            exitOnDispose: false,
+          );
+          final worker = await handshake.first as SendPort;
+          final engine = api.LlamaEngine(
+            NativeAutoBackend(
+              liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+            ),
+          );
+          addTearDown(engine.dispose);
+          final gemma = await modelFile.copy(
+            '${tempDir.path}/gemma-4-E2B-it.litertlm',
+          );
+          await engine.loadModel(
+            gemma.path,
+            modelParams: const ModelParams(device: ComputeDevice.cpu),
+          );
+          const messages = [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ];
+          final tools = [
+            ToolDefinition(
+              name: tool,
+              description: 'Sets mode.',
+              parameters: [ToolParam.string(parameter, required: true)],
+            ),
+          ];
+
+          final ordinaryName = tool == 'set_mode' && parameter == 'mode';
+          final chunks = <api.LlamaCompletionChunk>[];
+          await expectLater(
+            engine
+                .create(messages, tools: tools, toolChoice: ToolChoice.required)
+                .map((chunk) {
+                  chunks.add(chunk);
+                  return chunk;
+                })
+                .drain<void>(),
+            throwsA(
+              isA<api.LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains(ordinaryName ? 'ToolChoice.required' : name),
+              ),
+            ),
+          );
+          expect(chunks, isEmpty);
+          expect(fake.sentToolChoices, isEmpty);
+          expect(fake.probes, hasLength(ordinaryName ? 1 : 0));
+
+          final auto = await engine.complete(
+            messages,
+            tools: tools,
+            toolChoice: ToolChoice.auto,
+          );
+          expect(auto.text, 'ok');
+          expect(fake.conversationConstraints, [false]);
+          expect(fake.sentToolChoices, [null]);
+        },
+      );
+    }
+
     for (final unload in [false, true]) {
       test(
         'required recovery cancelled by ${unload ? 'unload' : 'task'}',
@@ -12502,7 +12588,7 @@ void main() {
               'message',
               allOf(
                 contains('ToolChoice.required enforcement'),
-                contains('rendered-prompt fallback'),
+                contains('ToolChoice.auto'),
                 contains('grammar-capable backend'),
               ),
             ),
@@ -14683,6 +14769,14 @@ final class _ToolConstraintRuntimeClient
 
   @override
   String renderMessageToString(Map<String, dynamic> message) => 'rendered';
+
+  @override
+  Stream<String> generate(
+    String prompt, {
+    int? maxOutputTokens,
+    double? repetitionPenalty,
+    double? presencePenalty,
+  }) => Stream.value('ok');
 
   @override
   Stream<String> generateMessageJson(

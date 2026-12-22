@@ -2397,11 +2397,32 @@ void main() {
         }
         expect(dispatched(), 0);
 
+        await expectLater(
+          engine
+              .create(
+                const [user],
+                tools: const [buy],
+                toolChoice: ToolChoice.required,
+                enableThinking: false,
+              )
+              .toList(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(
+                'ToolChoice.required needs native tool-call constraints',
+              ),
+            ),
+          ),
+        );
+        expect(dispatched(), 0);
+
         await engine
             .create(
               const [user],
               tools: const [buy],
-              toolChoice: ToolChoice.required,
+              toolChoice: ToolChoice.auto,
               enableThinking: false,
             )
             .toList();

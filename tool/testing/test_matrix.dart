@@ -1727,7 +1727,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'high-risk',
     mode: 'local-only; native host CPU or GPU',
     covers:
-        'Probe-gated LiteRT-LM native tool-call constraints on Gemma 4 E2B (capability true, required enum with thinking on/off, auto plain text, required rendered-prompt fallback for a rejected tool name, fromJsonSchema refusal) and Qwen3-0.6B (capability false, auto unconstrained, required refusal)',
+        'Probe-gated LiteRT-LM native tool-call constraints on Gemma 4 E2B (required enum with thinking on/off, auto plain text, required refusal for invalid tool and parameter names, fromJsonSchema refusal) and Qwen3-0.6B (capability false, auto unconstrained, required refusal)',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-tool-constraints --model-path <Qwen3-0.6B-or-gemma-4-E2B-it.litertlm> --backend cpu',
     useWhen:

@@ -167,26 +167,38 @@ void main() {
           expect(autoReply.content.trim(), isNotEmpty);
           expect(autoReply.toolCalls, isEmpty);
 
-          final badTool = ToolDefinition(
-            name: 'bad tool name',
-            description: 'Invalid identifier rejected by LLGuidance.',
-            parameters: [ToolParam.string('x', required: true)],
-          );
-          final fallbackReply = await _collect(
-            engine.create(
-              const [
-                LlamaChatMessage.fromText(
-                  role: LlamaChatRole.user,
-                  text: 'Say hello briefly.',
+          for (final (name, parameter, diagnostic) in [
+            ('bad tool name', 'mode', 'ToolChoice.required'),
+            ('set_"mode', 'mode', 'tool ${jsonEncode('set_"mode')}'),
+            ('set_\nmode', 'mode', 'tool ${jsonEncode('set_\nmode')}'),
+            ('set_mode', 'mo"de', 'parameter ${jsonEncode('mo"de')}'),
+            ('set_mode', 'mo\nde', 'parameter ${jsonEncode('mo\nde')}'),
+          ]) {
+            final badTool = ToolDefinition(
+              name: name,
+              description: 'Sets mode.',
+              parameters: [ToolParam.string(parameter, required: true)],
+            );
+            await expectLater(
+              engine.create(
+                userMessage,
+                params: _params,
+                tools: [badTool],
+                toolChoice: ToolChoice.required,
+                enableThinking: false,
+              ),
+              emitsInOrder([
+                emitsError(
+                  isA<LlamaUnsupportedException>().having(
+                    (error) => error.message,
+                    'message',
+                    contains(diagnostic),
+                  ),
                 ),
-              ],
-              params: _params,
-              tools: [badTool],
-              toolChoice: ToolChoice.required,
-              enableThinking: false,
-            ),
-          );
-          expect(fallbackReply.content.trim(), isNotEmpty);
+                emitsDone,
+              ]),
+            );
+          }
 
           final schemaTool = ToolDefinition.fromJsonSchema(
             name: 'schema_tool',

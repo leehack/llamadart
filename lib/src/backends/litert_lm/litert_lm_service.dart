@@ -1026,6 +1026,37 @@ class LiteRtLmService {
         : null;
   }
 
+  // LiteRT-LM's constraint compiler rejects these names after JSON decoding.
+  static final _unsupportedConstraintName = RegExp(r'["\r\n]');
+
+  static void _validateRequiredToolNames(List<Map<String, dynamic>> tools) {
+    for (final tool in tools) {
+      final declaration = tool['function'] is Map
+          ? tool['function'] as Map
+          : tool;
+      final name = declaration['name'];
+      if (name is! String) continue;
+      if (_unsupportedConstraintName.hasMatch(name)) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM cannot enforce ToolChoice.required with tool '
+          '${jsonEncode(name)}. Rename the tool to remove quotes or line breaks.',
+        );
+      }
+      final parameters = declaration['parameters'];
+      final properties = parameters is Map ? parameters['properties'] : null;
+      if (properties is! Map) continue;
+      for (final key in properties.keys.whereType<String>()) {
+        if (_unsupportedConstraintName.hasMatch(key)) {
+          throw LlamaUnsupportedException(
+            'LiteRT-LM cannot enforce ToolChoice.required with parameter '
+            '${jsonEncode(key)} of tool ${jsonEncode(name)}. Rename the '
+            'parameter to remove quotes or line breaks.',
+          );
+        }
+      }
+    }
+  }
+
   /// Probes whether the loaded LiteRT-LM model compiles native tool-call
   /// constraints for [tools] and [toolChoice].
   Future<bool> probeNativeToolCallConstraints({
@@ -1036,6 +1067,9 @@ class LiteRtLmService {
     _requireConversationEngine();
     if (toolChoice == ToolChoice.none || tools.isEmpty) {
       return false;
+    }
+    if (toolChoice == ToolChoice.required && turn != null) {
+      _validateRequiredToolNames(tools);
     }
     if (_modelProcessorImplementsToolConstraints == false ||
         !_supportsToolCallConstraintProbe()) {
@@ -1188,12 +1222,9 @@ class LiteRtLmService {
   }
 
   UnsupportedError _requiredToolChoiceUnsupportedError() => UnsupportedError(
-    'LiteRtLmBackend native chat generation does not expose '
-    'ToolChoice.required enforcement. Use LlamaEngine.create so a '
-    'compatible template can select its rendered-prompt fallback. For '
-    'Hermes/Qwen, use ToolChoice.auto only when best-effort tool calling '
-    'is acceptable, or use a grammar-capable backend such as llama.cpp '
-    'for required tool calls.',
+    'LiteRT-LM cannot provide ToolChoice.required enforcement for this '
+    'request. Use ToolChoice.auto for best-effort tool calling, or use a '
+    'grammar-capable backend such as llama.cpp for required tool calls.',
   );
 
   Stream<List<int>> _generateChat(
@@ -1228,6 +1259,7 @@ class LiteRtLmService {
     final nativeTools = _nativeToolsFor(toolChoice, tools);
     String? requiredToolsJson;
     if (toolChoice == ToolChoice.required) {
+      if (nativeTools != null) _validateRequiredToolNames(nativeTools);
       if (nativeTools == null ||
           jsonSchema != null ||
           _modelProcessorImplementsToolConstraints == false ||
