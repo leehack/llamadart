@@ -495,7 +495,8 @@ class LiteRtLmBackend
         _embeddingEngine ||
         tools.isEmpty ||
         toolChoice == ToolChoice.none ||
-        tools.any(toolUsesJsonSchema)) {
+        tools.any(toolUsesJsonSchema) ||
+        turn?.isCancelled() == true) {
       return false;
     }
     final generation = _jsonSchemaEpoch;
@@ -508,15 +509,29 @@ class LiteRtLmBackend
         enableAudio: enableAudio,
       );
     }
-    final response = _expect<LiteRtLmToolConstraintProbeResponse>(
-      await _sendRequest(
-        (sendPort) => LiteRtLmToolConstraintProbeRequest(
+    SendPort? pendingProbe;
+    turn?.onSubscriptionCancel(() async {
+      if (pendingProbe case final probe?) {
+        _sendPort?.send(LiteRtLmCancelToolConstraintProbe(probe));
+      }
+    });
+    final Object? reply;
+    try {
+      reply = await _sendRequest((sendPort) {
+        pendingProbe = sendPort;
+        return LiteRtLmToolConstraintProbeRequest(
           sendPort,
           tools: tools.map((tool) => tool.toJson()).toList(growable: false),
           toolChoice: toolChoice,
           turn: probeTurn,
-        ),
-      ),
+        );
+      }, ensureIsolate: false);
+    } finally {
+      pendingProbe = null;
+    }
+    if (turn?.isCancelled() == true) return false;
+    final response = _expect<LiteRtLmToolConstraintProbeResponse>(
+      reply,
       'tool-call constraint probe',
     );
     if (generation != _jsonSchemaEpoch || !_isReady) {

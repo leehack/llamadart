@@ -2436,6 +2436,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               responseFormatSchema(responseFormat) == null &&
               !effectiveTools.any(toolUsesJsonSchema) &&
               backend is BackendNativeToolConstraintGeneration) {
+            if (request.isCancelled()) return;
             try {
               nativeRequiredToolConstraint =
                   await probeNativeToolCallConstraints(
@@ -2445,6 +2446,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
                     turn: (
                       messages: messages,
                       params: params ?? const GenerationParams(),
+                      isCancelled: request.isCancelled,
+                      onSubscriptionCancel: request.onSubscriptionCancel,
                     ),
                   );
             } catch (error, stackTrace) {

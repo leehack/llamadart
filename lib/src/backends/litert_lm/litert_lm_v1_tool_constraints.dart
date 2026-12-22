@@ -158,7 +158,6 @@ final class _V1ToolConstraints {
         );
     final LiteRtLmToolConstraintProbeResult result;
     try {
-      clearError();
       final status = runtime._library
           .lookupFunction<_ToolConstraintProbeN, _ToolConstraintProbeD>(
             'litert_lm_native_probe_tool_call_constraint',

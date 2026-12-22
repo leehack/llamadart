@@ -343,7 +343,7 @@ class LiteRtLmService {
   LiteRtLmRuntimeMetrics? _lastMetrics;
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
-  bool _modelLacksToolConstraints = false;
+  bool? _modelProcessorImplementsToolConstraints;
   List<String>? _bundleTextSignatures;
   bool _bundleTextSignaturesRead = false;
   bool _bundleTemplateProbed = false;
@@ -429,7 +429,7 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
-    _modelLacksToolConstraints = false;
+    _modelProcessorImplementsToolConstraints = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -461,7 +461,7 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
-    _modelLacksToolConstraints = false;
+    _modelProcessorImplementsToolConstraints = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -1026,7 +1026,8 @@ class LiteRtLmService {
     if (toolChoice == ToolChoice.none || tools.isEmpty) {
       return false;
     }
-    if (_modelLacksToolConstraints || !_supportsToolCallConstraintProbe()) {
+    if (_modelProcessorImplementsToolConstraints == false ||
+        !_supportsToolCallConstraintProbe()) {
       return false;
     }
     final toolChoiceJson = switch (toolChoice) {
@@ -1056,6 +1057,12 @@ class LiteRtLmService {
               turn.params,
               maxNumImages: turn.maxNumImages,
               enableAudio: turn.enableAudio,
+              keepExisting: (existing) {
+                if (_modelProcessorImplementsToolConstraints == null) {
+                  _probeToolConstraints(existing, toolsJson, toolChoiceJson);
+                }
+                return _modelProcessorImplementsToolConstraints == false;
+              },
             );
     } on _LiteRtLmCacheCreationCancelled {
       if (turn == null) rethrow;
@@ -1071,7 +1078,9 @@ class LiteRtLmService {
       if (explanation == null) rethrow;
       Error.throwWithStackTrace(UnsupportedError(explanation), stackTrace);
     }
-    if (_cancelRequested) return false;
+    if (_cancelRequested || _modelProcessorImplementsToolConstraints == false) {
+      return false;
+    }
     return _probeToolConstraints(client, toolsJson, toolChoiceJson);
   }
 
@@ -1084,8 +1093,15 @@ class LiteRtLmService {
       toolsJson,
       toolChoiceJson: toolChoiceJson,
     );
-    if (result == LiteRtLmToolConstraintProbeResult.modelUnsupported) {
-      _modelLacksToolConstraints = true;
+    // Only a successful compilation or the base processor's refusal identifies
+    // a property of the bundle's processor across engine settings.
+    switch (result) {
+      case LiteRtLmToolConstraintProbeResult.modelUnsupported:
+        _modelProcessorImplementsToolConstraints = false;
+      case LiteRtLmToolConstraintProbeResult.supported:
+        _modelProcessorImplementsToolConstraints = true;
+      case LiteRtLmToolConstraintProbeResult.rejected:
+        break;
     }
     return result == LiteRtLmToolConstraintProbeResult.supported;
   }
@@ -1133,7 +1149,7 @@ class LiteRtLmService {
     if (toolChoice == ToolChoice.required) {
       if (nativeTools == null ||
           jsonSchema != null ||
-          _modelLacksToolConstraints ||
+          _modelProcessorImplementsToolConstraints == false ||
           !_supportsToolCallConstraintProbe()) {
         throw _requiredToolChoiceUnsupportedError();
       }
@@ -1431,8 +1447,7 @@ class LiteRtLmService {
 
   /// Cancels the active LiteRT-LM conversation if one is running.
   void cancelGeneration() {
-    _cancelRequested = true;
-    _creationWaitCancelled = true;
+    cancelToolConstraintProbe();
     _client?.cancel();
     // Late subscription cancels can follow a settled image turn, so cancelling
     // an idle image-enabled engine also costs one reinitialization before reuse.
@@ -1441,6 +1456,12 @@ class LiteRtLmService {
         nativeSettlement == LiteRtLmNativeSettlement.settled) {
       _recreateClientAfterImageCancellation = true;
     }
+  }
+
+  /// Interrupts tool-constraint admission without cancelling a conversation.
+  void cancelToolConstraintProbe() {
+    _cancelRequested = true;
+    _creationWaitCancelled = true;
   }
 
   /// Tokenizes text with the loaded LiteRT-LM model tokenizer.
@@ -1896,12 +1917,14 @@ class LiteRtLmService {
     GenerationParams params, {
     int? maxNumImages,
     bool? enableAudio,
+    bool Function(LiteRtLmRuntimeClientContract)? keepExisting,
   }) {
     return _ensureClientForRuntime(
       speculativeDecoding: params.isSpeculativeDecodingEnabled,
       maxNumImages: maxNumImages,
       enableVision: maxNumImages != null,
       enableAudio: enableAudio,
+      keepExisting: keepExisting,
     );
   }
 
@@ -1910,6 +1933,7 @@ class LiteRtLmService {
     int? maxNumImages,
     bool? enableVision,
     bool? enableAudio,
+    bool Function(LiteRtLmRuntimeClientContract)? keepExisting,
   }) async {
     _requireConversationEngine();
     final modelPath = _modelPath;
@@ -1938,6 +1962,11 @@ class LiteRtLmService {
             _activeVisionEnabled == resolvedVisionEnabled) &&
         (enableAudio == null || _activeAudioEnabled == resolvedAudioEnabled) &&
         _activeBackend == backend) {
+      return existing;
+    }
+    if (existing != null &&
+        !_recreateClientAfterImageCancellation &&
+        keepExisting?.call(existing) == true) {
       return existing;
     }
 

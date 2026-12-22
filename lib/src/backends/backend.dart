@@ -436,6 +436,8 @@ abstract class BackendNativeToolConstraintGeneration
 typedef BackendToolConstraintTurn = ({
   List<LlamaChatMessage> messages,
   GenerationParams params,
+  bool Function() isCancelled,
+  void Function(Future<void> Function()) onSubscriptionCancel,
 });
 
 /// Internal probe that can select the engine for a specific chat turn.

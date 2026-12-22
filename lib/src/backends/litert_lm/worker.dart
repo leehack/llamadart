@@ -32,6 +32,8 @@ void runLiteRtLmWorkerForTesting(
   var cancellationSerial = 0;
   final embeddings = <SendPort, bool>{};
   SendPort? activeEmbedding;
+  final toolProbes = <SendPort, bool>{};
+  SendPort? activeToolProbe;
   var generationInFlight = false;
   var generationCancelRequested = false;
   var shuttingDown = false;
@@ -155,6 +157,15 @@ void runLiteRtLmWorkerForTesting(
       return;
     }
 
+    if (message is LiteRtLmCancelToolConstraintProbe) {
+      final probe = message.probePort;
+      if (toolProbes.containsKey(probe)) {
+        toolProbes[probe] = true;
+        if (activeToolProbe == probe) service.cancelToolConstraintProbe();
+      }
+      return;
+    }
+
     if (message is! LiteRtLmWorkerRequest) {
       return;
     }
@@ -230,9 +241,22 @@ void runLiteRtLmWorkerForTesting(
     if (message is LiteRtLmEmbedRequest) {
       embeddings[message.sendPort] = false;
     }
+    if (message is LiteRtLmToolConstraintProbeRequest && message.turn != null) {
+      toolProbes[message.sendPort] = false;
+    }
     final requestCancellationSerial = cancellationSerial;
     activeRequest = activeRequest.catchError((_) {}).then((_) async {
       try {
+        if (message is LiteRtLmToolConstraintProbeRequest &&
+            message.turn != null &&
+            (shuttingDown ||
+                requestCancellationSerial != cancellationSerial ||
+                toolProbes[message.sendPort] == true)) {
+          message.sendPort.send(
+            LiteRtLmToolConstraintProbeResponse(supported: false),
+          );
+          return;
+        }
         if (shuttingDown) {
           message.sendPort.send(
             LiteRtLmErrorResponse(
@@ -298,6 +322,7 @@ void runLiteRtLmWorkerForTesting(
             );
 
           case LiteRtLmToolConstraintProbeRequest():
+            activeToolProbe = message.sendPort;
             final supported = await service.probeNativeToolCallConstraints(
               tools: message.tools,
               toolChoice: message.toolChoice,
@@ -539,6 +564,10 @@ void runLiteRtLmWorkerForTesting(
           ),
         );
       } finally {
+        if (message is LiteRtLmToolConstraintProbeRequest) {
+          toolProbes.remove(message.sendPort);
+          activeToolProbe = null;
+        }
         if (message is LiteRtLmEmbedRequest) {
           embeddings.remove(message.sendPort);
           activeEmbedding = null;

@@ -15,6 +15,7 @@ void main() {
   late DynamicLibrary library;
   late DynamicLibrary callbackSkew;
   late DynamicLibrary reusedEngineAddress;
+  late DynamicLibrary noErrorMessage;
   final variants = <String, DynamicLibrary>{};
   const omitFlags = <String, String>{
     'probe_abi': '-DOMIT_TOOL_CONSTRAINT_PROBE_ABI',
@@ -67,6 +68,10 @@ void main() {
     }
 
     library = await build('full');
+    noErrorMessage = await build(
+      'no_error_message',
+      '-DOMIT_LAST_ERROR_MESSAGE',
+    );
     callbackSkew = await build('callback_skew', '-DPROXY_ABI=1');
     reusedEngineAddress = await build(
       'reused_address',
@@ -149,6 +154,19 @@ void main() {
       runtime.probeToolCallConstraint(validFlat),
       LiteRtLmToolConstraintProbeResult.rejected,
     );
+  });
+
+  test('missing error-message export does not classify a model refusal', () {
+    final runtime = loaded(noErrorMessage);
+    addTearDown(runtime.dispose);
+    expect(runtime.supportsToolCallConstraintProbe, isTrue);
+    writeInt(noErrorMessage, 'set_tool_constraint_probe_status', 12);
+    writeInt(noErrorMessage, 'set_tool_constraint_processor_unsupported', 1);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.rejected,
+    );
+    expect(readInt(noErrorMessage, 'tool_constraint_probe_count'), 1);
   });
 
   test('a failed probe leaves no error for a later native failure', () {

@@ -145,6 +145,15 @@ class LiteRtLmToolConstraintProbeRequest extends LiteRtLmWorkerRequest {
   });
 }
 
+/// Cancels only the admission request identified by its reply port.
+final class LiteRtLmCancelToolConstraintProbe {
+  /// The probe's reply port.
+  final SendPort probePort;
+
+  /// Creates a cancellation scoped to one probe.
+  LiteRtLmCancelToolConstraintProbe(this.probePort);
+}
+
 /// Request to generate text.
 class LiteRtLmGenerateRequest extends LiteRtLmWorkerRequest {
   /// The context handle.
