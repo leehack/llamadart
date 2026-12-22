@@ -6346,6 +6346,75 @@ void main() {
       expect(result.prompt, 'PER_CALL:hi');
     });
 
+    test('tojson preserves numbers in tool schemas and call history', () async {
+      const template =
+          '{% for tool in tools %}'
+          '<tools>{{ tool.function.parameters.properties.samples | tojson }}</tools>'
+          '{% endfor %}'
+          '{% for message in messages %}{{ message.content }}'
+          '{% for call in message.tool_calls %}'
+          '<tool_call>{{ call.function.arguments | tojson }}</tool_call>'
+          '{% endfor %}{% endfor %}';
+      const samples = [12345.67, 1.0, 0.1, 1e-7, 1e16, -12345.67, 42];
+      const arguments = {
+        'nested': {'samples': samples},
+      };
+      final engine = LlamaEngine(embeddedBackend());
+      addTearDown(engine.dispose);
+      await engine.loadModel(
+        'model.gguf',
+        modelParams: const ModelParams(chatTemplate: template),
+      );
+      final result = await engine.chatTemplate(
+        [
+          ...messages,
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.assistant,
+            content: [
+              LlamaToolCallContent(
+                name: 'record',
+                arguments: arguments,
+                rawJson: jsonEncode(arguments),
+              ),
+            ],
+          ),
+        ],
+        tools: [
+          ToolDefinition.fromJsonSchema(
+            name: 'record',
+            description: 'Record samples',
+            schema: const {
+              'type': 'object',
+              'properties': {
+                'samples': {
+                  'type': 'array',
+                  'items': {'type': 'number', 'enum': samples},
+                },
+              },
+            },
+          ),
+        ],
+      );
+
+      // Native spellings come from float_repr and value_to_json in llama.cpp
+      // v1.2.0 common/jinja/value.cpp. Dart compiled to JavaScript gives
+      // integral doubles in the integer range to dinja as integers.
+      const expected = bool.fromEnvironment('dart.library.js_interop')
+          ? '[12345.67, 1, 0.1, 1e-07, 10000000000000000, -12345.67, 42]'
+          : '[12345.67, 1.0, 0.1, 1e-07, 1e+16, -12345.67, 42]';
+      expect(
+        result.prompt,
+        contains(
+          '<tools>{"type": "array", "items": {"type": "number", '
+          '"enum": $expected}}</tools>',
+        ),
+      );
+      expect(
+        result.prompt,
+        contains('<tool_call>{"nested": {"samples": $expected}}</tool_call>'),
+      );
+    });
+
     test('an empty template keeps the GGUF template', () async {
       final engine = LlamaEngine(embeddedBackend());
       await engine.loadModel(
