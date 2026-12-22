@@ -297,6 +297,29 @@ void main() {
     );
 
     test(
+      'a preload that rejects thinking config can still use history',
+      () async {
+        _installFakeEngine(
+          textHistory: true,
+          chunks: [_messageChunk('ok')],
+          onEnableThinking: (value) {
+            if (value == false) throw StateError('unknown thinking config');
+          },
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+
+        expect((await engine.capabilities).supportsMultiTurnChat, isTrue);
+        expect(
+          await engine.getMetadata(),
+          containsPair('llamadart.litert_lm_web.thinking_off', 'false'),
+        );
+        expect((await engine.complete(messages)).text, 'ok');
+      },
+    );
+
+    test(
       'zero and positive budgets are refused before conversation creation',
       () async {
         final configs = <JSObject>[];
@@ -2417,6 +2440,7 @@ void main() {
       final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
       addTearDown(engine.dispose);
       await engine.loadModelFromUrl('model.litertlm');
+      fake.enableThinking.clear();
       final session = api.ChatSession(engine, maxContextTokens: 0);
       final result = await session.completeWithTools(
         const [api.LlamaTextContent('Weather in Paris?')],

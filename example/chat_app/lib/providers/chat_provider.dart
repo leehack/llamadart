@@ -546,6 +546,10 @@ class ChatProvider extends ChangeNotifier {
   bool get templateSupportsTools => _templateSupportsTools;
   String? get toolCallingUnsupportedReason => _toolCallingUnsupportedReason;
   bool get thinkingControlsSupported => _thinkingControlsSupported;
+  bool get thinkingBudgetSupported =>
+      _thinkingControlsSupported && !usesLiteRtLmWeb;
+  bool get usesLiteRtLmWeb =>
+      kIsWeb && _engineCapabilities.runtime == LlamaRuntime.liteRtLm;
   bool get minPSupported => _engineCapabilities.supportsMinP;
 
   /// The loaded model's runtime, or null before a model loads.
@@ -1534,7 +1538,7 @@ class ChatProvider extends ChangeNotifier {
           runtimeSupportsAudio ||
           declaredDirectAudio ||
           (!_mmprojLoaded && inferredCapabilities.supportsAudio);
-      _updateThinkingControlSupport();
+      _updateThinkingControlSupport(metadata);
       _updateToolTemplateSupport(metadata);
       updateLoadingUi(0.9);
 
@@ -1854,11 +1858,12 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-  bool get _usesLiteRtLmWebThinkingDefaults =>
-      kIsWeb && _engineCapabilities.runtime == LlamaRuntime.liteRtLm;
+  bool get _enableThinkingForTurn =>
+      _settings.thinkingEnabled ||
+      (usesLiteRtLmWeb && !_thinkingControlsSupported);
 
   Map<String, dynamic>? _thinkingTemplateKwargs() {
-    if (_usesLiteRtLmWebThinkingDefaults ||
+    if (usesLiteRtLmWeb ||
         (_settings.thinkingEnabled && _settings.thinkingBudgetTokens <= 0)) {
       return null;
     }
@@ -1909,9 +1914,7 @@ class ChatProvider extends ChangeNotifier {
         tools: tools,
         toolChoice: ToolChoice.auto,
         parallelToolCalls: _requestParallelToolCalls,
-        enableThinking: _usesLiteRtLmWebThinkingDefaults
-            ? true
-            : _settings.thinkingEnabled,
+        enableThinking: _enableThinkingForTurn,
         chatTemplateKwargs: _thinkingTemplateKwargs(),
         includeTokenCount: false,
       );
@@ -2205,9 +2208,7 @@ class ChatProvider extends ChangeNotifier {
               tools: toolsForTurn,
               toolChoice: toolsForTurn != null ? ToolChoice.auto : null,
               parallelToolCalls: _requestParallelToolCalls,
-              enableThinking: _usesLiteRtLmWebThinkingDefaults
-                  ? true
-                  : _settings.thinkingEnabled,
+              enableThinking: _enableThinkingForTurn,
               chatTemplateKwargs: templateKwargs,
             ),
             thinkingEnabled: _settings.thinkingEnabled,
@@ -4571,13 +4572,17 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
-  void _updateThinkingControlSupport() {
-    if (_usesLiteRtLmWebThinkingDefaults) {
-      _thinkingControlsSupported = false;
-      _addInfoMessage(
-        'Thinking controls are unavailable for LiteRT-LM Web; the model uses '
-        'its default thinking behavior.',
-      );
+  void _updateThinkingControlSupport(Map<String, String> metadata) {
+    if (usesLiteRtLmWeb) {
+      _thinkingControlsSupported =
+          _engineCapabilities.supportsMultiTurnChat &&
+          metadata['llamadart.litert_lm_web.thinking_off'] == 'true';
+      if (!_thinkingControlsSupported) {
+        _addInfoMessage(
+          'Thinking controls are unavailable for this LiteRT-LM Web runtime, '
+          'so the model uses its default thinking behavior.',
+        );
+      }
       return;
     }
     _thinkingControlsSupported = _engineCapabilities.supportsMultiTurnChat;

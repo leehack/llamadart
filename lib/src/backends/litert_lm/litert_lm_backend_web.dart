@@ -89,6 +89,7 @@ class LiteRtLmBackend
   LlamaLogLevel _logLevel = LlamaLogLevel.warn;
   bool _isReady = false;
   bool _supportsTextHistory = false;
+  bool _supportsThinkingOff = false;
   bool _supportsToolDeclarations = false;
   // The context size the loaded engine's executor enforces, once the load
   // probe showed its runtime reports per-turn decode and context token counts.
@@ -571,26 +572,7 @@ class LiteRtLmBackend
     );
     var readThinkingConfig = false;
     if (!enableThinking) {
-      // Older preloads silently ignore thinkingConfig. Observe the runtime
-      // reading the switch before starting any generation.
-      final thinkingConfig = JSObject();
-      final descriptor = JSObject()
-        ..setProperty(
-          'get'.toJS,
-          (() {
-            readThinkingConfig = true;
-            return false.toJS;
-          }).toJS,
-        );
-      globalContext
-          .getProperty<JSObject>('Object'.toJS)
-          .callMethod<JSAny?>(
-            'defineProperty'.toJS,
-            thinkingConfig,
-            'enableThinking'.toJS,
-            descriptor,
-          );
-      config.setProperty('thinkingConfig'.toJS, thinkingConfig);
+      _configureThinkingOff(config, () => readThinkingConfig = true);
     }
     final conversation = await engine.createConversation(config).toDart;
     _activeConversation = conversation;
@@ -725,6 +707,7 @@ class LiteRtLmBackend
           ? 'system-user-assistant-text'
           : 'single-turn-text',
       'llamadart.litert_lm_web.structured_chat': '$supportsMultiTurnChat',
+      'llamadart.litert_lm_web.thinking_off': '$_supportsThinkingOff',
       'tokenizer.chat_template':
           _chatTemplate ?? _passthroughLatestMessageTemplate,
     };
@@ -1047,9 +1030,35 @@ class LiteRtLmBackend
     return config;
   }
 
-  Future<bool> _probeTextHistory(_LiteRtLmWebEngine engine) async {
+  // A runtime can accept conversation configs while ignoring this option.
+  void _configureThinkingOff(JSObject config, void Function() onRead) {
+    final thinkingConfig = JSObject();
+    final descriptor = JSObject()
+      ..setProperty(
+        'get'.toJS,
+        (() {
+          onRead();
+          return false.toJS;
+        }).toJS,
+      );
+    globalContext
+        .getProperty<JSObject>('Object'.toJS)
+        .callMethod<JSAny?>(
+          'defineProperty'.toJS,
+          thinkingConfig,
+          'enableThinking'.toJS,
+          descriptor,
+        );
+    config.setProperty('thinkingConfig'.toJS, thinkingConfig);
+  }
+
+  Future<bool> _probeTextHistory(
+    _LiteRtLmWebEngine engine, {
+    bool probeThinkingOff = true,
+  }) async {
     _LiteRtLmWebConversation? conversation;
     var consumedPreface = false;
+    var consumedThinking = false;
     // getHistory omits the preface. Observe option consumption separately so
     // legacy runtimes cannot silently accept and ignore the history option.
     try {
@@ -1071,12 +1080,22 @@ class LiteRtLmBackend
             'preface'.toJS,
             descriptor,
           );
+      if (probeThinkingOff) {
+        _configureThinkingOff(config, () => consumedThinking = true);
+      }
       conversation = await engine.createConversation(config).toDart;
       final history = await conversation
           .callMethod<JSPromise<JSAny?>>('getHistory'.toJS)
           .toDart;
-      return consumedPreface && history != null && history.isA<JSArray>();
+      final supportsHistory =
+          consumedPreface && history != null && history.isA<JSArray>();
+      _supportsThinkingOff = supportsHistory && consumedThinking;
+      return supportsHistory;
     } catch (_) {
+      if (probeThinkingOff && conversation == null) {
+        // A preload can reject thinkingConfig and still accept a history preface.
+        return _probeTextHistory(engine, probeThinkingOff: false);
+      }
       return false;
     } finally {
       if (conversation != null) await _deleteConversation(conversation);
@@ -1622,6 +1641,7 @@ class LiteRtLmBackend
     _engine = null;
     _isReady = false;
     _supportsTextHistory = false;
+    _supportsThinkingOff = false;
     _supportsToolDeclarations = false;
     _reportedContextTokens = null;
     _hasContext = false;
