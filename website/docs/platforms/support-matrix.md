@@ -292,7 +292,7 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 | Token prompt scores | `scoreNextTokenFromTokens` on decoder-only GGUFs | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Literal tokenization | `tokenize(parseSpecial: false)` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Generation-limit reporting | `length` for output or context limits | `length` with the bridge usage probe; cap cause unspecified | `length` for output or context limits | `withTextHistory()`: `length` for output or context limits, inferred from the runtime's token counts after a load probe; a reply ending exactly at `maxTokens` also reports `length`. Default constructors: no |
-| Per-request usage | Final `create` chunk, `rawGenerationUsage(stream)`, and `TextGenerationCompletion.usage` | Same accessors for supported generation methods with the `supportsCompletionUsage` bridge probe | Same accessors with the usage ABI in `litert-lm-native` `v0.20.1`. Cached prompt count is unavailable. | No ([#725](https://github.com/leehack/llamadart/issues/725)) |
+| Per-request usage | Final `create` chunk, `rawGenerationUsage(stream)`, and `TextGenerationCompletion.usage` | Same accessors for supported generation methods with the `supportsCompletionUsage` bridge probe | Same accessors with the usage ABI in `litert-lm-native` `v0.20.1`. Cached prompt count is unavailable. [Android arm64 CPU and OpenCL verified with `v0.21.0-3`](#litert-lm-android-per-request-usage). | No ([#725](https://github.com/leehack/llamadart/issues/725)) |
 | Applied load configuration (`getLoadReport`) | Selected device, context, threads, and typed adjustments | Returns `null` | Provisional until initialization; CPU threads when applied, no batch threads, and NPU admission plus latest-turn placement | Returns `null` |
 | LiteRT-LM NPU placement evidence | N/A | N/A | Android arm64 with placement ABI 1 and one extracted vendor dispatcher. The model-free dispatch probe checks those prerequisites and requires Android API 36 or later without `BP2A` builds for Google's Tensor dispatcher. Forced NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold output until successful terminal verification. All completed turns require terminal placement evidence. | N/A |
 | Operation observers | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `llamaCpp` | Yes; after a load, `runtime` is `liteRtLm` | Yes; after a load, `runtime` is `liteRtLm` |
@@ -350,6 +350,25 @@ output and grammars, sampling controls and speculative decoding. Guides:
 [Multimodal](../guides/multimodal),
 [Embeddings](../guides/embeddings),
 [Observing operations](../guides/generation-and-streaming#observing-operations).
+
+## LiteRT-LM Android per-request usage
+
+Gemma 4 E2B `.litertlm` passed with the published `litert-lm-native`
+`v0.21.0-3` Android arm64 runtime on CPU and hardware OpenCL. Each backend
+reported 23, 43 and 60 prompt tokens with zero, one and two history pairs, one
+visible completion token on natural stop, and 128 visible completion tokens
+at `maxTokens: 128`. Cancellation before dispatch emitted one empty terminal
+chunk with no usage or native performance counters. Cancellation after first
+text reported 25 prompt tokens, 4 sampled completion tokens, 1 visible token
+and positive time to first text. Both resets returned to 23 prompt tokens
+and one completion token.
+[Google Device Run receipt](https://console.cloud.google.com/storage/browser/llamadart-cuda-qa-20260916-devicerun/automation/sessions/session-89faade6-d425-43f4-877f-7d70af3b67cc/).
+
+| Device | CPU | OpenCL accelerator in native log |
+| --- | --- | --- |
+| Pixel 9 Pro (`caiman-35`) | Pass | Mali-G715 r0p0 |
+| Galaxy S24 (`e1q-36`) | Pass | Adreno 750 |
+| Pixel 11 Pro (`grizzly-37`) | Pass | PowerVR C-Series CXTP-48-1536 |
 
 ## Known limitations
 
