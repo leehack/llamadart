@@ -54,7 +54,7 @@
         "assets/profiles/chat-gguf-cpu.json",
         "assets/profiles/chat-litert-web-cpu.json"
       ],
-      "notes": "Catalog 28 adds chat-litert-web-cpu: Qwen3-0.6B LiteRT-LM on the Web CPU runtime (@litert-lm/core@0.21.0) through LlamaBackend.withTextHistory(), run in Chrome by the Web validation host. Each load records the public capability report and the runtime metadata, and the importer pins them: LiteRT-LM web cpu, system-user-assistant-text-and-tools chat scope and supportsMultiTurnChat true, so a single-turn LlamaBackend() load fails the pack. C06.history must recall the code from the ordered system, user and assistant text. LiteRT-LM Web exposes no thinking control, so the profile keeps the model default and its prompts carry Qwen3's /no_think switch; C02, C03, C04, C08, C10 and B01 are outside its scope. Safari, Firefox, WebGPU LiteRT-LM, media and template parity are not covered; the litert-lm-web-text-history local runner still compares a pinned JS reference and preface-bypass controls. Mapping is not qualification of another browser, model or host."
+      "notes": "Catalog 28 adds chat-litert-web-cpu: Qwen3-0.6B LiteRT-LM on the Web CPU runtime (@litert-lm/core@0.21.0) through LlamaBackend.withTextHistory(), run in Chrome by the Web validation host. Each load records the public capability report and the runtime metadata, and the importer pins them: LiteRT-LM web cpu, system-user-assistant-text-and-tools chat scope and supportsMultiTurnChat true, so a single-turn LlamaBackend() load fails the pack. C06.history must recall the code from the ordered system, user and assistant text. The profile keeps the model default and its prompts carry Qwen3's /no_think switch; C02, C03, C04, C08, C10 and B01 are outside its scope. Safari, Firefox, WebGPU LiteRT-LM, media and template parity are not covered; the litert-lm-web-text-history local runner still compares a pinned JS reference and preface-bypass controls. Mapping is not qualification of another browser, model or host."
     },
     {
       "id": "lifecycle",
@@ -771,6 +771,16 @@
     },
     {
       "surfaces": [
+        "matrix:LiteRT-LM Web thinking switch"
+      ],
+      "exemption": {
+        "id": "litert-web-thinking-switch",
+        "reason": "The native Qwen3 switch pack tests a legacy bundle with a template override. On Web, Chrome unit tests verify the thinking config, old preload refusal, history, cancellation, automatic tool loops and budget refusal. The local litert-lm-web-thinking scenario compares default and disabled thinking on a pinned Qwen3-0.6B bundle without a template override. The existing Web history profile keeps the bundle default.",
+        "issue": "https://github.com/leehack/llamadart/issues/3233"
+      }
+    },
+    {
+      "surfaces": [
         "matrix:LiteRT-LM bundle model-type routing"
       ],
       "pack": "litert_bundle_routing"
@@ -915,7 +925,7 @@
         "matrix:Multi-turn ChatSession"
       ],
       "pack": "history",
-      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.21.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests cover old or missing runtime APIs, typed rejection and reset/cancellation isolation. C06.history uses a populated assistant turn. The separate litert-lm-web-text-history runner requires the pinned JS and Dart paths to recall PINE and end with stop within 512 decode steps on the Qwen3-0.6B Web CPU empty-assistant case. On this prompt, 0.20.1 emitted 243 thought fragments and returned PINE in 250 steps, and 0.21.0 emitted 431 thought fragments and returned PINE in 438 steps. At 256 steps, 0.21.0 reached the output limit in thought and Dart reported length before visible text. Small maxTokens values can produce this outcome with thinking models. Web thinking controls are tracked in https://github.com/leehack/llamadart/issues/3233. Media and template parity stay out of scope."
+      "notes": "The history pack binds the LiteRT-LM Web column through chat-litert-web-cpu (C06.history in Chrome on @litert-lm/core@0.21.0); native GGUF rows bind chat-gguf-cpu. The coverage check fails when the history pack lists no web_cpu profile. Production-path Chrome tests cover old or missing runtime APIs, typed rejection and reset/cancellation isolation. C06.history uses a populated assistant turn. The separate litert-lm-web-text-history runner requires the pinned JS and Dart paths to recall PINE and end with stop within 512 decode steps on the Qwen3-0.6B Web CPU empty-assistant case. On this prompt, 0.20.1 emitted 243 thought fragments and returned PINE in 250 steps, and 0.21.0 emitted 431 thought fragments and returned PINE in 438 steps. At 256 steps, 0.21.0 reached the output limit in thought and Dart reported length before visible text. Small maxTokens values can produce this outcome with thinking models. The separate litert-lm-web-thinking runner covers the thinking-off request. Media and template parity stay out of scope."
     },
     {
       "surfaces": [

@@ -272,8 +272,14 @@ Future<void> printBrowserSetupReport() async {
   `sendWithTools` runs and returns `truncated` for a cut-off reply; a reply
   ending exactly at `maxTokens` also counts as cut off. `ToolChoice.required`
   and `parallelToolCalls` still throw.
+  With either text-history factory, pass `enableThinking: false` to a chat
+  request to disable thinking on templates that honor `enable_thinking`.
+  Omitted or true uses the bundle default. This requires
+  `@litert-lm/core@0.21.0` or later and throws `LlamaUnsupportedException`
+  if the loaded runtime ignores the config.
   It rejects media parts, grammar, `penalty`, `minP`, `presencePenalty`,
-  `thinkingBudget` and `ignoreEos`; ordinary generation honors
+  `thinkingBudget` and `ignoreEos`. The Web runtime exposes no bundle
+  channel markers to admit a thinking budget. Ordinary generation honors
   `maxTokens`, `temp`, `topK`, `topP`, `seed` and `stopSequences`. It has no
   embeddings, tokenizer, LoRA, state or usage. Use GGUF for anything more.
 - Both WebGPU and LiteRT-LM Web reject non-default `frequencyPenalty`,

@@ -167,6 +167,107 @@ void main() {
   setUp(_clearGlobals);
   tearDown(_clearGlobals);
 
+  group('chat thinking controls', () {
+    const messages = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+    ];
+    Matcher unsupported(String message) => isA<LlamaUnsupportedException>()
+        .having((error) => error.message, 'message', contains(message));
+
+    test(
+      'omitted and true send no thinking config, false is forwarded',
+      () async {
+        final configs = <JSObject>[];
+        final thinking = <bool?>[];
+        _installFakeEngine(
+          textHistory: true,
+          chunks: [_messageChunk('ok')],
+          onCreateConversation: configs.add,
+          onEnableThinking: thinking.add,
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        configs.clear();
+        thinking.clear();
+
+        await engine.create(messages).drain<void>();
+        await engine.create(messages, enableThinking: true).drain<void>();
+        await engine.create(messages, enableThinking: false).drain<void>();
+        await engine.create(messages).drain<void>();
+        expect(thinking, [null, null, false, null]);
+        expect(configs.map((config) => config.has('thinkingConfig')), [
+          false,
+          false,
+          true,
+          false,
+        ]);
+      },
+    );
+
+    test(
+      'an old preload refuses false before sending and closes the turn',
+      () async {
+        final prompts = <String>[];
+        var deletes = 0;
+        _installFakeEngine(
+          textHistory: true,
+          chunks: [_messageChunk('ok')],
+          onPrompt: prompts.add,
+          onConversationDelete: () => deletes++,
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        final before = deletes;
+        await expectLater(
+          engine.create(messages, enableThinking: false),
+          emitsError(unsupported('@litert-lm/core@0.21.0')),
+        );
+        expect(prompts, isEmpty);
+        expect(deletes, before + 1);
+        await engine.create(messages).drain<void>();
+        expect(prompts, ['hi']);
+      },
+    );
+
+    test(
+      'zero and positive budgets are refused before conversation creation',
+      () async {
+        final configs = <JSObject>[];
+        _installFakeEngine(
+          textHistory: true,
+          chunks: [_messageChunk('ok')],
+          onCreateConversation: configs.add,
+          onEnableThinking: (_) {},
+        );
+        final engine = LlamaEngine(spi.LlamaBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        configs.clear();
+        expect((await engine.capabilities).supportsThinkingBudget, isFalse);
+        for (final (budget, diagnostic) in [
+          (0, 'treats a zero thinking token budget as no budget'),
+          (16, 'cannot verify the loaded bundle'),
+        ]) {
+          for (final thinking in [true, false]) {
+            await expectLater(
+              engine.create(
+                messages,
+                params: GenerationParams(
+                  thinkingBudget: ThinkingBudget(maxTokens: budget),
+                ),
+                enableThinking: thinking,
+              ),
+              emitsError(unsupported(diagnostic)),
+            );
+          }
+        }
+        expect(configs, isEmpty);
+      },
+    );
+  });
+
   for (final (name, spi.LlamaBackend Function() factory) in [
     ('LiteRtLmBackend', _LegacyLiteRtGenerate.new),
     ('WebAutoBackend', _LegacyWebGenerate.new),
@@ -2278,6 +2379,7 @@ void main() {
           ),
         ],
         params: params,
+        enableThinking: false,
       );
       expect(result.stopReason, api.LlamaToolLoopStopReason.completed);
       expect(result.completion.text, 'Sunny.');
@@ -2286,6 +2388,7 @@ void main() {
       ]);
       expect(fake.prompts.skip(1).first, 'Weather in Paris?');
       expect(fake.prompts.length, 3);
+      expect(fake.enableThinking.whereType<bool>(), [false, false]);
     });
 
     for (final (name, counts) in [
@@ -2423,7 +2526,7 @@ void main() {
     final done = Completer<void>();
     Object? cancelledError;
     final subscription = old
-        .create(const [LlamaTextContent('old')])
+        .create(const [LlamaTextContent('old')], enableThinking: false)
         .listen(
           (_) {},
           onDone: done.complete,
@@ -2451,6 +2554,7 @@ void main() {
     (await fake.started(1)).finish();
     expect((await request).text, 'fresh;');
     expect(old.history, isEmpty);
+    expect(fake.enableThinking, [false, null]);
     expect(fake.prefaces, [
       {
         'messages': [
@@ -5438,6 +5542,8 @@ typedef _PromptHook = void Function(String prompt);
 void _installFakeEngine({
   _CreateHook? onCreate,
   _ConversationHook? onCreateConversation,
+  void Function(bool?)? onEnableThinking,
+  void Function()? onConversationDelete,
   _PromptHook? onPrompt,
   void Function()? onCancel,
   void Function()? onReaderCancel,
@@ -5464,6 +5570,7 @@ void _installFakeEngine({
       engine.setProperty(
         'createConversation'.toJS,
         ((JSObject config) {
+          onEnableThinking?.call(_readEnableThinking(config));
           final preface = textHistory
               ? config.getProperty<JSAny?>('preface'.toJS)
               : null;
@@ -5483,6 +5590,15 @@ void _installFakeEngine({
             onCancel: onCancel,
             onReaderCancel: onReaderCancel,
           );
+          if (onConversationDelete != null) {
+            conversation.setProperty(
+              'delete'.toJS,
+              (() {
+                onConversationDelete();
+                return Future<JSAny?>.value(null).toJS;
+              }).toJS,
+            );
+          }
           if (historyApi) {
             conversation.setProperty(
               'getHistory'.toJS,
@@ -5508,6 +5624,11 @@ void _installFakeEngine({
 Matcher _mtpUnsupported(String message) => isA<LlamaUnsupportedException>()
     .having((error) => error.message, 'message', contains(message));
 
+bool? _readEnableThinking(JSObject config) => config
+    .getProperty<JSObject?>('thinkingConfig'.toJS)
+    ?.getProperty<JSBoolean?>('enableThinking'.toJS)
+    ?.toDart;
+
 typedef _TurnCounts = ({int decoded, int total});
 
 /// A `@litert-lm/core@0.19.0`-shaped runtime with text history, tool
@@ -5528,6 +5649,7 @@ final class _CountingFake {
   final List<String> prompts = [];
   final List<int> budgets = [];
   final List<bool?> filterChannelContent = [];
+  final List<bool?> enableThinking = [];
   Future<void> Function()? beforeCounts;
   int created = 0;
   int deleted = 0;
@@ -5592,6 +5714,7 @@ _CountingFake _installCountingFakeEngine({
           'createConversation'.toJS,
           ((JSObject config) {
             fake.created++;
+            fake.enableThinking.add(_readEnableThinking(config));
             final filterChannelContent = config
                 .getProperty<JSBoolean?>('filterChannelContentFromKvCache'.toJS)
                 ?.toDart;
@@ -5951,6 +6074,7 @@ final class _QueueFakeEngine {
   /// Whether conversation creation serializes the preface, reading its tools.
   final bool toolDeclarations;
   final List<Object?> prefaces = [];
+  final List<bool?> enableThinking = [];
   Future<void>? delayNextConversation;
   int allConversationsDeleted = 0;
 
@@ -6014,10 +6138,10 @@ final class _QueueFakeEngine {
           ).toJS).toJS,
         );
     }
-    return _conversation(preface);
+    return _conversation(preface, _readEnableThinking(config));
   }
 
-  JSObject _conversation(Object? preface) {
+  JSObject _conversation(Object? preface, bool? thinking) {
     _QueueFakeRun? run;
     final conversation = JSObject();
     if (textHistory) {
@@ -6031,6 +6155,7 @@ final class _QueueFakeEngine {
       ((JSString prompt) {
         final current = run = _QueueFakeRun(prompt.toDart);
         prefaces.add(preface);
+        enableThinking.add(thinking);
         runs.add(current);
         _started[runs.length - 1].complete(current);
         return _streamOf(current);

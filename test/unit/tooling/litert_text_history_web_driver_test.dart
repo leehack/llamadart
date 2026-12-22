@@ -112,6 +112,13 @@ void main() {
       'LITERT_TOOLS_INPUT',
     ),
     (
+      'thinking',
+      'chrome',
+      'chrome-webgpu',
+      'thinking',
+      'LITERT_THINKING_INPUT',
+    ),
+    (
       'truncation',
       'chrome',
       'chrome-webgpu',
@@ -141,6 +148,7 @@ void main() {
               'test',
               '-p',
               platform,
+              if (suite == 'thinking') ...['-r', 'expanded'],
               '--run-skipped',
               '-t',
               'local-only',
