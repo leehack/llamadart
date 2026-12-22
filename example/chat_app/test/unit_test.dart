@@ -2231,42 +2231,68 @@ void main() {
       );
     }, skip: !kIsWeb);
 
-    test(
-      'LiteRT Web preserves disabled thinking prefs and sends model defaults',
-      () async {
+    for (final (name, legacy, readsThinking) in [
+      ('text history', false, true),
+      ('legacy chat', true, true),
+      ('older preload', false, false),
+    ]) {
+      test('LiteRT Web thinking controls with $name', () async {
+        installLiteRtWebRuntimeFake();
+        addTearDown(restoreLiteRtWebRuntime);
+        liteRtWebFakeReadsThinking = readsThinking;
         const settings = ChatSettings(
           modelPath: 'https://example.com/model.litertlm',
+          gpuLayers: 0,
+          preferredBackend: GpuBackend.cpu,
           thinkingEnabled: false,
           thinkingBudgetTokens: 256,
         );
-        final engine = _ThinkingControlCaptureEngine()
-          ..loadedCapabilities = const LlamaEngineCapabilities(
-            isSupported: true,
-            runtime: LlamaRuntime.liteRtLm,
-            supportsMultiTurnChat: true,
-          );
-        final settingsService = MockSettingsService()..settings = settings;
         final customProvider = ChatProvider(
-          chatService: MockChatService(engine: engine),
-          settingsService: settingsService,
+          chatService: legacy
+              ? ChatService(engine: LlamaEngine(LlamaBackend()))
+              : ChatService(),
+          settingsService: MockSettingsService()..settings = settings,
           initialSettings: settings,
           enableWebModelPrefetch: false,
         );
         addTearDown(customProvider.dispose);
         await customProvider.loadModel();
-        expect(customProvider.thinkingControlsSupported, isFalse);
+        expect(customProvider.error, isNull);
+        final supportsThinkingOff = !legacy && readsThinking;
+        expect(customProvider.thinkingControlsSupported, supportsThinkingOff);
+        expect(customProvider.thinkingBudgetSupported, isFalse);
         expect(customProvider.settings.thinkingEnabled, isFalse);
         expect(customProvider.settings.thinkingBudgetTokens, 256);
+        liteRtWebFakeThinkingRequests.clear();
+
+        if (!supportsThinkingOff) {
+          liteRtWebFakeOutput = '<think>plan</think>ok';
+        }
         await customProvider.sendMessage('hello');
-        expect(engine.lastEnableThinking, isTrue);
-        expect(engine.lastTemplateKwargs, isNull);
-        expect(engine.lastParams?.thinkingBudget, isNull);
+        expect(liteRtWebFakeThinkingRequests, [
+          supportsThinkingOff ? false : null,
+        ]);
         expect(customProvider.messages.last.text, 'ok');
-        expect(customProvider.settings.thinkingEnabled, isFalse);
-        expect(customProvider.settings.thinkingBudgetTokens, 256);
-      },
-      skip: !kIsWeb,
-    );
+        if (!supportsThinkingOff) {
+          expect(customProvider.messages.last.thinkingText, 'plan');
+        }
+
+        if (supportsThinkingOff) {
+          liteRtWebFakeReadsThinking = false;
+          await customProvider.sendMessage('follow-up');
+          expect(liteRtWebFakeThinkingRequests, [false]);
+          expect(customProvider.messages.last.isInfo, isTrue);
+          expect(
+            customProvider.messages.last.text,
+            contains('runtime did not read thinkingConfig.enableThinking'),
+          );
+          customProvider.updateThinkingEnabled(true);
+          await customProvider.sendMessage('retry with defaults');
+          expect(liteRtWebFakeThinkingRequests, [false, null]);
+          expect(customProvider.messages.last.text, 'ok');
+        }
+      }, skip: !kIsWeb);
+    }
 
     test('native LiteRT preserves explicit thinking controls', () async {
       final engine = _ThinkingControlCaptureEngine()

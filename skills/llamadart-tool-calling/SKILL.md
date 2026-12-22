@@ -129,15 +129,15 @@ description: >-
 - LLM-jp-4.1 templates (`chat_format=llm-jp-harmony-v1`) stream GPT-OSS-style
   frames with tokenizer spaces; tool calls are parsed, and `parallelToolCalls`
   allows several per reply.
-- By hand, invoke through `tool.invoke(call.arguments)`, which wraps the
-  arguments in `ToolParams` for typed access; schema-factory tools validate them, and
-  throws `LlamaStateException` for a tool without a handler. Read required
-  arguments with `getRequired*`, which throws when one is missing. Catch errors
-  and return them to the model as the tool result rather than crashing the
-  loop.
-- Return results with a `LlamaChatRole.tool` message containing
-  `LlamaToolResultContent(id: call.id, name: ..., result: ...)`. `result` can
-  be any JSON-compatible value.
+- In a manual loop, `tool.invoke(call.arguments)` wraps arguments in
+  `ToolParams` and validates them for schema-factory tools. Use `getRequired*` for
+  required arguments. Catch errors, including `LlamaStateException` for a
+  missing handler, and return them to the model as tool results.
+- Return a `LlamaChatRole.tool` message with `LlamaToolResultContent`, the
+  call ID and name, and any JSON-compatible result.
+- llama.cpp chat templates that use `tojson` preserve decimal precision in
+  arguments and schemas. On the Web, `1.0` can render as `1` because JavaScript
+  numbers share one representation.
 - Do not attach image/audio parts to tool-role messages or alongside
   `LlamaToolResultContent`, even under a user/assistant role. `create` and
   `chatTemplate` throw `LlamaUnsupportedException` before rendering or

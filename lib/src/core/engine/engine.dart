@@ -2475,6 +2475,17 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             nativeRequiredToolConstraint: nativeRequiredToolConstraint,
             responseFormat: responseFormat,
           );
+          if (!enableThinking &&
+              const bool.fromEnvironment('dart.library.js_interop') &&
+              runtime == LlamaRuntime.liteRtLm &&
+              !plan.usesNativeChatGeneration) {
+            throw LlamaUnsupportedException(
+              'LiteRT-LM Web cannot apply enableThinking: false on the '
+              'legacy chat path. Use LlamaBackend.withTextHistory() or '
+              'LiteRtLmBackend.withTextHistory() with @litert-lm/core@0.21.0 '
+              'or later.',
+            );
+          }
           if (plan.usesNativeChatGeneration &&
               carriesToolResultContent(messages)) {
             throw LlamaUnsupportedException(
