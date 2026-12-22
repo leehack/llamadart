@@ -51,6 +51,30 @@ void main() {
     );
   });
 
+  test('keeps thought and incomplete tool markers out of visible text', () {
+    final format = ChatTemplateEngine.detectFormat(source);
+    const thought = '<|inner_prefix|>Check the forecast.<|inner_suffix|>';
+    for (final partial in ['<|tools_pre', '<|tools_prefix|>[{"weather"']) {
+      final parsed = ChatTemplateEngine.parse(
+        format.index,
+        '$thought$partial',
+        isPartial: true,
+      );
+      expect(parsed.reasoningContent, 'Check the forecast.');
+      expect(parsed.content, isEmpty);
+      expect(parsed.toolCalls, isEmpty);
+    }
+    final parsed = ChatTemplateEngine.parse(
+      format.index,
+      '$thought<|tools_prefix|>[{"weather":{"city":"Paris"}}]<|tools_suffix|>',
+    );
+    expect(parsed.reasoningContent, 'Check the forecast.');
+    expect(parsed.content, isEmpty);
+    final call = parsed.toolCalls.single.function!;
+    expect(call.name, 'weather');
+    expect(call.arguments, '{"city":"Paris"}');
+  });
+
   test('parses with the declared tools when no parser is given', () {
     final format = ChatTemplateEngine.detectFormat(source);
     final tools = [

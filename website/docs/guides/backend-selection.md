@@ -244,6 +244,12 @@ refuses a load, `ComputeDevice.gpu` throws `LlamaUnsupportedException` and
 `ComputeDevice.auto` falls back to CPU with a warning.
 See the [Android Vulkan driver check](../platforms/known-platform-issues#android).
 
+Selecting llama.cpp OpenCL on Adreno 750 throws `LlamaUnsupportedException`
+under both `ComputeDevice.auto` and `ComputeDevice.gpu`. The Adreno kernels
+can produce incorrect output on this GPU. Use the Android CPU default or
+set `ComputeDevice.cpu` explicitly.
+[llamadart-native#367](https://github.com/leehack/llamadart-native/issues/367).
+
 For llama.cpp on Google Tensor phones, start with `auto` (the Android CPU
 default) or `cpu`. Try Vulkan only if your own measurements on the target
 device and model justify it. The bundled llama.cpp OpenCL backend cannot use

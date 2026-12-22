@@ -139,6 +139,64 @@ LLAMADART_LFM3_VL_MODEL=/models/LFM3-VL-2B-Q4_K_M.gguf \
   --plain-name LFM3-VL-2B test/e2e/backends/lfm3_native_chat_e2e_test.dart
 ```
 
+## Native Apertus v1.5 text chat
+
+The [local-only Apertus suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/apertus15_native_chat_e2e_test.dart)
+uses the published
+[Apertus v1.5 8B Q4_K_M language GGUF at `8ed96d0d`](https://huggingface.co/faruk-zahiragic/Apertus-v1.5-8B-GGUF/blob/8ed96d0d225a8b706229692687b52bd519c4a8e8/apertus-v1.5-8b-Q4_K_M.gguf).
+The file is 5,656,804,512 bytes with SHA-256
+`e8ddf308abe64441725dcdbfc32e7c89f2b52b94e90f24c30236694f0a90eb8c`.
+The publisher identifies
+[Swiss AI source revision `0be762a6`](https://huggingface.co/swiss-ai/Apertus-v1.5-8B/tree/0be762a6a58dad2a3b3f71b2e0f46d34339fa836)
+and llama.cpp fork commit `442b0444168a0f72788b40a16c8289bd1eb217f5`.
+Its [conversion script](https://github.com/FarukZahiragic/apertus-local/blob/9d54095b76da80122e011f68040457b1f390f020/scripts/convert_quantize.sh)
+uses the following commands. The qualification used the published bytes.
+
+```bash
+python convert_hf_to_gguf.py "$source" --outtype f16 --outfile "$f16"
+llama-quantize --output-tensor-type q6_k --token-embedding-type q6_k \
+  "$f16" apertus-v1.5-8b-Q4_K_M.gguf Q4_K_M
+```
+
+The GGUF records `apertus`, 266,752 input tokens, a 131,072-token output
+head, and EOT/EOM IDs 68 and 72 for `<|assistant_end|>` and
+`<|tools_suffix|>`. Its embedded template has SHA-256
+`d23af2850029e9df88bb017e06e0c14a0462604588f1dbe4f519cdfac3e260e0`,
+matching the upstream template and the existing Dart fixture.
+
+The test compares the production Dart stream on
+[llamadart-native v1.2.0-2](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-2)
+with stock [llama-server b13368](https://github.com/ggml-org/llama.cpp/releases/tag/b13368).
+Both use llama.cpp `7b923e60af99239b876f33c192b736623ab573cf`. The macOS
+arm64 native archive SHA-256 is
+`f1f186bd64b13979c78c4148be6e9d74af2d84e500de8e1dacacf2ce4cd63d9b`.
+The paired runs use two decode and batch threads, a 2,048-token context,
+temperature 0, and seed 1. Dart emits the BOS in the rendered prompt.
+The server adds it at tokenization, yielding the same token IDs.
+
+All five cases passed on an M4 Max Mac (64 GiB, macOS 27.2.1 arm64),
+with CPU execution and again with Metal offload.
+The suite checks visible text and separate reasoning with thinking on and off,
+a streamed legacy tool envelope, both stop tokens, and output-vocabulary
+masking. In the masking case the image sentinel is accepted in the raw token
+prompt, has zero output probability, and remains unsampled under positive bias.
+Qualification covers this 8B text GGUF. The 70B checkpoint, other
+quantizations, canonical tool schemas, and browser execution remain
+unqualified. Apertus image and audio input are outside the pinned llama.cpp
+support. The [pinned bridge assets](../platforms/webgpu-bridge) at the time
+of this check contained the same upstream revision.
+
+Run from the repository root with the pinned SDK, the pinned GGUF and the
+matching `llama-server`. Repeat with `LLAMADART_APERTUS15_BACKEND=metal`
+on an Apple Silicon Mac.
+
+```bash
+LLAMADART_APERTUS15_MODEL=/models/apertus-v1.5-8b-Q4_K_M.gguf \
+  LLAMA_SERVER=/path/to/llama-server LLAMADART_APERTUS15_BACKEND=cpu \
+  TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only \
+  test/e2e/backends/apertus15_native_chat_e2e_test.dart
+```
+
 ## Native Inkling 2 Mini chat
 
 The [local-only Inkling 2 Mini suite](https://github.com/leehack/llamadart/blob/main/test/e2e/backends/inkling2_native_chat_e2e_test.dart)

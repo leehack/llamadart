@@ -241,11 +241,117 @@ abstract final class ImageModelHeaders {
     ('encoder.conv_in.weight', [128, 3, 3, 3]),
   ]);
 
+  /// The FLUX autoencoder as a GGUF (`pig_flux_vae_fp32-f16.gguf`): a 2D
+  /// first decoder convolution with its bias.
+  static final Uint8List fluxVaeGguf = ggufHeader(
+    tensors: [
+      ('decoder.conv_in.bias', [512]),
+      ('decoder.conv_in.weight', [3, 3, 16, 512]),
+      ('encoder.conv_in.weight', [3, 3, 3, 128]),
+    ],
+  );
+
   /// SDXL VAE (4 latent channels).
   static final Uint8List sdxlVae = safetensorsHeader([
     ('decoder.conv_in.weight', [512, 4, 3, 3]),
     ('encoder.conv_in.weight', [128, 3, 3, 3]),
     ('post_quant_conv.weight', [4, 4, 1, 1]),
+  ]);
+
+  /// Nucleus-Image Q5_1 GGUF diffusion transformer (16 latent channels in 2x2
+  /// patches), with the tensors stable-diffusion.cpp detects the family by;
+  /// its `proj_out` has no bias.
+  static final Uint8List nucleusImageDiffusion = ggufHeader(
+    tensors: [
+      ('img_in.weight', [64, 2048]),
+      ('proj_out.weight', [2048, 64]),
+      ('time_text_embed.timestep_embedder.linear_1.weight', [2048, 8192]),
+      ('transformer_blocks.0.img_mod.1.weight', [2048, 8192]),
+      ('transformer_blocks.3.img_mlp.experts.gate_up_proj', [2688, 2048, 64]),
+    ],
+  );
+
+  /// `Nucleus-Image-singlefile.safetensors`: the same transformer.
+  static final Uint8List nucleusImageDiffusionSafetensors = safetensorsHeader([
+    ('img_in.weight', [2048, 64]),
+    ('proj_out.weight', [64, 2048]),
+    ('time_text_embed.timestep_embedder.linear_1.weight', [8192, 2048]),
+    ('transformer_blocks.0.img_mod.1.weight', [8192, 2048]),
+    ('transformer_blocks.3.img_mlp.experts.gate_up_proj', [64, 2048, 2688]),
+  ]);
+
+  /// Qwen-Image 2.1 GGUF transformer: prefixed names, and a `proj_out` that
+  /// outputs one value per latent channel (64), not 2x2 patches.
+  static final Uint8List qwenImage21Diffusion = ggufHeader(
+    tensors: [
+      ('model.diffusion_model.img_in.weight', [64, 4096]),
+      ('model.diffusion_model.proj_out.weight', [4096, 64]),
+      (
+        'model.diffusion_model.time_text_embed.timestep_embedder.linear_1.weight',
+        [256, 4096],
+      ),
+      ('model.diffusion_model.txt_in.text_norm.weight', [4096]),
+      (
+        'model.diffusion_model.transformer_blocks.0.img_mlp.gate_up.weight',
+        [4096, 24576],
+      ),
+    ],
+  );
+
+  /// `qwen_image_vae.safetensors`, also the Wan 2.1 VAE layout (16 latent
+  /// channels): its first decoder convolution is 3D.
+  static final Uint8List qwenImageVae = safetensorsHeader([
+    ('conv2.weight', [16, 16, 1, 1, 1]),
+    ('decoder.conv1.bias', [384]),
+    ('decoder.conv1.weight', [384, 16, 3, 3, 3]),
+    ('encoder.conv1.weight', [96, 3, 3, 3, 3]),
+  ]);
+
+  /// The Qwen-Image VAE as a GGUF that keeps five dimensions
+  /// (`pig_qwen_image_vae_fp32-f16.gguf`).
+  static final Uint8List qwenImageVaeGguf = ggufHeader(
+    tensors: [
+      ('conv2.weight', [1, 1, 1, 16, 16]),
+      ('decoder.conv1.bias', [384]),
+      ('decoder.conv1.weight', [3, 3, 3, 16, 384]),
+      ('encoder.conv1.weight', [3, 3, 3, 3, 96]),
+    ],
+  );
+
+  /// The Qwen-Image VAE as stable-diffusion.cpp's converter writes it: the
+  /// input and output channels folded into the fourth dimension.
+  static final Uint8List qwenImageVaeFoldedGguf = ggufHeader(
+    tensors: [
+      ('conv2.weight', [1, 1, 1, 256]),
+      ('decoder.conv1.bias', [384]),
+      ('decoder.conv1.weight', [3, 3, 3, 6144]),
+      ('encoder.conv1.weight', [3, 3, 3, 288]),
+    ],
+  );
+
+  /// The Qwen-Image VAE in the Diffusers layout
+  /// (`vae/diffusion_pytorch_model.safetensors`).
+  static final Uint8List qwenImageVaeDiffusers = safetensorsHeader([
+    ('decoder.conv_in.bias', [384]),
+    ('decoder.conv_in.weight', [384, 16, 3, 3, 3]),
+    ('encoder.conv_in.weight', [96, 3, 3, 3, 3]),
+    ('post_quant_conv.weight', [16, 16, 1, 1, 1]),
+  ]);
+
+  /// `wan2.2_vae.safetensors` (48 latent channels).
+  static final Uint8List wan22Vae = safetensorsHeader([
+    ('conv2.weight', [48, 48, 1, 1, 1]),
+    ('decoder.conv1.bias', [1024]),
+    ('decoder.conv1.weight', [1024, 48, 3, 3, 3]),
+    ('encoder.conv1.weight', [160, 12, 3, 3, 3]),
+  ]);
+
+  /// `qwen_image_2.1_vae_bf16.safetensors` (64 latent channels).
+  static final Uint8List qwenImage21Vae = safetensorsHeader([
+    ('conv2.weight', [64, 64, 1, 1, 1]),
+    ('decoder.conv1.bias', [1152]),
+    ('decoder.conv1.weight', [1152, 64, 1, 3, 3]),
+    ('encoder.conv1.weight', [96, 4, 1, 3, 3]),
   ]);
 
   /// TAESD and TAESDXL (4 latent channels).
