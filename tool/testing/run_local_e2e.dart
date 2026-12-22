@@ -3658,6 +3658,33 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       },
     ),
     LocalE2eScenario(
+      name: 'chat-app-litert-usage',
+      group: LocalE2eScenarioGroup.flutterDevice,
+      description:
+          'Qualify native LiteRT-LM per-request usage with the pinned Gemma 4 '
+          'E2B model on CPU and Android GPU. Confirm OpenCL in the native '
+          'log. getBackendName() reports only the selected backend.',
+      requiresDevice: true,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.chatAppDir,
+          executable: 'flutter',
+          arguments: [
+            'test',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'integration_test/litert_lm_usage_e2e_test.dart',
+            '-d',
+            context.device,
+            if (context.modelPath != null)
+              '--dart-define=LITERT_LM_MODEL=${context.modelPath}',
+          ],
+          description: 'LiteRT-LM CPU and GPU usage E2E',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'chat-app-litert-read-only-bundle',
       group: LocalE2eScenarioGroup.flutterDevice,
       description:

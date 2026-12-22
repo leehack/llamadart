@@ -1773,6 +1773,23 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'per backend (cpu, gpu).',
   ),
   TestMatrixRow(
+    id: 'chat-app-litert-usage',
+    tier: 'targeted',
+    mode: 'local-only; device',
+    covers:
+        'LiteRT-LM native usage ABI with Gemma 4 E2B on CPU and GPU: '
+        'exact counts, history prefill, output cap, cancellation before '
+        'dispatch and after first text, and reset after each',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'chat-app-litert-usage --device <android> '
+        '--model-path <device-path-to-model.litertlm>',
+    useWhen:
+        'Changing native LiteRT-LM per-request usage or qualifying a pin. '
+        'Confirm OpenCL in the native log. getBackendName() reports only '
+        'the selected backend.',
+  ),
+  TestMatrixRow(
     id: 'chat-app-litert-reload-memory',
     tier: 'targeted',
     mode: 'local-only',

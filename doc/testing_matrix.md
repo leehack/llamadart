@@ -1650,6 +1650,58 @@ measure job duration after runner assignment. Both macOS shards must finish
 within 10 minutes, and each host shard may take up to two minutes longer than
 the longest Linux VM shard.
 
+## LiteRT-LM Android per-request usage
+
+`chat-app-litert-usage` exercises the published Android arm64 usage ABI with
+`gemma-4-E2B-it.litertlm` (2,588,147,712 bytes, SHA-256
+`181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c`). It runs
+CPU on macOS and explicit CPU and GPU cases on Android. The test checks usage
+on a completed turn, prompt counts with zero, one and two history pairs, a
+128-token output cap against visible retokenization, and cancellation before
+dispatch and after first text. The first case counts emitted chunks and checks
+that they carry no text or usage and that native counters are unavailable. The
+second checks the cancelled operation and its measured usage against the same
+prompt's uncancelled turn. Each case resets the session and checks usage on a
+new turn with empty history.
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario chat-app-litert-usage \
+  --device <android> --model-path <device-path-to-model.litertlm> --dry-run
+```
+
+For exact-artifact qualification, follow the
+[DDP procedure](cross_platform_validation.md#developer-device-platform-setup-submission-and-collection).
+Build debug instrumentation for `integration_test/litert_lm_usage_e2e_test.dart`
+from `example/chat_app`. Use `LLAMADART_ANDROID_QUALIFICATION_STAGE` with an
+empty staging directory to preserve the shipped native libraries in the app
+APK. Compare the APK's arm64 `libLiteRtLm.so` and `libwebgpu_dawn.so` digests
+with the published archive before submitting. Omit the `LITERT_LM_MODEL`
+define for DDP and submit the matched APK pair using `MainActivityTest`.
+Push the model to `/data/local/tmp/llamadart-validation-model.litertlm` and
+pass `validationStageModelName`, `validationStageModelSha256` and
+`validationStageModelBytes` as instrumentation options. Instrumentation
+copies the model to the app's files directory and the Dart test checks its
+digest before opening it.
+
+Retain the APK and library digests, the DDP session and the raw Android logs.
+Grade the `LITERT_USAGE` records for each requested backend and confirm OpenCL
+in the native log. `getBackendName()` reports only the selected backend.
+
+The `v0.21.0-3` Device Run session passed on Pixel 9 Pro (`caiman-35`),
+Galaxy S24 (`e1q-36`) and Pixel 11 Pro (`grizzly-37`) on CPU and hardware
+OpenCL. The native logs confirmed OpenCL on all three phones. Across six
+device/backend pairs, 42 of 48 records reported native usage. The six
+pre-dispatch cancellations each emitted one empty terminal chunk with no usage
+or native performance counters. After first text, each cancelled turn
+reported 25 prompt tokens, 4 sampled completion tokens, 1 visible token and
+positive time to first text. Both resets returned to 23 prompt tokens and one
+completion token. The APK used llamadart source
+`707362118e6708dd42262cb6d7de4ec5dfb82eb6` and matched the
+published Android arm64 archive (SHA-256
+`4c19d39846d246237ed86fd4407b283076d444d48d56f5bd66a95203c28a1af2`) for both
+`libLiteRtLm.so` and `libwebgpu_dawn.so`.
+[Google Device Run receipt](https://console.cloud.google.com/storage/browser/llamadart-cuda-qa-20260916-devicerun/automation/sessions/session-89faade6-d425-43f4-877f-7d70af3b67cc/).
+
 ## LiteRT-LM Web text history
 
 `litert-lm-web-text-history` serves an existing local model on loopback port
