@@ -301,6 +301,7 @@ void runLiteRtLmWorkerForTesting(
             final supported = await service.probeNativeToolCallConstraints(
               tools: message.tools,
               toolChoice: message.toolChoice,
+              turn: message.turn,
             );
             message.sendPort.send(
               LiteRtLmToolConstraintProbeResponse(supported: supported),

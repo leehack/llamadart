@@ -93,6 +93,7 @@ final class _V1ToolConstraints {
     'litert_lm_conversation_optional_args_set_tool_choice',
     'litert_lm_conversation_optional_args_create',
     'litert_lm_conversation_optional_args_delete',
+    LiteRtLmLastError.clearSymbol,
   ];
 
   String? _unsupportedReason() {
@@ -148,18 +149,23 @@ final class _V1ToolConstraints {
     final toolsPtr = toolsJson.toNativeUtf8(allocator: calloc);
     final choicePtr =
         toolChoiceJson?.toNativeUtf8(allocator: calloc) ?? nullptr;
-    final int status;
+    final bool result;
     try {
-      status = runtime._library
+      final status = runtime._library
           .lookupFunction<_ToolConstraintProbeN, _ToolConstraintProbeD>(
             'litert_lm_native_probe_tool_call_constraint',
           )(runtime._engine, toolsPtr, choicePtr);
+      result = status == 0;
+      if (!result) {
+        // The probe's thread-local error must not leak into a later failure.
+        runtime._library.lookupFunction<Void Function(), void Function()>(
+          LiteRtLmLastError.clearSymbol,
+        )();
+      }
     } finally {
       calloc.free(toolsPtr);
       if (choicePtr != nullptr) calloc.free(choicePtr);
     }
-    // Never read or surface native probe error strings; they can carry paths.
-    final result = status == 0;
     runtime._toolConstraintProbeCache[key] = result;
     return result;
   }

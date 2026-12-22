@@ -13,6 +13,7 @@ import 'package:llamadart/llamadart.dart' as api;
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_bundle_template.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_backend.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_cache.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_model_link.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_embedding.dart';
@@ -27,6 +28,7 @@ import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
 import 'package:llamadart/src/backends/litert_lm/worker.dart';
+import 'package:llamadart/src/backends/native/native_backend.dart';
 import 'package:llamadart/src/core/engine/chat_completion_stream_parser.dart';
 import 'package:llamadart/src/core/engine/chat_template_renderer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -72,6 +74,37 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  final nonDefaultTurns = [
+    (
+      mode: 'speculative',
+      messages: const [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Say hello'),
+      ],
+      params: const GenerationParams(maxTokens: 32, speculativeDecoding: true),
+      visionBackend: null,
+      audioBackend: null,
+    ),
+    for (final vision in [true, false])
+      (
+        mode: vision ? 'vision' : 'audio',
+        messages: [
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [
+              const LlamaTextContent('Describe'),
+              if (vision)
+                LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3]))
+              else
+                LlamaAudioContent(bytes: Uint8List.fromList([1, 2, 3])),
+            ],
+          ),
+        ],
+        params: const GenerationParams(maxTokens: 32),
+        visionBackend: vision ? 'cpu' : null,
+        audioBackend: vision ? null : 'cpu',
+      ),
+  ];
 
   group('native JSON Schema admission', () {
     const params = ModelParams(liteRtLmBackend: LiteRtLmBackendPreference.cpu);
@@ -552,6 +585,75 @@ void main() {
       );
       expect(service.supportsJsonSchemaChatThinking, isTrue);
       expect(client.lastExtraContext?['enable_thinking'], isTrue);
+    });
+
+    _FakeLiteRtLmRuntimeClient freshSchemaClient() =>
+        client = _FakeLiteRtLmRuntimeClient()
+          ..jsonSchemaSupport = true
+          ..jsonSchemaThinking = true
+          ..finishReason = LiteRtLmFinishReason.stop;
+
+    Future<void> runNonDefaultTurn(
+      int context,
+      List<LlamaChatMessage> messages,
+      GenerationParams generation,
+    ) async {
+      final turn = service.generateChat(context, messages, generation).toList();
+      turn.ignore();
+      await client.generateStarted.future;
+      client.generated.add('A');
+      await client.generated.close();
+      await turn;
+    }
+
+    for (final turn in nonDefaultTurns) {
+      test('schema turn after capabilities on the ${turn.mode} engine '
+          're-admits the text-only client', () async {
+        final context = await load('gemma-4-E2B-it.litertlm');
+        final active = client;
+        await runNonDefaultTurn(context, turn.messages, turn.params);
+        final textClient = freshSchemaClient();
+
+        await service.prepareJsonSchemaChat();
+        expect(active.lastJsonSchemaConfig, isTrue);
+        expect(textClient.lastSpeculativeDecoding, isNull);
+        expect(service.supportsJsonSchemaChatThinking, isTrue);
+
+        expect(
+          await generate(
+            context,
+            enableThinking: true,
+            whileRunning: () => textClient.generated.add('{}'),
+          ),
+          [utf8.encode('{}')],
+        );
+        expect(textClient.lastSpeculativeDecoding, isFalse);
+        expect(textClient.lastVisionBackend, isNull);
+        expect(textClient.lastAudioBackend, isNull);
+        expect(textClient.lastJsonSchemaConfig, isTrue);
+        expect(textClient.lastExtraContext?['enable_thinking'], isTrue);
+        expect(service.supportsJsonSchemaChatThinking, isTrue);
+      });
+    }
+
+    test('Gemma 4 thinking is re-admitted after an audio turn recreates the '
+        'client', () async {
+      final context = await load('gemma-4-E2B-it.litertlm');
+      await service.prepareJsonSchemaChat();
+      final turn = nonDefaultTurns.singleWhere((turn) => turn.mode == 'audio');
+      final audioClient = freshSchemaClient();
+      await runNonDefaultTurn(context, turn.messages, turn.params);
+      expect(audioClient.lastAudioBackend, 'cpu');
+      expect(service.supportsJsonSchemaChatThinking, isFalse);
+
+      final textClient = freshSchemaClient();
+      await generate(
+        context,
+        enableThinking: true,
+        whileRunning: () => textClient.generated.add('{}'),
+      );
+      expect(service.supportsJsonSchemaChatThinking, isTrue);
+      expect(textClient.lastExtraContext?['enable_thinking'], isTrue);
     });
 
     test('maxTokens 0 ignores a stale finish reason', () async {
@@ -10889,6 +10991,217 @@ void main() {
       ],
     ).toJson();
 
+    for (final turn in nonDefaultTurns) {
+      test('capabilities keeps the active ${turn.mode} engine', () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+          jsonSchemaSupport: true,
+        );
+        final handshake = ReceivePort();
+        addTearDown(handshake.close);
+        runLiteRtLmWorkerForTesting(
+          handshake.sendPort,
+          LiteRtLmService(
+            runtimeClientFactory: () => fake,
+            jsonSchemaQualifiedBackends: () => {'cpu'},
+          ),
+          exitOnDispose: false,
+        );
+        final worker = await handshake.first as SendPort;
+        final engine = api.LlamaEngine(
+          NativeAutoBackend(
+            liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+          ),
+        );
+        addTearDown(engine.dispose);
+        await engine.loadModel(
+          (await modelFile.copy(
+            '${tempDir.path}/gemma-4-E2B-it.litertlm',
+          )).path,
+          modelParams: const ModelParams(device: ComputeDevice.cpu),
+        );
+
+        await engine.create(turn.messages, params: turn.params).drain<void>();
+        final capabilities = await engine.capabilities;
+        expect(capabilities.supportsStructuredOutput, isTrue);
+        expect(capabilities.supportsConstrainedToolCalling, isTrue);
+        await engine.create(turn.messages, params: turn.params).drain<void>();
+
+        expect(fake.engineInits, [
+          (turn.params.isSpeculativeDecodingEnabled, turn.visionBackend),
+        ]);
+        expect(fake.lastAudioBackend, turn.audioBackend);
+      });
+    }
+
+    for (final configuration in ['speculation', 'vision', 'audio']) {
+      test('first required turn uses one $configuration engine', () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        final handshake = ReceivePort();
+        addTearDown(handshake.close);
+        runLiteRtLmWorkerForTesting(
+          handshake.sendPort,
+          service,
+          exitOnDispose: false,
+        );
+        final worker = await handshake.first as SendPort;
+        final engine = api.LlamaEngine(
+          NativeAutoBackend(
+            liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+          ),
+        );
+        addTearDown(engine.dispose);
+        await engine.loadModel(
+          (await modelFile.copy('${tempDir.path}/Gemma4-E2B.litertlm')).path,
+          modelParams: const ModelParams(device: ComputeDevice.cpu),
+        );
+        expect(fake.engineInits, isEmpty);
+
+        await engine
+            .create(
+              [
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.user,
+                  content: [
+                    const LlamaTextContent('Set mode'),
+                    if (configuration == 'vision')
+                      LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+                    if (configuration == 'audio')
+                      LlamaAudioContent(bytes: Uint8List.fromList([1, 2, 3])),
+                  ],
+                ),
+              ],
+              params: GenerationParams(
+                maxTokens: 32,
+                speculativeDecoding: configuration == 'speculation',
+              ),
+              tools: [
+                ToolDefinition(
+                  name: 'set_mode',
+                  description: 'Sets mode.',
+                  parameters: const [],
+                ),
+              ],
+              toolChoice: ToolChoice.required,
+            )
+            .drain<void>();
+
+        expect(fake.probes, hasLength(2));
+        expect(fake.sentToolChoices.single, '"required"');
+        expect(fake.engineInits, [
+          (
+            configuration == 'speculation',
+            configuration == 'vision' ? 'cpu' : null,
+          ),
+        ]);
+        expect(fake.lastAudioBackend, configuration == 'audio' ? 'cpu' : null);
+      });
+    }
+
+    for (final (mode, missing) in [
+      ('speculative', 'speculative decoding drafter'),
+      ('vision', 'image encoder'),
+      ('text', null),
+    ]) {
+      test(
+        'required turn reports $mode probe build failure and recovers',
+        () async {
+          const textMessages = [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ];
+          final turn = missing == null
+              ? null
+              : nonDefaultTurns.singleWhere((turn) => turn.mode == mode);
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          )..initializeError = StateError('runtime failed');
+          final handshake = ReceivePort();
+          addTearDown(handshake.close);
+          runLiteRtLmWorkerForTesting(
+            handshake.sendPort,
+            LiteRtLmService(runtimeClientFactory: () => fake),
+            exitOnDispose: false,
+          );
+          final worker = await handshake.first as SendPort;
+          final engine = api.LlamaEngine(
+            NativeAutoBackend(
+              liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+            ),
+          );
+          addTearDown(engine.dispose);
+          await engine.loadModel(
+            (await modelFile.copy('${tempDir.path}/Gemma4-E2B.litertlm')).path,
+            modelParams: const ModelParams(device: ComputeDevice.cpu),
+          );
+
+          Future<void> requiredTurn(
+            List<LlamaChatMessage> messages,
+            GenerationParams params,
+          ) => engine
+              .create(
+                messages,
+                params: params,
+                tools: [
+                  ToolDefinition(
+                    name: 'set_mode',
+                    description: 'Sets mode.',
+                    parameters: const [],
+                  ),
+                ],
+                toolChoice: ToolChoice.required,
+              )
+              .drain<void>();
+
+          const textParams = GenerationParams(maxTokens: 32);
+          await expectLater(
+            requiredTurn(
+              turn?.messages ?? textMessages,
+              turn?.params ?? textParams,
+            ),
+            throwsA(
+              missing == null
+                  ? isA<StateError>().having(
+                      (error) => error.message,
+                      'message',
+                      'runtime failed',
+                    )
+                  : isA<api.LlamaUnsupportedException>().having(
+                      (error) => error.message,
+                      'message',
+                      allOf(
+                        contains('declares no $missing'),
+                        contains('Runtime error: Bad state: runtime failed'),
+                      ),
+                    ),
+            ),
+          );
+          expect(fake.engineInits, [
+            (mode == 'speculative', turn?.visionBackend),
+          ]);
+          expect(fake.probes, isEmpty);
+          expect(fake.sentToolChoices, isEmpty);
+
+          fake.initializeError = null;
+          await requiredTurn(textMessages, textParams);
+          await requiredTurn(textMessages, textParams);
+          expect(fake.engineInits, [
+            (mode == 'speculative', turn?.visionBackend),
+            (false, null),
+          ]);
+          expect(fake.sentToolChoices, ['"required"', '"required"']);
+        },
+      );
+    }
+
     test(
       'required enables constraints only on the seeded conversation',
       () async {
@@ -13215,12 +13528,16 @@ final class _ToolConstraintRuntimeClient
     required this.probeSupported,
     required this.probeAnswer,
     this.rendersMessages = false,
+    this.jsonSchemaSupport = false,
   });
 
   final bool probeSupported;
   final bool probeAnswer;
   final bool rendersMessages;
+  final bool jsonSchemaSupport;
+  StateError? initializeError;
   final List<(bool, String?)> engineInits = [];
+  String? lastAudioBackend;
   final List<(String, String?)> probes = [];
   final List<bool> conversationConstraints = [];
   final List<String?> sentToolChoices = [];
@@ -13247,7 +13564,7 @@ final class _ToolConstraintRuntimeClient
   bool get supportsThinkingBudget => false;
 
   @override
-  bool get supportsJsonSchemaConstraints => false;
+  bool get supportsJsonSchemaConstraints => jsonSchemaSupport;
 
   @override
   bool get supportsJsonSchemaThinking => false;
@@ -13303,6 +13620,8 @@ final class _ToolConstraintRuntimeClient
     List<String>? selectedSignatures,
   }) async {
     engineInits.add((speculativeDecoding, visionBackend));
+    if (initializeError case final error?) throw error;
+    lastAudioBackend = audioBackend;
   }
 
   @override
