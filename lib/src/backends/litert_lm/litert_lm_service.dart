@@ -1066,10 +1066,7 @@ class LiteRtLmService {
         speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
       );
       if (explanation == null) rethrow;
-      Error.throwWithStackTrace(
-        LlamaUnsupportedException(explanation),
-        stackTrace,
-      );
+      Error.throwWithStackTrace(UnsupportedError(explanation), stackTrace);
     }
     if (_cancelRequested) return false;
     return _probeToolConstraints(client, toolsJson, toolChoiceJson);

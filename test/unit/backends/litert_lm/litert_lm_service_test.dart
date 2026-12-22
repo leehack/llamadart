@@ -11175,10 +11175,17 @@ void main() {
       });
     }
 
-    for (final (mode, missing) in [
-      ('speculative', 'speculative decoding drafter'),
-      ('vision', 'image encoder'),
-      ('text', null),
+    for (final (mode, missing, error) in [
+      (
+        'speculative',
+        'speculative decoding drafter',
+        StateError('runtime failed'),
+      ),
+      ('vision', 'image encoder', StateError('runtime failed')),
+      ('audio', 'audio encoder', StateError('runtime failed')),
+      ('state error', null, StateError('runtime failed')),
+      ('argument error', null, ArgumentError('runtime failed')),
+      ('unsupported error', null, UnsupportedError('runtime failed')),
     ]) {
       test(
         'required turn reports $mode probe build failure and recovers',
@@ -11195,7 +11202,7 @@ void main() {
           final fake = _ToolConstraintRuntimeClient(
             probeSupported: true,
             probeAnswer: true,
-          )..initializeError = StateError('runtime failed');
+          )..initializeError = error;
           final handshake = ReceivePort();
           addTearDown(handshake.close);
           runLiteRtLmWorkerForTesting(
@@ -11240,20 +11247,29 @@ void main() {
               turn?.params ?? textParams,
             ),
             throwsA(
-              missing == null
-                  ? isA<StateError>().having(
+              missing != null || error is UnsupportedError
+                  ? isA<api.LlamaUnsupportedException>().having(
                       (error) => error.message,
                       'message',
-                      'runtime failed',
+                      allOf([
+                        startsWith(
+                          'Native chat generation is not supported by the active backend: ',
+                        ),
+                        if (missing != null) contains('declares no $missing'),
+                        contains('runtime failed'),
+                      ]),
                     )
-                  : isA<api.LlamaUnsupportedException>().having(
-                      (error) => error.message,
-                      'message',
-                      allOf(
-                        contains('declares no $missing'),
-                        contains('Runtime error: Bad state: runtime failed'),
-                      ),
-                    ),
+                  : isA<api.LlamaInferenceException>()
+                        .having(
+                          (error) => error.message,
+                          'message',
+                          'Native chat generation failed',
+                        )
+                        .having(
+                          (error) => error.details.runtimeType,
+                          'cause',
+                          error.runtimeType,
+                        ),
             ),
           );
           expect(fake.engineInits, [
@@ -13609,7 +13625,7 @@ final class _ToolConstraintRuntimeClient
   bool modelLacksToolConstraints;
   final bool rendersMessages;
   final bool jsonSchemaSupport;
-  StateError? initializeError;
+  Object? initializeError;
   final List<(bool, String?)> engineInits = [];
   String? lastAudioBackend;
   final List<(String, String?)> probes = [];
