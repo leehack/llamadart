@@ -276,7 +276,8 @@ Future<void> printBrowserSetupReport() async {
   request to disable thinking on templates that honor `enable_thinking`.
   Omitted or true uses the bundle default. This requires
   `@litert-lm/core@0.21.0` or later and throws `LlamaUnsupportedException`
-  if the loaded runtime ignores the config.
+  if the loaded runtime ignores the config. Legacy LiteRT-LM Web chat also
+  throws for `enableThinking: false`. Use a text-history factory to send it.
   It rejects media parts, grammar, `penalty`, `minP`, `presencePenalty`,
   `thinkingBudget` and `ignoreEos`. The Web runtime exposes no bundle
   channel markers to admit a thinking budget. Ordinary generation honors

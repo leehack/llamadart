@@ -174,6 +174,71 @@ void main() {
     Matcher unsupported(String message) => isA<LlamaUnsupportedException>()
         .having((error) => error.message, 'message', contains(message));
 
+    test('legacy chat refuses false before starting a conversation', () async {
+      final configs = <JSObject>[];
+      _installFakeEngine(
+        chunks: [_messageChunk('ok')],
+        onCreateConversation: configs.add,
+      );
+      final engine = LlamaEngine(spi.LlamaBackend());
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      configs.clear();
+
+      await expectLater(
+        engine.create(messages, enableThinking: false),
+        emitsError(unsupported('LlamaBackend.withTextHistory()')),
+      );
+      expect(configs, isEmpty);
+      expect((await engine.complete(messages)).text, 'ok');
+      expect(
+        (await engine.complete(messages, enableThinking: true)).text,
+        'ok',
+      );
+      expect(configs.map((config) => config.has('thinkingConfig')), [
+        false,
+        false,
+      ]);
+    });
+
+    for (final textHistory in [false, true]) {
+      test(
+        'budget refusal names a supported chat path (textHistory: $textHistory)',
+        () async {
+          final configs = <JSObject>[];
+          _installFakeEngine(
+            textHistory: textHistory,
+            chunks: [_messageChunk('ok')],
+            onCreateConversation: configs.add,
+          );
+          final engine = LlamaEngine(
+            textHistory
+                ? spi.LlamaBackend.withTextHistory()
+                : spi.LlamaBackend(),
+          );
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.litertlm');
+          configs.clear();
+          const params = GenerationParams(
+            thinkingBudget: ThinkingBudget(maxTokens: 16),
+          );
+
+          for (final stream in [
+            engine.generate('hi', params: params),
+            engine.create(messages, params: params),
+          ]) {
+            await expectLater(
+              stream,
+              emitsError(
+                unsupported('chat with LlamaBackend.withTextHistory()'),
+              ),
+            );
+          }
+          expect(configs, isEmpty);
+        },
+      );
+    }
+
     test(
       'omitted and true send no thinking config, false is forwarded',
       () async {
@@ -352,30 +417,18 @@ void main() {
       addTearDown(engine.dispose);
       await engine.loadModelFromUrl('model.litertlm');
       expect((await engine.capabilities).supportsMultiTurnChat, isFalse);
-      final chunks = await engine
-          .create(
-            const [
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.system,
-                text: 'old system',
-              ),
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.user,
-                text: 'old user',
-              ),
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.assistant,
-                text: 'old answer',
-              ),
-              LlamaChatMessage.fromText(
-                role: LlamaChatRole.user,
-                text: 'latest',
-              ),
-            ],
-            enableThinking: false,
-            chatTemplateKwargs: const {'enable_thinking': false},
-          )
-          .toList();
+      final chunks = await engine.create(const [
+        LlamaChatMessage.fromText(
+          role: LlamaChatRole.system,
+          text: 'old system',
+        ),
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'old user'),
+        LlamaChatMessage.fromText(
+          role: LlamaChatRole.assistant,
+          text: 'old answer',
+        ),
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'latest'),
+      ]).toList();
       expect(chunks.map((chunk) => chunk.text).join(), 'legacy');
       expect(prompts, ['latest']);
       expect(prefaces, [null]);

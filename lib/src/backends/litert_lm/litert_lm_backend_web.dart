@@ -1869,8 +1869,10 @@ class LiteRtLmBackend
       throw LlamaUnsupportedException(
         'LiteRT-LM Web cannot apply GenerationParams.thinkingBudget: '
         '@litert-lm/core@0.21.0 cannot verify the loaded bundle declares '
-        'usable thinking channel markers. Use enableThinking: false or '
-        'native LiteRT-LM with a bundle that declares a thinking channel.',
+        'usable thinking channel markers. To turn thinking off, pass '
+        'enableThinking: false to chat with LlamaBackend.withTextHistory() '
+        'or LiteRtLmBackend.withTextHistory(). For a budget, use native '
+        'LiteRT-LM with a bundle that declares a thinking channel.',
       );
     }
     const defaults = GenerationParams();
