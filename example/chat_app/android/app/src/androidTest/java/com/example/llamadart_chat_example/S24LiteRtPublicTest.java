@@ -19,12 +19,49 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import org.json.JSONObject;
+import org.junit.Assume;
+import org.junit.AssumptionViolatedException;
 import org.junit.Rule;
+import org.junit.runner.Description;
+import org.junit.runner.Runner;
 import org.junit.runner.RunWith;
+import org.junit.runner.notification.Failure;
+import org.junit.runner.notification.RunNotifier;
 
 /** Separate class: a frozen Test Lab submission must select only this target. */
-@RunWith(FlutterTestRunner.class)
+@RunWith(S24LiteRtPublicTest.QualificationRunner.class)
 public class S24LiteRtPublicTest {
+    public static final class QualificationRunner extends Runner {
+        private final FlutterTestRunner delegate;
+        private final Description description;
+
+        public QualificationRunner(Class<?> testClass) {
+            Bundle args = InstrumentationRegistry.getArguments();
+            // FlutterTestRunner wraps constructor exceptions as initialization failures.
+            delegate = args.containsKey("qualificationMode") ? new FlutterTestRunner(testClass) : null;
+            description = delegate != null ? delegate.getDescription()
+                : Description.createTestDescription(testClass, "Flutter Tests");
+        }
+
+        @Override
+        public Description getDescription() {
+            return description;
+        }
+
+        @Override
+        public void run(RunNotifier notifier) {
+            try {
+                Assume.assumeTrue("S24 qualification mode was not supplied", delegate != null);
+            } catch (AssumptionViolatedException skipped) {
+                notifier.fireTestStarted(description);
+                notifier.fireTestAssumptionFailed(new Failure(description, skipped));
+                notifier.fireTestFinished(description);
+                return;
+            }
+            delegate.run(notifier);
+        }
+    }
+
     public S24LiteRtPublicTest() throws Exception {
         Bundle args = InstrumentationRegistry.getArguments();
         if (!"s24-litert-public-v1".equals(args.getString("qualificationMode"))) {
