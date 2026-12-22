@@ -11586,6 +11586,16 @@ void main() {
       },
     );
 
+    Future<bool> probeRequired(
+      LiteRtLmService service, {
+      GenerationParams params = const GenerationParams(),
+      int? maxNumImages,
+    }) => service.probeNativeToolCallConstraints(
+      tools: [validTool],
+      toolChoice: ToolChoice.required,
+      turn: (params: params, maxNumImages: maxNumImages, enableAudio: false),
+    );
+
     test(
       'required retries after an admission and recovery cache failure',
       () async {
@@ -11600,11 +11610,8 @@ void main() {
           const ModelParams(device: ComputeDevice.cpu),
         );
         const params = GenerationParams(maxTokens: 32);
-        Future<bool> probe() => service.probeNativeToolCallConstraints(
-          tools: [validTool],
-          toolChoice: ToolChoice.required,
-          turn: (params: params, maxNumImages: null, enableAudio: false),
-        );
+        Future<bool> probe([GenerationParams turnParams = params]) =>
+            probeRequired(service, params: turnParams);
 
         fake.initializeError = LiteRtLmEngineCreateError('initial cache error');
         await expectLater(probe(), throwsA(isA<LlamaModelException>()));
@@ -11623,9 +11630,171 @@ void main() {
         );
         fake.initializeError = null;
 
-        expect(await probe(), isTrue);
-        expect(await probe(), isTrue);
-        expect(fake.engineInits, [(false, null), (false, null), (false, null)]);
+        const speculative = GenerationParams(speculativeDecoding: true);
+        expect(await probe(speculative), isTrue);
+        expect(await probe(speculative), isTrue);
+        expect(fake.engineInits, [(false, null), (false, null), (true, null)]);
+      },
+    );
+
+    test(
+      'required recovery restores the last working image settings',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        addTearDown(service.dispose);
+        const load = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(modelFile.path, load);
+        final context = service.createContext(model, load);
+        const plain = GenerationParams();
+        final image = LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3]));
+        await service.generateChat(context, [
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [image, image, const LlamaTextContent('Set mode')],
+          ),
+        ], plain).drain<void>();
+        expect(fake.engineImageLimits, [2]);
+        service.cancelGeneration();
+
+        fake.initializeError = LiteRtLmEngineCreateError('text build failed');
+        await expectLater(
+          probeRequired(service),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              contains('text build failed'),
+            ),
+          ),
+        );
+        expect(fake.probes, isEmpty);
+
+        fake.initializeError = null;
+        expect(await probeRequired(service), isTrue);
+        expect(fake.engineInits, [
+          (false, 'cpu'),
+          (false, null),
+          (false, 'cpu'),
+          (false, null),
+        ]);
+        expect(fake.engineImageLimits, [2, null, 2, null]);
+        expect(fake.probes, hasLength(2));
+      },
+    );
+
+    for (final previousImageCount in [null, 1]) {
+      test(
+        'required probe rebuilds for image count $previousImageCount to 2',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          );
+          final service = LiteRtLmService(runtimeClientFactory: () => fake);
+          addTearDown(service.dispose);
+          await service.loadModel(
+            modelFile.path,
+            const ModelParams(device: ComputeDevice.cpu),
+          );
+          Future<bool> probe(int? maxNumImages) =>
+              probeRequired(service, maxNumImages: maxNumImages);
+
+          expect(await probe(previousImageCount), isTrue);
+          expect(await probe(2), isTrue);
+          expect(fake.engineInits, [
+            (false, previousImageCount == null ? null : 'cpu'),
+            (false, 'cpu'),
+          ]);
+          expect(fake.engineImageLimits, [previousImageCount, 2]);
+          expect(fake.probes, hasLength(3));
+        },
+      );
+    }
+
+    test('replacing the model drops pending required recovery', () async {
+      final fake =
+          _ToolConstraintRuntimeClient(probeSupported: true, probeAnswer: true)
+            ..initializeError = LiteRtLmEngineCreateError(
+              'first model build failed',
+            );
+      final service = LiteRtLmService(runtimeClientFactory: () => fake);
+      addTearDown(service.dispose);
+      const load = ModelParams(device: ComputeDevice.cpu);
+      await service.loadModel(modelFile.path, load);
+      Future<bool> probe() => probeRequired(
+        service,
+        params: const GenerationParams(speculativeDecoding: true),
+      );
+
+      await expectLater(
+        probe(),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (error) => error.message,
+            'message',
+            contains('first model build failed'),
+          ),
+        ),
+      );
+      final replacement = await modelFile.copy(
+        '${tempDir.path}/replacement.litertlm',
+      );
+      await service.loadModel(replacement.path, load);
+      fake.initializeError = null;
+      expect(await probe(), isTrue);
+      expect(fake.engineInits, [(true, null), (true, null)]);
+    });
+
+    test(
+      'required retries its requested settings after a recovery lock fails',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        )..initializeError = LiteRtLmEngineCreateError('first build failed');
+        final lockError = StateError('recovery cache lock failed');
+        var failLock = false;
+        final service = LiteRtLmService(
+          runtimeClientFactory: () => fake,
+          cacheCreationLocker: (path, {required throwIfCancelled}) async {
+            if (failLock) throw lockError;
+            return acquireModelCacheEntryLock(
+              path,
+              throwIfCancelled: throwIfCancelled,
+            );
+          },
+        );
+        addTearDown(service.dispose);
+        await service.loadModel(
+          modelFile.path,
+          ModelParams(
+            device: ComputeDevice.cpu,
+            liteRtLmCacheDir: tempDir.path,
+          ),
+        );
+        await expectLater(
+          probeRequired(service),
+          throwsA(isA<LlamaModelException>()),
+        );
+
+        failLock = true;
+        await expectLater(probeRequired(service), throwsA(same(lockError)));
+        expect(fake.engineInits, [(false, null)]);
+
+        failLock = false;
+        fake.initializeError = null;
+        expect(
+          await probeRequired(
+            service,
+            params: const GenerationParams(speculativeDecoding: true),
+          ),
+          isTrue,
+        );
+        expect(fake.engineInits, [(false, null), (true, null)]);
       },
     );
 
@@ -11681,6 +11850,7 @@ void main() {
       test(
         'mixed turn sequences with processor support $supportsTools',
         () async {
+          var failedBuilds = 0;
           for (var seed = 0; seed < 12; seed++) {
             final random = Random(seed);
             final fake = _ToolConstraintRuntimeClient(
@@ -11695,29 +11865,27 @@ void main() {
             const text = LlamaTextContent('Set mode');
             var live = false;
             var cancelBuild = false;
-            fake.onDispose = () => live = false;
+            (bool, bool)? engineSettings;
+            fake.onDispose = () {
+              live = false;
+              engineSettings = null;
+            };
             fake.beforeInitialize = () async {
               expect(live, isFalse, reason: 'seed $seed');
               live = true;
+              final (speculate, vision) = fake.engineInits.last;
+              if (fake.initializeError == null) {
+                engineSettings = (speculate, vision != null);
+              } else {
+                failedBuilds++;
+              }
               if (cancelBuild) service.cancelToolConstraintProbe();
             };
 
-            Future<bool> requiredTurn(GenerationParams params) =>
-                service.probeNativeToolCallConstraints(
-                  tools: [validTool],
-                  toolChoice: ToolChoice.required,
-                  turn: (
-                    params: params,
-                    maxNumImages: null,
-                    enableAudio: false,
-                  ),
-                );
-
             var refused = false;
-            (bool, bool)? engineSettings;
             try {
               for (var step = 0; step < 24; step++) {
-                final action = random.nextInt(5);
+                final action = random.nextInt(6);
                 final speculate = random.nextBool();
                 final params = GenerationParams(speculativeDecoding: speculate);
                 if (action < 3) {
@@ -11734,41 +11902,76 @@ void main() {
                       ],
                     ),
                   ], params).drain<void>();
-                  if (action == 2) service.cancelGeneration();
-                  engineSettings = action == 2 ? null : (speculate, image);
+                  if (action == 2) {
+                    service.cancelGeneration();
+                    engineSettings = null;
+                  }
                 } else {
                   final before = fake.engineInits.length;
-                  final alreadyRefused = refused;
+                  final previousSettings = engineSettings;
+                  final reason = 'seed $seed, step $step';
+                  final failBuild = action == 5;
+                  const buildFailure = 'injected engine build failure';
                   cancelBuild = action == 3;
+                  if (failBuild) {
+                    fake.initializeError = LiteRtLmEngineCreateError(
+                      buildFailure,
+                    );
+                  }
+                  bool? result;
                   try {
-                    expect(await requiredTurn(params), supportsTools);
-                    refused = !supportsTools;
+                    result = await probeRequired(service, params: params);
                   } on NativeToolConstraintProbeCancelled {
-                    expect(cancelBuild, isTrue);
+                    expect(cancelBuild, isTrue, reason: reason);
+                  } catch (error) {
+                    final message = switch (error) {
+                      LlamaModelException(:final message) => message,
+                      UnsupportedError(:final message) => message,
+                      _ => null,
+                    };
+                    expect(
+                      message,
+                      contains(buildFailure),
+                      reason: '$reason: $error',
+                    );
+                    expect(failBuild, isTrue, reason: '$reason: $error');
+                    expect(
+                      fake.engineInits.length,
+                      greaterThan(before),
+                      reason: reason,
+                    );
                   } finally {
                     cancelBuild = false;
+                    fake.initializeError = null;
+                  }
+                  if (result != null) {
+                    expect(result, supportsTools, reason: reason);
+                    if (failBuild) {
+                      expect(
+                        fake.engineInits,
+                        hasLength(before),
+                        reason: reason,
+                      );
+                    }
                   }
                   final builds = fake.engineInits.length - before;
                   if (!supportsTools) {
                     // Before the first refusal, main could create one engine
                     // when settings differ or a cancelled image invalidated it.
                     final allowed =
-                        alreadyRefused || engineSettings == (speculate, false)
+                        refused || previousSettings == (speculate, false)
                         ? 0
                         : 1;
-                    expect(
-                      builds,
-                      lessThanOrEqualTo(allowed),
-                      reason: 'seed $seed, step $step',
-                    );
+                    expect(builds, lessThanOrEqualTo(allowed), reason: reason);
                   }
-                  if (builds != 0) engineSettings = (speculate, false);
+                  if (result == false) refused = true;
                 }
               }
               final before = fake.engineInits.length;
               expect(
-                await requiredTurn(const GenerationParams()),
+                await probeRequired(service),
                 supportsTools,
+                reason: 'seed $seed, final turn',
               );
               if (refused) expect(fake.engineInits, hasLength(before));
             } finally {
@@ -11776,6 +11979,7 @@ void main() {
             }
             expect(live, isFalse);
           }
+          expect(failedBuilds, greaterThan(0));
         },
       );
     }
@@ -15404,6 +15608,7 @@ final class _ToolConstraintRuntimeClient
   void Function()? onCancel;
   void Function()? onDispose;
   final List<(bool, String?)> engineInits = [];
+  final List<int?> engineImageLimits = [];
   String? lastAudioBackend;
   final List<(String, String?)> probes = [];
   final List<bool> conversationConstraints = [];
@@ -15496,6 +15701,7 @@ final class _ToolConstraintRuntimeClient
     List<String>? selectedSignatures,
   }) async {
     engineInits.add((speculativeDecoding, visionBackend));
+    engineImageLimits.add(maxNumImages);
     await beforeInitialize?.call();
     if (initializeError case final error?) throw error;
     lastAudioBackend = audioBackend;
