@@ -2197,6 +2197,7 @@ class LlamaCppService {
         excludedRegisteredNpu = false;
       }
       try {
+        _checkOpenClLoadDevices(modelParams, preferredDevices);
         _checkRowSplitSupported(modelParams, preferredDevices);
         tensorSplit = _createTensorSplit(placement);
       } catch (_) {
@@ -2865,6 +2866,47 @@ class LlamaCppService {
     isAndroid: _isAndroid,
   );
 
+  void _checkOpenClLoadDevices(
+    ModelParams params,
+    Pointer<ggml_backend_dev_t>? listed,
+  ) {
+    final splitMode = params.splitMode.llamaCppValue;
+    if (listed?[0] == nullptr ||
+        selectsNoGpuDevice(splitMode: splitMode, mainGpu: params.mainGpu)) {
+      return;
+    }
+    final registered = _registeredDevices();
+    final selected = selectModelDevices(
+      registered: registered,
+      listed: listed == null ? null : _listedDeviceEntries(listed, registered),
+      splitMode: splitMode,
+      mainGpu: params.mainGpu,
+    );
+    for (final device in selected) {
+      _checkOpenClDevice(device);
+    }
+  }
+
+  static final _adreno750 = RegExp(
+    r'\badreno\s*(?:\(tm\)\s*)?750\b',
+    caseSensitive: false,
+  );
+
+  static void _checkOpenClDevice(GgmlDeviceEntry? device) {
+    if (device == null ||
+        device.registry.toLowerCase() != 'opencl' ||
+        !_adreno750.hasMatch(device.description)) {
+      return;
+    }
+    throw LlamaUnsupportedException(
+      'OpenCL is unavailable for llama.cpp on Adreno 750 '
+      '(${device.description}): llama.cpp\'s Adreno OpenCL kernels can produce '
+      'incorrect output on this GPU (upstream bug, '
+      'https://github.com/leehack/llamadart-native/issues/367). '
+      'Use ComputeDevice.cpu or GpuBackend.cpu.',
+    );
+  }
+
   /// Throws [LlamaUnsupportedException] when the MoE expert cache budget of
   /// [params] cannot run on the devices a load on [backend] with [gpuLayers]
   /// uses.
@@ -3434,6 +3476,10 @@ class LlamaCppService {
     }
     final Pointer<Float>? tensorSplit;
     try {
+      _checkOpenClLoadDevices(
+        targetModelParams.copyWith(splitMode: draftSplitMode),
+        preferredDevices,
+      );
       tensorSplit = _createTensorSplit(placement);
     } catch (_) {
       if (preferredDevices != null) {
@@ -11584,23 +11630,35 @@ class LlamaCppService {
     // gpuDevices list may exclude.
     if (ctxParams.use_gpu && _modelPlacements[modelHandle] != null) {
       final device = _placedAuxiliaryDevice(modelHandle);
-      if (device == null) {
-        ctxParams.use_gpu = false;
+      if (device?.device case final pointer?) {
+        _checkOpenClDevice(device);
+        ctxParams.device = pointer;
       } else {
-        ctxParams.device = device;
+        ctxParams.use_gpu = false;
       }
     } else if (ctxParams.use_gpu) {
       final listed = _modelListedDevices[modelHandle];
       final params = _modelLoadParams[modelHandle] ?? const ModelParams();
+      final registered = _registeredDevices();
       final device = listed == null
           ? null
           : listedProjectorDevice(
-              _registeredDevices(),
+              registered,
               listed,
               splitMode: params.splitMode.llamaCppValue,
               mainGpu: params.mainGpu,
-            )?.device;
-      if (device != null) ctxParams.device = device;
+            );
+      _checkOpenClDevice(
+        device ??
+            registered
+                .where(
+                  (entry) =>
+                      entry.type ==
+                      ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+                )
+                .firstOrNull,
+      );
+      if (device?.device case final pointer?) ctxParams.device = pointer;
     }
     ctxParams.cb_eval = _ttsEvalCallback();
     // ModelParams thread counts never reached mtmd, which defaults to 4.
@@ -13091,12 +13149,12 @@ class LlamaCppService {
 
   /// The listed device the decision heads and projector of [modelHandle]
   /// run on, or `null`, the CPU, when its placement lists no GPU.
-  ggml_backend_dev_t? _placedAuxiliaryDevice(int modelHandle) {
+  GgmlDeviceEntry? _placedAuxiliaryDevice(int modelHandle) {
     final params = _modelLoadParams[modelHandle] ?? const ModelParams();
     return auxiliaryPlacementDevice(
       _modelPlacements[modelHandle]!,
       params.mainGpu,
-    )?.device;
+    );
   }
 
   ggml_backend_dev_t? _decisionHeadDevice(int modelHandle) {
@@ -13105,17 +13163,21 @@ class LlamaCppService {
       return null;
     }
     if (_modelPlacements.containsKey(modelHandle)) {
-      return _placedAuxiliaryDevice(modelHandle);
+      final device = _placedAuxiliaryDevice(modelHandle);
+      _checkOpenClDevice(device);
+      return device?.device;
     }
     final params = _modelLoadParams[modelHandle] ?? const ModelParams();
     final listed = _modelListedDevices[modelHandle];
     if (listed != null && listed.isNotEmpty) {
-      return listedAuxiliaryDevice(
+      final device = listedAuxiliaryDevice(
         _registeredDevices(),
         listed,
         splitMode: params.splitMode.llamaCppValue,
         mainGpu: params.mainGpu,
-      )?.device;
+      );
+      _checkOpenClDevice(device);
+      return device?.device;
     }
     final devices = [
       for (final entry in _registeredNonNpuDevices())
@@ -13135,7 +13197,9 @@ class LlamaCppService {
       ],
       mainGpu: params.mainGpu,
     );
-    return index == null ? null : devices[index].device;
+    final device = index == null ? null : devices[index];
+    _checkOpenClDevice(device);
+    return device?.device;
   }
 
   BackendDecisionOutput _runDecisionSequence(
