@@ -1,5 +1,49 @@
 #include "c_api_v1_client.c"
 
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int child_gate = -1;
+static pid_t child = -1;
+
+static void hold_child_before_exec(void) {
+  failure_hook = NULL;
+  int gate[2];
+  if (socketpair(AF_UNIX, SOCK_STREAM, 0, gate) != 0) return;
+  child = fork();
+  if (child == 0) {
+    close(gate[1]);
+    char signal;
+    while (read(gate[0], &signal, 1) == -1 && errno == EINTR) {}
+    _exit(0);
+  }
+  close(gate[0]);
+  if (child == -1) {
+    close(gate[1]);
+    return;
+  }
+  child_gate = gate[1];
+}
+
+void fixture_fork_on_failure(void) { failure_hook = hold_child_before_exec; }
+int fixture_child_before_exec(void) { return child > 0; }
+
+int fixture_release_child(void) {
+  failure_hook = NULL;
+  if (child < 0) return 0;
+  shutdown(child_gate, SHUT_WR);
+  close(child_gate);
+  pid_t reaped;
+  do {
+    reaped = waitpid(child, NULL, 0);
+  } while (reaped == -1 && errno == EINTR);
+  child = -1;
+  // Dart's process-exit thread can reap an unregistered child first.
+  return reaped >= 0 || errno == ECHILD ? 0 : errno;
+}
+
 #ifndef NPU_ABI
 #define NPU_ABI 1
 #endif

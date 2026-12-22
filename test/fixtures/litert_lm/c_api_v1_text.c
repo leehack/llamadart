@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 static int live = 0, failure = 0;
+static void (*failure_hook)(void);
 static char copied[128];
 static char last_error[256] = "candidate failure /secret/models/m.litertlm";
 static int settings_values[9], engine_values[9], calls[100], speculative_live;
@@ -20,6 +21,7 @@ void fixture_reset_settings(void) {
 static int status(int stage) {
   ++calls[stage];
   if (failure != stage) return 0;
+  if (failure_hook) failure_hook();
   snprintf(last_error, sizeof last_error, "stage%d /secret/models/m.litertlm /secret/cache /secret/dispatch", stage);
   return 13;
 }
