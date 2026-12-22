@@ -20,10 +20,12 @@ const _engineHooks = <String>{
   'backendTextToSpeechCapabilities',
   'cancelTextToSpeechBackend',
   'contextHandle',
+  'decisionLogitsInfoBackend',
   'freeDecisionHeadBackend',
   'loadDecisionHeadBackend',
   'modelHandle',
   'runDecisionBackend',
+  'runDecisionLogitsBackend',
   'startStreamingSpeechToTextBackend',
   'synthesizeTextToSpeechBackend',
 };
@@ -416,6 +418,8 @@ void main() {
       'BackendDecision',
       'BackendDecisionCapabilities',
       'BackendDecisionHeadInfo',
+      'BackendDecisionLogits',
+      'BackendDecisionLogitsInfo',
       'BackendDecisionOutput',
       'BackendDecisionSequence',
       'BackendDeferredEngineCreation',
@@ -625,7 +629,8 @@ Set<String> _exportedNames(LibraryMirror library) => _exportedDeclarations(
 
 Set<String> _exportedMembers(LibraryMirror library, String extension) => {
   for (final name in _exportedDeclarations(library).keys)
-    if (name.startsWith('$extension.')) name.substring(extension.length + 1),
+    if (name.startsWith('$extension.') && !name.startsWith('$extension._'))
+      name.substring(extension.length + 1),
 };
 
 /// Follows export directives. The VM splits `show A, B` into one combinator
