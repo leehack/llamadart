@@ -11035,6 +11035,78 @@ void main() {
       });
     }
 
+    test('known unsupported tool constraints keep the active engine', () async {
+      final fake = _ToolConstraintRuntimeClient(
+        probeSupported: true,
+        probeAnswer: false,
+        modelLacksToolConstraints: true,
+      );
+      final handshake = ReceivePort();
+      addTearDown(handshake.close);
+      runLiteRtLmWorkerForTesting(
+        handshake.sendPort,
+        LiteRtLmService(runtimeClientFactory: () => fake),
+        exitOnDispose: false,
+      );
+      final worker = await handshake.first as SendPort;
+      final engine = api.LlamaEngine(
+        NativeAutoBackend(
+          liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+        ),
+      );
+      addTearDown(engine.dispose);
+      final loadParams = const ModelParams(device: ComputeDevice.cpu);
+      final qwen = await modelFile.copy('${tempDir.path}/Qwen3-0.6B.litertlm');
+      await engine.loadModel(qwen.path, modelParams: loadParams);
+      const messages = [
+        LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Set mode'),
+      ];
+      const params = GenerationParams(maxTokens: 32);
+      await engine.create(messages, params: params).drain<void>();
+      final capabilities = await engine.capabilities;
+      expect(capabilities.supportsConstrainedToolCalling, isFalse);
+      final probesBeforeRefusal = fake.probes.length;
+      expect(probesBeforeRefusal, greaterThan(0));
+
+      Future<void> requiredTurn() => engine
+          .create(
+            messages,
+            params: const GenerationParams(
+              maxTokens: 32,
+              speculativeDecoding: true,
+            ),
+            tools: [
+              ToolDefinition(
+                name: 'set_mode',
+                description: 'Sets mode.',
+                parameters: const [],
+              ),
+            ],
+            toolChoice: ToolChoice.required,
+          )
+          .drain<void>();
+
+      await expectLater(
+        requiredTurn(),
+        throwsA(isA<api.LlamaUnsupportedException>()),
+      );
+      expect(fake.engineInits, [(false, null)]);
+      expect(fake.probes, hasLength(probesBeforeRefusal));
+      await engine.create(messages, params: params).drain<void>();
+      expect(fake.engineInits, [(false, null)]);
+
+      fake.probeAnswer = true;
+      fake.modelLacksToolConstraints = false;
+      final nextModel = await modelFile.copy(
+        '${tempDir.path}/Gemma4-E2B.litertlm',
+      );
+      await engine.unloadModel();
+      await engine.loadModel(nextModel.path, modelParams: loadParams);
+      await requiredTurn();
+      expect(fake.engineInits, [(false, null), (true, null)]);
+      expect(fake.sentToolChoices.last, '"required"');
+    });
+
     for (final configuration in ['speculation', 'vision', 'audio']) {
       test('first required turn uses one $configuration engine', () async {
         final fake = _ToolConstraintRuntimeClient(
@@ -13527,12 +13599,14 @@ final class _ToolConstraintRuntimeClient
   _ToolConstraintRuntimeClient({
     required this.probeSupported,
     required this.probeAnswer,
+    this.modelLacksToolConstraints = false,
     this.rendersMessages = false,
     this.jsonSchemaSupport = false,
   });
 
   final bool probeSupported;
-  final bool probeAnswer;
+  bool probeAnswer;
+  bool modelLacksToolConstraints;
   final bool rendersMessages;
   final bool jsonSchemaSupport;
   StateError? initializeError;
@@ -13546,9 +13620,17 @@ final class _ToolConstraintRuntimeClient
   bool get supportsToolCallConstraintProbe => probeSupported;
 
   @override
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) {
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) {
     probes.add((toolsJson, toolChoiceJson));
-    return probeAnswer;
+    if (modelLacksToolConstraints) {
+      return LiteRtLmToolConstraintProbeResult.modelUnsupported;
+    }
+    return probeAnswer
+        ? LiteRtLmToolConstraintProbeResult.supported
+        : LiteRtLmToolConstraintProbeResult.rejected;
   }
 
   @override

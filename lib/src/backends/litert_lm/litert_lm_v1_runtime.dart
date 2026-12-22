@@ -182,7 +182,8 @@ final class LiteRtLmV1Runtime {
   bool _disposed = false;
   LiteRtLmV1Conversation? _conversation;
   List<String> _diagnosticPaths = const [];
-  final Map<(int, String, String?), bool> _toolConstraintProbeCache = {};
+  final Map<(int, String, String?), LiteRtLmToolConstraintProbeResult>
+  _toolConstraintProbeCache = {};
 
   /// Whether the loaded library exports the tool-call constraint probe ABI 1
   /// and optional-args `tool_choice` setter.
@@ -191,7 +192,10 @@ final class LiteRtLmV1Runtime {
 
   /// Probes whether the loaded engine compiles native tool-call constraints
   /// for [toolsJson] and optional [toolChoiceJson].
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) =>
       _V1ToolConstraints(this).probe(toolsJson, toolChoiceJson: toolChoiceJson);
 
   /// Native lifetime, independent of whether a turn's done future rejected.

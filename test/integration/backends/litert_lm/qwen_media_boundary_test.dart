@@ -340,8 +340,10 @@ class _RuntimeClient implements LiteRtLmRuntimeClientContract {
   bool get supportsToolCallConstraintProbe => false;
 
   @override
-  bool probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) =>
-      false;
+  LiteRtLmToolConstraintProbeResult probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) => LiteRtLmToolConstraintProbeResult.rejected;
 
   @override
   bool get supportsMessageRendering => rendersMessages;

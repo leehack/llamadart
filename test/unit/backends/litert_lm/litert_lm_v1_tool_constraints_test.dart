@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_v1_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -102,7 +103,7 @@ void main() {
     expect(runtime.supportsToolCallConstraintProbe, isTrue);
     expect(
       runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 1);
     expect(readStr(library, 'tool_constraint_last_tools'), validWrapped);
@@ -110,7 +111,7 @@ void main() {
 
     expect(
       runtime.probeToolCallConstraint(validFlat, toolChoiceJson: null),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 2);
     expect(readStr(library, 'tool_constraint_last_tools'), validFlat);
@@ -127,18 +128,37 @@ void main() {
           validWrapped,
           toolChoiceJson: '"required"',
         ),
-        isFalse,
+        LiteRtLmToolConstraintProbeResult.rejected,
       );
       expect(readInt(library, 'tool_constraint_probe_count'), 1);
       runtime.dispose();
     });
   }
 
+  test('distinguishes a processor without constraints from other failures', () {
+    final runtime = loaded();
+    addTearDown(runtime.dispose);
+    writeInt(library, 'set_tool_constraint_probe_status', 12);
+    writeInt(library, 'set_tool_constraint_processor_unsupported', 1);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.modelUnsupported,
+    );
+    writeInt(library, 'set_tool_constraint_probe_status', 3);
+    expect(
+      runtime.probeToolCallConstraint(validFlat),
+      LiteRtLmToolConstraintProbeResult.rejected,
+    );
+  });
+
   test('a failed probe leaves no error for a later native failure', () {
     final runtime = loaded();
     addTearDown(runtime.dispose);
     writeInt(library, 'set_tool_constraint_probe_status', 3);
-    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.rejected,
+    );
 
     // Stage 10 fails the response read without writing a native error.
     writeInt(library, 'fail', 10);
@@ -161,7 +181,7 @@ void main() {
       expect(runtime.supportsToolCallConstraintProbe, isFalse);
       expect(
         runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
-        isFalse,
+        LiteRtLmToolConstraintProbeResult.rejected,
       );
       expect(readInt(skewed, 'tool_constraint_probe_count'), 0);
       expect(
@@ -178,11 +198,11 @@ void main() {
     final runtime = loaded();
     expect(
       runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(
       runtime.probeToolCallConstraint(validWrapped, toolChoiceJson: '"auto"'),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 1);
 
@@ -191,18 +211,21 @@ void main() {
         validWrapped,
         toolChoiceJson: '"required"',
       ),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 2);
 
     expect(
       runtime.probeToolCallConstraint(validFlat, toolChoiceJson: '"auto"'),
-      isTrue,
+      LiteRtLmToolConstraintProbeResult.supported,
     );
     expect(readInt(library, 'tool_constraint_probe_count'), 3);
 
     runtime.dispose();
-    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.rejected,
+    );
   });
 
   test('probes again when a replacement engine reuses the old address', () {
@@ -215,7 +238,10 @@ void main() {
         .lookupFunction<IntPtr Function(), int Function()>(
           'fixture_tool_constraint_last_engine',
         );
-    expect(runtime.probeToolCallConstraint(validWrapped), isTrue);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.supported,
+    );
     final firstAddress = lastEngine();
     expect(firstAddress, isNot(0));
 
@@ -224,7 +250,10 @@ void main() {
       const LiteRtLmV1EngineSettings(),
     );
     writeInt(reusedEngineAddress, 'set_tool_constraint_probe_status', 12);
-    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+    expect(
+      runtime.probeToolCallConstraint(validWrapped),
+      LiteRtLmToolConstraintProbeResult.rejected,
+    );
     expect(readInt(reusedEngineAddress, 'tool_constraint_probe_count'), 2);
     expect(lastEngine(), firstAddress);
   });
@@ -244,7 +273,10 @@ void main() {
       expect(readInt(callbackSkew, 'live'), 1);
       expect(runtime.supportsToolCallConstraintProbe, isTrue);
       expect(client.supportsToolCallConstraintProbe, isFalse);
-      expect(client.probeToolCallConstraint(validWrapped), isFalse);
+      expect(
+        client.probeToolCallConstraint(validWrapped),
+        LiteRtLmToolConstraintProbeResult.rejected,
+      );
       expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
     },
   );
@@ -273,7 +305,7 @@ void main() {
       final runtime = loaded();
       expect(
         runtime.probeToolCallConstraint(invalidTools, toolChoiceJson: '"auto"'),
-        isFalse,
+        LiteRtLmToolConstraintProbeResult.rejected,
       );
       expect(readInt(library, 'tool_constraint_probe_count'), 0);
       runtime.dispose();
@@ -294,7 +326,7 @@ void main() {
           validWrapped,
           toolChoiceJson: invalidChoice,
         ),
-        isFalse,
+        LiteRtLmToolConstraintProbeResult.rejected,
       );
       expect(readInt(library, 'tool_constraint_probe_count'), 0);
       runtime.dispose();
@@ -372,7 +404,7 @@ void main() {
           validWrapped,
           toolChoiceJson: '"required"',
         ),
-        isTrue,
+        LiteRtLmToolConstraintProbeResult.supported,
       );
       client.createConversation(toolCallConstraints: true);
       expect(readInt(library, 'constrained'), 1);

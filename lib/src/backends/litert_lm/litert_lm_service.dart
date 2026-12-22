@@ -343,6 +343,7 @@ class LiteRtLmService {
   LiteRtLmRuntimeMetrics? _lastMetrics;
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
+  bool _modelLacksToolConstraints = false;
   List<String>? _bundleTextSignatures;
   bool _bundleTextSignaturesRead = false;
   bool _bundleTemplateProbed = false;
@@ -428,6 +429,7 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
+    _modelLacksToolConstraints = false;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -459,6 +461,7 @@ class LiteRtLmService {
     _workingAudioBackend = null;
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
+    _modelLacksToolConstraints = false;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -1023,7 +1026,7 @@ class LiteRtLmService {
     if (toolChoice == ToolChoice.none || tools.isEmpty) {
       return false;
     }
-    if (!_supportsToolCallConstraintProbe()) {
+    if (_modelLacksToolConstraints || !_supportsToolCallConstraintProbe()) {
       return false;
     }
     final toolChoiceJson = switch (toolChoice) {
@@ -1069,10 +1072,22 @@ class LiteRtLmService {
       );
     }
     if (_cancelRequested) return false;
-    return client.probeToolCallConstraint(
+    return _probeToolConstraints(client, toolsJson, toolChoiceJson);
+  }
+
+  bool _probeToolConstraints(
+    LiteRtLmRuntimeClientContract client,
+    String toolsJson,
+    String toolChoiceJson,
+  ) {
+    final result = client.probeToolCallConstraint(
       toolsJson,
       toolChoiceJson: toolChoiceJson,
     );
+    if (result == LiteRtLmToolConstraintProbeResult.modelUnsupported) {
+      _modelLacksToolConstraints = true;
+    }
+    return result == LiteRtLmToolConstraintProbeResult.supported;
   }
 
   UnsupportedError _requiredToolChoiceUnsupportedError() => UnsupportedError(
@@ -1118,6 +1133,7 @@ class LiteRtLmService {
     if (toolChoice == ToolChoice.required) {
       if (nativeTools == null ||
           jsonSchema != null ||
+          _modelLacksToolConstraints ||
           !_supportsToolCallConstraintProbe()) {
         throw _requiredToolChoiceUnsupportedError();
       }
@@ -1163,9 +1179,10 @@ class LiteRtLmService {
         _activeBackend ?? _backendNameFor(_modelParams ?? const ModelParams());
     if (requiredToolsJson != null &&
         (!client.supportsToolCallConstraintProbe ||
-            !client.probeToolCallConstraint(
+            !_probeToolConstraints(
+              client,
               requiredToolsJson,
-              toolChoiceJson: requiredChoiceJson,
+              requiredChoiceJson,
             ))) {
       throw _requiredToolChoiceUnsupportedError();
     }

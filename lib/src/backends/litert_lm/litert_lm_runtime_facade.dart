@@ -243,14 +243,17 @@ class LiteRtLmRuntimeClient {
     }
   }
 
-  bool _probeToolCallConstraint(String toolsJson, {String? toolChoiceJson}) {
+  LiteRtLmToolConstraintProbeResult _probeToolCallConstraint(
+    String toolsJson, {
+    String? toolChoiceJson,
+  }) {
     try {
       return _runtime.probeToolCallConstraint(
         toolsJson,
         toolChoiceJson: toolChoiceJson,
       );
     } on Object {
-      return false;
+      return LiteRtLmToolConstraintProbeResult.rejected;
     }
   }
 
