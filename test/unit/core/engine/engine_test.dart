@@ -3275,131 +3275,68 @@ void main() {
       expect(await engine.supportsVideo, false);
     });
 
-    for (final (scenario, makeBackend, projector, asChat, probeHandle, message)
-        in [
-          (
-            'false probe with a projector',
-            VideoProbeMockBackend.new,
-            true,
-            true,
-            2,
-            allOf(
-              contains('FFmpeg'),
-              contains('Android and iOS'),
-              contains('vision projector'),
-              isNot(contains('compile mtmd video support out')),
-              contains('image frames'),
-            ),
-          ),
-          (
-            'video-capable SPI without a projector',
-            VideoProbeMockBackend.new,
-            false,
-            false,
-            null,
-            allOf(
-              contains('Without an active multimodal context'),
-              contains('backend that does not expose one'),
-              contains('does not enable public video ingestion'),
-            ),
-          ),
-          (
-            'positive native probe',
-            () => VideoProbeMockBackend(nativeVideoRuntimeSupported: true),
-            true,
-            false,
-            2,
-            contains('frame iteration'),
-          ),
-          (
-            'unavailable native probe',
-            () => VideoProbeMockBackend(nativeVideoRuntimeSupported: null),
-            true,
-            false,
-            2,
-            allOf(
-              contains('active backend'),
-              contains('mtmd_helper_get_capabilities'),
-              contains('llamadart-native v0.8.0'),
-              isNot(contains('FFmpeg')),
-            ),
-          ),
-          (
-            'backend without a video probe',
-            MockLlamaBackend.new,
-            false,
-            false,
-            null,
-            allOf(
-              contains('active backend'),
-              isNot(contains('projector')),
-              isNot(contains('multimodal context')),
-            ),
-          ),
-          (
-            'LiteRT-LM',
-            LiteRtLmVideoMockBackend.new,
-            false,
-            false,
-            null,
-            allOf(
-              startsWith('Video input is not consumable'),
-              contains('LiteRT-LM'),
-              isNot(contains('projector')),
-            ),
-          ),
-          (
-            'failing native probe',
-            () => VideoProbeMockBackend(
-              videoProbeError: StateError('missing optional probe'),
-            ),
-            true,
-            false,
-            2,
-            contains('active backend'),
-          ),
-        ]) {
-      test('video input is refused: $scenario', () async {
+    for (final (scenario, makeBackend, projector, message) in [
+      ('false probe', VideoProbeMockBackend.new, true, 'could not confirm'),
+      ('no projector', VideoProbeMockBackend.new, false, 'vision encoder'),
+      (
+        'unknown probe',
+        () => VideoProbeMockBackend(nativeVideoRuntimeSupported: null),
+        true,
+        'could not confirm',
+      ),
+      ('no probe', MockLlamaBackend.new, false, 'active backend'),
+      ('LiteRT-LM', LiteRtLmVideoMockBackend.new, false, 'LiteRT-LM'),
+      (
+        'failing probe',
+        () => VideoProbeMockBackend(videoProbeError: StateError('probe')),
+        true,
+        'could not confirm',
+      ),
+    ]) {
+      test('video input is refused with $scenario', () async {
         final backend = makeBackend();
         final engine = LlamaEngine(backend);
         addTearDown(engine.dispose);
-        if (backend is LiteRtLmVideoMockBackend) {
-          await engine.loadModel('qwen-test.litertlm');
-          expect(engine.runtime, LlamaRuntime.liteRtLm);
-        } else {
-          await engine.loadModel('qwen-test.gguf');
-        }
+        await engine.loadModel(
+          backend is LiteRtLmVideoMockBackend ? 'qwen.litertlm' : 'qwen.gguf',
+        );
         if (projector) await engine.loadMultimodalProjector('proj.gguf');
-        if (backend is VideoProbeMockBackend &&
-            backend.nativeVideoRuntimeSupported == true) {
-          expect(await engine.supportsVideo, isFalse);
-        }
-
-        final video = LlamaVideoContent(path: '/tmp/clip.mp4');
-        final refused = asChat
-            ? engine.create([
-                LlamaChatMessage.withContent(
-                  role: LlamaChatRole.user,
-                  content: [video],
-                ),
-              ]).drain<void>()
-            : engine.generate('describe', parts: [video]).drain<void>();
+        expect(await engine.supportsVideo, isFalse);
+        final video = LlamaVideoContent(path: 'clip.mp4');
         await expectLater(
-          refused,
+          engine.generate('describe', parts: [video]).drain<void>(),
           throwsA(
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              message,
+              contains(message),
             ),
           ),
         );
-        if (backend is VideoProbeMockBackend) {
-          expect(backend.lastVideoProbeHandle, probeHandle);
-        }
         expect(backend.lastGenerationPrompt, isNull);
       });
     }
+
+    test('a supported video part reaches chat generation', () async {
+      final backend = VideoProbeMockBackend(nativeVideoRuntimeSupported: true);
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('qwen.gguf');
+      expect(await engine.supportsVideo, isFalse);
+      await engine.loadMultimodalProjector('proj.gguf');
+      expect(await engine.supportsVideo, isTrue);
+      final video = LlamaVideoContent(path: 'clip.mp4', fps: 2, maxFrames: 10);
+      await engine.create([
+        LlamaChatMessage.withContent(
+          role: LlamaChatRole.user,
+          content: [video, const LlamaTextContent('describe')],
+        ),
+      ]).drain<void>();
+      expect(backend.lastGenerationPrompt, contains('describe'));
+      expect(backend.lastVideoProbeHandle, 2);
+      await engine.unloadMultimodalProjector();
+      expect(await engine.supportsVideo, isFalse);
+    });
 
     for (final overridden in [false, true]) {
       final source = overridden

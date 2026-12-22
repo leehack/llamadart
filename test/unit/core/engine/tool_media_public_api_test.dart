@@ -224,7 +224,7 @@ void main() {
         isA<LlamaUnsupportedException>().having(
           (error) => error.message,
           'video reason',
-          contains('video'),
+          contains('Video input'),
         ),
       ),
     );

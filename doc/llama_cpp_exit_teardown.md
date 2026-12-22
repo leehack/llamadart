@@ -156,6 +156,23 @@ runtime and oneTBB can run their own static destructors. Dispose inference
 objects and stop and join all Dart and native inference workers before
 direct C `exit()` on Linux.
 
+### Desktop video sessions
+
+Desktop video requires the optional v1 `llama_dart_video_*` API. Its support
+probe works with the built-in mtmd video decoder compiled out. Through
+`LlamaCppObjectCalls`, guarded open, info, step and bitmap transfer use the
+projector-owned decoder in the wrapper. The session is held at
+`ShutdownStage.session`. Dart passes the generation's native cancel byte to
+open, before ffprobe can block. The byte stays alive until the worker replies
+or exits. Dart holds each lazy bitmap for shutdown and frees it before its
+session. Tokenization replays the retained frames, timestamps and soundtrack without subprocess I/O.
+
+The wrapper polls subprocess I/O in 20 ms slices. On cancellation an active
+decode call returns within the wrapper's 250 ms budget for pipe waits and
+cleanup. On native exit teardown it releases its guard within that budget and
+then parks. Teardown also frees idle sessions. OS scheduling, process creation,
+filesystem operations and uninterruptible kernel I/O can extend completion.
+
 ## What teardown waits for
 
 Starting with `llamadart-native` `v1.1.1-3`, teardown waits up to five seconds

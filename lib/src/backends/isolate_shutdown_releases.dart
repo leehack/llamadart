@@ -6,6 +6,9 @@ import '../core/exceptions.dart';
 /// an earlier stage before any object of a later one, so an object goes before
 /// the objects it uses.
 enum ShutdownStage {
+  /// A lazy video bitmap must go before the session it replays.
+  videoBitmap,
+
   /// Native state used with a context: its token batch and sampler chains,
   /// and per-request sessions such as speculative decoding or text-to-speech.
   session,

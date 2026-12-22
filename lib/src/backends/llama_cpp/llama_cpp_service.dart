@@ -23,6 +23,7 @@ import '../../core/llama_logger.dart';
 import '../../core/models/chat/chat_message.dart';
 import '../../core/models/chat/chat_role.dart';
 import '../../core/models/chat/content_part.dart';
+import '../../core/models/chat/tool_result_parts.dart';
 import '../../core/models/config/compute_device.dart';
 import '../../core/models/config/control_vector_config.dart';
 import '../../core/models/config/gpu_backend.dart';
@@ -73,6 +74,7 @@ import 'mtmd_chunk_eval.dart';
 import 'native_barrier_api.dart';
 import 'native_library_candidates.dart';
 import 'native_owner_api.dart';
+import 'video_api.dart';
 import 'vulkan_device_probe.dart';
 import 'worker_messages.dart';
 
@@ -83,6 +85,7 @@ part 'native_signatures.dart';
 part 'reranking.dart';
 part 'sequence_scheduler.dart';
 part 'startup_diagnostics.dart';
+part 'video_input.dart';
 
 const _llamadartWrapperAssetId = 'package:llamadart/llamadart_wrapper';
 final int _nativeStatusException =
@@ -392,6 +395,7 @@ class LlamaCppService {
     bool Function(Pointer<llama_model> model)? diffusionProbe,
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
+    Pointer<NativeType> Function(String name)? videoSymbolLookup,
     LlamaCppHexagonResolver? hexagonResolver,
     LlamaCppOpenVinoResolver? openVinoResolver,
   }) : _backendInit = backendInit ?? (() => llama_backend_init()),
@@ -424,6 +428,7 @@ class LlamaCppService {
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
            : _AsrStreamApi.tryLoad(asrStreamSymbolLookup),
+       _videoSymbolLookup = videoSymbolLookup,
        _hexagonResolver = hexagonResolver,
        _openVinoResolver = openVinoResolver;
 
@@ -646,7 +651,11 @@ class LlamaCppService {
   bool _mtmdFallbackLookupAttempted = false;
   String? _mtmdFallbackLookupDirectory;
   bool _mtmdPrimarySymbolsUnavailable = false;
-  bool _mtmdVideoPrimarySymbolUnavailable = false;
+  final Pointer<NativeType> Function(String name)? _videoSymbolLookup;
+  late final VideoApi? _videoApi = VideoApi.tryResolve(
+    isWindows: _isWindows,
+    symbol: _videoSymbolLookup,
+  );
   _MtmdApi? _mtmdFallbackApi;
   bool _reasoningBudgetApiLookupAttempted = false;
   _ReasoningBudgetApi? _reasoningBudgetApi;
@@ -7099,46 +7108,20 @@ class LlamaCppService {
         }
         _checkTokenPrompt(model, tokenIds, nCtx, argument: 'tokenIds');
       }
-      final hasMediaParts =
-          parts?.any((p) => p is LlamaImageContent || p is LlamaAudioContent) ??
-          false;
-      final hasVideoParts =
-          parts?.any((part) => part is LlamaVideoContent) ?? false;
-      if (contextShift != null && (hasMediaParts || hasVideoParts)) {
+      final hasMediaParts = parts?.any(isMediaPart) ?? false;
+      if (contextShift != null && hasMediaParts) {
         throw LlamaUnsupportedException(
           'GenerationParams.contextShift does not support image, audio or '
           'video input. Submit a text-only request or disable context shift.',
         );
       }
       if (ctx.qwen35VulkanRestricted &&
-          (hasMediaParts ||
-              hasVideoParts ||
-              params.resolvedSpeculativeDecodingConfig != null)) {
+          (hasMediaParts || params.resolvedSpeculativeDecodingConfig != null)) {
         throw LlamaUnsupportedException(_qwen35VulkanRestriction);
       }
-      if (hasVideoParts) {
-        final mmHandle = _modelToMtmd[modelHandle];
-        if (mmHandle == null) {
-          throw LlamaUnsupportedException(
-            'Video input is unavailable because no multimodal projector is '
-            'loaded to inspect native runtime capability. Loading a compatible '
-            'projector enables inspection only; it does not enable public video '
-            'ingestion. Extract and send image frames instead.',
-          );
-        }
-        final nativeRuntimeSupportsVideo = supportsVideo(mmHandle);
-        if (nativeRuntimeSupportsVideo == null) {
-          throw LlamaUnsupportedException(_videoProbeMissingMessage);
-        }
-        if (!nativeRuntimeSupportsVideo) {
-          throw LlamaUnsupportedException(_videoUnreportedMessage());
-        }
-        throw LlamaUnsupportedException(
-          'The loaded native runtime reports mtmd video support, but the Dart '
-          'frame-ingestion and video-context lifetime contract is not wired. '
-          'Extract and send image frames instead.',
-        );
-      }
+      final videoApi = parts?.any((part) => part is LlamaVideoContent) == true
+          ? _requireVideoApi(_modelToMtmd[modelHandle])
+          : null;
       if (hasMediaParts) {
         _checkLlamaCppMediaParts(
           parts!,
@@ -7469,6 +7452,7 @@ class LlamaCppService {
         speculativeApi: speculativeApi,
         speculativeConfig: speculativeConfig,
         cancelToken: Pointer<Int8>.fromAddress(cancelTokenAddress),
+        videoApi: videoApi,
       );
       promptEvalStopwatch.stop();
       ctx.lastPerfPromptEvalMs =
@@ -7548,6 +7532,8 @@ class LlamaCppService {
           contextShift: shiftRange(promptTokenCount),
         );
       }
+    } on _VideoInputCancelled {
+      return;
     } finally {
       logprobRecorder?.dispose();
       if (speculativeSession != nullptr) {
@@ -8411,12 +8397,9 @@ class LlamaCppService {
     required _SpeculativeApi? speculativeApi,
     required _LlamaCppSpeculativeConfig? speculativeConfig,
     required Pointer<Int8> cancelToken,
+    VideoApi? videoApi,
   }) {
-    final mediaParts =
-        parts
-            ?.where((p) => p is LlamaImageContent || p is LlamaAudioContent)
-            .toList() ??
-        [];
+    final mediaParts = parts?.where(isMediaPart).toList() ?? [];
     final mmHandle = _modelToMtmd[modelHandle];
     final mmCtx = mmHandle != null ? _mtmdContexts[mmHandle] : null;
 
@@ -8430,6 +8413,7 @@ class LlamaCppService {
         modelParams,
         cancelToken,
         chatMediaMarker: chatMediaMarker,
+        videoApi: videoApi,
       );
       return (
         nPast: nPast,
@@ -8486,6 +8470,7 @@ class LlamaCppService {
     Pointer<Int8> cancelToken, {
     required String? chatMediaMarker,
     Allocator? allocator,
+    VideoApi? videoApi,
   }) {
     final scratchAllocator = allocator ?? calloc;
     int initialTokens = 0;
@@ -8498,6 +8483,8 @@ class LlamaCppService {
       chatMediaMarker: chatMediaMarker,
       allocator: scratchAllocator,
       fileAllocator: allocator ?? malloc,
+      videoApi: videoApi,
+      cancelFlag: cancelToken,
       useChunks: (chunks) {
         final newPast = scratchAllocator<llama_pos>();
         try {
@@ -8577,45 +8564,56 @@ class LlamaCppService {
     int modelHandle,
     String prompt,
     String mediaMarker,
-    List<LlamaContentPart> media,
-  ) {
+    List<LlamaContentPart> media, {
+    int cancelFlagAddress = 0,
+  }) {
     final model = _models[modelHandle];
     if (model == null) {
       throw LlamaStateException('The model is no longer loaded.');
     }
     _ensureModelUsable(model);
-    final mmCtx = _mtmdContexts[_modelToMtmd[modelHandle]];
+    final mmHandle = _modelToMtmd[modelHandle];
+    final videoApi = media.any((part) => part is LlamaVideoContent)
+        ? _requireVideoApi(mmHandle)
+        : null;
+    final mmCtx = _mtmdContexts[mmHandle];
     if (mmCtx == null) {
       throw LlamaUnsupportedException(
         'Cannot count image or audio prompt tokens without a loaded multimodal projector.',
       );
     }
-    return _withTokenizedMultimodalPrompt(
-      mmCtx,
-      llama_model_get_vocab(model.pointer),
-      prompt,
-      media,
-      chatMediaMarker: mediaMarker,
-      useChunks: (chunks) {
-        final api = _mtmdChunkEvalApi();
-        if (api != null) {
-          try {
-            final chunkCount = api.chunksSize(chunks);
-            var tokens = 0;
-            for (var i = 0; i < chunkCount; i++) {
-              tokens += api.chunkTokenCount(api.chunksGet(chunks, i));
+    try {
+      return _withTokenizedMultimodalPrompt(
+        mmCtx,
+        llama_model_get_vocab(model.pointer),
+        prompt,
+        media,
+        chatMediaMarker: mediaMarker,
+        videoApi: videoApi,
+        cancelFlag: Pointer<Int8>.fromAddress(cancelFlagAddress),
+        useChunks: (chunks) {
+          final api = _mtmdChunkEvalApi();
+          if (api != null) {
+            try {
+              final chunkCount = api.chunksSize(chunks);
+              var tokens = 0;
+              for (var i = 0; i < chunkCount; i++) {
+                tokens += api.chunkTokenCount(api.chunksGet(chunks, i));
+              }
+              return tokens;
+            } on ArgumentError {
+              // A custom runtime may expose tokenization without chunk readers.
             }
-            return tokens;
-          } on ArgumentError {
-            // A custom runtime may expose tokenization without chunk readers.
           }
-        }
-        throw LlamaUnsupportedException(
-          'Cannot count image or audio prompt tokens because this llama.cpp '
-          'runtime does not expose the mtmd chunk token count.',
-        );
-      },
-    );
+          throw LlamaUnsupportedException(
+            'Cannot count image or audio prompt tokens because this llama.cpp '
+            'runtime does not expose the mtmd chunk token count.',
+          );
+        },
+      );
+    } on _VideoInputCancelled {
+      throw LlamaStateException('Video prompt token count was cancelled.');
+    }
   }
 
   MtmdChunkEvalApi? _mtmdChunkEvalApi() => _mtmdPrimarySymbolsUnavailable
@@ -8631,10 +8629,14 @@ class LlamaCppService {
     required T Function(Pointer<mtmd_input_chunks>) useChunks,
     Allocator allocator = calloc,
     Allocator fileAllocator = malloc,
+    VideoApi? videoApi,
+    Pointer<Int8>? cancelFlag,
   }) {
+    final cancelToken = cancelFlag ?? nullptr;
     _calls.failures.ensureUsable(mmCtx, 'This multimodal projector');
     // Zeroed, so the cleanup of a part that failed skips the slots after it.
     final bitmaps = allocator<Pointer<mtmd_bitmap>>(mediaParts.length);
+    final videoSessions = <Pointer<VideoHandle>>[];
     Pointer<mtmd_input_chunks> chunks = nullptr;
     Pointer<mtmd_input_text> inputText = nullptr;
     Pointer<Utf8> promptPtr = nullptr;
@@ -8643,6 +8645,14 @@ class LlamaCppService {
       chunks = _mtmdInputChunksInit();
       for (int i = 0; i < mediaParts.length; i++) {
         final p = mediaParts[i];
+        if (p is LlamaVideoContent) {
+          final api = videoApi;
+          if (api == null) throw LlamaUnsupportedException(_videoRuntimeError);
+          final session = _decodeVideo(mmCtx, api, p, i, cancelToken);
+          videoSessions.add(session);
+          bitmaps[i] = _takeVideoBitmap(api, session, mmCtx, i, cancelToken);
+          continue;
+        }
         final (path, bytes, modality) = switch (p) {
           LlamaImageContent() => (p.path, p.bytes, 'image'),
           LlamaAudioContent() => (p.path, p.bytes, 'audio'),
@@ -8693,6 +8703,7 @@ class LlamaCppService {
         }
       }
 
+      if (videoApi != null) _checkVideoCancelled(cancelToken);
       inputText = allocator<mtmd_input_text>();
       final normalizedPrompt = _normalizeMtmdPromptMarkers(
         prompt,
@@ -8723,6 +8734,7 @@ class LlamaCppService {
         throw _missingEncoderFor(mmCtx, mediaParts) ??
             Exception('mtmd_tokenize failed: $res');
       }
+      if (videoApi != null) _checkVideoCancelled(cancelToken);
       return useChunks(chunks);
     } finally {
       // Free in finally so a tokenize/eval failure above does not leak the
@@ -8730,7 +8742,15 @@ class LlamaCppService {
       if (promptPtr != nullptr) allocator.free(promptPtr);
       if (inputText != nullptr) allocator.free(inputText);
       for (int i = 0; i < mediaParts.length; i++) {
-        if (bitmaps[i] != nullptr) _mtmdBitmapFree(bitmaps[i]);
+        final bitmap = bitmaps[i];
+        if (bitmap == nullptr) continue;
+        if (mediaParts[i] is LlamaVideoContent) {
+          IsolateShutdownReleases.current.release(bitmap);
+        }
+        _mtmdBitmapFree(bitmap);
+      }
+      for (final session in videoSessions.reversed) {
+        _calls.videoFree(videoApi!, session);
       }
       allocator.free(bitmaps);
       if (chunks != nullptr) _mtmdInputChunksFree(chunks);
@@ -12577,79 +12597,10 @@ class LlamaCppService {
     return imageMagic || part is LlamaImageContent ? false : null;
   }
 
-  static const String _videoProbeMissingMessage =
-      'Video input cannot be inspected: the loaded native runtime does not '
-      'export mtmd_helper_get_capabilities, which needs llamadart-native '
-      'v0.8.0 or newer. Update the native runtime. Extract and send image '
-      'frames instead.';
-
-  String _videoUnreportedMessage() {
-    final platform = switch (_abi) {
-      Abi.androidArm ||
-      Abi.androidArm64 ||
-      Abi.androidIA32 ||
-      Abi.androidX64 ||
-      Abi.androidRiscv64 => 'Android',
-      Abi.iosArm64 || Abi.iosX64 => 'iOS',
-      _ => null,
-    };
-    if (platform != null) {
-      return 'Video input is unavailable on $platform: the llamadart native '
-          'artifacts for this platform are built without mtmd video support '
-          '(upstream forces MTMD_VIDEO off when LLAMA_SUBPROCESS, which '
-          'spawns FFmpeg, is off), so mtmd_helper_get_capabilities reports '
-          'no video. Extract and send image frames instead.';
-    }
-    return 'Video input is unavailable: the loaded native mtmd runtime '
-        'reports no video support (mtmd_helper_get_capabilities().video is false). On '
-        'the pinned $llamaCppTag macOS, Linux and Windows artifacts this means '
-        'the loaded multimodal projector has no vision encoder; load a vision '
-        'projector. Otherwise the runtime is an older or custom build without '
-        'LLAMA_SUBPROCESS/MTMD_VIDEO. Video also needs FFmpeg/ffprobe on '
-        'PATH, and llamadart does not yet ingest video frames. Extract and '
-        'send image frames instead.';
-  }
-
-  /// Returns whether the active native mtmd build and projector report video.
-  ///
-  /// This is a behavioral probe. The helper symbol is present even when
-  /// `MTMD_VIDEO` was compiled out, so symbol lookup alone is not sufficient.
-  /// Returns null when no loaded binding exports the probe (a runtime older
-  /// than llamadart-native v0.8.0), which is unknown rather than unsupported.
-  bool? supportsVideo(int mmContextHandle) {
-    final mmCtx = _mtmdContexts[mmContextHandle];
-    if (mmCtx == null) {
-      return false;
-    }
-
-    final model = _modelForMtmdContext(mmContextHandle);
-    if (model == null) {
-      return false;
-    }
-
-    if (!_mtmdPrimarySymbolsUnavailable &&
-        !_mtmdVideoPrimarySymbolUnavailable) {
-      try {
-        return mtmd_helper_get_capabilities(model, mmCtx).video;
-      } on ArgumentError {
-        // Video helpers were added after the core mtmd surface. Do not mark
-        // working vision/audio symbols unavailable when only this optional
-        // probe is absent from an older library.
-        _mtmdVideoPrimarySymbolUnavailable = true;
-      }
-    }
-
-    final fallback = _resolveMtmdFallbackApi();
-    return fallback?.supportsVideo?.call(model, mmCtx);
-  }
-
-  Pointer<llama_model>? _modelForMtmdContext(int mmContextHandle) {
-    for (final entry in _modelToMtmd.entries) {
-      if (entry.value == mmContextHandle) {
-        return _models[entry.key]?.pointer;
-      }
-    }
-    return null;
+  /// Requires desktop video input support, reporting the specific prerequisite
+  /// that is missing for a loaded projector.
+  void requireVideoSupport(int mmContextHandle) {
+    _requireVideoApi(mmContextHandle);
   }
 
   /// Reports whether the model [modelHandle] can run decision heads.

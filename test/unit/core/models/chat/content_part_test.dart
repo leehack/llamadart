@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:test/test.dart';
 
@@ -26,6 +27,44 @@ void main() {
         'input_video': {'data': 'AQID'},
       },
     );
+  });
+
+  test('video sampling controls survive serialization', () {
+    expect(
+      LlamaVideoContent(path: 'clip.mp4', fps: 2, maxFrames: 12).toJson(),
+      {
+        'type': 'input_video',
+        'input_video': {
+          'data': '',
+          'path': 'clip.mp4',
+          'fps': 2,
+          'max_frames': 12,
+        },
+      },
+    );
+  });
+
+  test('rejects sampling controls outside the native ABI range', () {
+    for (final fps in [0.0, -1.0, double.nan, double.infinity, 1e-50, 1e50]) {
+      expect(
+        () => LlamaVideoContent(path: 'clip.mp4', fps: fps),
+        throwsA(
+          isA<LlamaArgumentException>().having((e) => e.name, 'name', 'fps'),
+        ),
+      );
+    }
+    for (final maxFrames in [0, -1, 0x80000000]) {
+      expect(
+        () => LlamaVideoContent(path: 'clip.mp4', maxFrames: maxFrames),
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (e) => e.name,
+            'name',
+            'maxFrames',
+          ),
+        ),
+      );
+    }
   });
 
   test('LlamaToolResultContent serializes content as an array', () {

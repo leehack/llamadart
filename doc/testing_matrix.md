@@ -193,6 +193,7 @@ Pick targeted rows based on the touched surface:
 | Automatic image `flashAttention` or `vaeDirectConvolution` defaults, or re-measuring them on a device | `chat-app-image-settings-comparison` |
 | Chat-app microphone transcription flow | `chat-app-microphone-transcription-smoke` |
 | Chat-app live LiteRT-LM dictation | `litert-lm-asr-smoke`, `chat-app-live-speech-smoke` |
+| Desktop video clips | `desktop-video-smoke` |
 | Chat-app Ask with voice | `gguf-audio-chat-smoke`, `litert-lm-chat-features-smoke`, `chat-app-voice-question-smoke` |
 | Example app, CLI, or server package | `examples-tests` |
 

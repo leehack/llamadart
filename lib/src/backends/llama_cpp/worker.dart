@@ -957,6 +957,7 @@ void runLlamaWorkerForTesting(
                 message.prompt,
                 message.mediaMarker,
                 message.media,
+                cancelFlagAddress: message.cancelFlagAddress,
               ),
             );
 
@@ -1080,8 +1081,8 @@ void runLlamaWorkerForTesting(
             message.sendPort.send(supported);
 
           case SupportsVideoRequest():
-            final supported = service.supportsVideo(message.mmContextHandle);
-            message.sendPort.send(supported);
+            service.requireVideoSupport(message.mmContextHandle);
+            message.sendPort.send(true);
 
           case SystemInfoRequest():
             final info = service.getVramInfo();

@@ -430,8 +430,11 @@ class MultimodalPromptTokenCountRequest extends WorkerRequest {
   /// The chat renderer's marker for a media part.
   final String mediaMarker;
 
-  /// Image and audio parts in prompt order.
+  /// Image, audio and video parts in prompt order.
   final List<LlamaContentPart> media;
+
+  /// Address of the cancel byte during a video count, or zero.
+  final int cancelFlagAddress;
 
   /// Creates a request for the native model worker.
   MultimodalPromptTokenCountRequest(
@@ -439,8 +442,9 @@ class MultimodalPromptTokenCountRequest extends WorkerRequest {
     this.prompt,
     this.mediaMarker,
     this.media,
-    super.sendPort,
-  );
+    super.sendPort, {
+    this.cancelFlagAddress = 0,
+  });
 }
 
 /// Request to detokenize tokens.

@@ -881,8 +881,8 @@
       ],
       "exemption": {
         "id": "video",
-        "reason": "Video is unsupported by the public runtime paths. Preserve typed rejection; no compatible video model/validation pack is claimed.",
-        "issue": "https://github.com/leehack/llamadart/issues/1162"
+        "reason": "The desktop-video-smoke local scenario checks Gemma 4 file and byte input with a native runtime providing the video session API. No portable video qualification pack exists.",
+        "issue": "https://github.com/leehack/llamadart/issues/2327"
       }
     },
     {

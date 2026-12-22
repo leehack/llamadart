@@ -1224,6 +1224,34 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'desktop-video-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Gemma 4 video file and byte parity on desktop llama.cpp.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'test',
+            '-p',
+            'vm',
+            '-j',
+            '1',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/llama_cpp/desktop_video_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_VIDEO_MODEL': context.modelPath!,
+            'LLAMADART_VIDEO_PROJECTOR': context.mmprojPath!,
+          },
+          description: 'Generate a local clip and compare native video inputs',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'validation-multimodal-chat',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description: 'Locked Gemma 4 CPU image/audio chat and projector refusal.',
@@ -4780,7 +4808,8 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: 'validation-multimodal-chat requires the locked CPU backend.\n',
     );
   }
-  if ((scenario.name == 'tool-result-image-smoke' ||
+  if ((scenario.name == 'desktop-video-smoke' ||
+          scenario.name == 'tool-result-image-smoke' ||
           scenario.name == 'tool-result-audio-smoke') &&
       (parsed.modelPath == null || parsed.mmprojPath == null)) {
     return LocalE2eResult(

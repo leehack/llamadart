@@ -169,10 +169,7 @@ class ChatTemplateRenderer {
         ? const <LlamaContentPart>[]
         : messages
               .expand(partsInPromptOrder)
-              .where(
-                (part) =>
-                    part is LlamaImageContent || part is LlamaAudioContent,
-              )
+              .where(isMediaPart)
               .toList(growable: false);
     final runtimePrompt =
         renderRuntimePrompt &&

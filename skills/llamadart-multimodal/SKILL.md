@@ -94,11 +94,15 @@ speculative strategies before offering them.
     download the image and pass bytes instead.
   - Native LiteRT-LM also rejects raw PCM `samples` and `bytes` combined with
     `width`/`height` (raw RGB). Do not set `width`/`height` on encoded bytes.
-- Video is not supported. `await engine.supportsVideo` is always `false` and
-  `LlamaVideoContent` fails with `LlamaUnsupportedException`; send extracted
-  frames as `LlamaImageContent` instead.
-  From `llamadart-native v1.2.0-1` onward, video data passed as image or audio
-  content fails with a decode error.
+- Desktop llama.cpp accepts `LlamaVideoContent(path: ...)` or encoded
+  `bytes` with a vision projector, native video API v1 (llamadart-native
+  v1.2.0-3+) and `ffmpeg` plus `ffprobe` on PATH. Check
+  `await engine.supportsVideo` after loading the projector.
+- `LlamaVideoContent.fps` requests a sampling rate and `maxFrames` limits
+  sampled frames. Models may override sampling. The defaults are 4 fps,
+  256 frames and 256 MiB of decoded data. Exceeding a limit throws
+  `LlamaInferenceException`. On Android, iOS, Web and LiteRT-LM, video
+  throws `LlamaUnsupportedException`.
 - Loading a second projector replaces the first. `unloadMultimodalProjector()`
   drops only the projector; `unloadModel()` and `dispose()` also release it.
   `setModel` replaces the loaded model and its projector, with no
