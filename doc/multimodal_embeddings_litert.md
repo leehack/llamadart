@@ -257,3 +257,22 @@ The historical v0.18.1-2 macOS arm64 run compared these inputs against a
 direct C reference. The v0.19 preservation campaign used the retained
 reference. The historical Web CPU and WebGPU comparison did not meet the
 native CPU parity gate.
+
+### EmbeddingGemma for Biomedicine
+
+Run the local-only CPU contract test with the three existing gated bundles.
+Keep their weights outside the checkout. The test uses synthetic inputs and
+checks modality admission, repeated vectors, normalized prefixes and a simple
+text similarity ordering.
+
+```bash
+export LITERT_LM_BIOMED_TEXT_270M=/path/embeddinggemma-biomed-text-270m.litertlm
+export LITERT_LM_BIOMED_TEXT_VISION_440M=/path/embeddinggemma-biomed-text-vision-440m.litertlm
+export LITERT_LM_BIOMED_740M=/path/embeddinggemma-biomed-740m.litertlm
+TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only test/e2e/backends/biomed_embedding_litert_e2e_test.dart
+```
+
+Set `LITERT_LM_BIOMED_OUTPUT` to retain synthetic inputs and vectors locally
+for a direct LiteRT-LM C API comparison. See the
+[input contract](../website/docs/guides/embeddings.md#embeddinggemma-for-biomedicine)
+and [tracking issue](https://github.com/leehack/llamadart/issues/3226).
