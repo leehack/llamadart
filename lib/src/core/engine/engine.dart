@@ -2434,6 +2434,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               effectiveTools != null &&
               effectiveTools.isNotEmpty &&
               !parallelToolCalls &&
+              messages.lastOrNull?.role != LlamaChatRole.system &&
               responseFormatSchema(responseFormat) == null &&
               !effectiveTools.any(toolUsesJsonSchema) &&
               backend is BackendNativeToolConstraintGeneration) {

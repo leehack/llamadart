@@ -370,8 +370,10 @@ description: >-
   model's processor compiles constraints for the requested tools (for example
   Gemma 4 E2B). `ToolChoice.auto` uses unconstrained decoding. If native LiteRT-LM
   cannot enforce a `required` turn, it throws `LlamaUnsupportedException`.
-  Quotes and line breaks in required tool or parameter names produce a typed
-  error that identifies the name to rename. LiteRT-LM on web forwards tools through
+  If a rejected name contains a quote or line break, the error identifies the
+  tool or parameter path to rename. Required turns with tools reject
+  `parallelToolCalls: true` and a final system message.
+  LiteRT-LM on web forwards tools through
   `LlamaBackend.withTextHistory()` (`ToolChoice.required`, `parallelToolCalls`
   and tool-result `content` throw), and WebGPU `ToolChoice.auto` parses calls
   best-effort. `(await engine.capabilities).supportsToolCalling`,

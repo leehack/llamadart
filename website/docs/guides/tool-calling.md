@@ -699,9 +699,11 @@ the requested tools, as Gemma 4 E2B can. `ToolChoice.auto` uses
 unconstrained decoding. `(await engine.capabilities).supportsConstrainedToolCalling`
 reports whether a canonical single-tool `required` probe succeeds. If native
 LiteRT-LM cannot enforce the request, `ToolChoice.required` throws
-`LlamaUnsupportedException`. Required turns with a quote or line break in a
-tool or parameter name throw the same exception and identify the name to
-rename.
+`LlamaUnsupportedException`. The error names the rejected tool declarations.
+When the request contains a quote or line break in a tool or parameter name,
+the error identifies the affected name and parameter path. For a required turn
+with tools, set `parallelToolCalls: false` and end the turn with a user or tool
+result message. A request with no tools can generate a text reply.
 `ToolDefinition.fromJsonSchema` remains unsupported on LiteRT-LM because
 LLGuidance compiles only a parameter subset. See
 [Chat templates and output parsing](./chat-template-and-parsing) for runtime

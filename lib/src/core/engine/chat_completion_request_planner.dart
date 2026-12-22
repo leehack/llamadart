@@ -255,9 +255,22 @@ class ChatCompletionRequestPlanner {
             nativeRequiredToolConstraint: nativeRequiredToolConstraint,
           );
     if (toolChoice == ToolChoice.required &&
+        (tools?.isNotEmpty ?? false) &&
         nativeChatBackend == null &&
         backend is BackendRuntimeIdentity &&
         (backend as BackendRuntimeIdentity).runtime == LlamaRuntime.liteRtLm) {
+      if (parallelToolCalls) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM cannot enforce ToolChoice.required with parallel tool '
+          'calls. Set parallelToolCalls to false.',
+        );
+      }
+      if (messages.lastOrNull?.role == LlamaChatRole.system) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM cannot enforce ToolChoice.required on a turn ending in '
+          'a system message. End the turn with a user message or tool result.',
+        );
+      }
       throw LlamaUnsupportedException(
         'ToolChoice.required needs native tool-call constraints on LiteRT-LM. '
         'The active model or runtime cannot enforce this request. Use '

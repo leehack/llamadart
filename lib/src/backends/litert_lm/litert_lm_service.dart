@@ -1026,35 +1026,95 @@ class LiteRtLmService {
         : null;
   }
 
-  // LiteRT-LM's constraint compiler rejects these names after JSON decoding.
-  static final _unsupportedConstraintName = RegExp(r'["\r\n]');
+  static final _quotedOrMultilineName = RegExp(r'["\r\n]');
 
-  static void _validateRequiredToolNames(List<Map<String, dynamic>> tools) {
-    for (final tool in tools) {
-      final declaration = tool['function'] is Map
-          ? tool['function'] as Map
-          : tool;
-      final name = declaration['name'];
-      if (name is! String) continue;
-      if (_unsupportedConstraintName.hasMatch(name)) {
-        throw LlamaUnsupportedException(
-          'LiteRT-LM cannot enforce ToolChoice.required with tool '
-          '${jsonEncode(name)}. Rename the tool to remove quotes or line breaks.',
+  static LlamaUnsupportedException _rejectedToolDefinitions(String toolsJson) {
+    final names = <String>[];
+    for (final tool in jsonDecode(toolsJson) as List) {
+      final declaration = tool['function'] ?? tool;
+      final name = declaration['name'] as String;
+      names.add(jsonEncode(name));
+      if (_quotedOrMultilineName.hasMatch(name)) {
+        return LlamaUnsupportedException(
+          'LiteRT-LM rejected tool ${jsonEncode(name)} for ToolChoice.required. '
+          'Rename the tool to remove quotes or line breaks.',
         );
       }
-      final parameters = declaration['parameters'];
-      final properties = parameters is Map ? parameters['properties'] : null;
-      if (properties is! Map) continue;
-      for (final key in properties.keys.whereType<String>()) {
-        if (_unsupportedConstraintName.hasMatch(key)) {
-          throw LlamaUnsupportedException(
-            'LiteRT-LM cannot enforce ToolChoice.required with parameter '
-            '${jsonEncode(key)} of tool ${jsonEncode(name)}. Rename the '
-            'parameter to remove quotes or line breaks.',
-          );
-        }
+      if (_findQuotedOrMultilineProperty(
+            declaration['parameters'],
+            'parameters',
+          )
+          case (:final property, :final path)) {
+        return LlamaUnsupportedException(
+          'LiteRT-LM rejected parameter ${jsonEncode(property)} of tool '
+          '${jsonEncode(name)} at ${jsonEncode(path)} for ToolChoice.required. '
+          'Rename the parameter to remove quotes or line breaks.',
+        );
       }
     }
+    return LlamaUnsupportedException(
+      'LiteRT-LM rejected the tool definitions for ToolChoice.required: '
+      '${names.join(', ')}.',
+    );
+  }
+
+  static ({String property, String path})? _findQuotedOrMultilineProperty(
+    Object? schema,
+    String path,
+  ) {
+    if (schema is! Map) return null;
+    for (final keyword in [
+      'properties',
+      r'$defs',
+      'definitions',
+      'patternProperties',
+      'dependentSchemas',
+    ]) {
+      final entries = schema[keyword];
+      if (entries is! Map<String, dynamic>) continue;
+      for (final entry in entries.entries) {
+        final key = entry.key.replaceAll('~', '~0').replaceAll('/', '~1');
+        final child = '$path/$keyword/$key';
+        if (keyword == 'properties' &&
+            _quotedOrMultilineName.hasMatch(entry.key)) {
+          return (property: entry.key, path: child);
+        }
+        final invalid = _findQuotedOrMultilineProperty(entry.value, child);
+        if (invalid != null) return invalid;
+      }
+    }
+    for (final keyword in [
+      'items',
+      'prefixItems',
+      'additionalItems',
+      'anyOf',
+      'oneOf',
+      'allOf',
+      'additionalProperties',
+      'unevaluatedProperties',
+      'unevaluatedItems',
+      'contains',
+      'propertyNames',
+      'not',
+      'if',
+      'then',
+      'else',
+    ]) {
+      final child = schema[keyword];
+      if (child is List) {
+        for (final (index, item) in child.indexed) {
+          final invalid = _findQuotedOrMultilineProperty(
+            item,
+            '$path/$keyword/$index',
+          );
+          if (invalid != null) return invalid;
+        }
+      } else {
+        final invalid = _findQuotedOrMultilineProperty(child, '$path/$keyword');
+        if (invalid != null) return invalid;
+      }
+    }
+    return null;
   }
 
   /// Probes whether the loaded LiteRT-LM model compiles native tool-call
@@ -1067,9 +1127,6 @@ class LiteRtLmService {
     _requireConversationEngine();
     if (toolChoice == ToolChoice.none || tools.isEmpty) {
       return false;
-    }
-    if (toolChoice == ToolChoice.required && turn != null) {
-      _validateRequiredToolNames(tools);
     }
     if (_modelProcessorImplementsToolConstraints == false ||
         !_supportsToolCallConstraintProbe()) {
@@ -1096,11 +1153,7 @@ class LiteRtLmService {
     _cancelRequested = false;
     if (turn != null &&
         _modelProcessorImplementsToolConstraints == null &&
-        (_toolConstraintProbeRetry ==
-                _ToolConstraintProbeRetry.probeRecovered ||
-            (_client == null &&
-                _toolConstraintProbeRetry ==
-                    _ToolConstraintProbeRetry.afterFailedBuild))) {
+        _toolConstraintBuildFailure != null) {
       await _recoverEngineForToolConstraintProbe(toolsJson, toolChoiceJson);
       if (_modelProcessorImplementsToolConstraints == false) return false;
     }
@@ -1112,10 +1165,7 @@ class LiteRtLmService {
               turn.params,
               maxNumImages: turn.maxNumImages,
               enableAudio: turn.enableAudio,
-              admissionProbe: (
-                toolsJson: toolsJson,
-                toolChoiceJson: toolChoiceJson,
-              ),
+              toolConstraintAdmission: true,
             );
     } on _LiteRtLmCacheCreationCancelled {
       if (turn == null) rethrow;
@@ -1124,16 +1174,6 @@ class LiteRtLmService {
       rethrow;
     } catch (error, stackTrace) {
       if (turn == null) rethrow;
-      if (_cancelRequested &&
-          nativeSettlement == LiteRtLmNativeSettlement.settled) {
-        // Cancellation during lock release can leave a retry without an error.
-        if (_toolConstraintProbeRetry ==
-                _ToolConstraintProbeRetry.afterFailedBuild &&
-            _toolConstraintBuildFailure == null) {
-          _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
-        }
-        throw const NativeToolConstraintProbeCancelled();
-      }
       final explanation = _explainUndeclaredFailure(
         error,
         hasImages: turn.maxNumImages != null,
@@ -1147,11 +1187,21 @@ class LiteRtLmService {
           _ToolConstraintProbeRetry.afterFailedBuild) {
         _toolConstraintBuildFailure ??= (failure, stackTrace);
       }
+      if (_cancelRequested &&
+          nativeSettlement == LiteRtLmNativeSettlement.settled) {
+        throw const NativeToolConstraintProbeCancelled();
+      }
       Error.throwWithStackTrace(failure, stackTrace);
     }
     if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
     if (_modelProcessorImplementsToolConstraints == false) return false;
-    return _probeToolConstraints(client, toolsJson, toolChoiceJson);
+    final result = _probeToolConstraints(client, toolsJson, toolChoiceJson);
+    if (result == LiteRtLmToolConstraintProbeResult.rejected &&
+        toolChoice == ToolChoice.required &&
+        turn != null) {
+      throw _rejectedToolDefinitions(toolsJson);
+    }
+    return result == LiteRtLmToolConstraintProbeResult.supported;
   }
 
   Future<void> _recoverEngineForToolConstraintProbe(
@@ -1159,45 +1209,57 @@ class LiteRtLmService {
     String toolChoiceJson,
   ) async {
     final original = _toolConstraintBuildFailure!;
-    final recovered =
-        _toolConstraintProbeRetry == _ToolConstraintProbeRetry.probeRecovered
-        ? _client!
-        : null;
-    _toolConstraintBuildFailure = null;
-    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-    final settings = _lastWorkingEngineSettings;
-    try {
-      final client =
-          recovered ??
-          await _ensureClientForRuntime(
-            speculativeDecoding: settings?.speculativeDecoding,
-            maxNumImages: settings?.maxNumImages,
-            enableVision: settings?.vision,
-            enableAudio: settings?.audio,
-          );
-      if (_cancelRequested) {
-        _toolConstraintBuildFailure = original;
-        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.probeRecovered;
-        throw const NativeToolConstraintProbeCancelled();
+    if (_toolConstraintProbeRetry == _ToolConstraintProbeRetry.used) {
+      Error.throwWithStackTrace(original.$1, original.$2);
+    }
+
+    var client = _recreateClientAfterImageCancellation ? null : _client;
+    if (client == null) {
+      if (_toolConstraintProbeRetry ==
+          _ToolConstraintProbeRetry.probeRecovered) {
+        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+        Error.throwWithStackTrace(original.$1, original.$2);
       }
+      final settings = _lastWorkingEngineSettings;
+      try {
+        client = await _ensureClientForRuntime(
+          speculativeDecoding: settings?.speculativeDecoding,
+          maxNumImages: settings?.maxNumImages,
+          enableVision: settings?.vision,
+          enableAudio: settings?.audio,
+          onEngineCreationStarted: () {
+            _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+          },
+        );
+      } on _LiteRtLmCacheCreationCancelled {
+        throw const NativeToolConstraintProbeCancelled();
+      } catch (_) {
+        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+        if (_cancelRequested &&
+            nativeSettlement == LiteRtLmNativeSettlement.settled) {
+          throw const NativeToolConstraintProbeCancelled();
+        }
+        Error.throwWithStackTrace(original.$1, original.$2);
+      }
+    }
+
+    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.probeRecovered;
+    if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+    try {
       _probeToolConstraints(client, toolsJson, toolChoiceJson);
-    } on _LiteRtLmCacheCreationCancelled {
-      throw const NativeToolConstraintProbeCancelled();
     } on NativeToolConstraintProbeCancelled {
       rethrow;
     } catch (_) {
-      if (_cancelRequested &&
-          nativeSettlement == LiteRtLmNativeSettlement.settled) {
-        throw const NativeToolConstraintProbeCancelled();
-      }
+      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
       Error.throwWithStackTrace(original.$1, original.$2);
     }
+    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
     if (_modelProcessorImplementsToolConstraints == null) {
       Error.throwWithStackTrace(original.$1, original.$2);
     }
   }
 
-  bool _probeToolConstraints(
+  LiteRtLmToolConstraintProbeResult _probeToolConstraints(
     LiteRtLmRuntimeClientContract client,
     String toolsJson,
     String toolChoiceJson,
@@ -1218,7 +1280,7 @@ class LiteRtLmService {
       case LiteRtLmToolConstraintProbeResult.rejected:
         break;
     }
-    return result == LiteRtLmToolConstraintProbeResult.supported;
+    return result;
   }
 
   UnsupportedError _requiredToolChoiceUnsupportedError() => UnsupportedError(
@@ -1259,7 +1321,6 @@ class LiteRtLmService {
     final nativeTools = _nativeToolsFor(toolChoice, tools);
     String? requiredToolsJson;
     if (toolChoice == ToolChoice.required) {
-      if (nativeTools != null) _validateRequiredToolNames(nativeTools);
       if (nativeTools == null ||
           jsonSchema != null ||
           _modelProcessorImplementsToolConstraints == false ||
@@ -1306,14 +1367,22 @@ class LiteRtLmService {
     }
     final backend =
         _activeBackend ?? _backendNameFor(_modelParams ?? const ModelParams());
-    if (requiredToolsJson != null &&
-        (!client.supportsToolCallConstraintProbe ||
-            !_probeToolConstraints(
-              client,
-              requiredToolsJson,
-              requiredChoiceJson,
-            ))) {
-      throw _requiredToolChoiceUnsupportedError();
+    if (requiredToolsJson != null) {
+      if (!client.supportsToolCallConstraintProbe) {
+        throw _requiredToolChoiceUnsupportedError();
+      }
+      switch (_probeToolConstraints(
+        client,
+        requiredToolsJson,
+        requiredChoiceJson,
+      )) {
+        case LiteRtLmToolConstraintProbeResult.rejected:
+          throw _rejectedToolDefinitions(requiredToolsJson);
+        case LiteRtLmToolConstraintProbeResult.modelUnsupported:
+          throw _requiredToolChoiceUnsupportedError();
+        case LiteRtLmToolConstraintProbeResult.supported:
+          break;
+      }
     }
     final useToolCallConstraints = requiredToolsJson != null;
     final loraPath = _activeTextLoraPath();
@@ -2030,14 +2099,14 @@ class LiteRtLmService {
     GenerationParams params, {
     int? maxNumImages,
     bool? enableAudio,
-    ({String toolsJson, String toolChoiceJson})? admissionProbe,
+    bool toolConstraintAdmission = false,
   }) {
     return _ensureClientForRuntime(
       speculativeDecoding: params.isSpeculativeDecodingEnabled,
       maxNumImages: maxNumImages,
       enableVision: maxNumImages != null,
       enableAudio: enableAudio,
-      admissionProbe: admissionProbe,
+      toolConstraintAdmission: toolConstraintAdmission,
     );
   }
 
@@ -2046,7 +2115,8 @@ class LiteRtLmService {
     int? maxNumImages,
     bool? enableVision,
     bool? enableAudio,
-    ({String toolsJson, String toolChoiceJson})? admissionProbe,
+    bool toolConstraintAdmission = false,
+    void Function()? onEngineCreationStarted,
   }) async {
     _requireConversationEngine();
     final modelPath = _modelPath;
@@ -2077,24 +2147,6 @@ class LiteRtLmService {
         _activeBackend == backend) {
       return existing;
     }
-    // The loaded engine can identify its processor before a failed settings
-    // change is retried. A normal settings change still probes only its own engine.
-    if (existing != null &&
-        !_recreateClientAfterImageCancellation &&
-        admissionProbe != null &&
-        _modelProcessorImplementsToolConstraints == null &&
-        _toolConstraintProbeRetry ==
-            _ToolConstraintProbeRetry.afterFailedBuild) {
-      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-      _toolConstraintBuildFailure = null;
-      _probeToolConstraints(
-        existing,
-        admissionProbe.toolsJson,
-        admissionProbe.toolChoiceJson,
-      );
-      if (_modelProcessorImplementsToolConstraints == false) return existing;
-    }
-
     _disposeClient();
     _activeSpeculativeDecoding = null;
     _activeMaxNumImages = null;
@@ -2259,6 +2311,7 @@ class LiteRtLmService {
           );
         }
         final usesCpu = engineBackend == liteRtLmCpuBackend;
+        onEngineCreationStarted?.call();
         await client.initialize(
           modelPath: runtimeModelPath,
           backend: engineBackend,
@@ -2456,10 +2509,9 @@ class LiteRtLmService {
       }
       created = true;
     } on LiteRtLmEngineCreateError catch (error, stackTrace) {
-      if (admissionProbe != null &&
+      if (toolConstraintAdmission &&
           nativeCreationFailed &&
           !initializationUnsettled &&
-          !_cancelRequested &&
           _modelProcessorImplementsToolConstraints == null &&
           _toolConstraintProbeRetry == _ToolConstraintProbeRetry.none) {
         _toolConstraintProbeRetry = _ToolConstraintProbeRetry.afterFailedBuild;
@@ -3481,10 +3533,6 @@ class LiteRtLmService {
     _captureLastNpuTurnId();
     _client?.dispose();
     _client = null;
-    if (_toolConstraintProbeRetry == _ToolConstraintProbeRetry.probeRecovered) {
-      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-      _toolConstraintBuildFailure = null;
-    }
     _engineSettled = false;
     _rejectedNpuPlacement = null;
     _recreateClientAfterImageCancellation = false;

@@ -127,6 +127,28 @@ void main() {
           ),
         ];
 
+        for (final tools in <List<ToolDefinition>?>[null, []]) {
+          final reply = await engine.complete(
+            userMessage,
+            params: _params,
+            tools: tools,
+            toolChoice: ToolChoice.required,
+            enableThinking: false,
+          );
+          expect(reply.text.trim(), isNotEmpty);
+          expect(reply.toolCalls, isEmpty);
+          final session = ChatSession(engine, maxContextTokens: 1024);
+          final sessionReply = await session.send(
+            _adversarialPrompt,
+            params: _params,
+            tools: tools,
+            toolChoice: ToolChoice.required,
+            enableThinking: false,
+          );
+          expect(sessionReply.text.trim(), isNotEmpty);
+          expect(sessionReply.toolCalls, isEmpty);
+        }
+
         if (family == 'gemma-4-e2b') {
           expect(capabilities.supportsConstrainedToolCalling, isTrue);
 
@@ -167,17 +189,59 @@ void main() {
           expect(autoReply.content.trim(), isNotEmpty);
           expect(autoReply.toolCalls, isEmpty);
 
-          for (final (name, parameter, diagnostic) in [
-            ('bad tool name', 'mode', 'ToolChoice.required'),
-            ('set_"mode', 'mode', 'tool ${jsonEncode('set_"mode')}'),
-            ('set_\nmode', 'mode', 'tool ${jsonEncode('set_\nmode')}'),
-            ('set_mode', 'mo"de', 'parameter ${jsonEncode('mo"de')}'),
-            ('set_mode', 'mo\nde', 'parameter ${jsonEncode('mo\nde')}'),
-          ]) {
+          for (final (name, parameter, diagnostic)
+              in <(String, ToolParam, String)>[
+                (
+                  'bad tool name',
+                  ToolParam.string('mode'),
+                  'rejected the tool definitions',
+                ),
+                (
+                  'set_"mode',
+                  ToolParam.string('mode'),
+                  'tool ${jsonEncode('set_"mode')}',
+                ),
+                (
+                  'set_\nmode',
+                  ToolParam.string('mode'),
+                  'tool ${jsonEncode('set_\nmode')}',
+                ),
+                (
+                  'set_mode',
+                  ToolParam.string('mo"de'),
+                  'parameter ${jsonEncode('mo"de')}',
+                ),
+                (
+                  'set_mode',
+                  ToolParam.string('mo\nde'),
+                  'parameter ${jsonEncode('mo\nde')}',
+                ),
+                (
+                  'set_mode',
+                  ToolParam.object(
+                    'outer',
+                    properties: [ToolParam.string('in"ner')],
+                  ),
+                  jsonEncode('parameters/properties/outer/properties/in"ner'),
+                ),
+                (
+                  'set_mode',
+                  ToolParam.array(
+                    'entries',
+                    itemType: ToolParam.object(
+                      'entry',
+                      properties: [ToolParam.string('array\nkey')],
+                    ),
+                  ),
+                  jsonEncode(
+                    'parameters/properties/entries/items/properties/array\nkey',
+                  ),
+                ),
+              ]) {
             final badTool = ToolDefinition(
               name: name,
               description: 'Sets mode.',
-              parameters: [ToolParam.string(parameter, required: true)],
+              parameters: [parameter],
             );
             await expectLater(
               engine.create(
