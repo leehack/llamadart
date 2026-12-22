@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.114`.
+Default pinned tag in the example is `v0.1.115`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.114 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.115 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.114';
+  window.__llamadartBridgeAssetsTag = 'v0.1.115';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0-2`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.114` differs from the native runtime tag
-`v1.2.0-2`. Provenance for this immutable consumer artifact: release `490245086`,
-tag commit `3e4db73c87be4bccb44e748d2d950d19161a02f5`, bridge source
-`78438aa4ff26270eac9e3a39a8fd5ff939ceaf3c`, and manifest SHA-256
-`77dfdd45c2a784f1c3aa95728d4f4fa4131d90c0b655332fc4cd253f91aad72a`.
+even though the bridge asset tag `v0.1.115` differs from the native runtime tag
+`v1.2.0-2`. Provenance for this immutable consumer artifact: release `493462234`,
+tag commit `3ae9c61a0ba4fe05d8d1d324a813c551d9bec05a`, bridge source
+`6d4b7a7acaad828261d52a922b0fce7d4ddc8ad1`, and manifest SHA-256
+`b2724a4a62801dca54d15e463d9c50220b50aa017e05d73cb49fd525df6f6fe8`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -376,7 +376,8 @@ physical playback, intelligibility or speaker-reference fidelity.
   `LlamaUnsupportedException` for that combination on assets without the flag.
   Every other request omits `pauseGrammar` and is unchanged.
 - `v0.1.115+`: CPU Wasm reranking (API version 1), including explicit RANK
-  context selection and direct/worker scoring.
+  context selection and direct/worker scoring. The Wasm tokenizer accepts
+  GGUF vocabularies with unmapped characters, including Jina reranker GGUFs.
 
 ### Media embeddings
 

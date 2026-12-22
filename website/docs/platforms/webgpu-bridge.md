@@ -634,11 +634,13 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.114`, which include the
-staging capability flag, API-version-1 media embedding contract, and
-`thinkingBudgetMultiEnd`.
+This llamadart version pins bridge assets `v0.1.115`, which include the
+staging capability flag, API-version-1 media embedding and CPU Wasm
+reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.114` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-2`.
+- The pinned `v0.1.115` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-2`.
+- The Wasm tokenizer accepts GGUF vocabularies with unmapped characters,
+  including Jina reranker GGUFs.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
   It no longer decodes PSD, Radiance HDR, or Softimage PIC.
 - Bridge assets v0.1.112+ stream generated-token logprobs when the loaded
@@ -681,7 +683,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.114 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.115 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -689,7 +691,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.114';
+  window.__llamadartBridgeAssetsTag = 'v0.1.115';
 </script>
 ```
 
@@ -735,4 +737,4 @@ Where a feature has a capability probe, `llamadart` checks the probe.
 | `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |
 | `v0.1.103+` | `stateIdentity()` queries the active Wasm core in direct and worker mode | `LlamaUnsupportedException` when the bridge, worker or core cannot report an identity |
 | `v0.1.104+` | Loaded cores can report `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and `logitBias` | Explicit extended sampler requests throw `LlamaUnsupportedException` |
-| `v0.1.115+` | CPU Wasm reranking (API version 1) on a compatible GGUF classifier | `LlamaReranker` throws `LlamaUnsupportedException` naming the required assets |
+| `v0.1.115+` | CPU Wasm reranking (API version 1) and loading of GGUF vocabularies with unmapped characters | `LlamaReranker` throws `LlamaUnsupportedException` naming the required assets |
