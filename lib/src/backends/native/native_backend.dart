@@ -125,6 +125,10 @@ class NativeAutoBackend
       this,
       () => multimodalPromptTokenCounterOf(_delegate),
     );
+    registerNativeToolConstraintTurnProbe(
+      this,
+      _probeNativeToolCallConstraints,
+    );
   }
 
   @override
@@ -175,14 +179,21 @@ class NativeAutoBackend
   Future<bool> supportsNativeToolCallConstraints({
     required List<ToolDefinition> tools,
     required ToolChoice toolChoice,
+  }) => _probeNativeToolCallConstraints(tools: tools, toolChoice: toolChoice);
+
+  Future<bool> _probeNativeToolCallConstraints({
+    required List<ToolDefinition> tools,
+    required ToolChoice toolChoice,
+    BackendToolConstraintTurn? turn,
   }) {
     final delegate = _delegate;
     if (delegate is BackendNativeToolConstraintGeneration) {
-      return (delegate as BackendNativeToolConstraintGeneration)
-          .supportsNativeToolCallConstraints(
-            tools: tools,
-            toolChoice: toolChoice,
-          );
+      return probeNativeToolCallConstraints(
+        delegate as BackendNativeToolConstraintGeneration,
+        tools: tools,
+        toolChoice: toolChoice,
+        turn: turn,
+      );
     }
     return Future<bool>.value(false);
   }

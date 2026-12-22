@@ -21,6 +21,7 @@ void main() {
     'set_tool_choice': '-DOMIT_OPTIONAL_ARGS_SET_TOOL_CHOICE',
     'args_create': '-DOMIT_TURN_CREATE',
     'args_delete': '-DOMIT_TURN_DELETE',
+    'clear_last_error': '-DOMIT_CLEAR_LAST_ERROR',
     'abi_0': '-DTOOL_CONSTRAINT_PROBE_ABI=0',
     'abi_2': '-DTOOL_CONSTRAINT_PROBE_ABI=2',
   };
@@ -133,6 +134,26 @@ void main() {
     });
   }
 
+  test('a failed probe leaves no error for a later native failure', () {
+    final runtime = loaded();
+    addTearDown(runtime.dispose);
+    writeInt(library, 'set_tool_constraint_probe_status', 3);
+    expect(runtime.probeToolCallConstraint(validWrapped), isFalse);
+
+    // Stage 10 fails the response read without writing a native error.
+    writeInt(library, 'fail', 10);
+    expect(
+      () => runtime.generateText('hello'),
+      throwsA(
+        isA<LlamaModelException>().having(
+          (error) => error.message,
+          'message',
+          'responses_get_response_text_at failed: LiteRT-LM reported INTERNAL (13).',
+        ),
+      ),
+    );
+  });
+
   for (final entry in omitFlags.keys) {
     test('skew variant $entry reports unsupported and never probes', () {
       final skewed = variants[entry]!;
@@ -208,16 +229,25 @@ void main() {
     expect(lastEngine(), firstAddress);
   });
 
-  test('client refuses the probe when the callback ABI is unsupported', () {
-    final runtime = LiteRtLmV1Runtime(callbackSkew);
-    addTearDown(runtime.dispose);
-    final client = LiteRtLmV1RuntimeClient(callbackSkew);
-    addTearDown(client.dispose);
-    expect(runtime.supportsToolCallConstraintProbe, isTrue);
-    expect(client.supportsToolCallConstraintProbe, isFalse);
-    expect(client.probeToolCallConstraint(validWrapped), isFalse);
-    expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
-  });
+  test(
+    'client refuses the probe when the callback ABI is unsupported',
+    () async {
+      final runtime = LiteRtLmV1Runtime(callbackSkew);
+      addTearDown(runtime.dispose);
+      final client = LiteRtLmV1RuntimeClient(callbackSkew);
+      addTearDown(client.dispose);
+      await client.initialize(
+        modelPath: '/secret/model.litertlm',
+        backend: 'cpu',
+        speculativeDecoding: false,
+      );
+      expect(readInt(callbackSkew, 'live'), 1);
+      expect(runtime.supportsToolCallConstraintProbe, isTrue);
+      expect(client.supportsToolCallConstraintProbe, isFalse);
+      expect(client.probeToolCallConstraint(validWrapped), isFalse);
+      expect(readInt(callbackSkew, 'tool_constraint_probe_count'), 0);
+    },
+  );
 
   for (final invalidTools in <String>[
     '',
