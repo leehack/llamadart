@@ -108,7 +108,9 @@ The 4,096-token context and 128-token output limit bound this example. CPU
 execution needs no GPU setup on supported native platforms. Sampling follows
 [Qwen's nonthinking text recommendations](https://huggingface.co/Qwen/Qwen3.5-0.8B#best-practices).
 This example runs text-only on native llama.cpp; image input needs a matching
-projector. Omitted `minP` and `enableThinking` default to `0` and `false`.
+projector. Omitted `minP` defaults to `0`. Thinking is off by default except
+on legacy LiteRT-LM Web chat, where omission and `true` use the model default.
+Explicit `enableThinking: false` on that path throws `LlamaUnsupportedException`.
 Use `ComputeDevice.auto` to let llamadart select a backend for your platform.
 
 Weights download during preparation and load into the runtime on first use.

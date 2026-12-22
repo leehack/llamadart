@@ -39,6 +39,7 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
   LlamaModelDefinition? lastInitializedDefinition;
 
   bool? lastNormalize;
+  bool? lastEnableThinking;
   List<llama.LlamaChatMessage>? lastMessages;
   final List<List<llama.LlamaChatMessage>> recordedMessages =
       <List<llama.LlamaChatMessage>>[];
@@ -78,6 +79,7 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
     Map<String, dynamic>? chatTemplateKwargs,
   }) async* {
     createCallCount += 1;
+    lastEnableThinking = enableThinking;
     lastMessages = messages;
     recordedMessages.add(List<llama.LlamaChatMessage>.from(messages));
     lastTools = tools;
@@ -105,6 +107,7 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
     Map<String, dynamic>? chatTemplateKwargs,
   }) async {
     chatTemplateCallCount += 1;
+    lastEnableThinking = enableThinking;
     lastResponseFormat = responseFormat;
     lastMessages = messages;
     lastTools = tools;

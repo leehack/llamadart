@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 
 import '../../support/suite_system_temp.dart';
 
-const _upstream = '620d2225cc436ab0b001e3200e590e3b286ef9ab';
+const _upstream = '7b923e60af99239b876f33c192b736623ab573cf';
 const _corpus = 'test/fixtures/reranking/cases.json';
 
 void main() {
@@ -53,10 +53,14 @@ void main() {
         final corpus = jsonDecode(File(_corpus).readAsStringSync()) as Map;
         final version = await Process.run(server!, ['--version']);
         expect('${version.stdout}${version.stderr}', contains(_upstream));
+        // Flash attention bypasses the ARM F16 matmul carry for Qwen3's KV cache.
+        final cpuFlashAttention = family == 'qwen3';
+        final cpuFlashAttentionArg = cpuFlashAttention ? 'on' : 'off';
         final raw = await Process.run(oracle!, [
           model,
           _corpus,
           gpu ? 'metal' : 'cpu',
+          cpuFlashAttentionArg,
         ]);
         expect(raw.exitCode, 0, reason: raw.stderr.toString());
         final reference = jsonDecode(raw.stdout.toString()) as Map;
@@ -71,6 +75,11 @@ void main() {
             numberOfThreads: 4,
             numberOfThreadsBatch: 4,
             preferredBackend: gpu ? GpuBackend.metal : GpuBackend.cpu,
+            flashAttention: gpu
+                ? FlashAttention.auto
+                : cpuFlashAttention
+                ? FlashAttention.enabled
+                : FlashAttention.disabled,
             gpuLayers: gpu ? 99 : 0,
           ),
         );
@@ -103,7 +112,12 @@ void main() {
           '2048',
           '-ngl',
           gpu ? '99' : '0',
-          if (!gpu) ...['--no-op-offload', '--no-kv-offload', '-fa', 'off'],
+          if (!gpu) ...[
+            '--no-op-offload',
+            '--no-kv-offload',
+            '-fa',
+            cpuFlashAttentionArg,
+          ],
           '-t',
           '4',
           '-tb',
@@ -225,6 +239,7 @@ void main() {
         final receipt = {
           'family': family,
           'backend': gpu ? 'metal' : 'cpu',
+          'flash_attention': gpu ? 'auto' : cpuFlashAttentionArg,
           'active_backend': activeBackend,
           'model_sha256': hash,
           'upstream_commit': _upstream,

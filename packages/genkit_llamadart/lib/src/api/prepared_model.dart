@@ -70,7 +70,7 @@ class LlamaPreparedModel {
     );
   }
 
-  /// Runs a tiny generation request to initialize the native runtime.
+  /// Runs a tiny generation request to initialize the runtime.
   ///
   /// [systemPrompt] can prime an expensive instruction prefix before the first
   /// user-visible turn. Override [config] to control max tokens, temperature,
@@ -86,7 +86,6 @@ class LlamaPreparedModel {
     LlamaDartGenerationConfig config = const LlamaDartGenerationConfig(
       maxTokens: 1,
       temperature: 0.0,
-      enableThinking: false,
     ),
   }) async {
     final messages = systemPrompt == null

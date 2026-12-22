@@ -1827,6 +1827,21 @@ dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-truncation \
 Use `--backend gpu` with a `-web.litertlm` bundle for WebGPU. Rerun it when
 the `@litert-lm/core` pin changes.
 
+### LiteRT-LM Web thinking switch
+
+`litert-lm-web-thinking` uses a local Web-compatible Qwen3-0.6B bundle
+and `@litert-lm/core@0.21.0` in Chrome. It downloads no model and records
+the artifact identity, module URL, browser and WebGPU adapter. Under the
+same 16-token cap, the default turn uses the full budget without visible
+text. The text-history turn with `enableThinking: false` must answer the
+arithmetic question and finish with `stop`. The Chrome adapter suite checks
+typed refusals on the legacy path and older preloads, plus budget errors.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-thinking \
+  --model-path /path/to/Qwen3-0.6B-web.litertlm --backend gpu --dry-run
+```
+
 ### Native LiteRT-LM JSON Schema
 
 `litert-lm-json-schema` runs the public native path with `--backend cpu` or

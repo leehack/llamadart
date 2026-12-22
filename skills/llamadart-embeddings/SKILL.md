@@ -36,6 +36,8 @@ modalities and speculative strategies before offering them.
   are retained. Default `scoreIndex: 0` matches llama-server; explicitly select
   another label's index if needed. Never infer a positive class or normalize:
   Qwen3 returns probabilities while other rerankers can return raw scores.
+  A named rerank template expands placeholders once. Literal `{query}` and
+  `{document}` text inside either input is preserved.
   Complete framed pairs must fit the probed context/batch/micro-batch limit;
   overflow rejects the whole request before inference. Increase those load
   limits to fit input and set `maxParallelSequences` above one for independent
