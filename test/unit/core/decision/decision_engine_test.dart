@@ -140,6 +140,24 @@ void main() {
 
       expect(result.choices['department']!.choice, 'billing');
       final json = result.toJson();
+      expect(
+        jsonEncode(json),
+        '{"model":"laya-rl-agent","answers":{"department":{"type":"choice",'
+        '"choice":"billing","probabilities":{"billing":0.9652739775906275,'
+        '"technical":0.01395399603508819,"sales":0.010112009774548649,'
+        '"other":0.01066001659973575},"confidence":0.8639595983836413,'
+        '"action":{"act_probability":1.0}},"urgency":{"type":"score",'
+        '"score":1.4400401117492256,"legend":{"0":"not urgent","1":"soon",'
+        '"2":"critical deadline or blocking issue"},'
+        '"probabilities":{"0":0.1164369681046812,"1":0.327085952041412,'
+        '"2":0.5564770798539068},"confidence":0.14247883104065595,'
+        '"action":{"act_probability":1.0}},"churn_risk":{"type":"noul",'
+        '"noul":0.8247878630208948,"confidence":0.8247878630208948,'
+        '"action":{"act_probability":1.0}},"refund":{"type":"noul",'
+        '"noul":0.8429813611769161,"confidence":0.8429813611769161,'
+        '"action":{"act_probability":1.0}}},"usage":{"input_tokens":348,'
+        '"output_tokens":0}}',
+      );
       expect(json['model'], 'laya-rl-agent');
       expect(json['usage'], {
         'input_tokens': rows.fold<int>(
