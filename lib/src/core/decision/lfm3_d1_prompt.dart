@@ -37,7 +37,6 @@ final class Lfm3D1PromptBuilder {
 
   final Template _template;
   final List<Uint8List> _spellings;
-  final Map<String, Future<List<int>>> _labelTokens = {};
 
   static Template _compileTemplate(String source) {
     try {
@@ -52,8 +51,11 @@ final class Lfm3D1PromptBuilder {
     String id,
     Object? state,
     DecisionQuestion question,
-    Lfm3D1TokenizeLabel tokenize,
+    Lfm3D1TokenizeLabel tokenizeLabel,
   ) async {
+    final tokenCache = <String, Future<List<int>>>{};
+    Future<List<int>> tokenize(String label) =>
+        tokenCache.putIfAbsent(label, () => tokenizeLabel(label));
     if (question case ScoreQuestion(
       :final levels,
     ) when levels.length < 2 || levels.length > 10) {
@@ -180,7 +182,7 @@ final class Lfm3D1PromptBuilder {
   ) async {
     final result = <int>{};
     for (final form in forms) {
-      final tokens = await _labelTokens.putIfAbsent(form, () => tokenize(form));
+      final tokens = await tokenize(form);
       if (tokens.length == 1) result.add(tokens.single);
     }
     return result.toList();

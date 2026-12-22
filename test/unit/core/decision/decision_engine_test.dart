@@ -1615,6 +1615,24 @@ void main() {
     );
 
     test(
+      'requires literal label tokenization before returning a loaded engine',
+      () async {
+        gguf.supportsLiteralTokenization = false;
+        await expectLater(
+          load(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('literal tokenization'),
+            ),
+          ),
+        );
+        expect(gguf.modelFrees, 1);
+      },
+    );
+
+    test(
       'directs attach and the head constructor to the GGUF loader',
       () async {
         gguf.capabilities = const BackendDecisionCapabilities(
@@ -2189,7 +2207,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
   Future<Map<String, String>> modelMetadata(int modelHandle) async => metadata;
 
   @override
-  bool get supportsLiteralTokenization => true;
+  bool supportsLiteralTokenization = true;
 
   @override
   Future<List<int>> tokenizeLiteral(

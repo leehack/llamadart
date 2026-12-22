@@ -311,6 +311,11 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
                 'Single-GGUF decision logits are unavailable.',
           );
         }
+        if (!engine.supportsLiteralTokenization) {
+          throw LlamaUnsupportedException(
+            'Single-GGUF decisions need literal tokenization for label forms.',
+          );
+        }
         _throwIfCancelled(download);
         return DecisionEngine._(
           engine,
