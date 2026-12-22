@@ -187,6 +187,17 @@ Future<genkit.ModelResponse> _runModel({
     );
   }
 
+  final legacyLiteRtLmWeb =
+      const bool.fromEnvironment('dart.library.js_interop') &&
+      capabilities?.runtime == llama.LlamaRuntime.liteRtLm &&
+      capabilities?.supportsMultiTurnChat == false;
+  if (legacyLiteRtLmWeb && config.enableThinking == false) {
+    throw llama.LlamaUnsupportedException(
+      'Legacy LiteRT-LM Web chat cannot apply enableThinking: false. '
+      'Omit it to use the model default.',
+    );
+  }
+
   return _runStreamingModel(
     definition: definition,
     runtime: runtime,
@@ -195,6 +206,9 @@ Future<genkit.ModelResponse> _runModel({
     toolChoice: toolChoice,
     inputSchemas: activeSchemaTools ? inputSchemas : const {},
     config: config,
+    enableThinking:
+        config.enableThinking ??
+        (legacyLiteRtLmWeb || LlamaDartGenerationConfig.defaultEnableThinking),
     params: params,
     context: context,
     started: started,
@@ -209,6 +223,7 @@ Future<genkit.ModelResponse> _runStreamingModel({
   required Map<String, Map<String, dynamic>> inputSchemas,
   required llama.ToolChoice? toolChoice,
   required LlamaDartGenerationConfig config,
+  required bool enableThinking,
   required llama.GenerationParams params,
   required _ModelActionContext context,
   required Stopwatch started,
@@ -223,9 +238,7 @@ Future<genkit.ModelResponse> _runStreamingModel({
     parallelToolCalls:
         config.parallelToolCalls ??
         LlamaDartGenerationConfig.defaultParallelToolCalls,
-    enableThinking:
-        config.enableThinking ??
-        LlamaDartGenerationConfig.defaultEnableThinking,
+    enableThinking: enableThinking,
     sourceLangCode: config.sourceLangCode,
     targetLangCode: config.targetLangCode,
     chatTemplateKwargs: config.chatTemplateKwargs,

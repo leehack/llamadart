@@ -5,9 +5,13 @@ JSAny? _previousEngine;
 JSAny? _previousBackendEnum;
 
 String liteRtWebFakeOutput = 'ok';
+bool liteRtWebFakeReadsThinking = false;
+final liteRtWebFakeThinkingRequests = <bool?>[];
 
 void installLiteRtWebRuntimeFake() {
   liteRtWebFakeOutput = 'ok';
+  liteRtWebFakeReadsThinking = false;
+  liteRtWebFakeThinkingRequests.clear();
   _previousEngine = globalContext.getProperty<JSAny?>('LiteRtLmEngine'.toJS);
   _previousBackendEnum = globalContext.getProperty<JSAny?>(
     'LiteRtLmBackendEnum'.toJS,
@@ -21,6 +25,12 @@ void installLiteRtWebRuntimeFake() {
         'createConversation'.toJS,
         ((JSObject config) {
           config.getProperty<JSAny?>('preface'.toJS);
+          final thinking = liteRtWebFakeReadsThinking
+              ? config
+                    .getProperty<JSObject?>('thinkingConfig'.toJS)
+                    ?.getProperty<JSBoolean?>('enableThinking'.toJS)
+                    ?.toDart
+              : null;
           final conversation = JSObject();
           conversation.setProperty(
             'getHistory'.toJS,
@@ -34,6 +44,7 @@ void installLiteRtWebRuntimeFake() {
           conversation.setProperty(
             'sendMessageStreaming'.toJS,
             ((String prompt) {
+              liteRtWebFakeThinkingRequests.add(thinking);
               final stream = JSObject();
               stream.setProperty(
                 'getReader'.toJS,

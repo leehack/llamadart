@@ -5,7 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:llamadart/llamadart.dart' show LlamaEngineCapabilities;
+import 'package:llamadart/llamadart.dart'
+    show LlamaEngineCapabilities, LlamaRuntime;
 import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
@@ -1063,6 +1064,87 @@ void main() {
       );
     }
   });
+  group('ManageModelsScreen thinking controls', () {
+    for (final (name, runtime, supported, switchValue, budgetEnabled) in [
+      (
+        'LiteRT-LM Web with thinking off',
+        LlamaRuntime.liteRtLm,
+        true,
+        false,
+        false,
+      ),
+      ('legacy LiteRT-LM Web', LlamaRuntime.liteRtLm, false, true, false),
+      ('llama.cpp', LlamaRuntime.llamaCpp, true, false, true),
+    ]) {
+      testWidgets('reflects $name in the switch and slider', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final engine = _ThinkingControlsEngine(supported)
+          ..loadedCapabilities = LlamaEngineCapabilities(
+            isSupported: true,
+            runtime: runtime,
+            supportsMultiTurnChat: supported,
+          );
+        final provider = ChatProvider(
+          chatService: MockChatService(engine: engine),
+          settingsService: MockSettingsService(),
+          initialSettings: const ChatSettings(
+            modelPath: 'test_model.gguf',
+            thinkingEnabled: false,
+            thinkingBudgetTokens: 256,
+          ),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadModel();
+        await _pumpScreen(
+          tester,
+          modelService: _HoldingModelService(),
+          models: [_remoteModel()],
+          provider: provider,
+          showModelLibraryInitially: false,
+        );
+        await _tapVisible(tester, find.text('Inference parameters'));
+        await tester.pumpAndSettle();
+
+        final thinkingSwitch = tester.widget<SwitchListTile>(
+          find.ancestor(
+            of: find.text(
+              runtime == LlamaRuntime.liteRtLm
+                  ? 'Use model default thinking'
+                  : 'Enable thinking output',
+            ),
+            matching: find.byType(SwitchListTile),
+          ),
+        );
+        expect(thinkingSwitch.value, switchValue);
+        expect(thinkingSwitch.onChanged != null, supported);
+        final slider = tester.widget<Slider>(
+          find.descendant(
+            of: find
+                .ancestor(
+                  of: find.text('Thinking budget'),
+                  matching: find.byType(Column),
+                )
+                .first,
+            matching: find.byType(Slider),
+          ),
+        );
+        expect(slider.onChanged != null, budgetEnabled);
+        expect(provider.settings.thinkingEnabled, isFalse);
+        expect(provider.thinkingBudgetTokens, 256);
+      }, skip: runtime == LlamaRuntime.liteRtLm && !kIsWeb);
+    }
+  });
+}
+
+class _ThinkingControlsEngine extends MockLlamaEngine {
+  _ThinkingControlsEngine(this.supported);
+
+  final bool supported;
+
+  @override
+  Future<Map<String, String>> getMetadata() async => {
+    'llamadart.litert_lm_web.thinking_off': '$supported',
+  };
 }
 
 const _testTimeout = Duration(seconds: 2);

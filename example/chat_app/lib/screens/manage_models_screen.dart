@@ -2452,11 +2452,19 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                       ),
                     SwitchListTile.adaptive(
                       value: provider.thinkingEnabled,
-                      title: const Text('Enable thinking output'),
+                      title: Text(
+                        provider.usesLiteRtLmWeb
+                            ? 'Use model default thinking'
+                            : 'Enable thinking output',
+                      ),
                       subtitle: Text(
-                        provider.thinkingControlsSupported
-                            ? 'Sends thinking-disable hint to template handlers.'
-                            : 'Unavailable for this loaded runtime.',
+                        provider.usesLiteRtLmWeb
+                            ? (provider.thinkingControlsSupported
+                                  ? 'Turn off to request a reply without thinking.'
+                                  : 'This runtime uses the model default.')
+                            : (provider.thinkingControlsSupported
+                                  ? 'Sends thinking-disable hint to template handlers.'
+                                  : 'Unavailable for this loaded runtime.'),
                       ),
                       contentPadding: EdgeInsets.zero,
                       onChanged: provider.thinkingControlsSupported
@@ -2466,14 +2474,16 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                     const SizedBox(height: 10),
                     _LabeledSlider(
                       label: 'Thinking budget',
-                      valueLabel: provider.thinkingBudgetTokens == 0
-                          ? 'Auto'
-                          : provider.thinkingBudgetTokens.toString(),
+                      valueLabel: provider.usesLiteRtLmWeb
+                          ? 'Unavailable'
+                          : (provider.thinkingBudgetTokens == 0
+                                ? 'Auto'
+                                : provider.thinkingBudgetTokens.toString()),
                       min: 0,
                       max: 4096,
                       divisions: 64,
                       value: provider.thinkingBudgetTokens.toDouble(),
-                      onChanged: provider.thinkingControlsSupported
+                      onChanged: provider.thinkingBudgetSupported
                           ? (value) => provider.updateThinkingBudgetTokens(
                               value.toInt(),
                             )
