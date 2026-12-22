@@ -628,7 +628,7 @@ class LiteRtLmService {
     String prompt,
     GenerationParams params, {
     List<LlamaContentPart>? parts,
-  }) => _explainUndeclaredFailure(
+  }) => _explainUndeclaredGenerationFailure(
     _generate(contextHandle, prompt, params, parts: parts),
     hasImages: false,
     hasAudio: false,
@@ -964,7 +964,7 @@ class LiteRtLmService {
     DateTime? templateNow,
   }) {
     final (:maxNumImages, :enableAudio) = liteRtLmChatMedia(messages);
-    return _explainUndeclaredFailure(
+    return _explainUndeclaredGenerationFailure(
       _generateChat(
         contextHandle,
         messages,
@@ -1045,13 +1045,29 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    final client = turn == null
-        ? _client ?? await _ensureClientForRuntime()
-        : await _ensureClientForGeneration(
-            turn.params,
-            maxNumImages: turn.maxNumImages,
-            enableAudio: turn.enableAudio,
-          );
+    final LiteRtLmRuntimeClientContract client;
+    try {
+      client = turn == null
+          ? _client ?? await _ensureClientForRuntime()
+          : await _ensureClientForGeneration(
+              turn.params,
+              maxNumImages: turn.maxNumImages,
+              enableAudio: turn.enableAudio,
+            );
+    } catch (error, stackTrace) {
+      if (turn == null) rethrow;
+      final explanation = _explainUndeclaredFailure(
+        error,
+        hasImages: turn.maxNumImages != null,
+        hasAudio: turn.enableAudio,
+        speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
+      );
+      if (explanation == null) rethrow;
+      Error.throwWithStackTrace(
+        LlamaUnsupportedException(explanation),
+        stackTrace,
+      );
+    }
     if (_cancelRequested) return false;
     return client.probeToolCallConstraint(
       toolsJson,
@@ -1481,13 +1497,7 @@ class LiteRtLmService {
     return _bundleCapabilities;
   }
 
-  /// Reports a runtime failure, before the first chunk, of a request that
-  /// needs an image or audio encoder or a speculative drafter the loaded
-  /// bundle declares absent as that missing piece.
-  ///
-  /// The declaration only explains a failure and never rejects a request
-  /// itself.
-  Stream<List<int>> _explainUndeclaredFailure(
+  Stream<List<int>> _explainUndeclaredGenerationFailure(
     Stream<List<int>> generation, {
     required bool hasImages,
     required bool hasAudio,
@@ -1500,32 +1510,43 @@ class LiteRtLmService {
         yield chunk;
       }
     } catch (error, stackTrace) {
-      if (produced ||
-          _cancelRequested ||
-          error is UnsupportedError ||
-          error is ArgumentError ||
-          error is LlamaUnsupportedException) {
-        rethrow;
-      }
-      final bundle = bundleCapabilities();
-      final missing = [
-        if (hasImages && bundle?.vision == false) 'image encoder',
-        if (hasAudio && bundle?.audio == false) 'audio encoder',
-        if (speculativeDecoding && bundle?.speculativeDecoding == false)
-          'speculative decoding drafter',
-      ];
-      if (missing.isEmpty) {
-        rethrow;
-      }
-      Error.throwWithStackTrace(
-        UnsupportedError(
-          'LiteRtLmBackend: the runtime could not run this request, and the '
-          'loaded bundle declares no ${missing.join(' or ')}. Use a bundle '
-          'with it, or leave it out of the request. Runtime error: $error',
-        ),
-        stackTrace,
+      if (produced) rethrow;
+      final explanation = _explainUndeclaredFailure(
+        error,
+        hasImages: hasImages,
+        hasAudio: hasAudio,
+        speculativeDecoding: speculativeDecoding,
       );
+      if (explanation == null) rethrow;
+      Error.throwWithStackTrace(UnsupportedError(explanation), stackTrace);
     }
+  }
+
+  // The bundle declaration explains a failure after the runtime attempts
+  // the request. A declaration alone does not reject it.
+  String? _explainUndeclaredFailure(
+    Object error, {
+    required bool hasImages,
+    required bool hasAudio,
+    required bool speculativeDecoding,
+  }) {
+    if (_cancelRequested ||
+        error is UnsupportedError ||
+        error is ArgumentError ||
+        error is LlamaUnsupportedException) {
+      return null;
+    }
+    final bundle = bundleCapabilities();
+    final missing = [
+      if (hasImages && bundle?.vision == false) 'image encoder',
+      if (hasAudio && bundle?.audio == false) 'audio encoder',
+      if (speculativeDecoding && bundle?.speculativeDecoding == false)
+        'speculative decoding drafter',
+    ];
+    if (missing.isEmpty) return null;
+    return 'LiteRtLmBackend: the runtime could not run this request, and the '
+        'loaded bundle declares no ${missing.join(' or ')}. Use a bundle '
+        'with it, or leave it out of the request. Runtime error: $error';
   }
 
   /// Returns metadata from the bundle name, declarations and template override.

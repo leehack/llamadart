@@ -11103,6 +11103,105 @@ void main() {
       });
     }
 
+    for (final (mode, missing) in [
+      ('speculative', 'speculative decoding drafter'),
+      ('vision', 'image encoder'),
+      ('text', null),
+    ]) {
+      test(
+        'required turn reports $mode probe build failure and recovers',
+        () async {
+          const textMessages = [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ];
+          final turn = missing == null
+              ? null
+              : nonDefaultTurns.singleWhere((turn) => turn.mode == mode);
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          )..initializeError = StateError('runtime failed');
+          final handshake = ReceivePort();
+          addTearDown(handshake.close);
+          runLiteRtLmWorkerForTesting(
+            handshake.sendPort,
+            LiteRtLmService(runtimeClientFactory: () => fake),
+            exitOnDispose: false,
+          );
+          final worker = await handshake.first as SendPort;
+          final engine = api.LlamaEngine(
+            NativeAutoBackend(
+              liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+            ),
+          );
+          addTearDown(engine.dispose);
+          await engine.loadModel(
+            (await modelFile.copy('${tempDir.path}/Gemma4-E2B.litertlm')).path,
+            modelParams: const ModelParams(device: ComputeDevice.cpu),
+          );
+
+          Future<void> requiredTurn(
+            List<LlamaChatMessage> messages,
+            GenerationParams params,
+          ) => engine
+              .create(
+                messages,
+                params: params,
+                tools: [
+                  ToolDefinition(
+                    name: 'set_mode',
+                    description: 'Sets mode.',
+                    parameters: const [],
+                  ),
+                ],
+                toolChoice: ToolChoice.required,
+              )
+              .drain<void>();
+
+          const textParams = GenerationParams(maxTokens: 32);
+          await expectLater(
+            requiredTurn(
+              turn?.messages ?? textMessages,
+              turn?.params ?? textParams,
+            ),
+            throwsA(
+              missing == null
+                  ? isA<StateError>().having(
+                      (error) => error.message,
+                      'message',
+                      'runtime failed',
+                    )
+                  : isA<api.LlamaUnsupportedException>().having(
+                      (error) => error.message,
+                      'message',
+                      allOf(
+                        contains('declares no $missing'),
+                        contains('Runtime error: Bad state: runtime failed'),
+                      ),
+                    ),
+            ),
+          );
+          expect(fake.engineInits, [
+            (mode == 'speculative', turn?.visionBackend),
+          ]);
+          expect(fake.probes, isEmpty);
+          expect(fake.sentToolChoices, isEmpty);
+
+          fake.initializeError = null;
+          await requiredTurn(textMessages, textParams);
+          await requiredTurn(textMessages, textParams);
+          expect(fake.engineInits, [
+            (mode == 'speculative', turn?.visionBackend),
+            (false, null),
+          ]);
+          expect(fake.sentToolChoices, ['"required"', '"required"']);
+        },
+      );
+    }
+
     test(
       'required enables constraints only on the seeded conversation',
       () async {
@@ -13436,6 +13535,7 @@ final class _ToolConstraintRuntimeClient
   final bool probeAnswer;
   final bool rendersMessages;
   final bool jsonSchemaSupport;
+  StateError? initializeError;
   final List<(bool, String?)> engineInits = [];
   String? lastAudioBackend;
   final List<(String, String?)> probes = [];
@@ -13520,6 +13620,7 @@ final class _ToolConstraintRuntimeClient
     List<String>? selectedSignatures,
   }) async {
     engineInits.add((speculativeDecoding, visionBackend));
+    if (initializeError case final error?) throw error;
     lastAudioBackend = audioBackend;
   }
 
