@@ -130,21 +130,41 @@ class WebGpuReranking {
     JSPromise<JSAny?>? Function() dispatch, {
     bool probing = false,
   }) async {
-    _checkCancelled();
-    webGpuThrowIfModelUnloaded(_bridge);
     final JSAny? raw;
     try {
-      final promise = dispatch();
-      if (promise == null || !promise.isA<JSPromise>()) {
-        throw LlamaUnsupportedException(_bridgeRequirement);
-      }
-      raw = await promise.toDart;
+      raw = await _dispatch(dispatch);
     } catch (error) {
       _checkCancelled();
-      throw _bridgeError(error, probing: probing);
+      if (probing && _possibleLegacyWorker(error)) {
+        final missing = await _workerLacksReranking();
+        _checkCancelled();
+        if (missing) throw LlamaUnsupportedException(_bridgeRequirement);
+      }
+      throw _bridgeError(error);
     }
     _checkCancelled();
     return raw;
+  }
+
+  Future<JSAny?> _dispatch(JSPromise<JSAny?>? Function() dispatch) {
+    _checkCancelled();
+    webGpuThrowIfModelUnloaded(_bridge);
+    final promise = dispatch();
+    if (promise == null || !promise.isA<JSPromise>()) {
+      throw LlamaUnsupportedException(_bridgeRequirement);
+    }
+    return promise.toDart;
+  }
+
+  Future<bool> _workerLacksReranking() async {
+    try {
+      // An empty call checks whether the worker exports rerank without scoring.
+      await _dispatch(() => _bridge.rerank(''.toJS, <JSString>[].toJS));
+      return false;
+    } catch (error) {
+      final object = _errorObject(error);
+      return error is! LlamaException && _hasNoCode(object);
+    }
   }
 }
 
@@ -166,30 +186,41 @@ LlamaInferenceException _invalidOutput() => LlamaInferenceException(
   'Web reranking returned invalid classifier scores.',
 );
 
-LlamaException _bridgeError(Object error, {required bool probing}) {
+bool _possibleLegacyWorker(Object error) {
+  if (error is LlamaException) return false;
+  final object = _errorObject(error);
+  // Workers forward TypeErrors as plain Errors with minified method names.
+  return _string(_property(object, 'name')) != 'TypeError' &&
+      _hasNoCode(object) &&
+      webGpuBridgeErrorText(error).endsWith(' is not a function');
+}
+
+JSObject? _errorObject(Object error) {
+  try {
+    return error as JSObject;
+  } catch (_) {
+    // The rejection can also be a bare string.
+    return null;
+  }
+}
+
+bool _hasNoCode(JSObject? object) {
+  final code = _string(_property(object, 'code'));
+  return code == null || code.isEmpty;
+}
+
+LlamaException _bridgeError(Object error) {
   if (error is LlamaException) return error;
   final unloaded = webGpuModelUnloadedError(error);
   if (unloaded != null) return unloaded;
-  JSObject? object;
-  try {
-    object = error as JSObject;
-  } catch (_) {
-    // The rejection can also be a bare string.
-  }
+  final object = _errorObject(error);
   if (_string(_property(object, 'name')) == 'AbortError') {
     return LlamaInferenceException('Web reranking cancelled.');
   }
-  final code = _string(_property(object, 'code'));
-  if (code == 'RERANKING_CAPABILITY_UNAVAILABLE') {
-    return LlamaUnsupportedException(_bridgeRequirement);
-  }
-  // Legacy workers forward a minified missing-method message without a code.
-  if (probing &&
-      (code == null || code.isEmpty) &&
-      webGpuBridgeErrorText(error).endsWith(' is not a function')) {
-    return LlamaUnsupportedException(_bridgeRequirement);
-  }
-  return switch (code) {
+  return switch (_string(_property(object, 'code'))) {
+    'RERANKING_CAPABILITY_UNAVAILABLE' => LlamaUnsupportedException(
+      _bridgeRequirement,
+    ),
     'RERANKING_UNSUPPORTED' => LlamaUnsupportedException(_missingClassifier),
     'RERANKING_CONTEXT_UNAVAILABLE' => LlamaUnsupportedException(
       'The Web reranking context is unavailable. Load a text-only classifier '

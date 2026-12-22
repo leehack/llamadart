@@ -165,6 +165,7 @@ void main() {
       expect(support.classifierLabels, ['yes', null]);
       expect(support.maxInputTokens, 512);
       expect(support.maxParallelSequences, 4);
+      expect(calls, 0);
       final rows = await reranker.rerank('  q {document}', ['d', '한글 ']);
       expect(query, '  q {document}');
       expect(documents, ['d', '한글 ']);
@@ -197,42 +198,129 @@ void main() {
     expect(replacements, 0);
   });
 
+  test('typed capability rejections report the bridge floor', () async {
+    await load();
+    probeError = _error('RERANKING_CAPABILITY_UNAVAILABLE');
+    expect(
+      (await reranker.capabilities).unsupportedReason,
+      contains('v0.1.115+'),
+    );
+    await expectLater(loadOwned(), throwsA(_unsupported('v0.1.115+')));
+    expect(calls, 0);
+    probeError = null;
+    scoreError = _error('RERANKING_CAPABILITY_UNAVAILABLE');
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(_unsupported('v0.1.115+')),
+    );
+    scoreError = _error(
+      null,
+      name: 'TypeError',
+      message: 'e[c] is not a function',
+    );
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(_inference('The Web runtime could not rerank.')),
+    );
+  });
+
+  test('direct probe TypeError preserves the original diagnostic', () async {
+    await load();
+    const message = 'this._rerankingCore is not a function';
+    probeError = _error(null, name: 'TypeError', message: message);
+    scoreError = _error(null, name: 'Error', message: 'e[c] is not a function');
+    await expectLater(
+      reranker.capabilities,
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (e) => e.details,
+          'details',
+          message,
+        ),
+      ),
+    );
+    expect(calls, 0);
+  });
+
   test(
-    'mixed assets report the bridge floor on typed and legacy rejections',
+    'worker probe failure preserves the diagnostic when rerank exists',
     () async {
       await load();
-      for (final error in [
-        _error('RERANKING_CAPABILITY_UNAVAILABLE'),
-        _error(null, name: 'Error', message: 'e[c] is not a function'),
-      ]) {
-        probeError = error;
-        expect(
-          (await reranker.capabilities).unsupportedReason,
-          contains('v0.1.115+'),
-        );
+      const message = 'a[b] is not a function';
+      probeError = _error(null, name: 'Error', message: message);
+      for (final error in [null, _error('RERANKING_UNSUPPORTED')]) {
+        scoreError = error;
         await expectLater(
-          reranker.rerank('q', ['d']),
-          throwsA(_unsupported('v0.1.115+')),
+          reranker.capabilities,
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (e) => e.details,
+              'details',
+              message,
+            ),
+          ),
         );
-        await expectLater(loadOwned(), throwsA(_unsupported('v0.1.115+')));
+        expect(query, isEmpty);
+        expect(documents, isEmpty);
       }
-      probeError = null;
-      scoreError = _error('RERANKING_CAPABILITY_UNAVAILABLE');
+      expect(calls, 2);
+    },
+  );
+
+  test(
+    'old worker reports the bridge floor after both methods reject',
+    () async {
+      await load();
+      probeError = scoreError = _error(
+        null,
+        name: 'Error',
+        message: 'e[c] is not a function',
+      );
+      expect(
+        (await reranker.capabilities).unsupportedReason,
+        contains('v0.1.115+'),
+      );
       await expectLater(
         reranker.rerank('q', ['d']),
         throwsA(_unsupported('v0.1.115+')),
       );
-      scoreError = _error(
-        null,
-        name: 'TypeError',
-        message: 'e[c] is not a function',
-      );
-      await expectLater(
-        reranker.rerank('q', ['d']),
-        throwsA(_inference('The Web runtime could not rerank.')),
-      );
+      await expectLater(loadOwned(), throwsA(_unsupported('v0.1.115+')));
+      expect(calls, 3);
+      expect(query, isEmpty);
+      expect(documents, isEmpty);
+      expect(replacements, 0);
     },
   );
+
+  test('coded probe failure keeps its type without an empty rerank', () async {
+    await load();
+    probeError = _error(
+      'RERANKING_CONTEXT_FAILED',
+      name: 'Error',
+      message: 'a[b] is not a function',
+    );
+    scoreError = _error(null, name: 'Error', message: 'e[c] is not a function');
+    await expectLater(
+      reranker.capabilities,
+      throwsA(isA<LlamaContextException>()),
+    );
+    expect(calls, 0);
+  });
+
+  test('cancellation during worker confirmation takes precedence', () async {
+    await load();
+    probeError = _error(null, name: 'Error', message: 'a[b] is not a function');
+    final held = pendingScore = Completer<void>();
+    final cancelled = expectLater(
+      reranker.capabilities,
+      throwsA(_inference('cancelled')),
+    );
+    await pumpEventQueue();
+    expect(calls, 1);
+    reranker.cancel();
+    held.complete();
+    await cancelled;
+  });
 
   test(
     'invalid capability version and malformed fields report the bridge floor',
