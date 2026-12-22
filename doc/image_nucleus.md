@@ -55,3 +55,27 @@ a sampling step, reuse and reload. It expects typed refusals for image editing,
 reference image editing, missing split components, a 4-channel decoder and a
 16-channel VAE from the wrong architecture. Inspect the PNGs for the prompt on
 Metal and image coherence on CPU. A valid run finishes with exit status 0.
+
+## Observed runs
+
+Both legs ran on an Apple M4 Max with 64 GiB RAM, macOS 27.2.1 (`26B131`),
+and Dart 3.13.1 from Flutter 3.47.1. The family was `Nucleus-Image` and the
+runtime enumerated `MTL0`, `BLAS` and `CPU`. The runtime version string was
+`unknown`. The hook's pinned archive hash and the loaded macOS arm64 dylib
+identified the runtime.
+
+| Selection | Backend | Load (ms) | Initial / after cancel / reload (ms) | `ProcessInfo.maxRss` (bytes) | `time -l` launcher peak memory footprint (bytes) |
+| --- | --- | --- | --- | --- | --- |
+| `gpu` | `MTL0` | 38823 | 140629 / 149690 / 133734 | 18020827136 | 362365912 |
+| `cpu` | `CPU` | 32078 | 464374 / 963867 / 507510 | 17723277312 | 362234840 |
+
+These are individual observations on a shared host. The launcher footprint
+and the Dart test process's peak RSS measure different processes.
+
+Both runs exited 0 after cancellation, reuse, reload, typed editing refusals
+and all five negative load probes. The missing and same-width wrong VAE were
+refused by native VAE tensor validation. Dart refused the 4-channel TAESD
+before native load. The three Metal PNGs show a tabby with a legible
+`nucleus.cpp` sign. The three CPU PNGs show an orange tabby with a blank sign.
+Linux, Windows, Vulkan, CUDA, Q8_0, FP8 safetensors, tiny autoencoders and
+direct-C pixel parity remain unqualified for this recipe.

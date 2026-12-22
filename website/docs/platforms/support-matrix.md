@@ -74,6 +74,9 @@ automatically by `ImageGenerationEngine`. CPU-only builds need no preflight.
 Studio runs this preflight before probing and loading its default Linux Vulkan
 image runtime and disables Image Studio with the returned reason.
 The table’s phone, Linux and Windows image-generation measurements predate v0.4.0.
+[Nucleus-Image text-to-image](../maintainers/feature-validation#nucleus-image-text-to-image)
+is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
+text encoder and Qwen-Image full VAE.
 Per-platform requirements, validated
 models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module

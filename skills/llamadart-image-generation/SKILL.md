@@ -186,8 +186,8 @@ description: >-
   `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or
   component for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs
   TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler, vision-projector
-  and decoder-only TAESD files, duplicate roles, missing or duplicate diffusion
-  weights and incompatible decoder latent widths. Errors name file positions.
+  and `taesd_decoder.safetensors` files, duplicate roles, missing or duplicate
+  diffusion weights and mismatched decoder widths. Errors name file positions.
   The guide pins the weights for these recipes.
   - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`
     `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): request `steps: 1,
