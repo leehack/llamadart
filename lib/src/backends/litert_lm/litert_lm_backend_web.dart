@@ -46,9 +46,8 @@ import 'litert_lm_templates.dart';
 /// [LiteRtLmBackend.withTextHistory] opts into ordered system/user/assistant
 /// text and manual tool calling through a probed conversation preface. The
 /// original constructor retains single-user-text dispatch and existing
-/// subclass generation overrides. Media, custom templates and explicit
-/// thinking/template controls are unavailable. Raw [generate] sends one user
-/// text.
+/// subclass generation overrides. Media, custom templates and thinking
+/// budgets are unavailable. Raw [generate] sends one user text.
 class LiteRtLmBackend
     implements
         BackendRuntimeIdentity,
@@ -141,8 +140,11 @@ class LiteRtLmBackend
   /// and automatic tool loops run. A reply whose end-of-turn token is its
   /// `maxTokens`-th token also ends with `length`: the runtime does not say
   /// which of the two ended it. `ToolChoice.required`, parallel tool calls,
-  /// media and template/thinking controls throw
-  /// [LlamaUnsupportedException]. The original constructor's
+  /// media, template overrides and thinking budgets throw
+  /// [LlamaUnsupportedException]. Chat can pass `enableThinking: false` to
+  /// `@litert-lm/core@0.21.0` when the runtime reads its thinking config.
+  /// The bundle template determines the effect. Omitting the option or
+  /// passing true preserves the model default. The original constructor's
   /// subclass dispatch contract remains unchanged. Session budgets use a
   /// full-transcript UTF-8 estimate; exact JS tokenization is unavailable.
   factory LiteRtLmBackend.withTextHistory({
@@ -451,6 +453,7 @@ class LiteRtLmBackend
     List<LlamaContentPart>? parts,
     List<Map<String, Object?>> history = const [],
     List<Map<String, dynamic>> tools = const [],
+    bool enableThinking = true,
   }) {
     // Calls to declared tools go to the engine beside the text; any other
     // runtime call stays literal JSON text.
@@ -485,6 +488,7 @@ class LiteRtLmBackend
               parts,
               history,
               tools,
+              enableThinking: enableThinking,
             ).listen(
               controller.add,
               onError: controller.addError,
@@ -531,8 +535,9 @@ class LiteRtLmBackend
     GenerationParams params,
     List<LlamaContentPart>? parts,
     List<Map<String, Object?>> history,
-    List<Map<String, dynamic>> tools,
-  ) async* {
+    List<Map<String, dynamic>> tools, {
+    required bool enableThinking,
+  }) async* {
     final engine = _requireContextHandle(contextHandle);
     rejectDeferredTools('LiteRT-LM Web', null, const [], parts: parts);
     if (parts?.any((part) => part is LlamaVideoContent) ?? false) {
@@ -559,11 +564,35 @@ class LiteRtLmBackend
       messages: history,
       runtime: 'LiteRT-LM Web',
     );
-    final conversation = await engine
-        .createConversation(
-          _createConversationConfig(params, history: history, tools: tools),
-        )
-        .toDart;
+    final config = _createConversationConfig(
+      params,
+      history: history,
+      tools: tools,
+    );
+    var readThinkingConfig = false;
+    if (!enableThinking) {
+      // Older preloads silently ignore thinkingConfig. Observe the runtime
+      // reading the switch before starting any generation.
+      final thinkingConfig = JSObject();
+      final descriptor = JSObject()
+        ..setProperty(
+          'get'.toJS,
+          (() {
+            readThinkingConfig = true;
+            return false.toJS;
+          }).toJS,
+        );
+      globalContext
+          .getProperty<JSObject>('Object'.toJS)
+          .callMethod<JSAny?>(
+            'defineProperty'.toJS,
+            thinkingConfig,
+            'enableThinking'.toJS,
+            descriptor,
+          );
+      config.setProperty('thinkingConfig'.toJS, thinkingConfig);
+    }
+    final conversation = await engine.createConversation(config).toDart;
     _activeConversation = conversation;
 
     final stopSequences = params.stopSequences
@@ -575,6 +604,13 @@ class LiteRtLmBackend
           contextHandle != _contextHandle ||
           !_hasContext) {
         return;
+      }
+      if (!enableThinking && !readThinkingConfig) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM Web cannot apply enableThinking: false: the loaded '
+          'runtime did not read thinkingConfig.enableThinking. '
+          'Load @litert-lm/core@0.21.0 or later.',
+        );
       }
       final stream = _withScopedConsoleGuardedStream(
         _streamConversation(conversation, message, run),
@@ -1827,6 +1863,16 @@ class LiteRtLmBackend
     rejectUnsupportedSamplerControls(params, 'LiteRT-LM Web');
     rejectUnsupportedTokenLogprobs(params, 'LiteRT-LM Web');
     rejectUnsupportedContextShift(params, 'LiteRT-LM Web');
+    final budget = params.thinkingBudget;
+    if (budget != null) {
+      validateLiteRtLmThinkingBudget(budget);
+      throw LlamaUnsupportedException(
+        'LiteRT-LM Web cannot apply GenerationParams.thinkingBudget: '
+        '@litert-lm/core@0.21.0 cannot verify the loaded bundle declares '
+        'usable thinking channel markers. Use enableThinking: false or '
+        'native LiteRT-LM with a bundle that declares a thinking channel.',
+      );
+    }
     const defaults = GenerationParams();
     final unsupported = <String>[];
     if (params.minP != defaults.minP) {
@@ -1846,9 +1892,6 @@ class LiteRtLmBackend
     }
     if (params.grammarLazy) {
       unsupported.add('grammarLazy');
-    }
-    if (params.thinkingBudget != null) {
-      unsupported.add('thinkingBudget');
     }
     if (params.grammarTriggers.isNotEmpty) {
       unsupported.add('grammarTriggers');
@@ -2259,13 +2302,12 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
           'llama.cpp.',
         );
       }
-      if (!enableThinking ||
-          (chatTemplateKwargs?.isNotEmpty ?? false) ||
+      if ((chatTemplateKwargs?.isNotEmpty ?? false) ||
           sourceLangCode != null ||
           targetLangCode != null ||
           templateNow != null) {
         throw LlamaUnsupportedException(
-          '$_runtime chat does not expose thinking, template kwargs, '
+          '$_runtime chat does not expose template kwargs, '
           'language or template-clock controls. Use the model defaults.',
         );
       }
@@ -2290,6 +2332,7 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       params,
       history: wire.sublist(0, wire.length - 1),
       tools: declarations,
+      enableThinking: enableThinking,
     );
   }
 }

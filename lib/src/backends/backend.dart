@@ -41,8 +41,11 @@ abstract class LlamaBackend {
   /// tools need one that reads `preface.tools`, which
   /// `LlamaEngineCapabilities.supportsToolCalling` reports. Automatic tool
   /// loops also need the load-time token-count probes to succeed; otherwise
-  /// they throw. Unsupported thinking, media and template controls throw
-  /// explicitly.
+  /// they throw. On Web, chat can pass `enableThinking: false` to
+  /// `@litert-lm/core@0.21.0` or later when the runtime reads its thinking
+  /// config. The bundle template determines the effect. Omitted or true uses
+  /// the model default. Thinking budgets, media and template overrides throw
+  /// explicitly on Web LiteRT-LM.
   /// Native selection and behavior are the same as [LlamaBackend.new].
   /// The original default factory retains its existing Web behavior.
   factory LlamaBackend.withTextHistory() => createTextHistoryBackend();

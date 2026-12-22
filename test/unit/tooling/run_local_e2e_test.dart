@@ -1004,6 +1004,32 @@ Future<void> main(List<String> args) async {
     expect(result.stdout, isNot(contains('download')));
   });
 
+  test(
+    'LiteRT Web thinking runs with a local bundle and explicit backend',
+    () async {
+      const scenario = ['--scenario', 'litert-lm-web-thinking', '--dry-run'];
+      for (final args in [
+        [...scenario, '--backend', 'gpu'],
+        [...scenario, '--model-path', 'model.litertlm'],
+      ]) {
+        expect((await runLocalE2e(args, projectRoot: '/repo')).exitCode, 64);
+      }
+      final result = await runLocalE2e(
+        [...scenario, '--model-path', 'model.litertlm', '--backend', 'gpu'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        contains(
+          'tool/testing/litert_text_history_web_e2e.dart --model-path model.litertlm '
+          '--backend gpu --suite thinking',
+        ),
+      );
+    },
+  );
+
   test('LiteRT Web MTP requires a local bundle and GPU', () async {
     const scenario = ['--scenario', 'litert-lm-web-speculative', '--dry-run'];
     for (final args in [

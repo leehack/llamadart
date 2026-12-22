@@ -3003,20 +3003,7 @@ class LiteRtLmService {
     }
     int? thinkingTokenBudget;
     if (budget != null) {
-      if (budget.forcedMessage != null) {
-        throw LlamaUnsupportedException(
-          'LiteRtLmBackend cannot apply ThinkingBudget.forcedMessage: '
-          'LiteRT-LM closes an exhausted thinking channel with its end marker '
-          'only.',
-        );
-      }
-      if (budget.maxTokens == 0) {
-        throw LlamaUnsupportedException(
-          'LiteRtLmBackend cannot apply a zero ThinkingBudget: LiteRT-LM '
-          'treats a zero thinking token budget as no budget. Disable '
-          'thinking instead, or use a budget of at least 1.',
-        );
-      }
+      validateLiteRtLmThinkingBudget(budget);
       if (!runtime.thinkingBudget) {
         throw LlamaUnsupportedException(
           'LiteRtLmBackend cannot apply GenerationParams.thinkingBudget: the '

@@ -168,6 +168,19 @@ void main() {
     expect(media['notes'], contains(row.id));
   });
 
+  test('the LiteRT-LM Web thinking exemption names its local scenario', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'litert-lm-web-thinking',
+    );
+    expect(row.command, contains('--scenario ${row.id}'));
+    final exemption = exemptionFor('matrix:LiteRT-LM Web thinking switch');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/3233',
+    );
+    expect(exemption['reason'], contains(row.id));
+  });
+
   test('LiteRT-LM Web history and tool rows bind the Web CPU profile', () {
     final data = registry();
     final packs = (data['packs'] as List).cast<Map>();

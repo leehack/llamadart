@@ -1668,6 +1668,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LiteRT-LM Web conversation serialization, runtime capability probe, ChatSession history or system prompts. Repeat with the affected model/backend; no other browser/backend or tool/media/template support is implied.',
   ),
   TestMatrixRow(
+    id: 'litert-lm-web-thinking',
+    tier: 'targeted',
+    mode: 'local-only; Chrome WebGPU or WASM CPU',
+    covers:
+        'Default reasoning and enableThinking: false with the pinned LiteRT-LM Web runtime on a Qwen3 bundle whose template supports the switch',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-thinking --model-path <Qwen3-0.6B.litertlm> --backend gpu',
+    useWhen:
+        'Changing Web thinking configuration, the option-consumption probe, '
+        'or the LiteRT-LM Web runtime pin.',
+  ),
+  TestMatrixRow(
     id: 'litert-lm-web-tool-calling',
     tier: 'targeted',
     mode: 'local-only',

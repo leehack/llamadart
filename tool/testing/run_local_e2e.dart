@@ -3217,6 +3217,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'litert-lm-web-thinking',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Compare default and disabled thinking on a local LiteRT-LM Web bundle whose template honors enable_thinking.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/litert_text_history_web_e2e.dart',
+            '--model-path',
+            context.modelPath!,
+            '--backend',
+            context.backend,
+            '--suite',
+            'thinking',
+          ],
+          description:
+              'LiteRT-LM Web default and disabled thinking with the pinned runtime (local port 5198)',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'litert-lm-web-tool-calling',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -4589,6 +4613,7 @@ Future<LocalE2eResult> runLocalE2e(
   }
   if (const [
         'litert-lm-web-text-history',
+        'litert-lm-web-thinking',
         'litert-lm-web-tool-calling',
         'litert-lm-web-truncation',
       ].contains(scenario.name) &&
@@ -5067,6 +5092,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-tool-constraints' ||
           scenario.name == 'litert-lm-multimodal-embedding' ||
           scenario.name == 'litert-lm-web-text-history' ||
+          scenario.name == 'litert-lm-web-thinking' ||
           scenario.name == 'litert-lm-web-tool-calling' ||
           scenario.name == 'litert-lm-web-truncation' ||
           scenario.name == 'litert-lm-web-speculative' ||
