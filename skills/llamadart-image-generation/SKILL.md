@@ -178,22 +178,17 @@ description: >-
   Check `supportsLocalSafetensorsSets`
   on the loaded engine. See `doc/local_image_sets.md` for cache and source
   stability requirements.
-- Models: `ImageGenerationModel(mainSource, components: [...])`. Every file
-  is a `ModelSource` (`ModelSource.path`, an HTTP(S) URL or `hf://owner/repo@
-  sha/file`); pin a commit. The library has no presets: the app owns each
-  model's files and request settings. `load` downloads remote files, then
-  reads each file's header (GGUF metadata and tensor names, safetensors
-  header) to give it its `ImageModelRole`: `checkpoint`, `diffusionModel`,
-  `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm` or `controlNet`. Pass
-  `ImageModelComponent.auto(source)` in any order; use
-  `ImageModelComponent(source, role: ImageModelRole.vae)` (or
-  `ImageGenerationModel(source, role: ...)`) only for a file the header check
-  cannot classify, such as a `.ckpt`, or to pick between same-layout files
-  (TAESD vs TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler and vision-projector files, `taesd_decoder.safetensors`, two
-  files in one role, no or two sources of diffusion weights, and a VAE or
-  TAESD for other latent channels (TAESD with FLUX), naming files by
-  position, never by path. `engine.roles` reports the assignment. Validated
-  models and request settings (the guide's recipes have pinned files):
+- `ImageGenerationModel(mainSource, components: [...])` takes files from
+  `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.
+  Apps supply the files and settings. `load` reads GGUF or safetensors headers
+  to assign roles (`checkpoint`, `diffusionModel`, `vae`, `taesd`, `clipL`,
+  `clipG`, `t5xxl`, `llm`, `controlNet`), exposed in `engine.roles`. Pass
+  `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or
+  component for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs
+  TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler, vision-projector
+  and decoder-only TAESD files, duplicate roles, missing or duplicate diffusion
+  weights and incompatible decoder latent widths. Errors name file positions.
+  The guide pins the weights for these recipes.
   - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`
     `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): request `steps: 1,
     guidanceScale: 1`; do not raise them.
