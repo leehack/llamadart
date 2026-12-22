@@ -2396,7 +2396,10 @@ void main() {
         'vae': '/m/ae.safetensors',
       });
 
-      expect(error.message, contains('llm for Z-Image and Qwen-Image'));
+      expect(
+        error.message,
+        contains('llm for Z-Image, Qwen-Image and Nucleus-Image'),
+      );
       expect(error.message, isNot(contains('vae or taesd')));
       expect(error.details, 'files: diffusionModel, vae');
     });

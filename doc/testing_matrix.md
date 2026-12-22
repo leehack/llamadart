@@ -1853,6 +1853,14 @@ second-pass cancellation/reuse and reload, with optional exact direct-C
 references. See [the fixture, gates and provenance](image_hires_fix.md). No
 other family, decoder, host, device or upscaler qualification is inferred.
 
+### Nucleus-Image text-to-image
+
+`image-nucleus` loads the Q5_1 transformer, Qwen3-VL text encoder and
+Qwen-Image VAE on macOS CPU or Metal. It checks automatic role assignment,
+RGB output, sampling cancellation, same-engine reuse, reload and refusals for
+editing and incomplete split weights. Supply the two negative-probe decoders
+for the full run. See [the pinned weights and run procedure](image_nucleus.md).
+
 ### Reference image editing
 
 `image-reference-editing` loads FLUX.1 Kontext [dev] on macOS Metal with

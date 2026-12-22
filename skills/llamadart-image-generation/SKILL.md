@@ -178,29 +178,21 @@ description: >-
   Check `supportsLocalSafetensorsSets`
   on the loaded engine. See `doc/local_image_sets.md` for cache and source
   stability requirements.
-- Models: `ImageGenerationModel(mainSource, components: [...])`. Every file
-  is a `ModelSource` (`ModelSource.path`, an HTTP(S) URL or `hf://owner/repo@
-  sha/file`); pin a commit. The library has no presets: the app owns each
-  model's files and request settings. `load` downloads remote files, then
-  reads each file's header (GGUF metadata and tensor names, safetensors
-  header) to give it its `ImageModelRole`: `checkpoint`, `diffusionModel`,
-  `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm` or `controlNet`. Pass
-  `ImageModelComponent.auto(source)` in any order; use
-  `ImageModelComponent(source, role: ImageModelRole.vae)` (or
-  `ImageGenerationModel(source, role: ...)`) only for a file the header check
-  cannot classify, such as a `.ckpt`, or to pick between same-layout files
-  (TAESD vs TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler and vision-projector files, `taesd_decoder.safetensors`, two
-  files in one role, no or two sources of diffusion weights, and a VAE or
-  TAESD for other latent channels (TAESD with FLUX), naming files by
-  position, never by path. `engine.roles` reports the assignment. Validated
-  models and request settings (the guide's recipes have pinned files):
-  - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`
-    `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): request `steps: 1,
-    guidanceScale: 1`; do not raise them.
+- `ImageGenerationModel(mainSource, components: [...])` takes files from
+  `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.
+  Apps supply the files and settings. `load` reads GGUF or safetensors headers
+  to assign roles (`checkpoint`, `diffusionModel`, `vae`, `taesd`, `clipL`,
+  `clipG`, `t5xxl`, `llm`, `controlNet`), exposed in `engine.roles`. Pass
+  `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or
+  component for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs
+  TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler, vision-projector
+  and `taesd_decoder.safetensors` files, duplicate roles, missing or duplicate
+  diffusion weights and mismatched decoder widths. Errors name file positions.
+  - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`,
+    `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): keep `steps: 1, guidanceScale: 1`.
   - SD-Turbo (`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf`, 2.0 GB):
-    `steps: 1, guidanceScale: 1`, up to 4 steps for detail. Add
-    `madebyollin/taesd` `diffusion_pytorch_model.safetensors` as a component
-    on phones.
+    `steps: 1, guidanceScale: 1`, up to 4 steps for detail. On phones add
+    `madebyollin/taesd` `diffusion_pytorch_model.safetensors` as a component.
   - Desktop models (desktop GPUs and Macs, not phones; 7 to 12 GB), all at
     `width: 1024, height: 1024, guidanceScale: 1`: SDXL-Lightning
     (`ByteDance/SDXL-Lightning` `sdxl_lightning_4step.safetensors`, optional
@@ -217,6 +209,14 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
+  - Nucleus-Image, text-to-image on macOS only. `diffusionModel` is
+    `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`, `llm` is
+    `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
+    `vae` is `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors`. See the
+    [pinned revisions and hashes](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights).
+    Use guidance 4.5 with runtime defaults (Euler, discrete, shift 1.0). Metal
+    used 768x768 at 24 steps and 16.78 GiB peak RSS. CPU used 512x512 at 8 steps
+    and 16.51 GiB peak RSS. The CPU check estimates 21.4 GiB and refuses a 16 GB Mac.
 - `ImageGenerationEngine.load(model, params:, download:, onProgress:,
   store:)`: `params` (`ImageModelParams`) holds runtime settings; `download`
   (`ModelLoadOptions`, the same type as `LlamaEngine`) sets the cache policy

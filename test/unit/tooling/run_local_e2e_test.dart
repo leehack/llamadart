@@ -4173,6 +4173,70 @@ dev_dependencies:
       expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
     });
 
+    test(
+      'Nucleus qualification requires its split weights and CPU or GPU',
+      () async {
+        const components = {
+          'LLAMADART_NUCLEUS_LLM': '/encoder.gguf',
+          'LLAMADART_NUCLEUS_VAE': '/vae.safetensors',
+          'LLAMADART_NUCLEUS_DEVICE': 'gpu',
+        };
+        const options = ['--scenario', 'image-nucleus', '--dry-run'];
+        const withModel = [...options, '--model-path', '/nucleus.gguf'];
+        for (final (arguments, environment) in [
+          (options, components),
+          for (final name in components.keys)
+            (withModel, {...components}..remove(name)),
+          (withModel, {...components, 'LLAMADART_NUCLEUS_VAE': ' '}),
+          (withModel, {...components, 'LLAMADART_NUCLEUS_DEVICE': 'auto'}),
+        ]) {
+          final result = await runLocalE2e(
+            arguments,
+            projectRoot: '/repo',
+            environment: environment,
+          );
+          expect(result.exitCode, 64);
+          expect(result.stderr, contains('--model-path'));
+          for (final name in components.keys) {
+            expect(result.stderr, contains(name));
+          }
+        }
+        for (final device in ['gpu', 'cpu']) {
+          final env = {
+            ...components,
+            'LLAMADART_NUCLEUS_DEVICE': device,
+            if (device == 'gpu') ...{
+              'LLAMADART_NUCLEUS_MISMATCHED_DECODER': '/tiny.safetensors',
+              'LLAMADART_NUCLEUS_WRONG_VAE': '/flux-ae.safetensors',
+              'LLAMADART_IMAGE_OUTPUT_DIR': '/evidence',
+            },
+          };
+          final ready = await runLocalE2e(
+            withModel,
+            projectRoot: '/repo',
+            displayShell: LocalE2eDisplayShell.posix,
+            environment: env,
+          );
+          expect(ready.exitCode, 0, reason: ready.stderr);
+          expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
+          expect(ready.stdout, contains('test/image_nucleus_e2e_test.dart'));
+          expect(
+            ready.stdout,
+            contains('LLAMADART_NUCLEUS_DIFFUSION=/nucleus.gguf'),
+          );
+          for (final entry in env.entries) {
+            expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+          }
+          if (device == 'cpu') {
+            expect(
+              ready.stdout,
+              contains('LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-nucleus'),
+            );
+          }
+        }
+      },
+    );
+
     test('hires-fix qualification requires a checkpoint and a known recipe '
         'and device, and selects the maintained suite', () async {
       for (final (arguments, environment) in [

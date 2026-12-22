@@ -435,6 +435,27 @@ reports about 3 minutes for SD 3.5 Medium and about 11 minutes for Qwen-Image
 per 1024x1024 image on an M4 Max. Qwen-Image used the native CLI. See the
 [files and settings](../examples/basic-app#other-image-model-families).
 
+### Nucleus-Image text-to-image
+
+The split Q5_1 transformer, Qwen3-VL Q4_K_M text encoder, and Qwen-Image full
+VAE passed on an M4 Max with 64 GiB RAM and macOS 27.2.1, using the bundled
+stable-diffusion-native `v0.5.0` archive (stable-diffusion.cpp `da52b0f2ccd6`).
+The exact filenames, revisions, and hashes are in the
+[qualification recipe](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md).
+These observations come from one run per device on a shared host.
+
+| Backend | Image | Load | First image | Peak test-process RSS |
+| --- | --- | --- | --- | --- |
+| Metal (`MTL0`) | 768x768, 24 steps | 38.823 s | 140.629 s | 16.78 GiB |
+| CPU | 512x512, 8 steps | 32.078 s | 464.374 s | 16.51 GiB |
+
+Both runs passed cancellation, same-engine reuse, reload, two editing refusals,
+and all five input-load refusals, and exited normally. Each Metal PNG showed a
+tabby holding a legible `nucleus.cpp` sign. Each CPU PNG showed an orange tabby
+holding a blank sign at the reduced step count. Linux, Windows, Vulkan, CUDA,
+Q8_0, FP8 safetensors, tiny autoencoders and direct-C pixel parity remain
+unqualified for this recipe.
+
 ### Android memory-check calibration
 
 The memory check's Android allowance comes from Firebase Test Lab runs of the

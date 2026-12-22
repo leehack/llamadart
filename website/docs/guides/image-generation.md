@@ -295,11 +295,11 @@ stops there. Each file gets one `ImageModelRole`:
 | Role | Files | Used by |
 | --- | --- | --- |
 | `checkpoint` | A single file with diffusion weights, usually with its VAE and text encoders | SD 1.x, 2.x, SDXL, SD 3.5 Medium |
-| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, Z-Image, Qwen-Image |
+| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, Z-Image, Qwen-Image, Nucleus-Image |
 | `vae` | A VAE | Split models; replaces a checkpoint's own |
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
 | `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX |
-| `llm` | A language-model text encoder | Z-Image, Qwen-Image |
+| `llm` | A language-model text encoder | Z-Image, Qwen-Image, Nucleus-Image |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x, in the [ControlNet recipe](./image-generation-advanced#controlnet) |
 
 The set needs exactly one `checkpoint` or `diffusionModel` and at most one
@@ -474,4 +474,5 @@ for the measured desktop presets and their qualification limits.
 ### Other families
 
 See [Other image model families](../examples/basic-app#other-image-model-families)
-for the SD 3.5 Medium and Qwen-Image recipes.
+for the SD 3.5 Medium, Qwen-Image and Nucleus-Image recipes. The Nucleus-Image
+recipe supports text-to-image only and needs a matching full VAE.
