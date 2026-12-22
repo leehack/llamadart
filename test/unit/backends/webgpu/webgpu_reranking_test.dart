@@ -268,6 +268,70 @@ void main() {
   );
 
   test(
+    'an unrelated empty rerank rejection preserves the original probe error',
+    () async {
+      await load();
+      const message = 'a[b] is not a function';
+      probeError = _error(null, name: 'Error', message: message);
+      scoreError = _error(
+        null,
+        name: 'Error',
+        message: 'memory access out of bounds',
+      );
+      await expectLater(
+        reranker.capabilities,
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (e) => e.details,
+            'details',
+            message,
+          ),
+        ),
+      );
+      expect(calls, 1);
+      expect(query, isEmpty);
+      expect(documents, isEmpty);
+    },
+  );
+
+  test('unrelated probe errors skip worker confirmation', () async {
+    await load();
+    const message = 'memory access out of bounds';
+    probeError = _error(null, name: 'Error', message: message);
+    scoreError = _error(null, name: 'Error', message: 'e[c] is not a function');
+    await expectLater(
+      reranker.capabilities,
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (e) => e.details,
+          'details',
+          message,
+        ),
+      ),
+    );
+    expect(calls, 0);
+  });
+
+  test('worker scoring errors skip worker confirmation', () async {
+    await load();
+    const message = 'a[b] is not a function';
+    scoreError = _error(null, name: 'Error', message: message);
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (e) => e.details,
+          'details',
+          message,
+        ),
+      ),
+    );
+    expect(calls, 1);
+    expect(query, 'q');
+    expect(documents, ['d']);
+  });
+
+  test(
     'old worker reports the bridge floor after both methods reject',
     () async {
       await load();

@@ -162,8 +162,7 @@ class WebGpuReranking {
       await _dispatch(() => _bridge.rerank(''.toJS, <JSString>[].toJS));
       return false;
     } catch (error) {
-      final object = _errorObject(error);
-      return error is! LlamaException && _hasNoCode(object);
+      return _possibleLegacyWorker(error);
     }
   }
 }
