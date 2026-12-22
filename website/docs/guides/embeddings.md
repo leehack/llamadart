@@ -123,8 +123,9 @@ before native engine creation, because older desktop runtimes crash creating
 the embedding engine
 ([#1367](https://github.com/leehack/llamadart/issues/1367)). This flag is
 LiteRT-LM-only: llama.cpp GGUF loaders reject true; the default false preserves
-existing loading. The qualified bundle is EmbeddingGemma-2 740M; probe it rather
-than inferring modality support from its name.
+existing loading. EmbeddingGemma-2 740M is the qualified general-purpose
+LiteRT-LM embedding bundle. Probe the loaded bundle with
+`embeddingCapabilities` before offering media inputs.
 
 ```dart
 import 'dart:typed_data';
@@ -174,6 +175,43 @@ LoRA, chat templates, activation type, prefill, parallel loading, dispatch paths
 program cache limits, MTP/rollback and Web memory hints throw
 `LlamaUnsupportedException` before model I/O. GPU/NPU and Web embeddings
 remain unavailable.
+
+### EmbeddingGemma for Biomedicine
+
+The three LiteRT-LM bundles are gated by the
+[Health AI Developer Foundations Terms of Use](https://developers.google.com/health-ai-developer-foundations/terms).
+Load a bundle you have obtained locally. The following input contracts were
+checked on macOS arm64 CPU with litert-lm-native `v0.21.0-3`, a 1,024-token
+context, and short synthetic inputs.
+
+| Bundle | Inputs exercised through the public Dart API |
+| --- | --- |
+| Text 270M | Text |
+| Text Vision 440M | Text, PNG image bytes, and interleaved text and images |
+| 740M | Text, PNG image bytes, interleaved text and images, and general audio |
+
+Apply the [model card's task instructions](https://huggingface.co/google/embeddinggemma-biomed#best-practices)
+to clinical text where applicable. Pass standalone images as
+`LlamaImageContent(bytes: ...)` without a task prefix. For an interleaved or
+multi-view input, supply image and text parts in the intended order. The runtime
+inserts image tokens for the image parts.
+
+Single-cell profiles use the model card's text serialization without a task
+prefix. Pass the caller-serialized string to `engine.embed` or
+`LlamaTextContent`. The model card allows about 6,400 tokens per serialized
+profile. Raw count matrices and AnnData files require preprocessing outside
+llamadart. The 740M bundle's inherited audio encoder is for general audio.
+The biomedical model card excludes medical audio and video.
+
+The engine returns 768 components. To reduce width, keep the leading 512 or
+256 components and L2-normalize the retained values. The model card also
+describes 128 components as mechanically supported outside Matryoshka training.
+For prepared text, `LlamaTextEmbedder` can apply the compatible
+`embeddingGemma2` dimension profile with `LlamaEmbeddingText.prepared`.
+Use the same vector width and LiteRT-LM build throughout a retrieval index.
+
+Qualification covers runtime input and vector behavior with synthetic data.
+WebGPU and other device backends remain unverified for these bundles.
 
 ## Native overflow errors
 

@@ -102,6 +102,14 @@ modalities and speculative strategies before offering them.
   the same way. Keep the
   default false for existing users; llama.cpp GGUF loaders reject true and use
   their existing per-call embedding mode.
+- EmbeddingGemma for Biomedicine bundles require local gated weights under the
+  Health AI Developer Foundations terms. Bundle-specific verification covers
+  macOS arm64 CPU. Probe media support on the loaded bundle. Apply the
+  [model card's task and serialization contract](https://huggingface.co/google/embeddinggemma-biomed#best-practices).
+  Pass caller-serialized single-cell profiles as prepared text without a task
+  prefix and standalone images as image bytes. For prepared text, the
+  compatible EG2 helper can retain and renormalize 512 or 256 of the 768
+  components. The 740M audio encoder is for general audio.
 - Load a dedicated embedding GGUF (for example
   `hf://ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf`). No
   special `ModelParams` flag is needed: the engine switches the context into

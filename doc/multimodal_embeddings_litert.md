@@ -118,6 +118,35 @@ GPU support or additional platforms. Generative image/audio chat is a separate
 qualification path. Final release integration evidence must be renewed at the
 final head; publication remains subject to approval.
 
+### EmbeddingGemma for Biomedicine on macOS CPU
+
+On an Apple M4 Max with litert-lm-native `v0.21.0-3`, the three bundles
+returned repeatable 768-component vectors for short synthetic inputs at a
+1,024-token context. The Text Vision 440M and 740M runs exercised PNG images.
+Native qualification compares Dart with direct C API calls into the same
+owner library. All full raw and normalized vectors matched exactly.
+
+Google's separate LiteRT-LM `v0.21.0` macOS build returned different vectors
+on the same model files, inputs, and settings. The table reports the worst
+comparison for normalized full-width vectors in each bundle.
+
+| Bundle | Minimum cosine | Maximum relative L2 |
+| --- | ---: | ---: |
+| Text 270M | 0.997693776 | 6.79% |
+| Text Vision 440M | 0.997693776 | 6.79% |
+| 740M | 0.995956264 | 8.99% |
+
+Each bundle missed the thresholds used for Web qualification (cosine
+≥ 0.9998 and relative L2 < 2% per input). The standalone Google build also
+varied across two raw runs on the 740M general-audio sample (4.70% relative
+L2). Keep each index on one runtime build.
+
+Hiding SME and SME2 from both runtimes left the text and image comparisons
+unchanged. The 740M audio vectors still differed by 9.06% relative L2 between
+the two builds. Hiding those features made the standalone Google build's ten
+raw audio repeats identical in the control run. The cause of the cross-build
+difference remains unknown.
+
 ### Historical Web comparison
 
 Web: Chrome 155.0.8059.40, headless with `--enable-unsafe-webgpu --use-angle=metal`
@@ -257,3 +286,22 @@ The historical v0.18.1-2 macOS arm64 run compared these inputs against a
 direct C reference. The v0.19 preservation campaign used the retained
 reference. The historical Web CPU and WebGPU comparison did not meet the
 native CPU parity gate.
+
+### EmbeddingGemma for Biomedicine
+
+Run the local-only CPU contract test with the three existing gated bundles.
+Keep their weights outside the checkout. The test uses synthetic inputs and
+checks modality admission, repeated vectors, normalized prefixes and a simple
+text similarity ordering.
+
+```bash
+export LITERT_LM_BIOMED_TEXT_270M=/path/embeddinggemma-biomed-text-270m.litertlm
+export LITERT_LM_BIOMED_TEXT_VISION_440M=/path/embeddinggemma-biomed-text-vision-440m.litertlm
+export LITERT_LM_BIOMED_740M=/path/embeddinggemma-biomed-740m.litertlm
+TMPDIR="$(mktemp -d)" dart test -p vm -j 1 --run-skipped -t local-only test/e2e/backends/biomed_embedding_litert_e2e_test.dart
+```
+
+Set `LITERT_LM_BIOMED_OUTPUT` to retain synthetic inputs and vectors locally
+for a direct LiteRT-LM C API comparison. See the
+[input contract](../website/docs/guides/embeddings.md#embeddinggemma-for-biomedicine)
+and [tracking issue](https://github.com/leehack/llamadart/issues/3226).

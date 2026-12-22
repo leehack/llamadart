@@ -156,10 +156,18 @@ void main() {
             dimensions: dimensions,
           );
           final inputs = [
-            const LlamaEmbeddingText.query('one'),
-            const LlamaEmbeddingText.document('two'),
+            const LlamaEmbeddingText.query('reading a chest radiograph'),
+            const LlamaEmbeddingText.prepared(
+              'Expressed genes: 2. Expression histogram (log1p, bin=0.5): '
+              '7.5:2. Genes: 8.52: ACTB, GAPDH',
+            ),
           ];
           final results = await helper.embedBatch(inputs);
+          expect(backend.texts, [
+            'task: search result | query: reading a chest radiograph',
+            'Expressed genes: 2. Expression histogram (log1p, bin=0.5): '
+                '7.5:2. Genes: 8.52: ACTB, GAPDH',
+          ]);
           final norm = math.sqrt(
             List.generate(
               dimensions,
@@ -181,11 +189,6 @@ void main() {
           expect(backend.normalizations, everyElement(false));
           if (backend is _BatchBackend) {
             expect(backend.batches, 1);
-          } else {
-            expect(backend.texts, [
-              'task: search result | query: one',
-              'title: none | text: two',
-            ]);
           }
           expect(await helper.embed(inputs.first), results.first);
         },

@@ -168,16 +168,7 @@ void main() {
       'tf_lite_audio_adapter',
       'tf_lite_audio_encoder_hw',
     ]) {
-      final changed = Uint8List.fromList(header);
-      final needle = utf8.encode(kind);
-      for (var i = 0; i <= changed.length - needle.length; i++) {
-        if (List.generate(
-          needle.length,
-          (j) => changed[i + j] == needle[j],
-        ).every((v) => v)) {
-          changed[i] = 88;
-        }
-      }
+      final changed = _withoutEmbeddingSections([kind]);
       final caps = liteRtLmEmbeddingBundleCapabilities(changed);
       expect(
         caps.text,
@@ -185,6 +176,20 @@ void main() {
       );
       if (kind.contains('vision')) expect(caps.image, isFalse);
       if (kind.contains('audio')) expect(caps.audio, isFalse);
+    }
+  });
+  test('distinguishes the three biomedical bundle modality sets', () {
+    const vision = ['tf_lite_vision_adapter', 'tf_lite_vision_encoder'];
+    const audio = ['tf_lite_audio_adapter', 'tf_lite_audio_encoder_hw'];
+    for (final (removed, expected) in [
+      (const <String>[], [true, true, true]),
+      (audio, [true, true, false]),
+      ([...vision, ...audio], [true, false, false]),
+    ]) {
+      final caps = liteRtLmEmbeddingBundleCapabilities(
+        _withoutEmbeddingSections(removed),
+      );
+      expect([caps.text, caps.image, caps.audio], expected);
     }
   });
   test('unknown truncated malformed and excessive headers enable nothing', () {
@@ -198,6 +203,22 @@ void main() {
       expect([caps.text, caps.image, caps.audio], [false, false, false]);
     }
   });
+}
+
+Uint8List _withoutEmbeddingSections(List<String> types) {
+  final changed = embeddingBundleHeader();
+  for (final type in types) {
+    final needle = utf8.encode(type);
+    for (var i = 0; i <= changed.length - needle.length; i++) {
+      if (List.generate(
+        needle.length,
+        (j) => changed[i + j] == needle[j],
+      ).every((v) => v)) {
+        changed[i] = 88;
+      }
+    }
+  }
+  return changed;
 }
 
 /// Bounded header from the qualified bundle; contains no weights or media.
