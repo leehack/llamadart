@@ -38,6 +38,7 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   native llama.cpp. It reads one text question per pass, including in batch
   and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
   2048-token default. Check `decisions.info.family` for the model family.
+  Use finite numbers in JSON state and option descriptions.
 - Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they
   reject generation and next-token scoring with `LlamaUnsupportedException`;
   embeddings require at least two tokens per input.

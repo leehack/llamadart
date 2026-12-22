@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
@@ -32,7 +34,6 @@ import '../litert_lm/litert_lm_runtime.dart';
 import '../llama_cpp/llama_cpp_backend.dart';
 import '../llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'model_format_probe.dart';
-import 'dart:typed_data';
 
 /// Creates the native backend for the current platform.
 LlamaBackend createBackend() => NativeAutoBackend();

@@ -40,7 +40,7 @@ under Apache-2.0. The fixture contains their outputs, not model weights.
 
 ## LFM3 d1 decision GGUF reference
 
-`lfm3_d1_llama_cpp_7b923e60_reference.json` records 15 single-question
+`lfm3_d1_llama_cpp_7b923e60_reference.json` records 20 single-question
 requests per model and backend, with full responses from unmodified
 llama.cpp `7b923e60`. Each model entry includes the source revision, GGUF
 filename and SHA-256. CPU uses no offload and disables flash attention,
@@ -67,3 +67,18 @@ python3 test/fixtures/decision/lfm3_d1_ref_dump.py \
 
 `lfm3_d1_systemone.jinja` is the `tokenizer.chat_template.systemone` metadata
 from the tested checkpoints, used by the model-free prompt tests.
+
+The local-only differential test compares exact token counts and the same
+answer fields and tolerance on 256 seeded requests with nested JSON keys and
+values, Unicode, control-token spellings and finite numbers. Capture and run
+it from the repository root using the tiny GGUF on CPU:
+
+```sh
+python3 test/fixtures/decision/lfm3_d1_ref_dump.py \
+  /path/to/llama-server /path/to/models /tmp/d1-differential.json --differential
+TMPDIR="$(mktemp -d)" LLAMADART_D1_BACKEND=cpu \
+  LLAMADART_D1_MODEL_PATH=/path/to/models/2d87a92a.gguf \
+  LLAMADART_D1_DIFFERENTIAL_REFERENCE=/tmp/d1-differential.json \
+  dart test -p vm --run-skipped test/e2e/backends/lfm3_d1_decision_e2e_test.dart \
+    --plain-name 'matches 256 seeded JSON requests from llama-server'
+```

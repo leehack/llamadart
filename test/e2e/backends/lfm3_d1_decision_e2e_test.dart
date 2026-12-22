@@ -19,12 +19,22 @@ typedef _Json = Map<String, Object?>;
 
 void main() {
   final path = Platform.environment['LLAMADART_D1_MODEL_PATH'];
-  test('matches the backend-specific llama-server reference', () async {
+  final differential =
+      Platform.environment['LLAMADART_D1_DIFFERENTIAL_REFERENCE'];
+
+  Future<void> compareFixture(
+    String fixturePath, {
+    required bool seeded,
+  }) async {
     final backend = Platform.environment['LLAMADART_D1_BACKEND'] ?? 'cpu';
     expect(backend, anyOf('cpu', 'metal'));
     final digest = (await sha256.bind(File(path!).openRead()).single)
         .toString();
-    final fixture = jsonDecode(File(_fixturePath).readAsStringSync()) as _Json;
+    final fixture = jsonDecode(File(fixturePath).readAsStringSync()) as _Json;
+    expect(
+      fixture['llama_cpp_commit'],
+      '7b923e60af99239b876f33c192b736623ab573cf',
+    );
     final backends = fixture['backends'] as _Json;
     final models = (backends[backend] as _Json)['models'] as List;
     final model = models.cast<_Json>().singleWhere(
@@ -118,6 +128,15 @@ void main() {
       );
       compare(result, row['response'] as _Json, name);
     }
+    void report() => print(
+      'RESULT d1 backend=$backend revision=${model['revision']} '
+      'device=${engine.info.deviceName} cases=${cases.length} maxDelta=$maxDelta',
+    );
+    if (seeded) {
+      expect(cases, hasLength(256));
+      report();
+      return;
+    }
 
     final rows = [
       for (final name in ['noul_both', 'choice_descriptions', 'score_4'])
@@ -147,9 +166,19 @@ void main() {
         'output_tokens': 0,
       },
     }, 'one request with three questions');
-    print(
-      'RESULT d1 backend=$backend revision=${model['revision']} '
-      'device=${engine.info.deviceName} cases=${cases.length} maxDelta=$maxDelta',
+    report();
+  }
+
+  test(
+    'matches the backend-specific llama-server reference',
+    () => compareFixture(_fixturePath, seeded: false),
+    skip: path == null ? 'Set LLAMADART_D1_MODEL_PATH.' : false,
+  );
+  if (differential != null) {
+    test(
+      'matches 256 seeded JSON requests from llama-server',
+      () => compareFixture(differential, seeded: true),
+      skip: path == null ? 'Set LLAMADART_D1_MODEL_PATH.' : false,
     );
-  }, skip: path == null ? 'Set LLAMADART_D1_MODEL_PATH.' : false);
+  }
 }

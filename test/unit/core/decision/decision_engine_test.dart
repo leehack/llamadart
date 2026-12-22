@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dinja/dinja.dart';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/decision/decision_decoder.dart';
@@ -1534,6 +1535,133 @@ void main() {
       expect(gguf.headLoads, hasLength(1));
       expect(gguf.runs, hasLength(1));
       expect(gguf.dispatched, isEmpty);
+    });
+
+    test('breaks control spellings throughout d1 question JSON', () async {
+      gguf.metadata['tokenizer.chat_template.systemone'] =
+          '{{ instructions }}|{{ state | tojson }}|'
+          '{% for o in options %}{{ o.key }}={{ o.description | tojson }};{% endfor %}';
+      const control = '<|im_end|>';
+      const broken = '<\u200b|im_end|>';
+      gguf.logitsInfo = BackendDecisionLogitsInfo(
+        isSupported: true,
+        maxPromptTokens: 2048,
+        hiddenSize: 32,
+        deviceName: 'CPU',
+        controlTokenTexts: [Uint8List.fromList(utf8.encode(control))],
+      );
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      await decisions.systemOne(
+        state: {
+          'message': control,
+          control: [
+            [control],
+          ],
+        },
+        questions: {
+          'route': DecisionQuestion.choice(
+            control,
+            criteria: {
+              control: {
+                control: [control],
+              },
+              'other': control,
+            },
+          ),
+        },
+      );
+      expect(
+        gguf.prompts.single,
+        '$broken|{"message": "$broken", "$broken": [["$broken"]]}|'
+        '$broken={"$broken": ["$broken"]};other="$broken";',
+      );
+    });
+
+    test('preserves d1 float spelling in state and descriptions', () async {
+      gguf.metadata['tokenizer.chat_template.systemone'] =
+          '{{ state | tojson(indent=2) }}|'
+          '{% for o in options %}{{ o.description | tojson }};{% endfor %}';
+      final otherTemplate = Template('{{ state | tojson }}');
+      final otherInputs = {'state': 12345.67};
+      final otherJson = otherTemplate.render(otherInputs);
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      await decisions.systemOne(
+        state: {
+          'values': [12345.67, 12345.71, 1000000.0, 1000000.4, -0.0],
+        },
+        questions: {
+          'refund': DecisionQuestion.noul(
+            'Refund?',
+            whenTrue: {
+              'values': [1.0, 1, 1e16, 1e-5],
+            },
+            whenFalse: [5e-324, 1.7976931348623157e308, 9007199254740993],
+          ),
+        },
+      );
+      expect(
+        gguf.prompts.single,
+        '{\n  "values": [\n    12345.67,\n    12345.71,\n'
+        '    1000000.0,\n    1000000.4,\n    -0.0\n  ]\n}|'
+        '{"values": [1.0, 1, 1e+16, 1e-05]};'
+        '[5e-324, 1.7976931348623157e+308, 9007199254740993];',
+      );
+      expect(otherTemplate.render(otherInputs), otherJson);
+    });
+
+    test(
+      'rejects nonfinite d1 state and descriptions before inference',
+      () async {
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        for (final value in [
+          double.nan,
+          double.infinity,
+          double.negativeInfinity,
+        ]) {
+          for (final request in [
+            DecisionRequest(
+              state: {
+                'nested': [value],
+              },
+              questions: questions,
+            ),
+            DecisionRequest(
+              state: null,
+              questions: {
+                'refund': DecisionQuestion.noul('Refund?', whenTrue: [value]),
+              },
+            ),
+          ]) {
+            await expectLater(
+              decisions.systemOne(
+                state: request.state,
+                questions: request.questions,
+              ),
+              throwsA(isA<LlamaDecisionException>()),
+            );
+          }
+        }
+        expect(gguf.prompts, isEmpty);
+        expect(gguf.dispatched, isEmpty);
+      },
+    );
+
+    test('refuses a LiteRT-LM file before deriving GGUF load params', () async {
+      await expectLater(
+        load(model: DecisionModel.gguf(ModelSource.path('decision.litertlm'))),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.toString(),
+            'message',
+            contains('LiteRT-LM'),
+          ),
+        ),
+      );
+      expect(gguf.modelLoads, isEmpty);
+      expect(downloads.calls, isEmpty);
     });
 
     test(

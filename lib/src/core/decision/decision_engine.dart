@@ -273,10 +273,17 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
         'cannot apply to them. Leave it unset.',
       );
     }
-    if (model.encoder.format == ModelFormat.liteRtLm) {
+    final encoderFormat =
+        model.encoder.format ??
+        (hasHead
+            ? null
+            : ModelFormat.fromPath(
+                model.encoder.path ?? model.encoder.fileName,
+              ));
+    if (encoderFormat == ModelFormat.liteRtLm) {
       throw LlamaUnsupportedException(
-        'A decision encoder is a GGUF run by llama.cpp, so it cannot be '
-        'ModelFormat.liteRtLm.',
+        'DecisionEngine does not support LiteRT-LM decision models. '
+        'Use a GGUF model run by llama.cpp.',
       );
     }
     final modelParams = hasHead

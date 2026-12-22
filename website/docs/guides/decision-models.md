@@ -111,6 +111,7 @@ be verified with `ModelLoadOptions.sha256`.
 budget per question. Its default is 2048. Prompts that exceed the allocated
 context limit throw `LlamaContextException`. Score takes 2 to 10 levels
 and choice takes at most 255 options. State may be text, JSON or null.
+JSON state and option descriptions accept finite numbers only.
 
 This path handles text only. WebGPU, LiteRT-LM, other decision families
 (including `lfm3-d1-omni`), and score questions with GGUF score-bias metadata

@@ -2,9 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dinja/dinja.dart';
+// Dinja has no public per-template filter registration.
+// ignore: implementation_imports
+import 'package:dinja/src/runtime/builtins.dart';
 
 import '../exceptions.dart';
 import 'decision_question.dart';
+import 'python_json.dart';
 
 /// Tokenizes a label without adding or interpreting special tokens.
 typedef Lfm3D1TokenizeLabel = Future<List<int>> Function(String);
@@ -136,16 +140,48 @@ final class Lfm3D1PromptBuilder {
       }
     }
     try {
-      return Lfm3D1Prompt(
-        _template.render({...escaped, 'images': <String>[]}),
-        groups,
-      );
+      return Lfm3D1Prompt(_render({...escaped, 'images': <String>[]}), groups);
     } catch (error) {
       throw LlamaModelException(
         'Could not render the LFM3 d1 System One template.',
         error,
       );
     }
+  }
+
+  String _render(Map<String, Object?> inputs) {
+    // Dinja 1.3.2 rounds to six digits. Limit the override to one synchronous
+    // render so other templates in this isolate keep their installed filter.
+    final previous = globalFilters['tojson']!;
+    globalFilters['tojson'] = _toJson;
+    try {
+      return _template.render(inputs);
+    } finally {
+      globalFilters['tojson'] = previous;
+    }
+  }
+
+  static JinjaValue _toJson(
+    List<JinjaValue> args,
+    Map<String, JinjaValue> kwargs,
+  ) {
+    JinjaValue? argument(String name, int position) =>
+        kwargs[name] ?? (position < args.length ? args[position] : null);
+
+    final indent = argument('indent', 2);
+    final items = argument('separators', 3);
+    final separators = items is JinjaList || items is JinjaTuple
+        ? items!.asList
+        : const <JinjaValue>[];
+    final json = pythonJsonDumps(
+      args.first.toDart(),
+      ensureAscii: argument('ensure_ascii', 1)?.asBool ?? false,
+      indent: indent is JinjaInteger ? indent.value : -1,
+      itemSeparator: separators.isEmpty ? null : separators.first.toString(),
+      keySeparator: separators.length < 2 ? ': ' : separators[1].toString(),
+      sortKeys: argument('sort_keys', 4)?.asBool ?? false,
+    );
+    return JinjaStringValue(JinjaString.template(json).markSafe());
   }
 
   static final _asciiLetter = RegExp(r'^[A-Za-z]$');
@@ -199,15 +235,37 @@ final class Lfm3D1PromptBuilder {
         : tokens.single;
   }
 
-  Object? _escape(Object? value) => switch (value) {
-    String text => _break(text),
-    List<Object?> list => [for (final item in list) _escape(item)],
-    Map<String, Object?> map => {
-      for (final MapEntry(:key, :value) in map.entries)
-        _break(key): _escape(value),
-    },
-    _ => value,
-  };
+  Object? _escape(Object? value) {
+    switch (value) {
+      case String text:
+        return _break(text);
+      case List():
+        return [for (final item in value) _escape(item)];
+      case Map():
+        final escaped = <String, Object?>{};
+        for (final MapEntry(:key, value: item) in value.entries) {
+          if (key is! String) {
+            throw LlamaDecisionException(
+              'LFM3 d1 decision JSON requires string keys.',
+            );
+          }
+          escaped[_break(key)] = _escape(item);
+        }
+        return escaped;
+      case null || bool() || int():
+        return value;
+      case double() when value.isFinite:
+        return value;
+      case double():
+        throw LlamaDecisionException(
+          'LFM3 d1 decision JSON requires finite numbers.',
+        );
+      default:
+        throw LlamaDecisionException(
+          'LFM3 d1 decision input must be JSON-like, got ${value.runtimeType}.',
+        );
+    }
+  }
 
   String _break(String text) {
     if (text.contains('\u0000')) {
