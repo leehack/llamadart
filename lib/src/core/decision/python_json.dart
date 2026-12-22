@@ -17,12 +17,9 @@ String pythonJsonDumps(
   Object? value, {
   bool ensureAscii = false,
   int indent = -1,
-  String? itemSeparator,
-  String keySeparator = ': ',
-  bool sortKeys = false,
 }) {
   final out = StringBuffer();
-  final separator = itemSeparator ?? (indent < 0 ? ', ' : ',');
+  final separator = indent < 0 ? ', ' : ',';
 
   void lineBreak(int depth) {
     if (indent < 0) return;
@@ -72,18 +69,14 @@ String pythonJsonDumps(
           (item) => writeValue(item, depth + 1),
         );
       case Map():
-        String stringKey(Object? key) {
-          if (key is String) return key;
-          throw ArgumentError.value(key, 'key', 'Map keys must be String');
-        }
-        final keys = value.keys.map(stringKey);
-        final ordered = sortKeys
-            ? (keys.toList()..sort(_compareCodePoints))
-            : keys;
-        writeItems('{', '}', ordered, depth, (key) {
+        writeItems('{', '}', value.entries, depth, (entry) {
+          final MapEntry(:key, value: item) = entry;
+          if (key is! String) {
+            throw ArgumentError.value(key, 'key', 'Map keys must be String');
+          }
           _writeString(out, key, ensureAscii);
-          out.write(keySeparator);
-          writeValue(value[key], depth + 1);
+          out.write(': ');
+          writeValue(item, depth + 1);
         });
       default:
         throw ArgumentError.value(
@@ -96,17 +89,6 @@ String pythonJsonDumps(
 
   writeValue(value, 0);
   return out.toString();
-}
-
-int _compareCodePoints(String left, String right) {
-  final a = left.runes.iterator;
-  final b = right.runes.iterator;
-  while (a.moveNext()) {
-    if (!b.moveNext()) return 1;
-    final difference = a.current.compareTo(b.current);
-    if (difference != 0) return difference;
-  }
-  return b.moveNext() ? -1 : 0;
 }
 
 String _floatRepr(double value) {

@@ -6,12 +6,14 @@ class _BoundaryScope {
   final String name;
   final String targetPath;
   final Set<String> forbiddenUris;
+  final Set<String> forbiddenUriPrefixes;
   final bool followsDefaultImports;
 
   const _BoundaryScope({
     required this.name,
     required this.targetPath,
     required this.forbiddenUris,
+    this.forbiddenUriPrefixes = const {},
     this.followsDefaultImports = false,
   });
 }
@@ -33,6 +35,12 @@ class _BoundaryViolation {
 }
 
 const List<_BoundaryScope> _scopes = <_BoundaryScope>[
+  _BoundaryScope(
+    name: 'dinja-public-api',
+    targetPath: 'lib',
+    forbiddenUris: {},
+    forbiddenUriPrefixes: {'package:dinja/src/'},
+  ),
   _BoundaryScope(
     name: 'core',
     targetPath: 'lib/src/core',
@@ -102,7 +110,8 @@ void main() {
         }
         final String directive = match.group(1)!;
         final String uri = match.group(2)!;
-        if (!scope.forbiddenUris.contains(uri)) {
+        if (!scope.forbiddenUris.contains(uri) &&
+            !scope.forbiddenUriPrefixes.any(uri.startsWith)) {
           continue;
         }
 

@@ -6,7 +6,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dinja/dinja.dart';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/core/decision/decision_decoder.dart';
@@ -18,6 +17,9 @@ import '../../../support/engine_lifecycle_contract.dart';
 
 const _headHandle = 7;
 const _headPath = 'laya-head.safetensors';
+final _d1SystemOneTemplate = File(
+  'test/fixtures/decision/lfm3_d1_systemone.jinja',
+).readAsStringSync();
 
 void main() {
   final fixture = DecisionFixture.load();
@@ -1505,9 +1507,9 @@ void main() {
           ['second'],
         ]);
         expect(gguf.prompts, [
-          'state one:Refund?',
-          'state one:Where?',
-          'state two:Refund?',
+          contains('state one\n\n\nQUESTION:\nRefund?'),
+          contains('state one\n\n\nQUESTION:\nWhere?'),
+          contains('state two\n\n\nQUESTION:\nRefund?'),
         ]);
         expect(
           gguf.dispatched.map((record) => String.fromCharCodes(record.$1)),
@@ -1538,9 +1540,6 @@ void main() {
     });
 
     test('breaks control spellings throughout d1 question JSON', () async {
-      gguf.metadata['tokenizer.chat_template.systemone'] =
-          '{{ instructions }}|{{ state | tojson }}|'
-          '{% for o in options %}{{ o.key }}={{ o.description | tojson }};{% endfor %}';
       const control = '<|im_end|>';
       const broken = '<\u200b|im_end|>';
       gguf.logitsInfo = BackendDecisionLogitsInfo(
@@ -1573,18 +1572,16 @@ void main() {
       );
       expect(
         gguf.prompts.single,
-        '$broken|{"message": "$broken", "$broken": [["$broken"]]}|'
-        '$broken={"$broken": ["$broken"]};other="$broken";',
+        contains(
+          '{\n  "message": "$broken",\n  "$broken": [\n'
+          '    [\n      "$broken"\n    ]\n  ]\n}'
+          '\n\n\nQUESTION:\n$broken\n\nOptions:\n'
+          'A {"$broken": ["$broken"]}\nB $broken',
+        ),
       );
     });
 
     test('preserves d1 float spelling in state and descriptions', () async {
-      gguf.metadata['tokenizer.chat_template.systemone'] =
-          '{{ state | tojson(indent=2) }}|'
-          '{% for o in options %}{{ o.description | tojson }};{% endfor %}';
-      final otherTemplate = Template('{{ state | tojson }}');
-      final otherInputs = {'state': 12345.67};
-      final otherJson = otherTemplate.render(otherInputs);
       final decisions = await load();
       addTearDown(decisions.dispose);
       await decisions.systemOne(
@@ -1603,13 +1600,47 @@ void main() {
       );
       expect(
         gguf.prompts.single,
-        '{\n  "values": [\n    12345.67,\n    12345.71,\n'
-        '    1000000.0,\n    1000000.4,\n    -0.0\n  ]\n}|'
-        '{"values": [1.0, 1, 1e+16, 1e-05]};'
-        '[5e-324, 1.7976931348623157e+308, 9007199254740993];',
+        contains(
+          '{\n  "values": [\n    12345.67,\n    12345.71,\n'
+          '    1000000.0,\n    1000000.4,\n    -0.0\n  ]\n}'
+          '\n\n\nQUESTION:\nRefund?\n'
+          'Yes: {"values": [1.0, 1, 1e+16, 1e-05]}\n'
+          'No: [5e-324, 1.7976931348623157e+308, 9007199254740993]',
+        ),
       );
-      expect(otherTemplate.render(otherInputs), otherJson);
     });
+
+    for (final (rule, original, replacement) in [
+      ('JSON indent', 'tojson(indent=2)', 'tojson(indent=4)'),
+      (
+        'choice fallback',
+        'if o.description %}',
+        'if o.description is not none %}',
+      ),
+    ]) {
+      test('refuses a System One template with a different $rule', () async {
+        final modified = _d1SystemOneTemplate.replaceFirst(
+          original,
+          replacement,
+        );
+        expect(modified, isNot(_d1SystemOneTemplate));
+        gguf.metadata['tokenizer.chat_template.systemone'] = modified;
+        await expectLater(
+          load(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('System One template'),
+            ),
+          ),
+        );
+        expect(gguf.prompts, isEmpty);
+        expect(gguf.dispatched, isEmpty);
+        expect(gguf.modelFrees, 1);
+        expect(gguf.disposeCalls, 1);
+      });
+    }
 
     test(
       'rejects nonfinite d1 state and descriptions before inference',
@@ -1681,7 +1712,7 @@ void main() {
         expect(completion.state, DecisionCompletionState.cancelled);
         expect(completion.result, isNull);
         expect(gguf.dispatched, hasLength(1));
-        expect(gguf.prompts, ['state:Refund?']);
+        expect(gguf.prompts, [contains('state\n\n\nQUESTION:\nRefund?')]);
         expect(await task.events.toList(), isEmpty);
       },
     );
@@ -1826,7 +1857,10 @@ void main() {
           isA<LlamaContextException>().having(
             (error) => error.message,
             'message',
-            allOf(contains('18'), contains('10')),
+            allOf(
+              contains('prompt tokens in one batch'),
+              contains('context accepts 10'),
+            ),
           ),
         ),
       );
@@ -2318,7 +2352,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
     'general.architecture': 'lfm3',
     'general.name': 'd1-test',
     'lfm3.decision.type': 'lfm3-d1',
-    'tokenizer.chat_template.systemone': '{{ state }}:{{ instructions }}',
+    'tokenizer.chat_template.systemone': _d1SystemOneTemplate,
   };
   BackendDecisionLogitsInfo logitsInfo = const BackendDecisionLogitsInfo(
     isSupported: true,

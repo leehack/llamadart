@@ -36,6 +36,9 @@ class DecisionModel {
   });
 
   /// Creates a single-GGUF decision model. Its decision type names its family.
+  ///
+  /// LFM3 d1 loading requires the System One template shared by the
+  /// qualified text checkpoints.
   const DecisionModel.gguf(ModelSource model)
     : encoder = model,
       head = null,

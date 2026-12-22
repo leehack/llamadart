@@ -1,10 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dinja/dinja.dart';
-// Dinja has no public per-template filter registration.
-// ignore: implementation_imports
-import 'package:dinja/src/runtime/builtins.dart';
 
 import '../exceptions.dart';
 import 'decision_question.dart';
@@ -43,6 +41,16 @@ final class Lfm3D1PromptBuilder {
   final List<Uint8List> _spellings;
 
   static Template _compileTemplate(String source) {
+    // The local JSON encoding depends on this template's formatting and
+    // which descriptions it treats as absent.
+    const supportedDigest =
+        'ee5fc62461a9bbbcb8389c57f4cd2cd694ccb0dec19521576bd1419049490d8b';
+    if (sha256.convert(utf8.encode(source)).toString() != supportedDigest) {
+      throw LlamaUnsupportedException(
+        'Unsupported LFM3 d1 System One template. '
+        'Use a GGUF with the supported LFM3 d1 text decision template.',
+      );
+    }
     try {
       return Template(source);
     } catch (error) {
@@ -78,18 +86,25 @@ final class Lfm3D1PromptBuilder {
         'false': whenFalse,
       },
     };
+    final options = [
+      for (final MapEntry(:key, :value) in criteria.entries)
+        {
+          'key': _break(key),
+          'description': _descriptionText(value, question.type),
+        },
+    ];
     final inputs = {
-      'id': id,
-      'type': question.type.name,
-      'instructions': question.instructions,
-      'state': state,
-      'options': [
-        for (final MapEntry(:key, :value) in criteria.entries)
-          {'key': key, 'description': value},
-      ],
+      'id': _break(id),
+      'type': _break(question.type.name),
+      'instructions': _break(question.instructions),
+      'state': switch (_escape(state)) {
+        null => null,
+        String text => text,
+        final value => pythonJsonDumps(value, indent: 2),
+      },
+      'options': options,
+      'images': <String>[],
     };
-    final escaped = _escape(inputs) as Map<String, Object?>;
-    final options = escaped['options'] as List<Object?>;
 
     final groups = <List<int>>[];
     final used = <int>{};
@@ -97,7 +112,7 @@ final class Lfm3D1PromptBuilder {
     final keys = criteria.keys.toList();
     final useKeys = keys.every(_asciiLetter.hasMatch);
     for (final (index, key) in keys.indexed) {
-      final option = options[index] as Map<String, Object?>;
+      final option = options[index];
       if (choice) {
         var code = useKeys ? key : _choiceCode(index);
         int? token = await _unusedLabel(code, used, tokenize);
@@ -140,7 +155,7 @@ final class Lfm3D1PromptBuilder {
       }
     }
     try {
-      return Lfm3D1Prompt(_render({...escaped, 'images': <String>[]}), groups);
+      return Lfm3D1Prompt(_template.render(inputs), groups);
     } catch (error) {
       throw LlamaModelException(
         'Could not render the LFM3 d1 System One template.',
@@ -149,40 +164,23 @@ final class Lfm3D1PromptBuilder {
     }
   }
 
-  String _render(Map<String, Object?> inputs) {
-    // Dinja 1.3.2 rounds to six digits. Limit the override to one synchronous
-    // render so other templates in this isolate keep their installed filter.
-    final previous = globalFilters['tojson']!;
-    globalFilters['tojson'] = _toJson;
-    try {
-      return _template.render(inputs);
-    } finally {
-      globalFilters['tojson'] = previous;
+  String? _descriptionText(Object? value, DecisionQuestionType type) {
+    final escaped = _escape(value);
+    if (type == DecisionQuestionType.choice && _isEmptyChoice(escaped)) {
+      return null;
     }
+    if (type == DecisionQuestionType.noul && escaped == null) return null;
+    return escaped is String ? escaped : pythonJsonDumps(escaped);
   }
 
-  static JinjaValue _toJson(
-    List<JinjaValue> args,
-    Map<String, JinjaValue> kwargs,
-  ) {
-    JinjaValue? argument(String name, int position) =>
-        kwargs[name] ?? (position < args.length ? args[position] : null);
-
-    final indent = argument('indent', 2);
-    final items = argument('separators', 3);
-    final separators = items is JinjaList || items is JinjaTuple
-        ? items!.asList
-        : const <JinjaValue>[];
-    final json = pythonJsonDumps(
-      args.first.toDart(),
-      ensureAscii: argument('ensure_ascii', 1)?.asBool ?? false,
-      indent: indent is JinjaInteger ? indent.value : -1,
-      itemSeparator: separators.isEmpty ? null : separators.first.toString(),
-      keySeparator: separators.length < 2 ? ': ' : separators[1].toString(),
-      sortKeys: argument('sort_keys', 4)?.asBool ?? false,
-    );
-    return JinjaStringValue(JinjaString.template(json).markSafe());
-  }
+  static bool _isEmptyChoice(Object? description) => switch (description) {
+    null || false => true,
+    num value => value == 0,
+    String value => value.isEmpty,
+    List value => value.isEmpty,
+    Map value => value.isEmpty,
+    _ => false,
+  };
 
   static final _asciiLetter = RegExp(r'^[A-Za-z]$');
 

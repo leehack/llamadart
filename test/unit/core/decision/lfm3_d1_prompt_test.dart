@@ -98,6 +98,60 @@ void main() {
   );
 
   test(
+    'omits falsey choice descriptions and keeps nonempty descriptions',
+    () async {
+      final prompt = await Lfm3D1PromptBuilder(template, []).build(
+        'q',
+        null,
+        DecisionQuestion.choice(
+          'Choose',
+          criteria: {
+            'empty_null': null,
+            'empty_text': '',
+            'empty_bool': false,
+            'empty_zero': 0,
+            'empty_negative_zero': -0.0,
+            'empty_list': [],
+            'empty_map': <String, Object?>{},
+            'present_text': 'false',
+            'present_list': [false],
+          },
+        ),
+        tokenize,
+      );
+      expect(
+        prompt.text,
+        contains(
+          'A empty null\nB empty text\nC empty bool\nD empty zero\n'
+          'E empty negative zero\nF empty list\nG empty map\n'
+          'H false\nI [false]\n\nReply with the option code only.',
+        ),
+      );
+    },
+  );
+
+  test('keeps falsey descriptions for yes/no and score', () async {
+    final builder = Lfm3D1PromptBuilder(template, []);
+    final noul = await builder.build(
+      'q',
+      false,
+      DecisionQuestion.noul('Ready?', whenTrue: false),
+      tokenize,
+    );
+    expect(
+      noul.text,
+      contains('false\n\n\nQUESTION:\nReady?\nYes: false\nNo: None'),
+    );
+    final score = await builder.build(
+      'q',
+      null,
+      DecisionQuestion.score('Rate', levels: [null, 0, <String, Object?>{}]),
+      tokenize,
+    );
+    expect(score.text, contains('0 null\n1 0\n2 {}\n'));
+  });
+
+  test(
     'generates choice codes, tries fallbacks and renders underscored keys',
     () async {
       final prompt = await Lfm3D1PromptBuilder(template, []).build(

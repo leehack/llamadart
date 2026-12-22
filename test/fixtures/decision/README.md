@@ -65,8 +65,12 @@ python3 test/fixtures/decision/lfm3_d1_ref_dump.py \
   test/fixtures/decision/lfm3_d1_llama_cpp_7b923e60_reference.json
 ```
 
-`lfm3_d1_systemone.jinja` is the `tokenizer.chat_template.systemone` metadata
-from the tested checkpoints, used by the model-free prompt tests.
+`lfm3_d1_systemone.jinja` is the identical `tokenizer.chat_template.systemone`
+metadata from all three tested checkpoints. Its SHA-256 is
+`ee5fc62461a9bbbcb8389c57f4cd2cd694ccb0dec19521576bd1419049490d8b`.
+The model-free prompt tests use these bytes. The runtime checks this digest
+because the JSON formatting and choice-description fallback depend on this
+template.
 
 The local-only differential test compares exact token counts and the same
 answer fields and tolerance on 256 seeded requests with nested JSON keys and
