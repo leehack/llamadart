@@ -11205,14 +11205,24 @@ void main() {
           if (recoveryFails ||
               name == 'inconclusive recovery' ||
               name == 'failed probe') {
+            final rejection = throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('"set_mode"'),
+              ),
+            );
             for (var i = 0; i < 3; i++) {
-              await expectLater(admission(), original);
+              await expectLater(
+                admission(),
+                name == 'inconclusive recovery' ? rejection : original,
+              );
             }
             expect(fake.engineInits.skip(initialBuilds), [
               (true, null),
               (false, null),
             ]);
-            expect(fake.probes, hasLength(recoveryFails ? 0 : 1));
+            expect(fake.probes, hasLength(recoveryFails ? 0 : 3));
             return;
           }
 
@@ -11551,6 +11561,216 @@ void main() {
             )
             .drain<void>();
         expect(fake.sentToolChoices.single, '"required"');
+      },
+    );
+
+    for (final scenario in [
+      'rejected recovery probe',
+      'rejected probe after a plain turn',
+      'failed recovery build',
+      'cancelled image replacement',
+      'failed speculative plain turn',
+    ]) {
+      test('supported model after a spent recovery: $scenario', () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        addTearDown(service.dispose);
+        const load = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(modelFile.path, load);
+        final context = service.createContext(model, load);
+        const plain = GenerationParams(maxTokens: 32);
+        const speculative = GenerationParams(
+          maxTokens: 32,
+          speculativeDecoding: true,
+        );
+        const messages = [
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Set mode'),
+        ];
+        var failRecovery = false;
+        Future<void> initialize() async {
+          if (fake.engineInits.last.$1) {
+            throw LiteRtLmEngineCreateError('no drafter');
+          }
+          if (failRecovery) {
+            throw LiteRtLmEngineCreateError('temporary init failure');
+          }
+        }
+
+        fake.beforeInitialize = initialize;
+        final original = throwsA(
+          isA<UnsupportedError>().having(
+            (error) => '$error',
+            'message',
+            contains('no drafter'),
+          ),
+        );
+        Future<bool> probe(
+          GenerationParams params, [
+          List<Map<String, dynamic>>? tools,
+        ]) => service.probeNativeToolCallConstraints(
+          tools: tools ?? [validTool],
+          toolChoice: ToolChoice.required,
+          turn: (params: params, maxNumImages: null, enableAudio: false),
+        );
+        Future<void> plainTurn([GenerationParams params = plain]) =>
+            service.generateChat(context, messages, params).drain<void>();
+
+        await expectLater(probe(speculative), original);
+
+        switch (scenario) {
+          case 'rejected recovery probe':
+          case 'rejected probe after a plain turn':
+            final warm = scenario == 'rejected probe after a plain turn';
+            if (warm) await plainTurn();
+            final invalid = warm ? 'set_"mode' : 'set mode';
+            fake.probeAnswer = false;
+            await expectLater(
+              probe(plain, [
+                {'name': invalid},
+              ]),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains(jsonEncode(invalid)),
+                ),
+              ),
+            );
+            fake.probeAnswer = true;
+          case 'failed recovery build':
+            failRecovery = true;
+            await expectLater(probe(speculative), original);
+            failRecovery = false;
+            await plainTurn();
+          case 'cancelled image replacement':
+          case 'failed speculative plain turn':
+            final building = Completer<void>();
+            final finish = Completer<void>();
+            fake.beforeInitialize = () async {
+              building.complete();
+              await finish.future;
+            };
+            final cancelled = expectLater(
+              probe(speculative),
+              throwsA(isA<NativeToolConstraintProbeCancelled>()),
+            );
+            await building.future;
+            service.cancelToolConstraintProbe();
+            finish.complete();
+            await cancelled;
+            fake.beforeInitialize = initialize;
+            if (scenario == 'cancelled image replacement') {
+              await service.generateChat(context, [
+                LlamaChatMessage.withContent(
+                  role: LlamaChatRole.user,
+                  content: [
+                    LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+                    const LlamaTextContent('Set mode'),
+                  ],
+                ),
+              ], plain).drain<void>();
+              service.cancelGeneration();
+              final inits = fake.engineInits.length;
+              await expectLater(probe(speculative), original);
+              expect(fake.probes, isEmpty);
+              expect(fake.engineInits, hasLength(inits));
+            } else {
+              await expectLater(plainTurn(speculative), original);
+              await expectLater(
+                probe(plain),
+                throwsA(
+                  isA<LlamaUnsupportedException>().having(
+                    (error) => error.message,
+                    'message',
+                    contains('no usable engine'),
+                  ),
+                ),
+              );
+            }
+            await plainTurn();
+        }
+
+        final builds = fake.engineInits.length;
+        for (var i = 0; i < 2; i++) {
+          expect(await probe(plain), isTrue);
+        }
+        expect(fake.engineInits, hasLength(builds));
+        await plainTurn();
+        expect(await probe(plain), isTrue);
+        expect(fake.engineInits, hasLength(builds));
+
+        for (var i = 1; i <= 2; i++) {
+          await expectLater(probe(speculative), original);
+          expect(fake.engineInits, hasLength(builds + i));
+        }
+      });
+    }
+
+    test(
+      'tool rejection diagnostics bound listed names and schema paths',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: false,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        addTearDown(service.dispose);
+        await service.loadModel(
+          modelFile.path,
+          const ModelParams(device: ComputeDevice.cpu),
+        );
+        Future<String> reject(List<Map<String, dynamic>> tools) async {
+          try {
+            await service.probeNativeToolCallConstraints(
+              tools: tools,
+              toolChoice: ToolChoice.required,
+              turn: (
+                params: const GenerationParams(maxTokens: 32),
+                maxNumImages: null,
+                enableAudio: false,
+              ),
+            );
+            fail('Expected rejection');
+          } on LlamaUnsupportedException catch (error) {
+            return error.message;
+          }
+        }
+
+        final many = await reject([
+          for (var i = 0; i < 100; i++) {'name': 'tool $i ${'x' * 500}'},
+        ]);
+        expect(
+          many,
+          allOf(
+            hasLength(lessThan(512)),
+            contains('"tool 0'),
+            contains('and 96 more'),
+          ),
+        );
+        var schema = <String, Object>{
+          'properties': {
+            'in"ner': {'type': 'string'},
+          },
+        };
+        for (var i = 0; i < 500; i++) {
+          schema = {
+            'properties': {'child': schema},
+          };
+        }
+        final deep = await reject([
+          {'name': 'set_mode', 'parameters': schema},
+        ]);
+        expect(
+          deep,
+          allOf(
+            hasLength(lessThan(512)),
+            contains(jsonEncode('in"ner')),
+            contains('parameters/properties/child'),
+          ),
+        );
       },
     );
 

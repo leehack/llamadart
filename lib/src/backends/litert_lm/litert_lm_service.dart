@@ -344,7 +344,8 @@ class LiteRtLmService {
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
   bool? _modelProcessorImplementsToolConstraints;
-  (Object, StackTrace)? _toolConstraintBuildFailure;
+  ({Object error, StackTrace stack, _LiteRtLmAdmissionEngineSettings settings})?
+  _toolConstraintBuildFailure;
   ({bool speculativeDecoding, int? maxNumImages, bool vision, bool audio})?
   _lastWorkingEngineSettings;
   _ToolConstraintProbeRetry _toolConstraintProbeRetry =
@@ -1029,14 +1030,18 @@ class LiteRtLmService {
   static final _quotedOrMultilineName = RegExp(r'["\r\n]');
 
   static LlamaUnsupportedException _rejectedToolDefinitions(String toolsJson) {
+    const maxReportedNames = 4;
+    final tools = jsonDecode(toolsJson) as List;
     final names = <String>[];
-    for (final tool in jsonDecode(toolsJson) as List) {
+    for (final tool in tools) {
       final declaration = tool['function'] ?? tool;
       final name = declaration['name'] as String;
-      names.add(jsonEncode(name));
+      if (names.length < maxReportedNames) {
+        names.add(_diagnosticLabel(name));
+      }
       if (_quotedOrMultilineName.hasMatch(name)) {
         return LlamaUnsupportedException(
-          'LiteRT-LM rejected tool ${jsonEncode(name)} for ToolChoice.required. '
+          'LiteRT-LM rejected tool ${_diagnosticLabel(name)} for ToolChoice.required. '
           'Rename the tool to remove quotes or line breaks.',
         );
       }
@@ -1046,16 +1051,34 @@ class LiteRtLmService {
           )
           case (:final property, :final path)) {
         return LlamaUnsupportedException(
-          'LiteRT-LM rejected parameter ${jsonEncode(property)} of tool '
-          '${jsonEncode(name)} at ${jsonEncode(path)} for ToolChoice.required. '
+          'LiteRT-LM rejected parameter ${_diagnosticLabel(property)} of tool '
+          '${_diagnosticLabel(name)} at ${_diagnosticLabel(path, limit: 180)} '
+          'for ToolChoice.required. '
           'Rename the parameter to remove quotes or line breaks.',
         );
       }
     }
+    final hidden = tools.length - names.length;
+    final suffix = hidden > 0 ? ', and $hidden more' : '';
     return LlamaUnsupportedException(
       'LiteRT-LM rejected the tool definitions for ToolChoice.required: '
-      '${names.join(', ')}.',
+      '${names.join(', ')}$suffix.',
     );
+  }
+
+  static String _diagnosticLabel(String value, {int limit = 80}) {
+    if (value.length < limit) {
+      final encoded = jsonEncode(value);
+      if (encoded.length <= limit) return encoded;
+    }
+    final label = StringBuffer('"');
+    for (final rune in value.runes) {
+      final encoded = jsonEncode(String.fromCharCode(rune));
+      final fragment = encoded.substring(1, encoded.length - 1);
+      if (label.length + fragment.length > limit - 2) return '$label…"';
+      label.write(fragment);
+    }
+    return '$label"';
   }
 
   static ({String property, String path})? _findQuotedOrMultilineProperty(
@@ -1151,11 +1174,30 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    if (turn != null &&
+    final settings = turn == null
+        ? null
+        : (
+            speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
+            maxNumImages: turn.maxNumImages,
+            audio: turn.enableAudio,
+            backend: _activeBackend ?? _backendNameFor(_modelParams!),
+          );
+    if (settings != null &&
         _modelProcessorImplementsToolConstraints == null &&
         _toolConstraintBuildFailure != null) {
-      await _recoverEngineForToolConstraintProbe(toolsJson, toolChoiceJson);
-      if (_modelProcessorImplementsToolConstraints == false) return false;
+      final result = await _recoverEngineForToolConstraintProbe(
+        toolsJson,
+        toolChoiceJson,
+        settings,
+      );
+      switch (result) {
+        case LiteRtLmToolConstraintProbeResult.modelUnsupported:
+          return false;
+        case LiteRtLmToolConstraintProbeResult.rejected:
+          throw _rejectedToolDefinitions(toolsJson);
+        case LiteRtLmToolConstraintProbeResult.supported:
+          break;
+      }
     }
     final LiteRtLmRuntimeClientContract client;
     try {
@@ -1185,7 +1227,11 @@ class LiteRtLmService {
           : UnsupportedError(explanation);
       if (_toolConstraintProbeRetry ==
           _ToolConstraintProbeRetry.afterFailedBuild) {
-        _toolConstraintBuildFailure ??= (failure, stackTrace);
+        _toolConstraintBuildFailure ??= (
+          error: failure,
+          stack: stackTrace,
+          settings: settings!,
+        );
       }
       if (_cancelRequested &&
           nativeSettlement == LiteRtLmNativeSettlement.settled) {
@@ -1204,21 +1250,30 @@ class LiteRtLmService {
     return result == LiteRtLmToolConstraintProbeResult.supported;
   }
 
-  Future<void> _recoverEngineForToolConstraintProbe(
+  Future<LiteRtLmToolConstraintProbeResult>
+  _recoverEngineForToolConstraintProbe(
     String toolsJson,
     String toolChoiceJson,
+    _LiteRtLmAdmissionEngineSettings turnSettings,
   ) async {
     final original = _toolConstraintBuildFailure!;
-    if (_toolConstraintProbeRetry == _ToolConstraintProbeRetry.used) {
-      Error.throwWithStackTrace(original.$1, original.$2);
+    Never reportUnavailableEngine() {
+      if (turnSettings == original.settings) {
+        Error.throwWithStackTrace(original.error, original.stack);
+      }
+      throw LlamaUnsupportedException(
+        'LiteRT-LM has no usable engine to probe ToolChoice.required for this '
+        'request after recovery. Run a plain turn with compatible settings '
+        'before retrying.',
+      );
     }
 
     var client = _recreateClientAfterImageCancellation ? null : _client;
     if (client == null) {
-      if (_toolConstraintProbeRetry ==
-          _ToolConstraintProbeRetry.probeRecovered) {
+      if (_toolConstraintProbeRetry !=
+          _ToolConstraintProbeRetry.afterFailedBuild) {
         _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-        Error.throwWithStackTrace(original.$1, original.$2);
+        reportUnavailableEngine();
       }
       final settings = _lastWorkingEngineSettings;
       try {
@@ -1239,24 +1294,28 @@ class LiteRtLmService {
             nativeSettlement == LiteRtLmNativeSettlement.settled) {
           throw const NativeToolConstraintProbeCancelled();
         }
-        Error.throwWithStackTrace(original.$1, original.$2);
+        reportUnavailableEngine();
       }
     }
 
+    // A spent recovery restricts new builds while the processor is unknown.
+    // An ordinary turn can still have supplied an engine for the next probe.
     _toolConstraintProbeRetry = _ToolConstraintProbeRetry.probeRecovered;
     if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+    final LiteRtLmToolConstraintProbeResult result;
     try {
-      _probeToolConstraints(client, toolsJson, toolChoiceJson);
+      result = _probeToolConstraints(client, toolsJson, toolChoiceJson);
     } on NativeToolConstraintProbeCancelled {
       rethrow;
     } catch (_) {
       _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-      Error.throwWithStackTrace(original.$1, original.$2);
+      if (turnSettings == original.settings) {
+        Error.throwWithStackTrace(original.error, original.stack);
+      }
+      rethrow;
     }
     _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-    if (_modelProcessorImplementsToolConstraints == null) {
-      Error.throwWithStackTrace(original.$1, original.$2);
-    }
+    return result;
   }
 
   LiteRtLmToolConstraintProbeResult _probeToolConstraints(
@@ -3701,6 +3760,13 @@ class LiteRtLmService {
     }
   }
 }
+
+typedef _LiteRtLmAdmissionEngineSettings = ({
+  bool speculativeDecoding,
+  int? maxNumImages,
+  bool audio,
+  String backend,
+});
 
 enum _ToolConstraintProbeRetry { none, afterFailedBuild, probeRecovered, used }
 

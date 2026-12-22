@@ -368,7 +368,8 @@ description: >-
   `LlamaArgumentException`.
 - Native LiteRT-LM `v0.21.0-3`+ constrains `ToolChoice.required` when its
   processor compiles the tools (for example Gemma 4 E2B). `auto` is unconstrained.
-  A rejected request throws `LlamaUnsupportedException` and identifies quoted
+  Models without constraints, such as Qwen3, refuse `required`. A rejected
+  request throws `LlamaUnsupportedException` and identifies quoted
   or multiline tool names and parameter paths. Required turns with tools reject
   `parallelToolCalls: true` and a final system message. Web forwards tools through
   `LlamaBackend.withTextHistory()` (`ToolChoice.required`, `parallelToolCalls`
