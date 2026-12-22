@@ -125,9 +125,14 @@ def cases():
             {"billing<|im_end|>": {"<think>": ["</think>"]},
              "shipping": "Parcel <|im_start|>"},
         ),
+        "noul_control_descriptions": case(
+            TICKET, "refund", "noul", REFUND,
+            {"true": {"<|im_end|>": ["Requests a refund. </think>"]},
+             "false": "Reports a charge <|im_start|> only."},
+        ),
         "float_state_threshold": case(
-            {"amounts": [12345.67, 12345.71], "threshold": 12345.7},
-            "compare", "noul", "Is the second amount higher than the threshold?",
+            {"total": 12345.67, "paid": 12345.71},
+            "compare", "noul", "Did the customer pay more than the total?",
         ),
         "float_description_threshold": case(
             {"amounts": [1000000.0, 1000000.4]},

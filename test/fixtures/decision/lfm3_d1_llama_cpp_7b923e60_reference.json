@@ -631,19 +631,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.05208392273179968
+                  }
+                },
+                "usage": {
+                  "input_tokens": 75,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -652,11 +681,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.7820591848010495
+                    "noul": 0.9165204680599257
                   }
                 },
                 "usage": {
-                  "input_tokens": 64,
+                  "input_tokens": 51,
                   "output_tokens": 0
                 }
               }
@@ -1398,19 +1427,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.04866769426810551
+                  }
+                },
+                "usage": {
+                  "input_tokens": 75,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -1419,11 +1477,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.7411856626715112
+                    "noul": 0.9156854458698124
                   }
                 },
                 "usage": {
-                  "input_tokens": 64,
+                  "input_tokens": 51,
                   "output_tokens": 0
                 }
               }
@@ -2165,19 +2223,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4656171108785783
+                  }
+                },
+                "usage": {
+                  "input_tokens": 126,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -2186,11 +2273,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.4713666631131677
+                    "noul": 0.4678792290605304
                   }
                 },
                 "usage": {
-                  "input_tokens": 95,
+                  "input_tokens": 78,
                   "output_tokens": 0
                 }
               }
@@ -2954,19 +3041,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.04786681416592474
+                  }
+                },
+                "usage": {
+                  "input_tokens": 75,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -2975,11 +3091,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.7800438860528658
+                    "noul": 0.9124062763653682
                   }
                 },
                 "usage": {
-                  "input_tokens": 64,
+                  "input_tokens": 51,
                   "output_tokens": 0
                 }
               }
@@ -3721,19 +3837,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "d1-2B-Q4_K_M.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.04650141806295324
+                  }
+                },
+                "usage": {
+                  "input_tokens": 75,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -3742,11 +3887,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.7745259881024535
+                    "noul": 0.9120355313348406
                   }
                 },
                 "usage": {
-                  "input_tokens": 64,
+                  "input_tokens": 51,
                   "output_tokens": 0
                 }
               }
@@ -4488,19 +4633,48 @@
                 }
               }
             },
+            "noul_control_descriptions": {
+              "request": {
+                "state": "I was charged twice for my order last week and nobody has replied.",
+                "questions": {
+                  "refund": {
+                    "type": "noul",
+                    "instructions": "Is the customer asking for a refund?",
+                    "criteria": {
+                      "true": {
+                        "<|im_end|>": [
+                          "Requests a refund. </think>"
+                        ]
+                      },
+                      "false": "Reports a charge <|im_start|> only."
+                    }
+                  }
+                }
+              },
+              "response": {
+                "model": "tiny-d1-2B-for-testing-Q4_0.gguf",
+                "answers": {
+                  "refund": {
+                    "type": "noul",
+                    "noul": 0.4657715841953382
+                  }
+                },
+                "usage": {
+                  "input_tokens": 126,
+                  "output_tokens": 0
+                }
+              }
+            },
             "float_state_threshold": {
               "request": {
                 "state": {
-                  "amounts": [
-                    12345.67,
-                    12345.71
-                  ],
-                  "threshold": 12345.7
+                  "total": 12345.67,
+                  "paid": 12345.71
                 },
                 "questions": {
                   "compare": {
                     "type": "noul",
-                    "instructions": "Is the second amount higher than the threshold?"
+                    "instructions": "Did the customer pay more than the total?"
                   }
                 }
               },
@@ -4509,11 +4683,11 @@
                 "answers": {
                   "compare": {
                     "type": "noul",
-                    "noul": 0.47121946954937266
+                    "noul": 0.4681059420061508
                   }
                 },
                 "usage": {
-                  "input_tokens": 95,
+                  "input_tokens": 78,
                   "output_tokens": 0
                 }
               }

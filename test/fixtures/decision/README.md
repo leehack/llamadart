@@ -40,7 +40,7 @@ under Apache-2.0. The fixture contains their outputs, not model weights.
 
 ## LFM3 d1 decision GGUF reference
 
-`lfm3_d1_llama_cpp_7b923e60_reference.json` records 20 single-question
+`lfm3_d1_llama_cpp_7b923e60_reference.json` records 21 single-question
 requests per model and backend, with full responses from unmodified
 llama.cpp `7b923e60`. Each model entry includes the source revision, GGUF
 filename and SHA-256. CPU uses no offload and disables flash attention,
