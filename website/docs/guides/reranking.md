@@ -72,8 +72,10 @@ scores. No sigmoid, L2 normalization or further softmax is applied.
 
 ## Templates and input limits
 
-The model's named `rerank` template substitutes `{query}`, then `{document}`,
-and parses its embedded special tokens. Without that template, query and
+The model's named `rerank` template expands `{query}` and `{document}` in one
+pass over the template. Placeholder text inside the query or document stays
+literal. The resulting prompt is tokenized with special-token parsing enabled.
+Without that template, query and
 document are tokenized separately as literal text and framed with the
 vocabulary's BOS/EOS/SEP flags. Inputs are not sent through the ordinary chat
 renderer, and an ordinary chat-template override does not override reranking.

@@ -23,21 +23,24 @@ static std::vector<llama_token> tokenize(const llama_vocab * vocab, const std::s
     return result;
 }
 
-static void replace_all(std::string & text, const std::string & from, const std::string & to) {
-    size_t pos = 0;
-    while ((pos = text.find(from, pos)) != std::string::npos) {
-        text.replace(pos, from.size(), to);
-        pos += to.size();
-    }
-}
-
 static std::vector<llama_token> frame(const llama_model * model, const std::string & query, const std::string & document) {
     const auto * vocab = llama_model_get_vocab(model);
     const char * named = llama_model_chat_template(model, "rerank");
     if (named) {
-        std::string prompt(named);
-        replace_all(prompt, "{query}", query);
-        replace_all(prompt, "{document}", document);
+        // Match llama.cpp v1.2.0's format_rerank_template.
+        const std::string tmpl(named);
+        std::string prompt;
+        for (size_t pos = 0; pos < tmpl.size();) {
+            if (tmpl.compare(pos, 7, "{query}") == 0) {
+                prompt += query;
+                pos += 7;
+            } else if (tmpl.compare(pos, 10, "{document}") == 0) {
+                prompt += document;
+                pos += 10;
+            } else {
+                prompt += tmpl[pos++];
+            }
+        }
         return tokenize(vocab, prompt, true);
     }
     // Pinned upstream tools/server/server-common.cpp:format_prompt_rerank.
@@ -89,7 +92,7 @@ static json score(llama_context * ctx, const llama_model * model,
 }
 
 int main(int argc, char ** argv) {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
     const bool metal = std::string(argv[3]) == "metal";
     llama_backend_init();
     auto mp = llama_model_default_params();
@@ -102,7 +105,9 @@ int main(int argc, char ** argv) {
     cp.n_threads = 4; cp.n_threads_batch = 4;
     cp.embeddings = true; cp.pooling_type = LLAMA_POOLING_TYPE_RANK;
     if (!metal) {
-        cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+        cp.flash_attn_type = std::string(argv[4]) == "on"
+            ? LLAMA_FLASH_ATTN_TYPE_ENABLED
+            : LLAMA_FLASH_ATTN_TYPE_DISABLED;
         cp.offload_kqv = false; cp.op_offload = false;
     }
     auto * ctx = llama_init_from_model(model, cp);
