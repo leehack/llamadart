@@ -615,10 +615,7 @@ ImageModelFileClassification classifyImageModelFile(
     return ImageModelFileClassification._role(
       ImageModelRole.vae,
       'VAE tensor names',
-      latentChannels: _convInputChannels(
-        byName['decoder.conv_in.weight'],
-        header.isGguf,
-      ),
+      latentChannels: _vaeLatentChannels(byName, header.isGguf),
     );
   }
 
@@ -661,13 +658,41 @@ ImageModelFileClassification classifyImageModelFile(
   );
 }
 
-/// Input channels of a convolution weight: torch stores `[out, in, h, w]`,
-/// GGUF the reverse.
+/// Input channels of a 2D or 3D convolution weight: torch stores
+/// `[out, in, ...kernel]`, GGUF the reverse.
 int? _convInputChannels(ImageModelTensor? weight, bool isGguf) {
-  if (weight == null || weight.shape.length != 4) {
+  final rank = weight?.shape.length;
+  if (rank != 4 && rank != 5) {
     return null;
   }
-  return isGguf ? weight.shape[2] : weight.shape[1];
+  return isGguf ? weight!.shape[rank! - 2] : weight!.shape[1];
+}
+
+/// Latent channels a VAE decodes: the input channels of its first decoder
+/// convolution, `conv_in` in the AutoencoderKL and Diffusers layouts and
+/// `conv1`, a 3D convolution, in the Wan one (Wan 2.x, Qwen-Image).
+///
+/// stable-diffusion.cpp's GGUF export folds a fifth dimension into the
+/// fourth, storing a 3D convolution as `[w, h, t, in * out]`; the bias then
+/// gives `out`.
+int? _vaeLatentChannels(Map<String, ImageModelTensor> byName, bool isGguf) {
+  final name = byName.containsKey('decoder.conv_in.weight')
+      ? 'decoder.conv_in'
+      : 'decoder.conv1';
+  final weight = byName['$name.weight'];
+  final channels = _convInputChannels(weight, isGguf);
+  if (!isGguf || weight == null || weight.shape.length != 4) {
+    return channels;
+  }
+  final out = switch (byName['$name.bias']?.shape) {
+    [final count] when count > 0 => count,
+    _ => null,
+  };
+  final last = weight.shape[3];
+  if (out == null || last == out) {
+    return channels;
+  }
+  return last % out == 0 ? last ~/ out : null;
 }
 
 /// Input width of the cross-attention key in the first attention block of a
@@ -690,8 +715,12 @@ int? _crossAttentionWidth(
 ///
 /// A UNet's output convolution gives them exactly; its input can take more
 /// (9 for inpainting checkpoints). Transformers that unpatchify 2x2 patches
-/// (SD 3.5, FLUX, Z-Image, Qwen-Image) output 4 values per latent channel;
+/// (SD 3.5, FLUX, Z-Image, Nucleus-Image) output 4 values per latent channel;
 /// that guess counts only when it gives a family's 4 or 16 channels.
+///
+/// Nucleus-Image's output layer is a bias-less `proj_out`, read only beside
+/// the tensors stable-diffusion.cpp detects the family by: Qwen-Image 2.1
+/// has the same layer but outputs one value per latent channel.
 int? _diffusionLatentChannels(
   Map<String, ImageModelTensor> byName,
   bool isGguf,
@@ -702,10 +731,25 @@ int? _diffusionLatentChannels(
   if (unetOutput != null && unetOutput.shape.length == 4) {
     return isGguf ? unetOutput.shape[3] : unetOutput.shape[0];
   }
-  final patches = switch (byName['${prefix}final_layer.linear.bias']?.shape) {
-    [final width] when width % 4 == 0 => width ~/ 4,
+  final nucleusImage =
+      byName.containsKey(
+        '${prefix}transformer_blocks.3.img_mlp.experts.gate_up_proj',
+      ) &&
+      byName.containsKey('${prefix}img_in.weight') &&
+      byName.containsKey(
+        '${prefix}time_text_embed.timestep_embedder.linear_1.weight',
+      );
+  final patchOutput = switch ((
+    byName['${prefix}final_layer.linear.bias']?.shape,
+    nucleusImage ? byName['${prefix}proj_out.weight']?.shape : null,
+  )) {
+    ([final width], _) => width,
+    (_, [final first, final second]) => isGguf ? second : first,
     _ => null,
   };
+  final patches = patchOutput != null && patchOutput % 4 == 0
+      ? patchOutput ~/ 4
+      : null;
   return patches == 4 || patches == 16 ? patches : null;
 }
 
