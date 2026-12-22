@@ -11175,6 +11175,97 @@ void main() {
       });
     }
 
+    test(
+      'required turn cancels while waiting for the cache creation lock',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final waitingForLock = Completer<void>();
+        final handshake = ReceivePort();
+        addTearDown(handshake.close);
+        runLiteRtLmWorkerForTesting(
+          handshake.sendPort,
+          LiteRtLmService(
+            runtimeClientFactory: () => fake,
+            cacheCreationLocker: (path, {required throwIfCancelled}) =>
+                acquireModelCacheEntryLock(
+                  path,
+                  throwIfCancelled: () {
+                    if (!waitingForLock.isCompleted) waitingForLock.complete();
+                    throwIfCancelled();
+                  },
+                ),
+          ),
+          exitOnDispose: false,
+        );
+        final worker = await handshake.first as SendPort;
+        final engine = api.LlamaEngine(
+          NativeAutoBackend(
+            liteRtLmFactory: () => LiteRtLmBackend(initialSendPort: worker),
+          ),
+        );
+        addTearDown(engine.dispose);
+        final cache = await tempDir.createTemp('creation-cache');
+        final lockPath = liteRtLmCacheCreationLockPath(
+          cache.path,
+          'model.litertlm',
+        );
+        final holder = await _holdCreationLock(lockPath);
+
+        await engine.loadModel(
+          modelFile.path,
+          modelParams: ModelParams(
+            device: ComputeDevice.cpu,
+            liteRtLmCacheDir: cache.path,
+          ),
+        );
+        api.ChatGenerationTask requiredTurn() => engine.createTask(
+          const [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ],
+          params: const GenerationParams(maxTokens: 32),
+          tools: [
+            ToolDefinition(
+              name: 'set_mode',
+              description: 'Sets mode.',
+              parameters: const [],
+            ),
+          ],
+          toolChoice: ToolChoice.required,
+        );
+
+        const patience = Duration(seconds: 10);
+        final pending = requiredTurn();
+        await waitingForLock.future.timeout(patience);
+        engine.cancelGeneration();
+        final outcome = await pending.done.timeout(patience);
+        expect(
+          outcome.state,
+          api.GenerationTaskState.cancelled,
+          reason: '${outcome.error}',
+        );
+        expect(outcome.error, isNull);
+        expect(fake.engineInits, isEmpty);
+        expect(fake.probes, isEmpty);
+
+        await holder.release();
+        final retry = await requiredTurn().done.timeout(patience);
+        expect(
+          retry.state,
+          api.GenerationTaskState.completed,
+          reason: '${retry.error}',
+        );
+        expect(fake.engineInits, [(false, null)]);
+        expect(fake.sentToolChoices.single, '"required"');
+        await (await _holdCreationLock(lockPath)).release();
+      },
+    );
+
     for (final (mode, missing, error) in [
       (
         'speculative',

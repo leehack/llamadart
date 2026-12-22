@@ -1057,6 +1057,9 @@ class LiteRtLmService {
               maxNumImages: turn.maxNumImages,
               enableAudio: turn.enableAudio,
             );
+    } on _LiteRtLmCacheCreationCancelled {
+      if (turn == null) rethrow;
+      return false;
     } catch (error, stackTrace) {
       if (turn == null) rethrow;
       final explanation = _explainUndeclaredFailure(
@@ -3334,11 +3337,12 @@ class LiteRtLmService {
         return null;
       }
       final modelName = p.basename(runtimeModelPath);
-      LlamaInferenceException cancelled() => LlamaInferenceException(
-        'LiteRT-LM engine creation cancelled while waiting for another '
-        'engine to finish creating the caches of "$modelName" in '
-        '$directory.',
-      );
+      _LiteRtLmCacheCreationCancelled cancelled() =>
+          _LiteRtLmCacheCreationCancelled(
+            'LiteRT-LM engine creation cancelled while waiting for another '
+            'engine to finish creating the caches of "$modelName" in '
+            '$directory.',
+          );
 
       var logged = false;
       final lock = await _cacheCreationLocker(
@@ -3473,4 +3477,8 @@ class LiteRtLmService {
       throw StateError('Invalid LiteRT-LM context handle: $handle');
     }
   }
+}
+
+final class _LiteRtLmCacheCreationCancelled extends LlamaInferenceException {
+  _LiteRtLmCacheCreationCancelled(super.message);
 }
