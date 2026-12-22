@@ -45,7 +45,7 @@ headers for the threaded core; see
 [Single-threaded GGUF without isolation](https://llamadart.leehack.com/docs/platforms/webgpu-bridge#single-threaded-gguf-without-isolation).
 
 The example in this checkout uses `@litert-lm/core@0.21.0` and requires
-llamadart `>=0.32.0 <0.35.0`.
+llamadart `>=0.32.0 <0.36.0`.
 
 ## Run locally in Chrome
 
