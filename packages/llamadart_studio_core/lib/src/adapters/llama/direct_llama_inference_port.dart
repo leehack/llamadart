@@ -530,7 +530,6 @@ class DirectLlamaInferencePort
     final toolChoice = requiredToolName == null
         ? request.toolChoice
         : ToolChoice.required;
-    // Required tool choice routes LiteRT-LM through rendered-prompt generation.
     if (_liteRtNpuLoaded && toolChoice == ToolChoice.required) {
       throw LlamaUnsupportedException(
         'ToolChoice.required is unavailable on Android LiteRT-LM NPU. '

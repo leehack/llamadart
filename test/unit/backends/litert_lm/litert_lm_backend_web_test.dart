@@ -1369,13 +1369,21 @@ void main() {
         ],
       );
       for (final request in <Future<Object?> Function()>[
-        () => engine
-            .create(
-              const [user],
-              tools: [weather],
-              toolChoice: api.ToolChoice.required,
-            )
-            .toList(),
+        for (final tool in [
+          weather,
+          api.ToolDefinition(
+            name: 'get_"weather',
+            description: 'Gets the weather.',
+            parameters: [api.ToolParam.string('city\nname')],
+          ),
+        ])
+          () => engine
+              .create(
+                const [user],
+                tools: [tool],
+                toolChoice: api.ToolChoice.required,
+              )
+              .toList(),
         () => engine
             .create(const [user], tools: [weather], parallelToolCalls: true)
             .toList(),

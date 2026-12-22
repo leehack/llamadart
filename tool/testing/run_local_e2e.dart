@@ -3621,7 +3621,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'LITERT_LM_MODEL': context.modelPath ?? '',
             'LITERT_LM_BACKEND': context.backend,
           },
-          description: 'Probe-gated native tool-call constraints and fallback',
+          description: 'Probe-gated native tool-call constraints and refusals',
         ),
       ],
     ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../backends/backend.dart';
+import 'engine_observer.dart';
 import 'json_schema_chat_request.dart';
 import '../exceptions.dart';
 import '../grammar/llama_cpp_grammar_limits.dart';
@@ -253,6 +254,29 @@ class ChatCompletionRequestPlanner {
             parallelToolCalls: parallelToolCalls,
             nativeRequiredToolConstraint: nativeRequiredToolConstraint,
           );
+    if (toolChoice == ToolChoice.required &&
+        (tools?.isNotEmpty ?? false) &&
+        nativeChatBackend == null &&
+        backend is BackendRuntimeIdentity &&
+        (backend as BackendRuntimeIdentity).runtime == LlamaRuntime.liteRtLm) {
+      if (parallelToolCalls) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM cannot enforce ToolChoice.required with parallel tool '
+          'calls. Set parallelToolCalls to false.',
+        );
+      }
+      if (messages.lastOrNull?.role == LlamaChatRole.system) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM cannot enforce ToolChoice.required on a turn ending in '
+          'a system message. End the turn with a user message or tool result.',
+        );
+      }
+      throw LlamaUnsupportedException(
+        'ToolChoice.required needs native tool-call constraints on LiteRT-LM. '
+        'The active model or runtime cannot enforce this request. Use '
+        'ToolChoice.auto for best-effort tool calling.',
+      );
+    }
     final requestedThinkingBudget = params?.thinkingBudget;
     // Qwen3-Coder XML counts to its tool opener under every grammar.
     final grammarClosesThought =
