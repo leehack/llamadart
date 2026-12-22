@@ -1566,6 +1566,7 @@ void main() {
                 control: [control],
               },
               'other': control,
+              'fallback$control': null,
             },
           ),
         },
@@ -1576,7 +1577,7 @@ void main() {
           '{\n  "message": "$broken",\n  "$broken": [\n'
           '    [\n      "$broken"\n    ]\n  ]\n}'
           '\n\n\nQUESTION:\n$broken\n\nOptions:\n'
-          'A {"$broken": ["$broken"]}\nB $broken',
+          'A {"$broken": ["$broken"]}\nB $broken\nC fallback<\u200b|im end|>\n',
         ),
       );
     });

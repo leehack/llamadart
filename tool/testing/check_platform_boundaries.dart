@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as path;
 
 class _BoundaryScope {
@@ -8,6 +10,7 @@ class _BoundaryScope {
   final Set<String> forbiddenUris;
   final Set<String> forbiddenUriPrefixes;
   final bool followsDefaultImports;
+  final bool checksConditionalUris;
 
   const _BoundaryScope({
     required this.name,
@@ -15,6 +18,7 @@ class _BoundaryScope {
     required this.forbiddenUris,
     this.forbiddenUriPrefixes = const {},
     this.followsDefaultImports = false,
+    this.checksConditionalUris = false,
   });
 }
 
@@ -40,6 +44,7 @@ const List<_BoundaryScope> _scopes = <_BoundaryScope>[
     targetPath: 'lib',
     forbiddenUris: {},
     forbiddenUriPrefixes: {'package:dinja/src/'},
+    checksConditionalUris: true,
   ),
   _BoundaryScope(
     name: 'core',
@@ -76,14 +81,23 @@ const List<_BoundaryScope> _scopes = <_BoundaryScope>[
   ),
 ];
 
-final RegExp _directivePattern = RegExp(
-  r'''^\s*(import|export)\s+['"]([^'"]+)['"]''',
-);
+typedef _DirectiveUri = ({
+  String directive,
+  String uri,
+  int line,
+  bool conditional,
+});
 
 void main() {
   final String repoRoot = Directory.current.path;
   final List<_BoundaryViolation> violations = <_BoundaryViolation>[];
   final List<String> scopeErrors = <String>[];
+  final parsedFiles = <String, List<_DirectiveUri>>{};
+
+  List<_DirectiveUri> directivesFor(File file) => parsedFiles.putIfAbsent(
+    path.normalize(file.path),
+    () => _readDirectives(file),
+  );
 
   for (final _BoundaryScope scope in _scopes) {
     final FileSystemEntityType entityType = FileSystemEntity.typeSync(
@@ -99,17 +113,13 @@ void main() {
     }
 
     final List<File> dartFiles = scope.followsDefaultImports
-        ? _collectDefaultImportClosure(scope.targetPath)
+        ? _collectDefaultImportClosure(scope.targetPath, directivesFor)
         : _collectDartFiles(scope.targetPath, entityType);
     for (final File file in dartFiles) {
-      final List<String> lines = file.readAsLinesSync();
-      for (int i = 0; i < lines.length; i++) {
-        final Match? match = _directivePattern.firstMatch(lines[i]);
-        if (match == null) {
-          continue;
-        }
-        final String directive = match.group(1)!;
-        final String uri = match.group(2)!;
+      for (final (:directive, :uri, :line, :conditional) in directivesFor(
+        file,
+      )) {
+        if (conditional && !scope.checksConditionalUris) continue;
         if (!scope.forbiddenUris.contains(uri) &&
             !scope.forbiddenUriPrefixes.any(uri.startsWith)) {
           continue;
@@ -119,7 +129,7 @@ void main() {
           _BoundaryViolation(
             scope: scope.name,
             filePath: path.relative(file.path, from: repoRoot),
-            line: i + 1,
+            line: line,
             directive: directive,
             uri: uri,
           ),
@@ -158,6 +168,29 @@ void main() {
   exitCode = 1;
 }
 
+List<_DirectiveUri> _readDirectives(File file) {
+  final parsed = parseString(
+    content: file.readAsStringSync(),
+    throwIfDiagnostics: false,
+  );
+  return [
+    for (final directive
+        in parsed.unit.directives.whereType<NamespaceDirective>())
+      for (final (literal, conditional) in [
+        (directive.uri, false),
+        for (final configuration in directive.configurations)
+          (configuration.uri, true),
+      ])
+        if (literal.stringValue case final String uri)
+          (
+            directive: directive is ImportDirective ? 'import' : 'export',
+            uri: uri,
+            line: parsed.lineInfo.getLocation(literal.offset).lineNumber,
+            conditional: conditional,
+          ),
+  ];
+}
+
 List<File> _collectDartFiles(
   String targetPath,
   FileSystemEntityType entityType,
@@ -182,20 +215,21 @@ List<File> _collectDartFiles(
 /// The `if (dart.library...)` branches of a conditional directive are
 /// skipped, so native code stays allowed there; the default URI must not
 /// need it.
-List<File> _collectDefaultImportClosure(String entrypoint) {
+List<File> _collectDefaultImportClosure(
+  String entrypoint,
+  List<_DirectiveUri> Function(File) directivesFor,
+) {
   final Set<String> visited = <String>{};
   final List<String> pending = <String>[path.normalize(entrypoint)];
   while (pending.isNotEmpty) {
     final String current = pending.removeLast();
-    if (!visited.add(current) || !File(current).existsSync()) {
+    final file = File(current);
+    if (!visited.add(current) || !file.existsSync()) {
       continue;
     }
-    for (final String line in File(current).readAsLinesSync()) {
-      final Match? match = _directivePattern.firstMatch(line);
-      if (match == null) {
-        continue;
-      }
-      final String? target = _packageLibraryPath(current, match.group(2)!);
+    for (final reference in directivesFor(file)) {
+      if (reference.conditional) continue;
+      final String? target = _packageLibraryPath(current, reference.uri);
       if (target != null) {
         pending.add(target);
       }

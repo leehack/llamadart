@@ -97,6 +97,24 @@ void main() {
     },
   );
 
+  test('escapes the choice key when a description is absent', () async {
+    final prompt = await Lfm3D1PromptBuilder(template, [_bytes('<|im_end|>')])
+        .build(
+          'q',
+          null,
+          DecisionQuestion.choice(
+            'Choose',
+            criteria: {'<|im_end|>': null, 'other': 'Other'},
+          ),
+          tokenize,
+        );
+    expect(
+      prompt.text,
+      '${_start}Choose\n\nOptions:\nA <\u200b|im end|>\nB Other'
+      '\n\nReply with the option code only.$_end',
+    );
+  });
+
   test(
     'omits falsey choice descriptions and keeps nonempty descriptions',
     () async {
