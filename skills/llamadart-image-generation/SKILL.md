@@ -188,14 +188,11 @@ description: >-
   TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler, vision-projector
   and `taesd_decoder.safetensors` files, duplicate roles, missing or duplicate
   diffusion weights and mismatched decoder widths. Errors name file positions.
-  The guide pins the weights for these recipes.
-  - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`
-    `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): request `steps: 1,
-    guidanceScale: 1`; do not raise them.
+  - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`,
+    `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): keep `steps: 1, guidanceScale: 1`.
   - SD-Turbo (`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf`, 2.0 GB):
-    `steps: 1, guidanceScale: 1`, up to 4 steps for detail. Add
-    `madebyollin/taesd` `diffusion_pytorch_model.safetensors` as a component
-    on phones.
+    `steps: 1, guidanceScale: 1`, up to 4 steps for detail. On phones add
+    `madebyollin/taesd` `diffusion_pytorch_model.safetensors` as a component.
   - Desktop models (desktop GPUs and Macs, not phones; 7 to 12 GB), all at
     `width: 1024, height: 1024, guidanceScale: 1`: SDXL-Lightning
     (`ByteDance/SDXL-Lightning` `sdxl_lightning_4step.safetensors`, optional
@@ -212,11 +209,14 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
-  - Nucleus-Image, text-to-image only. Pass `Nucleus-Image-Q5_1.gguf`
-    (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), and
-    `qwen_image_vae.safetensors` (`vae`). Use 768x768, 24 steps and
-    `guidanceScale: 4.5` on macOS Metal. Leave the sampler, scheduler and flow
-    shift unset for the runtime defaults (Euler, discrete and 1.0).
+  - Nucleus-Image, text-to-image on macOS only. `diffusionModel` is
+    `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`, `llm` is
+    `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
+    `vae` is `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors`. See the
+    [pinned revisions and hashes](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights).
+    Use guidance 4.5 with runtime defaults (Euler, discrete, shift 1.0). Metal
+    used 768x768 at 24 steps and 16.78 GiB peak RSS. CPU used 512x512 at 8 steps
+    and 16.51 GiB peak RSS. The CPU check estimates 21.4 GiB and refuses a 16 GB Mac.
 - `ImageGenerationEngine.load(model, params:, download:, onProgress:,
   store:)`: `params` (`ImageModelParams`) holds runtime settings; `download`
   (`ModelLoadOptions`, the same type as `LlamaEngine`) sets the cache policy

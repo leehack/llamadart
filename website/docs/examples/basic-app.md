@@ -122,13 +122,18 @@ using them commercially. Terms vary by file.
 
 For other families supported by the bundled stable-diffusion.cpp, supply
 the matching components using the [image model roles](../guides/image-generation#roles).
-Use these inputs and request settings for the desktop recipes.
+These recipes were tried on desktop-class hardware. Nucleus-Image is
+qualified on macOS only.
 
 | Model | Files | Request settings |
 | --- | --- | --- |
 | SD 3.5 Medium | `sd3.5_medium-Q8_0.gguf` (a checkpoint with its VAE) plus `clip_l`, `clip_g` and `t5xxl` from [`second-state/stable-diffusion-3.5-medium-GGUF`](https://huggingface.co/second-state/stable-diffusion-3.5-medium-GGUF) | 1024x1024, 28 steps, guidance 4.5 |
 | Qwen-Image | `Qwen_Image-Q4_0.gguf`, `qwen_image_vae.safetensors`, `Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf` | 1024x1024, 20 steps, guidance 2.5, `flowShift: 3` |
-| Nucleus-Image | `Nucleus-Image-Q5_1.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_vae.safetensors` (`vae`) | 768x768, 24 steps, guidance 4.5. Text-to-image only. |
+| Nucleus-Image | `Nucleus-Image-Q5_1.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_vae.safetensors` (`vae`) | Text-to-image only. Guidance 4.5. Metal 768x768 at 24 steps, CPU 512x512 at 8 steps. Peak RSS was 16.78 GiB on Metal and 16.51 GiB on CPU. The CPU memory check estimates 21.4 GiB and refuses a 16 GB Mac. |
+
+Q5_1 is qualified for Nucleus-Image. The available Q8_0 GGUF and FP8
+safetensors weights remain unqualified. See the exact pinned revisions and
+hashes in the [Nucleus-Image recipe](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights).
 
 Left unset, `sampler`, `scheduler` and `flowShift` are the runtime's own for
 the model: Euler for SD 3.5, FLUX and Z-Image, Euler ancestral with the

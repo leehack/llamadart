@@ -18,7 +18,10 @@ The runtime defaults are Euler, a discrete schedule and flow shift 1.0.
 | Same-width negative probe | [FLUX.1-schnell ae.safetensors](https://huggingface.co/second-state/FLUX.1-schnell-GGUF/blob/8c45a2ba25e2d02bd34230989fb54983f39e44ec/ae.safetensors) | `afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38` |
 
 Verify the file hashes with `shasum -a 256`. The three generation weights
-total 16.7 GiB.
+total 17,974,243,782 bytes (16.7 GiB). The CPU memory check adds one quarter
+of the weight bytes plus 512 MiB. This gives 23,004,675,639 bytes (about
+21.4 GiB), so the default CPU check refuses a 16 GB Mac. Q5_1 is qualified.
+The available Q8_0 GGUF and FP8 safetensors weights remain unqualified.
 
 ## Run on macOS
 
