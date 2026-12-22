@@ -344,12 +344,9 @@ class LiteRtLmService {
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
   bool? _modelProcessorImplementsToolConstraints;
-  ({Object error, StackTrace stack, _LiteRtLmAdmissionEngineSettings settings})?
-  _toolConstraintBuildFailure;
   ({bool speculativeDecoding, int? maxNumImages, bool vision, bool audio})?
   _lastWorkingEngineSettings;
-  _ToolConstraintProbeRetry _toolConstraintProbeRetry =
-      _ToolConstraintProbeRetry.none;
+  bool _toolConstraintRecoveryPending = false;
   List<String>? _bundleTextSignatures;
   bool _bundleTextSignaturesRead = false;
   bool _bundleTemplateProbed = false;
@@ -436,8 +433,7 @@ class LiteRtLmService {
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
-    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
-    _toolConstraintBuildFailure = null;
+    _toolConstraintRecoveryPending = false;
     _lastWorkingEngineSettings = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
@@ -471,8 +467,7 @@ class LiteRtLmService {
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
-    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
-    _toolConstraintBuildFailure = null;
+    _toolConstraintRecoveryPending = false;
     _lastWorkingEngineSettings = null;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
@@ -1040,9 +1035,11 @@ class LiteRtLmService {
         names.add(_diagnosticLabel(name));
       }
       if (_quotedOrMultilineName.hasMatch(name)) {
+        final label = _diagnosticLabel(name);
         return LlamaUnsupportedException(
-          'LiteRT-LM rejected tool ${_diagnosticLabel(name)} for ToolChoice.required. '
-          'Rename the tool to remove quotes or line breaks.',
+          'LiteRT-LM rejected tool $label for ToolChoice.required. '
+          'Rename the tool to remove quotes or line breaks.'
+          '${_truncatedNameHint(label)}',
         );
       }
       if (_findQuotedOrMultilineProperty(
@@ -1050,11 +1047,13 @@ class LiteRtLmService {
             'parameters',
           )
           case (:final property, :final path)) {
+        final label = _diagnosticLabel(property);
         return LlamaUnsupportedException(
-          'LiteRT-LM rejected parameter ${_diagnosticLabel(property)} of tool '
+          'LiteRT-LM rejected parameter $label of tool '
           '${_diagnosticLabel(name)} at ${_diagnosticLabel(path, limit: 180)} '
           'for ToolChoice.required. '
-          'Rename the parameter to remove quotes or line breaks.',
+          'Rename the parameter to remove quotes or line breaks.'
+          '${_truncatedNameHint(label)}',
         );
       }
     }
@@ -1065,6 +1064,10 @@ class LiteRtLmService {
       '${names.join(', ')}$suffix.',
     );
   }
+
+  static String _truncatedNameHint(String label) => label.endsWith('…"')
+      ? ' The quote or line break may be beyond the displayed prefix.'
+      : '';
 
   static String _diagnosticLabel(String value, {int limit = 80}) {
     if (value.length < limit) {
@@ -1174,148 +1177,87 @@ class LiteRtLmService {
       );
     }
     _cancelRequested = false;
-    final settings = turn == null
-        ? null
-        : (
-            speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
-            maxNumImages: turn.maxNumImages,
-            audio: turn.enableAudio,
-            backend: _activeBackend ?? _backendNameFor(_modelParams!),
-          );
-    if (settings != null &&
-        _modelProcessorImplementsToolConstraints == null &&
-        _toolConstraintBuildFailure != null) {
-      final result = await _recoverEngineForToolConstraintProbe(
-        toolsJson,
-        toolChoiceJson,
-        settings,
+    bool probe(LiteRtLmRuntimeClientContract client) {
+      if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
+      final result = _probeToolConstraints(client, toolsJson, toolChoiceJson);
+      if (result == LiteRtLmToolConstraintProbeResult.rejected &&
+          toolChoice == ToolChoice.required &&
+          turn != null) {
+        throw _rejectedToolDefinitions(toolsJson);
+      }
+      return result == LiteRtLmToolConstraintProbeResult.supported;
+    }
+
+    var client = _recreateClientAfterImageCancellation ? null : _client;
+    if (turn == null) {
+      return probe(client ?? await _ensureClientForRuntime());
+    }
+
+    if (client == null && _toolConstraintRecoveryPending) {
+      final settings = _lastWorkingEngineSettings;
+      client = await _buildEngineForToolConstraintProbe(
+        speculativeDecoding: settings?.speculativeDecoding ?? false,
+        maxNumImages: settings?.maxNumImages,
+        enableVision: settings?.vision ?? false,
+        enableAudio: settings?.audio ?? false,
+        recovering: true,
       );
-      switch (result) {
-        case LiteRtLmToolConstraintProbeResult.modelUnsupported:
-          return false;
-        case LiteRtLmToolConstraintProbeResult.rejected:
-          throw _rejectedToolDefinitions(toolsJson);
-        case LiteRtLmToolConstraintProbeResult.supported:
-          break;
+    }
+    final speculativeDecoding = turn.params.isSpeculativeDecodingEnabled;
+    final enableVision = turn.maxNumImages != null;
+    // A usable engine can determine processor support before a settings change.
+    if (client != null) {
+      if (!probe(client)) return false;
+      if (_activeSpeculativeDecoding == speculativeDecoding &&
+          _activeVisionEnabled == enableVision &&
+          _activeMaxNumImages == turn.maxNumImages &&
+          _activeAudioEnabled == turn.enableAudio) {
+        return true;
       }
     }
-    final LiteRtLmRuntimeClientContract client;
+
+    return probe(
+      await _buildEngineForToolConstraintProbe(
+        speculativeDecoding: speculativeDecoding,
+        maxNumImages: turn.maxNumImages,
+        enableVision: enableVision,
+        enableAudio: turn.enableAudio,
+      ),
+    );
+  }
+
+  Future<LiteRtLmRuntimeClientContract> _buildEngineForToolConstraintProbe({
+    required bool speculativeDecoding,
+    required int? maxNumImages,
+    required bool enableVision,
+    required bool enableAudio,
+    bool recovering = false,
+  }) async {
     try {
-      client = turn == null
-          ? _client ?? await _ensureClientForRuntime()
-          : await _ensureClientForGeneration(
-              turn.params,
-              maxNumImages: turn.maxNumImages,
-              enableAudio: turn.enableAudio,
-              toolConstraintAdmission: true,
-            );
-    } on _LiteRtLmCacheCreationCancelled {
-      if (turn == null) rethrow;
-      throw const NativeToolConstraintProbeCancelled();
-    } on NativeToolConstraintProbeCancelled {
-      rethrow;
-    } catch (error, stackTrace) {
-      if (turn == null) rethrow;
-      final explanation = _explainUndeclaredFailure(
-        error,
-        hasImages: turn.maxNumImages != null,
-        hasAudio: turn.enableAudio,
-        speculativeDecoding: turn.params.isSpeculativeDecodingEnabled,
+      return await _ensureClientForRuntime(
+        speculativeDecoding: speculativeDecoding,
+        maxNumImages: maxNumImages,
+        enableVision: enableVision,
+        enableAudio: enableAudio,
+        toolConstraintAdmission: !recovering,
       );
-      final failure = explanation == null
-          ? error
-          : UnsupportedError(explanation);
-      if (_toolConstraintProbeRetry ==
-          _ToolConstraintProbeRetry.afterFailedBuild) {
-        _toolConstraintBuildFailure ??= (
-          error: failure,
-          stack: stackTrace,
-          settings: settings!,
-        );
-      }
+    } on _LiteRtLmCacheCreationCancelled {
+      throw const NativeToolConstraintProbeCancelled();
+    } catch (error, stackTrace) {
+      if (recovering) _toolConstraintRecoveryPending = false;
       if (_cancelRequested &&
           nativeSettlement == LiteRtLmNativeSettlement.settled) {
         throw const NativeToolConstraintProbeCancelled();
       }
-      Error.throwWithStackTrace(failure, stackTrace);
-    }
-    if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
-    if (_modelProcessorImplementsToolConstraints == false) return false;
-    final result = _probeToolConstraints(client, toolsJson, toolChoiceJson);
-    if (result == LiteRtLmToolConstraintProbeResult.rejected &&
-        toolChoice == ToolChoice.required &&
-        turn != null) {
-      throw _rejectedToolDefinitions(toolsJson);
-    }
-    return result == LiteRtLmToolConstraintProbeResult.supported;
-  }
-
-  Future<LiteRtLmToolConstraintProbeResult>
-  _recoverEngineForToolConstraintProbe(
-    String toolsJson,
-    String toolChoiceJson,
-    _LiteRtLmAdmissionEngineSettings turnSettings,
-  ) async {
-    final original = _toolConstraintBuildFailure!;
-    Never reportUnavailableEngine() {
-      if (turnSettings == original.settings) {
-        Error.throwWithStackTrace(original.error, original.stack);
-      }
-      throw LlamaUnsupportedException(
-        'LiteRT-LM has no usable engine to probe ToolChoice.required for this '
-        'request after recovery. Run a plain turn with compatible settings '
-        'before retrying.',
+      final explanation = _explainUndeclaredFailure(
+        error,
+        hasImages: enableVision,
+        hasAudio: enableAudio,
+        speculativeDecoding: speculativeDecoding,
       );
+      if (explanation == null) rethrow;
+      Error.throwWithStackTrace(UnsupportedError(explanation), stackTrace);
     }
-
-    var client = _recreateClientAfterImageCancellation ? null : _client;
-    if (client == null) {
-      if (_toolConstraintProbeRetry !=
-          _ToolConstraintProbeRetry.afterFailedBuild) {
-        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-        reportUnavailableEngine();
-      }
-      final settings = _lastWorkingEngineSettings;
-      try {
-        client = await _ensureClientForRuntime(
-          speculativeDecoding: settings?.speculativeDecoding,
-          maxNumImages: settings?.maxNumImages,
-          enableVision: settings?.vision,
-          enableAudio: settings?.audio,
-          onEngineCreationStarted: () {
-            _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-          },
-        );
-      } on _LiteRtLmCacheCreationCancelled {
-        throw const NativeToolConstraintProbeCancelled();
-      } catch (_) {
-        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-        if (_cancelRequested &&
-            nativeSettlement == LiteRtLmNativeSettlement.settled) {
-          throw const NativeToolConstraintProbeCancelled();
-        }
-        reportUnavailableEngine();
-      }
-    }
-
-    // A spent recovery restricts new builds while the processor is unknown.
-    // An ordinary turn can still have supplied an engine for the next probe.
-    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.probeRecovered;
-    if (_cancelRequested) throw const NativeToolConstraintProbeCancelled();
-    final LiteRtLmToolConstraintProbeResult result;
-    try {
-      result = _probeToolConstraints(client, toolsJson, toolChoiceJson);
-    } on NativeToolConstraintProbeCancelled {
-      rethrow;
-    } catch (_) {
-      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-      if (turnSettings == original.settings) {
-        Error.throwWithStackTrace(original.error, original.stack);
-      }
-      rethrow;
-    }
-    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
-    return result;
   }
 
   LiteRtLmToolConstraintProbeResult _probeToolConstraints(
@@ -1332,10 +1274,8 @@ class LiteRtLmService {
     switch (result) {
       case LiteRtLmToolConstraintProbeResult.modelUnsupported:
         _modelProcessorImplementsToolConstraints = false;
-        _toolConstraintBuildFailure = null;
       case LiteRtLmToolConstraintProbeResult.supported:
         _modelProcessorImplementsToolConstraints = true;
-        _toolConstraintBuildFailure = null;
       case LiteRtLmToolConstraintProbeResult.rejected:
         break;
     }
@@ -2158,14 +2098,12 @@ class LiteRtLmService {
     GenerationParams params, {
     int? maxNumImages,
     bool? enableAudio,
-    bool toolConstraintAdmission = false,
   }) {
     return _ensureClientForRuntime(
       speculativeDecoding: params.isSpeculativeDecodingEnabled,
       maxNumImages: maxNumImages,
       enableVision: maxNumImages != null,
       enableAudio: enableAudio,
-      toolConstraintAdmission: toolConstraintAdmission,
     );
   }
 
@@ -2175,7 +2113,6 @@ class LiteRtLmService {
     bool? enableVision,
     bool? enableAudio,
     bool toolConstraintAdmission = false,
-    void Function()? onEngineCreationStarted,
   }) async {
     _requireConversationEngine();
     final modelPath = _modelPath;
@@ -2370,7 +2307,7 @@ class LiteRtLmService {
           );
         }
         final usesCpu = engineBackend == liteRtLmCpuBackend;
-        onEngineCreationStarted?.call();
+        _toolConstraintRecoveryPending = false;
         await client.initialize(
           modelPath: runtimeModelPath,
           backend: engineBackend,
@@ -2571,9 +2508,8 @@ class LiteRtLmService {
       if (toolConstraintAdmission &&
           nativeCreationFailed &&
           !initializationUnsettled &&
-          _modelProcessorImplementsToolConstraints == null &&
-          _toolConstraintProbeRetry == _ToolConstraintProbeRetry.none) {
-        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.afterFailedBuild;
+          _modelProcessorImplementsToolConstraints == null) {
+        _toolConstraintRecoveryPending = true;
       }
       // From LiteRT-LM v0.18 a cache directory the runtime cannot write fails
       // engine creation on every backend, with no reason reported.
@@ -3760,15 +3696,6 @@ class LiteRtLmService {
     }
   }
 }
-
-typedef _LiteRtLmAdmissionEngineSettings = ({
-  bool speculativeDecoding,
-  int? maxNumImages,
-  bool audio,
-  String backend,
-});
-
-enum _ToolConstraintProbeRetry { none, afterFailedBuild, probeRecovered, used }
 
 final class _LiteRtLmCacheCreationCancelled extends LlamaInferenceException {
   _LiteRtLmCacheCreationCancelled(super.message);

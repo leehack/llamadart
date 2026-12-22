@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dinja/dinja.dart';
@@ -11066,9 +11067,6 @@ void main() {
           LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Set mode'),
         ];
         const params = GenerationParams(maxTokens: 32);
-        await engine.create(messages, params: params).drain<void>();
-        expect(fake.probes, isEmpty);
-
         Future<void> requiredTurn() => engine
             .create(
               messages,
@@ -11093,7 +11091,7 @@ void main() {
           requiredTurn(),
           throwsA(isA<api.LlamaUnsupportedException>()),
         );
-        expect(fake.engineInits, [(false, null), (true, null)]);
+        expect(fake.engineInits, [(true, null)]);
         expect(fake.probes, isEmpty);
 
         fake.initializeError = null;
@@ -11105,11 +11103,7 @@ void main() {
             throwsA(isA<api.LlamaUnsupportedException>()),
           );
           await engine.create(messages, params: params).drain<void>();
-          expect(fake.engineInits, [
-            (false, null),
-            (true, null),
-            (false, null),
-          ]);
+          expect(fake.engineInits, [(true, null), (false, null)]);
           expect(fake.probes, hasLength(1));
         }
 
@@ -11122,12 +11116,7 @@ void main() {
         await engine.unloadModel();
         await engine.loadModel(nextModel.path, modelParams: loadParams);
         await requiredTurn();
-        expect(fake.engineInits, [
-          (false, null),
-          (true, null),
-          (false, null),
-          (true, null),
-        ]);
+        expect(fake.engineInits, [(true, null), (false, null), (true, null)]);
         expect(fake.sentToolChoices.last, '"required"');
       },
     );
@@ -11141,7 +11130,7 @@ void main() {
       ('supported model', false, true, false),
     ]) {
       test(
-        'consecutive required probes use one recovery build: $name',
+        'consecutive required probes recover or report the current error: $name',
         () async {
           final fake = _ToolConstraintRuntimeClient(
             probeSupported: true,
@@ -11195,9 +11184,16 @@ void main() {
               contains('original build failure'),
             ),
           );
+          if (vision) {
+            expect(await admission(), isFalse);
+            expect(await admission(), isFalse);
+            expect(fake.engineInits, [(false, 'cpu')]);
+            expect(fake.probes, hasLength(1));
+            return;
+          }
           await expectLater(admission(), original);
           expect(fake.engineInits.skip(initialBuilds), [(true, null)]);
-          expect(fake.probes, isEmpty);
+          expect(fake.probes, hasLength(supportsTools ? 1 : 0));
 
           if (name == 'failed probe') {
             fake.probeError = LlamaInferenceException('probe failed');
@@ -11212,17 +11208,44 @@ void main() {
                 contains('"set_mode"'),
               ),
             );
+            if (recoveryFails) {
+              await expectLater(
+                admission(),
+                throwsA(
+                  isA<LlamaModelException>().having(
+                    (error) => error.message,
+                    'message',
+                    contains('recovery build failure'),
+                  ),
+                ),
+              );
+              await expectLater(admission(), original);
+              expect(fake.engineInits.skip(initialBuilds), [
+                (true, null),
+                (false, null),
+                (true, null),
+              ]);
+              expect(fake.probes, isEmpty);
+              return;
+            }
+            final probeFailure = throwsA(
+              isA<LlamaInferenceException>().having(
+                (error) => error.message,
+                'message',
+                'probe failed',
+              ),
+            );
             for (var i = 0; i < 3; i++) {
               await expectLater(
                 admission(),
-                name == 'inconclusive recovery' ? rejection : original,
+                name == 'inconclusive recovery' ? rejection : probeFailure,
               );
             }
             expect(fake.engineInits.skip(initialBuilds), [
               (true, null),
               (false, null),
             ]);
-            expect(fake.probes, hasLength(recoveryFails ? 0 : 3));
+            expect(fake.probes, hasLength(3));
             return;
           }
 
@@ -11231,7 +11254,6 @@ void main() {
             expect(await admission(), isTrue);
             expect(fake.engineInits.skip(initialBuilds), [
               (true, null),
-              (false, null),
               (true, null),
             ]);
             await service
@@ -11252,7 +11274,7 @@ void main() {
           await plainTurn();
           expect(fake.engineInits.skip(initialBuilds), [
             (true, null),
-            (false, vision ? 'cpu' : null),
+            (false, null),
           ]);
           expect(fake.probes, hasLength(1));
         },
@@ -11564,6 +11586,200 @@ void main() {
       },
     );
 
+    test(
+      'required retries after an admission and recovery cache failure',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        addTearDown(service.dispose);
+        await service.loadModel(
+          modelFile.path,
+          const ModelParams(device: ComputeDevice.cpu),
+        );
+        const params = GenerationParams(maxTokens: 32);
+        Future<bool> probe() => service.probeNativeToolCallConstraints(
+          tools: [validTool],
+          toolChoice: ToolChoice.required,
+          turn: (params: params, maxNumImages: null, enableAudio: false),
+        );
+
+        fake.initializeError = LiteRtLmEngineCreateError('initial cache error');
+        await expectLater(probe(), throwsA(isA<LlamaModelException>()));
+        fake.initializeError = LiteRtLmEngineCreateError(
+          'temporary recovery cache error',
+        );
+        await expectLater(
+          probe(),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              contains('temporary recovery cache error'),
+            ),
+          ),
+        );
+        fake.initializeError = null;
+
+        expect(await probe(), isTrue);
+        expect(await probe(), isTrue);
+        expect(fake.engineInits, [(false, null), (false, null), (false, null)]);
+      },
+    );
+
+    test(
+      'valid required turn builds after cancelled recovery and failed plain settings',
+      () async {
+        final fake = _ToolConstraintRuntimeClient(
+          probeSupported: true,
+          probeAnswer: true,
+        );
+        final service = LiteRtLmService(runtimeClientFactory: () => fake);
+        addTearDown(service.dispose);
+        const load = ModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(modelFile.path, load);
+        final context = service.createContext(model, load);
+        const speculative = GenerationParams(speculativeDecoding: true);
+        const plain = GenerationParams(maxTokens: 32);
+        Future<bool> probe(GenerationParams params) =>
+            service.probeNativeToolCallConstraints(
+              tools: [validTool],
+              toolChoice: ToolChoice.required,
+              turn: (params: params, maxNumImages: null, enableAudio: false),
+            );
+        fake.beforeInitialize = () async {
+          if (fake.engineInits.last.$1) {
+            throw LiteRtLmEngineCreateError('no drafter');
+          }
+          if (fake.engineInits.length == 2) service.cancelToolConstraintProbe();
+        };
+        await expectLater(probe(speculative), throwsA(isA<UnsupportedError>()));
+        await expectLater(
+          probe(speculative),
+          throwsA(isA<NativeToolConstraintProbeCancelled>()),
+        );
+        await expectLater(
+          service.generateChat(context, const [
+            LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hello'),
+          ], speculative).drain<void>(),
+          throwsA(isA<UnsupportedError>()),
+        );
+
+        expect(await probe(plain), isTrue);
+        expect(fake.engineInits, [
+          (true, null),
+          (false, null),
+          (true, null),
+          (false, null),
+        ]);
+      },
+    );
+
+    for (final supportsTools in [false, true]) {
+      test(
+        'mixed turn sequences with processor support $supportsTools',
+        () async {
+          for (var seed = 0; seed < 12; seed++) {
+            final random = Random(seed);
+            final fake = _ToolConstraintRuntimeClient(
+              probeSupported: true,
+              probeAnswer: supportsTools,
+              modelLacksToolConstraints: !supportsTools,
+            );
+            final service = LiteRtLmService(runtimeClientFactory: () => fake);
+            const load = ModelParams(device: ComputeDevice.cpu);
+            final model = await service.loadModel(modelFile.path, load);
+            final context = service.createContext(model, load);
+            const text = LlamaTextContent('Set mode');
+            var live = false;
+            var cancelBuild = false;
+            fake.onDispose = () => live = false;
+            fake.beforeInitialize = () async {
+              expect(live, isFalse, reason: 'seed $seed');
+              live = true;
+              if (cancelBuild) service.cancelToolConstraintProbe();
+            };
+
+            Future<bool> requiredTurn(GenerationParams params) =>
+                service.probeNativeToolCallConstraints(
+                  tools: [validTool],
+                  toolChoice: ToolChoice.required,
+                  turn: (
+                    params: params,
+                    maxNumImages: null,
+                    enableAudio: false,
+                  ),
+                );
+
+            var refused = false;
+            (bool, bool)? engineSettings;
+            try {
+              for (var step = 0; step < 24; step++) {
+                final action = random.nextInt(5);
+                final speculate = random.nextBool();
+                final params = GenerationParams(speculativeDecoding: speculate);
+                if (action < 3) {
+                  final image = action != 0;
+                  await service.generateChat(context, [
+                    LlamaChatMessage.withContent(
+                      role: LlamaChatRole.user,
+                      content: [
+                        text,
+                        if (image)
+                          LlamaImageContent(
+                            bytes: Uint8List.fromList([1, 2, 3]),
+                          ),
+                      ],
+                    ),
+                  ], params).drain<void>();
+                  if (action == 2) service.cancelGeneration();
+                  engineSettings = action == 2 ? null : (speculate, image);
+                } else {
+                  final before = fake.engineInits.length;
+                  final alreadyRefused = refused;
+                  cancelBuild = action == 3;
+                  try {
+                    expect(await requiredTurn(params), supportsTools);
+                    refused = !supportsTools;
+                  } on NativeToolConstraintProbeCancelled {
+                    expect(cancelBuild, isTrue);
+                  } finally {
+                    cancelBuild = false;
+                  }
+                  final builds = fake.engineInits.length - before;
+                  if (!supportsTools) {
+                    // Before the first refusal, main could create one engine
+                    // when settings differ or a cancelled image invalidated it.
+                    final allowed =
+                        alreadyRefused || engineSettings == (speculate, false)
+                        ? 0
+                        : 1;
+                    expect(
+                      builds,
+                      lessThanOrEqualTo(allowed),
+                      reason: 'seed $seed, step $step',
+                    );
+                  }
+                  if (builds != 0) engineSettings = (speculate, false);
+                }
+              }
+              final before = fake.engineInits.length;
+              expect(
+                await requiredTurn(const GenerationParams()),
+                supportsTools,
+              );
+              if (refused) expect(fake.engineInits, hasLength(before));
+            } finally {
+              service.dispose();
+            }
+            expect(live, isFalse);
+          }
+        },
+      );
+    }
+
     for (final scenario in [
       'rejected recovery probe',
       'rejected probe after a plain turn',
@@ -11571,7 +11787,7 @@ void main() {
       'cancelled image replacement',
       'failed speculative plain turn',
     ]) {
-      test('supported model after a spent recovery: $scenario', () async {
+      test('supported model after recovery: $scenario', () async {
         final fake = _ToolConstraintRuntimeClient(
           probeSupported: true,
           probeAnswer: true,
@@ -11642,9 +11858,18 @@ void main() {
             fake.probeAnswer = true;
           case 'failed recovery build':
             failRecovery = true;
-            await expectLater(probe(speculative), original);
+            await expectLater(
+              probe(speculative),
+              throwsA(
+                isA<LlamaModelException>().having(
+                  (error) => error.message,
+                  'message',
+                  contains('temporary init failure'),
+                ),
+              ),
+            );
             failRecovery = false;
-            await plainTurn();
+            expect(await probe(plain), isTrue);
           case 'cancelled image replacement':
           case 'failed speculative plain turn':
             final building = Completer<void>();
@@ -11676,19 +11901,10 @@ void main() {
               final inits = fake.engineInits.length;
               await expectLater(probe(speculative), original);
               expect(fake.probes, isEmpty);
-              expect(fake.engineInits, hasLength(inits));
+              expect(fake.engineInits, hasLength(inits + 1));
             } else {
               await expectLater(plainTurn(speculative), original);
-              await expectLater(
-                probe(plain),
-                throwsA(
-                  isA<LlamaUnsupportedException>().having(
-                    (error) => error.message,
-                    'message',
-                    contains('no usable engine'),
-                  ),
-                ),
-              );
+              expect(await probe(plain), isTrue);
             }
             await plainTurn();
         }
@@ -11750,6 +11966,11 @@ void main() {
             contains('and 96 more'),
           ),
         );
+        final truncated = await reject([
+          {'name': '${'x' * 100}"after'},
+        ]);
+        expect(truncated, contains('beyond the displayed prefix'));
+
         var schema = <String, Object>{
           'properties': {
             'in"ner': {'type': 'string'},
@@ -11976,22 +12197,23 @@ void main() {
             expect(cancelledProbe.state, api.GenerationTaskState.cancelled);
             fake.probeError = null;
           }
-          fake.initializeError = LiteRtLmEngineCreateError('no drafter');
+          final needsNewEngine = failedReplacement || failedRecovery;
+          fake.initializeError = needsNewEngine
+              ? null
+              : LiteRtLmEngineCreateError('no drafter');
           for (var repeat = 0; repeat < 3; repeat++) {
-            final refused = await requiredTurn().done;
+            final refused = await requiredTurn(
+              speculative: !needsNewEngine || repeat != 0,
+            ).done;
             expect(refused.error, isA<api.LlamaUnsupportedException>());
           }
           expect(fake.engineInits, [
             (true, null),
             (false, null),
             if (replace) (false, 'cpu'),
+            if (needsNewEngine) (false, null),
           ]);
-          expect(
-            fake.probes,
-            hasLength(
-              failedReplacement || failedRecovery ? 0 : (cancelProbe ? 2 : 1),
-            ),
-          );
+          expect(fake.probes, hasLength(cancelProbe ? 2 : 1));
           expect(
             fake.sentToolChoices,
             replace && !failedReplacement ? [null] : isEmpty,
@@ -12944,7 +13166,7 @@ void main() {
             } else {
               await expectLater(probe(speculative), throwsA(anything));
             }
-            expect(fake.probes, isEmpty);
+            expect(fake.probes, hasLength(1));
             fake.initializeError = null;
             timeOutLock = false;
             if (failure == 'unload') {
@@ -12957,16 +13179,13 @@ void main() {
           }
 
           final buildsBefore = fake.engineInits.length;
+          final probesBefore = fake.probes.length;
           expect(await probe(speculative), isTrue);
           expect(fake.engineInits, hasLength(buildsBefore + 1));
-          expect(
-            fake.probes,
-            hasLength(failure == 'build' || failure == 'cancel' ? 2 : 1),
-          );
-          final probesBefore = fake.probes.length;
+          expect(fake.probes, hasLength(probesBefore + 2));
           expect(await probe(plain), isTrue);
           expect(fake.engineInits, hasLength(buildsBefore + 2));
-          expect(fake.probes, hasLength(probesBefore + 1));
+          expect(fake.probes, hasLength(probesBefore + 4));
         },
       );
     }
@@ -13005,14 +13224,14 @@ void main() {
         ], speculative),
         throwsA(isA<LlamaUnsupportedException>()),
       );
-      expect(fake.engineInits, [(false, null), (true, null)]);
+      expect(fake.engineInits, [(false, null)]);
       expect(fake.probes, hasLength(1));
 
       fake.probeAnswer = true;
       expect(await probe([validTool], speculative), isTrue);
       expect(await probe([validTool], params), isTrue);
       expect(fake.engineInits, [(false, null), (true, null), (false, null)]);
-      expect(fake.probes, hasLength(3));
+      expect(fake.probes, hasLength(5));
     });
 
     test('probe false keeps auto unconstrained and rejects required', () async {
@@ -15183,6 +15402,7 @@ final class _ToolConstraintRuntimeClient
   Future<void> Function()? beforeInitialize;
   Stream<String>? nextTurn;
   void Function()? onCancel;
+  void Function()? onDispose;
   final List<(bool, String?)> engineInits = [];
   String? lastAudioBackend;
   final List<(String, String?)> probes = [];
@@ -15348,7 +15568,7 @@ final class _ToolConstraintRuntimeClient
       );
 
   @override
-  void dispose() {}
+  void dispose() => onDispose?.call();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
