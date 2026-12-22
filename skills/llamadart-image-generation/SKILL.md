@@ -217,6 +217,11 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
+  - Nucleus-Image, text-to-image only. Pass `Nucleus-Image-Q5_1.gguf`
+    (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), and
+    `qwen_image_vae.safetensors` (`vae`). Use 768x768, 24 steps and
+    `guidanceScale: 4.5` on macOS Metal. Leave the sampler, scheduler and flow
+    shift unset for the runtime defaults (Euler, discrete and 1.0).
 - `ImageGenerationEngine.load(model, params:, download:, onProgress:,
   store:)`: `params` (`ImageModelParams`) holds runtime settings; `download`
   (`ModelLoadOptions`, the same type as `LlamaEngine`) sets the cache policy

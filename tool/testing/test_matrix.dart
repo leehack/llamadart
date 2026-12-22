@@ -1000,6 +1000,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'HiresFixImageGenerationRequest, ImageHiresFix limits, supportsHiresFix, two-pass progress or sd_hires_params_t native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-nucleus',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Nucleus-Image split text-to-image on macOS CPU or Metal: automatic roles, real RGB output, cancellation and reuse, reload, editing refusals and missing or incompatible components',
+    command:
+        'LLAMADART_NUCLEUS_LLM=<encoder.gguf> LLAMADART_NUCLEUS_VAE=<vae.safetensors> LLAMADART_NUCLEUS_DEVICE=<cpu|gpu> dart run tool/testing/run_local_e2e.dart --scenario image-nucleus --model-path <Nucleus-Image-Q5_1.gguf>',
+    useWhen:
+        'Nucleus-Image admission, split-model load diagnostics or stable-diffusion-native changes affecting the recipe.',
+  ),
+  TestMatrixRow(
     id: 'image-reference-editing',
     tier: 'targeted',
     mode: 'local-only',

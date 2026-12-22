@@ -116,22 +116,24 @@ using them commercially. Terms vary by file.
 | FLUX.1-schnell | Apache 2.0, per [`black-forest-labs/FLUX.1-schnell`](https://huggingface.co/black-forest-labs/FLUX.1-schnell) and [`second-state/FLUX.1-schnell-GGUF`](https://huggingface.co/second-state/FLUX.1-schnell-GGUF), which hosts the preset's `ae` | CLIP-L and T5-XXL from [`second-state/stable-diffusion-3.5-medium-GGUF`](https://huggingface.co/second-state/stable-diffusion-3.5-medium-GGUF): Stability AI Community License; TAEF1: MIT ([`madebyollin/taef1`](https://huggingface.co/madebyollin/taef1)) |
 | SD 3.5 Large Turbo | [Stability AI Community License](https://huggingface.co/stabilityai/stable-diffusion-3.5-large-turbo/blob/main/LICENSE.md), per the gated [`stabilityai/stable-diffusion-3.5-large-turbo`](https://huggingface.co/stabilityai/stable-diffusion-3.5-large-turbo), whose card limits free commercial use to organizations or individuals under $1M in total annual revenue and asks those above it for an Enterprise License; [`city96/stable-diffusion-3.5-large-turbo-gguf`](https://huggingface.co/city96/stable-diffusion-3.5-large-turbo-gguf) keeps the original terms | Text encoders from [`second-state/stable-diffusion-3.5-medium-GGUF`](https://huggingface.co/second-state/stable-diffusion-3.5-medium-GGUF): Stability AI Community License; TAESD3: MIT ([`madebyollin/taesd3`](https://huggingface.co/madebyollin/taesd3)) |
 | Z-Image-Turbo | Apache 2.0, per [`Tongyi-MAI/Z-Image-Turbo`](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) and [`leejet/Z-Image-Turbo-GGUF`](https://huggingface.co/leejet/Z-Image-Turbo-GGUF) | Qwen3-4B-Instruct-2507: [Apache 2.0](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE) ([`unsloth/Qwen3-4B-Instruct-2507-GGUF`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)); `ae` as for FLUX.1-schnell |
+| Nucleus-Image | Apache 2.0 ([`stduhpf/Nucleus-Image-sdcpp`](https://huggingface.co/stduhpf/Nucleus-Image-sdcpp/tree/932ebda8391a1a6829407c34bd9637ea018e12f3)) | Qwen3-VL encoder and Qwen-Image VAE, both Apache 2.0 ([Qwen](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/tree/f982a07559d4a2f6c8744d840bf6fccab30eea96), [Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image/tree/1f12b17be14c89b026c51a91d67c32f84bb047bc)) |
 
 ### Other image model families
 
 For other families supported by the bundled stable-diffusion.cpp, supply
 the matching components using the [image model roles](../guides/image-generation#roles).
-SD 3.5 Medium and Qwen-Image were tried on desktop-class hardware with these
-inputs and request settings:
+Use these inputs and request settings for the desktop recipes.
 
 | Model | Files | Request settings |
 | --- | --- | --- |
 | SD 3.5 Medium | `sd3.5_medium-Q8_0.gguf` (a checkpoint with its VAE) plus `clip_l`, `clip_g` and `t5xxl` from [`second-state/stable-diffusion-3.5-medium-GGUF`](https://huggingface.co/second-state/stable-diffusion-3.5-medium-GGUF) | 1024x1024, 28 steps, guidance 4.5 |
 | Qwen-Image | `Qwen_Image-Q4_0.gguf`, `qwen_image_vae.safetensors`, `Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf` | 1024x1024, 20 steps, guidance 2.5, `flowShift: 3` |
+| Nucleus-Image | `Nucleus-Image-Q5_1.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_vae.safetensors` (`vae`) | 768x768, 24 steps, guidance 4.5. Text-to-image only. |
 
 Left unset, `sampler`, `scheduler` and `flowShift` are the runtime's own for
 the model: Euler for SD 3.5, FLUX and Z-Image, Euler ancestral with the
-discrete schedule for SD 1.x, 2.x and SDXL. `flowShift` applies only to
+discrete schedule for SD 1.x, 2.x and SDXL. Nucleus-Image defaults to Euler,
+the discrete schedule and `flowShift: 1.0`. `flowShift` applies only to
 flow-matching models.
 
 See [other family timings](../maintainers/feature-validation#other-image-family-timings)
