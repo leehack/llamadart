@@ -282,8 +282,11 @@ The defaults are 4 fps, 256 sampled frames and 256 MiB of retained RGB and
 soundtrack data per clip. A model can override the sampling rate and resize
 frames. At 1920×1080 RGB and 4 fps the byte cap allows 43 frames, about
 10.75 seconds without a soundtrack. A cap violation throws
-`LlamaInferenceException`. Trim or resize the clip, lower `fps` where the
-model allows it, or raise `maxFrames` when the frame limit is the constraint.
+`LlamaInferenceException`. When the decoder knows the frame count and
+resolution, it suggests a shorter duration and lower `fps`. For example, a
+30-second 1080p clip at 4 fps can usually fit at 10.5 seconds or with
+`fps: 1.4` when the model honors the rate. The estimates allow for RGB
+frames. A soundtrack also uses the decoded-data budget.
 The native helper inserts model-specific timestamps and reads the soundtrack
 for video templates that consume it, such as LFM3-Omni.
 

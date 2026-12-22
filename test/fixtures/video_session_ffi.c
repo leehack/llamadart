@@ -120,15 +120,17 @@ API void *llama_dart_video_open(void *projector, const char *path,
 
 API int llama_dart_video_get_info(void *session, struct info *out) {
   if (session != &received || out->struct_size != sizeof(*out)) return -1;
-  *out = (struct info){sizeof(*out), 320, 180, 4.0f, 8};
+  *out = outcome == -14
+      ? (struct info){sizeof(*out), 1920, 1080, 4.0f, 120}
+      : (struct info){sizeof(*out), 320, 180, 4.0f, 8};
   return 0;
 }
 
 API int llama_dart_video_step(void *session, struct progress *out) {
   if (session != &received || out->struct_size != sizeof(*out)) return -1;
   if (++stepped == 1) {
-    out->frames = out->items = 1;
-    out->bytes = 172800;
+    out->frames = out->items = outcome == -14 ? 43 : 1;
+    out->bytes = outcome == -14 ? 267494400 : 172800;
     return 0;
   }
   if (outcome == -6) {

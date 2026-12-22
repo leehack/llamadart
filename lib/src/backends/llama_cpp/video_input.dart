@@ -238,7 +238,37 @@ String _videoLimitMessage(
   final limit = progress == null || atFrameLimit
       ? 'The video exceeded the ${params.maxFrames}-frame or $byteLimit.'
       : 'The $byteLimit was exceeded.';
-  return '$limit$estimate$retained Trim the clip, reduce its resolution or '
-      'use a lower fps where the model allows it.'
+  final adjustment = info == null
+      ? null
+      : _suggestVideoAdjustment(params, info);
+  return '$limit$estimate$retained'
+      '${adjustment == null ? ' Trim the clip or reduce its resolution.' : ' $adjustment'}'
       '${atFrameLimit ? ' Increase maxFrames if the byte budget permits.' : ''}';
+}
+
+String? _suggestVideoAdjustment(VideoParams params, VideoInfo info) {
+  if (info.width == 0 ||
+      info.height == 0 ||
+      info.frameCount < 1 ||
+      !info.fps.isFinite ||
+      info.fps <= 0) {
+    return null;
+  }
+  final rgbFrames = params.maxDecodedBytes ~/ 3 ~/ info.width ~/ info.height;
+  final budgetFrames = math.min(params.maxFrames, rgbFrames);
+  if (budgetFrames < 2 || info.frameCount <= budgetFrames) return null;
+
+  // Leave a frame for rounding in the upstream stream estimates.
+  final targetFrames = budgetFrames - 1;
+  final seconds = (targetFrames / info.fps * 10).floor() / 10;
+  final fps = (targetFrames / info.frameCount * info.fps * 10).floor() / 10;
+  final trim = seconds > 0
+      ? 'Trim to about ${seconds.toStringAsFixed(1)} seconds at '
+            '${info.fps.toStringAsFixed(2)} fps'
+      : 'Trim the clip';
+  final sample = fps > 0
+      ? ', or try fps: ${fps.toStringAsFixed(1)} if the model honors it'
+      : '';
+  return '$trim$sample. These estimates are for RGB frames. '
+      'A soundtrack also uses the decoded-data budget.';
 }

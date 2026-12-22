@@ -198,7 +198,15 @@ void main() {
     (-10, 'could not launch ffmpeg or ffprobe'),
     (-12, 'incomplete video stream'),
     (-13, 'no progress for 10 seconds'),
-    (-14, '256 MiB decoded-data limit was exceeded'),
+    (
+      -14,
+      'The 256 MiB decoded-data limit was exceeded. '
+          'Selected video is 1920×1080 at 4.00 fps, estimated 120 frames. '
+          'Retained 43 frames and 267494400 decoded bytes before the next item '
+          'exceeded the limit. Trim to about 10.5 seconds at 4.00 fps, '
+          'or try fps: 1.4 if the model honors it. These estimates are for RGB '
+          'frames. A soundtrack also uses the decoded-data budget.',
+    ),
     (2, 'prepare video part 0 for tokenization'),
   ]) {
     test('cleans up on video status $status', () async {
