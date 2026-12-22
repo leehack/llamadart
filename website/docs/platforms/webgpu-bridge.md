@@ -516,6 +516,9 @@ The feature-by-runtime table is in the
   score and prompts, and speech text containing U+0000 is rejected
   ([llama-web-bridge#184](https://github.com/leehack/llama-web-bridge/pull/184),
   [#190](https://github.com/leehack/llama-web-bridge/pull/190)).
+- Use [`LlamaReranker`](../guides/reranking) with `gpuLayers: 0` and bridge
+  assets v0.1.115+. CPU Wasm reranking works in direct and worker
+  runtimes. A WebGPU-loaded reranker throws `LlamaUnsupportedException`.
 - `embed` and `embedBatch` on a rank-pooled reranker throw
   `LlamaUnsupportedException`, and input that exceeds the micro-batch where it
   must fit one pass throws `LlamaEmbeddingInputTooLongException`, as on native
@@ -699,10 +702,8 @@ Which repository owns bridge changes:
 
 ## Older bridge assets
 
-The pinned assets include everything below. This table is for diagnosing a
-page that loads older assets, and lists the version that
-introduced each behavior. Where a feature has a capability probe, `llamadart`
-checks the probe.
+Use this table to check which assets introduced each behavior.
+Where a feature has a capability probe, `llamadart` checks the probe.
 
 | Assets | Behavior from this tag | Older assets |
 | --- | --- | --- |
@@ -734,3 +735,4 @@ checks the probe.
 | `v0.1.101+` | Core preflight reports WasmFS cancellation support, so a cancelled load can warn about an older core | The bridge probe can report support even with an older core |
 | `v0.1.103+` | `stateIdentity()` queries the active Wasm core in direct and worker mode | `LlamaUnsupportedException` when the bridge, worker or core cannot report an identity |
 | `v0.1.104+` | Loaded cores can report `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and `logitBias` | Explicit extended sampler requests throw `LlamaUnsupportedException` |
+| `v0.1.115+` | CPU Wasm reranking (API version 1) on a compatible GGUF classifier | `LlamaReranker` throws `LlamaUnsupportedException` naming the required assets |

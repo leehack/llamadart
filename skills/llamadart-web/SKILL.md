@@ -205,6 +205,12 @@ Future<void> printBrowserSetupReport() async {
     `engine.supportsStatePersistence`.
   - Runtime LoRA calls, and loads with `ModelParams.loras`, throw
     `LlamaUnsupportedException` unless the assets report LoRA support.
+  - Cross-encoder reranking uses `LlamaReranker.load` with
+    `LlamaModel(ModelSource.url(modelUrl))` and
+    `LlamaCppModelParams(gpuLayers: 0)`. It needs bridge assets v0.1.115+
+    exposing reranking API version 1. Use a separate engine if you also keep
+    chat context. Older assets and WebGPU execution throw
+    `LlamaUnsupportedException`.
   - Media embeddings need assets with an API-version-1 embedding
     capability probe and a compatible embedding model/projector. Use encoded
     image/audio bytes or mono 16 kHz Float32 audio PCM; paths and image URLs

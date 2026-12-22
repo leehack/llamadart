@@ -2095,13 +2095,14 @@ abstract class BackendStateIdentity {
   Future<LlamaStateIdentity> stateIdentity(int contextHandle);
 }
 
-/// Optional native cross-encoder capability. Existing backends need not implement it.
+/// Optional cross-encoder capability for native or Web llama.cpp. Existing backends need not implement it.
 abstract class BackendReranking {
   /// Creates a fresh explicit RANK context for the owning reranker loader.
   ///
   /// Verify a real classifier head and its output count first. Ordinary model
-  /// loads retain their context configuration. The caller frees this context
-  /// with [LlamaBackend.contextFree], including when preparation fails.
+  /// loads retain their context configuration. A single-context runtime may
+  /// replace the existing context in place. The caller releases the previous
+  /// handle with [LlamaBackend.contextFree].
   Future<int> createRerankingContext(int modelHandle, ModelParams params);
 
   /// Probes the actual loaded context; interface presence is not evidence of support.
@@ -2122,7 +2123,7 @@ abstract class BackendReranking {
   );
 }
 
-/// Native classifier outputs for one complete reranking request.
+/// Classifier outputs for one complete reranking request.
 final class BackendRerankingOutput {
   /// Snapshots scores and labels; every row has one value per label.
   BackendRerankingOutput({

@@ -7,11 +7,10 @@ import 'engine.dart';
 
 /// Ranks documents against a query with a loaded cross-encoder reranker.
 ///
-/// Native llama.cpp rank-pooled GGUF models are supported; [load] also prepares
-/// verified BERT/Jina classifiers whose metadata omits RANK. WebGPU, LiteRT-LM
-/// and ordinary embedding/chat models report unsupported. The constructor
-/// borrows [engine]; [load] owns it until [dispose]. Await calls before changing
-/// its model or disposing it. Existing embedding APIs remain unchanged.
+/// Supports rank-pooled GGUF models on native llama.cpp and CPU Wasm with
+/// Web bridge assets v0.1.115+. On Web, load with `gpuLayers: 0`.
+/// [load] also prepares verified classifiers whose metadata omits RANK.
+/// The constructor borrows [engine]. [load] owns it until [dispose].
 final class LlamaReranker {
   /// Borrows an existing engine, including its context and cancellation policy.
   const LlamaReranker(this.engine) : _ownsEngine = false;
@@ -20,7 +19,7 @@ final class LlamaReranker {
 
   final bool _ownsEngine;
 
-  /// Loads and owns a native GGUF reranker, explicitly creating a RANK context.
+  /// Loads and owns a GGUF reranker, explicitly creating a RANK context.
   ///
   /// Use this for BERT/Jina models that omit rank-pooling metadata. The loader
   /// verifies a real classifier tensor and its output width before selecting
@@ -35,7 +34,7 @@ final class LlamaReranker {
     try {
       if (engine.backend is! BackendReranking) {
         throw LlamaUnsupportedException(
-          'Reranker loading requires native llama.cpp; Web and LiteRT-LM are unsupported.',
+          'Reranker loading requires llama.cpp (native or Web with bridge assets v0.1.115+). LiteRT-LM does not support reranking.',
         );
       }
       if (params.loras.isNotEmpty || model.projector != null) {
@@ -69,7 +68,7 @@ final class LlamaReranker {
   Future<LlamaRerankingCapabilities> get capabilities =>
       engine.backendRerankingCapabilities;
 
-  /// Returns documents sorted by native output [scoreIndex], descending.
+  /// Returns documents sorted by classifier output [scoreIndex], descending.
   ///
   /// Output zero matches upstream llama-server. Inspect [capabilities] to choose
   /// another classifier label; this API does not infer a positive class. Ties
@@ -84,8 +83,9 @@ final class LlamaReranker {
   /// Unsupported models/runtimes throw [LlamaUnsupportedException], invalid
   /// score indices or negative [topN] throw [LlamaArgumentException]. An
   /// unloaded engine throws [LlamaContextException]; disposal throws
-  /// [LlamaStateException]. Cancellation via [cancel] or the engine fails the call with [LlamaInferenceException] after
-  /// its current native pass settles, retaining buffers until then.
+  /// [LlamaStateException]. Cancellation via [cancel] or the engine fails the
+  /// call with [LlamaInferenceException] after its current pass settles.
+  /// On Web, a query or document must also fit in 512 KiB of UTF-8.
   Future<List<LlamaRerankResult>> rerank(
     String query,
     List<String> documents, {
@@ -133,6 +133,6 @@ final class LlamaReranker {
 
   /// Cancels this engine's pending inference, including a reranking call.
   ///
-  /// The current native pass must settle before its output buffers are freed.
+  /// The current inference pass must settle before its output buffers are freed.
   void cancel() => engine.cancelGeneration();
 }

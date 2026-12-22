@@ -34,8 +34,12 @@ Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
 
 - **Reranking.** The local-only `native-reranking` scenario compares against
   the pinned upstream oracle. Its receipts identify the model hashes, runtime
-  revision and tested device and backend. Native API availability alone does
-  not qualify a model, quantization or platform.
+  revision and tested device and backend. The local-only `web-reranking`
+  scenario compares CPU Wasm against single-document F32 CPU scores using the
+  pinned upstream oracle. It checks wasm32 and memory64 in direct and worker
+  Chromium runtimes, and verifies active WebGPU and legacy-asset refusal.
+  See [the test matrix](https://github.com/leehack/llamadart/blob/main/doc/testing_matrix.md#web-reranking)
+  for model hashes, gates and setup.
 - **Chat app on Web.** `chat-app-web-mock-smoke` runs the chat app against a
   mock bridge with no model download:
   `dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-mock-smoke`.

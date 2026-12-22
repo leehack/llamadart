@@ -375,6 +375,8 @@ physical playback, intelligibility or speaker-reference fidelity.
   tool calls), and throws
   `LlamaUnsupportedException` for that combination on assets without the flag.
   Every other request omits `pauseGrammar` and is unchanged.
+- `v0.1.115+`: CPU Wasm reranking (API version 1), including explicit RANK
+  context selection and direct/worker scoring.
 
 ### Media embeddings
 
@@ -408,6 +410,27 @@ Repeated media batches are also qualified on wasm32 from `v0.1.76`, which
 removes the projector copy behind the earlier abort (measured on the pinned assets);
 memory64 stays recommended for headroom. See
 [multimodal embedding qualification](multimodal_embeddings_web.md).
+
+### Reranking
+
+`getRerankingCapabilities()` reports API version 1, classifier labels in output
+order, the maximum token count per complete pair and the allocated sequence
+slots. All three reranking methods and a valid response are required. Missing
+or incompatible facade, worker or core assets report the minimum bridge version.
+
+An already rank-pooled model can be scored directly. `createRerankingContext()`
+can replace the context after verifying the classifier head. This discards
+the previous context and its cached state. The bridge remembers the RANK
+context selection when it restores a worker model. A call to `rerank` clears
+context memory and the cached prompt, so the next compatible completion
+evaluates its prompt again. Use the same pooling and context settings when
+saving and restoring state. The state identity omits pooling.
+
+The shipped Web bridge supports reranking on CPU Wasm. A loaded WebGPU model
+reports `GPU_DISABLED`; reload it with `gpuLayers: 0`. The request preflights
+every complete pair and rejects an individual query or document over 512 KiB
+of UTF-8. The bridge checks cancellation between inference passes, and Dart
+discards scores from a cancelled operation. Await settlement before reuse.
 
 ### Model load cancellation
 
@@ -702,6 +725,8 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `stateSaveFile(path, tokens)`
 - `stateLoadFile(path, tokenCapacity)`
 - `getStateIdentity()` (assets v0.1.103+)
+- `getRerankingCapabilities()`, `createRerankingContext()` and
+  `rerank(query, documents)` (API version 1, assets v0.1.115+)
 - `getEmbeddingCapabilities()` (API version 1, assets v0.1.64+)
 - `embed(input, { normalize })` (string or ordered content parts)
 - `embedBatch(inputs, { normalize })`
@@ -896,6 +921,14 @@ and the `v0.1.103+` state identity across model reloads in both runtimes.
   [Safari compatibility](#safari-compatibility).
 
 ## Request errors
+
+Reranking version skew and unsupported models, contexts or GPU execution
+surface as `LlamaUnsupportedException`. Invalid input maps to
+`LlamaArgumentException`, and a failed RANK context switch maps to
+`LlamaContextException`. The `RERANKING_INPUT_TOO_LARGE` code becomes
+`LlamaInferenceException` with the pair index, token count and capacity when
+present, or the 512 KiB UTF-8 limit otherwise. Cancellation and inference
+failures also surface as `LlamaInferenceException`.
 
 With assets v0.1.92+, bridge `ModelStagingError` codes `MODEL_STAGING_UNSUPPORTED` and
 `MODEL_TENSOR_SIZE_LIMIT_EXCEEDED` map to `LlamaUnsupportedException`.

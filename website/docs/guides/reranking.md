@@ -33,8 +33,8 @@ Future<void> rerankLocal(String modelPath) async {
 
 ## Owning and borrowed engines
 
-The factory verifies a bounded GGUF classifier tensor directory and matching
-output width before explicitly selecting RANK. It rejects unverified or ordinary
+The factory verifies the GGUF classifier head and matching output width
+before selecting RANK. It rejects unverified or ordinary
 models, LoRA adapters and multimodal projectors. Normal engine loads retain
 their original pooling configuration. `dispose()` releases an owned engine;
 on a borrowed helper it leaves the caller's engine alive. Existing engine and
@@ -59,9 +59,36 @@ Future<List<LlamaRerankResult>> rankCandidates(
 
 ## Support and scores
 
-Native llama.cpp supports RANK-pooled models such as Qwen3-Reranker and Jina/BGE
-rerankers. WebGPU and LiteRT-LM report unsupported. Ordinary embedding and chat
-models are rejected; `embed` continues to reject classifier output.
+Native llama.cpp and Web CPU Wasm support compatible RANK-pooled GGUF models,
+such as Qwen3-Reranker and Jina/BGE rerankers. On Web, load with
+`gpuLayers: 0` and [bridge assets v0.1.115+](../platforms/webgpu-bridge).
+Older assets, WebGPU execution and LiteRT-LM throw
+`LlamaUnsupportedException`. Ordinary embedding and chat models cannot
+rerank, and `embed` rejects classifier output.
+
+```dart
+import 'package:llamadart/llamadart.dart';
+
+Future<List<LlamaRerankResult>> rerankOnWeb(
+  Uri modelUrl,
+  String query,
+  List<String> documents,
+) async {
+  final reranker = await LlamaReranker.load(
+    LlamaModel(ModelSource.url(modelUrl)),
+    params: const LlamaCppModelParams(gpuLayers: 0),
+  );
+  try {
+    return await reranker.rerank(query, documents, topN: 5);
+  } finally {
+    await reranker.dispose();
+  }
+}
+```
+
+On Web, scoring clears the context memory and cached prompt. Use a separate
+engine for reranking if you also keep a conversation state. Save and restore
+state with the same pooling and context settings.
 
 Results sort descending, retain the original document `index`, and keep
 `classifierScores` and nullable `classifierLabels` in model order. The default
@@ -69,6 +96,8 @@ Results sort descending, retain the original document `index`, and keep
 labels and pass its index explicitly. No positive label is inferred. Qwen3
 returns native softmax probabilities; other models can return unbounded raw
 scores. No sigmoid, L2 normalization or further softmax is applied.
+Quantized CPU scores can vary slightly by build and batch position, and
+`FlashAttention.enabled` matches the stock llama.cpp default for Qwen3.
 
 ## Templates and input limits
 
@@ -84,7 +113,8 @@ and micro-batch limits. All pairs are checked before inference. Oversized input
 throws `LlamaInferenceException`; it is never truncated and no partial result
 is returned. Set `contextSize`, `batchSize` and `microBatchSize` at load to fit
 your inputs. `maxParallelSequences > 1` enables independent sequence batching
-within those limits; the default one scores documents sequentially.
+within those limits; the default one scores documents sequentially. On Web,
+the bridge also limits each query or document to 512 KiB of UTF-8.
 
 ## Ordering and cancellation
 
@@ -92,8 +122,8 @@ Ties preserve input order and duplicate documents retain separate indices.
 `topN` limits results after all pairs are scored. Empty batches return no results
 on a supported, loaded engine. Invalid score indices and negative `topN` throw
 `LlamaArgumentException`. Call `reranker.cancel()` or `engine.cancelGeneration()`
-to cancel this engine's inference; cancellation waits for its current native
-pass before returning `LlamaInferenceException`. Await pending calls before
+to cancel this engine's inference. Cancellation waits for the current pass
+before returning `LlamaInferenceException`. Await pending calls before
 unloading or switching the engine's model, and always dispose the engine.
 
 ## Examples and validation

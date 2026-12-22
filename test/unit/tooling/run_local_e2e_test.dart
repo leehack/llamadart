@@ -1224,6 +1224,7 @@ Future<void> main(List<String> args) async {
       () async {
         for (final name in [
           'web-lazy-grammar',
+          'web-reranking',
           'web-webgpu-generation',
           'web-bos-eos-prompt-tokens',
           'web-multimodal-embeddings-webgpu',

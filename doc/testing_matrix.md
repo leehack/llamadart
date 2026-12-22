@@ -1469,6 +1469,61 @@ with upstream, including batching, overflow, cancellation, reuse and disposal.
 Record CPU and Metal receipts separately; other platforms remain unqualified
 until their model-backed runs pass.
 
+### Web reranking
+
+Stage the exact local model files under `build/web_reranking/models/`:
+
+| File | Weights |
+| --- | --- |
+| `bge.gguf` | `gpustack/bge-reranker-v2-m3-GGUF` BGE-Reranker-v2-m3 Q8_0 |
+| `jina.gguf` | `ggml-org/models` Jina-Reranker-v1-Tiny-EN F16 |
+| `qwen3.gguf` | `ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF` Qwen3-Reranker-0.6B Q8_0 |
+
+The test checks each file against the SHA-256 in
+[`reference.json`](../test/fixtures/web_reranking/reference.json).
+The runner fetches the default pinned bridge and a separate
+[legacy asset set](../test/fixtures/web_reranking/legacy_assets_tag.txt) for
+the old-asset control. To qualify a local bridge before publication, stage its
+assets under `build/web_reranking/bridge/` and set
+`LLAMADART_WEB_RERANK_LOCAL_BRIDGE=1`.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario web-reranking --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario web-reranking
+```
+
+Chromium compares BGE, Jina and Qwen3 CPU Wasm results with an F32 CPU oracle
+using one pair per reference pass. The Web rows use default flash attention,
+one or four sequence slots, wasm32 or memory64, and direct or worker execution.
+The raw-logit gates are 0.166 for BGE, 2.8192996978759766e-5 for Jina and
+0.393 for Qwen3. For Qwen3 the logit is `ln(p_yes / p_no)`. No ranking
+inversion may occur where the reference logit gap exceeds the model's gate.
+Run on a Chromium host with a working WebGPU adapter to verify the separate
+GPU refusal. That check requires active WebGPU and makes no GPU scoring claim.
+
+To regenerate the reference, build stock llama.cpp at the commit in the
+fixture with `GGML_NATIVE=OFF`, `GGML_METAL=OFF`, `GGML_BLAS=OFF`, and
+`GGML_ACCELERATE=ON` on macOS. Use the
+[pinned bridge oracle](https://github.com/leehack/llama-web-bridge/blob/d958ad0fa80078906c0de3e77dcf5a5a0c8bd781/scripts/smoke/reranking_reference.cpp).
+Set `BRIDGE_SRC`, `LLAMA_SRC`, and `LLAMA_BUILD` to the pinned source and
+build directories, and `MODEL` to one of the checksum-verified files above.
+Run from the llamadart checkout:
+
+```bash
+cmake --build "$LLAMA_BUILD" --target llama-quantize -j 4
+c++ -std=c++17 "$BRIDGE_SRC/scripts/smoke/reranking_reference.cpp" \
+  -I "$LLAMA_SRC/include" -I "$LLAMA_SRC/ggml/include" \
+  -I "$LLAMA_SRC/common" -I "$LLAMA_SRC/vendor" \
+  -L "$LLAMA_BUILD/bin" -lllama-common -lllama \
+  -Wl,-rpath,"$LLAMA_BUILD/bin" -o reranking-reference
+"$LLAMA_BUILD/bin/llama-quantize" --allow-requantize "$MODEL" model-f32.gguf F32
+./reranking-reference model-f32.gguf test/fixtures/web_reranking/cases.json > reference-model.json
+```
+
+Verify the F32 file hash against the fixture. Copy the output labels and
+`single` vectors by case ID into the fixture's model entry. The separate Web
+corpus preserves the exact inputs used for these gates.
+
 ## Seamless texture qualification
 
 `image-seamless-textures` runs the maintained local-only SDXS recipe through

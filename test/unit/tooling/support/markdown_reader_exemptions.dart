@@ -109,7 +109,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @24d275c5',
   'tool/testing/check_webgpu_bridge_tag.dart':
-      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @7bc29ec2',
+      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @f2447f7a',
   'tool/testing/classify_high_risk_changes.dart':
       '.md | AGENTS | CONTRIBUTING | doc/ | git diff @3cbdb94d',
   'tool/testing/high_risk_readiness.dart':
@@ -227,6 +227,13 @@ const Map<String, Exemption> suiteExemptions = {
       'tool/testing/prepare_llama_cpp_source.sh':
           'git checkout | git clone @76383f94',
     },
+    gate: 'local-only',
+  ),
+  'test/e2e/webgpu/reranking_e2e_test.dart': (
+    reason:
+        'The browser test fetches bridge assets, GGUF weights and JSON fixtures. '
+        'The doc literals are query/document input.',
+    evidence: {'test/e2e/webgpu/reranking_e2e_test.dart': 'doc/ @6db475ea'},
     gate: 'local-only',
   ),
   'test/integration/apple_companion_flutter_cache_test.dart': (

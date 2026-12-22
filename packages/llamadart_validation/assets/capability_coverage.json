@@ -482,7 +482,7 @@
       ],
       "exemption": {
         "id": "native-reranking",
-        "reason": "The local-only native-reranking scenario compares full classifier outputs and server output zero against exact pinned upstream for named-template two-class Qwen3 and single-output fallback Jina/BGE, with batching, overflow, cancellation and lifecycle controls. Deterministic tests cover framing, optional-backend rejection, bounded classifier-directory verification, explicit RANK loading and buffer lifetime. A versioned cross-platform validation pack remains separate; local receipts do not qualify other platforms or model families.",
+        "reason": "The local-only native-reranking scenario compares full classifier outputs and server output zero against exact pinned upstream for named-template two-class Qwen3 and single-output fallback Jina/BGE, with batching, overflow, cancellation and lifecycle controls. Deterministic tests cover framing, optional-backend rejection, bounded classifier-directory verification, explicit RANK loading and buffer lifetime. The web-reranking scenario checks CPU Wasm against the pinned F32 oracle in direct and worker Chromium with wasm32 and memory64 and tests explicit WebGPU and old-asset refusal. These scenarios do not qualify GPU scoring on Web, other browsers, platforms, quantizations or model families. The versioned cross-platform pack remains exempt.",
         "issue": "https://github.com/leehack/llamadart/issues/323"
       }
     },
