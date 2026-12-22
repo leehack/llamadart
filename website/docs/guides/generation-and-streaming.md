@@ -575,6 +575,24 @@ When a MiniMax M3 reply starts outside a thought, a thinking delimiter can
 open or close a thought only at the very start. Once the response body begins,
 full and split thinking tags in that body stay visible.
 
+## Turn off thinking on LiteRT-LM Web
+
+With `LlamaBackend.withTextHistory()`, pass `enableThinking: false` to
+`LlamaEngine.create` or a `ChatSession` chat method. The bundle's chat
+template has to honor `enable_thinking`. Omitting the option or passing
+`true` uses the bundle default.
+
+```dart
+final session = ChatSession(engine);
+final reply = await session.send('What is 17 + 25?', enableThinking: false);
+```
+
+Use `@litert-lm/core@0.21.0` or later. If a preloaded runtime ignores the
+thinking config, the request throws `LlamaUnsupportedException` before
+streaming. Web also rejects `ThinkingBudget` because the runtime exposes no
+way to verify the loaded bundle's thinking channel markers. A budget of zero
+is refused because LiteRT-LM treats it as an unbounded budget.
+
 ## Context shift (native llama.cpp)
 
 Set `contextShift` to continue generation beyond a full context window. The
