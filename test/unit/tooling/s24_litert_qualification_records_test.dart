@@ -56,6 +56,37 @@ Map<String, String> readRuntimeAliases() {
 }
 
 void main() {
+  test('S24 instrumentation skips only an omitted qualification mode', () {
+    final source = File(
+      'example/chat_app/android/app/src/androidTest/java/'
+      'com/example/llamadart_chat_example/S24LiteRtPublicTest.java',
+    ).readAsStringSync();
+    expect(
+      source,
+      contains('@RunWith(S24LiteRtPublicTest.QualificationRunner.class)'),
+    );
+    expect(
+      source,
+      contains(
+        'args.containsKey("qualificationMode") ? new FlutterTestRunner(testClass) : null',
+      ),
+    );
+    expect(source, contains('notifier.fireTestAssumptionFailed('));
+    expect(source, contains('notifier.fireTestFinished(description)'));
+    expect(
+      source,
+      contains(
+        'if (!"s24-litert-public-v1".equals(args.getString("qualificationMode")))',
+      ),
+    );
+    expect(
+      source,
+      contains(
+        'throw new IOException("Explicit S24 qualification mode required")',
+      ),
+    );
+  });
+
   // Rebuilds with identical Android libraries share the original device run.
   const recordedRuns = [
     (
