@@ -156,18 +156,24 @@ void main() {
     );
   });
 
-  test('missing error-message export does not classify a model refusal', () {
-    final runtime = loaded(noErrorMessage);
-    addTearDown(runtime.dispose);
-    expect(runtime.supportsToolCallConstraintProbe, isTrue);
-    writeInt(noErrorMessage, 'set_tool_constraint_probe_status', 12);
-    writeInt(noErrorMessage, 'set_tool_constraint_processor_unsupported', 1);
-    expect(
-      runtime.probeToolCallConstraint(validWrapped),
-      LiteRtLmToolConstraintProbeResult.rejected,
-    );
-    expect(readInt(noErrorMessage, 'tool_constraint_probe_count'), 1);
-  });
+  test(
+    'probe library without an error-message export fails runtime admission',
+    () {
+      expect(
+        () => loaded(noErrorMessage),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains(
+              'missing required preparation export litert_lm_get_last_error_message',
+            ),
+          ),
+        ),
+      );
+      expect(readInt(noErrorMessage, 'tool_constraint_probe_count'), 0);
+    },
+  );
 
   test('a failed probe leaves no error for a later native failure', () {
     final runtime = loaded();

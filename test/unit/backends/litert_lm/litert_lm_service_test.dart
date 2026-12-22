@@ -11036,7 +11036,7 @@ void main() {
     }
 
     test(
-      'learns unsupported tool constraints without replacing the active engine',
+      'learns unsupported tool constraints after a failed turn engine build',
       () async {
         final fake = _ToolConstraintRuntimeClient(
           probeSupported: true,
@@ -11087,20 +11087,33 @@ void main() {
             )
             .drain<void>();
 
+        final buildError = LiteRtLmEngineCreateError('no drafter');
+        fake.initializeError = buildError;
         await expectLater(
           requiredTurn(),
           throwsA(isA<api.LlamaUnsupportedException>()),
         );
-        expect(fake.engineInits, [(false, null)]);
-        expect(fake.probes, hasLength(1));
-        await engine.create(messages, params: params).drain<void>();
-        await expectLater(
-          requiredTurn(),
-          throwsA(isA<api.LlamaUnsupportedException>()),
-        );
-        expect(fake.engineInits, [(false, null)]);
-        expect(fake.probes, hasLength(1));
+        expect(fake.engineInits, [(false, null), (true, null)]);
+        expect(fake.probes, isEmpty);
 
+        fake.initializeError = null;
+        await engine.create(messages, params: params).drain<void>();
+        fake.initializeError = buildError;
+        for (var retry = 0; retry < 2; retry++) {
+          await expectLater(
+            requiredTurn(),
+            throwsA(isA<api.LlamaUnsupportedException>()),
+          );
+          await engine.create(messages, params: params).drain<void>();
+          expect(fake.engineInits, [
+            (false, null),
+            (true, null),
+            (false, null),
+          ]);
+          expect(fake.probes, hasLength(1));
+        }
+
+        fake.initializeError = null;
         fake.probeAnswer = true;
         fake.modelLacksToolConstraints = false;
         final nextModel = await modelFile.copy(
@@ -11109,7 +11122,12 @@ void main() {
         await engine.unloadModel();
         await engine.loadModel(nextModel.path, modelParams: loadParams);
         await requiredTurn();
-        expect(fake.engineInits, [(false, null), (true, null)]);
+        expect(fake.engineInits, [
+          (false, null),
+          (true, null),
+          (false, null),
+          (true, null),
+        ]);
         expect(fake.sentToolChoices.last, '"required"');
       },
     );
@@ -11207,8 +11225,9 @@ void main() {
                   acquireModelCacheEntryLock(
                     path,
                     throwIfCancelled: () {
-                      if (!waitingForLock.isCompleted)
+                      if (!waitingForLock.isCompleted) {
                         waitingForLock.complete();
+                      }
                       throwIfCancelled();
                     },
                   ),
@@ -11624,6 +11643,108 @@ void main() {
       );
     }
 
+    for (final failure in [
+      'none',
+      'build',
+      'unload',
+      'lock',
+      'settings',
+      'cancel',
+    ]) {
+      test(
+        'probes the supported processor after $failure before a settings change',
+        () async {
+          final fake = _ToolConstraintRuntimeClient(
+            probeSupported: true,
+            probeAnswer: true,
+          );
+          var timeOutLock = false;
+          final service = LiteRtLmService(
+            runtimeClientFactory: () => fake,
+            cacheCreationLocker: (path, {required throwIfCancelled}) async {
+              if (timeOutLock) throw TimeoutException('cache lock wait');
+              return acquireModelCacheEntryLock(
+                path,
+                throwIfCancelled: throwIfCancelled,
+              );
+            },
+          );
+          addTearDown(service.dispose);
+          const loadParams = ModelParams(device: ComputeDevice.cpu);
+          var model = await service.loadModel(modelFile.path, loadParams);
+          var context = service.createContext(model, loadParams);
+          const messages = [
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Set mode',
+            ),
+          ];
+          const plain = GenerationParams(maxTokens: 32);
+          const speculative = GenerationParams(
+            maxTokens: 32,
+            speculativeDecoding: true,
+          );
+          Future<void> warm() =>
+              service.generateChat(context, messages, plain).drain<void>();
+          Future<bool> probe(GenerationParams params) =>
+              service.probeNativeToolCallConstraints(
+                tools: [validTool],
+                toolChoice: ToolChoice.required,
+                turn: (params: params, maxNumImages: null, enableAudio: false),
+              );
+
+          await warm();
+          if (failure != 'none') {
+            timeOutLock = failure == 'lock';
+            fake.initializeError = switch (failure) {
+              'build' ||
+              'unload' ||
+              'cancel' => LiteRtLmEngineCreateError('build failure'),
+              'settings' => LiteRtLmEngineSettingsException(
+                'invalid engine settings',
+              ),
+              _ => null,
+            };
+            if (failure == 'cancel') {
+              final started = Completer<void>();
+              final finish = Completer<void>();
+              fake.beforeInitialize = () {
+                started.complete();
+                return finish.future;
+              };
+              final error = expectLater(probe(speculative), throwsA(anything));
+              await started.future;
+              service.cancelToolConstraintProbe();
+              finish.complete();
+              await error;
+              fake.beforeInitialize = null;
+            } else {
+              await expectLater(probe(speculative), throwsA(anything));
+            }
+            expect(fake.probes, isEmpty);
+            fake.initializeError = null;
+            timeOutLock = false;
+            if (failure == 'unload') {
+              service.freeContext(context);
+              service.freeModel(model);
+              model = await service.loadModel(modelFile.path, loadParams);
+              context = service.createContext(model, loadParams);
+            }
+            await warm();
+          }
+
+          final buildsBefore = fake.engineInits.length;
+          expect(await probe(speculative), isTrue);
+          expect(fake.engineInits, hasLength(buildsBefore + 1));
+          expect(fake.probes, hasLength(failure == 'build' ? 2 : 1));
+          final probesBefore = fake.probes.length;
+          expect(await probe(plain), isTrue);
+          expect(fake.engineInits, hasLength(buildsBefore + 2));
+          expect(fake.probes, hasLength(probesBefore + 1));
+        },
+      );
+    }
+
     test('a rejected probe does not cache a model-wide refusal', () async {
       final fake = _ToolConstraintRuntimeClient(
         probeSupported: true,
@@ -11659,13 +11780,13 @@ void main() {
         isFalse,
       );
       expect(fake.engineInits, [(false, null), (true, null)]);
-      expect(fake.probes, hasLength(2));
+      expect(fake.probes, hasLength(1));
 
       fake.probeAnswer = true;
       expect(await probe([validTool], speculative), isTrue);
       expect(await probe([validTool], params), isTrue);
       expect(fake.engineInits, [(false, null), (true, null), (false, null)]);
-      expect(fake.probes, hasLength(4));
+      expect(fake.probes, hasLength(3));
     });
 
     test('probe false keeps auto unconstrained and rejects required', () async {
@@ -13817,6 +13938,7 @@ final class _ToolConstraintRuntimeClient
   final bool rendersMessages;
   final bool jsonSchemaSupport;
   Object? initializeError;
+  Future<void> Function()? beforeInitialize;
   final List<(bool, String?)> engineInits = [];
   String? lastAudioBackend;
   final List<(String, String?)> probes = [];
@@ -13909,6 +14031,7 @@ final class _ToolConstraintRuntimeClient
     List<String>? selectedSignatures,
   }) async {
     engineInits.add((speculativeDecoding, visionBackend));
+    await beforeInitialize?.call();
     if (initializeError case final error?) throw error;
     lastAudioBackend = audioBackend;
   }

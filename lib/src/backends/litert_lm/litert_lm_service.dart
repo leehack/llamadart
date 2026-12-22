@@ -344,6 +344,8 @@ class LiteRtLmService {
   ({bool vision, bool audio, bool speculativeDecoding})? _bundleCapabilities;
   bool _bundleCapabilitiesRead = false;
   bool? _modelProcessorImplementsToolConstraints;
+  _ToolConstraintProbeRetry _toolConstraintProbeRetry =
+      _ToolConstraintProbeRetry.none;
   List<String>? _bundleTextSignatures;
   bool _bundleTextSignaturesRead = false;
   bool _bundleTemplateProbed = false;
@@ -430,6 +432,7 @@ class LiteRtLmService {
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
+    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -462,6 +465,7 @@ class LiteRtLmService {
     _bundleCapabilities = null;
     _bundleCapabilitiesRead = false;
     _modelProcessorImplementsToolConstraints = null;
+    _toolConstraintProbeRetry = _ToolConstraintProbeRetry.none;
     _bundleTextSignatures = null;
     _bundleTextSignaturesRead = false;
     _bundleTemplateProbed = false;
@@ -1057,12 +1061,10 @@ class LiteRtLmService {
               turn.params,
               maxNumImages: turn.maxNumImages,
               enableAudio: turn.enableAudio,
-              keepExisting: (existing) {
-                if (_modelProcessorImplementsToolConstraints == null) {
-                  _probeToolConstraints(existing, toolsJson, toolChoiceJson);
-                }
-                return _modelProcessorImplementsToolConstraints == false;
-              },
+              admissionProbe: (
+                toolsJson: toolsJson,
+                toolChoiceJson: toolChoiceJson,
+              ),
             );
     } on _LiteRtLmCacheCreationCancelled {
       if (turn == null) rethrow;
@@ -1917,14 +1919,14 @@ class LiteRtLmService {
     GenerationParams params, {
     int? maxNumImages,
     bool? enableAudio,
-    bool Function(LiteRtLmRuntimeClientContract)? keepExisting,
+    ({String toolsJson, String toolChoiceJson})? admissionProbe,
   }) {
     return _ensureClientForRuntime(
       speculativeDecoding: params.isSpeculativeDecodingEnabled,
       maxNumImages: maxNumImages,
       enableVision: maxNumImages != null,
       enableAudio: enableAudio,
-      keepExisting: keepExisting,
+      admissionProbe: admissionProbe,
     );
   }
 
@@ -1933,7 +1935,7 @@ class LiteRtLmService {
     int? maxNumImages,
     bool? enableVision,
     bool? enableAudio,
-    bool Function(LiteRtLmRuntimeClientContract)? keepExisting,
+    ({String toolsJson, String toolChoiceJson})? admissionProbe,
   }) async {
     _requireConversationEngine();
     final modelPath = _modelPath;
@@ -1964,10 +1966,21 @@ class LiteRtLmService {
         _activeBackend == backend) {
       return existing;
     }
+    // The loaded engine can identify its processor before a failed settings
+    // change is retried. A normal settings change still probes only its own engine.
     if (existing != null &&
         !_recreateClientAfterImageCancellation &&
-        keepExisting?.call(existing) == true) {
-      return existing;
+        admissionProbe != null &&
+        _modelProcessorImplementsToolConstraints == null &&
+        _toolConstraintProbeRetry ==
+            _ToolConstraintProbeRetry.afterFailedBuild) {
+      _toolConstraintProbeRetry = _ToolConstraintProbeRetry.used;
+      _probeToolConstraints(
+        existing,
+        admissionProbe.toolsJson,
+        admissionProbe.toolChoiceJson,
+      );
+      if (_modelProcessorImplementsToolConstraints == false) return existing;
     }
 
     _disposeClient();
@@ -2076,6 +2089,7 @@ class LiteRtLmService {
     }
 
     var initializationUnsettled = false;
+    var nativeCreationFailed = false;
 
     Future<LiteRtLmRuntimeClientContract> initializeClient(
       String engineBackend,
@@ -2170,6 +2184,7 @@ class LiteRtLmService {
         _nativeInitializationPending = false;
         return client;
       } catch (error) {
+        nativeCreationFailed = error is LiteRtLmEngineCreateError;
         _nativeInitializationPending = false;
         if (engineBackend == liteRtLmNpuBackend) {
           _rejectedNpuPlacement = client.reportedNpuPlacement;
@@ -2299,6 +2314,7 @@ class LiteRtLmService {
         );
         var cpuLockCancelled = false;
         try {
+          nativeCreationFailed = false;
           final cpuOptions = engineOptions(liteRtLmCpuBackend);
           if (cpuOptions.runtimeCacheDir != options.runtimeCacheDir) {
             await creationLock?.release();
@@ -2328,6 +2344,14 @@ class LiteRtLmService {
       }
       created = true;
     } on LiteRtLmEngineCreateError catch (error, stackTrace) {
+      if (admissionProbe != null &&
+          nativeCreationFailed &&
+          !initializationUnsettled &&
+          !_cancelRequested &&
+          _modelProcessorImplementsToolConstraints == null &&
+          _toolConstraintProbeRetry == _ToolConstraintProbeRetry.none) {
+        _toolConstraintProbeRetry = _ToolConstraintProbeRetry.afterFailedBuild;
+      }
       // From LiteRT-LM v0.18 a cache directory the runtime cannot write fails
       // engine creation on every backend, with no reason reported.
       final String cacheHint;
@@ -3507,6 +3531,8 @@ class LiteRtLmService {
     }
   }
 }
+
+enum _ToolConstraintProbeRetry { none, afterFailedBuild, used }
 
 final class _LiteRtLmCacheCreationCancelled extends LlamaInferenceException {
   _LiteRtLmCacheCreationCancelled(super.message);
