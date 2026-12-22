@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
@@ -85,6 +87,7 @@ class NativeAutoBackend
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
+        BackendDecisionLogits,
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
@@ -1027,6 +1030,42 @@ class NativeAutoBackend
     }
     return (delegate as BackendGenerationCapabilitiesSupport)
         .generationCapabilities();
+  }
+
+  @override
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(
+    int contextHandle,
+  ) async {
+    final delegate = _delegate;
+    if (delegate is! BackendDecisionLogits) {
+      return const BackendDecisionLogitsInfo(
+        isSupported: false,
+        unsupportedReason:
+            'The loaded runtime does not support single-GGUF decision logits.',
+      );
+    }
+    return (delegate as BackendDecisionLogits).decisionLogitsInfo(
+      contextHandle,
+    );
+  }
+
+  @override
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) async {
+    final delegate = _delegate;
+    if (delegate is! BackendDecisionLogits) {
+      throw LlamaUnsupportedException(
+        'The loaded runtime does not support single-GGUF decision logits.',
+      );
+    }
+    return (delegate as BackendDecisionLogits).decisionLogits(
+      contextHandle,
+      promptTokens,
+      labelTokens,
+    );
   }
 
   @override

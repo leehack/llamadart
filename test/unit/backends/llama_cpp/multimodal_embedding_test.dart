@@ -170,17 +170,20 @@ void main() {
         'mtmd_decode_use_mrope',
       ]),
     );
+    expect(api!.setLogitsRow, isNotNull);
     for (final missing in names) {
-      expect(
-        LlamaCppMixedBatchApi.tryResolve(
-          symbol: (name) {
-            if (name == missing) throw ArgumentError('missing');
-            return Pointer<NativeType>.fromAddress(1);
-          },
-        ),
-        isNull,
-        reason: missing,
+      final withoutSymbol = LlamaCppMixedBatchApi.tryResolve(
+        symbol: (name) {
+          if (name == missing) throw ArgumentError('missing');
+          return Pointer<NativeType>.fromAddress(1);
+        },
       );
+      if (missing == 'llama_batch_ext_set_output_logits') {
+        expect(withoutSymbol, isNotNull);
+        expect(withoutSymbol!.setLogitsRow, isNull);
+      } else {
+        expect(withoutSymbol, isNull, reason: missing);
+      }
     }
     expect(
       LlamaCppMixedBatchApi.tryResolve(isWindows: Platform.isWindows),
@@ -199,6 +202,7 @@ void main() {
         'llama_batch_ext_add_embd',
         'llama_batch_ext_set_pos',
         'llama_batch_ext_set_output_embd',
+        'llama_batch_ext_set_output_logits',
         'llama_batch_ext_free',
         'llama_set_embeddings',
       },
@@ -246,7 +250,15 @@ void main() {
         resolved.map((entry) => entry.split(':')[1]),
         unorderedEquals(exports.values.expand((names) => names)),
       );
+      expect(api!.setLogitsRow, isNotNull);
+      expect(
+        resolved,
+        contains(
+          '${windows ? "llama.dll" : "llamadart.dll"}:llama_batch_ext_set_output_logits',
+        ),
+      );
       for (final missing in resolved.map((entry) => entry.split(':')[1])) {
+        if (missing == 'llama_batch_ext_set_output_logits') continue;
         expect(
           LlamaCppMixedBatchApi.tryResolve(
             symbol: (name) {
@@ -391,6 +403,23 @@ void main() {
           }, exceptionalReturn: false);
       addTearDown(setOutputRow.close);
       symbols['llama_batch_ext_set_output_embd'] = setOutputRow.nativeFunction;
+      final setLogitsRow =
+          NativeCallable<
+            Bool Function(Pointer<llama_batch_ext>, Int32, Bool)
+          >.isolateLocal((
+            Pointer<llama_batch_ext> batch,
+            int row,
+            bool enabled,
+          ) {
+            seen.add('llama_batch_ext_set_output_logits');
+            expect(batch.address, 100);
+            expect(row, 9);
+            expect(enabled, true);
+            return true;
+          }, exceptionalReturn: false);
+      addTearDown(setLogitsRow.close);
+      symbols['llama_batch_ext_set_output_logits'] =
+          setLogitsRow.nativeFunction;
       final addToken =
           NativeCallable<
             Int32 Function(Pointer<llama_batch_ext>, Int32, Int32)
@@ -585,6 +614,7 @@ void main() {
       )!;
       api.setOutput(Pointer.fromAddress(100), true);
       expect(api.setOutputRow(Pointer.fromAddress(100), 9, true), true);
+      expect(api.setLogitsRow!(Pointer.fromAddress(100), 9, true), true);
       expect(api.addToken(Pointer.fromAddress(100), 9, 9), 7);
       expect(api.addEmbedding(Pointer.fromAddress(100), 9, embd.ref), 7);
       expect(

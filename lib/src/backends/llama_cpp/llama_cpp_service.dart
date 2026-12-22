@@ -12664,6 +12664,59 @@ class LlamaCppService {
     );
   }
 
+  /// Reports whether the live context can evaluate one decision prompt.
+  BackendDecisionLogitsInfo decisionLogitsInfo(int contextHandle) {
+    final (modelHandle, model, context) = _decisionLogitsHandles(contextHandle);
+    final reason = _calls.decisionContextUnsupportedReason(context.pointer);
+    if (reason != null) {
+      return BackendDecisionLogitsInfo(
+        isSupported: false,
+        unsupportedReason: reason,
+      );
+    }
+    final info = _calls.decisionModelInfo(model.pointer);
+    final backend = (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0
+        ? _modelBackendNames[modelHandle] ?? _activeBackendName
+        : _backendDisplayName('cpu');
+    return BackendDecisionLogitsInfo(
+      isSupported: true,
+      maxPromptTokens: _calls.decisionContextCapacity(context.pointer),
+      hiddenSize: info.hiddenSize,
+      deviceName: backend,
+      controlTokenTexts: info.controlTokenTexts,
+    );
+  }
+
+  /// Runs one decision pass through the guarded mixed-batch API.
+  Float32List decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) {
+    final (_, model, context) = _decisionLogitsHandles(contextHandle);
+    return _calls.decisionBatchLogits(
+      context.pointer,
+      promptTokens,
+      labelTokens,
+      vocabSize: model.vocabSize,
+    );
+  }
+
+  (int, _LlamaModelWrapper, _LlamaContextWrapper) _decisionLogitsHandles(
+    int handle,
+  ) {
+    final context = _contexts[handle];
+    final modelHandle = _contextToModel[handle];
+    final model = _models[modelHandle];
+    if (context == null || modelHandle == null || model == null) {
+      throw LlamaStateException(
+        'No model context is loaded for decision logits.',
+      );
+    }
+    context.requireSerial('Single-GGUF decision logits');
+    return (modelHandle, model, context);
+  }
+
   /// Loads the decision head at [headPath] for the model [modelHandle] and
   /// returns its description.
   ///
@@ -12979,6 +13032,7 @@ class LlamaCppService {
   /// last hidden state.
   static String? decisionModelUnsupportedReason({
     required String? architecture,
+    String? decisionType,
     required int vocabSize,
     required int clsToken,
     required int sepToken,
@@ -12987,6 +13041,11 @@ class LlamaCppService {
     required int hiddenSize,
     required int outputSize,
   }) {
+    if (decisionType != null && decisionType.isNotEmpty) {
+      return 'The loaded GGUF declares decision type "$decisionType". '
+          'Use DecisionEngine.load(DecisionModel.gguf(...)) for a supported '
+          'single-GGUF model.';
+    }
     if (architecture != _decisionEncoderArchitecture) {
       final reported = architecture == null
           ? 'no architecture'
@@ -13126,8 +13185,16 @@ class LlamaCppService {
     final vocab = llama_model_get_vocab(model.pointer);
     final vocabSize = llama_vocab_n_tokens(vocab);
     final maskToken = llama_vocab_mask(vocab);
+    final architecture = _getModelMetadataValue(
+      modelHandle,
+      'general.architecture',
+    );
     return decisionModelUnsupportedReason(
-      architecture: _getModelMetadataValue(modelHandle, 'general.architecture'),
+      architecture: architecture,
+      decisionType: _getModelMetadataValue(
+        modelHandle,
+        '$architecture.decision.type',
+      ),
       vocabSize: vocabSize,
       clsToken: llama_vocab_bos(vocab),
       sepToken: llama_vocab_sep(vocab),

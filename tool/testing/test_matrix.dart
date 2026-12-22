@@ -1066,6 +1066,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'safetensors reader, or llama.cpp encoder changes.',
   ),
   TestMatrixRow(
+    id: 'lfm3-d1-decision-smoke',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'LFM3 d1 text decision GGUFs on macOS CPU and Metal: exact input '
+        'tokens, chosen answers and scores, probability error at most 1e-5 '
+        'against the same llama.cpp backend, and one pass per question',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'lfm3-d1-decision-smoke --model-path <d1.gguf> --backend <cpu|metal>',
+    useWhen:
+        'Single-GGUF decision loading, prompts, answer calibration or native '
+        'decision logits change.',
+  ),
+  TestMatrixRow(
     id: 'decision-model-web-smoke',
     tier: 'targeted',
     mode: 'local-only',

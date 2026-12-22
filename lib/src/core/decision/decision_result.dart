@@ -12,19 +12,19 @@ sealed class DecisionAnswer {
 
   /// How sure the model is of this answer, from 0 (unsure) to 1 (certain).
   ///
-  /// For choice and score answers it is one minus the entropy of the
-  /// probabilities over its maximum; for yes/no answers, `max(noul,
-  /// 1 - noul)`. Gate on it before acting on an answer.
+  /// Laya uses one minus normalized entropy for choice and score, and
+  /// `max(noul, 1 - noul)` for yes/no. LFM3 d1 uses the largest option
+  /// probability.
   final double confidence;
 
   /// Laya's action signal (`action.act_probability`): the probability of the
   /// act head's first action.
   ///
-  /// Laya documents that it carries no usable signal yet; gate on
-  /// [confidence] instead.
-  final double actProbability;
+  /// Null for models without an act head, including LFM3 d1. Laya documents
+  /// that its action signal carries no usable signal yet.
+  final double? actProbability;
 
-  /// Converts this answer to Laya's response format.
+  /// Converts this answer to its model family's response format.
   Map<String, Object?> toJson();
 
   Map<String, Object?> get _action => {'act_probability': actProbability};
@@ -57,12 +57,11 @@ final class ChoiceAnswer extends DecisionAnswer {
     'choice': choice,
     'probabilities': probabilities,
     'confidence': confidence,
-    'action': _action,
+    if (actProbability != null) 'action': _action,
   };
 }
 
-/// Rating answer to a [ScoreQuestion]: the expected level and the
-/// probability of each.
+/// Rating answer to a [ScoreQuestion] with the probability of each level.
 final class ScoreAnswer extends DecisionAnswer {
   /// Creates a score answer.
   ScoreAnswer({
@@ -75,8 +74,8 @@ final class ScoreAnswer extends DecisionAnswer {
        probabilities = Map.unmodifiable(probabilities),
        super._();
 
-  /// The rating: the expected level, the probability-weighted mean of the
-  /// level indices, so it can fall between levels.
+  /// Laya reports the probability-weighted mean level. LFM3 d1 reports the
+  /// median level, the first whose cumulative probability reaches one half.
   final double score;
 
   /// The level descriptions ("legend") keyed `'0'`, `'1'`, and so on.
@@ -110,7 +109,7 @@ final class ScoreAnswer extends DecisionAnswer {
     'legend': legend,
     'probabilities': probabilities,
     'confidence': confidence,
-    'action': _action,
+    if (actProbability != null) 'action': _action,
   };
 }
 
@@ -128,6 +127,11 @@ final class NoulAnswer extends DecisionAnswer {
   /// (Jev's "noul").
   final double noul;
 
+  /// For LFM3 d1, Dart computes `max(noul, 1 - noul)`. llama.cpp's
+  /// `/v1/systemone` response omits confidence for this answer.
+  @override
+  double get confidence => super.confidence;
+
   @override
   DecisionQuestionType get type => DecisionQuestionType.noul;
 
@@ -135,8 +139,8 @@ final class NoulAnswer extends DecisionAnswer {
   Map<String, Object?> toJson() => {
     'type': type.name,
     'noul': noul,
-    'confidence': confidence,
-    'action': _action,
+    if (actProbability != null) 'confidence': confidence,
+    if (actProbability != null) 'action': _action,
   };
 }
 
@@ -173,7 +177,7 @@ class DecisionResult {
   }) : answers = Map.unmodifiable(answers),
        questions = questions == null ? null : Map.unmodifiable(questions);
 
-  /// Model name reported in the response.
+  /// `laya-rl-agent` for Laya, or the GGUF name for a single-GGUF model.
   final String model;
 
   /// Answers by question id, in question order.
@@ -199,7 +203,7 @@ class DecisionResult {
   /// The yes/no answers ([NoulAnswer]s) in [answers], in question order.
   Map<String, NoulAnswer> get nouls => _answersOf<NoulAnswer>();
 
-  /// Converts this result to Laya's `{model, answers, usage}` response format.
+  /// Converts this result to its family's `{model, answers, usage}` response.
   Map<String, Object?> toJson() => {
     'model': model,
     'answers': {

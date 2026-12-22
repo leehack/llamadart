@@ -236,12 +236,17 @@ final class DecisionParity {
       expected['confidence'],
       probTolerance,
     );
-    within(
-      'act_probability',
-      actual.actProbability,
-      (expected['action'] as Map)['act_probability'],
-      probTolerance,
-    );
+    final actProbability = actual.actProbability;
+    if (actProbability == null) {
+      failures.add('${row.id}: missing act_probability for a Laya answer');
+    } else {
+      within(
+        'act_probability',
+        actProbability,
+        (expected['action'] as Map)['act_probability'],
+        probTolerance,
+      );
+    }
     switch (actual) {
       case ChoiceAnswer(:final choice, probabilities: final values):
         probabilities(values);

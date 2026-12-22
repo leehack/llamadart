@@ -103,7 +103,10 @@ String _formatProbabilities(
 }
 
 String _formatConfidence(DecisionAnswer answer) =>
-    '  confidence ${_fixed(answer.confidence)}, '
-    'actProbability ${_fixed(answer.actProbability)}';
+    '  confidence ${_fixed(answer.confidence)}'
+    '${switch (answer.actProbability) {
+      final value? => ', actProbability ${_fixed(value)}',
+      null => '',
+    }}';
 
 String _fixed(double value) => value.toStringAsFixed(4);

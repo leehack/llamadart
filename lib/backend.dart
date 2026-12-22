@@ -38,6 +38,8 @@ export 'src/backends/backend.dart'
         BackendDecision,
         BackendDecisionCapabilities,
         BackendDecisionHeadInfo,
+        BackendDecisionLogits,
+        BackendDecisionLogitsInfo,
         BackendDecisionOutput,
         BackendDecisionSequence,
         BackendDeferredEngineCreation,

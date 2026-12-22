@@ -3,7 +3,8 @@ name: llamadart-decision-models
 description: >-
   Use when classifying, routing or rating input with llamadart without
   generating text: loading a Laya-style decision model (ModernBERT GGUF plus a
-  .safetensors head) with DecisionEngine, asking typed choice, score or yes/no
+  .safetensors head) or an LFM3 d1 decision GGUF with DecisionEngine, asking
+  typed choice, score or yes/no
   questions with DecisionKey, gating on confidence, scoring option letters
   with engine.scoreNextToken on an instruction model, or fine-tuning and
   shipping a custom decision head.
@@ -22,16 +23,23 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
 - criteria: a question's options (labels, ordered levels, or yes/no
   descriptions).
 - choice: pick one option. score: rate on ordered levels; the answer is the
-  expected level. noul: yes/no; the answer is the probability of true.
+  expected level for Laya or the median level for LFM3 d1. noul: yes/no;
+  the answer is the probability of true.
 - confidence: how sure the model is, 0 to 1. actProbability: Laya's action
-  signal, documented as carrying no usable signal yet.
+  signal. It is null for LFM3 d1 and omitted from that family's JSON.
 
 ## Guidelines
 
 - `DecisionEngine` answers typed questions about a state in one encoder pass
-  per question, with no text generation. It needs a ModernBERT
+  per question, with no text generation. Laya needs a ModernBERT
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
+- Load LFM3 d1 with `DecisionEngine.load(DecisionModel.gguf(source))` on
+  native llama.cpp. It reads one text question per pass, including in batch
+  and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
+  2048-token default. Check `decisions.info.family` for the model family.
+  Use finite numbers in JSON state and option descriptions. The GGUF needs
+  the System One template shared by the qualified text checkpoints.
 - Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they
   reject generation and next-token scoring with `LlamaUnsupportedException`;
   embeddings require at least two tokens per input.

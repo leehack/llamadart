@@ -121,7 +121,7 @@ export 'src/core/decision/decision_engine.dart'
         DecisionCompletion,
         DecisionCompletionState;
 export 'src/core/decision/decision_model.dart';
-export 'src/core/decision/decision_model_params.dart';
+export 'src/core/decision/decision_model_params.dart' show DecisionModelParams;
 export 'src/core/decision/decision_key.dart';
 export 'src/core/decision/decision_question.dart';
 export 'src/core/decision/decision_result.dart';

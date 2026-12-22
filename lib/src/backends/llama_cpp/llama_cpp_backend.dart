@@ -62,6 +62,7 @@ class NativeLlamaBackend
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
+        BackendDecisionLogits,
         BackendGenerationCapabilitiesSupport,
         BackendVideoRuntimeSupport,
         BackendGpuMemoryFitReporting,
@@ -2107,6 +2108,43 @@ class NativeLlamaBackend
     throw LlamaStateException(
       'Unknown response during generation capability probe',
     );
+  }
+
+  @override
+  Future<BackendDecisionLogitsInfo> decisionLogitsInfo(
+    int contextHandle,
+  ) async {
+    await _ensureIsolate();
+    final port = _openResponsePort();
+    _dispatchRequest(
+      port,
+      DecisionLogitsInfoRequest(contextHandle, port.sendPort),
+    );
+    final response = await _receiveResponse(port);
+    if (response is DecisionLogitsInfoResponse) return response.info;
+    throw _unexpectedDecisionResponse(response, 'logits probe');
+  }
+
+  @override
+  Future<Float32List> decisionLogits(
+    int contextHandle,
+    Int32List promptTokens,
+    Int32List labelTokens,
+  ) async {
+    await _ensureIsolate();
+    final port = _openResponsePort();
+    _dispatchRequest(
+      port,
+      DecisionLogitsRequest(
+        contextHandle,
+        promptTokens,
+        labelTokens,
+        port.sendPort,
+      ),
+    );
+    final response = await _receiveResponse(port);
+    if (response is DecisionLogitsResponse) return response.logits;
+    throw _unexpectedDecisionResponse(response, 'logits evaluation');
   }
 
   @override

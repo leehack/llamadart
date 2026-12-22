@@ -1,7 +1,8 @@
 /// Encodes [value] exactly as Python's
-/// `json.dumps(value, ensure_ascii=ensureAscii)` does with default settings.
+/// `json.dumps` does with the given formatting options.
 ///
-/// Separators are `, ` and `: `. Doubles use Python's `repr` (`1.0`, `1e-05`,
+/// Separators default to `, ` and `: ` for compact output or `,` and `: `
+/// with nonnegative [indent]. Doubles use Python's `repr` (`1.0`, `1e-05`,
 /// `1e+16`), and `NaN`, `Infinity` and `-Infinity` are written bare, as
 /// `allow_nan=True` does. Map keys must be [String].
 ///
@@ -12,52 +13,82 @@
 /// On the web, integral doubles are integers, so `1.0` encodes as `1` there.
 ///
 /// Throws [ArgumentError] for any other value or key type.
-String pythonJsonDumps(Object? value, {bool ensureAscii = false}) {
+String pythonJsonDumps(
+  Object? value, {
+  bool ensureAscii = false,
+  int indent = -1,
+}) {
   final out = StringBuffer();
-  _writeValue(out, value, ensureAscii);
-  return out.toString();
-}
+  final separator = indent < 0 ? ', ' : ',';
 
-void _writeValue(StringBuffer out, Object? value, bool ensureAscii) {
-  switch (value) {
-    case null:
-      out.write('null');
-    case bool():
-      out.write(value ? 'true' : 'false');
-    case int():
-      out.write(value);
-    case double():
-      out.write(_floatRepr(value));
-    case String():
-      _writeString(out, value, ensureAscii);
-    case List():
-      out.write('[');
-      for (var i = 0; i < value.length; i++) {
-        if (i > 0) out.write(', ');
-        _writeValue(out, value[i], ensureAscii);
-      }
-      out.write(']');
-    case Map():
-      out.write('{');
-      var first = true;
-      for (final MapEntry(:key, value: item) in value.entries) {
-        if (!first) out.write(', ');
-        first = false;
-        if (key is! String) {
-          throw ArgumentError.value(key, 'key', 'Map keys must be String');
-        }
-        _writeString(out, key, ensureAscii);
-        out.write(': ');
-        _writeValue(out, item, ensureAscii);
-      }
-      out.write('}');
-    default:
-      throw ArgumentError.value(
-        value,
-        'value',
-        'Object of type ${value.runtimeType} is not JSON serializable',
-      );
+  void lineBreak(int depth) {
+    if (indent < 0) return;
+    out.write('\n');
+    out.write(' ' * (indent * depth));
   }
+
+  void writeItems<T>(
+    String open,
+    String close,
+    Iterable<T> items,
+    int depth,
+    void Function(T) writeItem,
+  ) {
+    out.write(open);
+    if (items.isNotEmpty) {
+      var first = true;
+      for (final item in items) {
+        if (!first) out.write(separator);
+        first = false;
+        lineBreak(depth + 1);
+        writeItem(item);
+      }
+      lineBreak(depth);
+    }
+    out.write(close);
+  }
+
+  void writeValue(Object? value, int depth) {
+    switch (value) {
+      case null:
+        out.write('null');
+      case bool():
+        out.write(value ? 'true' : 'false');
+      case int():
+        out.write(value);
+      case double():
+        out.write(_floatRepr(value));
+      case String():
+        _writeString(out, value, ensureAscii);
+      case List():
+        writeItems(
+          '[',
+          ']',
+          value,
+          depth,
+          (item) => writeValue(item, depth + 1),
+        );
+      case Map():
+        writeItems('{', '}', value.entries, depth, (entry) {
+          final MapEntry(:key, value: item) = entry;
+          if (key is! String) {
+            throw ArgumentError.value(key, 'key', 'Map keys must be String');
+          }
+          _writeString(out, key, ensureAscii);
+          out.write(': ');
+          writeValue(item, depth + 1);
+        });
+      default:
+        throw ArgumentError.value(
+          value,
+          'value',
+          'Object of type ${value.runtimeType} is not JSON serializable',
+        );
+    }
+  }
+
+  writeValue(value, 0);
+  return out.toString();
 }
 
 String _floatRepr(double value) {

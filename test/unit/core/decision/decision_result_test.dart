@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/decision/decision_result.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -21,6 +23,52 @@ void main() {
 
   NoulAnswer noul() =>
       NoulAnswer(noul: 0.2, confidence: 0.8, actProbability: 0.75);
+
+  const choiceJson =
+      '{"type":"choice","choice":"billing","probabilities":'
+      '{"billing":0.75,"other":0.25},"confidence":0.19,'
+      '"action":{"act_probability":0.98}}';
+  const scoreJson =
+      '{"type":"score","score":1.25,"legend":{"0":"low","1":"mid","2":2},'
+      '"probabilities":{"0":0.25,"1":0.25,"2":0.5},"confidence":0.05,'
+      '"action":{"act_probability":0.5}}';
+  const noulJson =
+      '{"type":"noul","noul":0.2,"confidence":0.8,'
+      '"action":{"act_probability":0.75}}';
+
+  test('preserves Laya answer JSON byte for byte', () {
+    expect(jsonEncode(choice().toJson()), choiceJson);
+    expect(jsonEncode(score().toJson()), scoreJson);
+    expect(jsonEncode(noul().toJson()), noulJson);
+  });
+
+  test('serializes each d1 answer without action and omits noul confidence', () {
+    final choice = ChoiceAnswer(
+      choice: 'a',
+      probabilities: {'a': 0.75, 'b': 0.25},
+      confidence: 0.75,
+      actProbability: null,
+    );
+    final score = ScoreAnswer(
+      score: 1,
+      legend: {'0': 'low', '1': 'high'},
+      probabilities: {'0': 0.25, '1': 0.75},
+      confidence: 0.75,
+      actProbability: null,
+    );
+    final noul = NoulAnswer(noul: 0.2, confidence: 0.8, actProbability: null);
+    expect(
+      jsonEncode(choice.toJson()),
+      '{"type":"choice","choice":"a","probabilities":{"a":0.75,"b":0.25},"confidence":0.75}',
+    );
+    expect(
+      jsonEncode(score.toJson()),
+      '{"type":"score","score":${jsonEncode(1.0)},"legend":{"0":"low","1":"high"},'
+      '"probabilities":{"0":0.25,"1":0.75},"confidence":0.75}',
+    );
+    expect(jsonEncode(noul.toJson()), '{"type":"noul","noul":0.2}');
+    expect(noul.confidence, 0.8);
+  });
 
   group('answers', () {
     test('serialize to the Laya answer shapes', () {
@@ -127,6 +175,15 @@ void main() {
       },
       usage: const DecisionUsage(inputTokens: 300, outputTokens: 0),
     );
+
+    test('preserves Laya response JSON byte for byte', () {
+      expect(
+        jsonEncode(result().toJson()),
+        '{"model":"laya-rl-agent","answers":{"refund":$noulJson,'
+        '"department":$choiceJson,"urgency":$scoreJson,"churn":$noulJson},'
+        '"usage":{"input_tokens":300,"output_tokens":0}}',
+      );
+    });
 
     test('serializes to the Laya response shape', () {
       final json = result().toJson();

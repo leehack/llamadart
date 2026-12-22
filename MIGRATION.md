@@ -2,6 +2,17 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.35.x` -> `0.36.0`: decision models in one GGUF
+
+- `DecisionAnswer.actProbability` and `ChoiceOf.actProbability` are now
+  `double?`. Laya always supplies the value. Handle null or use `!` where
+  you know the model has an act head.
+- `DecisionModel.head` is now `ModelSource?`. It is null for
+  `DecisionModel.gguf`. The encoder-plus-head constructor still requires a
+  non-null head.
+- `toJson()` omits `action` when there is no act head. Laya's JSON keeps the
+  same fields and key order.
+
 ## `0.34.x` -> `0.35.0`: Apple companions and llama.cpp state files
 
 - Upgrade core and any installed Apple SwiftPM companions together. The
