@@ -187,11 +187,12 @@ never falls back to another device:
 
 - `cpu` loads no GPU layers and, on llama.cpp, only the CPU module.
 - `gpu` on llama.cpp needs a GPU module and device for `preferredBackend`, and
-  uses Vulkan on Android. Android Vulkan is experimental and fails on some
+  uses Vulkan on Android when `preferredBackend` is `auto`. Android Vulkan
+  is experimental and fails on some
   devices; keep `auto` or `cpu` there unless you have validated your target
   devices
   ([known limitations](../platforms/known-platform-issues)). On
-  an iOS simulator it throws, since the simulator GPU reports
+  an iOS simulator a local GPU load throws, since the simulator GPU reports
   `MTLGPUFamilyApple2` and llama.cpp's Metal kernels need
   `MTLGPUFamilyApple7`
   ([#950](https://github.com/leehack/llamadart/issues/950)); use `auto` or
@@ -199,7 +200,7 @@ never falls back to another device:
   GPU `preferredBackend` such as `GpuBackend.metal` loads on the CPU and logs a
   warning on a simulator. On macOS x86_64 it uses Metal, which returns
   garbled output on Intel Macs with AMD GPUs ([#1597](https://github.com/leehack/llamadart/issues/1597));
-  there an explicit GPU `preferredBackend` other than Metal, such as
+  there an explicit local GPU `preferredBackend` other than Metal, such as
   `GpuBackend.vulkan`, under `ComputeDevice.auto` also loads its GPU layers on
   Metal and logs a warning. On
   the Web it needs a WebGPU adapter and a bridge that loads GPU layers. On
@@ -210,6 +211,46 @@ never falls back to another device:
   with `hexagon` bundled and extracted `ModelParams.hexagonAssetsDir`).
   On Linux x64 it selects experimental OpenVINO for GGUF. Unavailable
   platforms, devices and bundles throw `LlamaUnsupportedException`.
+
+### Experimental remote RPC offload
+
+`GpuBackend.rpc` selects registered ggml RPC devices for native llama.cpp.
+Web and LiteRT-LM reject the selection with `LlamaUnsupportedException`.
+Android's default `GpuBackend.auto` still selects the CPU.
+
+1. Build `libggml-rpc` and `ggml-rpc-server` from the exact llama.cpp
+   revision used by your installed llamadart-native runtime. The module,
+   workers, and llama.cpp core must match versions. Load the module against
+   the same ggml library image used by llamadart. The native bundle does not
+   ship this module. For a consolidated macOS build, the module must link
+   to the bundle's `libllamadart.dylib`.
+2. Start the workers. For a worker on the app host, bind it to loopback
+   (`ggml-rpc-server -H 127.0.0.1 -p 50052`). Traffic is unencrypted and
+   unauthenticated. Use a trusted private network for a remote worker.
+3. In the host application, call `ggml_backend_load` for the module, find
+   the `RPC` registry with `ggml_backend_reg_by_name`, and resolve
+   `ggml_backend_rpc_add_server` with `ggml_backend_reg_get_proc_address`.
+   Call the function for each worker endpoint and register each returned
+   registry with `ggml_backend_register`. Finish registration before any
+   model load or device enumeration. The native registry is process-wide
+   and concurrent registration is unsafe.
+4. Load with `ModelParams(preferredBackend: GpuBackend.rpc)`. A missing
+   registered worker device throws `LlamaUnsupportedException` before
+   the model loads. For example, with two registered RPC devices, use
+   `gpuDevices: [0, 1], tensorSplit: [0.5, 0.5]` for an equal layer split.
+   Indices follow device registration order and refer only to RPC devices.
+
+`listGpuDevices()` includes registered RPC devices and reports their memory
+fields as zero. Use `listGpuDevices(probeBackends: [GpuBackend.rpc])` to
+query live memory. This contacts every registered RPC worker. `getVramInfo()`
+reports local device memory. A model load can still contact registered
+workers under `auto`, including during native selection, device property
+queries and Linux or Windows `gpuMemoryFit`.
+
+If a worker drops during an RPC, the native runtime aborts the whole app.
+A stalled worker can block cancellation, disposal and exit indefinitely
+because RPC has no timeout. Finish or cancel requests and await engine
+disposal before stopping workers. Android has not been verified on a device.
 
 ### OpenVINO NPU on Linux x64
 

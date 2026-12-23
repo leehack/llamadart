@@ -152,8 +152,9 @@ class ModelParams {
   ///   [maxGpuLayers].
   /// - [ComputeDevice.gpu] on llama.cpp needs a GPU module and device for
   ///   [preferredBackend] (Vulkan on Android when it is [GpuBackend.auto]),
-  ///   and on the Web an active WebGPU runtime. It always throws on an iOS
-  ///   simulator. LiteRT-LM needs its GPU backend on this platform, and on
+  ///   and on the Web an active WebGPU runtime. On an iOS simulator it
+  ///   requires explicit [GpuBackend.rpc] with registered RPC devices.
+  ///   LiteRT-LM needs its GPU backend on this platform, and on
   ///   the Web a WebGPU adapter.
   /// - [ComputeDevice.npu] selects Android arm64 NPU execution: LiteRT-LM on
   ///   Android arm64, or opt-in experimental llama.cpp Qualcomm Hexagon HTP on
@@ -197,8 +198,11 @@ class ModelParams {
   /// (https://github.com/leehack/llamadart/issues/950). [GpuBackend.auto]
   /// and an explicit GPU backend such as [GpuBackend.metal] load the model on
   /// the CPU with 0 GPU layers there; an explicit backend logs a
-  /// `LlamaLogLevel.warn` record. With [device] set to [ComputeDevice.gpu] the
-  /// load throws instead.
+  /// `LlamaLogLevel.warn` record. With [device] set to [ComputeDevice.gpu]
+  /// the load throws unless it explicitly selects [GpuBackend.rpc].
+  ///
+  /// Experimental [GpuBackend.rpc] uses caller-registered RPC devices on
+  /// native llama.cpp. A load without a registered RPC device throws.
   final GpuBackend preferredBackend;
 
   /// Preferred LiteRT-LM runtime backend for `.litertlm` models.
@@ -313,6 +317,8 @@ class ModelParams {
   /// for an index this host does not have and when the backend's module or
   /// devices are unavailable, instead of loading on other devices; the Web
   /// and LiteRT-LM reject any list.
+  /// For [GpuBackend.rpc], these are indices within the registered RPC
+  /// devices, in registry order.
   final List<int>? gpuDevices;
 
   /// The share of the model each GPU holds (`llama_model_params.tensor_split`),
@@ -329,6 +335,9 @@ class ModelParams {
   /// offloads nothing. Native llama.cpp throws `LlamaUnsupportedException`
   /// before the model loads when the length differs from the number of
   /// devices the load uses; the Web and LiteRT-LM reject any list.
+  /// For [GpuBackend.rpc], proportions correspond to the selected RPC
+  /// devices in the same order as [gpuDevices], or to all RPC devices in
+  /// registry order when [gpuDevices] is omitted.
   final List<double>? tensorSplit;
 
   /// Initial LoRA adapters to load along with the model.

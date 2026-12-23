@@ -15,6 +15,30 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/validation/hexagon.dart' as hexagon;
 
 void main() {
+  test('RPC smoke builds the pinned worker before testing offload', () async {
+    final result = await runLocalE2e(
+      [
+        '--scenario',
+        'rpc-offload-smoke',
+        '--model-path',
+        '/models/stories15M.gguf',
+        '--dry-run',
+      ],
+      projectRoot: '/repo',
+      environment: {'LLAMADART_LLAMA_CPP_SRC': '/llama.cpp'},
+      displayShell: LocalE2eDisplayShell.posix,
+    );
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      stringContainsInOrder([
+        'build_llama_cpp_rpc_smoke.sh /llama.cpp /repo/.dart_tool/rpc-smoke',
+        'LLAMADART_RPC_MODEL=/models/stories15M.gguf',
+        '--run-skipped -t local-only test/e2e/backends/llama_cpp_rpc_e2e_test.dart',
+      ]),
+    );
+  });
+
   group('web-safari-cache-warm-reload URL policy', () {
     const publicUrl = 'https://example.com/model.gguf';
     const hf = 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main';

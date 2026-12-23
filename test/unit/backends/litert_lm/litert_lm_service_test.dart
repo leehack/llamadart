@@ -3579,6 +3579,26 @@ void main() {
     }
   });
 
+  for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
+    test('native LiteRT-LM rejects RPC with device ${device.name}', () async {
+      final service = LiteRtLmService();
+      addTearDown(service.dispose);
+      final params = ModelParams(
+        device: device,
+        preferredBackend: GpuBackend.rpc,
+      );
+      final unsupported = isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains('GpuBackend.rpc'),
+      );
+      await expectLater(
+        service.loadModel('unused.litertlm', params),
+        throwsA(unsupported),
+      );
+    });
+  }
+
   test('resolves LiteRT-LM backend preference from model params', () async {
     final service = LiteRtLmService();
     final throwsUnavailableGpu = liteRtLmGateAbi() == Abi.macosX64

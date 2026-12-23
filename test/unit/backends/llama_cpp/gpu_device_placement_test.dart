@@ -68,11 +68,22 @@ void main() {
       0x5000,
       type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_ACCEL.value,
     );
+    final rpc0 = withAddress('RPC0', 'RPC', 0x6000);
+    final rpc1 = withAddress('RPC1', 'RPC', 0x7000);
     final none = ModelSplitMode.none.llamaCppValue;
     final layer = ModelSplitMode.layer.llamaCppValue;
 
     for (final (label, registered, listed, mode, mainGpu, target, projector)
         in [
+          (
+            'RPC pinning follows the load',
+            [_host, cuda0, rpc0, rpc1],
+            [rpc0, rpc1],
+            none,
+            1,
+            rpc1,
+            rpc1,
+          ),
           (
             'HTP0 first',
             [_host, htp, cuda0, cuda1],
@@ -221,6 +232,48 @@ void main() {
         message,
       ),
     ),
+  );
+
+  test('auto placement keeps Metal indices when RPC is registered', () {
+    final metal = _device('MTL0', 'MTL');
+    final rpc = _device('RPC0', 'RPC');
+    for (final params in [
+      const ModelParams(gpuDevices: [0]),
+      const ModelParams(tensorSplit: [1]),
+    ]) {
+      expect(
+        resolve(
+          params,
+          backend: GpuBackend.auto,
+          registered: [rpc, metal],
+        )?.devices,
+        [metal],
+      );
+    }
+  });
+
+  test(
+    'explicit RPC placement preserves registration and caller split order',
+    () {
+      final rpc0 = _device('RPC0', 'RPC');
+      final rpc1 = _device('RPC1', 'RPC[127.0.0.1:50053]');
+      final registered = [rpc0, _cuda0, rpc1];
+      expect(
+        resolve(
+          const ModelParams(gpuDevices: [1]),
+          backend: GpuBackend.rpc,
+          registered: registered,
+        )?.devices,
+        [rpc1],
+      );
+      final split = resolve(
+        const ModelParams(gpuDevices: [1, 0], tensorSplit: [0.3, 0.7]),
+        backend: GpuBackend.rpc,
+        registered: registered,
+      );
+      expect(split?.devices, [rpc1, rpc0]);
+      expect(split?.tensorSplit, [0.3, 0.7]);
+    },
   );
 
   test('offload devices are numbered per backend as listGpuDevices does', () {

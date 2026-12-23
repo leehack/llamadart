@@ -2562,6 +2562,9 @@ String _liteRtLmWebBackendForGpuPreference(GpuBackend backend) {
     GpuBackend.cuda ||
     GpuBackend.opencl ||
     GpuBackend.hip => 'gpu',
+    GpuBackend.rpc => throw LlamaUnsupportedException(
+      rpcBackendNativeOnlyMessage,
+    ),
   };
 }
 

@@ -58,6 +58,45 @@ JSObject _retiredBridgeMetadata() => JSObject()
       'core_retired;core_retired_threads_unavailable'.toJS;
 
 void main() {
+  for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
+    test(
+      'RPC WebGPU load and preflight refuse device ${device.name}',
+      () async {
+        final backend = WebGpuLlamaBackend();
+        final engine = LlamaEngine(WebAutoBackend(webBackend: backend));
+        addTearDown(engine.dispose);
+        final model = LlamaModel(
+          ModelSource.parse('https://example.invalid/model.gguf'),
+        );
+        final params = ModelParams(
+          device: device,
+          preferredBackend: GpuBackend.rpc,
+        );
+        final unsupported = isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('GpuBackend.rpc'),
+        );
+        final report = await engine.checkLoad(model, params: params);
+        expect(report.status, LlamaLoadCheckStatus.unsupported);
+        expect(report.error, unsupported);
+        await expectLater(
+          engine.setModel(model, params: params),
+          throwsA(unsupported),
+        );
+        await expectLater(
+          Future.sync(
+            () => backend.modelLoadFromUrl(
+              'https://example.invalid/model.gguf',
+              params,
+            ),
+          ),
+          throwsA(unsupported),
+        );
+      },
+    );
+  }
+
   group('WebGpuLlamaBackend Unit', () {
     late JSObject bridge;
     late WebGpuLlamaBackend backend;

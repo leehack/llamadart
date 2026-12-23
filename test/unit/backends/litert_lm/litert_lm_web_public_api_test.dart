@@ -7,6 +7,41 @@ import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
 void main() {
+  for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
+    test('LiteRT-LM Web rejects RPC with device ${device.name}', () async {
+      final backend = LiteRtLmBackend();
+      addTearDown(backend.dispose);
+      final engine = LlamaEngine(LlamaBackend.withTextHistory());
+      addTearDown(engine.dispose);
+      final model = LlamaModel(
+        ModelSource.parse('https://example.invalid/model.litertlm'),
+      );
+      final params = ModelParams(
+        device: device,
+        preferredBackend: GpuBackend.rpc,
+      );
+      final unsupported = isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains('GpuBackend.rpc'),
+      );
+      final report = await engine.checkLoad(model, params: params);
+      expect(report.status, LlamaLoadCheckStatus.unsupported);
+      expect(report.error, unsupported);
+      await expectLater(
+        engine.setModel(model, params: params),
+        throwsA(unsupported),
+      );
+      await expectLater(
+        backend.modelLoadFromUrl(
+          'https://example.invalid/model.litertlm',
+          params,
+        ),
+        throwsA(unsupported),
+      );
+    });
+  }
+
   test('the model-free NPU dispatch probe is safe on web', () async {
     final report = await probeLiteRtLmNpuDispatch();
     expect(report.status, LiteRtLmNpuDispatchStatus.unsupportedPlatform);

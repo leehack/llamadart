@@ -1016,6 +1016,53 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'rpc-offload-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Verify single and split llama.cpp RPC offload on loopback.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        final buildDir = p.absolute(
+          context.projectRoot,
+          context.environment['LLAMADART_RPC_BUILD_DIR'] ??
+              '.dart_tool/rpc-smoke',
+        );
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: [
+              'tool/testing/build_llama_cpp_rpc_smoke.sh',
+              context.environment['LLAMADART_LLAMA_CPP_SRC'] ?? '',
+              buildDir,
+            ],
+            description: 'Build the pinned RPC module and CPU worker',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '-p',
+              'vm',
+              '--reporter',
+              'expanded',
+              '--run-skipped',
+              '-t',
+              'local-only',
+              'test/e2e/backends/llama_cpp_rpc_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_RPC_BUILD_DIR': buildDir,
+              if (context.modelPath != null)
+                'LLAMADART_RPC_MODEL': context.modelPath!,
+            },
+            isolateSystemTemp: true,
+            description: 'Verify worker traffic and greedy output parity',
+          ),
+        ];
+      },
+    ),
+    LocalE2eScenario(
       name: 'gguf-stop-sequences',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description: 'Verify public GGUF caller stop suppression and recovery.',

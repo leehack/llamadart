@@ -3318,6 +3318,8 @@ class LiteRtLmService {
       case GpuBackend.opencl:
       case GpuBackend.hip:
         return liteRtLmGpuBackend;
+      case GpuBackend.rpc:
+        throw LlamaUnsupportedException(rpcBackendNativeOnlyMessage);
     }
   }
 

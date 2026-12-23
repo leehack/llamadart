@@ -125,6 +125,8 @@ class BackendUtils {
         return lower.contains('cuda');
       case GpuBackend.blas:
         return lower.contains('blas');
+      case GpuBackend.rpc:
+        return RegExp(r'\brpc\b').hasMatch(lower);
       case GpuBackend.cpu:
         return lower.contains('cpu') || lower.contains('llvm');
       case GpuBackend.auto:
@@ -174,6 +176,9 @@ class BackendUtils {
     }
     if (_containsBackendMarker(text, GpuBackend.blas)) {
       backends.add(GpuBackend.blas);
+    }
+    if (_containsBackendMarker(text, GpuBackend.rpc)) {
+      backends.add(GpuBackend.rpc);
     }
     if (_containsBackendMarker(text, GpuBackend.cpu)) {
       backends.add(GpuBackend.cpu);

@@ -3,6 +3,35 @@ import 'package:llamadart/src/core/models/inference/model_params_runtime_support
 import 'package:test/test.dart';
 
 void main() {
+  for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
+    test(
+      'RPC is unsupported outside native llama.cpp with device ${device.name}',
+      () {
+        final params = ModelParams(
+          device: device,
+          preferredBackend: GpuBackend.rpc,
+        );
+        checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: false);
+        for (final (runtime, web) in [
+          (LlamaRuntime.llamaCpp, true),
+          (LlamaRuntime.liteRtLm, true),
+          (LlamaRuntime.liteRtLm, false),
+        ]) {
+          expect(
+            () => checkModelParamsSupportedBy(params, runtime, web: web),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('GpuBackend.rpc'),
+              ),
+            ),
+          );
+        }
+      },
+    );
+  }
+
   const liteRtLmFields = ModelParams(
     liteRtLmBackend: LiteRtLmBackendPreference.cpu,
     liteRtLmActivationDataType: LiteRtLmActivationDataType.float16,
