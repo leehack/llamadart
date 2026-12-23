@@ -66,19 +66,21 @@ void main() {
     addTearDown(source.close);
     final (outer, parent) = requestOf(() => source.stream);
     final subscription = outer.listen(null);
-    late bool Function() inner;
-    cancellation.inherit(parent, () {
-      final (stream, isCancelled) = request();
-      stream.listen(null);
-      inner = isCancelled;
-    });
-    final (outside, outsideCancelled) = request();
+    final (inner, child) = cancellation.inherit(
+      parent,
+      () => requestOf(() => Stream<int>.value(1)),
+    );
+    inner.listen(null);
+    final (outside, other) = requestOf(() => Stream<int>.value(2));
     outside.listen(null);
 
-    expect(inner(), isFalse);
+    expect(child.isCancelled(), isFalse);
+    expect(child.subscriptionCancelled, isFalse);
     await subscription.cancel();
-    expect(inner(), isTrue);
-    expect(outsideCancelled(), isFalse);
+    expect(child.isCancelled(), isTrue);
+    expect(child.subscriptionCancelled, isTrue);
+    expect(other.isCancelled(), isFalse);
+    expect(other.subscriptionCancelled, isFalse);
   });
 
   test('a subscription cancel runs the request stops once and waits for '
@@ -177,6 +179,7 @@ void main() {
     cancellation.cancel();
 
     expect(made.isCancelled(), isTrue);
+    expect(made.subscriptionCancelled, isFalse);
     expect(stops, 0);
   });
 
