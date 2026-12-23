@@ -4546,9 +4546,14 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
     if (runtime == LlamaRuntime.liteRtLm) {
       throw LlamaUnsupportedException(
-        'Video input is not consumable through llamadart on LiteRT-LM: the '
-        'runtime accepts no video input. Extract and send image frames '
-        'instead.',
+        const bool.fromEnvironment('dart.library.js_interop')
+            ? 'LiteRT-LM Web chat supports text only for user input. '
+                  'For video, use desktop llama.cpp with a vision projector '
+                  'and FFmpeg. To stay on Web, use the llama.cpp WebGPU bridge '
+                  'with a vision projector and send extracted image frames.'
+            : 'LiteRT-LM video input is not supported through llamadart. '
+                  'Extract image frames and send them in a chat message with '
+                  'a vision-capable LiteRT-LM bundle.',
       );
     }
     final candidate = backend;

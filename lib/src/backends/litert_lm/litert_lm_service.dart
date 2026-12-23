@@ -85,7 +85,8 @@ LiteRtLmVulkanAdapters _systemVulkanAdaptersProbe() =>
 bool _isLinuxAbi(Abi abi) => abi == Abi.linuxX64 || abi == Abi.linuxArm64;
 const String _liteRtLmVideoUnsupportedMessage =
     'LiteRT-LM video input is not supported through llamadart. '
-    'Extract and send image frames instead.';
+    'Extract image frames and send them in a chat message with a '
+    'vision-capable LiteRT-LM bundle.';
 
 // Hosts and accelerators where real-model JSON Schema runs passed; the others
 // stay refused until a run on that host passes.

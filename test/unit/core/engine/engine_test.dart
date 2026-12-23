@@ -3302,7 +3302,14 @@ void main() {
         'could not confirm',
       ),
       ('no probe', MockLlamaBackend.new, false, 'active backend'),
-      ('LiteRT-LM', LiteRtLmVideoMockBackend.new, false, 'LiteRT-LM'),
+      (
+        'LiteRT-LM',
+        LiteRtLmVideoMockBackend.new,
+        false,
+        const bool.fromEnvironment('dart.library.js_interop')
+            ? 'use the llama.cpp WebGPU bridge with a vision projector'
+            : 'send them in a chat message with a vision-capable LiteRT-LM bundle',
+      ),
       (
         'failing probe',
         () => VideoProbeMockBackend(videoProbeError: StateError('probe')),
