@@ -55,7 +55,7 @@ List<GgmlDeviceEntry> offloadDevicesOf(
 /// returns `null` when neither is set.
 ///
 /// [backend] is the load's effective backend; under [GpuBackend.auto] the
-/// only GPU backend with devices is used. Throws [LlamaUnsupportedException]
+/// only local GPU backend with devices is used. Throws [LlamaUnsupportedException]
 /// when no backend can be chosen, for an index this host does not have, for
 /// a split whose length differs from the number of devices, and for more
 /// devices than llama.cpp's [maxDevices].
@@ -77,12 +77,15 @@ GpuDevicePlacement? resolveGpuDevicePlacement(
 
   var placed = backend;
   if (placed == GpuBackend.auto) {
-    final backends = {
-      for (final device in registered)
-        if (!device.isNpuBackend &&
-            (device.type == _typeGpu || device.type == _typeIgpu))
-          backendOf(device.registry),
-    }..remove(GpuBackend.auto);
+    final backends =
+        {
+            for (final device in registered)
+              if (!device.isNpuBackend &&
+                  (device.type == _typeGpu || device.type == _typeIgpu))
+                backendOf(device.registry),
+          }
+          ..remove(GpuBackend.auto)
+          ..remove(GpuBackend.rpc);
     if (backends.length != 1) {
       throw LlamaUnsupportedException(
         backends.isEmpty

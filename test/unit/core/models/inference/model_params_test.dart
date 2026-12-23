@@ -12,6 +12,28 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'RPC params allow explicit placement and require a GPU device choice',
+    () {
+      const params = ModelParams(
+        preferredBackend: GpuBackend.rpc,
+        gpuDevices: [0, 1],
+        tensorSplit: [0.25, 0.75],
+      );
+      params.validate();
+      params.copyWith(device: ComputeDevice.gpu).validate();
+      for (final device in [ComputeDevice.cpu, ComputeDevice.npu]) {
+        expect(
+          () => ModelParams(
+            device: device,
+            preferredBackend: GpuBackend.rpc,
+          ).validate(),
+          throwsA(isA<LlamaArgumentException>()),
+        );
+      }
+    },
+  );
+
   test('ModelParams preserves all three JS-backed staging settings', () {
     const params = ModelParams();
     expect(params.jsBackedModelStaging, isNull);

@@ -1249,6 +1249,16 @@
     },
     {
       "surfaces": [
+        "matrix:Remote RPC offload (GpuBackend.rpc, experimental)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-rpc-offload",
+        "issue": "https://github.com/leehack/llamadart/issues/3310",
+        "reason": "VM and Chrome tests cover RPC selection, device enumeration and unsupported-runtime refusal. The local-only rpc-offload-smoke scenario uses version-matched loopback workers to verify data transfer, generation parity and two-worker placement. Validation packs do not provision caller-registered workers or qualify remote GPU hardware."
+      }
+    },
+    {
+      "surfaces": [
         "capability:LlamaEngineCapabilities.supportsConstrainedToolCalling"
       ],
       "exemption": {

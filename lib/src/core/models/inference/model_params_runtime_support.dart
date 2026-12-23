@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../engine/engine_observer.dart';
 import '../../exceptions.dart';
 import '../config/flash_attention.dart';
+import '../config/gpu_backend.dart';
 import '../config/kv_cache_type.dart';
 import 'model_params.dart';
 
@@ -20,6 +21,7 @@ List<String> modelParamsUnsupportedBy(
   LlamaRuntime.llamaCpp => [
     ..._liteRtLmOnlyFields(params),
     if (web) ...[
+      if (params.preferredBackend == GpuBackend.rpc) _rpcPreferenceField,
       ..._gpuDeviceFields(params),
       if (params.hexagonAssetsDir != null) 'hexagonAssetsDir',
       if (params.openVinoCacheDir != null) 'openVinoCacheDir',
@@ -37,6 +39,7 @@ List<String> modelParamsUnsupportedBy(
     ],
   ],
   LlamaRuntime.liteRtLm => [
+    if (params.preferredBackend == GpuBackend.rpc) _rpcPreferenceField,
     if (params.contextSize <= 0) 'contextSize=${params.contextSize}',
     if (params.gpuLayers > 0 && params.gpuLayers != ModelParams.maxGpuLayers)
       'gpuLayers=${params.gpuLayers}',
@@ -74,6 +77,13 @@ List<String> modelParamsUnsupportedBy(
     if (params.jsBackedModelStaging != null) 'jsBackedModelStaging',
   ],
 };
+
+const _rpcPreferenceField = 'preferredBackend=GpuBackend.rpc';
+
+/// Why the RPC selection is refused outside native llama.cpp.
+const rpcBackendNativeOnlyMessage =
+    'GpuBackend.rpc is experimental and requires native llama.cpp with '
+    'caller-registered ggml RPC devices.';
 
 List<String> _ropeOverrideFields(ModelParams params) => [
   if (params.ropeScalingType != null) 'ropeScalingType',
@@ -139,7 +149,7 @@ String unsupportedModelParamsMessage(
   required bool web,
 }) {
   final fields = unsupported.join(', ');
-  return switch ((runtime, web)) {
+  final message = switch ((runtime, web)) {
     (LlamaRuntime.llamaCpp, false) =>
       'llama.cpp does not apply these ModelParams natively: $fields. The '
           'liteRtLm* fields apply only to LiteRT-LM (.litertlm) models, and '
@@ -169,6 +179,9 @@ String unsupportedModelParamsMessage(
           'deprecated liteRtLmBackend for CPU/GPU selection, '
           'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp on WebGPU.',
   };
+  return unsupported.contains(_rpcPreferenceField)
+      ? '$message $rpcBackendNativeOnlyMessage'
+      : message;
 }
 
 /// The name of the type [params] was built with, as messages name it.

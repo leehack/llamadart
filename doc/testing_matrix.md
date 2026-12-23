@@ -530,6 +530,24 @@ pipe and the harness labels its receipt `simulated_file`.
 
 Real model checks are intentionally local-only and can use the unified runner.
 
+The local-only `rpc-offload-smoke` row builds the RPC module and two CPU workers
+from the pinned llama.cpp source with CMake and Ninja. On macOS or a Linux
+container, set
+`LLAMADART_LLAMA_CPP_SRC` to the clean source checkout at
+`7b923e60af99239b876f33c192b736623ab573cf`. Optionally set
+`LLAMADART_RPC_BUILD_DIR` for the build output.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario rpc-offload-smoke \
+  --model-path /path/to/stories15M.gguf --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario rpc-offload-smoke \
+  --model-path /path/to/stories15M.gguf
+```
+
+The workers bind to loopback. The test checks missing-worker refusal, listing
+and memory opt-in, single-worker and two-worker layer split, CPU greedy output
+parity, worker tensor transfers, graph execution and buffer release.
+
 `speech-to-text-smoke` defaults to the 5.855-second CC BY 4.0
 [LibriSpeech fixture](../test/fixtures/librispeech_dev_clean/README.md) at
 `test/fixtures/librispeech_dev_clean/1272-128104-0000.wav`. It verifies SHA-256

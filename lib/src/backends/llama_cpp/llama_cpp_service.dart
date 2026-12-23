@@ -630,6 +630,7 @@ class LlamaCppService {
   _GgmlBackendDevCountDart? _ggmlBackendDevCountFallback;
   _GgmlBackendDevGetDart? _ggmlBackendDevGetFallback;
   _GgmlBackendDevNameDart? _ggmlBackendDevNameFallback;
+  _GgmlBackendDevNameDart? _ggmlBackendDevDescriptionFallback;
   _GgmlBackendDevBackendRegDart? _ggmlBackendDevBackendRegFallback;
   _GgmlBackendDevByTypeDart? _ggmlBackendDevByTypeFallback;
   _GgmlBackendDevBufferTypeDart? _ggmlBackendDevBufferTypeFallback;
@@ -821,7 +822,7 @@ class LlamaCppService {
           gpuLayers: 0,
         );
       case ComputeDevice.gpu:
-        if (isIosSimulator) {
+        if (isIosSimulator && modelParams.preferredBackend != GpuBackend.rpc) {
           throw LlamaUnsupportedException(iosSimulatorGpuUnsupportedMessage);
         }
         if (isAndroid && modelParams.preferredBackend == GpuBackend.auto) {
@@ -846,7 +847,7 @@ class LlamaCppService {
   /// Android keeps Vulkan bundled, but `auto` currently prefers CPU to avoid
   /// initializing optional GPU backends by default on devices with unstable
   /// Vulkan stacks. An iOS simulator resolves `auto` and every GPU backend to
-  /// CPU, since Metal is its only GPU backend and its GPU cannot run
+  /// CPU except RPC. The simulator GPU cannot run
   /// llama.cpp's Metal kernels
   /// (https://github.com/leehack/llamadart/issues/950). macOS x86_64, Rosetta
   /// included, resolves `auto` to CPU: Metal returns garbled output on Intel
@@ -906,16 +907,17 @@ class LlamaCppService {
       'physical iOS device.';
 
   /// Whether a load requesting [backend] on an iOS simulator would offload to
-  /// Metal, its only GPU backend, and so runs on the CPU instead.
+  /// the local Metal GPU and so runs on the CPU instead.
   static bool _isSimulatorGpuBackend(GpuBackend backend) =>
       backend != GpuBackend.auto &&
       backend != GpuBackend.cpu &&
-      backend != GpuBackend.blas;
+      backend != GpuBackend.blas &&
+      backend != GpuBackend.rpc;
 
   /// The warning for an iOS simulator load that asked for the GPU backend
   /// [requestedBackend] and ran on the CPU instead, or `null` when
   /// [isIosSimulator] is false or [requestedBackend] is `auto`, `cpu` or
-  /// `blas`.
+  /// `blas` or `rpc`.
   static String? iosSimulatorMetalFallbackWarning({
     required bool isIosSimulator,
     required GpuBackend requestedBackend,
@@ -1197,7 +1199,8 @@ class LlamaCppService {
         )) {
       return false;
     }
-    if (shouldForceCpuProjectorForAndroid(modelPath, isAndroid: isAndroid)) {
+    if (modelParams.preferredBackend != GpuBackend.rpc &&
+        shouldForceCpuProjectorForAndroid(modelPath, isAndroid: isAndroid)) {
       return false;
     }
 
@@ -2099,6 +2102,9 @@ class LlamaCppService {
       _prepareBackendsForModelLoad(effectiveBackend);
 
       preferredDevices = _createPreferredDeviceList(effectiveBackend);
+      if (effectiveBackend == GpuBackend.rpc && preferredDevices == null) {
+        throw _missingRpcDevices();
+      }
 
       final explicitGpuBackend =
           effectiveBackend != GpuBackend.auto &&
@@ -2410,7 +2416,9 @@ class LlamaCppService {
           isAndroid: _isAndroid,
           hasSelectedGpuDevice: hasSelectedGpuDevice,
         ) &&
-        !(descriptor != null && _modelNameKeepsProjectorOnCpu(handle));
+        !(descriptor != null &&
+            effectiveBackend != GpuBackend.rpc &&
+            _modelNameKeepsProjectorOnCpu(handle));
     if (_moeExpertPlacementProblem(model, modelParams, gpuLayers)
         case final problem?) {
       freeModel(handle);
@@ -2535,7 +2543,7 @@ class LlamaCppService {
     }
     _modelLoadAdjustments[handle] = List.unmodifiable(adjustments);
     final intelWarning = macosX64MetalWarning(
-      isMacosX64: _isMacosX64,
+      isMacosX64: _isMacosX64 && effectiveBackend != GpuBackend.rpc,
       resolvedGpuLayers: _activeResolvedGpuLayers,
     );
     if (intelWarning != null) {
@@ -2857,7 +2865,10 @@ class LlamaCppService {
     required int splitMode,
     required int mainGpu,
   }) => resolveVulkanLoadDecision(
-    usesGpu: gpuLayers != 0 && backend != GpuBackend.cpu,
+    usesGpu:
+        gpuLayers != 0 &&
+        backend != GpuBackend.cpu &&
+        backend != GpuBackend.rpc,
     backendRegistry: ggmlGpuRegistryName(backend),
     splitMode: splitMode,
     mainGpu: mainGpu,
@@ -3081,13 +3092,20 @@ class LlamaCppService {
   }
 
   /// The registered ggml devices, in registry order.
-  List<GgmlDeviceEntry> _registeredDevices({bool queryMemoryFallback = false}) {
+  List<GgmlDeviceEntry> _registeredDevices({
+    bool queryMemoryFallback = false,
+    bool queryRpcProps = true,
+  }) {
     final override = _registeredDevicesOverride;
     if (override != null) return override();
     return [
       for (var i = 0; i < _ggmlBackendDevCount(); i++)
         if (_ggmlBackendDevGet(i) case final device when device != nullptr)
-          _describeDevice(device, queryMemoryFallback: queryMemoryFallback),
+          _describeDevice(
+            device,
+            queryMemoryFallback: queryMemoryFallback,
+            queryRpcProps: queryRpcProps,
+          ),
     ];
   }
 
@@ -3106,9 +3124,11 @@ class LlamaCppService {
   /// enter GPU enumeration, VRAM queries, or GPU selection.
   List<GgmlDeviceEntry> _registeredNonNpuDevices({
     bool queryMemoryFallback = false,
+    bool queryRpcProps = true,
   }) => [
     for (final entry in _registeredDevices(
       queryMemoryFallback: queryMemoryFallback,
+      queryRpcProps: queryRpcProps,
     ))
       if (!entry.isNpuBackend) entry,
   ];
@@ -3116,7 +3136,18 @@ class LlamaCppService {
   GgmlDeviceEntry _describeDevice(
     ggml_backend_dev_t device, {
     bool queryMemoryFallback = false,
+    bool queryRpcProps = true,
   }) {
+    final registry = _registryNameOf(device);
+    if (!queryRpcProps && _isRpcRegistry(registry)) {
+      return GgmlDeviceEntry(
+        name: _utf8OrEmpty(_ggmlBackendDevName(device)),
+        type: _ggmlBackendDevType(device),
+        registry: registry,
+        description: _utf8OrEmpty(_ggmlBackendDevDescription(device)),
+        device: device,
+      );
+    }
     final props = calloc<ggml_backend_dev_props>();
     try {
       final hasProps = _ggmlBackendDevGetProps(device, props);
@@ -3133,7 +3164,6 @@ class LlamaCppService {
       }
       var name = rawProps != null ? _utf8OrEmpty(rawProps.name) : '';
       if (name.isEmpty) name = _utf8OrEmpty(_ggmlBackendDevName(device));
-      final registry = _registryNameOf(device);
       var free = rawProps?.memory_free ?? 0;
       var total = rawProps?.memory_total ?? 0;
       final isGpuOrAccel =
@@ -3333,6 +3363,7 @@ class LlamaCppService {
       final registry = device.registry.toLowerCase();
       for (final candidate in GpuBackend.values) {
         if (candidate != backend &&
+            candidate != GpuBackend.rpc &&
             ggmlGpuRegistryName(candidate)?.toLowerCase() == registry) {
           return candidate;
         }
@@ -3419,9 +3450,11 @@ class LlamaCppService {
 
     _requireAdmittedRuntime('Draft model loading');
     final mparams = llama_model_default_params();
-    var preferredDevices =
-        _createPreferredDeviceList(draftBackend) ??
-        _excludeRegisteredNpu(draftSplitMode);
+    var preferredDevices = _createPreferredDeviceList(draftBackend);
+    if (draftBackend == GpuBackend.rpc && preferredDevices == null) {
+      throw _missingRpcDevices();
+    }
+    preferredDevices ??= _excludeRegisteredNpu(draftSplitMode);
     if (preferredDevices?[0] == nullptr) draftGpuLayers = 0;
     // The target load already decided whether the GPU is usable; a draft
     // only needs the same devices left out.
@@ -3568,6 +3601,8 @@ class LlamaCppService {
         return _resolveExplicitBackendName(GpuBackend.opencl, backendInfo);
       case GpuBackend.hip:
         return _resolveExplicitBackendName(GpuBackend.hip, backendInfo);
+      case GpuBackend.rpc:
+        return _resolveExplicitBackendName(GpuBackend.rpc, backendInfo);
     }
   }
 
@@ -3624,6 +3659,7 @@ class LlamaCppService {
   bool _shouldForceCpuFallbackForMissingPreferredDevices(
     GpuBackend requestedBackend,
   ) {
+    if (requestedBackend == GpuBackend.rpc) return false;
     final backendModuleDirectory = _backendModuleDirectory;
     if (backendModuleDirectory == null) {
       // Consolidated runtimes (notably Apple) do not expose per-backend
@@ -3645,6 +3681,8 @@ class LlamaCppService {
         return lower.contains('cpu') || lower.contains('llvm');
       case GpuBackend.auto:
         return false;
+      case GpuBackend.rpc:
+        return RegExp(r'\brpc\b').hasMatch(lower);
       case GpuBackend.metal:
       case GpuBackend.vulkan:
       case GpuBackend.opencl:
@@ -3758,8 +3796,9 @@ class LlamaCppService {
           loadModule('hip');
         }
         return;
+      case GpuBackend.rpc:
       case GpuBackend.cpu:
-        // Explicit CPU mode must not initialize optional GPU backends.
+        // These selections only need the bundled CPU backend.
         loadModule('cpu');
         return;
       case GpuBackend.vulkan:
@@ -4295,6 +4334,11 @@ class LlamaCppService {
     );
     _ggmlBackendDevNameFallback ??= _tryBind(
       () => lookup('ggml_backend_dev_name')
+          .cast<NativeFunction<_GgmlBackendDevNameNative>>()
+          .asFunction<_GgmlBackendDevNameDart>(),
+    );
+    _ggmlBackendDevDescriptionFallback ??= _tryBind(
+      () => lookup('ggml_backend_dev_description')
           .cast<NativeFunction<_GgmlBackendDevNameNative>>()
           .asFunction<_GgmlBackendDevNameDart>(),
     );
@@ -5161,10 +5205,34 @@ class LlamaCppService {
     GpuBackend.blas => 'BLAS',
     GpuBackend.opencl => 'OpenCL',
     GpuBackend.hip => 'ROCm',
+    GpuBackend.rpc => 'RPC',
     GpuBackend.auto || GpuBackend.cpu => null,
   };
 
+  static bool _isRpcRegistry(String registry) {
+    final name = registry.toLowerCase();
+    return name == 'rpc' || name.startsWith('rpc[');
+  }
+
+  static LlamaUnsupportedException _missingRpcDevices() =>
+      LlamaUnsupportedException(
+        'GpuBackend.rpc on native llama.cpp requires a registered RPC device. '
+        'Load the version-matched libggml-rpc with ggml_backend_load and '
+        'register workers with ggml_backend_rpc_add_server and '
+        'ggml_backend_register before loading the model. llamadart ships '
+        'without the RPC library. A missing RPC device has no CPU fallback.',
+      );
+
   List<ggml_backend_dev_t>? _devicesForBackendRegName(String regName) {
+    if (regName == 'RPC') {
+      // The base RPC registry owns the devices but has no device list.
+      final devices = [
+        for (var i = 0; i < _ggmlBackendDevCount(); i++)
+          if (_ggmlBackendDevGet(i) case final device when device != nullptr)
+            if (_isRpcRegistry(_registryNameOf(device))) device,
+      ];
+      return devices.isEmpty ? null : devices;
+    }
     final regNamePtr = regName.toNativeUtf8();
     try {
       final reg = _ggmlBackendRegByName(regNamePtr.cast());
@@ -11372,8 +11440,9 @@ class LlamaCppService {
 
     if (available.isEmpty) {
       available.addAll(getBackendInfo());
+    } else if (_devicesForBackendRegName('RPC') != null) {
+      available.add('RPC');
     }
-
     if (available.isEmpty) {
       available.add(_backendDisplayName('cpu'));
     }
@@ -11406,6 +11475,8 @@ class LlamaCppService {
         return 5;
       case 'BLAS':
         return 6;
+      case 'RPC':
+        return 7;
       default:
         return 99;
     }
@@ -11414,7 +11485,7 @@ class LlamaCppService {
   /// Returns information about currently initialized backend devices.
   List<String> getBackendInfo() {
     final devices = <String>{
-      for (final device in _registeredNonNpuDevices())
+      for (final device in _registeredNonNpuDevices(queryRpcProps: false))
         if (device.name.isNotEmpty)
           if (device.registry.isEmpty)
             device.name
@@ -11464,6 +11535,8 @@ class LlamaCppService {
         return 'HIP';
       case 'blas':
         return 'BLAS';
+      case 'rpc':
+        return 'RPC';
       case 'hexagon':
       case 'htp':
         return 'Hexagon';
@@ -12219,8 +12292,8 @@ class LlamaCppService {
   // --- Helper Getters ---
 
   /// Returns total and free VRAM (in bytes) of the first GPU-class ggml
-  /// backend device. Backend-agnostic — works for Vulkan, CUDA, HIP,
-  /// Metal, whichever the active backend(s) expose at runtime.
+  /// backend device, excluding RPC devices. Works for Vulkan, CUDA, HIP
+  /// and Metal when the active runtime exposes a local device.
   ///
   /// Reads memory via `ggml_backend_dev_get_props` (the struct-filling
   /// API) first. The older `ggml_backend_dev_memory` is unreliable on
@@ -12237,7 +12310,11 @@ class LlamaCppService {
   /// device is reachable through either symbol path AND every
   /// reachable GPU device declines to report memory.
   ({int total, int free}) getVramInfo() {
-    for (final entry in _registeredNonNpuDevices(queryMemoryFallback: true)) {
+    for (final entry in _registeredNonNpuDevices(
+      queryMemoryFallback: true,
+      queryRpcProps: false,
+    )) {
+      if (_isRpcRegistry(entry.registry)) continue;
       // Compare via raw int so a future llama.cpp adding a new
       // `ggml_backend_dev_type` variant doesn't crash here via the
       // high-level binding's `fromValue` ArgumentError — unknown
@@ -12266,18 +12343,28 @@ class LlamaCppService {
   /// fallback wrappers so devices register on Windows split bundles, and reads
   /// each device's description/id/memory from `ggml_backend_dev_get_props`
   /// (with `ggml_backend_dev_memory` as a memory fallback). CPU devices are
-  /// excluded. Returns an empty list when no GPU-class device is reachable.
+  /// excluded. RPC device metadata is local. Pass [GpuBackend.rpc] to query
+  /// memory from every registered RPC worker, which can hang or abort on
+  /// worker failure. Returns an empty list when no GPU-class device is reachable.
   List<GpuDeviceInfo> listGpuDevices({
     List<GpuBackend> probeBackends = const [],
   }) {
     for (final backend in probeBackends) {
-      if (backend == GpuBackend.auto || backend == GpuBackend.cpu) continue;
+      if (backend == GpuBackend.auto ||
+          backend == GpuBackend.cpu ||
+          backend == GpuBackend.rpc) {
+        continue;
+      }
       _tryLoadBackendModuleIfBundled(backend.name);
     }
 
     final result = <GpuDeviceInfo>[];
     final perBackendOrdinal = <GpuBackend, int>{};
-    for (final entry in _registeredNonNpuDevices(queryMemoryFallback: true)) {
+    final queryRpcProps = probeBackends.contains(GpuBackend.rpc);
+    for (final entry in _registeredNonNpuDevices(
+      queryMemoryFallback: true,
+      queryRpcProps: queryRpcProps,
+    )) {
       final type = _mapGpuDeviceType(entry.type);
       if (type == GpuDeviceType.cpu || type == GpuDeviceType.unknown) {
         continue;
@@ -12329,6 +12416,7 @@ class LlamaCppService {
   /// mirroring [_backendInfoContainsBackendMarker].
   static GpuBackend gpuBackendFromRegName(String regName) {
     final name = regName.toLowerCase();
+    if (_isRpcRegistry(name)) return GpuBackend.rpc;
     if (name.contains('vulkan')) return GpuBackend.vulkan;
     if (name.contains('cuda')) return GpuBackend.cuda;
     if (name.contains('metal') || name.contains('mtl')) {

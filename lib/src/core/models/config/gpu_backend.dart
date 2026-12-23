@@ -23,4 +23,12 @@ enum GpuBackend {
 
   /// Use HIP backend (AMD ROCm).
   hip,
+
+  /// Experimental remote offload for native llama.cpp with caller-registered
+  /// ggml RPC devices. A missing device throws a typed unsupported error.
+  ///
+  /// Use version-matched libraries and workers on a trusted network. RPC is
+  /// unencrypted and unauthenticated. A dropped worker can abort the app and
+  /// a stalled worker can block native calls indefinitely.
+  rpc,
 }
