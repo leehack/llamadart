@@ -35,7 +35,15 @@ void main() {
                 'safe message',
                 isNot(contains(error.message)),
               )
-              .having((e) => e.cause, 'cause', same(error)),
+              .having(
+                (e) => e.cause,
+                'cause',
+                isA<LlamaDartErrorCause>().having(
+                  (cause) => cause.exception,
+                  'exception',
+                  same(error),
+                ),
+              ),
         ),
       );
     },

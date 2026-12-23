@@ -46,18 +46,27 @@ features fail with `UNIMPLEMENTED`; an unready runtime fails with
 `FAILED_PRECONDITION`. If llamadart refuses an operation with
 `LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
 With `ai.generate()` or `generateStream().onResult`, check
-`finishReason: failed` and `error.status`. If the core refused the request,
-`response.cause` is both a `GenkitException` and a `LlamaUnsupportedException`.
-`ai.embed()` and direct actions throw that same kind of exception. The message
-is sanitized. The original stack trace is available on
-`GenkitException.stackTrace`. See [diagnosing runtime refusals](usage.md#diagnosing-runtime-refusals)
-for local logging and specific core subtypes.
+`finishReason: failed` and `error.status`. Model, embedder and next-token
+scoring actions report unsupported core errors as `UNIMPLEMENTED` and other
+core failures as `INTERNAL`, with a sanitized message and string form. The
+exception in `response.cause` or thrown by a direct call also matches the
+applicable core exception type. The final `LlamaModelUnloadedException`
+passes through with its fixed diagnostic.
 
-Genkit's `defineCustomAgent` can stringify the original cause into error details
-returned to clients, saved in snapshots and exported to telemetry. This also
-affects genkit_llamadart 3.21.0. Catch `LlamaUnsupportedException` inside the
-agent turn and throw a new `GenkitException` with a fixed safe message and
-`StatusCode.unimplemented`. Omit `cause` and `details`.
+When a raw runtime diagnostic is retained, `GenkitException.cause` is a
+`LlamaDartErrorCause`. Its string form is sanitized for Genkit custom-agent
+and prompt-agent replies, snapshots and telemetry. Read `cause.exception`
+locally for the original message or a newer or custom subtype. The original
+stack is available on `GenkitException.stackTrace`. See
+[diagnosing runtime refusals](usage.md#diagnosing-runtime-refusals).
+
+With genkit_llamadart 3.21.0, catch `LlamaException` inside a
+`defineCustomAgent` turn and throw a fresh `GenkitException` with a fixed
+message and no `cause` or `details` to protect replies and snapshots. Inner
+model, embedder and generation spans can already contain raw diagnostics
+before that catch runs. Direct Dart APIs such as `warmUp()`, `inspectModel()`
+and `tokenize()` also use core exceptions. Catch them inside traced tools
+or custom-agent turns before they cross those boundaries.
 
 Capability probes, text sessions, remote media resolution, batch media
 inference and next-token scoring preserve their existing diagnostic redaction.

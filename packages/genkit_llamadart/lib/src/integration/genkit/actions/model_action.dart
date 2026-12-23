@@ -109,7 +109,7 @@ genkit.Model<LlamaDartGenerationConfig> buildModelAction({
         };
         return response;
       }, zoneValues: {operationUsageKey: capture});
-      return mapRuntimeUnsupported(
+      return mapRuntimeErrors(
         operation,
         redactedMessage: redactedUnsupportedMessage,
       );

@@ -1,4 +1,5 @@
 import 'package:genkit/genkit.dart' as genkit;
+import 'package:genkit_llamadart/genkit_llamadart.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 import 'package:test/test.dart';
 
@@ -91,7 +92,11 @@ void main() {
             .having(
               (e) => e.cause,
               'cause',
-              isA<llama.LlamaUnsupportedException>(),
+              isA<LlamaDartErrorCause>().having(
+                (cause) => cause.exception,
+                'exception',
+                isA<llama.LlamaUnsupportedException>(),
+              ),
             ),
       ),
     );

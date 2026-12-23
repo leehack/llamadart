@@ -53,32 +53,15 @@ void main() {
             result.error?.status,
             unsupported ? 'UNIMPLEMENTED' : 'INTERNAL',
           );
-          if (!unsupported) {
-            expect(result.error?.message, contains(error.message));
-            expect(result.cause, same(error));
-            return;
-          }
-          expect(result.cause, isA<llama.LlamaUnsupportedException>());
-          try {
-            throw result.cause!;
-          } on llama.LlamaUnsupportedException catch (caught) {
-            final failure = caught as genkit.GenkitException;
-            expect(failure.cause, same(error));
-            expect(
-              (failure.cause! as llama.LlamaUnsupportedException).message,
-              error.message,
-            );
-            expect(failure.details, isNull);
-            for (final formatted in [
-              result.error!.message,
-              failure.toString(),
-            ]) {
-              expect(
-                formatted,
-                isNot(contains('/private/models/adapter.gguf')),
-              );
-              expect(formatted, isNot(contains('fixture-token')));
-            }
+          final failure = result.cause! as genkit.GenkitException;
+          expect(failure.cause, _causeOf(error));
+          expect(failure.details, isNull);
+          final expectedType = unsupported
+              ? isA<llama.LlamaUnsupportedException>()
+              : isA<llama.LlamaInferenceException>();
+          expect(result.cause, expectedType);
+          for (final formatted in [result.error!.message, failure.toString()]) {
+            expect(formatted, isNot(contains(error.message)));
           }
         },
       );
@@ -146,12 +129,21 @@ void main() {
           failure.message,
           isNot(contains('/private/models/adapter.gguf')),
         );
-        expect(failure.cause, same(error));
+        expect(failure.cause, _causeOf(error));
       }
 
       final inferenceError = llama.LlamaInferenceException('Decode failed.');
       runtime.embedError = inferenceError;
-      await expectLater(embed(), throwsA(same(inferenceError)));
+      await expectLater(
+        embed(),
+        throwsA(
+          isA<llama.LlamaInferenceException>().having(
+            (error) => (error as genkit.GenkitException).cause,
+            'cause',
+            _causeOf(inferenceError),
+          ),
+        ),
+      );
     });
   }
 
@@ -186,6 +178,14 @@ void main() {
     );
   }
 }
+
+Matcher _causeOf(llama.LlamaException expected) => isA<LlamaDartErrorCause>()
+    .having((cause) => cause.exception, 'exception', same(expected))
+    .having(
+      (cause) => cause.toString(),
+      'safe text',
+      isNot(contains(expected.message)),
+    );
 
 class _Unsupported extends llama.LlamaUnsupportedException {
   _Unsupported(super.message);

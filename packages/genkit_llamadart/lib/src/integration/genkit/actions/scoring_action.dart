@@ -145,7 +145,7 @@ buildScoringAction({
             }
             return result;
           }, beforeInitialize: () => context.cancel?.throwIfCancelled());
-          return mapRuntimeUnsupported(operation);
+          return mapRuntimeErrors(operation);
         },
       );
   void refresh() {
