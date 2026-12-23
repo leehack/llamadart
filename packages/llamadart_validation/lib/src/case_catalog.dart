@@ -1,7 +1,10 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 30;
+const int validationCatalogVersion = 31;
+
+/// First catalog with the desktop video pack.
+const desktopVideoCatalogVersion = 31;
 
 /// Versioned core feature selectors. Optional model/media packs are separate.
 const validationFeatures = {
@@ -22,6 +25,7 @@ const validationFeatures = {
   'next_token_scoring': 1,
   'sampler_controls': 1,
   'multimodal_chat': 1,
+  'desktop_video': 1,
   'diagnostics': 1,
   'session_clock': 1,
   'speculative_decoding': 1,
@@ -149,6 +153,7 @@ const validationFixtures = <String, Map<String, Object>>{
   'native_sampler_tokens': nativeSamplerTokensFixture,
   'generated_token_logprobs': generatedTokenLogprobsFixture,
   'multimodal_chat': multimodalChatFixture,
+  'desktop_video': desktopVideoFixture,
   'extended_sampler_controls': extendedSamplerControlsFixture,
   'sampler_variants': samplerVariantsFixture,
   'mirostat_v1_sampling': mirostatV1SamplingFixture,
@@ -334,6 +339,7 @@ const extendedValidationCases = [
   ...catalogTwentyFourValidationCases,
   ...loraAndTextEmbeddingCases,
   ...litertRoutingCases,
+  ...desktopVideoValidationCases,
 ];
 
 /// Stable order for the complete selected/omitted inventory.
@@ -354,7 +360,9 @@ const catalogFiveCaseIds = {
 /// Whether [catalogVersion] declares case [id]. Decision cases exist only in
 /// catalogs 5 and newer, and only decision profiles select them.
 bool catalogDeclaresCase(String id, int catalogVersion) =>
-    litertRoutingCases.any((definition) => definition.id == id)
+    desktopVideoValidationCases.any((definition) => definition.id == id)
+    ? catalogVersion >= desktopVideoCatalogVersion
+    : litertRoutingCases.any((definition) => definition.id == id)
     ? catalogVersion >= litertRoutingCatalogVersion
     : loraAndTextEmbeddingCases.any((definition) => definition.id == id)
     ? catalogVersion >= loraAndTextEmbeddingCatalogVersion
@@ -1707,5 +1715,52 @@ const litertRoutingCases = [
     ['litert_bundle_routing'],
     ['litert_bundle_routing', 'litert_bundle_routing_strict'],
     version: 2,
+  ),
+];
+
+/// ABIs covered by the locked desktop CPU video profile.
+const desktopVideoHosts = {
+  'macos_arm64',
+  'linux_x64',
+  'linux_arm64',
+  'windows_x64',
+};
+
+/// Locked input and sampling settings for desktop video validation.
+const desktopVideoFixture = <String, Object>{
+  'file': 'v2/red-green.mp4',
+  'sha256': '6b4313ca6b5229bb432fd68ad60d8c13d371770e3d295d450705207f44bde94c',
+  'model_sha256':
+      '0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99',
+  'projector_sha256':
+      '140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa',
+  'prompt':
+      'What color do you see at time 00:01 in the video? Reply with one word. '
+      'If there is no video, reply with MISSING.',
+  'answer': 'green',
+  'no_media_answer': 'missing',
+  'low_fps': 1.0,
+  'high_fps': 4.0,
+  'max_frames': 1,
+  'case_timeout_ms': 180000,
+  'low_extra_prompt_tokens': 183,
+  'high_extra_prompt_tokens': 699,
+  // All four hosts counted exactly 42, 225 and 741 prompt tokens for text
+  // alone, 1 fps and 4 fps. One frame costs 86 tokens, so ±2 cannot hide a
+  // missing frame.
+  'prompt_token_tolerance': 2,
+};
+
+/// Desktop video parity and sampling cases.
+const desktopVideoValidationCases = [
+  ValidationCaseDefinition(
+    'Y01.video_parity',
+    ['desktop_video'],
+    ['desktop_video'],
+  ),
+  ValidationCaseDefinition(
+    'Y02.video_sampling',
+    ['desktop_video'],
+    ['desktop_video'],
   ),
 ];
