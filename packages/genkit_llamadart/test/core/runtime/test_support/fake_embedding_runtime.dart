@@ -38,6 +38,7 @@ class FakeEmbeddingRuntime extends FakeRuntime
     lastNormalize = normalize;
     if (!started.isCompleted) started.complete();
     if (blockEmbedding) await release.future;
+    if (embedError != null) throw embedError!;
     return embeddings;
   }
 
