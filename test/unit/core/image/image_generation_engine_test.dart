@@ -717,7 +717,8 @@ void main() {
               'message',
               allOf(
                 contains('hires fix'),
-                contains('qualified stable_diffusion runtime'),
+                contains('macOS'),
+                contains('SD 2.x'),
               ),
             ),
           ),
