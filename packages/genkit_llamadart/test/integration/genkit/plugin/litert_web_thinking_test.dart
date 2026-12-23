@@ -7,6 +7,7 @@ import 'dart:js_interop_unsafe';
 import 'package:genkit/genkit.dart';
 import 'package:genkit_llamadart/genkit_llamadart.dart';
 import 'package:llamadart/llamadart.dart' as llama;
+import 'package:schemantic/schemantic.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -79,6 +80,41 @@ void main() {
     expect((await prepared.warmUp<Object?>(ai)).text, 'ready');
     expect(prompts, 1);
   });
+
+  test(
+    'legacy LiteRT-LM Web refuses required tools before inference',
+    () async {
+      final lookup = ai.defineTool<Map<String, dynamic>, String>(
+        name: 'lookup',
+        description: 'Look up a value',
+        inputSchema: SchemanticType.from(
+          jsonSchema: {
+            'type': 'object',
+            'properties': {
+              'key': {'type': 'string'},
+            },
+            'required': ['key'],
+          },
+          parse: (value) => (value as Map).cast<String, dynamic>(),
+        ),
+        outputSchema: SchemanticType.string(),
+        fn: (_, _) async => fail('The tool must not run'),
+      );
+      final result = await ai.generate(
+        prompt: 'Look up a value',
+        tools: [lookup],
+        toolChoice: ToolChoice.required,
+      );
+      expect(result.finishReason, FinishReason.failed);
+      expect(
+        result.error?.status,
+        'UNIMPLEMENTED',
+        reason: result.finishMessage,
+      );
+      expect(result.finishMessage, contains('tool calling'));
+      expect(prompts, 0);
+    },
+  );
 }
 
 void _installLiteRtPreload(void Function() onPrompt) {

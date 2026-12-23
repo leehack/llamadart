@@ -1,5 +1,33 @@
 # Migration guide
 
+## Using llamadart 0.36
+
+This checkout supports llamadart 0.36.x. Upgrade installed Apple runtime
+companions to the same minor.
+
+- The adapter re-exports `GpuBackend`. Add an arm for `GpuBackend.rpc` in any
+  exhaustive switches in your app.
+- The Laya triage recipe expects Laya's complete JSON response. For LFM3 d1,
+  use a schema that allows omitted `action` fields and omitted `confidence`
+  on yes/no answers. Read yes/no confidence from `NoulAnswer.confidence`
+  in Dart. `DecisionAnswer.actProbability`, `ChoiceOf.actProbability`, and
+  `DecisionModel.head` can be null.
+- Native LiteRT-LM in core 0.36 enforces `ToolChoice.required` when the
+  runtime supports the turn. Core refuses requests it cannot constrain.
+  Genkit keeps `required` on every turn of its tool loop. The same tool can
+  run repeatedly, repeating side effects and exhausting `maxTurns` with
+  `FinishReason.aborted` and no final answer. This occurred with Gemma 4 E2B.
+  Use `ToolChoice.auto` throughout, or require a tool on the initial turn and
+  switch to `auto` after the first result to allow further tool calls. Use
+  `none` after that result only when the task forbids further tool calls. See
+  the [tool-calling skill](../skills/genkit-llamadart-tool-calling/SKILL.md#require-a-tool-on-the-first-turn).
+- The adapter's default LiteRT-LM Web route rejects active tools at the
+  capability check even with `ToolChoice.auto`. LiteRT-LM Web paths with
+  tool support in core accept `auto` for best-effort calls and refuse
+  `ToolChoice.required`.
+- Legacy LiteRT-LM Web chat refuses explicit `enableThinking: false`.
+  Omit it to use the model's default.
+
 ## Using llamadart 0.35
 
 This checkout supports llamadart 0.35.x. Upgrade any installed Apple runtime
