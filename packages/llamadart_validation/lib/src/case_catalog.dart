@@ -1728,20 +1728,26 @@ const desktopVideoHosts = {
 
 /// Locked input and sampling settings for desktop video validation.
 const desktopVideoFixture = <String, Object>{
-  'file': 'red.mp4',
-  'sha256': '627345b20e083eea4ab483adcb07b2f6203796d1302f223733e033daa068b148',
+  'file': 'v2/red-green.mp4',
+  'sha256': '6b4313ca6b5229bb432fd68ad60d8c13d371770e3d295d450705207f44bde94c',
   'model_sha256':
       '0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99',
   'projector_sha256':
       '140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa',
   'prompt':
-      'What is the main color of the attached video? Reply with one word. '
+      'What color do you see at time 00:01 in the video? Reply with one word. '
       'If there is no video, reply with MISSING.',
-  'answer': 'red',
+  'answer': 'green',
   'no_media_answer': 'missing',
   'low_fps': 1.0,
   'high_fps': 4.0,
   'max_frames': 1,
+  'case_timeout_ms': 180000,
+  'low_extra_prompt_tokens': 183,
+  'high_extra_prompt_tokens': 699,
+  // One frame contributes 86 tokens at this resolution. Allow for a two-token
+  // boundary difference while requiring the requested frame count.
+  'prompt_token_tolerance': 2,
 };
 
 /// Desktop video parity and sampling cases.

@@ -465,10 +465,16 @@ FFmpeg on the run host and make both `ffmpeg` and `ffprobe` executable on
 PATH. Missing or unusable tools produce a preparation error.
 
 `Y01.video_parity` sends the same [synthetic clip](assets/desktop_video/README.md)
-by file and bytes, checking equal prompt token counts and equal red answers.
-The text-only control answers MISSING. `Y02.video_sampling` checks that sampling
-at 4 fps uses more prompt tokens than 1 fps and that a one-frame cap at 4 fps
-raises the documented frame-limit error.
+by file and bytes at 1 fps. Both requests must identify the later color and
+have equal prompt token counts. The text-only control answers MISSING.
+`Y02.video_sampling` checks the prompt token budget at each rate, confirms the
+later color at 4 fps, and requires the typed error from a one-frame cap.
+
+The first, single-color version passed real runs on macOS arm64, Linux x64
+and Linux arm64. Follow [#3350](https://github.com/leehack/llamadart/issues/3350)
+for the later-frame receipts and the Windows pack run. The earlier
+[`desktop-video-smoke` qualification](https://github.com/leehack/llamadart/pull/3349)
+passed on macOS arm64, Linux arm64 and Windows x64.
 
 Build and run on a supported host from a clean checkout with the pinned SDK.
 The runner downloads the locked models if you omit `--model` and `--projector`.

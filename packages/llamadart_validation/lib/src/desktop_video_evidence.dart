@@ -42,6 +42,7 @@ bool validDesktopVideoEvidence(String id, Map event, Object? hostAbi) {
           desktopVideoFixture['no_media_answer'] as String,
         );
   }
+  final control = event['control'];
   final low = event['low'];
   final high = event['high'];
   final limit = event['limit'];
@@ -52,13 +53,24 @@ bool validDesktopVideoEvidence(String id, Map event, Object? hostAbi) {
       limit is Map &&
       low['fps'] == desktopVideoFixture['low_fps'] &&
       high['fps'] == desktopVideoFixture['high_fps'] &&
-      low['prompt_tokens'] is int &&
-      high['prompt_tokens'] is int &&
-      (low['prompt_tokens'] as int) > 0 &&
-      (high['prompt_tokens'] as int) > (low['prompt_tokens'] as int) &&
+      control is Map &&
+      control['prompt_tokens'] is int &&
+      (control['prompt_tokens'] as int) > 0 &&
+      _matchesVideoTokenBudget(low, control, 'low_extra_prompt_tokens') &&
+      _matchesVideoTokenBudget(high, control, 'high_extra_prompt_tokens') &&
+      _completedVideoAnswer(high, desktopVideoFixture['answer'] as String) &&
       limit['fps'] == high['fps'] &&
       limit['max_frames'] == maxFrames &&
       limit['error_type'] == 'LlamaInferenceException' &&
       limit['message'] is String &&
       (limit['message'] as String).contains('exceeded the $maxFrames-frame');
+}
+
+bool _matchesVideoTokenBudget(Map sample, Map control, String budget) {
+  final tokens = sample['prompt_tokens'];
+  final expected =
+      (control['prompt_tokens'] as int) + (desktopVideoFixture[budget] as int);
+  return tokens is int &&
+      (tokens - expected).abs() <=
+          (desktopVideoFixture['prompt_token_tolerance'] as int);
 }

@@ -210,6 +210,10 @@ void main() {
               expect(runner.caseDeadline(id), const Duration(minutes: 3));
               continue;
             }
+            if (profile.isDesktopVideo && id.startsWith('Y')) {
+              expect(runner.caseDeadline(id), const Duration(minutes: 3));
+              continue;
+            }
             final reload = ValidationRunner.engineReloadCaseIds.contains(id);
             final inflight = validationCase(id).fixtures.contains('inflight');
             final inflightTimeout = profile.id == 'gemma4-gguf-vulkan'

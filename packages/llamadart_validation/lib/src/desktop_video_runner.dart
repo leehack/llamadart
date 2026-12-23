@@ -48,7 +48,7 @@ extension _DesktopVideoValidation on ValidationRunner {
       trial['prompt_tokens'] = await _checked(
         () => adapter.videoPromptTokenCount(messages),
       );
-      if (id != 'Y01.video_parity') return;
+      if (id != 'Y01.video_parity' && key != 'high') return;
       final output = await _checked(
         () => adapter.generate(
           desktopVideoFixture['prompt'] as String,
@@ -73,6 +73,7 @@ extension _DesktopVideoValidation on ValidationRunner {
         LlamaVideoContent(bytes: clip.bytes, fps: lowFps),
       );
     } else {
+      await runTrial('control');
       await runTrial('low', LlamaVideoContent(path: clip.path, fps: lowFps));
       await runTrial('high', LlamaVideoContent(path: clip.path, fps: highFps));
       _operationPhase = 'desktop_video.frame_limit';

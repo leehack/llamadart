@@ -34,8 +34,8 @@ class _VideoEngine extends PublicValidationEngine {
       throw LlamaInferenceException('The video exceeded the 1-frame limit.');
     }
     return switch (video?.fps) {
-      1 => 200,
-      4 => 650,
+      1 => 203,
+      4 => 719,
       null => 20,
       _ => throw StateError('Unexpected sampling rate'),
     };
@@ -64,7 +64,7 @@ class _VideoEngine extends PublicValidationEngine {
         .firstOrNull;
     generated.add(video);
     return {
-      'content': video == null ? 'MISSING' : 'Red',
+      'content': video == null ? 'MISSING' : 'Green',
       'stream_completed': true,
       'completion_order_valid': true,
     };
@@ -82,7 +82,7 @@ Future<List<Map<String, dynamic>>> _run(
   String host, {
   bool corrupt = false,
 }) async {
-  final clip = File('assets/desktop_video/v1/red.mp4');
+  final clip = File('assets/desktop_video/v2/red-green.mp4');
   final bytes = clip.readAsBytesSync();
   if (corrupt) bytes[0] ^= 1;
   final profile = _profile();
@@ -149,6 +149,7 @@ void main() {
           null,
           1,
           1,
+          null,
           1,
           4,
           4,
@@ -158,8 +159,10 @@ void main() {
           false,
           true,
           false,
+          true,
         ]);
-        expect(engine.generated.last?.bytes, isNotEmpty);
+        expect(engine.generated[2]?.bytes, isNotEmpty);
+        expect(engine.generated.last?.fps, 4);
         expect(jsonEncode(events), isNot(contains('assets/desktop_video')));
       },
     );
@@ -202,13 +205,37 @@ void main() {
     'report rechecks parity, visual evidence and sampling controls',
     () async {
       final events = await _run(_VideoEngine(), 'linux_x64');
+      for (final (field, value) in [
+        ('supports_video', false),
+        ('clip_sha256', '0' * 64),
+      ]) {
+        final changed = (jsonDecode(jsonEncode(events)) as List)
+            .cast<Map<String, dynamic>>();
+        _case(changed, 'Y01.video_parity')[field] = value;
+        expect(
+          _report(changed).problems,
+          contains('Invalid desktop video case evidence: Y01.video_parity'),
+        );
+      }
+      final textBudget = (jsonDecode(jsonEncode(events)) as List)
+          .cast<Map<String, dynamic>>();
+      final parity = _case(textBudget, 'Y01.video_parity');
+      (parity['control'] as Map)['prompt_tokens'] =
+          (parity['file'] as Map)['prompt_tokens'];
+      expect(
+        _report(textBudget).problems,
+        contains('Invalid desktop video case evidence: Y01.video_parity'),
+      );
       for (final (id, trial, field, value) in [
         ('Y01.video_parity', 'bytes', 'prompt_tokens', 199),
         ('Y01.video_parity', 'control', 'content', 'Red'),
         ('Y01.video_parity', 'file', 'content', 'Blue'),
         ('Y01.video_parity', 'file', 'stream_completed', false),
         ('Y01.video_parity', 'bytes', 'source', 'file'),
-        ('Y02.video_sampling', 'high', 'prompt_tokens', 200),
+        ('Y02.video_sampling', 'high', 'prompt_tokens', 375),
+        ('Y02.video_sampling', 'high', 'prompt_tokens', 722),
+        ('Y02.video_sampling', 'low', 'prompt_tokens', 206),
+        ('Y02.video_sampling', 'high', 'content', 'Blue'),
         ('Y02.video_sampling', 'limit', 'error_type', null),
         (
           'Y02.video_sampling',

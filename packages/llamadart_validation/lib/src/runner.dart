@@ -793,6 +793,11 @@ class ValidationRunner {
   /// in-flight control; a case in both groups gets the longer bound.
   /// The embedding pack instead locks a deadline for every selected case.
   Duration caseDeadline(String id, {bool firstUse = false}) {
+    if (profile.isDesktopVideo && id.startsWith('Y')) {
+      return Duration(
+        milliseconds: desktopVideoFixture['case_timeout_ms'] as int,
+      );
+    }
     if (profile.isMultimodalChat && id.startsWith('V')) {
       return Duration(
         milliseconds: multimodalChatFixture['case_timeout_ms'] as int,

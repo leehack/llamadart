@@ -158,7 +158,6 @@ Future<void> main(List<String> args) async {
           p.join(
             assetRoot,
             'desktop_video',
-            'v1',
             desktopVideoFixture['file'] as String,
           ),
         );

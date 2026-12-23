@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:test/test.dart';
 
 import '../bin/run.dart' as launcher;
@@ -156,6 +158,46 @@ void main() {
     expect('${run.stderr}', contains('Failed to decode'));
     expect('${run.stdout}', isNot(contains('LLAMADART_VALIDATION')));
   });
+
+  test(
+    'desktop video refuses missing FFmpeg before preparing a model',
+    () async {
+      final emptyPath = Directory('${output.path}/empty-path')..createSync();
+      final runOutput = '${output.path}/video';
+      final packageConfig = File(
+        '.dart_tool/package_config.json',
+      ).absolute.path;
+      final run = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          '--disable-dart-dev',
+          '--packages=$packageConfig',
+          File('bin/run.dart').absolute.path,
+          '--assets',
+          Directory('assets').absolute.path,
+          '--profile',
+          'video-gemma4-cpu',
+          '--out',
+          runOutput,
+          '--model',
+          '${output.path}/missing.gguf',
+        ],
+        workingDirectory: output.path,
+        environment: {'PATH': emptyPath.path},
+      );
+      expect(run.exitCode, 1);
+      expect(run.stderr, contains('Desktop video validation requires ffmpeg.'));
+      final event =
+          jsonDecode(File('$runOutput/events.jsonl').readAsLinesSync().single)
+              as Map;
+      expect(event['type'], 'preparation_error');
+      expect(event['message'], contains('make ffmpeg executable on PATH'));
+      final report =
+          jsonDecode(File('$runOutput/results.json').readAsStringSync()) as Map;
+      expect(report['summary']['qualified'], isFalse);
+    },
+    skip: !desktopVideoHosts.contains(Abi.current().toString()),
+  );
 
   test(
     'CLI rejects missing capture with a truncated native-assets manifest',

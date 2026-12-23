@@ -193,7 +193,7 @@ Pick targeted rows based on the touched surface:
 | Automatic image `flashAttention` or `vaeDirectConvolution` defaults, or re-measuring them on a device | `chat-app-image-settings-comparison` |
 | Chat-app microphone transcription flow | `chat-app-microphone-transcription-smoke` |
 | Chat-app live LiteRT-LM dictation | `litert-lm-asr-smoke`, `chat-app-live-speech-smoke` |
-| Desktop video clips or the native video runtime | `desktop-video-smoke` on the published pin, plus `native-exit-teardown`. The Gemma 4 smoke requires `ffmpeg` and `ffprobe` on PATH. |
+| Desktop video clips or the native video runtime | [Portable `video-gemma4-cpu` pack](cross_platform_validation.md#catalog-31-desktop-video-input) for file/byte parity, later-frame answers and sampling. Run `desktop-video-smoke` on the published pin and `native-exit-teardown` for runtime changes. Both video checks require `ffmpeg` and `ffprobe` on PATH. |
 | Chat-app Ask with voice | `gguf-audio-chat-smoke`, `litert-lm-chat-features-smoke`, `chat-app-voice-question-smoke` |
 | Example app, CLI, or server package | `examples-tests` |
 
