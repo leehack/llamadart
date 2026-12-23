@@ -549,8 +549,8 @@ class ModelParams {
   /// on each generation that should use it.
   final bool loadMtp;
 
-  /// `llama_context_params.flash_attn_type`. User-explicit values override
-  /// the platform/backend heuristic.
+  /// `llama_context_params.flash_attn_type`. Explicit values override the
+  /// backend default. See [FlashAttention.auto] for CPU and quantized KV.
   final FlashAttention flashAttention;
 
   /// `llama_context_params.type_k`. Non-F16 requires [flashAttention] enabled.

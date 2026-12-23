@@ -153,14 +153,14 @@ interface does not establish backend/model support; read `await engine.capabilit
   Use a `tokenCapacity` within 1..context size and large enough for the saved
   tokens. On a ready, idle native llama.cpp context, capacity outside those
   bounds throws `LlamaArgumentException` without invalidating the context.
-- Before restoring state, compare the saved model, adapter and projector digests
-  and use `saved.matches(await engine.stateIdentity())`. Identity needs native
-  `v0.7.0-3+` or Web bridge `v0.1.103+`; Web identities compare only with Web.
-  Native `v1.2.0-2` changes the build identity. The `v1.2.0-1` fix also
-  changed the V layout of `FlashAttention.auto` fallback contexts compared
-  with `v1.2.0`. Same-build identities may match across devices
-  even when `auto` chooses a different layout. If identity checks fail or
-  `stateLoadFile` throws `LlamaStateException`, re-evaluate and save new state.
+- Before restoring, check model, adapter and projector digests and call
+  `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
+  `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` changes the build
+  identity, and `v1.2.0-1` changed the auto fallback V layout from `v1.2.0`.
+  Restore with the saved flash attention mode. On CPU, `FlashAttention.auto`
+  is off with F16 KV and on with quantized K or V. Same-build identities can
+  match even with different auto layouts. Re-evaluate and save new state if
+  identity checks fail or `stateLoadFile` throws `LlamaStateException`.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
   an HTTP(S) URL, or a local path) and pass `params:` (`ModelParams`),
   `download:` (`ModelLoadOptions`) and `onProgress:` to `LlamaEngine.load` or
