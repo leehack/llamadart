@@ -34,9 +34,15 @@ void main() {
     env['LLAMADART_IMAGE_PREVIEW_TURBO_PAIRS'] ?? '$pairs',
   );
   final expectAbsent = env['LLAMADART_IMAGE_PREVIEWS_EXPECT_ABSENT'] == '1';
-  for (final (name, path) in [
-    ('SDXS', env['LLAMADART_SDXS_MODEL']),
-    ('SD Turbo', env['LLAMADART_SD_TURBO_MODEL']),
+  for (final (name, path, decoder) in [
+    ('SDXS', env['LLAMADART_SDXS_MODEL'], null),
+    ('SD Turbo', env['LLAMADART_SD_TURBO_MODEL'], null),
+    if (Platform.isMacOS && env['LLAMADART_TAESD'] != null)
+      (
+        'SD Turbo + TAESD',
+        env['LLAMADART_SD_TURBO_MODEL'],
+        env['LLAMADART_TAESD'],
+      ),
   ]) {
     for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
       test(
@@ -48,7 +54,13 @@ void main() {
             isFalse,
           );
           final engine = await ImageGenerationEngine.load(
-            ImageGenerationModel(ModelSource.path(path!)),
+            ImageGenerationModel(
+              ModelSource.path(path!),
+              components: [
+                if (decoder != null)
+                  ImageModelComponent.auto(ModelSource.path(decoder)),
+              ],
+            ),
             params: ImageModelParams(device: device, threads: 2),
           );
           try {
@@ -93,7 +105,7 @@ void main() {
             );
 
             final deltas = <int>[];
-            final pairCount = name == 'SD Turbo' ? turboPairs : pairs;
+            final pairCount = name.startsWith('SD Turbo') ? turboPairs : pairs;
             for (var pair = 0; pair < pairCount; pair++) {
               final (ordinary, preview) = pair.isEven
                   ? (

@@ -149,13 +149,17 @@ const _rejectPromptOption = _badResultSize + 1;
 const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
 const _previewEnabled = _liveInputTensors + 4;
 const _previewBusy = _previewEnabled + 1;
+const _previewUnsupported = _previewEnabled + 2;
+const _previewSlotsFull = _previewEnabled + 3;
 const _previewRequest = _previewEnabled + 4;
 const _previewSequence = _previewRequest + 4;
 const _previewDropped = _previewSequence + 4;
 const _previewReadCount = _previewDropped + 4;
 const _previewInterval = _previewReadCount + 4;
 const _previewWritten = _previewInterval + 4;
-const _stateBytes = _previewWritten + 4;
+const _previewAfter = _previewWritten + 4;
+const _previewFrame = _previewAfter + 4;
+const _stateBytes = _previewFrame + 7 * 4;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -204,6 +208,16 @@ final class FakeStableDiffusionRuntime {
   /// Makes a poll report the latest sequence without copying a busy slot.
   set previewBusy(bool value) => _state[_previewBusy] = value ? 1 : 0;
 
+  /// Refuses the loaded model in the native preview probe.
+  set previewUnsupported(bool value) =>
+      _state[_previewUnsupported] = value ? 1 : 0;
+
+  /// Refuses a preview generation because all native slots are in use.
+  set previewSlotsFull(bool value) => _state[_previewSlotsFull] = value ? 1 : 0;
+
+  /// The latest lower sequence bound sent to the native preview read.
+  int get previewAfter => (_state + _previewAfter).cast<Int32>().value;
+
   /// The interval read from the native preview generation options.
   int get previewInterval => (_state + _previewInterval).cast<Int32>().value;
 
@@ -211,13 +225,31 @@ final class FakeStableDiffusionRuntime {
   int get previewReads => (_state + _previewReadCount).cast<Int32>().value;
 
   /// Publishes synthetic frames for the current generation, retaining one.
-  void publishPreviews(int count) {
+  void publishPreviews(
+    int count, {
+    int samplePass = 1,
+    int? step,
+    int steps = 4,
+    int width = 1,
+    int height = 1,
+    int channels = 3,
+    int byteSize = 3,
+  }) {
     final ints = _state.cast<Int32>();
     final sequence = ints[_previewSequence ~/ 4];
     ints[_previewDropped ~/ 4] += count - 1;
     if (sequence > ints[_previewWritten ~/ 4]) {
       ints[_previewDropped ~/ 4]++;
     }
+    (_state + _previewFrame).cast<Int32>().asTypedList(7).setAll(0, [
+      samplePass,
+      step ?? previewInterval,
+      steps,
+      width,
+      height,
+      channels,
+      byteSize,
+    ]);
     ints[_previewSequence ~/ 4] += count;
   }
 
@@ -820,12 +852,16 @@ final class _FakeCalls {
           ? null
           : StableDiffusionPreviewCalls(
               nextId: () => ++_ints[_previewRequest ~/ 4],
-              supports: (context, mode) => mode == 1,
+              supports: (context, mode) =>
+                  mode == 1 && _state[_previewUnsupported] == 0,
               generate: (context, options, preview, out) {
                 if (preview.ref.request_id != _ints[_previewRequest ~/ 4]) {
                   throw StateError(
                     'The request token did not reach the worker.',
                   );
+                }
+                if (_state[_previewSlotsFull] != 0) {
+                  return sd.sd_status_t.SD_STATUS_BUSY.value;
                 }
                 _ints[_previewInterval ~/ 4] = preview.ref.interval;
                 _ints[_previewSequence ~/ 4] = 0;
@@ -839,6 +875,7 @@ final class _FakeCalls {
               },
               read: (id, after, frame, pixels, capacity) {
                 _ints[_previewReadCount ~/ 4]++;
+                _ints[_previewAfter ~/ 4] = after;
                 final sequence = _ints[_previewSequence ~/ 4];
                 if (id != _ints[_previewRequest ~/ 4] || sequence <= after) {
                   return 0;
@@ -847,14 +884,15 @@ final class _FakeCalls {
                   ..sequence = sequence
                   ..dropped = _ints[_previewDropped ~/ 4];
                 if (_state[_previewBusy] != 0) return 0;
+                final metadata = (_state + _previewFrame).cast<Int32>();
                 frame.ref
-                  ..sample_pass = 1
-                  ..step = _ints[_previewInterval ~/ 4]
-                  ..steps = 4
-                  ..width = 1
-                  ..height = 1
-                  ..channels = 3
-                  ..byte_size = 3;
+                  ..sample_pass = metadata[0]
+                  ..step = metadata[1]
+                  ..steps = metadata[2]
+                  ..width = metadata[3]
+                  ..height = metadata[4]
+                  ..channels = metadata[5]
+                  ..byte_size = metadata[6];
                 pixels.asTypedList(3).fillRange(0, 3, sequence);
                 _ints[_previewWritten ~/ 4] = sequence;
                 return 1;

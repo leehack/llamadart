@@ -30,8 +30,10 @@ final image = (await task.result).images.single;
 ```
 
 The recipe uses an SD 2.x (SD Turbo) or SDXS (512-DS) checkpoint on macOS
-arm64 CPU or Metal, or Linux x64 CPU or Vulkan. It requires
-`stable-diffusion-native` v0.5.0-1 or later. Check
+arm64 CPU or Metal, or Linux x64 CPU or Vulkan. A separate four-channel TAESD
+decoder is supported with SD Turbo on macOS arm64 CPU or Metal. Loaded LoRA
+adapters and other added components are outside the preview recipe. It
+requires `stable-diffusion-native` v0.5.0-1 or later. Check
 `(await engine.capabilities).supportsSamplingPreviews` after load. Web,
 older runtimes and other recipes throw `LlamaUnsupportedException` before
 the task starts. Ordinary requests have an empty preview stream.

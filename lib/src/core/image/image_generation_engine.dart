@@ -156,6 +156,7 @@ class ImageGenerationTask {
   bool get _wantsPreview {
     final previews = _previews;
     return !_cancelled &&
+        !_done.isCompleted &&
         previews != null &&
         !previews.isClosed &&
         previews.hasListener &&
@@ -229,14 +230,11 @@ class ImageGenerationTask {
 
   void _finish(ImageGenerationCompletion completion) {
     _pollPreview = null;
+    // A synchronous preview listener can start a new generation from onDone.
+    _done.complete(completion);
     final previews = _previews;
     if (previews != null) unawaited(previews.close());
-    if (!_events.isClosed) {
-      unawaited(_events.close());
-    }
-    if (!_done.isCompleted) {
-      _done.complete(completion);
-    }
+    unawaited(_events.close());
   }
 }
 
@@ -307,6 +305,7 @@ class ImageGenerationEngine
   final StableDiffusionRuntimeStatus _runtime;
   final String _backendName;
   final String _previewHost;
+  final String? _previewSetupRefusal;
   final ImageGenerationSessionConfig _config;
   ImageGenerationTask? _activeTask;
   Future<void>? _disposal;
@@ -320,6 +319,7 @@ class ImageGenerationEngine
     this._runtime,
     this._backendName,
     this._previewHost,
+    this._previewSetupRefusal,
     this._config,
     this._managedLocalSet,
   );
@@ -897,6 +897,14 @@ class ImageGenerationEngine
         _runtimeRoleNames[role]!: paths[index],
     };
 
+    final previewSetupRefusal = _samplingPreviewSetupRefusal(
+      driver,
+      runtime,
+      backendName,
+      files,
+      hasLoras: loras.isNotEmpty,
+      taesdHeaderVerified: assignment.vaeTilingDecoderVerified,
+    );
     final operation = _acquireOperation();
     try {
       final config = ImageGenerationSessionConfig(
@@ -959,21 +967,7 @@ class ImageGenerationEngine
           for (final (index, lora) in loras.indexed) lora.id: loraPaths[index],
         },
         loraRecipeVerified: loraRecipeVerified,
-        previewRecipeVerified:
-            _isV2RuntimeSource(runtime) &&
-            assignment.roles.length == 1 &&
-            assignment.roles.containsKey(ImageModelRole.checkpoint) &&
-            loras.isEmpty &&
-            switch (driver.operatingSystem) {
-              'macos' =>
-                !driver.isMacosX64 &&
-                    (backendName == 'CPU' || _isMetal(backendName)),
-              'linux' =>
-                driver.isLinuxX64 &&
-                    (backendName == 'CPU' ||
-                        backendName.toLowerCase().startsWith('vulkan')),
-              _ => false,
-            },
+        previewRecipeVerified: previewSetupRefusal == null,
       );
       final session = await driver.start(config);
       // Retain a driver-boundary check in addition to the native context
@@ -1030,6 +1024,7 @@ class ImageGenerationEngine
           'linux' => driver.isLinuxX64 ? 'Linux x64' : 'Linux arm64',
           final platform => platform,
         },
+        previewSetupRefusal,
         config,
         snapshot != null,
       );
@@ -1092,7 +1087,10 @@ class ImageGenerationEngine
   bool get _supportsSamplingPreviews =>
       _config.previewRecipeVerified &&
       _runtime.supportsSamplingPreviewsV1 &&
-      imagePreviewModelVersions.contains(_session.modelVersion) &&
+      imagePreviewModelSupportsRecipe(
+        _session.modelVersion,
+        hasSeparateDecoder: _config.files.containsKey('taesd'),
+      ) &&
       switch (_session) {
         ImagePreviewSession session => session.supportsSamplingPreviews,
         _ => false,
@@ -1214,12 +1212,19 @@ class ImageGenerationEngine
     }
     if (preview != null && !_supportsSamplingPreviews) {
       final detected = _session.modelVersion;
+      final reason =
+          _previewSetupRefusal ??
+          (!_runtime.supportsSamplingPreviewsV1
+              ? 'The runtime does not export the sampling preview API.'
+              : _config.files.containsKey('taesd') && detected != 'SD 2.x'
+              ? 'A separate TAESD decoder is qualified only with SD 2.x (SD Turbo).'
+              : 'This session does not report support for sampling previews.');
       throw LlamaUnsupportedException(
         'Sampling previews are unavailable for the detected '
         '${detected.isEmpty ? 'unknown model family' : detected} on '
         '$_previewHost with $_backendName '
         '(runtime ${_runtime.version ?? 'unknown'}). '
-        '$imagePreviewRecipe',
+        '$reason $imagePreviewRecipe',
       );
     }
     if (resolved.loras.isNotEmpty && !_supportsLoras(_session)) {
@@ -1456,6 +1461,7 @@ class ImageGenerationEngine
       task._add(tracker.start());
       final stopwatch = Stopwatch()..start();
       void onProgress(int step, int steps) {
+        if (task._done.isCompleted) return;
         if (task.isCancellationRequested) {
           // stable-diffusion.cpp clears the cancel flag when a generation
           // starts, so a cancel that arrived before then is re-applied here.
@@ -1552,6 +1558,44 @@ class ImageGenerationEngine
     ImageModelRole.llm: 'llm',
     ImageModelRole.controlNet: 'controlNet',
   };
+
+  static String? _samplingPreviewSetupRefusal(
+    ImageGenerationDriver driver,
+    StableDiffusionRuntimeStatus runtime,
+    String backend,
+    Map<String, String> files, {
+    required bool hasLoras,
+    required bool taesdHeaderVerified,
+  }) {
+    if (hasLoras) {
+      return 'Sampling previews do not support loaded LoRA adapters.';
+    }
+    if (files.keys.any((role) => role != 'model' && role != 'taesd')) {
+      return 'The loaded components (${files.keys.join(', ')}) fall outside '
+          'the checkpoint-only or SD Turbo plus TAESD recipe.';
+    }
+    if (!_isV2RuntimeSource(runtime)) {
+      return 'The native runtime source is outside the qualified preview recipe.';
+    }
+    final macos = driver.operatingSystem == 'macos' && !driver.isMacosX64;
+    final linux = driver.operatingSystem == 'linux' && driver.isLinuxX64;
+    final supportedDevice =
+        (macos && (backend == 'CPU' || _isMetal(backend))) ||
+        (linux &&
+            (backend == 'CPU' || backend.toLowerCase().startsWith('vulkan')));
+    if (!supportedDevice) {
+      return 'The host or compute backend is outside the preview recipe.';
+    }
+    if (files.containsKey('taesd')) {
+      if (!macos) {
+        return 'A separate TAESD decoder is qualified on macOS arm64 only.';
+      }
+      if (!taesdHeaderVerified) {
+        return 'The checkpoint and TAESD headers must identify four-channel latents.';
+      }
+    }
+    return null;
+  }
 
   /// Source identities admitted for the bounded recipes other than Kontext.
   static bool _isQualifiedRuntime(StableDiffusionRuntimeStatus status) =>

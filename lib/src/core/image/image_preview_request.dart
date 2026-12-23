@@ -49,8 +49,13 @@ void validateImagePreviewOptions(ImagePreviewOptions options) {
   }
 }
 
-/// Model families covered by the sampling preview recipe.
-const imagePreviewModelVersions = {'SD 2.x', 'SDXS (512-DS)'};
+/// Whether the loaded family fits the preview recipe and decoder layout.
+bool imagePreviewModelSupportsRecipe(
+  String modelVersion, {
+  required bool hasSeparateDecoder,
+}) =>
+    modelVersion == 'SD 2.x' ||
+    (!hasSeparateDecoder && modelVersion == 'SDXS (512-DS)');
 
 /// The runtime release that introduces the four optional preview functions.
 const imagePreviewNativeRelease = 'v0.5.0-1';
@@ -59,4 +64,5 @@ const imagePreviewNativeRelease = 'v0.5.0-1';
 const imagePreviewRecipe =
     'Use an SD 2.x (SD Turbo) or SDXS (512-DS) checkpoint on macOS arm64 '
     'CPU or Metal, or Linux x64 CPU or Vulkan, with stable-diffusion-native '
-    '$imagePreviewNativeRelease or later.';
+    '$imagePreviewNativeRelease or later. A separate TAESD decoder is '
+    'supported with SD Turbo on macOS arm64 CPU or Metal.';

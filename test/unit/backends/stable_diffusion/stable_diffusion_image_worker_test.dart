@@ -3,9 +3,11 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:test/test.dart';
 
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
@@ -37,6 +39,14 @@ ImageGenerationSessionRequest _request({
   int steps = 2,
   int count = 1,
   ImagePreviewOptions? preview,
+  ImageVaeTiling? vaeTiling,
+  bool circularX = false,
+  bool circularY = false,
+  ImageEditingPixels? initialImage,
+  ImageEditingPixels? controlImage,
+  ImageGenerationSessionHiresFix? hiresFix,
+  List<ImageEditingPixels>? references,
+  List<ImageGenerationSessionLora> loras = const [],
 }) => ImageGenerationSessionRequest(
   prompt: 'a red fox',
   negativePrompt: '',
@@ -47,6 +57,14 @@ ImageGenerationSessionRequest _request({
   seed: 7,
   count: count,
   preview: preview,
+  vaeTiling: vaeTiling,
+  circularX: circularX,
+  circularY: circularY,
+  initialImage: initialImage,
+  controlImage: controlImage,
+  hiresFix: hiresFix,
+  references: references,
+  loras: loras,
 );
 
 /// The reports stable-diffusion.cpp makes for [count] images of [steps]
@@ -194,12 +212,218 @@ void main() {
   );
 
   test(
+    'the worker timer delivers batch previews, bounds reads and frees buffers',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..previewEnabled = true
+        ..pauseAfter = 1;
+      addTearDown(runtime.close);
+      final timers = ManualProgressTimers();
+      final allocator = _CountingPreviewAllocator();
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+        progressTimer: timers.start,
+        previewAllocator: allocator,
+      );
+      addTearDown(worker.dispose);
+      addTearDown(runtime.resume);
+
+      final frames = <ImageGenerationPreview>[];
+      final running = worker.generateWithPreview(
+        _request(count: 2, steps: 4, preview: const ImagePreviewOptions()),
+        (_, _) {},
+        wantsPreview: () => true,
+        onPreview: frames.add,
+        setPreviewPoll: (_) {},
+      );
+      await runtime.pausedIn(running);
+      for (final (pass, step, width, channels, size) in [
+        (0, 1, 1, 3, 3),
+        (3, 1, 1, 3, 3),
+        (1, 0, 1, 3, 3),
+        (1, 5, 1, 3, 3),
+        (1, 1, 1, 2, 3),
+        (1, 1, 0, 3, 0),
+        (1, 1, 1, 3, 4),
+        (1, 1, 1, 3, 6),
+        (1, 1, 87382, 3, 262146),
+      ]) {
+        runtime.publishPreviews(
+          1,
+          samplePass: pass,
+          step: step,
+          width: width,
+          channels: channels,
+          byteSize: size,
+        );
+        timers.poll();
+        expect(frames, isEmpty, reason: '$pass/$step/$width/$channels/$size');
+      }
+
+      runtime.publishPreviews(1, samplePass: 2);
+      timers.poll();
+      expect(frames.single.imageIndex, 1);
+      expect(frames.single.imageCount, 2);
+      expect(runtime.previewReads, 10);
+      timers.poll();
+      expect(runtime.previewAfter, frames.single.sequence);
+      expect(frames, hasLength(1));
+      expect(allocator.live.length, 2);
+
+      runtime.resume();
+      expect(await running, hasLength(2));
+      expect(allocator.live, isEmpty);
+    },
+  );
+
+  test(
+    'preview native BUSY preserves the four-slot limit and allows retry',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..previewEnabled = true
+        ..previewSlotsFull = true;
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      Future<List<GeneratedImage>?> run() => worker.generateWithPreview(
+        _request(preview: const ImagePreviewOptions()),
+        (_, _) {},
+        wantsPreview: () => false,
+        onPreview: (_) {},
+        setPreviewPoll: (_) {},
+      );
+      await expectLater(
+        run(),
+        throwsA(
+          isA<LlamaStateException>().having(
+            (error) => error.message,
+            'limit',
+            contains('four simultaneous'),
+          ),
+        ),
+      );
+      runtime.previewSlotsFull = false;
+      expect(await run(), hasLength(1));
+    },
+  );
+
+  test('a failed Metal command buffer disables preview capability', () async {
+    final runtime = FakeStableDiffusionRuntime()..previewEnabled = true;
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      previewConfig,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    expect(worker.supportsSamplingPreviews, isTrue);
+    runtime.generationErrors = _commandBufferFailed;
+    Future<List<GeneratedImage>?> run() => worker.generateWithPreview(
+      _request(preview: const ImagePreviewOptions()),
+      (_, _) {},
+      wantsPreview: () => false,
+      onPreview: (_) {},
+      setPreviewPoll: (_) {},
+    );
+    await expectLater(run(), throwsA(_reloadFailure));
+    expect(worker.supportsSamplingPreviews, isFalse);
+    await expectLater(run(), throwsA(_reloadFailure));
+  });
+
+  test(
+    'preview generation refuses incompatible options and the ordinary entrypoint',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()..previewEnabled = true;
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      const preview = ImagePreviewOptions();
+      final image = ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3),
+      );
+      await expectLater(
+        worker.generate(_request(preview: preview), (_, _) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'entry point',
+            contains('entry point'),
+          ),
+        ),
+      );
+      for (final (feature, request) in [
+        (
+          'VAE tiling',
+          _request(preview: preview, vaeTiling: const ImageVaeTiling()),
+        ),
+        ('seamless textures', _request(preview: preview, circularX: true)),
+        ('seamless textures', _request(preview: preview, circularY: true)),
+        ('image editing', _request(preview: preview, initialImage: image)),
+        ('ControlNet', _request(preview: preview, controlImage: image)),
+        (
+          'hires fix',
+          _request(
+            preview: preview,
+            hiresFix: const ImageGenerationSessionHiresFix(
+              width: 16,
+              height: 16,
+              steps: 2,
+              denoisingStrength: 0.5,
+              upscaler: ImageHiresUpscaler.latent,
+            ),
+          ),
+        ),
+        ('reference editing', _request(preview: preview, references: [image])),
+        (
+          'LoRA',
+          _request(
+            preview: preview,
+            loras: const [
+              ImageGenerationSessionLora(id: 'style', path: 'style', scale: 1),
+            ],
+          ),
+        ),
+      ]) {
+        await expectLater(
+          worker.generateWithPreview(
+            request,
+            (_, _) {},
+            wantsPreview: () => false,
+            onPreview: (_) {},
+            setPreviewPoll: (_) {},
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'incompatible option',
+              contains('combined with $feature'),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
     'previews are refused on the old runtime and on an unsupported model',
     () async {
-      for (final supportsExports in [false, true]) {
+      for (final (supportsExports, family, previewUnsupported) in [
+        (false, 'SD 2.x', false),
+        (true, 'SD 1.x', false),
+        (true, 'SD 2.x', true),
+      ]) {
         final runtime = FakeStableDiffusionRuntime()
           ..previewEnabled = supportsExports
-          ..modelVersion = supportsExports ? 'SD 1.x' : 'SD 2.x';
+          ..modelVersion = family
+          ..previewUnsupported = previewUnsupported;
         try {
           final worker = await StableDiffusionImageWorker.start(
             previewConfig,
@@ -257,6 +481,27 @@ void main() {
       expect(poll, isNull);
       expect(timers.active, 0);
       expect(worker.supportsSamplingPreviews, isFalse);
+      expect(
+        () =>
+            worker.checkRequest(_request(preview: const ImagePreviewOptions())),
+        throwsA(isA<LlamaStateException>()),
+      );
+      await expectLater(
+        worker.generateWithPreview(
+          _request(preview: const ImagePreviewOptions()),
+          (_, _) {},
+          wantsPreview: () => false,
+          onPreview: (_) {},
+          setPreviewPoll: (_) {},
+        ),
+        throwsA(
+          isA<LlamaStateException>().having(
+            (error) => error.message,
+            'reload',
+            contains('load the model again'),
+          ),
+        ),
+      );
     },
   );
 
@@ -2595,3 +2840,21 @@ void main() {
 String _describe(ImageGenerationProgressEvent event) =>
     '${event.phase.name} ${event.step}/${event.steps} '
     'image ${event.imageIndex}/${event.imageCount}';
+
+final class _CountingPreviewAllocator implements Allocator {
+  final live = <int>{};
+
+  @override
+  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
+    // Leave room to run the oversized-frame mutation without reading off heap.
+    final pointer = calloc.allocate<T>(byteCount + 8, alignment: alignment);
+    live.add(pointer.address);
+    return pointer;
+  }
+
+  @override
+  void free(Pointer<NativeType> pointer) {
+    expect(live.remove(pointer.address), isTrue);
+    calloc.free(pointer);
+  }
+}

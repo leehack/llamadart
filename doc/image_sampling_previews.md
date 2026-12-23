@@ -3,10 +3,13 @@
 The v1 recipe uses the denoised latent-to-RGB projection on the SD Turbo
 `sd_turbo-f16-q8_0.gguf` and SDXS `sdxs-512-tinySDdistilled_Q8_0.gguf`
 checkpoints. It admits macOS arm64 CPU and Metal and Linux x64 CPU and Vulkan.
+On macOS arm64, SD Turbo also supports a separately loaded four-channel TAESD
+decoder. Preview requests refuse loaded LoRA adapters and other added components.
 Check the runtime capability after load before sending a preview request.
 
 ```bash
 LLAMADART_SD_TURBO_MODEL=/path/to/sd_turbo-f16-q8_0.gguf \
+LLAMADART_TAESD=/path/to/taesd.safetensors \
 LLAMADART_IMAGE_PREVIEW_PAIRS=20 \
 LLAMADART_IMAGE_PREVIEW_TURBO_PAIRS=4 \
 dart run tool/testing/run_local_e2e.dart --scenario image-sampling-previews \
@@ -29,16 +32,11 @@ v0.5.0-1 archive and check byte-for-byte equality.
 ## macOS verification
 
 On Apple M4 Max with macOS 27.2.1, both checkpoints produced byte-identical
-final RGB pixels with previews enabled and disabled on CPU and Metal. The
-table reports paired preview-on minus preview-off wall time. Each pair
-swapped order relative to the previous pair.
-
-| Model | Backend | Pairs | Median delta | Min to max |
-| --- | --- | ---: | ---: | ---: |
-| SDXS | CPU | 20 | +12.424 ms | −454.009 to +2153.566 ms |
-| SDXS | Metal | 20 | +1.347 ms | −10.267 to +9.385 ms |
-| SD Turbo | CPU | 4 | −39.818 ms | −868.401 to +1611.730 ms |
-| SD Turbo | Metal | 4 | −2.622 ms | −9.943 to +6.411 ms |
+final RGB pixels with previews enabled and disabled on CPU and Metal. SD
+Turbo with a separate TAESD decoder also produced evolving previews and
+byte-identical final pixels on both devices. The paired Metal timing
+differences were within run-to-run noise. The CPU runs were too variable to
+estimate preview cost.
 
 A two-image SDXS Metal batch retained the final pixels and attributed frames
 to the correct image. Two concurrent Metal workers emitted separate 32×32

@@ -346,9 +346,9 @@ description: >-
 - Progress arrives in order and before the final event, up to 50 ms
   after each runtime report.
 - Check `(await engine.capabilities).supportsSamplingPreviews` after load.
-  `PreviewImageGenerationRequest` emits rough RGB on `task.previews`. Set
-  `ImagePreviewOptions(interval: 2)` for every second step. Polling stops
-  while the listener is absent or paused. See the
+  `PreviewImageGenerationRequest` emits rough RGB on `task.previews` while actively listened to. Set `ImagePreviewOptions(interval: 2)` for every second step.
+  Use SD Turbo or SDXS. A separate TAESD is supported with SD Turbo on macOS arm64 CPU or Metal.
+  Preview requests refuse loaded LoRA adapters and other added components. See the
   [sampling preview recipe](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#sampling-previews).
 - Dispose before a Flutter app quits. A process that ends with an image
   model loaded no longer aborts on macOS Metal, but nothing cancels a running

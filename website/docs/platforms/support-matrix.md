@@ -85,7 +85,9 @@ placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
 [Sampling previews](../guides/image-generation-advanced#sampling-previews)
 require SD Turbo or SDXS on macOS arm64 CPU or Metal, or Linux x64 CPU or
-Vulkan, and stable-diffusion-native v0.5.0-1 or later. On iOS, the pinned
+Vulkan, and stable-diffusion-native v0.5.0-1 or later. SD Turbo can use a
+separate four-channel TAESD decoder on macOS arm64 CPU or Metal. Loaded LoRA
+adapters and other added components are outside the preview recipe. On iOS, the pinned
 `v0.4.0` runtime splits Metal graphs, so full-VAE decoding is admitted;
 device qualification on v0.4.0 is pending. Earlier runtimes decoded SD-Turbo with its embedded full VAE at 512×512 on iPhone
 16 Pro and iPhone 17 Pro ([#1047](https://github.com/leehack/llamadart/issues/1047)).
