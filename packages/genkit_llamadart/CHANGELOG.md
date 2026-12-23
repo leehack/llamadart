@@ -1,4 +1,4 @@
-## Unreleased
+## 3.21.0 - 2026-12-23
 
 - Support llamadart 0.36.x in the adapter and its DartPad example.
 - Native LiteRT-LM in llamadart 0.36 enforces `ToolChoice.required` on every Genkit turn that retains it, which can repeat side effects and abort without an answer. Use `auto` throughout or switch to `auto` after the first tool result to stop forcing calls. Use `none` to forbid further calls.
