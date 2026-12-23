@@ -562,7 +562,7 @@ void logRuntimeRefusal(
   if (error case GenkitException(
     cause: LlamaDartErrorCause(:final exception),
   )) {
-    logLocalDiagnostic(exception.message);
+    logLocalDiagnostic(exception.toString());
   }
 }
 ```

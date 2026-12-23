@@ -10,6 +10,9 @@ spans and agent outputs. With genkit_llamadart 3.21.0, catching an error in a
 custom-agent turn can protect replies and snapshots after inner model, embedder
 and generation spans have already recorded raw diagnostics.
 
+Formatting a wrapped exception can put a fixed local-diagnostic hint in spans,
+tool error details and saved snapshots.
+
 Direct Dart APIs and engine observers still receive original errors. Catch
 direct API failures before they cross a traced tool or agent turn. Dart trace
 events can include source paths. Genkit's development provider and GenAI

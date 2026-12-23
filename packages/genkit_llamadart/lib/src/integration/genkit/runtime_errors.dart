@@ -63,8 +63,13 @@ base class _SafeRuntimeError extends genkit.GenkitException {
 
   // Genkit reflection and telemetry format the exception with toString().
   @override
-  String toString() =>
-      'GenkitException: $message (Status: ${status.wireName}, Code: ${status.value})';
+  String toString() {
+    final summary =
+        'GenkitException: $message (Status: ${status.wireName}, Code: ${status.value})';
+    return cause is LlamaDartErrorCause
+        ? '$summary\nRead LlamaDartErrorCause.exception on GenkitException.cause for the original error.'
+        : summary;
+  }
 }
 
 final class RuntimeUnsupportedError extends _SafeRuntimeError {

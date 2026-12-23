@@ -7,7 +7,10 @@ final class LlamaDartErrorCause {
   /// Creates a diagnostic with a summary suitable for clients and telemetry.
   const LlamaDartErrorCause(this.exception, {required this._summary});
 
-  /// The original runtime exception. Its diagnostic may contain sensitive data.
+  /// The original runtime exception, including its details and exact subtype.
+  ///
+  /// Use `exception.toString()` in a trusted local diagnostic surface. It can
+  /// contain sensitive data.
   final llama.LlamaException exception;
   final String _summary;
 

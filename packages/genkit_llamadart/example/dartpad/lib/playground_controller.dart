@@ -438,7 +438,8 @@ class PlaygroundController extends ChangeNotifier {
       _setStatus(
         isGemini
             ? 'Gemini setup failed. Re-enter your API key.'
-            : _localDiagnostic(error) ?? 'Could not load $loadingLabel.',
+            : _localException(error)?.message ??
+                  'Could not load $loadingLabel.',
       );
     } finally {
       loadTicker?.cancel();
@@ -544,7 +545,7 @@ class PlaygroundController extends ChangeNotifier {
           gemini
               ? errorMessage
               : withLocalHistoryHint(
-                  _localDiagnostic(result.cause) ??
+                  _localException(result.cause)?.toString() ??
                       result.finishMessage ??
                       errorMessage,
                 ),
@@ -554,7 +555,9 @@ class PlaygroundController extends ChangeNotifier {
       };
     } catch (error) {
       status = withLocalHistoryHint(
-        gemini ? errorMessage : _localDiagnostic(error) ?? errorMessage,
+        gemini
+            ? errorMessage
+            : _localException(error)?.toString() ?? errorMessage,
       );
     }
     if (isCurrent()) _finishTurn(status);
@@ -653,9 +656,8 @@ class _GeminiClient extends http.BaseClient {
   void close() => _client.close();
 }
 
-String? _localDiagnostic(Object? error) => switch (error) {
-  GenkitException(cause: LlamaDartErrorCause(:final exception)) =>
-    exception.message,
-  LlamaException(:final message) => message,
+LlamaException? _localException(Object? error) => switch (error) {
+  GenkitException(cause: LlamaDartErrorCause(:final exception)) => exception,
+  LlamaException() => error,
   _ => null,
 };

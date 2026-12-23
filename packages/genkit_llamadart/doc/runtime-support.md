@@ -55,9 +55,14 @@ through with its fixed diagnostic.
 
 When a raw runtime diagnostic is retained, `GenkitException.cause` is a
 `LlamaDartErrorCause`. Its string form is sanitized for Genkit custom-agent
-and prompt-agent replies, snapshots and telemetry. Read `cause.exception`
-locally for the original message or subtype. genkit_llamadart 3.21.0 allows
-direct catches for `LlamaOpenVinoUnsupportedException`,
+and prompt-agent replies, snapshots and telemetry. The wrapped exception's
+string form adds a fixed hint pointing to the local cause. Genkit can include
+that hint in a tool failure's error details and saved snapshot. Read
+`cause.exception.toString()` locally for the full diagnostic, including
+details, or match `cause.exception` for the original subtype.
+
+genkit_llamadart 3.21.0 allows direct catches for
+`LlamaOpenVinoUnsupportedException`,
 `LlamaSpeculativeDecodingUnsupportedException` and other newer core subtypes.
 For wrapped errors, catch a supported parent and match the exact subtype on
 `LlamaDartErrorCause.exception` through `GenkitException.cause`. The original

@@ -7,6 +7,9 @@ import '../../../core/runtime/test_support/fake_embedding_runtime.dart';
 import '../../../core/runtime/test_support/fake_runtime.dart';
 import 'test_support/action_harness.dart';
 
+const _hint =
+    'Read LlamaDartErrorCause.exception on GenkitException.cause for the original error.';
+
 void main() {
   for (final streaming in [false, true]) {
     for (final unsupported in [false, true]) {
@@ -17,7 +20,10 @@ void main() {
               ? _Unsupported(
                   'Unsupported adapter /private/models/adapter.gguf?token=fixture-token.',
                 )
-              : llama.LlamaInferenceException('Inference failed.');
+              : llama.LlamaInferenceException(
+                  'Inference failed.',
+                  'Runtime diagnostic detail.',
+                );
           final runtime = FakeRuntime()
             ..createChunks = [textChunk('partial')]
             ..createError = error;
@@ -60,8 +66,18 @@ void main() {
               ? isA<llama.LlamaUnsupportedException>()
               : isA<llama.LlamaInferenceException>();
           expect(result.cause, expectedType);
-          for (final formatted in [result.error!.message, failure.toString()]) {
+          expect(failure.toString(), endsWith(_hint));
+          for (final summary in [failure.message, failure.cause.toString()]) {
+            expect(summary, isNot(contains(_hint)));
+          }
+          for (final formatted in [
+            result.error!.message,
+            failure.message,
+            failure.cause.toString(),
+            failure.toString(),
+          ]) {
             expect(formatted, isNot(contains(error.message)));
+            expect(formatted, isNot(contains('Runtime diagnostic detail.')));
           }
         },
       );
@@ -178,8 +194,8 @@ void main() {
                 .having((failure) => failure.cause, 'cause', isNull)
                 .having(
                   (failure) => failure.toString(),
-                  'redaction',
-                  isNot(contains('SECRET')),
+                  'redaction and no hint without a cause',
+                  allOf(isNot(contains('SECRET')), isNot(contains(_hint))),
                 ),
           ),
         );

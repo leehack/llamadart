@@ -78,6 +78,25 @@ void main() {
     }
   }
 
+  test('only nested tool error details carry the diagnostic hint', () async {
+    const hint = 'LlamaDartErrorCause.exception';
+    for (final route in [_Route.generate, _Route.tool]) {
+      final fixture = _setup(route, _error(route, false));
+      final output = await _serve(fixture.agent, _Transport.http);
+      final snapshot = await fixture.store.getSnapshot(
+        snapshotId: output.snapshotId!,
+      );
+      final expected = route == _Route.tool
+          ? contains(hint)
+          : isNot(contains(hint));
+      for (final error in [output.error!, snapshot!.error!]) {
+        expect(error.details, expected, reason: route.name);
+        expect(error.message, isNot(contains(hint)), reason: route.name);
+        _expectRedacted(jsonEncode(error.toJson()), route.name);
+      }
+    }
+  });
+
   for (final unsupported in [true, false]) {
     test(
       'DirectHttpInstrumentation redacts agent spans (unsupported=$unsupported)',
