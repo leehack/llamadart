@@ -54,6 +54,13 @@ description: >-
   reject it. `required` persists across Genkit turns; explicitly switch to
   `none` or `auto` when the application allows a final answer. Constrained
   content is published only after complete parsing/schema validation.
+- Genkit also retains `ToolChoice.required` for ordinary tool generation.
+  Native LiteRT-LM in llamadart 0.36 enforces it on supported turns. The tool
+  can run repeatedly, repeating side effects and exhausting `maxTurns` with
+  `FinishReason.aborted` and no final answer. Use `auto` throughout or
+  [require a tool on the first turn](#require-a-tool-on-the-first-turn) and
+  switch to `auto` or `none` after its result. The adapter's default
+  LiteRT-LM Web route still refuses forced tools.
 - `LlamaDartGenerationConfig(parallelToolCalls: true)` lets the model emit
   several calls in one turn (default `false`). Keep `enableThinking: false`
   unless the model's template needs reasoning.
@@ -68,6 +75,67 @@ description: >-
   message that says when to call tools, and a low temperature.
 
 ## Examples
+
+### Require a tool on the first turn
+
+Call `registerFinishAfterTool(ai)` once and pass its result to `askWeather`
+for a fresh request. Switching to `none` on the tool-result turn lets the
+model answer from that result.
+
+```dart
+import 'package:genkit/genkit.dart';
+import 'package:genkit/plugin.dart' as api;
+import 'package:genkit_llamadart/genkit_llamadart.dart';
+
+class FinishAfterTool extends GenerateMiddleware {
+  @override
+  Future<ModelResponse> model(
+    ModelRequest request,
+    api.ActionFnArg<ModelResponseChunk, ModelRequest, void> context,
+    Future<ModelResponse> Function(
+      ModelRequest,
+      api.ActionFnArg<ModelResponseChunk, ModelRequest, void>,
+    ) next,
+  ) {
+    if (request.messages.lastOrNull?.role == Role.tool) {
+      request = ModelRequest(
+        messages: request.messages,
+        config: request.config,
+        tools: request.tools,
+        toolChoice: ToolChoice.none,
+        output: request.output,
+        docs: request.docs,
+      );
+    }
+    return next(request, context);
+  }
+}
+
+GenerateMiddlewareDef<void> registerFinishAfterTool(Genkit ai) =>
+    ai.defineGenerateMiddleware<void>(
+      name: 'finishAfterTool',
+      create: (_, _) => FinishAfterTool(),
+    );
+
+Future<GenerateResult<Object?>> askWeather(
+  Genkit ai,
+  Tool<Map<String, dynamic>, String> weatherTool,
+  GenerateMiddlewareDef<void> finishAfterTool,
+) => ai.generate(
+    model: llamaDart.model('local-agent'),
+    prompt: 'Use the weather tool for Seoul, then report the result.',
+    tools: [weatherTool],
+    toolChoice: ToolChoice.required,
+    maxTurns: 3,
+    use: [finishAfterTool()],
+    config: const LlamaDartGenerationConfig(
+      enableThinking: false,
+      temperature: 0,
+    ),
+  );
+```
+
+### Keep tool history
 
 Define a tool with an object input schema and run a bounded tool loop,
 keeping history across turns:

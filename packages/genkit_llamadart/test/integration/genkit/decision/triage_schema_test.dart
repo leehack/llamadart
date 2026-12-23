@@ -225,15 +225,19 @@ void main() {
     },
   );
 
-  test('Laya triage schema rejects the LFM3 d1 answer shape', () async {
-    final result = _result()..['model'] = 'LFM3-d1';
-    final answers = result['answers'] as Map<String, Object?>;
-    for (final answer in answers.values.cast<Map<String, Object?>>()) {
-      answer.remove('action');
-    }
-    (answers['refund'] as Map<String, Object?>).remove('confidence');
-    expect(await triageOutputSchema.validate(result), isNotEmpty);
-  });
+  for (final (answer, field) in [
+    ('department', 'action'),
+    ('urgency', 'action'),
+    ('refund', 'action'),
+    ('refund', 'confidence'),
+  ]) {
+    test('Laya triage schema requires $answer.$field', () async {
+      final result = _result();
+      final answers = result['answers'] as Map<String, Object?>;
+      (answers[answer] as Map<String, Object?>).remove(field);
+      expect(await triageOutputSchema.validate(result), isNotEmpty);
+    });
+  }
 }
 
 TypeMatcher<GenkitException> _status(StatusCode status) =>

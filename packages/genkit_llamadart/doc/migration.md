@@ -12,11 +12,18 @@ companions to the same minor.
   on yes/no answers. Read yes/no confidence from `NoulAnswer.confidence`
   in Dart. `DecisionAnswer.actProbability`, `ChoiceOf.actProbability`, and
   `DecisionModel.head` can be null.
-- The adapter forwards `ToolChoice.required` to native LiteRT-LM. Core 0.36
-  refuses the request when the runtime cannot enforce the constraints.
-  Legacy LiteRT-LM Web chat in the adapter rejects tool requests at the
-  capability check. LiteRT-LM Web paths with tool support in core accept
-  `ToolChoice.auto` for best-effort calls and refuse `ToolChoice.required`.
+- Native LiteRT-LM in core 0.36 enforces `ToolChoice.required` when the
+  runtime supports the turn. Core refuses requests it cannot constrain.
+  Genkit keeps `required` on every turn of its tool loop. The same tool can
+  run repeatedly, repeating side effects and exhausting `maxTurns` with
+  `FinishReason.aborted` and no final answer. This occurred with Gemma 4 E2B.
+  Use `ToolChoice.auto` throughout, or require a tool on the initial turn
+  and switch to `auto` or `none` once the tool result is in the history. See
+  the [tool-calling skill](../skills/genkit-llamadart-tool-calling/SKILL.md#require-a-tool-on-the-first-turn).
+- The default LiteRT-LM Web route in the adapter still refuses forced tools
+  at the capability check. LiteRT-LM Web paths with tool support in core
+  accept `ToolChoice.auto` for best-effort calls and refuse
+  `ToolChoice.required`.
 - Legacy LiteRT-LM Web chat refuses explicit `enableThinking: false`.
   Omit it to use the model's default.
 
