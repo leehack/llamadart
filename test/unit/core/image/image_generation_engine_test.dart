@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 
 import '../../../support/legacy_image_model_params.dart';
 import '../../../support/legacy_image_generation_request.dart';
@@ -715,7 +716,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              allOf(contains('hires fix'), contains('v0.5.0')),
+              allOf(contains('hires fix'), contains(stableDiffusionReleaseTag)),
             ),
           ),
           reason: kind,

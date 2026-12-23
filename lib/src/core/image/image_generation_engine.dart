@@ -435,8 +435,8 @@ class ImageGenerationEngine
   /// capped on Metal by the GPU's recommended working set. A refusal throws
   /// [LlamaImageMemoryException] with the estimate and budget.
   ///
-  /// On iOS and macOS Metal with the pinned stable-diffusion-native v0.5.0-1
-  /// runtime, auto-fit can leave weights on disk. With auto-fit on and no
+  /// On iOS and macOS Metal with the pinned stable_diffusion runtime,
+  /// auto-fit can leave weights on disk. With auto-fit on and no
   /// modules assigned to the CPU, the check uses the working-memory estimate
   /// alone for refusal. It warns when keeping all weights resident would
   /// exceed the budget. The runtime decides which weights can stream.
@@ -643,8 +643,8 @@ class ImageGenerationEngine
           params.vaeDirectConvolution != false ||
           !_isQualifiedRuntime(runtime)) {
         throw LlamaUnsupportedException(
-          'Local checkpoint sets require the pinned stable_diffusion v0.5.0 '
-          'runtime on macOS CPU with explicit flash attention and direct VAE '
+          'Local checkpoint sets require the pinned stable_diffusion '
+          '$stableDiffusionReleaseTag runtime on macOS CPU with explicit flash attention and direct VAE '
           'convolution off.',
         );
       }
@@ -822,8 +822,8 @@ class ImageGenerationEngine
         !vaeDirectConvolution;
     if (loadsControlNet && !controlNetRecipeVerified) {
       throw LlamaUnsupportedException(
-        'Loading a ControlNet requires the pinned stable_diffusion v0.5.0 '
-        'runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
+        'Loading a ControlNet requires the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
         'vaeDirectConvolution: false, and exactly an SD 1.x checkpoint with '
         'its embedded full VAE plus an SD 1.x ControlNet in the original '
         '(lllyasviel) layout whose header shows a 768-wide text context and '
@@ -1231,7 +1231,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for LoRA '
         'adapters. Load the model with them on the pinned stable_diffusion '
-        'v0.5.0 runtime with the supported Linux x64 SD 1.x recipe.',
+        '$stableDiffusionReleaseTag runtime with the supported Linux x64 SD 1.x recipe.',
       );
     }
     validateSeamlessImageGenerationRecipe(
@@ -1259,15 +1259,17 @@ class ImageGenerationEngine
     if (resolved.hiresFix != null && !_supportsHiresFix(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for a hires '
-        'fix. Use the pinned stable_diffusion v0.5.0 runtime with the '
-        'supported macOS CPU or Metal SD 1.x or SD 2.x full-VAE recipe.',
+        'fix. Use the pinned stable_diffusion $stableDiffusionReleaseTag '
+        'runtime with the supported macOS CPU or Metal SD 1.x or SD 2.x '
+        'full-VAE recipe.',
       );
     }
     if (resolved.controlImage != null && !_supportsControlNet(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report a loaded ControlNet. '
         'Load an SD 1.x ControlNet with its checkpoint on the pinned '
-        'stable_diffusion v0.5.0 runtime with the supported macOS CPU recipe.',
+        'stable_diffusion $stableDiffusionReleaseTag runtime with the supported '
+        'macOS CPU recipe.',
       );
     }
     if (resolved.initialImage != null &&
@@ -1278,7 +1280,8 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
         'owned RGB/mask image editing. Use the pinned stable_diffusion '
-        'v0.5.0 runtime with the supported macOS CPU SD 2.x full-VAE recipe.',
+        '$stableDiffusionReleaseTag runtime with the supported macOS CPU SD 2.x '
+        'full-VAE recipe.',
       );
     }
     if (resolved.vaeTiling != null &&
@@ -1288,8 +1291,8 @@ class ImageGenerationEngine
         }) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
-        'per-request VAE tiling. Use the pinned stable_diffusion v0.5.0 '
-        'runtime with a supported SD 2.x decoder recipe.',
+        'per-request VAE tiling. Use the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime with a supported SD 2.x decoder recipe.',
       );
     }
     final operation = _acquireOperation();
@@ -1815,9 +1818,9 @@ class ImageGenerationEngine
 
   static LlamaUnsupportedException _unsupportedLoras(String backendName) =>
       LlamaUnsupportedException(
-        'LoRA adapters require the pinned stable_diffusion v0.5.0 runtime '
-        '(stable-diffusion-native v0.5.0 or later, which fails a '
-        'generation whose adapter applies no tensor) on Linux x64 with '
+        'LoRA adapters require the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime, which fails a generation whose '
+        'adapter applies no tensor, on Linux x64 with '
         'ComputeDevice.cpu, and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
