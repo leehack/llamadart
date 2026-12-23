@@ -30,9 +30,10 @@ void main() {
     );
     expect(result.exitCode, 0, reason: result.stderr);
     expect(
-      result.stdout,
+      result.stdout.replaceAll(r'\', '/'),
       stringContainsInOrder([
-        'build_llama_cpp_rpc_smoke.sh /llama.cpp /repo/.dart_tool/rpc-smoke',
+        'build_llama_cpp_rpc_smoke.sh /llama.cpp',
+        '/repo/.dart_tool/rpc-smoke',
         'LLAMADART_RPC_MODEL=/models/stories15M.gguf',
         '--run-skipped -t local-only test/e2e/backends/llama_cpp_rpc_e2e_test.dart',
       ]),
