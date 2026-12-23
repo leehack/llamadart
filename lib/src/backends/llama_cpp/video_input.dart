@@ -136,6 +136,7 @@ extension _DesktopVideoInput on LlamaCppService {
             cancelToken: cancelToken,
             info: infoStatus == VideoStatus.ok.value ? info.ref : null,
             progress: progress.ref,
+            hasFpsOverride: part.fps != null,
           );
         }
         completed = true;
@@ -192,6 +193,7 @@ Never _throwVideoError(
   required Pointer<Int8> cancelToken,
   VideoInfo? info,
   VideoProgress? progress,
+  bool hasFpsOverride = false,
 }) {
   _checkVideoCancelled(cancelToken);
   final reason = switch (VideoStatus.fromValue(status)) {
@@ -208,6 +210,10 @@ Never _throwVideoError(
       'Provide a readable regular video file or '
           'nonempty encoded video bytes.',
     VideoStatus.notVideo => 'No usable video stream was found.',
+    VideoStatus.decodeFailed when progress?.frames == 0 =>
+      'FFmpeg returned no complete video frames. '
+          '${hasFpsOverride ? 'Try increasing fps or omit it to use the default. ' : ''}'
+          'Check that FFmpeg can decode the clip.',
     VideoStatus.decodeFailed => 'FFmpeg returned an incomplete video stream.',
     VideoStatus.stalled =>
       'FFmpeg made no progress for '

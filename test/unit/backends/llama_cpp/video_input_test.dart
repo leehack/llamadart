@@ -18,6 +18,7 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_mtmd.dart';
+import '../../../support/fake_native_barrier.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
 
@@ -57,6 +58,7 @@ void main() {
     int tools = 7,
     bool vision = true,
     Abi? abi,
+    NativeBarrierApi? barrier,
   }) {
     library.lookupFunction<
       Void Function(Int, Int, Int),
@@ -71,7 +73,9 @@ void main() {
       videoSymbolLookup: library.lookup,
       objectCalls: LlamaCppObjectCalls.tracked(
         recorder.api,
-        barrier: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+        barrier:
+            barrier ??
+            NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
       ),
     )..initializeBackend();
     model = service.loadModel('${folder.path}/model.gguf', params);
@@ -119,8 +123,13 @@ void main() {
 
   test('requires vision, a desktop build, and both native PATH tools', () {
     for (final (version, tools, vision, abi, message) in [
+      (1, 7, true, Abi.androidArm, 'unavailable on Android'),
       (1, 7, true, Abi.androidArm64, 'unavailable on Android'),
+      (1, 7, true, Abi.androidIA32, 'unavailable on Android'),
+      (1, 7, true, Abi.androidX64, 'unavailable on Android'),
+      (1, 7, true, Abi.androidRiscv64, 'unavailable on Android'),
       (1, 7, true, Abi.iosArm64, 'unavailable on iOS'),
+      (1, 7, true, Abi.iosX64, 'unavailable on iOS'),
       (0, 7, true, null, 'v1.2.0-3'),
       (1, 7, false, null, 'vision encoder'),
       (1, 0, true, null, 'LLAMADART_VIDEO_SUBPROCESS'),
@@ -235,6 +244,76 @@ void main() {
     expect([observe(0), observe(1), observe(2), observe(3)], [1, 2, 1, 0]);
     expect(recorder.calls, isNot(contains('llama_dart_mtmd_tokenize')));
   });
+
+  test('rejects a NUL in a path before entering the native session', () async {
+    attach();
+    await expectLater(
+      runVideo(LlamaVideoContent(path: 'clip.mp4\u0000suffix')),
+      throwsA(
+        isA<LlamaArgumentException>().having(
+          (error) => error.message,
+          'message',
+          contains('NUL character'),
+        ),
+      ),
+    );
+    expect(observe(0), 0);
+  });
+
+  test('cancellation after bitmap transfer skips mtmd tokenization', () async {
+    attach(outcome: 3);
+    await runVideo(LlamaVideoContent(path: 'clip.mp4'));
+    expect(observe(3), 1);
+    expect(mtmd.freedBitmaps, hasLength(1));
+    expect(observe(2), 1);
+    expect(recorder.calls, isNot(contains('llama_dart_mtmd_tokenize')));
+  });
+
+  test('surfaces a caught native step exception and frees the session', () {
+    final barrier = FakeNativeBarrier(
+      real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+    );
+    addTearDown(barrier.dispose);
+    attach(outcome: -5, barrier: barrier.api);
+    barrier.catchException('fixture video step exception');
+
+    expect(
+      () => service.countMultimodalPromptTokens(
+        model,
+        '<__media__>',
+        '<__media__>',
+        [LlamaVideoContent(path: 'clip.mp4')],
+      ),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (error) => error.message,
+          'message',
+          contains('llama_dart_video_step'),
+        ),
+      ),
+    );
+    expect(observe(2), 1);
+  });
+
+  test(
+    'suggests changing an explicit sampling rate when no frame was decoded',
+    () async {
+      attach(outcome: -12);
+      await expectLater(
+        runVideo(LlamaVideoContent(path: 'clip.mp4', fps: 0.001)),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (error) => error.message,
+            'message',
+            contains(
+              'FFmpeg returned no complete video frames. Try increasing fps',
+            ),
+          ),
+        ),
+      );
+      expect(observe(2), 1);
+    },
+  );
 
   test('cancelling an explicit token count releases the session', () {
     attach(outcome: -6);

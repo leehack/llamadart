@@ -194,7 +194,6 @@ final class FakeMtmd {
   /// Whether the fake `mtmd_support_audio` reports an audio encoder.
   final bool audio;
 
-  /// Whether the fake `mtmd_helper_get_capabilities` reports video; null
   /// Observes the bitmap release before its associated session is freed.
   final void Function()? onBitmapFree;
 

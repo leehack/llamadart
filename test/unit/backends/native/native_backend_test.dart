@@ -1660,8 +1660,9 @@ void main() {
       int model,
       String prompt,
       String marker,
-      List<LlamaContentPart> media,
-    ) async => 420;
+      List<LlamaContentPart> media, {
+      RegisterMultimodalCountCancel? onSubscriptionCancel,
+    }) async => 420;
     registerMultimodalPromptTokenCounter(llama, () => count);
     final backend = NativeAutoBackend(
       llamaCppFactory: () => llama,

@@ -279,9 +279,11 @@ blocks launching those external tools, so video decoding throws
 `LlamaUnsupportedException` with launch guidance. The installed media decoders
 run with the app's OS permissions.
 
-Gemma 4 video file and byte input were tested on macOS arm64 and Linux arm64
-with published `v1.2.0-3`. Windows has automated native tests and still needs
-a real-model run.
+Gemma 4 video file and byte input passed with published `v1.2.0-3` on
+macOS arm64, Linux arm64 and Windows x64 (Windows Server 2022, CPU). The
+Windows run also covered Unicode paths, paths with spaces, missing tools and
+process and temporary-file cleanup after cancellation, disposal and native
+exit teardown.
 
 The defaults are 4 fps, 256 sampled frames and 256 MiB of retained RGB and
 soundtrack data per clip. A model can override the sampling rate and resize
@@ -293,14 +295,18 @@ resolution, it suggests a shorter duration and lower `fps`. For example, a
 `fps: 1.4` when the model honors the rate. The estimates allow for RGB
 frames. A soundtrack also uses the decoded-data budget.
 The native helper inserts model-specific timestamps and reads the soundtrack
-for video templates that consume it, such as LFM3-Omni.
+for video templates that consume it, such as LFM3-Omni. A truncated file can
+yield an answer from the portion FFmpeg decoded successfully.
 
-Generation decodes the clip once per turn. An explicit `engine.chatTemplate`
-token count or a `ChatSession` context-budget check decodes it separately to
-count the actual multimodal tokens. Calling `engine.cancelGeneration()`, cancelling the generation
-subscription, unloading or disposing stops active video decoding. The native
-decoder checks cancellation during its subprocess reads and cleans up its
-child processes. Video tool-result parts are unsupported.
+Generation decodes the clip once per turn. A `ChatSession` context-budget check
+decodes it separately to count actual multimodal tokens. Cancelling the session
+subscription stops that turn's count or generation. To stop a standalone
+`engine.chatTemplate(..., includeTokenCount: true)` count, call
+`engine.cancelGeneration()` or await disposal. Unloading the model or
+projector also stops active decoding. The native decoder checks cancellation
+during subprocess reads and cleans up its children. `dart:io`'s `exit()`
+skips native teardown and can leave FFmpeg running until it finishes. Await
+engine disposal before calling it. Video tool-result parts are unsupported.
 
 ## Web notes
 

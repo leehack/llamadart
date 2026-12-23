@@ -108,6 +108,9 @@ speculative strategies before offering them.
   256 frames and 256 MiB of decoded data. Exceeding a limit throws
   `LlamaInferenceException`. On Android, iOS, Web and LiteRT-LM, video
   throws `LlamaUnsupportedException`.
+- Cancelling a `ChatSession.create` subscription stops that turn's video
+  token count or generation. Use `engine.cancelGeneration()` or disposal to
+  stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
 - Loading a second projector replaces the first. `unloadMultimodalProjector()`
   drops only the projector; `unloadModel()` and `dispose()` also release it.
   `setModel` replaces the loaded model and its projector, with no

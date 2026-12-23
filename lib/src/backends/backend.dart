@@ -661,6 +661,10 @@ BackendRuntimeToolCalls? runtimeToolCallReporterOf(Object? backend) =>
     ? backend
     : _runtimeToolCallReporters[backend];
 
+/// Registers a stop for a subscription and returns its unregister callback.
+typedef RegisterMultimodalCountCancel =
+    void Function() Function(Future<void> Function() stop);
+
 /// Counts all prompt tokens, including the projected media, or throws if
 /// the loaded runtime cannot count them.
 typedef MultimodalPromptTokenCounter =
@@ -668,8 +672,9 @@ typedef MultimodalPromptTokenCounter =
       int modelHandle,
       String prompt,
       String mediaMarker,
-      List<LlamaContentPart> media,
-    );
+      List<LlamaContentPart> media, {
+      RegisterMultimodalCountCancel? onSubscriptionCancel,
+    });
 
 final _multimodalPromptTokenCounters =
     Expando<MultimodalPromptTokenCounter? Function()>();

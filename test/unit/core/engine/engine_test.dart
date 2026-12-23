@@ -16,6 +16,8 @@ import 'package:llamadart/src/backends/backend.dart'
         BackendGpuMemoryFitReporting,
         BackendRuntimePromptTokenization,
         BackendVideoRuntimeSupport,
+        RegisterMultimodalCountCancel,
+        registerMultimodalPromptTokenCounter,
         registerRuntimePromptTokenizer;
 import 'package:llamadart/src/core/engine/engine.dart'
     show completionGenerationLimit;
@@ -288,15 +290,18 @@ class VideoProbeMockBackend extends MockLlamaBackend
   VideoProbeMockBackend({
     this.nativeVideoRuntimeSupported = false,
     this.videoProbeError,
+    this.beforeVideoProbe,
   });
 
   final bool? nativeVideoRuntimeSupported;
   final Object? videoProbeError;
+  final Future<void> Function()? beforeVideoProbe;
   int? lastVideoProbeHandle;
 
   @override
   Future<bool?> supportsVideoRuntime(int mmContextHandle) async {
     lastVideoProbeHandle = mmContextHandle;
+    await beforeVideoProbe?.call();
     if (videoProbeError case final error?) {
       throw error;
     }
@@ -919,6 +924,14 @@ class _OutputUntilCancelBackend extends MockLlamaBackend {
     super.cancelGeneration();
     if (!_cancelled.isCompleted) _cancelled.complete();
   }
+}
+
+class _VideoUntilCancelBackend extends _OutputUntilCancelBackend
+    implements BackendVideoRuntimeSupport {
+  _VideoUntilCancelBackend() : super([], {});
+
+  @override
+  Future<bool> supportsVideoRuntime(int mmContextHandle) async => true;
 }
 
 /// Reports that every generation ended at `maxTokens`, for a Ministral
@@ -3337,6 +3350,214 @@ void main() {
       await engine.unloadMultimodalProjector();
       expect(await engine.supportsVideo, isFalse);
     });
+
+    test('unloading a projector cancels an active video generation', () async {
+      final backend = _VideoUntilCancelBackend();
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel('qwen.gguf');
+      await engine.loadMultimodalProjector('proj.gguf');
+      final generating = engine
+          .generate('<__media__>', parts: [LlamaVideoContent(path: 'clip.mp4')])
+          .toList();
+      await backend.started.future;
+      final cancels = backend.cancelGenerationCalls;
+
+      await engine.unloadMultimodalProjector();
+      try {
+        expect(backend.cancelGenerationCalls, cancels + 1);
+        expect(await generating, isEmpty);
+      } finally {
+        backend.cancelGeneration();
+        await generating;
+      }
+    });
+
+    for (final role in [LlamaChatRole.tool, LlamaChatRole.user]) {
+      test(
+        'rejects a video in a ${role.name} message serialized as a tool result',
+        () async {
+          final backend = VideoProbeMockBackend(
+            nativeVideoRuntimeSupported: true,
+          );
+          final engine = LlamaEngine(backend);
+          addTearDown(engine.dispose);
+          await engine.loadModel('qwen.gguf');
+          await engine.loadMultimodalProjector('proj.gguf');
+          final messages = [
+            LlamaChatMessage.withContent(
+              role: role,
+              content: [
+                if (role == LlamaChatRole.user)
+                  const LlamaToolResultContent(
+                    name: 'lookup',
+                    id: 'id',
+                    result: 'answer',
+                  ),
+                LlamaVideoContent(path: 'clip.mp4'),
+              ],
+            ),
+          ];
+          await expectLater(
+            engine.create(messages).toList(),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('Video input in a tool message is unsupported'),
+              ),
+            ),
+          );
+          expect(backend.lastGenerationPrompt, isNull);
+        },
+      );
+    }
+
+    test(
+      'explicit prompt video counts require video support before dispatch',
+      () async {
+        final backend = VideoProbeMockBackend();
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('qwen.gguf');
+        await engine.loadMultimodalProjector('proj.gguf');
+        registerMultimodalPromptTokenCounter(
+          backend,
+          () =>
+              (model, prompt, marker, parts, {onSubscriptionCancel}) async =>
+                  fail('Unsupported video reached the worker.'),
+        );
+        await expectLater(
+          engine.chatTemplate([
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [LlamaVideoContent(path: 'clip.mp4')],
+            ),
+          ]),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('could not confirm'),
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'cancelling a session during the support probe never starts a count',
+      () async {
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final backend = VideoProbeMockBackend(
+          nativeVideoRuntimeSupported: true,
+          beforeVideoProbe: () {
+            entered.complete();
+            return release.future;
+          },
+        );
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('qwen.gguf');
+        await engine.loadMultimodalProjector('proj.gguf');
+        var counts = 0;
+        registerMultimodalPromptTokenCounter(
+          backend,
+          () =>
+              (model, prompt, marker, media, {onSubscriptionCancel}) async =>
+                  ++counts,
+        );
+
+        final session = ChatSession(engine, maxContextTokens: 512);
+        final subscription = session
+            .create([LlamaVideoContent(path: 'clip.mp4')])
+            .listen((_) => fail('A cancelled request must deliver no output.'));
+        await entered.future;
+        final stopping = subscription.cancel();
+        release.complete();
+        await stopping;
+        expect(counts, 0);
+        expect(session.history, isEmpty);
+      },
+    );
+
+    test(
+      'cancels only the session counting video and rolls its turn back',
+      () async {
+        final backend = VideoProbeMockBackend(
+          nativeVideoRuntimeSupported: true,
+        );
+        final engine = LlamaEngine(backend);
+        addTearDown(engine.dispose);
+        await engine.loadModel('qwen.gguf');
+        await engine.loadMultimodalProjector('proj.gguf');
+        final first = ChatSession(engine, maxContextTokens: 512);
+        final second = ChatSession(engine, maxContextTokens: 512);
+        const previous = LlamaChatMessage.fromText(
+          role: LlamaChatRole.user,
+          text: 'previous',
+        );
+        first.addMessage(previous);
+        final pending = <String, Completer<int>>{};
+        final bothStarted = Completer<void>();
+        var starts = 0;
+        registerMultimodalPromptTokenCounter(
+          backend,
+          () =>
+              (
+                model,
+                prompt,
+                marker,
+                media, {
+                RegisterMultimodalCountCancel? onSubscriptionCancel,
+              }) async {
+                starts++;
+                final path = (media.single as LlamaVideoContent).path!;
+                final reply = pending[path] = Completer<int>();
+                final stop = onSubscriptionCancel?.call(() async {
+                  reply.completeError(
+                    LlamaStateException('Video count stopped.'),
+                  );
+                });
+                if (starts == 2) bothStarted.complete();
+                try {
+                  return await reply.future;
+                } finally {
+                  stop?.call();
+                }
+              },
+        );
+
+        final cancelled = first
+            .create([LlamaVideoContent(path: 'first.mp4')])
+            .listen((_) => fail('The cancelled turn produced output.'));
+        final retained = second.create([
+          LlamaVideoContent(path: 'second.mp4'),
+        ]).toList();
+        await bothStarted.future;
+        final stopping = cancelled.cancel();
+        try {
+          await stopping.timeout(const Duration(seconds: 2));
+          expect(first.history, [previous]);
+          expect(pending['second.mp4']!.isCompleted, isFalse);
+          expect(backend.cancelGenerationCalls, 0);
+          expect(backend.lastGenerationPrompt, isNull);
+        } finally {
+          for (final reply in pending.values) {
+            if (!reply.isCompleted) reply.complete(20);
+          }
+          await stopping;
+          await retained;
+        }
+        expect(starts, 2);
+        expect(second.history, hasLength(2));
+        expect(
+          await first.create([const LlamaTextContent('next')]).toList(),
+          isNotEmpty,
+        );
+      },
+    );
 
     for (final overridden in [false, true]) {
       final source = overridden

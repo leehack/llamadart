@@ -1149,14 +1149,19 @@ class NativeLlamaBackend
     int modelHandle,
     String prompt,
     String mediaMarker,
-    List<LlamaContentPart> media,
-  ) async {
+    List<LlamaContentPart> media, {
+    RegisterMultimodalCountCancel? onSubscriptionCancel,
+  }) async {
     final rp = _openResponsePort();
     final flag = media.any((part) => part is LlamaVideoContent)
         ? _NativeCancelFlag(_cancelFlagAllocator)
         : null;
     if (flag != null) _videoCountFlags[flag] = modelHandle;
+    void Function()? unregister;
     try {
+      if (flag != null) {
+        unregister = onSubscriptionCancel?.call(() async => flag.raise());
+      }
       _dispatchRequest(
         rp,
         MultimodalPromptTokenCountRequest(
@@ -1170,9 +1175,9 @@ class NativeLlamaBackend
       );
       final response = await _receiveResponse(rp);
       if (response is int) return response;
-      if (response is ErrorResponse) throw _workerError(response);
       throw LlamaInferenceException('Multimodal prompt token count failed.');
     } finally {
+      unregister?.call();
       if (flag != null) {
         try {
           if (_workerFailure != null) {

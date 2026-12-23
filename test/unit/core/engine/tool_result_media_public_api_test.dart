@@ -8,7 +8,7 @@ import 'dart:typed_data';
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/backend.dart'
-    show registerMultimodalPromptTokenCounter;
+    show RegisterMultimodalCountCancel, registerMultimodalPromptTokenCounter;
 import 'package:test/test.dart';
 
 import '../../../support/qwen3_vl_tool_media_fixture.dart';
@@ -1134,8 +1134,9 @@ class _ProjectedTokenBackend extends _AudioToolMediaBackend {
     int modelHandle,
     String prompt,
     String mediaMarker,
-    List<LlamaContentPart> media,
-  ) async {
+    List<LlamaContentPart> media, {
+    RegisterMultimodalCountCancel? onSubscriptionCancel,
+  }) async {
     countedPrompt = prompt;
     countedMarker = mediaMarker;
     countedMedia = media;

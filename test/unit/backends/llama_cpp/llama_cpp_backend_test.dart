@@ -91,6 +91,109 @@ void main() {
     expect(submitted, isA<ControlVectorsRequest>());
   });
 
+  group('NativeLlamaBackend video count cancellation', () {
+    for (final operation in [
+      'cancel',
+      'model free',
+      'projector free',
+      'subscription',
+    ]) {
+      test(
+        '$operation raises the pending video count flag until reply',
+        () async {
+          final harness = _FakeWorkerHarness();
+          addTearDown(harness.dispose);
+          final allocator = _RecordingAllocator();
+          addTearDown(allocator.release);
+          final backend = NativeLlamaBackend(
+            initialSendPort: harness.sendPort,
+            cancelFlagAllocator: allocator,
+          );
+          addTearDown(backend.dispose);
+          final started = harness.heldVideoCount =
+              Completer<MultimodalPromptTokenCountRequest>();
+          final count = multimodalPromptTokenCounterOf(backend)!;
+          Future<void> Function()? stop;
+          final pending = count(
+            11,
+            '<media>',
+            '<media>',
+            [LlamaVideoContent(path: 'clip.mp4')],
+            onSubscriptionCancel: operation == 'subscription'
+                ? (callback) {
+                    stop = callback;
+                    return () => stop = null;
+                  }
+                : null,
+          );
+          final request = await started.future;
+          try {
+            expect(allocator.allocated, [request.cancelFlagAddress]);
+            final flag = Pointer<Int8>.fromAddress(request.cancelFlagAddress);
+            expect(flag.value, 0);
+            await backend.modelFree(12);
+            expect(flag.value, 0);
+            switch (operation) {
+              case 'cancel':
+                backend.cancelGeneration();
+              case 'model free':
+                await backend.modelFree(11);
+              case 'projector free':
+                await backend.multimodalContextFree(33);
+              case 'subscription':
+                await stop!();
+            }
+            expect(flag.value, 1);
+            expect(allocator.freed, isEmpty);
+          } finally {
+            request.sendPort.send(413);
+            await pending;
+          }
+          expect(stop, isNull);
+          expect(allocator.freed, allocator.allocated);
+        },
+      );
+    }
+
+    test(
+      'keeps the count flag until cleanup after a worker exits without replying',
+      () async {
+        final allocator = _RecordingAllocator();
+        addTearDown(allocator.release);
+        final cleanupStarted = Completer<void>();
+        final releaseCleanup = Completer<void>();
+        final backend = NativeLlamaBackend(
+          workerEntrypoint: _generationExitWorkerEntry,
+          cancelFlagAllocator: allocator,
+          workerExitCleanup: (release) async {
+            cleanupStarted.complete();
+            await releaseCleanup.future;
+            await release();
+          },
+        );
+        addTearDown(backend.dispose);
+        await backend.modelLoad('model.gguf', const ModelParams());
+        final count = multimodalPromptTokenCounterOf(backend)!;
+        final failed = expectLater(
+          count(42, '<media>', '<media>', [
+            LlamaVideoContent(path: 'clip.mp4'),
+          ]),
+          throwsA(isA<LlamaStateException>()),
+        );
+        await cleanupStarted.future;
+        try {
+          await pumpEventQueue();
+          expect(allocator.allocated, hasLength(1));
+          expect(allocator.freed, isEmpty);
+        } finally {
+          releaseCleanup.complete();
+          await failed;
+        }
+        expect(allocator.freed, allocator.allocated);
+      },
+    );
+  });
+
   group('NativeLlamaBackend request routing', () {
     late _FakeWorkerHarness harness;
     late _TrackingNativeLlamaBackend backend;
@@ -3472,7 +3575,7 @@ void _generationExitWorkerEntry(SendPort initialSendPort) {
         message.sendPort.send(DoneResponse());
       case ModelLoadRequest():
         message.sendPort.send(HandleResponse(42));
-      case GenerateRequest():
+      case GenerateRequest() || MultimodalPromptTokenCountRequest():
         Isolate.exit();
       case DisposeRequest():
         message.sendPort.send(null);
@@ -3778,6 +3881,7 @@ class _FakeWorkerHarness {
   int? cancelFlagAtRequest;
   bool holdNextDispose = false;
   final Completer<void> disposeReceived = Completer<void>();
+  Completer<MultimodalPromptTokenCountRequest>? heldVideoCount;
 
   _FakeWorkerHarness() {
     _port.listen((message) {
@@ -3814,7 +3918,12 @@ class _FakeWorkerHarness {
             message.sendPort.send(DoneResponse());
           }
         case MultimodalPromptTokenCountRequest():
-          message.sendPort.send(413);
+          if (heldVideoCount case final held?) {
+            held.complete(message);
+            heldVideoCount = null;
+          } else {
+            message.sendPort.send(413);
+          }
         case TokenizeRequest():
           if (message.text == 'boom') {
             message.sendPort.send(

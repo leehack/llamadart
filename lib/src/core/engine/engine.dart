@@ -2749,6 +2749,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///
   /// Set [includeTokenCount] to false to skip the prompt tokenization pass
   /// and reduce per-request overhead when token count is not needed.
+  /// Use [cancelGeneration] or [dispose] to stop video decoding for a
+  /// standalone token count.
   ///
   /// Use [chatTemplateKwargs] to inject additional template globals (equivalent
   /// to llama.cpp `chat_template_kwargs`), including TranslateGemma's
@@ -2781,6 +2783,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }) {
     return _renderChatTemplate(
       messages,
+      countRequest: GenerationCancellation.forEngine(this).inheritedRequest,
       addAssistant: addAssistant,
       jsonSchema: jsonSchema,
       tools: tools,
@@ -2802,6 +2805,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   Future<LlamaChatTemplateResult> _renderChatTemplate(
     List<LlamaChatMessage> messages, {
+    GenerationRequest? countRequest,
     bool addAssistant = true,
     Map<String, dynamic>? jsonSchema,
     List<ToolDefinition>? tools,
@@ -2846,12 +2850,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           ? null
           : (prompt, media) async {
               await _rejectUnsupportedVideoInput(media);
+              if (countRequest?.isCancelled() ?? false) {
+                throw LlamaStateException(
+                  'Generation was cancelled before any output.',
+                );
+              }
               _ensureReady(requireContext: false);
               return multimodalCounter(
                 _modelHandle!,
                 prompt,
                 chatPromptMediaMarker,
                 media,
+                onSubscriptionCancel: countRequest?.onSubscriptionCancel,
               );
             },
       messages: messages,

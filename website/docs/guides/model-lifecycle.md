@@ -547,8 +547,8 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-Upgrading from native `v1.2.0-1` to `v1.2.0-2` changes the patch set and
-the runtime build identity. Stored identities from the earlier build fail
+Native `v1.2.0-2` and `v1.2.0-3` each change the runtime build identity.
+After either upgrade, identities saved with the preceding build fail
 `matches()`. Evaluate the prompt again and save a new state file.
 
 The earlier `v1.2.0-1` fix changed the V layout when `FlashAttention.auto`

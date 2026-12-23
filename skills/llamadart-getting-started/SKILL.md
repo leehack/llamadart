@@ -158,8 +158,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   bounds throws `LlamaArgumentException` without invalidating the context.
 - Before restoring, check model, adapter and projector digests and call
   `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
-  `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` changes the build
-  identity, and `v1.2.0-1` changed the auto fallback V layout from `v1.2.0`.
+  `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` and `v1.2.0-3`
+  each change the build identity. `v1.2.0-1` changed the auto fallback V layout.
   Restore with the saved flash attention mode. On CPU, `FlashAttention.auto`
   is off with F16 KV and on with quantized K or V. Same-build identities can
   match even with different auto layouts. Re-evaluate and save new state if

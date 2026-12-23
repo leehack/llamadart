@@ -128,6 +128,7 @@ API int llama_dart_video_get_info(void *session, struct info *out) {
 
 API int llama_dart_video_step(void *session, struct progress *out) {
   if (session != &received || out->struct_size != sizeof(*out)) return -1;
+  if (outcome == -12 && received.fps < 0.01f) return outcome;
   if (++stepped == 1) {
     out->frames = out->items = outcome == -14 ? 43 : 1;
     out->bytes = outcome == -14 ? 267494400 : 172800;
@@ -142,6 +143,7 @@ API int llama_dart_video_step(void *session, struct progress *out) {
 
 API void *llama_dart_video_take_bitmap(void *session, int *status) {
   ++taken;
+  if (outcome == 3 && cancel) *cancel = 1;
   *status = outcome == 2 ? -3 : 0;
   return *status == 0 ? &taken : NULL;
 }
