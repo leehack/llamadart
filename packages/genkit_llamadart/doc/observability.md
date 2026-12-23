@@ -5,6 +5,20 @@ Configure a production instrumentation provider with
 creating `Genkit`. Genkit's development provider activates when a telemetry
 server is configured; installing this plugin alone does not export telemetry.
 
+Model, embedder and scoring action errors redact core diagnostics in Genkit
+spans and agent outputs. With genkit_llamadart 3.21.0, catching an error in a
+custom-agent turn can protect replies and snapshots after inner model, embedder
+and generation spans have already recorded raw diagnostics.
+
+Formatting a wrapped exception can put a fixed local-diagnostic hint in spans,
+tool error details and saved snapshots.
+
+Direct Dart APIs and engine observers still receive original errors. Catch
+direct API failures before they cross a traced tool or agent turn. Dart trace
+events can include source paths. Genkit's development provider and GenAI
+instrumentation with `captureActionIO: true` can record request inputs. See
+[runtime error handling](runtime-support.md).
+
 The model response supplies backend-reported `usage.inputTokens`, `outputTokens`,
 `totalTokens`, and `cachedContentTokens`. Missing measurements remain absent;
 zero counts remain zero. Native llama.cpp and capable WebGPU bridges report

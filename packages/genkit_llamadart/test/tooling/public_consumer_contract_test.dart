@@ -23,6 +23,11 @@ void main() {
     throw StateError('Public request configuration was lost.');
   }
   api.llamaDart.model('chat');
+  final original = api.LlamaModelException('local diagnostic');
+  final cause = api.LlamaDartErrorCause(original, summary: 'model failure');
+  if (!identical(cause.exception, original) || cause.toString() != 'model failure') {
+    throw StateError('The public cause lost its diagnostic contract.');
+  }
   if (handle.name.isEmpty) throw StateError('Plugin name was lost.');
   print('consumer-contract-ok');
 }

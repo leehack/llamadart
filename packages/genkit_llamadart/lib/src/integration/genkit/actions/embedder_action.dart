@@ -106,7 +106,7 @@ genkit.Embedder<LlamaDartEmbedConfig> buildEmbedderAction({
         }
       }, beforeInitialize: context.cancel?.throwIfCancelled);
 
-      final embeddings = await mapRuntimeUnsupported(operation);
+      final embeddings = await mapRuntimeErrors(operation);
       if (embeddings.length != documents.length) {
         throw genkit.GenkitException(
           'Embedding runtime returned an unexpected vector count.',

@@ -78,17 +78,17 @@ description: >-
   `finishReason == FinishReason.failed`, and a cancel or exhausted `maxTurns`
   yields `FinishReason.aborted`. Check `finishReason`, then read
   `response.error` / `response.cause`, before using `text` or `output`.
-  Unsupported runtime operations report `error.status == 'UNIMPLEMENTED'`.
-  For core runtime refusals, `response.cause` and errors thrown by `ai.embed()`
-  match both `GenkitException` and `LlamaUnsupportedException`. See
-  [diagnosing runtime refusals](../../doc/usage.md#diagnosing-runtime-refusals)
-  for local logging and subtype checks. `prepared.warmUp(ai)` throws the
-  original typed error.
-- Genkit's `defineCustomAgent` can stringify the original cause into client
-  errors, snapshots and telemetry, including with genkit_llamadart 3.21.0.
-  Catch `LlamaUnsupportedException` inside the turn and throw a fresh
-  `GenkitException` with a fixed safe message and `StatusCode.unimplemented`.
-  Omit `cause` and `details`.
+  Runtime failures from actions report sanitized `UNIMPLEMENTED` or
+  `UNKNOWN` errors. Genkit's default `retry()` policy skips both.
+  For local debugging, read the original exception from
+  `LlamaDartErrorCause.exception` on `GenkitException.cause`. See
+  [diagnosing runtime refusals](../../doc/usage.md#diagnosing-runtime-refusals).
+- `warmUp()` rethrows the original runtime exception. Catch
+  `LlamaException` from direct Dart APIs inside traced tools or custom-agent
+  turns and throw a fresh `GenkitException` with a fixed message and no
+  cause or details. With genkit_llamadart 3.21.0, the same workaround protects
+  custom-agent replies and snapshots, while inner model, embedder and
+  generation spans can already contain the raw diagnostic.
 - Cancel cooperatively by passing `cancel: controller.token` from a Genkit
   `CancellationController`. For a stop button, `plugin.cancelActiveGeneration(name)`
   or `prepared.cancelActiveGeneration()` requests cancellation of active generation or typed embedding;

@@ -3,12 +3,12 @@ import 'package:llamadart/llamadart.dart' as llama;
 
 import '../integration/genkit/action_support.dart';
 import '../integration/genkit/plugin.dart';
-import '../integration/genkit/runtime_errors.dart';
 import 'embed_config.dart';
 import 'generation_config.dart';
 import 'model_definition.dart';
 import 'media_resolver.dart';
 import 'model_inspection.dart';
+import 'runtime_error_cause.dart';
 
 /// Result of preparing a `llamadart` model source for Genkit registration.
 ///
@@ -111,8 +111,10 @@ class LlamaPreparedModel {
     if (response.finishReason == genkit.FinishReason.failed ||
         response.finishReason == genkit.FinishReason.aborted) {
       final cause = response.cause;
-      if (cause is RuntimeUnsupportedError && cause.cause != null) {
-        throw cause.cause!;
+      if (cause case genkit.GenkitException(
+        cause: LlamaDartErrorCause(:final exception),
+      )) {
+        throw exception;
       }
       throw cause ??
           genkit.GenkitException(

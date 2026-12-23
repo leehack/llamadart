@@ -68,6 +68,16 @@ description: >-
 - A tool that throws, or a model error, resolves the response with
   `FinishReason.failed`; exhausting `maxTurns` or a cancel yields
   `FinishReason.aborted`. Check `finishReason` before using `response.text`.
+- Adapter action errors sanitize core diagnostics in agent replies, snapshots
+  and telemetry. Wrapped runtime failures use `UNIMPLEMENTED` or `UNKNOWN`,
+  which Genkit's default `retry()` policy skips. In process, read the original
+  exception from
+  `LlamaDartErrorCause.exception` on `GenkitException.cause`.
+  Catch `LlamaException` from direct Dart APIs inside tools and custom-agent
+  turns and throw a fresh `GenkitException` with a fixed message and no cause
+  or details. With genkit_llamadart 3.21.0, that workaround protects custom-agent
+  replies and snapshots, while inner model, embedder and generation spans can
+  already contain the raw diagnostic.
 - For multi-turn chat, keep `response.messages` (it includes the tool
   requests and tool results) and pass it back with `messages:` plus the next
   user message.

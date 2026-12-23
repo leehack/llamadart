@@ -81,6 +81,7 @@ export 'src/api/scoring.dart'
 export 'src/api/model_definition.dart' show LlamaModelDefinition;
 export 'src/api/plugin_handle.dart' show LlamaDartPluginHandle, llamaDart;
 export 'src/api/prepared_model.dart' show LlamaPreparedModel;
+export 'src/api/runtime_error_cause.dart' show LlamaDartErrorCause;
 export 'src/core/runtime/llama_runtime.dart'
     show
         LlamaDartRuntime,
