@@ -331,6 +331,52 @@ void main() {
     }
   });
 
+  for (final (error, status) in [
+    (
+      llama.LlamaUnsupportedException('/private/session?token=SECRET'),
+      StatusCode.unimplemented,
+    ),
+    (
+      llama.LlamaInferenceException('/private/session?token=SECRET'),
+      StatusCode.dataLoss,
+    ),
+  ]) {
+    test(
+      'session turn reports ${status.wireName} with a redacted error',
+      () async {
+        final runtime = FakeRuntime()
+          ..capabilitySnapshot = _native
+          ..createError = error;
+        final plugin = LlamaDartBidiPlugin(
+          models: const [_model],
+          runtimeFactory: () => runtime,
+        );
+        final ai = Genkit(plugins: [plugin], isDevEnv: false);
+        addTearDown(() async {
+          await plugin.dispose();
+          await ai.shutdown();
+        });
+        final session = await ai.generateBidi(model: 'llamadart-bidi/local');
+        final failed = expectLater(
+          session.stream.toList(),
+          throwsA(
+            isA<GenkitException>()
+                .having((e) => e.status, 'status', status)
+                .having((e) => e.cause, 'cause', isNull)
+                .having(
+                  (e) => e.toString(),
+                  'message',
+                  isNot(contains('SECRET')),
+                ),
+          ),
+        );
+        session.send('private text');
+        await failed;
+        await session.close();
+      },
+    );
+  }
+
   test('one fresh session capability probe guards each generation', () async {
     final runtime = _ChangingRuntime()
       ..createChunks = [textChunk('native'), stopChunk()];

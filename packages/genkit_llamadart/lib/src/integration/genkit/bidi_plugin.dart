@@ -14,6 +14,7 @@ import '../../core/runtime/engine_registry.dart';
 import '../../core/runtime/llama_engine_runtime.dart';
 import '../../core/runtime/llama_runtime.dart';
 import 'actions/model_action.dart';
+import 'runtime_errors.dart';
 
 /// Experimental, bounded request/response text sessions for `generateBidi`.
 ///
@@ -247,6 +248,7 @@ final class _TextSession {
       model = buildModelAction(
         definition: definition,
         registry: registry,
+        redactedUnsupportedMessage: _unsupportedTurn,
         checkCapabilities: (capabilities) {
           if (capabilities?.isSupported != true ||
               capabilities?.runtime != llama.LlamaRuntime.llamaCpp ||
@@ -390,6 +392,8 @@ final class _TextSession {
         );
         if (completed >= plugin.maxTurns) stopped = true;
       }
+    } on RuntimeUnsupportedError {
+      _fail(_sessionError(_unsupportedTurn, StatusCode.unimplemented));
     } on _SessionFailure catch (failure) {
       _fail(failure);
     } on CancelledException {
@@ -452,6 +456,9 @@ String _text(Message message) {
   }
   return message.content.map((part) => part.text!).join();
 }
+
+const _unsupportedTurn =
+    'The active model or runtime cannot run this text-session turn.';
 
 GenkitException _invalidTurn() => _sessionError(
   'Send one nonempty user text message per turn. History, media, tools and per-turn configuration are unsupported.',

@@ -3,6 +3,7 @@ import 'package:llamadart/llamadart.dart' as llama;
 
 import '../integration/genkit/action_support.dart';
 import '../integration/genkit/plugin.dart';
+import '../integration/genkit/runtime_errors.dart';
 import 'embed_config.dart';
 import 'generation_config.dart';
 import 'model_definition.dart';
@@ -109,7 +110,11 @@ class LlamaPreparedModel {
     );
     if (response.finishReason == genkit.FinishReason.failed ||
         response.finishReason == genkit.FinishReason.aborted) {
-      throw response.cause ??
+      final cause = response.cause;
+      if (cause is RuntimeUnsupportedError && cause.cause != null) {
+        throw cause.cause!;
+      }
+      throw cause ??
           genkit.GenkitException(
             response.finishMessage ?? 'Model warm-up failed.',
           );

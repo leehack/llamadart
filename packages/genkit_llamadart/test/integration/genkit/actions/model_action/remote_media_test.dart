@@ -451,6 +451,33 @@ void main() {
       expect(factories, 0);
     });
 
+    for (final streaming in [false, true]) {
+      test(
+        'unsupported resolver errors are classified and redacted (streaming: $streaming)',
+        () async {
+          if (!native) return;
+          resolver.error = llama.LlamaUnsupportedException('secret signed URL');
+          await expectLater(
+            model(
+              _toolResultRequest('image/png'),
+              onChunk: streaming ? (_) {} : null,
+            ),
+            throwsA(
+              isA<genkit.GenkitException>()
+                  .having(
+                    (e) => e.status,
+                    'status',
+                    genkit.StatusCode.unimplemented,
+                  )
+                  .having((e) => e.cause, 'cause', isNull)
+                  .having((e) => '$e', 'message', isNot(contains('secret'))),
+            ),
+          );
+          expect(factories, 0);
+        },
+      );
+    }
+
     test('cancellation reaches the resolver', () async {
       if (!native) return;
       final active = genkit.CancellationController();

@@ -43,8 +43,30 @@ for incompatible combinations and JSON configuration.
 Tools, strict JSON, embeddings, system messages, conversation history, images,
 and audio are checked before generation or embedding. Confirmed unsupported
 features fail with `UNIMPLEMENTED`; an unready runtime fails with
-`FAILED_PRECONDITION`. Through `ai.generate()`, failures can become a response
-with `finishReason: failed`, so inspect the result's error.
+`FAILED_PRECONDITION`. If llamadart refuses an operation with
+`LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
+With `ai.generate()` or `generateStream().onResult`, check
+`finishReason: failed` and `error.status`. If the core refused the request,
+`response.cause` is both a `GenkitException` and a `LlamaUnsupportedException`.
+`ai.embed()` and direct actions throw that same kind of exception. The message
+is sanitized. The original stack trace is available on
+`GenkitException.stackTrace`. See [diagnosing runtime refusals](usage.md#diagnosing-runtime-refusals)
+for local logging and specific core subtypes.
+
+Genkit's `defineCustomAgent` can stringify the original cause into error details
+returned to clients, saved in snapshots and exported to telemetry. This also
+affects genkit_llamadart 3.21.0. Catch `LlamaUnsupportedException` inside the
+agent turn and throw a new `GenkitException` with a fixed safe message and
+`StatusCode.unimplemented`. Omit `cause` and `details`.
+
+Capability probes, text sessions, remote media resolution, batch media
+inference and next-token scoring preserve their existing diagnostic redaction.
+Invalid tool input schemas still report `INVALID_ARGUMENT`.
+
+`LlamaPreparedModel.warmUp()` rethrows the original cause when available,
+including the typed `LlamaUnsupportedException`. Direct inspection,
+tokenization and runtime-owner methods continue to use their Dart exception
+contracts.
 
 | Runtime capability snapshot | Adapter behavior |
 | --- | --- |

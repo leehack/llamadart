@@ -35,6 +35,8 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
   int disposeCount = 0;
 
   Object? initializeError;
+  Object? createError;
+  Object? embedError;
   Object? disposeError;
   LlamaModelDefinition? lastInitializedDefinition;
 
@@ -90,6 +92,7 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
         ? createScripts.removeFirst()
         : createChunks;
     yield* Stream<llama.LlamaCompletionChunk>.fromIterable(chunks);
+    if (createError != null) throw createError!;
   }
 
   @override
@@ -133,6 +136,7 @@ class FakeRuntime implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
   }) async {
     embedBatchCallCount += 1;
     lastNormalize = normalize;
+    if (embedError != null) throw embedError!;
     return embeddings;
   }
 
