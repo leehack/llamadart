@@ -4364,8 +4364,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// Exports the loaded model's KV cache as opaque llama.cpp session bytes.
   /// The format matches [stateSaveFile].
   ///
-  /// A call during text generation waits and saves the resulting state.
-  /// Normally call when idle. [tokens] must be exactly the evaluated token
+  /// A call during text generation waits and saves the resulting state. A call
+  /// made before the first token can run ahead of that generation, so normally
+  /// call when idle. [tokens] must be exactly the evaluated token
   /// sequence represented by the cache. Mismatched metadata can produce wrong
   /// output on resume without a runtime error.
   ///
@@ -4393,8 +4394,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   /// Restores the KV cache from a previous [stateSaveBytes] or [stateSaveFile].
   ///
-  /// A call during text generation waits, then replaces the resulting state.
-  /// Normally call when idle.
+  /// A call during text generation waits, then replaces the resulting state. A
+  /// call made before the first token can run ahead of that generation, so
+  /// normally call when idle.
   ///
   /// [tokenCapacity] defaults to the live context size. Empty [bytes] or
   /// capacity outside 1..context size throws [LlamaArgumentException].
