@@ -47,6 +47,11 @@ SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 apply through `LoraImageGenerationRequest` on the
 [bounded Linux recipe](./image-generation-advanced#lora-adapters).
 
+Use `PreviewImageGenerationRequest` to see rough RGB projections while a
+supported model samples. Check `engine.capabilities.supportsSamplingPreviews`
+after loading the model. See the
+[sampling preview recipe](./image-generation-advanced#sampling-previews).
+
 ## Support
 
 | Platform | Device | Minimum OS | Notes |

@@ -1061,6 +1061,16 @@
     },
     {
       "surfaces": [
+        "capability:ImageGenerationCapabilities.supportsSamplingPreviews"
+      ],
+      "exemption": {
+        "id": "bounded-image-sampling-previews",
+        "issue": "https://github.com/leehack/llamadart/issues/1230",
+        "reason": "Worker and engine tests cover the optional exports, listener demand, pixel ownership, cancellation and refusal. The local-only image-sampling-previews scenario checks same-seed RGB parity and progressive frames on SDXS and SD Turbo. A versioned validation-pack profile is not yet defined."
+      }
+    },
+    {
+      "surfaces": [
         "capability:ImageGenerationCapabilities.supportsHiresFix"
       ],
       "exemption": {

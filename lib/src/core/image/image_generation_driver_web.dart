@@ -193,6 +193,12 @@ final class _WebImageSession
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
+    if (request.preview != null) {
+      throw LlamaUnsupportedException(
+        'Sampling previews are unavailable on Web: the WebGPU image bridge '
+        'does not report sampling frames. Use an ordinary image request.',
+      );
+    }
     if (request.flowShift != null) {
       throw LlamaUnsupportedException(
         'ImageGenerationRequest.flowShift is not supported on the web: the '
@@ -206,6 +212,7 @@ final class _WebImageSession
     ImageGenerationSessionRequest request,
     void Function(int step, int steps) onProgress,
   ) async {
+    checkRequest(request);
     final running = _running = AbortController();
     try {
       final images = <GeneratedImage>[];

@@ -34,6 +34,7 @@ import 'image_model_classifier.dart';
 import 'image_model_metal_preflight.dart';
 import 'image_model_params.dart';
 import 'image_model_placement.dart';
+import 'image_preview_request.dart';
 import 'local_image_set_model.dart';
 import 'local_image_set_stub.dart'
     if (dart.library.io) '../../platform/io/local_image_set_io.dart';
@@ -101,6 +102,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// before load, for a model without adapters, and after disposal.
   final bool supportsLoras;
 
+  /// Whether the loaded model, device and runtime can emit sampling previews.
+  /// False before load, after disposal, and on Web.
+  final bool supportsSamplingPreviews;
+
   /// Maximum concurrent generations: one per process.
   final int maxConcurrentTasks;
 
@@ -119,6 +124,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
+    this.supportsSamplingPreviews = false,
     this.maxConcurrentTasks = 0,
   });
 }
@@ -132,7 +138,42 @@ class ImageGenerationTask {
   final void Function() _onCancel;
   bool _cancelled = false;
 
-  ImageGenerationTask._(this._onCancel);
+  StreamController<ImageGenerationPreview>? _previews;
+  void Function()? _pollPreview;
+
+  ImageGenerationTask._(this._onCancel, {required bool preview}) {
+    if (preview) {
+      _previews = StreamController<ImageGenerationPreview>(
+        sync: true,
+        onListen: _schedulePreviewPoll,
+        onResume: _schedulePreviewPoll,
+      );
+    }
+  }
+
+  void _schedulePreviewPoll() => scheduleMicrotask(() => _pollPreview?.call());
+
+  bool get _wantsPreview {
+    final previews = _previews;
+    return !_cancelled &&
+        previews != null &&
+        !previews.isClosed &&
+        previews.hasListener &&
+        !previews.isPaused;
+  }
+
+  void _addPreview(ImageGenerationPreview preview) {
+    if (_wantsPreview) _previews!.add(preview);
+  }
+
+  /// Rough RGB projections made during sampling for an opted-in request.
+  ///
+  /// Subscribe once. Polling stops while the listener is paused or absent.
+  /// The runtime keeps only the latest projection, so a listener can miss
+  /// frames. The stream closes when the task ends and is empty for ordinary
+  /// requests. Read [done] or [result] for the outcome.
+  Stream<ImageGenerationPreview> get previews =>
+      _previews?.stream ?? const Stream<ImageGenerationPreview>.empty();
 
   /// Progress events followed by one [ImageGenerationFinalEvent].
   ///
@@ -187,6 +228,9 @@ class ImageGenerationTask {
   }
 
   void _finish(ImageGenerationCompletion completion) {
+    _pollPreview = null;
+    final previews = _previews;
+    if (previews != null) unawaited(previews.close());
     if (!_events.isClosed) {
       unawaited(_events.close());
     }
@@ -262,6 +306,7 @@ class ImageGenerationEngine
   final ImageGenerationSession _session;
   final StableDiffusionRuntimeStatus _runtime;
   final String _backendName;
+  final String _previewHost;
   final ImageGenerationSessionConfig _config;
   ImageGenerationTask? _activeTask;
   Future<void>? _disposal;
@@ -274,6 +319,7 @@ class ImageGenerationEngine
     this._session,
     this._runtime,
     this._backendName,
+    this._previewHost,
     this._config,
     this._managedLocalSet,
   );
@@ -913,6 +959,21 @@ class ImageGenerationEngine
           for (final (index, lora) in loras.indexed) lora.id: loraPaths[index],
         },
         loraRecipeVerified: loraRecipeVerified,
+        previewRecipeVerified:
+            _isV2RuntimeSource(runtime) &&
+            assignment.roles.length == 1 &&
+            assignment.roles.containsKey(ImageModelRole.checkpoint) &&
+            loras.isEmpty &&
+            switch (driver.operatingSystem) {
+              'macos' =>
+                !driver.isMacosX64 &&
+                    (backendName == 'CPU' || _isMetal(backendName)),
+              'linux' =>
+                driver.isLinuxX64 &&
+                    (backendName == 'CPU' ||
+                        backendName.toLowerCase().startsWith('vulkan')),
+              _ => false,
+            },
       );
       final session = await driver.start(config);
       // Retain a driver-boundary check in addition to the native context
@@ -964,6 +1025,11 @@ class ImageGenerationEngine
         session,
         runtime,
         backendName,
+        switch (driver.operatingSystem) {
+          'macos' => driver.isMacosX64 ? 'macOS x64' : 'macOS arm64',
+          'linux' => driver.isLinuxX64 ? 'Linux x64' : 'Linux arm64',
+          final platform => platform,
+        },
         config,
         snapshot != null,
       );
@@ -1018,9 +1084,19 @@ class ImageGenerationEngine
           _config.loraRecipeVerified &&
           _session.modelVersion == 'SD 1.x' &&
           _supportsLoras(_session),
+      supportsSamplingPreviews: _supportsSamplingPreviews,
       maxConcurrentTasks: 1,
     );
   }
+
+  bool get _supportsSamplingPreviews =>
+      _config.previewRecipeVerified &&
+      _runtime.supportsSamplingPreviewsV1 &&
+      imagePreviewModelVersions.contains(_session.modelVersion) &&
+      switch (_session) {
+        ImagePreviewSession session => session.supportsSamplingPreviews,
+        _ => false,
+      };
 
   /// Whether [dispose] has been called.
   @override
@@ -1043,6 +1119,12 @@ class ImageGenerationEngine
   /// takes effect before the runtime's next sampling step or before decoding,
   /// so the task can run up to one more step before it reports
   /// [ImageGenerationCompletionState.cancelled]. [dispose] cancels the task.
+  ///
+  /// A [PreviewImageGenerationRequest] delivers provisional RGB frames on
+  /// [ImageGenerationTask.previews]. It requires
+  /// [ImageGenerationCapabilities.supportsSamplingPreviews] on the loaded
+  /// engine. An unsupported recipe throws [LlamaUnsupportedException], and
+  /// an invalid preview interval throws [LlamaImageGenerationException].
   ///
   /// A [HiresFixImageGenerationRequest] reports both sampling passes, with
   /// [ImageGenerationProgressEvent.pass] 0 and then 1, before decoding.
@@ -1078,6 +1160,10 @@ class ImageGenerationEngine
   /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
     final effective = _resolve(request);
+    final preview = request is PreviewImageGenerationRequest
+        ? request.preview
+        : null;
+    if (preview != null) validateImagePreviewOptions(preview);
     final hiresFix = request is HiresFixImageGenerationRequest
         ? resolveImageHiresFix(
             request.hiresFix,
@@ -1099,6 +1185,7 @@ class ImageGenerationEngine
       sampler: effective.sampler,
       scheduler: effective.scheduler,
       flowShift: effective.flowShift,
+      preview: preview,
       vaeTiling: imageRequestVaeTiling(request),
       circularX: request is SeamlessImageGenerationRequest && request.circularX,
       circularY: request is SeamlessImageGenerationRequest && request.circularY,
@@ -1124,6 +1211,16 @@ class ImageGenerationEngine
     );
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
+    }
+    if (preview != null && !_supportsSamplingPreviews) {
+      final detected = _session.modelVersion;
+      throw LlamaUnsupportedException(
+        'Sampling previews are unavailable for the detected '
+        '${detected.isEmpty ? 'unknown model family' : detected} on '
+        '$_previewHost with $_backendName '
+        '(runtime ${_runtime.version ?? 'unknown'}). '
+        '$imagePreviewRecipe',
+      );
     }
     if (resolved.loras.isNotEmpty && !_supportsLoras(_session)) {
       throw LlamaUnsupportedException(
@@ -1191,7 +1288,10 @@ class ImageGenerationEngine
       );
     }
     final operation = _acquireOperation();
-    final task = ImageGenerationTask._(_session.cancel);
+    final task = ImageGenerationTask._(
+      _session.cancel,
+      preview: preview != null,
+    );
     _activeTask = task;
     unawaited(_run(task, resolved, operation));
     return task;
@@ -1355,7 +1455,7 @@ class ImageGenerationEngine
       );
       task._add(tracker.start());
       final stopwatch = Stopwatch()..start();
-      final images = await _session.generate(request, (step, steps) {
+      void onProgress(int step, int steps) {
         if (task.isCancellationRequested) {
           // stable-diffusion.cpp clears the cancel flag when a generation
           // starts, so a cancel that arrived before then is re-applied here.
@@ -1363,7 +1463,17 @@ class ImageGenerationEngine
           return;
         }
         tracker.onNativeProgress(step, steps).forEach(task._add);
-      });
+      }
+
+      final images = request.preview == null
+          ? await _session.generate(request, onProgress)
+          : await (_session as ImagePreviewSession).generateWithPreview(
+              request,
+              onProgress,
+              wantsPreview: () => task._wantsPreview,
+              onPreview: task._addPreview,
+              setPreviewPoll: (poll) => task._pollPreview = poll,
+            );
       stopwatch.stop();
       if (task.isCancellationRequested) {
         completion = const ImageGenerationCompletion.cancelled();

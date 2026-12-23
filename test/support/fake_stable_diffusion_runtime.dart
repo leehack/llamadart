@@ -147,7 +147,15 @@ const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
 const _badResultSize = _referenceInput + _referenceInputBytes * 2;
 const _rejectPromptOption = _badResultSize + 1;
 const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
-const _stateBytes = _liveInputTensors + 4;
+const _previewEnabled = _liveInputTensors + 4;
+const _previewBusy = _previewEnabled + 1;
+const _previewRequest = _previewEnabled + 4;
+const _previewSequence = _previewRequest + 4;
+const _previewDropped = _previewSequence + 4;
+const _previewReadCount = _previewDropped + 4;
+const _previewInterval = _previewReadCount + 4;
+const _previewWritten = _previewInterval + 4;
+const _stateBytes = _previewWritten + 4;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -188,6 +196,29 @@ final class FakeStableDiffusionRuntime {
       _state[_modelVersion + i] = version[i];
     }
     _port = RawReceivePort(_received, 'fake-stable-diffusion-calls');
+  }
+
+  /// Publishes the optional preview exports.
+  set previewEnabled(bool value) => _state[_previewEnabled] = value ? 1 : 0;
+
+  /// Makes a poll report the latest sequence without copying a busy slot.
+  set previewBusy(bool value) => _state[_previewBusy] = value ? 1 : 0;
+
+  /// The interval read from the native preview generation options.
+  int get previewInterval => (_state + _previewInterval).cast<Int32>().value;
+
+  /// Number of preview polls, including polls that returned EMPTY.
+  int get previewReads => (_state + _previewReadCount).cast<Int32>().value;
+
+  /// Publishes synthetic frames for the current generation, retaining one.
+  void publishPreviews(int count) {
+    final ints = _state.cast<Int32>();
+    final sequence = ints[_previewSequence ~/ 4];
+    ints[_previewDropped ~/ 4] += count - 1;
+    if (sequence > ints[_previewWritten ~/ 4]) {
+      ints[_previewDropped ~/ 4]++;
+    }
+    ints[_previewSequence ~/ 4] += count;
   }
 
   /// Reports the runtime keeps.
@@ -784,6 +815,50 @@ final class _FakeCalls {
               ':${_options[options.address]!['loras']!}',
               options,
               out,
+            ),
+      preview: _state[_previewEnabled] == 0
+          ? null
+          : StableDiffusionPreviewCalls(
+              nextId: () => ++_ints[_previewRequest ~/ 4],
+              supports: (context, mode) => mode == 1,
+              generate: (context, options, preview, out) {
+                if (preview.ref.request_id != _ints[_previewRequest ~/ 4]) {
+                  throw StateError(
+                    'The request token did not reach the worker.',
+                  );
+                }
+                _ints[_previewInterval ~/ 4] = preview.ref.interval;
+                _ints[_previewSequence ~/ 4] = 0;
+                _ints[_previewWritten ~/ 4] = 0;
+                _ints[_previewDropped ~/ 4] = 0;
+                return _generateImage(
+                  'sd_dart_generate_image_preview_v1',
+                  options,
+                  out,
+                );
+              },
+              read: (id, after, frame, pixels, capacity) {
+                _ints[_previewReadCount ~/ 4]++;
+                final sequence = _ints[_previewSequence ~/ 4];
+                if (id != _ints[_previewRequest ~/ 4] || sequence <= after) {
+                  return 0;
+                }
+                frame.ref
+                  ..sequence = sequence
+                  ..dropped = _ints[_previewDropped ~/ 4];
+                if (_state[_previewBusy] != 0) return 0;
+                frame.ref
+                  ..sample_pass = 1
+                  ..step = _ints[_previewInterval ~/ 4]
+                  ..steps = 4
+                  ..width = 1
+                  ..height = 1
+                  ..channels = 3
+                  ..byte_size = 3;
+                pixels.asTypedList(3).fillRange(0, 3, sequence);
+                _ints[_previewWritten ~/ 4] = sequence;
+                return 1;
+              },
             ),
       cancelGeneration: (context) {
         _record('sd_dart_cancel_generation');

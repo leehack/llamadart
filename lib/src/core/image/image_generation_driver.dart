@@ -7,8 +7,10 @@ import '../models/model_load_options.dart';
 import '../models/model_source.dart';
 import 'generated_image.dart';
 import 'image_editing_request.dart';
+import 'image_generation_events.dart';
 import 'image_generation_model.dart';
 import 'image_hires_fix_request.dart';
+import 'image_preview_request.dart';
 import 'image_generation_request.dart';
 import 'image_reference_editing_request.dart';
 
@@ -77,6 +79,9 @@ final class ImageGenerationSessionConfig {
   /// recipe.
   final bool loraRecipeVerified;
 
+  /// Whether the host, backend and checkpoint layout match the preview recipe.
+  final bool previewRecipeVerified;
+
   /// Creates a session configuration.
   const ImageGenerationSessionConfig({
     required this.files,
@@ -96,6 +101,7 @@ final class ImageGenerationSessionConfig {
     this.requiresIntrinsicTinyDecoderV1 = false,
     this.loras = const <String, String>{},
     this.loraRecipeVerified = false,
+    this.previewRecipeVerified = false,
   });
 }
 
@@ -172,6 +178,9 @@ final class ImageGenerationSessionRequest {
   /// change the model; empty to generate without adapters.
   final List<ImageGenerationSessionLora> loras;
 
+  /// Native sampling preview options, or null for an ordinary generation.
+  final ImagePreviewOptions? preview;
+
   /// Creates resolved generation parameters.
   const ImageGenerationSessionRequest({
     required this.prompt,
@@ -185,6 +194,7 @@ final class ImageGenerationSessionRequest {
     this.sampler,
     this.scheduler,
     this.flowShift,
+    this.preview,
     this.vaeTiling,
     this.circularX = false,
     this.circularY = false,
@@ -329,6 +339,24 @@ abstract interface class ImageLoraSession {
   /// Whether this loaded session can apply LoRA adapters and fail a
   /// generation whose adapter applies no tensor.
   bool get supportsLoras;
+}
+
+/// Optional capability of a loaded session for sampling previews.
+abstract interface class ImagePreviewSession {
+  /// Whether the model and runtime support the sampling preview recipe.
+  bool get supportsSamplingPreviews;
+
+  /// Generates images, polling previews only while [wantsPreview] is true.
+  ///
+  /// [setPreviewPoll] lets the consumer request a poll when it starts or
+  /// resumes listening. The session clears it before returning.
+  Future<List<GeneratedImage>?> generateWithPreview(
+    ImageGenerationSessionRequest request,
+    void Function(int step, int steps) onProgress, {
+    required bool Function() wantsPreview,
+    required void Function(ImageGenerationPreview) onPreview,
+    required void Function(void Function()?) setPreviewPoll,
+  });
 }
 
 /// A loaded native image-generation context.

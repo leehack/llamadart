@@ -343,9 +343,13 @@ description: >-
 - `task.cancel()` stops before the next sampling step. `done` reports
   `cancelled`, `result` throws `LlamaStateException`, and the stream closes
   without a final event. `dispose()` cancels, waits, then frees the model.
-- Progress events arrive in groups, up to about 50 ms after the runtime
-  reports them (the engine polls the runtime), always in order and before
-  the final event.
+- Progress arrives in order and before the final event, up to 50 ms
+  after each runtime report.
+- Check `(await engine.capabilities).supportsSamplingPreviews` after load.
+  `PreviewImageGenerationRequest` emits rough RGB on `task.previews`. Set
+  `ImagePreviewOptions(interval: 2)` for every second step. Polling stops
+  while the listener is absent or paused. See the
+  [sampling preview recipe](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#sampling-previews).
 - Dispose before a Flutter app quits. A process that ends with an image
   model loaded no longer aborts on macOS Metal, but nothing cancels a running
   generation when a Dart program ends or a Flutter app quits, so the process
@@ -360,13 +364,9 @@ description: >-
   await the same cleanup. Before C `exit()`, a native host must also stop and
   join its other native workers and shut down its Dart isolates or Flutter
   engine. A kill request alone cannot interrupt native generation.
-- A runtime failure (for example out of memory) fails the task with
-  `LlamaInferenceException`; the engine stays usable for the next request.
-  A failed Metal command buffer is the exception: it leaves the backend in
-  an error state. From then on every generation on that engine fails with a
-  message saying so, and only `dispose()` plus a new `load()` recovers. On the
-  web a worker crash is the same: the engine is unusable until the model is
-  loaded again.
+- A runtime failure fails the task with `LlamaInferenceException` and the
+  engine stays usable. A failed Metal command buffer or crashed Web worker
+  leaves the engine unusable until `dispose()` and a new `load()`.
 - A load the runtime rejects (`LlamaModelException`) quotes the errors
   stable-diffusion.cpp logged, with files named by role, such as
   `<checkpoint file>`. For a split checkpoint it also names the missing roles

@@ -19,6 +19,7 @@ import 'package:llamadart/src/core/image/image_generation_events.dart';
 import 'package:llamadart/src/core/image/image_generation_progress.dart';
 import 'package:llamadart/src/core/image/image_generation_request.dart';
 import 'package:llamadart/src/core/image/image_hires_fix_request.dart';
+import 'package:llamadart/src/core/image/image_preview_request.dart';
 import 'package:llamadart/src/core/image/image_reference_editing_request.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
@@ -32,17 +33,21 @@ const _config = ImageGenerationSessionConfig(
   threads: 0,
 );
 
-ImageGenerationSessionRequest _request({int steps = 2, int count = 1}) =>
-    ImageGenerationSessionRequest(
-      prompt: 'a red fox',
-      negativePrompt: '',
-      width: 8,
-      height: 8,
-      steps: steps,
-      guidanceScale: 1,
-      seed: 7,
-      count: count,
-    );
+ImageGenerationSessionRequest _request({
+  int steps = 2,
+  int count = 1,
+  ImagePreviewOptions? preview,
+}) => ImageGenerationSessionRequest(
+  prompt: 'a red fox',
+  negativePrompt: '',
+  width: 8,
+  height: 8,
+  steps: steps,
+  guidanceScale: 1,
+  seed: 7,
+  count: count,
+  preview: preview,
+);
 
 /// The reports stable-diffusion.cpp makes for [count] images of [steps]
 /// steps, then [tiles] tiles of a tiled decode.
@@ -113,6 +118,148 @@ const _generateCalls = [
 // bundle; example/basic_app/test/image_generation_e2e_test.dart covers it.
 // The tests below run the worker's two isolates on a recording stand-in.
 void main() {
+  const previewConfig = ImageGenerationSessionConfig(
+    files: {'model': '/models/checkpoint.gguf'},
+    backend: 'cpu',
+    threads: 2,
+    previewRecipeVerified: true,
+  );
+
+  test(
+    'preview polling follows demand, delivers owned bytes and stops on cancel',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..previewEnabled = true
+        ..pauseAfter = 1;
+      addTearDown(runtime.close);
+      final timers = ManualProgressTimers();
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+        progressTimer: timers.start,
+      );
+      addTearDown(worker.dispose);
+      expect(worker.supportsSamplingPreviews, isTrue);
+
+      final frames = <ImageGenerationPreview>[];
+      var listening = false;
+      void Function()? poll;
+      final running = worker.generateWithPreview(
+        _request(steps: 4, preview: const ImagePreviewOptions(interval: 2)),
+        (_, _) {},
+        wantsPreview: () => listening,
+        onPreview: frames.add,
+        setPreviewPoll: (callback) => poll = callback,
+      );
+      await runtime.pausedIn(running);
+      expect(runtime.previewInterval, 2);
+      runtime.publishPreviews(1);
+      timers.poll();
+      expect(runtime.previewReads, 0);
+
+      listening = true;
+      poll!();
+      expect(frames.single.pixels, [1, 1, 1]);
+      expect(frames.single.step, 2);
+      listening = false;
+      runtime.publishPreviews(3);
+      timers.poll();
+      expect(runtime.previewReads, 1);
+
+      listening = true;
+      runtime.previewBusy = true;
+      poll!();
+      expect(frames, hasLength(1));
+      runtime.previewBusy = false;
+      poll!();
+      expect(frames.map((frame) => frame.sequence), [1, 4]);
+      expect(frames.last.droppedCount, 2);
+      expect(frames.last.pixels, [4, 4, 4]);
+      expect(frames.first.pixels, [1, 1, 1]);
+
+      worker.cancel();
+      runtime.publishPreviews(1);
+      timers.poll();
+      expect(runtime.previewReads, 3);
+      runtime.resume();
+      expect(await running, isNull);
+      expect(poll, isNull);
+      expect(timers.active, 0);
+
+      runtime.pauseAfter = -1;
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+      await worker.dispose();
+      expect(worker.supportsSamplingPreviews, isFalse);
+    },
+  );
+
+  test(
+    'previews are refused on the old runtime and on an unsupported model',
+    () async {
+      for (final supportsExports in [false, true]) {
+        final runtime = FakeStableDiffusionRuntime()
+          ..previewEnabled = supportsExports
+          ..modelVersion = supportsExports ? 'SD 1.x' : 'SD 2.x';
+        try {
+          final worker = await StableDiffusionImageWorker.start(
+            previewConfig,
+            resolveCalls: runtime.resolver,
+          );
+          try {
+            expect(worker.supportsSamplingPreviews, isFalse);
+            await expectLater(
+              worker.generateWithPreview(
+                _request(preview: const ImagePreviewOptions()),
+                (_, _) {},
+                wantsPreview: () => true,
+                onPreview: (_) => fail('A preview escaped the refusal.'),
+                setPreviewPoll: (_) =>
+                    fail('A refused request started polling.'),
+              ),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+            expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+          } finally {
+            await worker.dispose();
+          }
+        } finally {
+          runtime.close();
+        }
+      }
+    },
+  );
+
+  test(
+    'a worker exit clears preview polling and surfaces its state error',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..previewEnabled = true
+        ..throwInGenerate = true;
+      addTearDown(runtime.close);
+      final timers = ManualProgressTimers();
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+        progressTimer: timers.start,
+      );
+      addTearDown(worker.dispose);
+      void Function()? poll;
+      await expectLater(
+        worker.generateWithPreview(
+          _request(preview: const ImagePreviewOptions()),
+          (_, _) {},
+          wantsPreview: () => true,
+          onPreview: (_) => fail('A failed generation emitted a preview.'),
+          setPreviewPoll: (callback) => poll = callback,
+        ),
+        throwsA(isA<LlamaStateException>()),
+      );
+      expect(poll, isNull);
+      expect(timers.active, 0);
+      expect(worker.supportsSamplingPreviews, isFalse);
+    },
+  );
+
   test(
     'a worker whose runtime is missing fails its start and exits',
     () async {

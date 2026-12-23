@@ -921,6 +921,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'probe or hook changes.',
   ),
   TestMatrixRow(
+    id: 'image-sampling-previews',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'SDXS and SD Turbo sampling projection delivery, intervals, '
+        'same-seed final RGB parity, cancellation and reuse on CPU and '
+        'Metal or Vulkan, with repeated alternating timing pairs on demand',
+    command:
+        'LLAMADART_SD_TURBO_MODEL=<sd-turbo.gguf> '
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'image-sampling-previews --model-path <sdxs.gguf>',
+    useWhen:
+        'Sampling previews, stable_diffusion bindings or the runtime pin change.',
+  ),
+  TestMatrixRow(
     id: 'image-container-formats',
     tier: 'targeted',
     mode: 'local-only',

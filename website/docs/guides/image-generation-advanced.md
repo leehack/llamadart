@@ -6,6 +6,41 @@ description: Seamless textures, local checkpoint sets, image editing, ControlNet
 
 Part of the [on-device image generation guide](./image-generation) (Preview). Each recipe is bounded to the models and platforms named in its section.
 
+## Sampling previews
+
+Subscribe to `task.previews` for low-resolution RGB projections while a task
+samples. The stream carries the newest available frame while a listener is
+active and unpaused. Use `sequence` and `droppedCount` to tell when the
+runtime replaced or dropped frames. Task progress and the final image still
+come through `task.events` and `task.result`.
+
+```dart
+final task = await engine.generate(
+  const PreviewImageGenerationRequest(
+    prompt: 'a red fox in a snowy forest',
+    steps: 4,
+    guidanceScale: 1,
+    preview: ImagePreviewOptions(interval: 2),
+  ),
+);
+await for (final frame in task.previews) {
+  print('Step ${frame.step}/${frame.steps}: ${frame.width}x${frame.height}');
+}
+final image = (await task.result).images.single;
+```
+
+The recipe uses an SD 2.x (SD Turbo) or SDXS (512-DS) checkpoint on macOS
+arm64 CPU or Metal, or Linux x64 CPU or Vulkan. It requires
+`stable-diffusion-native` v0.5.0-1 or later. Check
+`(await engine.capabilities).supportsSamplingPreviews` after load. Web,
+older runtimes and other recipes throw `LlamaUnsupportedException` before
+the task starts. Ordinary requests have an empty preview stream.
+`ImagePreviewOptions.interval` counts completed sampling steps and must
+be between 1 and `ImageGenerationRequest.maxSteps`.
+
+[Run the Dart example](https://github.com/leehack/llamadart/blob/main/example/basic_app/bin/image_sampling_previews.dart)
+with a local checkpoint to save the latest projection and the decoded PNG.
+
 ## Seamless textures
 
 `SeamlessImageGenerationRequest` opts into circular padding independently on

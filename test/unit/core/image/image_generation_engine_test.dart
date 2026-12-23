@@ -4545,6 +4545,214 @@ void main() {
     });
   });
 
+  group('sampling previews', () {
+    const request = PreviewImageGenerationRequest(prompt: 'a red fox');
+
+    test(
+      'reports the admitted recipe only for a loaded capable engine',
+      () async {
+        driver.status = _available('CPU', supportsSamplingPreviewsV1: true);
+        expect(
+          (await ImageGenerationEngine.checkRuntime()).supportsSamplingPreviews,
+          isFalse,
+        );
+        final engine = await load(_sdxs());
+        expect((await engine.capabilities).supportsSamplingPreviews, isTrue);
+        final ordinary = await engine.generate(
+          const ImageGenerationRequest(prompt: 'p'),
+        );
+        expect(await ordinary.previews.toList(), isEmpty);
+        await ordinary.done;
+        await engine.dispose();
+        expect((await engine.capabilities).supportsSamplingPreviews, isFalse);
+      },
+    );
+
+    test(
+      'refuses outside the model, host, device and runtime recipe',
+      () async {
+        for (final (os, x64, device, model, exports, supported) in [
+          ('macos', true, 'CPU', 'SD 2.x', true, false),
+          ('macos', false, 'CPU', 'SD 1.x', true, false),
+          ('linux', true, 'Vulkan0', 'SDXS (512-DS)', true, true),
+          ('linux', true, 'CPU', 'SD 2.x', false, false),
+          ('windows', false, 'CPU', 'SD 2.x', true, false),
+        ]) {
+          driver.operatingSystem = os;
+          driver.isMacosX64 = x64;
+          driver.isLinuxX64 = x64;
+          driver.status = _available(
+            device,
+            supportsSamplingPreviewsV1: exports,
+          );
+          driver.session.modelVersion = model;
+          final engine = await load(_sdxs());
+          expect(
+            (await engine.capabilities).supportsSamplingPreviews,
+            supported,
+          );
+          if (!supported) {
+            await expectLater(
+              engine.generate(request),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'detected recipe',
+                  allOf(
+                    contains(device),
+                    contains(model),
+                    contains('v0.5.0-1'),
+                  ),
+                ),
+              ),
+            );
+          }
+          expect(driver.session.requests, isEmpty);
+          await engine.dispose();
+        }
+      },
+    );
+
+    test(
+      'polls only for a listening task and closes previews before final',
+      () async {
+        driver.status = _available('CPU', supportsSamplingPreviewsV1: true);
+        final engine = await load(_sdxs());
+        final gate = driver.session.gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final task = await engine.generate(request);
+        final previewPoll = driver.session.pollPreview!;
+        previewPoll();
+        expect(driver.session.previewReads, 0);
+
+        final seen = <int>[];
+        final closed = Completer<void>();
+        final sub = task.previews.listen(
+          (frame) => seen.add(frame.sequence),
+          onDone: closed.complete,
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(seen, [1]);
+        sub.pause();
+        previewPoll();
+        expect(driver.session.previewReads, 1);
+        sub.resume();
+        await Future<void>.delayed(Duration.zero);
+        expect(seen, [1, 2]);
+
+        final finals = task.events.where(
+          (event) => event is ImageGenerationFinalEvent,
+        );
+        final finalEvent = finals.single;
+        gate.complete();
+        await finalEvent;
+        await closed.future;
+        expect(
+          (await task.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+        expect(driver.session.pollPreview, isNull);
+        await sub.cancel();
+      },
+    );
+
+    test(
+      'cancelling a preview task stops reads and disposal closes its stream',
+      () async {
+        driver.status = _available('CPU', supportsSamplingPreviewsV1: true);
+        final engine = await load(_sdxs());
+        final gate = driver.session.gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final task = await engine.generate(request);
+        final seen = <int>[];
+        final closed = Completer<void>();
+        final sub = task.previews.listen(
+          (frame) => seen.add(frame.sequence),
+          onDone: closed.complete,
+        );
+        await Future<void>.delayed(Duration.zero);
+        final disposal = engine.dispose();
+        driver.session.pollPreview!();
+        expect(seen, [1]);
+        gate.complete();
+        await disposal;
+        await closed.future;
+        expect(
+          (await task.done).state,
+          ImageGenerationCompletionState.cancelled,
+        );
+        expect(driver.session.pollPreview, isNull);
+        await sub.cancel();
+      },
+    );
+
+    test(
+      'cancelling a preview subscription does not cancel the task',
+      () async {
+        driver.status = _available('CPU', supportsSamplingPreviewsV1: true);
+        final engine = await load(_sdxs());
+        final gate = driver.session.gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        final task = await engine.generate(request);
+        final sub = task.previews.listen((_) {});
+        addTearDown(sub.cancel);
+        await Future<void>.delayed(Duration.zero);
+        expect(driver.session.previewReads, 1);
+        await sub.cancel();
+        driver.session.pollPreview!();
+        expect(driver.session.previewReads, 1);
+        gate.complete();
+        expect(
+          (await task.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+      },
+    );
+
+    test(
+      'two loaded engines deliver previews only for their own task',
+      () async {
+        driver.status = _available('CPU', supportsSamplingPreviewsV1: true);
+        final first = await load(_sdxs());
+        final firstSession = driver.session;
+        driver.session = _FakeSession();
+        final second = await load(_sdxs());
+        final gate = firstSession.gate = Completer<void>();
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+
+        final running = await first.generate(request);
+        final firstFrames = running.previews.toList();
+        await expectLater(
+          second.generate(request),
+          throwsA(isA<LlamaStateException>()),
+        );
+        gate.complete();
+        expect(await firstFrames, hasLength(1));
+        expect(
+          (await running.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+        expect(driver.session.previewReads, 0);
+
+        final next = await second.generate(request);
+        expect((await next.previews.toList()).single.sequence, 1);
+        expect(
+          (await next.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+        expect(firstSession.previewReads, 1);
+      },
+    );
+  });
+
   group('generate', () {
     test(
       'legacy/custom backend without tiling probe refuses opt-in only',
@@ -5280,6 +5488,7 @@ StableDiffusionRuntimeStatus _available(
   bool supportsIntrinsicTinyDecoderV1 = true,
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
+  bool supportsSamplingPreviewsV1 = false,
 }) => StableDiffusionRuntimeStatus.available(
   version: 'unknown',
   commit: commit,
@@ -5288,6 +5497,7 @@ StableDiffusionRuntimeStatus _available(
   supportsIntrinsicTinyDecoderV1: supportsIntrinsicTinyDecoderV1,
   splitsGraphsOnMetal: splitsGraphsOnMetal,
   supportsRequiredLorasV1: supportsRequiredLorasV1,
+  supportsSamplingPreviewsV1: supportsSamplingPreviewsV1,
 );
 
 final class _FakeDriver
@@ -5492,7 +5702,48 @@ final class _FakeSession
         ImageControlNetSession,
         ImageHiresFixSession,
         ImageReferenceEditingSession,
-        ImageLoraSession {
+        ImageLoraSession,
+        ImagePreviewSession {
+  @override
+  bool supportsSamplingPreviews = true;
+  void Function()? pollPreview;
+  int previewReads = 0;
+
+  @override
+  Future<List<GeneratedImage>?> generateWithPreview(
+    ImageGenerationSessionRequest request,
+    void Function(int step, int steps) onProgress, {
+    required bool Function() wantsPreview,
+    required void Function(ImageGenerationPreview) onPreview,
+    required void Function(void Function()?) setPreviewPoll,
+  }) async {
+    pollPreview = () {
+      if (!wantsPreview()) return;
+      onPreview(
+        ImageGenerationPreview(
+          step: 1,
+          steps: request.steps,
+          imageIndex: 0,
+          imageCount: request.count,
+          pass: 0,
+          passCount: 1,
+          sequence: ++previewReads,
+          droppedCount: 0,
+          width: 1,
+          height: 1,
+          pixels: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+    };
+    setPreviewPoll(pollPreview);
+    try {
+      return await generate(request, onProgress);
+    } finally {
+      pollPreview = null;
+      setPreviewPoll(null);
+    }
+  }
+
   @override
   bool supportsVaeTiling = true;
   @override

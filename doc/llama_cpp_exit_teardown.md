@@ -951,3 +951,16 @@ only be shown from native code, as the tests of `stable-diffusion-native` do.
   resolves the real exports. `image-exit-teardown` in
   `doc/testing_matrix.md` does, locally on Metal, along with the process
   exits, three of them with the log forwarded at debug level.
+
+
+### Image sampling previews
+
+The optional `sd_dart_generate_image_preview_v1` call uses the same exit
+teardown guard as ordinary generation. The worker checks the model capability
+immediately after load, inside the context settle window. The owner runtime
+keeps one latest RGB frame per request in one of four 256 KiB slots. The
+calling isolate polls by request token, without a context pointer, only while
+the preview listener is active and unpaused. Polling stays on the existing
+progress timer and cancellation suppresses preview reads immediately. Task
+completion, including worker exit, cancels the timer and frees the poll
+buffers. The preview read is non-leaf and no native callback enters Dart.
