@@ -255,6 +255,12 @@ from a launcher can inherit a different PATH than an interactive shell.
 The built-in backends on Android, iOS and Web, LiteRT-LM and older native
 libraries throw `LlamaUnsupportedException` for video requests.
 
+For LiteRT-LM on native platforms, extract still frames and send them as
+`LlamaImageContent` in a user message with a vision-capable bundle. In the
+browser, use the [llama.cpp WebGPU bridge](../platforms/webgpu-bridge) with a
+vision projector to send the extracted frames. LiteRT-LM Web accepts only
+text in user messages.
+
 ```dart
 if (await engine.supportsVideo) {
   final message = LlamaChatMessage.withContent(

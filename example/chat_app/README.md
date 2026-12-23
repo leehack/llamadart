@@ -272,9 +272,9 @@ flutter test --run-skipped -t local-only \
      input; 26B A4B and 31B expose image input only.
    - Gemma 4 E2B is included as a GGUF + `mmproj` bundle. In the current native
      `llama.cpp` mtmd path used here, that projector exposes image and audio
-     input, so it uses the same **Ask with voice** interaction. Video is not
-     consumable: the packaged native runtime reports it compiled out and Dart
-     does not yet own frame/timestamp ingestion or video-context cleanup. Audio
+     input, so it uses the same **Ask with voice** interaction. The chat app
+     has no video picker. The library accepts video on desktop llama.cpp with
+     a vision projector and FFmpeg (`ffmpeg` and `ffprobe`) on PATH. Audio
      remains experimental upstream; start with short mono clips for the most
      reliable results. The GGUF audio-answer path has current engine-level
      real-model evidence on macOS; microphone UI/device validation on Android,

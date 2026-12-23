@@ -140,7 +140,9 @@ void main() {
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            contains('Video input is not consumable'),
+            contains(
+              'send them in a chat message with a vision-capable LiteRT-LM bundle',
+            ),
           ),
         ),
       );

@@ -6738,7 +6738,9 @@ void main() {
           isA<UnsupportedError>().having(
             (error) => error.message.toString(),
             'message',
-            contains('Extract and send image frames'),
+            contains(
+              'send them in a chat message with a vision-capable LiteRT-LM bundle',
+            ),
           ),
         ),
       );
@@ -7454,7 +7456,9 @@ void main() {
           isA<UnsupportedError>().having(
             (error) => error.message.toString(),
             'message',
-            contains('Extract and send image frames'),
+            contains(
+              'send them in a chat message with a vision-capable LiteRT-LM bundle',
+            ),
           ),
         );
 

@@ -107,6 +107,10 @@ speculative strategies before offering them.
   256 frames and 256 MiB of decoded data. Exceeding a limit throws
   `LlamaInferenceException`. Built-in backends on Android, iOS and Web,
   and LiteRT-LM throw `LlamaUnsupportedException` for video.
+- To use extracted frames, send them as `LlamaImageContent` in a user
+  message with a vision-capable native LiteRT-LM bundle, or use the llama.cpp
+  WebGPU bridge with a vision projector in the browser. LiteRT-LM Web user
+  messages accept only text.
 - On desktop llama.cpp, cancelling a `ChatSession.create` subscription stops
   that turn's video token count or generation. Use `engine.cancelGeneration()`
   or disposal to stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.

@@ -2693,22 +2693,17 @@ still required for every actual run.
 
 ### Native video input
 
-The pinned `llamadart-native` `v1.1.1-1` macOS, Linux and Windows archives are
-built with `LLAMA_SUBPROCESS`/`MTMD_VIDEO`, so
-`mtmd_helper_get_capabilities().video` there reports whether the loaded
-projector has a vision encoder (an audio-only projector reports `false`). The
-Android and iOS archives are built without video, so it always reports `false`.
-A runtime older than `llamadart-native` `v0.8.0` does not export that symbol;
-llamadart then reports the missing probe, not a projector or build fault.
-FFmpeg/ffprobe is not packaged, and the public Dart path stays unsupported
-until frame-lifecycle validation exists.
-Native LiteRT-LM direct media accepts image and audio only; WebGPU and Web
-LiteRT-LM have no validated video transport or frame-lifetime contract.
-`LlamaVideoContent` throws `LlamaUnsupportedException` naming either the
-missing video support (a projector without a vision encoder, or a runtime built
-without video) or, for a video-enabled runtime, the remaining Dart
-frame-ingestion/lifetime blocker. Do not infer support from the exported
-symbols.
+On macOS, Linux and Windows, llama.cpp accepts `LlamaVideoContent` as encoded
+bytes or a local file with a vision projector, `llamadart-native` `v1.2.0-3`
+or later with the desktop video API, and `ffmpeg` and `ffprobe` on PATH.
+Check `await engine.supportsVideo` after loading the projector. The
+`desktop-video-smoke` local E2E scenario checks file and byte parity with
+Gemma 4 using a generated clip.
+
+The built-in Android, iOS and Web paths and native LiteRT-LM refuse video.
+Native LiteRT-LM bundles can accept images and audio when the bundle supports
+them. On Web, use the llama.cpp WebGPU bridge with a vision projector for
+extracted frames.
 
 ### Primary model profiles and runnable speech packs
 
