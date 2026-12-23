@@ -218,7 +218,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   options. A `npuMetadataMissing` load adjustment
   can identify older cached bundles that should be refreshed.
   For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, bundle the experimental
-  `hexagon` sidecar from `llamadart-native v1.2.0-2`, call
+  `hexagon` sidecar from `llamadart-native v1.2.0-3`, call
   `probeLlamaCppHexagon(hexagonAssetsDir: ...)`, pass
   `LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`,
   and inspect `backendName` (`Hexagon (HTP0)`). Qwen3-0.6B Q4_0 matched CPU

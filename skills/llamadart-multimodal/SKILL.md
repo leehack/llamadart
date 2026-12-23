@@ -86,7 +86,9 @@ speculative strategies before offering them.
   - `LlamaImageContent(path: ...)` or `LlamaImageContent(bytes: ...)` with
     encoded image bytes. Prefer `path` on native. Native llama.cpp `v1.2.0`
     and the pinned Web bridge decode BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
-    Convert PSD, Radiance HDR, and Softimage PIC before use.
+    Convert PSD, Radiance HDR, and Softimage PIC before use. Desktop WebP on
+    llama.cpp v1.2.0-3+ needs `ffmpeg` and `ffprobe`; unavailable tools yield
+    a typed image decode error (`LlamaInferenceException`).
   - `LlamaAudioContent(path: ...)`, `LlamaAudioContent(bytes: ...)` with
     encoded audio (for example WAV), or `samples:` (raw PCM `Float32List`).
   - `LlamaImageContent.url` is consumed only by the web bridge. Native
@@ -97,7 +99,10 @@ speculative strategies before offering them.
 - Desktop llama.cpp accepts `LlamaVideoContent(path: ...)` or encoded
   `bytes` with a vision projector, native video API v1 (llamadart-native
   v1.2.0-3+) and `ffmpeg` plus `ffprobe` on PATH. Check
-  `await engine.supportsVideo` after loading the projector.
+  `await engine.supportsVideo` after loading the projector. A sandboxed macOS
+  app can find the tools and report true while launch fails with
+  `LlamaUnsupportedException`. Missing tools raise the same type and name the
+  executable.
 - `LlamaVideoContent.fps` requests a sampling rate and `maxFrames` limits
   sampled frames. Models may override sampling. The defaults are 4 fps,
   256 frames and 256 MiB of decoded data. Exceeding a limit throws

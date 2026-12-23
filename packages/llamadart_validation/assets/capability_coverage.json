@@ -881,7 +881,7 @@
       ],
       "exemption": {
         "id": "video",
-        "reason": "The desktop-video-smoke local scenario checks Gemma 4 file and byte input with a native runtime providing the video session API. No portable video qualification pack exists.",
+        "reason": "The desktop-video-smoke local scenario checks Gemma 4 file and byte input with the published v1.2.0-3 runtime and FFmpeg. macOS arm64 and Linux arm64 passed with real models. Windows has native automation and still needs a real-model run. No portable video qualification pack exists.",
         "issue": "https://github.com/leehack/llamadart/issues/2327"
       }
     },

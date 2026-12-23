@@ -638,7 +638,7 @@ This llamadart version pins bridge assets `v0.1.115`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.115` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-2`.
+- The pinned `v0.1.115` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-3`.
 - The Wasm tokenizer accepts GGUF vocabularies with unmapped characters,
   including Jina reranker GGUFs.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.

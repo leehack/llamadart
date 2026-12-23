@@ -4,7 +4,7 @@ import PackageDescription
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let artifactsRoot = packageRoot.appendingPathComponent("Artifacts")
-let llamaCppTag = "v1.2.0-2"
+let llamaCppTag = "v1.2.0-3"
 
 func localArtifactPath(_ name: String) -> String? {
     let path = artifactsRoot.appendingPathComponent(name).path
@@ -47,7 +47,7 @@ let package = Package(
             repository: "leehack/llamadart-native",
             artifactName: "llamadart-native-apple-xcframework-\(llamaCppTag).zip",
             tag: llamaCppTag,
-            checksum: "9998247a0596c72a52bbc5d66c9218cd1035861dd761a03ad51b361890701253"
+            checksum: "7740f3d76037ae3922757cba756a13dcd0a8d4bdddee914d8a092af2ca355287"
         ),
         .target(
             name: "llamadart_llama_cpp_flutter",

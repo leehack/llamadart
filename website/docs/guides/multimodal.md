@@ -272,11 +272,16 @@ The [desktop video example](https://github.com/leehack/llamadart/blob/main/examp
 accepts the model, projector and clip paths and prints the model's reply.
 
 `supportsVideo` checks the loaded vision projector, runtime and both
-executable locations. It does not launch either executable. Tool or launch
-failures report `LlamaUnsupportedException`. A macOS App Sandbox build with
-the chat app's release entitlements found the external tools on PATH, then
-received this error when launching them. The installed media decoders run
-with the app's OS permissions.
+executable locations. Missing tools throw `LlamaUnsupportedException` and
+name the missing executable. A sandboxed macOS app can report
+`supportsVideo == true` because the probe finds the tools on PATH. App Sandbox
+blocks launching those external tools, so video decoding throws
+`LlamaUnsupportedException` with launch guidance. The installed media decoders
+run with the app's OS permissions.
+
+Gemma 4 video file and byte input were tested on macOS arm64 and Linux arm64
+with published `v1.2.0-3`. Windows has automated native tests and still needs
+a real-model run.
 
 The defaults are 4 fps, 256 sampled frames and 256 MiB of retained RGB and
 soundtrack data per clip. A model can override the sampling rate and resize
@@ -314,7 +319,10 @@ child processes. Video tool-result parts are unsupported.
 - The Wuffs decoder in native llama.cpp `v1.2.0` and the
   [pinned Web bridge](../platforms/webgpu-bridge#pinned-bridge-assets) accepts
   BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA. Convert PSD, Radiance HDR, and
-  Softimage PIC before sending them to the engine.
+  Softimage PIC before sending them to the engine. On desktop llama.cpp
+  `v1.2.0-3+`, WebP images require `ffmpeg` and `ffprobe` on PATH and
+  permission to launch them. A WebP decode failure, including unavailable
+  tools, throws `LlamaInferenceException` for the image part.
 - Start with smaller images or audio inputs before changing backend settings.
 - Native llama.cpp reports a `LlamaInferenceException` for a missing,
   unreadable, empty, or undecodable image or audio file. The error identifies
