@@ -4,6 +4,7 @@ import 'package:ffi/ffi.dart';
 
 import '../../core/exceptions.dart';
 import '../../core/image/image_preview_request.dart';
+import '../../core/image/image_generation_request.dart';
 import '../../hook/native_release_pins.dart';
 import 'stable_diffusion_bindings.dart' as sd;
 
@@ -142,6 +143,7 @@ final class StableDiffusionCalls {
     this.graphSplit,
     this.preview,
     this.loadsFp8AsF16OnMetal = false,
+    this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
     this.generateImageRequiredLorasV1,
   });
@@ -198,6 +200,9 @@ final class StableDiffusionCalls {
 
   /// The owner release that introduced the sampling preview API.
   static const String previewNativeRelease = imagePreviewNativeRelease;
+
+  /// First owner release with a native AYS model-family guard.
+  static const String aysGuardNativeRelease = imageAysGuardRelease;
 
   /// The optional sampling preview functions, bound as a group.
   static const List<String> previewSymbols = [
@@ -350,6 +355,20 @@ final class StableDiffusionCalls {
         function<_CancelGenerationNative>(
           'sd_dart_cancel_generation',
         ).asFunction();
+    final preview = optional(
+      () => StableDiffusionPreviewCalls(
+        nextId: function<_PreviewIdNative>(
+          'sd_dart_preview_next_id',
+        ).asFunction(),
+        supports: function<_SupportsPreviewNative>(
+          'sd_dart_ctx_supports_preview_v1',
+        ).asFunction(),
+        generate: function<_GeneratePreviewNative>(
+          'sd_dart_generate_image_preview_v1',
+        ).asFunction(),
+        read: function<_ReadPreviewNative>('sd_dart_preview_read').asFunction(),
+      ),
+    );
     return StableDiffusionCalls(
       progressEnable: function<_ProgressEnableNative>(
         'sd_dart_progress_enable',
@@ -430,22 +449,9 @@ final class StableDiffusionCalls {
           ).asFunction(),
         ),
       ),
-      preview: optional(
-        () => StableDiffusionPreviewCalls(
-          nextId: function<_PreviewIdNative>(
-            'sd_dart_preview_next_id',
-          ).asFunction(),
-          supports: function<_SupportsPreviewNative>(
-            'sd_dart_ctx_supports_preview_v1',
-          ).asFunction(),
-          generate: function<_GeneratePreviewNative>(
-            'sd_dart_generate_image_preview_v1',
-          ).asFunction(),
-          read: function<_ReadPreviewNative>(
-            'sd_dart_preview_read',
-          ).asFunction(),
-        ),
-      ),
+      preview: preview,
+      guardsAysModelFamily:
+          preview != null && _releaseAtLeast(releaseTag, aysGuardNativeRelease),
       loadsFp8AsF16OnMetal:
           _releaseAtLeast(releaseTag, fp8MetalNativeRelease) &&
           (optional(() => fp8MetalSymbols.map(symbol).toList()) != null),
@@ -613,6 +619,9 @@ final class StableDiffusionCalls {
   /// patch on its own: the pinned release is the build the hook verified,
   /// and the symbols reject an older runtime that reached the process.
   final bool loadsFp8AsF16OnMetal;
+
+  /// Whether the release and preview export group identify the AYS guard.
+  final bool guardsAysModelFamily;
 }
 
 /// The optional native sampling preview API.

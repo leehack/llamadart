@@ -2457,6 +2457,14 @@ This is CPU Wasm on the staged weights: no GPU claim, and no accuracy claim
 beyond the fixed prompts.
 
 
+### Sampling selectors
+
+Run `image-sampling-selectors` with one pinned checkpoint at a time and
+`LLAMADART_IMAGE_SELECTOR_CLI` pointing to the patched upstream `sd-cli`.
+The macOS arm64 row checks CPU and Metal RGB parity, selector effect and
+SD Turbo AYS refusal followed by a valid generation. See the
+[checkpoint hashes and commands](image_sampling_selectors.md).
+
 ### Sampling previews
 
 Run `image-sampling-previews` with the two local checkpoints as shown in

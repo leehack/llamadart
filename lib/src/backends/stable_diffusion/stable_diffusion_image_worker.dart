@@ -13,6 +13,7 @@ import '../../core/image/image_control_net_request.dart';
 import '../../core/image/image_editing_request.dart';
 import '../../core/image/image_generation_driver.dart';
 import '../../core/image/image_generation_events.dart';
+import '../../core/image/image_generation_model.dart';
 import '../../core/image/image_generation_request.dart';
 import '../../core/image/image_hires_fix_request.dart';
 import '../../core/image/image_reference_editing_request.dart';
@@ -64,6 +65,7 @@ final class StableDiffusionImageWorker
         ImageReferenceEditingSession,
         ImageLoraSession,
         ImagePreviewSession,
+        ImageSamplingSelectorsSession,
         ImageRequestCheckSession {
   /// How often a running [generate] reads the recorded progress. A cancel
   /// that arrived before the runtime started generating is applied again at
@@ -103,6 +105,17 @@ final class StableDiffusionImageWorker
 
   @override
   final String modelVersion;
+
+  @override
+  Set<ImageGenerationSampler> get supportedSamplers =>
+      supportedImageSamplersForModel(modelVersion);
+
+  @override
+  Set<ImageGenerationScheduler> get supportedSchedulers =>
+      supportedImageSchedulersForModel(
+        modelVersion,
+        guardsAys: _calls.guardsAysModelFamily,
+      );
 
   @override
   bool get supportsVaeTiling =>
@@ -353,6 +366,13 @@ final class StableDiffusionImageWorker
     void Function(ImageGenerationPreview)? onPreview,
     void Function(void Function()?)? setPreviewPoll,
   }) async {
+    validateImageSamplingSelectors(
+      request,
+      samplers: supportedSamplers,
+      schedulers: supportedSchedulers,
+      modelVersion: modelVersion,
+      backend: 'stable_diffusion',
+    );
     validateSeamlessImageGenerationRecipe(request, _config, modelVersion);
     validateImageVaeTilingRecipe(request, _config, modelVersion);
     validateImageEditingRecipe(request, _config, modelVersion);
@@ -508,6 +528,9 @@ final class StableDiffusionImageWorker
           'stable-diffusion.cpp could not compute the ControlNet conditioning, '
           'so the runtime failed the generation. The model stays loaded.',
         );
+      }
+      if (reply.unsupportedReason case final reason?) {
+        throw LlamaUnsupportedException(reason);
       }
       return reply.images == null
           ? null
@@ -854,6 +877,9 @@ final class _WorkerLog {
     return log == null ? '' : readStableDiffusionLastError(log);
   }
 
+  String? redactFailure(String errors) =>
+      stableDiffusionFailureReason(errors, _redact);
+
   /// Why the load this thread just made failed, or `null`.
   String? failureReason() {
     final log = _log;
@@ -908,6 +934,7 @@ final class _Generated {
   final bool controlNetFailed;
   final bool loraRefused;
   final String? refusedLora;
+  final String? unsupportedReason;
 
   const _Generated(
     this.images, {
@@ -916,6 +943,7 @@ final class _Generated {
     this.controlNetFailed = false,
     this.loraRefused = false,
     this.refusedLora,
+    this.unsupportedReason,
   });
 }
 
@@ -991,10 +1019,7 @@ void _workerMain(
   }
 
   final commands = ReceivePort('llamadart-image-generation-commands');
-  final version = calls.modelVersionName(context);
-  final modelVersion = version == nullptr
-      ? ''
-      : version.cast<Utf8>().toDartString();
+  final modelVersion = _modelVersion(calls, context);
   final previewModelSupported =
       config.previewRecipeVerified &&
       imagePreviewModelSupportsRecipe(
@@ -1136,6 +1161,20 @@ _Generated _generate(
       }
       final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
       final backendFailed = stableDiffusionBackendInErrorState(errors);
+      // Native generation can refresh the model after the Dart preflight.
+      if (!backendFailed &&
+          request.sampler == ImageGenerationSampler.dpmpp2mSde) {
+        final version = _modelVersion(calls, context);
+        if (!imageUnetModelVersions.contains(version)) {
+          return _Generated(
+            null,
+            unsupportedReason:
+                'DPM++ 2M SDE requires a UNet model. The runtime '
+                'now reports ${version.isEmpty ? 'an unknown model family' : version}. '
+                'Load a new ImageGenerationEngine for the model.',
+          );
+        }
+      }
       if (!ok || backendFailed || resultOut.value == nullptr) {
         final controlNetFailed =
             !ok &&
@@ -1156,6 +1195,11 @@ _Generated _generate(
           refusedLora: loraRefused
               ? stableDiffusionRefusedLora(errors, request.loras)
               : null,
+          unsupportedReason:
+              status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value
+              ? log.redactFailure(errors) ??
+                    'The stable_diffusion runtime does not support this generation request.'
+              : null,
         );
       }
       final result = resultOut.value;
@@ -1172,6 +1216,11 @@ _Generated _generate(
       calls.optionsFree(options);
     }
   });
+}
+
+String _modelVersion(StableDiffusionCalls calls, Pointer<sd.sd_ctx_t> context) {
+  final version = calls.modelVersionName(context);
+  return version == nullptr ? '' : version.cast<Utf8>().toDartString();
 }
 
 _ImagePayload? _copy(

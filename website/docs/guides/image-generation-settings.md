@@ -63,6 +63,30 @@ task is cancelled; `task.done` reports the same outcome as an
 slow while the GPU compiles shaders; see
 [First-image latency and warm-up](#first-image-latency-and-warm-up).
 
+## Samplers and schedulers
+
+Check `(await engine.capabilities).supportedSamplers` and `supportedSchedulers`
+after loading a model. The sets list selectors the model and runtime honor.
+Leaving a selector unset keeps the runtime default.
+
+| Dart selector | Native name | Compatibility |
+| --- | --- | --- |
+| `ImageGenerationSampler.dpmpp2mSde` | `dpm++2m_sde` | SD 1.x, SD 2.x, SDXS and SDXL UNets |
+| `ImageGenerationSampler.heun` | `heun` | Native models that use the generic sampler |
+| `ImageGenerationSampler.resMultistep` | `res_multistep` | Native models that use the generic sampler |
+| `ImageGenerationScheduler.ays` | `ays` | SD 1.x (including SDXS 512-DS) and SDXL with stable-diffusion-native v0.5.0-1 or later |
+| `ImageGenerationScheduler.beta` | `beta` | Native models with a compatible timestep conversion |
+
+AYS is tuned for multiple steps on SD 1.x and SDXL. SD Turbo is SD 2.x,
+so requests for AYS throw `LlamaUnsupportedException`. The same exception
+applies to all five additions on Web, SeFi-Image and unknown model families.
+MiniT2I, MiniMax-H3-Image and SenseNova U1.5 also refuse Beta. Load a new
+engine when changing checkpoint families.
+
+For example, run the basic image CLI with
+`dart run bin/llamadart_image_example.dart -p "a fox" --sampler heun --scheduler beta`
+from `example/basic_app`.
+
 ## Attention and VAE settings
 
 Two runtime settings in `ImageModelParams` change speed and memory.

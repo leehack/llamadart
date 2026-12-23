@@ -90,6 +90,38 @@ void main() {
     expect(bridge.calls, isNot(contains('generateImage')));
   });
 
+  test(
+    'Web reports only legacy selectors and refuses native options',
+    () async {
+      await useBridge(defaultBridge());
+      final engine = await loadSdxs();
+      addTearDown(engine.dispose);
+      final caps = await engine.capabilities;
+      expect(caps.supportedSamplers, {
+        ImageGenerationSampler.euler,
+        ImageGenerationSampler.eulerAncestral,
+        ImageGenerationSampler.dpmpp2m,
+        ImageGenerationSampler.lcm,
+      });
+      expect(caps.supportedSchedulers, {
+        ImageGenerationScheduler.discrete,
+        ImageGenerationScheduler.karras,
+        ImageGenerationScheduler.sgmUniform,
+        ImageGenerationScheduler.simple,
+      });
+      await expectLater(
+        engine.generate(
+          const ImageGenerationRequest(
+            prompt: 'p',
+            scheduler: ImageGenerationScheduler.beta,
+          ),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(bridge.calls, isNot(contains('generateImage')));
+    },
+  );
+
   group('checkRuntime', () {
     test(
       'reports image generation supported with a version 1 bridge',

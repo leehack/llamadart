@@ -250,6 +250,11 @@ description: >-
   `scheduler` (`ImageGenerationScheduler`) and `flowShift` (flow-matching
   models only, greater than 0, at most 100); `null` keeps the runtime's default
   for the model. SDXL-Lightning wants `euler` with `sgmUniform`.
+- Read `supportedSamplers` and `supportedSchedulers` from the loaded engine's
+  capabilities before selecting `dpmpp2mSde`, `heun`, `resMultistep`, `ays`,
+  or `beta`. DPM++ 2M SDE is for native SD 1.x, SD 2.x, SDXS and SDXL UNets.
+  AYS requires SD 1.x (including SDXS 512-DS) or SDXL and native v0.5.0-1 or
+  later. Web refuses all five with `LlamaUnsupportedException`.
 - `TiledImageGenerationRequest(vaeTiling: ImageVaeTiling(), prompt: ...)` decodes in overlapping tiles (output
   pixels, multiples of 64 from 64 to 2048, default 256; `overlap` 0 to 0.5,
   default 0.5) to cut the decoder's peak memory for large images or full

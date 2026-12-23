@@ -16,6 +16,25 @@ List<String> _feed(
 ];
 
 void main() {
+  test('tracks a shortened beta schedule through decoding', () {
+    final tracker = ImageGenerationProgressTracker(
+      steps: 140,
+      imageCount: 1,
+      allowShortenedSchedule: true,
+    );
+    expect(
+      _feed(tracker, [
+        (1, 138),
+        for (var step = 0; step <= 139; step++) (step, 139),
+      ]),
+      [
+        'loading 1/138 #0/1',
+        for (var step = 0; step <= 139; step++) 'sampling $step/139 #0/1',
+        'decoding 0/1 #0/1',
+      ],
+    );
+  });
+
   test('starts in encodingPrompt', () {
     final tracker = ImageGenerationProgressTracker(steps: 4, imageCount: 1);
 

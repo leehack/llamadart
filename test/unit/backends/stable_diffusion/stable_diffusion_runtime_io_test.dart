@@ -154,6 +154,7 @@ void main() {
           api: _FakeApi(supportsPreviews: supportsPreviews),
         );
         expect(status.supportsSamplingPreviewsV1, supportsPreviews);
+        expect(status.supportsAysSchedulerGuardV1, supportsPreviews);
       }
       final absent = BundledStableDiffusionApi(resolveCalls: () => null);
       expect(absent.supportsSamplingPreviewsV1(), isFalse);
@@ -894,4 +895,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsSamplingPreviewsV1() => _call(supportsPreviews);
+
+  @override
+  bool supportsAysSchedulerGuardV1() => _call(supportsPreviews);
 }

@@ -1798,6 +1798,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-sampling-selectors',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Compare native image selectors with the pinned sd-cli.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-j',
+            '1',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_sampling_selectors_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_IMAGE_SELECTOR_MODEL': context.modelPath!},
+          description: 'Image sampler and scheduler RGB parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-sampling-previews',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5169,6 +5193,13 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           '--model-url <tool-capable.gguf> is required for '
           'chat-app-web-tool-penalty-smoke.\n',
+    );
+  }
+  if (scenario.name == 'image-sampling-selectors' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <checkpoint> is required for image-sampling-selectors.\n',
     );
   }
   if ((scenario.name == 'image-generation-smoke' ||

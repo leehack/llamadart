@@ -207,6 +207,9 @@ String? stableDiffusionSampleMethod(ImageGenerationSampler? sampler) =>
       ImageGenerationSampler.eulerAncestral => 'euler_a',
       ImageGenerationSampler.dpmpp2m => 'dpm++2m',
       ImageGenerationSampler.lcm => 'lcm',
+      ImageGenerationSampler.dpmpp2mSde => 'dpm++2m_sde',
+      ImageGenerationSampler.heun => 'heun',
+      ImageGenerationSampler.resMultistep => 'res_multistep',
     };
 
 /// Native scheduler name. Null leaves the model default in effect.
@@ -217,6 +220,8 @@ String? stableDiffusionScheduler(ImageGenerationScheduler? scheduler) =>
       ImageGenerationScheduler.karras => 'karras',
       ImageGenerationScheduler.sgmUniform => 'sgm_uniform',
       ImageGenerationScheduler.simple => 'simple',
+      ImageGenerationScheduler.ays => 'ays',
+      ImageGenerationScheduler.beta => 'beta',
     };
 
 /// Writes opaque native options that retain their inputs independently.
@@ -247,7 +252,9 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
         'status $status';
     final message = 'stable_diffusion could not set $key ($name).';
     if (status == sd.sd_status_t.SD_STATUS_UNKNOWN_KEY.value ||
-        status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value) {
+        status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value ||
+        (status == sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value &&
+            (key == 'sample.method' || key == 'sample.scheduler'))) {
       throw LlamaUnsupportedException(message);
     }
     if (_context) throw LlamaModelException(message);
