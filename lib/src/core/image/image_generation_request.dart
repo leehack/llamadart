@@ -347,7 +347,7 @@ void validateSeamlessImageGenerationRecipe(
       config.flashAttention ||
       config.vaeDirectConvolution) {
     throw LlamaUnsupportedException(
-      'Seamless textures require stable_diffusion v0.5.0 SDXS (512-DS), '
+      'Seamless textures require the qualified stable_diffusion runtime with SDXS (512-DS), '
       'its header-detected embedded tiny decoder without component overrides '
       'on CPU or Metal, '
       '512 by 512 pixels, flashAttention: false and '
@@ -369,7 +369,7 @@ void validateImageVaeTilingRecipe(
       modelVersion != 'SD 2.x' ||
       !config.vaeTilingRecipeVerified) {
     throw LlamaUnsupportedException(
-      'VAE tiling requires stable_diffusion v0.5.0, an SD 2.x checkpoint '
+      'VAE tiling requires the qualified stable_diffusion runtime and an SD 2.x checkpoint '
       'with its embedded full VAE or a TAESD override on CPU or Metal, '
       'without circular axes or other component overrides. SD-Turbo is '
       'the qualified model; this model, decoder or device recipe is '

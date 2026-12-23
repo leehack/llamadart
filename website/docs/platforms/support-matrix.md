@@ -82,10 +82,18 @@ Per-platform requirements, validated
 models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
-[Image generation](../guides/image-generation#support). On iOS, the pinned
-`v0.4.0` runtime splits Metal graphs, so full-VAE decoding is admitted;
-device qualification on v0.4.0 is pending. Earlier runtimes decoded SD-Turbo with its embedded full VAE at 512×512 on iPhone
-16 Pro and iPhone 17 Pro ([#1047](https://github.com/leehack/llamadart/issues/1047)).
+[Image generation](../guides/image-generation#support).
+[Sampling previews](../guides/image-generation-advanced#sampling-previews)
+require SD Turbo or SDXS on macOS arm64 CPU or Metal, or Linux x64 CPU or
+Vulkan, and stable-diffusion-native v0.5.0-1 or later. SD Turbo can use a
+separate four-channel TAESD decoder on macOS arm64 CPU or Metal. Loaded LoRA
+adapters and other added components are outside the preview recipe. Previews
+are best effort and off by default. Unsupported preview requests throw
+`LlamaUnsupportedException`. On iOS, full-VAE Metal decoding requires graph
+splitting, which stable-diffusion-native introduced in v0.3.0-4 and the pinned
+runtime includes. The available device measurements used earlier runtimes to
+decode SD-Turbo with its embedded full VAE at 512×512 on iPhone 16 Pro and
+iPhone 17 Pro ([#1047](https://github.com/leehack/llamadart/issues/1047)).
 External VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS
 through `sd_dart_new_sd_ctx` are not device-qualified, and a Metal
 command-buffer failure surfaces as an error. A runtime without
@@ -405,7 +413,7 @@ across both automatic-selection lifetimes.
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-3` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
-| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
+| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-1`, for [image generation](../guides/image-generation); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
 Web bridge assets `v0.1.90+` support repeated fetch-backed GGUF loads on a

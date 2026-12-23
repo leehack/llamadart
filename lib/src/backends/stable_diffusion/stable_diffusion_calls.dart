@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import '../../core/exceptions.dart';
+import '../../core/image/image_preview_request.dart';
 import '../../hook/native_release_pins.dart';
 import 'stable_diffusion_bindings.dart' as sd;
 
@@ -39,6 +40,23 @@ typedef StableDiffusionGenerateCall =
       Pointer<sd.sd_ctx_t>,
       Pointer<sd.sd_img_gen_opt_t>,
       Pointer<Pointer<sd.sd_result_t>>,
+    );
+typedef _PreviewIdNative = Uint64 Function();
+typedef _SupportsPreviewNative = Bool Function(Pointer<sd.sd_ctx_t>, Int32);
+typedef _GeneratePreviewNative =
+    UnsignedInt Function(
+      Pointer<sd.sd_ctx_t>,
+      Pointer<sd.sd_img_gen_opt_t>,
+      Pointer<sd.sd_dart_preview_opt_t>,
+      Pointer<Pointer<sd.sd_result_t>>,
+    );
+typedef _ReadPreviewNative =
+    Int32 Function(
+      Uint64,
+      Uint64,
+      Pointer<sd.sd_dart_preview_t>,
+      Pointer<Uint8>,
+      Size,
     );
 typedef _CancelGenerationNative =
     Void Function(Pointer<sd.sd_ctx_t>, UnsignedInt);
@@ -122,6 +140,7 @@ final class StableDiffusionCalls {
     this.log,
     this.gpu,
     this.graphSplit,
+    this.preview,
     this.loadsFp8AsF16OnMetal = false,
     this.newContextIntrinsicTinyV1,
     this.generateImageRequiredLorasV1,
@@ -176,6 +195,17 @@ final class StableDiffusionCalls {
   /// `sd_dart_generate_image_required_loras_v2`
   /// ([generateImageRequiredLorasV1]).
   static const String requiredLorasNativeRelease = runtimeAbiRelease;
+
+  /// The owner release that introduced the sampling preview API.
+  static const String previewNativeRelease = imagePreviewNativeRelease;
+
+  /// The optional sampling preview functions, bound as a group.
+  static const List<String> previewSymbols = [
+    'sd_dart_preview_next_id',
+    'sd_dart_ctx_supports_preview_v1',
+    'sd_dart_generate_image_preview_v1',
+    'sd_dart_preview_read',
+  ];
 
   /// The admitted release carries the FP8-to-F16 Metal patch.
   static const String fp8MetalNativeRelease = runtimeAbiRelease;
@@ -242,6 +272,22 @@ final class StableDiffusionCalls {
     'sd_dart_generate_image_required_loras_v2' =>
       Native.addressOf<NativeFunction<_GenerateImageNative>>(
         _generateImageRequiredLorasV1,
+      ),
+    'sd_dart_preview_next_id' =>
+      Native.addressOf<NativeFunction<_PreviewIdNative>>(
+        sd.sd_dart_preview_next_id,
+      ),
+    'sd_dart_ctx_supports_preview_v1' =>
+      Native.addressOf<NativeFunction<_SupportsPreviewNative>>(
+        sd.sd_dart_ctx_supports_preview_v1,
+      ),
+    'sd_dart_generate_image_preview_v1' =>
+      Native.addressOf<NativeFunction<_GeneratePreviewNative>>(
+        _generatePreview,
+      ),
+    'sd_dart_preview_read' =>
+      Native.addressOf<NativeFunction<_ReadPreviewNative>>(
+        sd.sd_dart_preview_read,
       ),
     'sd_dart_cancel_generation' =>
       Native.addressOf<NativeFunction<_CancelGenerationNative>>(
@@ -381,6 +427,22 @@ final class StableDiffusionCalls {
         () => StableDiffusionGraphSplitCalls(
           threshold: function<_GraphSplitThresholdNative>(
             'sd_dart_graph_split_threshold',
+          ).asFunction(),
+        ),
+      ),
+      preview: optional(
+        () => StableDiffusionPreviewCalls(
+          nextId: function<_PreviewIdNative>(
+            'sd_dart_preview_next_id',
+          ).asFunction(),
+          supports: function<_SupportsPreviewNative>(
+            'sd_dart_ctx_supports_preview_v1',
+          ).asFunction(),
+          generate: function<_GeneratePreviewNative>(
+            'sd_dart_generate_image_preview_v1',
+          ).asFunction(),
+          read: function<_ReadPreviewNative>(
+            'sd_dart_preview_read',
           ).asFunction(),
         ),
       ),
@@ -539,6 +601,9 @@ final class StableDiffusionCalls {
   /// [graphSplitSymbols].
   final StableDiffusionGraphSplitCalls? graphSplit;
 
+  /// The runtime's preview API, or null if any of [previewSymbols] is absent.
+  final StableDiffusionPreviewCalls? preview;
+
   /// Whether the runtime loads FP8 weights a Metal backend computes with as
   /// F16, so FP8 weights can reach a Metal context without aborting the
   /// process.
@@ -548,6 +613,42 @@ final class StableDiffusionCalls {
   /// patch on its own: the pinned release is the build the hook verified,
   /// and the symbols reject an older runtime that reached the process.
   final bool loadsFp8AsF16OnMetal;
+}
+
+/// The optional native sampling preview API.
+final class StableDiffusionPreviewCalls {
+  /// Creates the preview API from native functions.
+  const StableDiffusionPreviewCalls({
+    required this.nextId,
+    required this.supports,
+    required this.generate,
+    required this.read,
+  });
+
+  /// Returns a fresh process-wide request token.
+  final int Function() nextId;
+
+  /// Whether the model supports projections with the specified native mode.
+  final bool Function(Pointer<sd.sd_ctx_t>, int) supports;
+
+  /// Generates with preview recording under the exit teardown guard.
+  final int Function(
+    Pointer<sd.sd_ctx_t>,
+    Pointer<sd.sd_img_gen_opt_t>,
+    Pointer<sd.sd_dart_preview_opt_t>,
+    Pointer<Pointer<sd.sd_result_t>>,
+  )
+  generate;
+
+  /// Copies the latest new frame for the request into caller-owned buffers.
+  final int Function(
+    int,
+    int,
+    Pointer<sd.sd_dart_preview_t>,
+    Pointer<Uint8>,
+    int,
+  )
+  read;
 }
 
 /// The GPU device queries of the stable_diffusion runtime.
@@ -729,6 +830,17 @@ external int _generateImage(
 external int _generateImageRequiredLorasV1(
   Pointer<sd.sd_ctx_t> context,
   Pointer<sd.sd_img_gen_opt_t> options,
+  Pointer<Pointer<sd.sd_result_t>> out,
+);
+
+@Native<_GeneratePreviewNative>(
+  symbol: 'sd_dart_generate_image_preview_v1',
+  assetId: _stableDiffusionAsset,
+)
+external int _generatePreview(
+  Pointer<sd.sd_ctx_t> context,
+  Pointer<sd.sd_img_gen_opt_t> options,
+  Pointer<sd.sd_dart_preview_opt_t> preview,
   Pointer<Pointer<sd.sd_result_t>> out,
 );
 

@@ -3,6 +3,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -11,10 +12,12 @@ import '../../core/image/generated_image.dart';
 import '../../core/image/image_control_net_request.dart';
 import '../../core/image/image_editing_request.dart';
 import '../../core/image/image_generation_driver.dart';
+import '../../core/image/image_generation_events.dart';
 import '../../core/image/image_generation_request.dart';
 import '../../core/image/image_hires_fix_request.dart';
 import '../../core/image/image_reference_editing_request.dart';
 import '../../core/image/image_model_metal_preflight.dart';
+import '../../core/image/image_preview_request.dart';
 import '../../core/llama_logger.dart';
 import '../../core/models/config/log_level.dart';
 import '../isolate_shutdown_releases.dart';
@@ -59,7 +62,9 @@ final class StableDiffusionImageWorker
         ImageControlNetSession,
         ImageHiresFixSession,
         ImageReferenceEditingSession,
-        ImageLoraSession {
+        ImageLoraSession,
+        ImagePreviewSession,
+        ImageRequestCheckSession {
   /// How often a running [generate] reads the recorded progress. A cancel
   /// that arrived before the runtime started generating is applied again at
   /// the same rate.
@@ -87,6 +92,7 @@ final class StableDiffusionImageWorker
   final SendPort _commands;
   final StableDiffusionCalls _calls;
   final StableDiffusionProgressTimer _progressTimer;
+  final Allocator _previewAllocator;
   final Pointer<sd.sd_ctx_t> _context;
   final ImageGenerationSessionConfig _config;
   bool _cancelRequested = false;
@@ -140,6 +146,15 @@ final class StableDiffusionImageWorker
       modelVersion == 'SD 1.x';
 
   final bool _controlNetLoaded;
+  final bool _previewModelSupported;
+
+  @override
+  bool get supportsSamplingPreviews =>
+      !_disposed &&
+      !_stopped &&
+      !_backendFailed &&
+      _previewModelSupported &&
+      _calls.preview != null;
 
   StableDiffusionImageWorker._(
     this._isolate,
@@ -147,10 +162,12 @@ final class StableDiffusionImageWorker
     this._commands,
     this._calls,
     this._progressTimer,
+    this._previewAllocator,
     this._context,
     this._config,
     this.modelVersion,
     this._controlNetLoaded,
+    this._previewModelSupported,
   );
 
   /// Spawns a worker and loads [config] in it.
@@ -177,6 +194,7 @@ final class StableDiffusionImageWorker
     ImageGenerationSessionConfig config, {
     StableDiffusionCallsResolver resolveCalls = StableDiffusionCalls.tryResolve,
     StableDiffusionProgressTimer progressTimer = Timer.periodic,
+    Allocator previewAllocator = calloc,
     LlamaLogLevel logLevel = LlamaLogLevel.none,
   }) async {
     final calls = resolveCalls();
@@ -248,10 +266,12 @@ final class StableDiffusionImageWorker
         loaded.commands,
         calls,
         progressTimer,
+        previewAllocator,
         Pointer.fromAddress(loaded.context),
         config,
         loaded.modelVersion,
         loaded.controlNetLoaded,
+        loaded.previewModelSupported,
       );
     } catch (_) {
       isolate?.kill(priority: Isolate.immediate);
@@ -262,18 +282,77 @@ final class StableDiffusionImageWorker
   }
 
   @override
+  void checkRequest(ImageGenerationSessionRequest request) {
+    if (request.preview != null) _checkGenerationState();
+  }
+
+  @override
   Future<List<GeneratedImage>?> generate(
     ImageGenerationSessionRequest request,
     void Function(int step, int steps) onProgress,
   ) async {
-    if (_stopped) {
-      throw LlamaStateException(
-        'The image-generation worker stopped; load the model again.',
+    if (request.preview != null) {
+      throw LlamaUnsupportedException(
+        'Use the sampling-preview session entry point for preview requests.',
       );
     }
-    if (_backendFailed) {
-      throw stableDiffusionBackendFailure();
+    _checkGenerationState();
+    return _generateRequest(request, onProgress);
+  }
+
+  @override
+  Future<List<GeneratedImage>?> generateWithPreview(
+    ImageGenerationSessionRequest request,
+    void Function(int step, int steps) onProgress, {
+    required bool Function() wantsPreview,
+    required void Function(ImageGenerationPreview) onPreview,
+    required void Function(void Function()?) setPreviewPoll,
+  }) async {
+    final options = request.preview;
+    if (options == null) return generate(request, onProgress);
+    _checkGenerationState();
+    validateImagePreviewOptions(options);
+    final incompatible = switch (request) {
+      ImageGenerationSessionRequest(vaeTiling: _?) => 'VAE tiling',
+      ImageGenerationSessionRequest(circularX: true) ||
+      ImageGenerationSessionRequest(circularY: true) => 'seamless textures',
+      ImageGenerationSessionRequest(initialImage: _?) => 'image editing',
+      ImageGenerationSessionRequest(controlImage: _?) => 'ControlNet',
+      ImageGenerationSessionRequest(hiresFix: _?) => 'hires fix',
+      ImageGenerationSessionRequest(references: _?) => 'reference editing',
+      ImageGenerationSessionRequest(loras: [_, ...]) => 'LoRA',
+      _ => null,
+    };
+    if (incompatible != null) {
+      throw LlamaUnsupportedException(
+        'Sampling previews cannot be combined with $incompatible.',
+      );
     }
+    if (!supportsSamplingPreviews) {
+      throw LlamaUnsupportedException(
+        'Sampling previews are unavailable for the detected '
+        '${modelVersion.isEmpty ? 'unknown model family' : modelVersion} '
+        'on ${Platform.operatingSystem} (${Abi.current()}, '
+        '${_config.backend ?? 'runtime-selected backend'}). '
+        '$imagePreviewRecipe',
+      );
+    }
+    return _generateRequest(
+      request,
+      onProgress,
+      wantsPreview: wantsPreview,
+      onPreview: onPreview,
+      setPreviewPoll: setPreviewPoll,
+    );
+  }
+
+  Future<List<GeneratedImage>?> _generateRequest(
+    ImageGenerationSessionRequest request,
+    void Function(int step, int steps) onProgress, {
+    bool Function()? wantsPreview,
+    void Function(ImageGenerationPreview)? onPreview,
+    void Function(void Function()?)? setPreviewPoll,
+  }) async {
     validateSeamlessImageGenerationRecipe(request, _config, modelVersion);
     validateImageVaeTilingRecipe(request, _config, modelVersion);
     validateImageEditingRecipe(request, _config, modelVersion);
@@ -297,6 +376,71 @@ final class StableDiffusionImageWorker
         '${StableDiffusionCalls.optionalNativeRelease} or later).',
       );
     }
+    final previewCalls = request.preview == null ? null : _calls.preview!;
+    final requestId = previewCalls?.nextId();
+    var previewArena = previewCalls == null ? null : Arena(_previewAllocator);
+    Pointer<sd.sd_dart_preview_t>? previewMetadata;
+    Pointer<Uint8>? previewPixels;
+    var afterPreview = 0;
+    void pollPreview() {
+      final arena = previewArena;
+      if (previewCalls == null ||
+          arena == null ||
+          _cancelRequested ||
+          _disposed ||
+          !wantsPreview!()) {
+        return;
+      }
+      final metadata = previewMetadata ??= arena<sd.sd_dart_preview_t>();
+      final pixels = previewPixels ??= arena<Uint8>(
+        sd.SD_DART_PREVIEW_MAX_BYTES,
+      );
+      final status = previewCalls.read(
+        requestId!,
+        afterPreview,
+        metadata,
+        pixels,
+        sd.SD_DART_PREVIEW_MAX_BYTES,
+      );
+      if (status !=
+          sd.sd_dart_preview_read_status_t.SD_DART_PREVIEW_READ_OK.value) {
+        return;
+      }
+      // EMPTY can report a newer sequence while a copy is in progress.
+      // Advance only after reading a frame so it remains eligible then.
+      final frame = metadata.ref;
+      if (frame.sequence <= afterPreview) return;
+      afterPreview = frame.sequence;
+      final length = frame.byte_size;
+      // Compare pixel counts so a malformed frame cannot overflow width * height * 3.
+      if (frame.sample_pass < 1 ||
+          frame.sample_pass > request.count ||
+          frame.step < 1 ||
+          frame.step > frame.steps ||
+          frame.channels != 3 ||
+          length <= 0 ||
+          length > sd.SD_DART_PREVIEW_MAX_BYTES ||
+          length % 3 != 0 ||
+          frame.width * frame.height != length ~/ 3) {
+        return;
+      }
+      onPreview!(
+        ImageGenerationPreview(
+          step: frame.step,
+          steps: frame.steps,
+          imageIndex: frame.sample_pass - 1,
+          imageCount: request.count,
+          pass: 0,
+          passCount: 1,
+          sequence: frame.sequence,
+          droppedCount: frame.dropped,
+          width: frame.width,
+          height: frame.height,
+          pixels: Uint8List.fromList(pixels.asTypedList(length)),
+        ),
+      );
+    }
+
     final reports = calloc<sd.sd_dart_progress_t>(_reportsPerRead);
     final latest = calloc<Uint64>();
     // Reports are process-wide and numbered: everything after the newest one
@@ -330,22 +474,31 @@ final class StableDiffusionImageWorker
     }
 
     _cancelRequested = false;
-    final timer = _progressTimer(progressPollInterval, (_) {
-      if (_cancelRequested) {
-        // stable-diffusion.cpp clears a cancel request when a generation
-        // starts, so one that arrived before then is applied again.
-        _calls.cancelGeneration(_context);
-      }
-      readProgress();
-    });
+    Timer? timer;
     try {
-      _commands.send(_Generate(request, _logPosition));
+      timer = _progressTimer(progressPollInterval, (_) {
+        if (_cancelRequested) {
+          // stable-diffusion.cpp clears a cancel request when a generation
+          // starts, so one that arrived before then is applied again.
+          _calls.cancelGeneration(_context);
+        }
+        readProgress();
+        if (previewCalls != null) pollPreview();
+      });
+      if (previewCalls != null) setPreviewPoll!(pollPreview);
+      _commands.send(_Generate(request, _logPosition, requestId));
       final reply = await _reply() as _Generated;
       // The runtime recorded the last reports before the reply was sent.
       readProgress();
       if (reply.backendFailed) {
         _backendFailed = true;
         throw stableDiffusionBackendFailure();
+      }
+      if (reply.previewBusy) {
+        throw LlamaStateException(
+          'Sampling previews are busy. The native runtime allows at most '
+          'four simultaneous preview generations. Try again when one ends.',
+        );
       }
       if (reply.loraRefused) {
         throw stableDiffusionLoraRefused(reply.refusedLora);
@@ -368,9 +521,13 @@ final class StableDiffusionImageWorker
                 ),
             ];
     } finally {
-      timer.cancel();
+      timer?.cancel();
+      final arena = previewArena;
+      previewArena = null;
+      arena?.releaseAll();
       calloc.free(reports);
       calloc.free(latest);
+      setPreviewPoll?.call(null);
       if (dropped > 0) {
         LlamaLogger.instance.warning(
           'The stable_diffusion runtime dropped $dropped image-generation '
@@ -380,6 +537,17 @@ final class StableDiffusionImageWorker
           'this generation can be missing or mislabelled.',
         );
       }
+    }
+  }
+
+  void _checkGenerationState() {
+    if (_stopped) {
+      throw LlamaStateException(
+        'The image-generation worker stopped; load the model again.',
+      );
+    }
+    if (_backendFailed) {
+      throw stableDiffusionBackendFailure();
     }
   }
 
@@ -548,12 +716,14 @@ final class _Loaded {
   final int context;
   final String modelVersion;
   final bool controlNetLoaded;
+  final bool previewModelSupported;
 
   const _Loaded(
     this.commands,
     this.context,
     this.modelVersion,
     this.controlNetLoaded,
+    this.previewModelSupported,
   );
 }
 
@@ -567,7 +737,9 @@ final class _Generate {
   final ImageGenerationSessionRequest request;
   final StableDiffusionLogPosition logPosition;
 
-  const _Generate(this.request, this.logPosition);
+  final int? previewRequestId;
+
+  const _Generate(this.request, this.logPosition, this.previewRequestId);
 }
 
 final class _Dispose {
@@ -732,6 +904,7 @@ final class _ImagePayload {
 final class _Generated {
   final List<_ImagePayload>? images;
   final bool backendFailed;
+  final bool previewBusy;
   final bool controlNetFailed;
   final bool loraRefused;
   final String? refusedLora;
@@ -739,6 +912,7 @@ final class _Generated {
   const _Generated(
     this.images, {
     this.backendFailed = false,
+    this.previewBusy = false,
     this.controlNetFailed = false,
     this.loraRefused = false,
     this.refusedLora,
@@ -818,6 +992,16 @@ void _workerMain(
 
   final commands = ReceivePort('llamadart-image-generation-commands');
   final version = calls.modelVersionName(context);
+  final modelVersion = version == nullptr
+      ? ''
+      : version.cast<Utf8>().toDartString();
+  final previewModelSupported =
+      config.previewRecipeVerified &&
+      imagePreviewModelSupportsRecipe(
+        modelVersion,
+        hasSeparateDecoder: config.files.containsKey('taesd'),
+      ) &&
+      (calls.preview?.supports(context, _projectionMode) ?? false);
   final controlNetLoaded =
       config.files.containsKey('controlNet') && calls.hasControlNet(context);
   log.forward(logPosition);
@@ -825,16 +1009,21 @@ void _workerMain(
     _Loaded(
       commands.sendPort,
       context.address,
-      version == nullptr ? '' : version.cast<Utf8>().toDartString(),
+      modelVersion,
       controlNetLoaded,
+      previewModelSupported,
     ),
   );
   commands.listen((command) {
     switch (command) {
-      case _Generate(:final request, :final logPosition):
+      case _Generate(
+        :final request,
+        :final logPosition,
+        :final previewRequestId,
+      ):
         final Object reply;
         try {
-          reply = _generate(calls, context, request, log);
+          reply = _generate(calls, context, request, log, previewRequestId);
         } on LlamaException catch (error) {
           log.forward(logPosition);
           replies.send(_RequestFailure(error));
@@ -895,11 +1084,15 @@ Pointer<sd.sd_ctx_t> _newContext(
   });
 }
 
+final int _projectionMode =
+    sd.sd_dart_preview_mode_t.SD_DART_PREVIEW_MODE_PROJ.value;
+
 _Generated _generate(
   StableDiffusionCalls calls,
   Pointer<sd.sd_ctx_t> context,
   ImageGenerationSessionRequest request,
   _WorkerLog log,
+  int? previewRequestId,
 ) {
   return using((arena) {
     final options = calls.imageOptionsCreate();
@@ -917,12 +1110,29 @@ _Generated _generate(
       final generate = request.loras.isEmpty
           ? calls.generateImage
           : calls.generateImageRequiredLorasV1!;
-      final status = generate(context, options, resultOut);
+      final status = previewRequestId == null
+          ? generate(context, options, resultOut)
+          : calls.preview!.generate(
+              context,
+              options,
+              sd.sd_dart_preview_opt_t.$allocate(
+                arena,
+                request_id: previewRequestId,
+                mode: _projectionMode,
+                interval: request.preview!.interval,
+                max_bytes: sd.SD_DART_PREVIEW_MAX_BYTES,
+              ),
+              resultOut,
+            );
       // The error window belongs to this thread and must be read before any
       // other native call, independently of display logging.
       final errors = log.generationErrors();
       if (status == sd.sd_status_t.SD_STATUS_CANCELLED.value) {
         return const _Generated(null);
+      }
+      if (previewRequestId != null &&
+          status == sd.sd_status_t.SD_STATUS_BUSY.value) {
+        return const _Generated(null, previewBusy: true);
       }
       final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
       final backendFailed = stableDiffusionBackendInErrorState(errors);

@@ -5,7 +5,7 @@ text-to-image generation: the runtime samples the request's size, enlarges
 each latent bilinearly (`ImageHiresUpscaler.latent`) to the `ImageHiresFix`
 final size, adds noise for `denoisingStrength` and samples again at the final
 size, then decodes the final latents. The admitted recipe uses the pinned
-stable-diffusion-native v0.5.0 runtime on macOS with the CPU or Metal and
+stable-diffusion-native runtime on macOS with the CPU or Metal and
 one native-detected SD 1.x or SD 2.x checkpoint with a header-detected
 embedded full VAE and no component overrides.
 

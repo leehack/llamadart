@@ -12,6 +12,7 @@ import 'package:llamadart/src/core/image/generated_image.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_driver_web.dart';
 import 'package:llamadart/src/core/image/image_generation_model.dart';
+import 'package:llamadart/src/core/image/image_preview_request.dart';
 import 'package:llamadart/src/core/models/download/model_download_manager.dart';
 import 'package:llamadart/src/core/models/model_file_store.dart';
 import 'package:llamadart/src/core/models/model_load_options.dart';
@@ -430,6 +431,32 @@ void main() {
         expect(bridge.requests.single['scheduler'], name);
       }
       expect(bridge.requests.single.containsKey('sampleMethod'), isFalse);
+    });
+
+    test('refuses a preview request before calling the bridge', () {
+      expect(
+        () => (session as ImageRequestCheckSession).checkRequest(
+          const ImageGenerationSessionRequest(
+            prompt: 'p',
+            negativePrompt: '',
+            width: 8,
+            height: 8,
+            steps: 1,
+            guidanceScale: 1,
+            seed: 1,
+            count: 1,
+            preview: ImagePreviewOptions(),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'bridge limitation',
+            contains('WebGPU image bridge'),
+          ),
+        ),
+      );
+      expect(bridge.calls, isNot(contains('generateImage')));
     });
 
     test('refuses a flow shift the bridge cannot take', () {
