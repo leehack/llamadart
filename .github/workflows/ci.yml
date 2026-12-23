@@ -457,19 +457,16 @@ jobs:
 
       - name: Download parity model
         id: parity-model
+        timeout-minutes: 10
         if: ${{ !cancelled() && needs.changes.outputs.native-prompt-reuse-parity == 'true' && steps.parity-pub-get.outcome == 'success' }}
         shell: bash
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          mkdir -p "$RUNNER_TEMP/models"
-          curl_args=(--fail --location --retry 8 --retry-all-errors --retry-delay 10)
-          if [[ -n "${HF_TOKEN:-}" ]]; then
-            curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
-          fi
-          curl "${curl_args[@]}" \
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true" \
-            --output "$RUNNER_TEMP/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          bash tool/ci/download_hf_model.sh \
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true" \
+            "$RUNNER_TEMP/models/qwen2.5-0.5b-instruct-q4_k_m.gguf" \
+            74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
 
       - name: Run native prompt reuse parity
         id: parity-test
@@ -788,14 +785,9 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          mkdir -p .dart_tool/test_models
-          curl_args=(--fail --location --retry 8 --retry-all-errors --retry-delay 10)
-          if [[ -n "${HF_TOKEN:-}" ]]; then
-            curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
-          fi
-          curl "${curl_args[@]}" \
+          bash tool/ci/download_hf_model.sh \
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M.gguf" \
-            --output .dart_tool/test_models/stories15M.gguf
+            .dart_tool/test_models/stories15M.gguf
 
       - uses: ./.github/actions/prepare-llama-cpp-templates
 
@@ -888,14 +880,9 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          mkdir -p .dart_tool/test_models
-          curl_args=(--fail --location --retry 8 --retry-all-errors --retry-delay 10)
-          if [[ -n "${HF_TOKEN:-}" ]]; then
-            curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
-          fi
-          curl "${curl_args[@]}" \
+          bash tool/ci/download_hf_model.sh \
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M.gguf" \
-            --output .dart_tool/test_models/stories15M.gguf
+            .dart_tool/test_models/stories15M.gguf
 
       - uses: ./.github/actions/prepare-llama-cpp-templates
 
@@ -1230,14 +1217,9 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          mkdir -p .dart_tool/test_models
-          curl_args=(--fail --location --retry 8 --retry-all-errors --retry-delay 10)
-          if [[ -n "${HF_TOKEN:-}" ]]; then
-            curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
-          fi
-          curl "${curl_args[@]}" \
+          bash tool/ci/download_hf_model.sh \
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M.gguf" \
-            --output .dart_tool/test_models/stories15M.gguf
+            .dart_tool/test_models/stories15M.gguf
 
       - &chat-web-playwright
         name: Install Playwright Chromium
@@ -1450,14 +1432,9 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          mkdir -p .dart_tool/test_models
-          curl_args=(--fail --location --retry 8 --retry-all-errors --retry-delay 10)
-          if [[ -n "${HF_TOKEN:-}" ]]; then
-            curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
-          fi
-          curl "${curl_args[@]}" \
+          bash tool/ci/download_hf_model.sh \
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M.gguf" \
-            --output .dart_tool/test_models/stories15M.gguf
+            .dart_tool/test_models/stories15M.gguf
 
       - name: Isolate system temp with a LiteRT-LM cache canary
         id: litert_canary_seed

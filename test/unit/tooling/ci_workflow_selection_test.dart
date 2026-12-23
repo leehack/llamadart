@@ -1011,6 +1011,21 @@ for event,attempt in itertools.product(('push','pull_request','workflow_dispatch
     expect(parityCommand.split(RegExp(r'\s+')), contains('--fail-on-mismatch'));
     final download = step('parity-model');
     expect(download['env']['HF_TOKEN'], r'${{ secrets.HF_TOKEN }}');
+    expect(download['timeout-minutes'], 10);
+    expect(
+      download['run'],
+      allOf(
+        startsWith('bash tool/ci/download_hf_model.sh'),
+        contains(
+          '/resolve/9217f5db79a29953eb74d5343926648285ec7e67/'
+          'qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true',
+        ),
+        contains(r'"$RUNNER_TEMP/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"'),
+        contains(
+          '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db',
+        ),
+      ),
+    );
     for (final scope in [workflow, folded as Map, ...steps]) {
       if (identical(scope, download)) continue;
       expect(
