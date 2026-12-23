@@ -2069,6 +2069,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       return;
     }
 
+    if (_activeVideoTurns != 0) cancelGeneration();
     LlamaLogger.instance.info('Unloading multimodal projector');
     // Free the native context before clearing the handle so a concurrent
     // reader never observes a null handle while teardown is still in flight.
@@ -2748,6 +2749,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///
   /// Set [includeTokenCount] to false to skip the prompt tokenization pass
   /// and reduce per-request overhead when token count is not needed.
+  /// Use [cancelGeneration] or [dispose] to stop video decoding for a
+  /// standalone token count.
   ///
   /// Use [chatTemplateKwargs] to inject additional template globals (equivalent
   /// to llama.cpp `chat_template_kwargs`), including TranslateGemma's
@@ -2780,6 +2783,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   }) {
     return _renderChatTemplate(
       messages,
+      countRequest: GenerationCancellation.forEngine(this).inheritedRequest,
       addAssistant: addAssistant,
       jsonSchema: jsonSchema,
       tools: tools,
@@ -2801,6 +2805,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   Future<LlamaChatTemplateResult> _renderChatTemplate(
     List<LlamaChatMessage> messages, {
+    GenerationRequest? countRequest,
     bool addAssistant = true,
     Map<String, dynamic>? jsonSchema,
     List<ToolDefinition>? tools,
@@ -2841,20 +2846,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               _modelHandle!,
               prompt,
             ),
-      // Generation owns the typed refusal for video input.
-      countMultimodalPrompt:
-          multimodalCounter == null ||
-              messages
-                  .expand(partsInPromptOrder)
-                  .any((part) => part is LlamaVideoContent)
+      countMultimodalPrompt: multimodalCounter == null
           ? null
-          : (prompt, media) {
+          : (prompt, media) async {
+              await _rejectUnsupportedVideoInput(media);
+              if (countRequest?.isCancelled() ?? false) {
+                throw LlamaStateException(
+                  'Generation was cancelled before any output.',
+                );
+              }
               _ensureReady(requireContext: false);
               return multimodalCounter(
                 _modelHandle!,
                 prompt,
                 chatPromptMediaMarker,
                 media,
+                onSubscriptionCancel: countRequest?.onSubscriptionCancel,
               );
             },
       messages: messages,
@@ -2892,6 +2899,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       final isToolMessage =
           message.role == LlamaChatRole.tool ||
           parts.any((part) => part is LlamaToolResultContent);
+      if (isToolMessage && parts.any((part) => part is LlamaVideoContent)) {
+        throw LlamaUnsupportedException(
+          'Video input in a tool message is unsupported. Send the clip '
+          'in a separate user message.',
+        );
+      }
       if (isToolMessage &&
           parts.any(
             (part) => part is LlamaImageContent || part is LlamaAudioContent,
@@ -3167,6 +3180,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       ? LlamaOperationResult(cancelled: true, usage: usage)
       : LlamaOperationResult(finishReason: finishReason, usage: usage);
 
+  int _activeVideoTurns = 0;
+
   /// With [chatMediaMarker], [prompt] is one a chat template rendered with
   /// that marker, for a backend that takes it apart from a caller's prompt.
   Stream<String> _generate(
@@ -3190,6 +3205,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final requestContext = _contextHandle!;
     final requestEpoch = _modelEpoch;
     var reachedBackend = false;
+    final hasVideo = parts?.any((part) => part is LlamaVideoContent) ?? false;
+    if (hasVideo) _activeVideoTurns++;
     try {
       // Before the capability requests below.
       rejectDeferredToolsOnRuntime(runtime, null, const [], parts: parts);
@@ -3387,6 +3404,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         );
       }
     } finally {
+      if (hasVideo) _activeVideoTurns--;
       _endContextRequest(
         requestContext,
         requestEpoch,
@@ -4494,20 +4512,36 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
   }
 
-  /// Whether video input is consumable through the public Dart generation API.
+  /// Whether the loaded model and projector can accept desktop video input.
   ///
-  /// This remains false even though the pinned desktop llama.cpp artifacts
-  /// carry the mtmd video helpers: Dart does not yet own frame iteration,
-  /// timestamp insertion, cancellation, or lazy video-context cleanup. Use
-  /// image frames explicitly until that full contract is implemented.
-  Future<bool> get supportsVideo async => false;
+  /// Includes runtime support and whether both ffmpeg and ffprobe are on PATH.
+  /// The probe does not launch either tool, so permission errors can still
+  /// occur at generation time.
+  Future<bool> get supportsVideo async {
+    final epoch = _modelEpoch;
+    final mmHandle = _mmContextHandle;
+    final candidate = backend;
+    if (!_isLoadedAt(epoch) ||
+        mmHandle == null ||
+        runtime == LlamaRuntime.liteRtLm ||
+        candidate is! BackendVideoRuntimeSupport) {
+      return false;
+    }
+    try {
+      final supported = await (candidate as BackendVideoRuntimeSupport)
+          .supportsVideoRuntime(mmHandle);
+      return supported == true &&
+          _isLoadedAt(epoch) &&
+          _mmContextHandle == mmHandle;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> _rejectUnsupportedVideoInput(
     Iterable<LlamaContentPart> parts,
   ) async {
-    if (!parts.any((part) => part is LlamaVideoContent)) {
-      return;
-    }
+    if (!parts.any((part) => part is LlamaVideoContent)) return;
 
     if (runtime == LlamaRuntime.liteRtLm) {
       throw LlamaUnsupportedException(
@@ -4516,66 +4550,34 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
         'instead.',
       );
     }
-
     final candidate = backend;
     if (candidate is! BackendVideoRuntimeSupport) {
       throw LlamaUnsupportedException(
-        'Video input is not supported by the active backend. It does not '
-        'expose a consumable video transport or runtime capability probe. '
-        'Extract and send image frames instead.',
+        'Video input is not supported by the active backend. Use desktop '
+        'llama.cpp with a vision projector.',
       );
     }
-
-    final mmContextHandle = _mmContextHandle;
-    if (mmContextHandle == null) {
+    final mmHandle = _mmContextHandle;
+    if (mmHandle == null) {
       throw LlamaUnsupportedException(
-        'Video input is not consumable through llamadart. Without an active '
-        'multimodal context, or on a backend that does not expose one, native '
-        'video capability cannot be inspected. Loading a compatible projector '
-        'on a supported native backend only enables that inspection; it does '
-        'not enable public video ingestion. Extract and send image frames '
-        'instead.',
+        'Video input requires a loaded multimodal projector with a vision encoder.',
       );
     }
-
-    bool? nativeRuntimeSupportsVideo;
+    bool? supported;
     try {
-      nativeRuntimeSupportsVideo =
-          await (candidate as BackendVideoRuntimeSupport).supportsVideoRuntime(
-            mmContextHandle,
-          );
+      supported = await (candidate as BackendVideoRuntimeSupport)
+          .supportsVideoRuntime(mmHandle);
+    } on LlamaUnsupportedException {
+      rethrow;
     } catch (_) {
-      // A failed optional capability probe is an unsupported result. The
-      // generation request below still receives the typed public error.
+      // Third-party backends can fail an optional capability query.
     }
-
-    if (nativeRuntimeSupportsVideo == null) {
+    if (supported != true) {
       throw LlamaUnsupportedException(
-        'Video input is not supported by the active backend: it reported no '
-        'video capability. A native runtime must export '
-        'mtmd_helper_get_capabilities (llamadart-native v0.8.0 or newer). '
-        'Extract and send image frames instead.',
+        'The active backend could not confirm video input support for the '
+        'loaded projector. Use desktop llama.cpp with ffmpeg and ffprobe on PATH.',
       );
     }
-
-    if (!nativeRuntimeSupportsVideo) {
-      throw LlamaUnsupportedException(
-        'Video input is not supported by the active backend/runtime: the '
-        'loaded native mtmd runtime reports no video support. On desktop '
-        'artifacts this usually means the loaded multimodal projector has no '
-        'vision encoder, so load a vision projector. Android and iOS native '
-        'artifacts are built without video (LLAMA_SUBPROCESS off), as are '
-        'some older or custom runtimes. Video also needs FFmpeg/ffprobe, and llamadart does not yet ingest '
-        'video frames. Extract and send image frames instead.',
-      );
-    }
-
-    throw LlamaUnsupportedException(
-      'The loaded native runtime reports mtmd video support, but video is not '
-      'yet consumable through llamadart. Dart frame iteration, timestamps, '
-      'cancellation, and video-context cleanup must be wired before path or '
-      'byte input can be accepted. Extract and send image frames instead.',
-    );
   }
 
   /// Returns the optional [GenerationParams] controls that the loaded model's

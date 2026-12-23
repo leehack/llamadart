@@ -16,7 +16,6 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/chat/content_part.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
-import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_mtmd.dart';
@@ -92,12 +91,7 @@ void main() {
   late FakeMtmd fake;
   late int context;
 
-  void attach({
-    required bool vision,
-    required bool audio,
-    bool? video = false,
-    Abi? abi,
-  }) {
+  void attach({required bool vision, required bool audio, Abi? abi}) {
     dir = Directory.systemTemp.createTempSync('llamadart_media_encoder_');
     addTearDown(() => dir.deleteSync(recursive: true));
     final modelPath = writeSyntheticLlamaGguf('${dir.path}/model.gguf').path;
@@ -111,7 +105,6 @@ void main() {
       tokens: service.tokenize(model, 'ab', true),
       vision: vision,
       audio: audio,
-      video: video,
     );
     addTearDown(fake.dispose);
     addTearDown(service.dispose);
@@ -141,103 +134,6 @@ void main() {
       calloc.free(cancel);
     }
   }
-
-  group('video input without native video support', () {
-    Matcher rejection(Matcher platform, Matcher absent) => throwsA(
-      isA<LlamaUnsupportedException>()
-          .having((e) => e.message, 'platform', platform)
-          .having((e) => e.message, 'absent', absent)
-          .having((e) => e.message, 'frames', contains('image frames')),
-    );
-
-    for (final (abi, name) in [
-      (Abi.androidArm, 'Android'),
-      (Abi.androidArm64, 'Android'),
-      (Abi.androidIA32, 'Android'),
-      (Abi.androidX64, 'Android'),
-      (Abi.androidRiscv64, 'Android'),
-      (Abi.iosArm64, 'iOS'),
-      (Abi.iosX64, 'iOS'),
-    ]) {
-      test(
-        'names $name and its disabled LLAMA_SUBPROCESS build ($abi)',
-        () async {
-          attach(vision: true, audio: false, abi: abi);
-
-          await expectLater(
-            send([LlamaVideoContent(path: '/tmp/clip.mp4')]),
-            rejection(
-              allOf(
-                contains('unavailable on $name'),
-                contains('LLAMA_SUBPROCESS'),
-              ),
-              allOf(isNot(contains(llamaCppTag)), isNot(contains('projector'))),
-            ),
-          );
-        },
-      );
-    }
-
-    for (final abi in [Abi.macosArm64, Abi.linuxX64, Abi.windowsX64]) {
-      test('blames the projector before the runtime on $abi', () async {
-        attach(vision: true, audio: false, abi: abi);
-
-        await expectLater(
-          send([LlamaVideoContent(path: '/tmp/clip.mp4')]),
-          rejection(
-            allOf(
-              contains('pinned $llamaCppTag macOS, Linux and Windows'),
-              contains('no vision encoder; load a vision projector'),
-              contains('LLAMA_SUBPROCESS/MTMD_VIDEO'),
-              contains('FFmpeg/ffprobe'),
-            ),
-            allOf(isNot(contains('Android')), isNot(contains('iOS'))),
-          ),
-        );
-      });
-    }
-  });
-
-  test('a runtime without the video probe is reported as version skew, not '
-      'a projector without a vision encoder', () async {
-    attach(vision: true, audio: false, video: null);
-
-    await expectLater(
-      send([LlamaVideoContent(path: '/tmp/clip.mp4')]),
-      throwsA(
-        isA<LlamaUnsupportedException>()
-            .having(
-              (e) => e.message,
-              'symbol',
-              contains('mtmd_helper_get_capabilities'),
-            )
-            .having((e) => e.message, 'version', contains('v0.8.0'))
-            .having(
-              (e) => e.message,
-              'not blamed on the projector',
-              isNot(contains('no vision encoder')),
-            ),
-      ),
-    );
-    expect(fake.videoProbeModels, isEmpty);
-  });
-
-  test('probes video capability with the projector model', () async {
-    attach(vision: true, audio: false, video: true);
-
-    await expectLater(
-      send([LlamaVideoContent(path: '/tmp/clip.mp4')]),
-      throwsA(
-        isA<LlamaUnsupportedException>().having(
-          (e) => e.message,
-          'message',
-          contains('frame-ingestion'),
-        ),
-      ),
-    );
-    expect(fake.videoProbeModels, fake.projectorModels);
-    expect(fake.videoProbeModels, hasLength(1));
-  });
 
   group('a projector with a vision encoder only', () {
     setUp(() => attach(vision: true, audio: false));

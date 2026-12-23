@@ -193,6 +193,7 @@ Pick targeted rows based on the touched surface:
 | Automatic image `flashAttention` or `vaeDirectConvolution` defaults, or re-measuring them on a device | `chat-app-image-settings-comparison` |
 | Chat-app microphone transcription flow | `chat-app-microphone-transcription-smoke` |
 | Chat-app live LiteRT-LM dictation | `litert-lm-asr-smoke`, `chat-app-live-speech-smoke` |
+| Desktop video clips or the native video runtime | `desktop-video-smoke` on the published pin, plus `native-exit-teardown`. The Gemma 4 smoke requires `ffmpeg` and `ffprobe` on PATH. |
 | Chat-app Ask with voice | `gguf-audio-chat-smoke`, `litert-lm-chat-features-smoke`, `chat-app-voice-question-smoke` |
 | Example app, CLI, or server package | `examples-tests` |
 
@@ -1992,7 +1993,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1` and `v1.2.0-2`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2` and `v1.2.0-3`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

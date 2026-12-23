@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../exceptions.dart';
 import 'tool_result_parts.dart';
 
 /// Base class for all content types in a message.
@@ -114,43 +115,71 @@ class LlamaAudioContent extends LlamaContentPart {
 
 /// A part of a message containing encoded video input.
 ///
-/// Video is represented explicitly so unsupported requests fail with a typed,
-/// actionable error instead of being flattened into text or treated as an
-/// image. The current packaged runtimes do not expose a consumable video-input
-/// pipeline; check [LlamaEngine.supportsVideo] before generation.
+/// Check the engine's `supportsVideo` before sending it to a desktop model.
 class LlamaVideoContent extends LlamaContentPart {
   /// Encoded video bytes, such as MP4 or WebM data.
   final Uint8List? bytes;
 
-  /// Local filesystem path to an encoded video file.
+  /// Local filesystem path. Takes precedence when [bytes] is also supplied.
   final String? path;
 
-  /// Creates a video content part.
+  /// Requested sampling rate. A model's own sampling configuration can
+  /// override it. The runtime's default is 4 frames per second.
+  final double? fps;
+
+  /// Maximum sampled frames. Longer input fails instead of being truncated.
+  /// The runtime defaults to 256 frames and also limits decoded data to 256 MiB.
+  final int? maxFrames;
+
+  /// Creates a video content part from a local [path] or encoded [bytes].
   ///
-  /// At least one of [path] or [bytes] must be provided. Current runtimes reject
-  /// both forms until native video packaging and Dart frame ingestion are
-  /// complete.
-  ///
-  /// Throws [ArgumentError] when neither source is provided.
-  factory LlamaVideoContent({Uint8List? bytes, String? path}) {
+  /// Throws [ArgumentError] when neither source is provided and
+  /// [LlamaArgumentException] for invalid sampling controls.
+  factory LlamaVideoContent({
+    Uint8List? bytes,
+    String? path,
+    double? fps,
+    int? maxFrames,
+  }) {
     if (bytes == null && path == null) {
       throw ArgumentError('LlamaVideoContent requires bytes or a path.');
     }
-    return LlamaVideoContent._(bytes: bytes, path: path);
+    if (fps != null) {
+      final nativeFps = (Float32List(1)..[0] = fps)[0];
+      if (!nativeFps.isFinite || nativeFps <= 0) {
+        throw LlamaArgumentException(
+          'LlamaVideoContent.fps must be a positive finite float32 value.',
+          name: 'fps',
+          invalidValue: fps,
+        );
+      }
+    }
+    if (maxFrames != null && (maxFrames <= 0 || maxFrames > 0x7fffffff)) {
+      throw LlamaArgumentException(
+        'LlamaVideoContent.maxFrames must be between 1 and 2147483647.',
+        name: 'maxFrames',
+        invalidValue: maxFrames,
+      );
+    }
+    return LlamaVideoContent._(
+      bytes: bytes,
+      path: path,
+      fps: fps,
+      maxFrames: maxFrames,
+    );
   }
 
-  const LlamaVideoContent._({this.bytes, this.path});
+  const LlamaVideoContent._({this.bytes, this.path, this.fps, this.maxFrames});
 
   @override
   Map<String, dynamic> toJson() {
-    if (bytes == null && path == null) {
-      throw ArgumentError('LlamaVideoContent requires bytes or a path.');
-    }
     return {
       'type': 'input_video',
       'input_video': {
         'data': bytes == null ? '' : base64Encode(bytes!),
         if (path != null) 'path': path,
+        if (fps != null) 'fps': fps,
+        if (maxFrames != null) 'max_frames': maxFrames,
       },
     };
   }

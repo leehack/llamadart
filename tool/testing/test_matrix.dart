@@ -146,6 +146,16 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Real-model qualification; see doc/cross_platform_validation.md for bundles and cloud lifecycle.',
   ),
   TestMatrixRow(
+    id: 'desktop-video-smoke',
+    tier: 'platform',
+    mode: 'opt-in; local model-backed',
+    covers: 'Gemma 4 video file/byte parity on macOS, Linux or Windows',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario desktop-video-smoke '
+        '--model-path <gemma4.gguf> --mmproj-path <projector.gguf>',
+    useWhen: 'Desktop video ingestion or its native runtime changes.',
+  ),
+  TestMatrixRow(
     id: 'validation-multimodal-chat',
     tier: 'platform',
     mode: 'opt-in; local model-backed',

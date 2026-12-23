@@ -1089,6 +1089,13 @@ KleidiAI SME off on Android arm64 Tensor G6 and changes the native build
 identity. The hook and Apple SwiftPM companion use the new checksums.
 Release prep sets the matching companion version and core constraint.
 
+The [`v1.2.0-3` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-3)
+keeps the upstream commit and adds the desktop video session ABI to the
+wrapper header. Desktop video and WebP decode use FFmpeg on PATH. Core
+pins the new bundle and regenerates its wrapper bindings. The hook records
+companion `0.36.0` as the first matching SwiftPM release. Release prep sets
+the companion version and the core constraint `>=0.36.0 <0.37.0`.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

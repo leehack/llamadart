@@ -77,7 +77,7 @@ void main() {
               startsWith('Model loading needs a llamadart-native runtime'),
               contains(identity),
               contains('llama.cpp v1.2.0 ($_v120)'),
-              contains('llamadart-native v1.2.0-2'),
+              contains('llamadart-native v1.2.0-3'),
             ),
           ),
         ),

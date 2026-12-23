@@ -7776,6 +7776,127 @@ llama_dart_tts_status llama_dart_tts_step(
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_tts_supported_model_types();
 
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_video_api_version();
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<llama_dart_video>)>()
+external void llama_dart_video_cancel(ffi.Pointer<llama_dart_video> video);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<llama_dart_video>)>()
+external void llama_dart_video_free(ffi.Pointer<llama_dart_video> video);
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_dart_video>,
+    ffi.Pointer<llama_dart_video_info>,
+  )
+>(symbol: 'llama_dart_video_get_info')
+external int _llama_dart_video_get_info(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<llama_dart_video_info> out,
+);
+
+llama_dart_video_status llama_dart_video_get_info(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<llama_dart_video_info> out,
+) {
+  return llama_dart_video_status.fromValue(
+    _llama_dart_video_get_info(video, out),
+  );
+}
+
+@ffi.Native<
+  ffi.Int Function(ffi.Pointer<ffi.Char>, ffi.Pointer<llama_dart_video_support>)
+>(symbol: 'llama_dart_video_get_support')
+external int _llama_dart_video_get_support(
+  ffi.Pointer<ffi.Char> ffmpeg_dir,
+  ffi.Pointer<llama_dart_video_support> out,
+);
+
+llama_dart_video_status llama_dart_video_get_support(
+  ffi.Pointer<ffi.Char> ffmpeg_dir,
+  ffi.Pointer<llama_dart_video_support> out,
+) {
+  return llama_dart_video_status.fromValue(
+    _llama_dart_video_get_support(ffmpeg_dir, out),
+  );
+}
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<llama_dart_video>)>()
+external ffi.Pointer<ffi.Char> llama_dart_video_last_error(
+  ffi.Pointer<llama_dart_video> video,
+);
+
+@ffi.Native<
+  ffi.Pointer<llama_dart_video> Function(
+    ffi.Pointer<mtmd_context>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.UnsignedChar>,
+    ffi.Size,
+    ffi.Pointer<llama_dart_video_params>,
+    ffi.Pointer<ffi.Int>,
+  )
+>()
+external ffi.Pointer<llama_dart_video> llama_dart_video_open(
+  ffi.Pointer<mtmd_context> ctx,
+  ffi.Pointer<ffi.Char> path,
+  ffi.Pointer<ffi.UnsignedChar> buf,
+  int len,
+  ffi.Pointer<llama_dart_video_params> params,
+  ffi.Pointer<ffi.Int> out_status,
+);
+
+@ffi.Native<llama_dart_video_params Function()>()
+external llama_dart_video_params llama_dart_video_params_default();
+
+@ffi.Native<
+  ffi.Int Function(ffi.Pointer<llama_dart_video>, ffi.Pointer<ffi.Int8>)
+>(symbol: 'llama_dart_video_set_cancel_flag')
+external int _llama_dart_video_set_cancel_flag(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<ffi.Int8> flag,
+);
+
+llama_dart_video_status llama_dart_video_set_cancel_flag(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<ffi.Int8> flag,
+) {
+  return llama_dart_video_status.fromValue(
+    _llama_dart_video_set_cancel_flag(video, flag),
+  );
+}
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_dart_video>,
+    ffi.Pointer<llama_dart_video_progress>,
+  )
+>(symbol: 'llama_dart_video_step')
+external int _llama_dart_video_step(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<llama_dart_video_progress> progress,
+);
+
+llama_dart_video_status llama_dart_video_step(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<llama_dart_video_progress> progress,
+) {
+  return llama_dart_video_status.fromValue(
+    _llama_dart_video_step(video, progress),
+  );
+}
+
+@ffi.Native<
+  ffi.Pointer<mtmd_bitmap> Function(
+    ffi.Pointer<llama_dart_video>,
+    ffi.Pointer<ffi.Int>,
+  )
+>()
+external ffi.Pointer<mtmd_bitmap> llama_dart_video_take_bitmap(
+  ffi.Pointer<llama_dart_video> video,
+  ffi.Pointer<ffi.Int> out_status,
+);
+
 @ffi.Native<ffi.Int32 Function()>()
 external int llama_dart_vulkan_get_device_count();
 
@@ -10374,6 +10495,8 @@ const int LLAMA_DART_IMAGE_TOKEN_BUDGET_API_VERSION = 1;
 const int LLAMA_DART_OPENVINO_API_VERSION = 1;
 
 const int LLAMA_DART_TTS_API_VERSION = 1;
+
+const int LLAMA_DART_VIDEO_API_VERSION = 1;
 
 const int LLAMA_DEFAULT_SEED = 4294967295;
 
@@ -13118,6 +13241,189 @@ enum llama_dart_tts_status {
     -6 => LLAMA_DART_TTS_STATUS_CANCELLED,
     _ => throw ArgumentError('Unknown value for llama_dart_tts_status: $value'),
   };
+}
+
+final class llama_dart_video extends ffi.Opaque {}
+
+final class llama_dart_video_info extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Uint32()
+  external int width;
+
+  @ffi.Uint32()
+  external int height;
+
+  @ffi.Float()
+  external double fps;
+
+  @ffi.Int32()
+  external int n_frames;
+
+  static ffi.Pointer<llama_dart_video_info> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int width,
+    required int height,
+    required double fps,
+    required int n_frames,
+  }) => $allocator<llama_dart_video_info>()
+    ..ref.struct_size = struct_size
+    ..ref.width = width
+    ..ref.height = height
+    ..ref.fps = fps
+    ..ref.n_frames = n_frames;
+}
+
+final class llama_dart_video_params extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  external ffi.Pointer<ffi.Char> ffmpeg_dir;
+
+  @ffi.Float()
+  external double fps_target;
+
+  @ffi.Int64()
+  external int timestamp_interval_ms;
+
+  @ffi.Bool()
+  external bool no_soundtrack;
+
+  @ffi.Bool()
+  external bool no_pixel_aspect;
+
+  @ffi.Int32()
+  external int stall_timeout_ms;
+
+  @ffi.Int32()
+  external int max_frames;
+
+  @ffi.Int64()
+  external int max_decoded_bytes;
+
+  external ffi.Pointer<ffi.Int8> cancel_flag;
+
+  external ffi.Pointer<ffi.Char> id;
+
+  static ffi.Pointer<llama_dart_video_params> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required ffi.Pointer<ffi.Char> ffmpeg_dir,
+    required double fps_target,
+    required int timestamp_interval_ms,
+    required bool no_soundtrack,
+    required bool no_pixel_aspect,
+    required int stall_timeout_ms,
+    required int max_frames,
+    required int max_decoded_bytes,
+    required ffi.Pointer<ffi.Int8> cancel_flag,
+    required ffi.Pointer<ffi.Char> id,
+  }) => $allocator<llama_dart_video_params>()
+    ..ref.struct_size = struct_size
+    ..ref.ffmpeg_dir = ffmpeg_dir
+    ..ref.fps_target = fps_target
+    ..ref.timestamp_interval_ms = timestamp_interval_ms
+    ..ref.no_soundtrack = no_soundtrack
+    ..ref.no_pixel_aspect = no_pixel_aspect
+    ..ref.stall_timeout_ms = stall_timeout_ms
+    ..ref.max_frames = max_frames
+    ..ref.max_decoded_bytes = max_decoded_bytes
+    ..ref.cancel_flag = cancel_flag
+    ..ref.id = id;
+}
+
+final class llama_dart_video_progress extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int frames;
+
+  @ffi.Int32()
+  external int items;
+
+  @ffi.Int64()
+  external int decoded_bytes;
+
+  static ffi.Pointer<llama_dart_video_progress> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int frames,
+    required int items,
+    required int decoded_bytes,
+  }) => $allocator<llama_dart_video_progress>()
+    ..ref.struct_size = struct_size
+    ..ref.frames = frames
+    ..ref.items = items
+    ..ref.decoded_bytes = decoded_bytes;
+}
+
+enum llama_dart_video_status {
+  LLAMA_DART_VIDEO_STATUS_OK(0),
+  LLAMA_DART_VIDEO_STATUS_END(1),
+  LLAMA_DART_VIDEO_STATUS_INVALID_ARGUMENT(-1),
+  LLAMA_DART_VIDEO_STATUS_UNSUPPORTED(-2),
+  LLAMA_DART_VIDEO_STATUS_INVALID_STATE(-3),
+  LLAMA_DART_VIDEO_STATUS_UPSTREAM_ERROR(-5),
+  LLAMA_DART_VIDEO_STATUS_CANCELLED(-6),
+  LLAMA_DART_VIDEO_STATUS_FFMPEG_NOT_FOUND(-8),
+  LLAMA_DART_VIDEO_STATUS_FFPROBE_NOT_FOUND(-9),
+  LLAMA_DART_VIDEO_STATUS_LAUNCH_FAILED(-10),
+  LLAMA_DART_VIDEO_STATUS_NOT_A_VIDEO(-11),
+  LLAMA_DART_VIDEO_STATUS_DECODE_FAILED(-12),
+  LLAMA_DART_VIDEO_STATUS_STALLED(-13),
+  LLAMA_DART_VIDEO_STATUS_LIMIT_EXCEEDED(-14);
+
+  final int value;
+  const llama_dart_video_status(this.value);
+
+  static llama_dart_video_status fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_VIDEO_STATUS_OK,
+    1 => LLAMA_DART_VIDEO_STATUS_END,
+    -1 => LLAMA_DART_VIDEO_STATUS_INVALID_ARGUMENT,
+    -2 => LLAMA_DART_VIDEO_STATUS_UNSUPPORTED,
+    -3 => LLAMA_DART_VIDEO_STATUS_INVALID_STATE,
+    -5 => LLAMA_DART_VIDEO_STATUS_UPSTREAM_ERROR,
+    -6 => LLAMA_DART_VIDEO_STATUS_CANCELLED,
+    -8 => LLAMA_DART_VIDEO_STATUS_FFMPEG_NOT_FOUND,
+    -9 => LLAMA_DART_VIDEO_STATUS_FFPROBE_NOT_FOUND,
+    -10 => LLAMA_DART_VIDEO_STATUS_LAUNCH_FAILED,
+    -11 => LLAMA_DART_VIDEO_STATUS_NOT_A_VIDEO,
+    -12 => LLAMA_DART_VIDEO_STATUS_DECODE_FAILED,
+    -13 => LLAMA_DART_VIDEO_STATUS_STALLED,
+    -14 => LLAMA_DART_VIDEO_STATUS_LIMIT_EXCEEDED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_video_status: $value',
+    ),
+  };
+}
+
+final class llama_dart_video_support extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Bool()
+  external bool process_launch;
+
+  @ffi.Bool()
+  external bool ffmpeg_found;
+
+  @ffi.Bool()
+  external bool ffprobe_found;
+
+  static ffi.Pointer<llama_dart_video_support> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required bool process_launch,
+    required bool ffmpeg_found,
+    required bool ffprobe_found,
+  }) => $allocator<llama_dart_video_support>()
+    ..ref.struct_size = struct_size
+    ..ref.process_launch = process_launch
+    ..ref.ffmpeg_found = ffmpeg_found
+    ..ref.ffprobe_found = ffprobe_found;
 }
 
 final class llama_dart_vulkan_device_info extends ffi.Struct {

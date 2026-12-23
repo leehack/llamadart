@@ -15,6 +15,7 @@ import 'load_param_helpers.dart';
 import 'native_barrier_api.dart';
 import 'llama_cpp_raw_bindings.dart' as raw_bindings;
 import 'model_fd_api.dart';
+import 'video_api.dart';
 
 const _llamadartAsset = 'package:llamadart/llamadart';
 const _wrapperAsset = 'package:llamadart/llamadart_wrapper';
@@ -125,7 +126,7 @@ typedef _SchedGraphComputeNative =
 
 /// The `llama_dart_exit_stage` value [stage] is tracked in.
 int exitStageValue(ShutdownStage stage) => switch (stage) {
-  ShutdownStage.session =>
+  ShutdownStage.videoBitmap || ShutdownStage.session =>
     llama_dart_exit_stage.LLAMA_DART_EXIT_STAGE_SESSION.value,
   ShutdownStage.scheduler =>
     llama_dart_exit_stage.LLAMA_DART_EXIT_STAGE_SCHEDULER.value,
@@ -982,6 +983,105 @@ final class LlamaCppObjectCalls {
       );
     }
     return status;
+  }
+
+  /// Opens a video session guarded by the owner library and holds it for
+  /// worker shutdown. The cancel byte must outlive the session.
+  Pointer<VideoHandle> videoOpen(
+    VideoApi api,
+    Pointer<mtmd_context> projector,
+    Pointer<Char> path,
+    Pointer<Uint8> bytes,
+    int length,
+    Pointer<VideoParams> params,
+    Pointer<Int> status,
+  ) {
+    failures.ensureUsable(projector, 'This multimodal projector');
+    final session = api.open(projector, path, bytes, length, params, status);
+    if (session == nullptr) {
+      _checkVideoFailure('open', status.value, windowsFreeOnly: [projector]);
+      return nullptr;
+    }
+    try {
+      IsolateShutdownReleases.current.hold(
+        ShutdownStage.session,
+        api.freeAddress,
+        session,
+      );
+    } catch (_) {
+      api.free(session);
+      rethrow;
+    }
+    return session;
+  }
+
+  /// Reads the guarded session's selected stream metadata.
+  int videoInfo(
+    VideoApi api,
+    Pointer<VideoHandle> session,
+    Pointer<VideoInfo> out,
+  ) {
+    failures.ensureUsable(session, 'This video session');
+    final status = api.info(session, out);
+    _checkVideoFailure('get_info', status, freeOnly: [session]);
+    return status;
+  }
+
+  /// Steps the guarded decoder by one native helper item.
+  int videoStep(
+    VideoApi api,
+    Pointer<VideoHandle> session,
+    Pointer<VideoProgress> progress,
+  ) {
+    failures.ensureUsable(session, 'This video session');
+    final status = api.step(session, progress);
+    _checkVideoFailure('step', status, freeOnly: [session]);
+    return status;
+  }
+
+  /// Takes the lazy bitmap. It must be freed before the session.
+  Pointer<mtmd_bitmap> videoTakeBitmap(
+    VideoApi api,
+    Pointer<VideoHandle> session,
+    Pointer<mtmd_context> projector,
+    Pointer<Int> status,
+  ) {
+    failures.ensureUsable(session, 'This video session');
+    failures.ensureUsable(projector, 'This multimodal projector');
+    final bitmap = api.takeBitmap(session, status);
+    if (bitmap == nullptr) {
+      _checkVideoFailure(
+        'take_bitmap',
+        status.value,
+        freeOnly: [session],
+        windowsFreeOnly: [projector],
+      );
+    }
+    return bitmap;
+  }
+
+  /// Frees a session after its bitmap, including if a native call failed.
+  void videoFree(VideoApi api, Pointer<VideoHandle> session) {
+    failures.forget(session);
+    IsolateShutdownReleases.current.release(session);
+    api.free(session);
+  }
+
+  void _checkVideoFailure(
+    String operation,
+    int status, {
+    List<Pointer<NativeType>> freeOnly = const [],
+    List<Pointer<NativeType>> windowsFreeOnly = const [],
+  }) {
+    if (status == VideoStatus.upstreamError.value) {
+      failures.throwIfCaught(
+        'llama_dart_video_$operation',
+        // The native exception can originate in a filesystem operation.
+        (message, [_]) => LlamaInferenceException(message),
+        freeOnly: freeOnly,
+        windowsFreeOnly: windowsFreeOnly,
+      );
+    }
   }
 
   /// Initializes a live ASR stream and registers it at [ShutdownStage.session].

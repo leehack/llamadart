@@ -79,6 +79,7 @@ class NativeLlamaBackend
         BackendToolResultMedia,
         BackendDartLogLevel {
   final Set<_NativeCancelFlag> _embeddingCancelFlags = {};
+  final Map<_NativeCancelFlag, int> _videoCountFlags = {};
   Isolate? _isolate;
   SendPort? _sendPort;
   RawReceivePort? _workerLogPort;
@@ -527,7 +528,14 @@ class NativeLlamaBackend
     for (final flag in _embeddingCancelFlags) {
       flag.raise();
     }
+    _cancelVideoCounts();
     _queuedGeneration?.close();
+  }
+
+  void _cancelVideoCounts({int? modelHandle}) {
+    for (final entry in _videoCountFlags.entries) {
+      if (modelHandle == null || modelHandle == entry.value) entry.key.raise();
+    }
   }
 
   @override
@@ -669,6 +677,7 @@ class NativeLlamaBackend
   @override
   Future<void> modelFree(int modelHandle) async {
     _throwIfWorkerFailed();
+    _cancelVideoCounts(modelHandle: modelHandle);
     if (_sendPort == null) return;
     final rp = _openResponsePort();
     _dispatchRequest(rp, ModelFreeRequest(modelHandle, rp.sendPort));
@@ -1140,23 +1149,48 @@ class NativeLlamaBackend
     int modelHandle,
     String prompt,
     String mediaMarker,
-    List<LlamaContentPart> media,
-  ) async {
+    List<LlamaContentPart> media, {
+    RegisterMultimodalCountCancel? onSubscriptionCancel,
+  }) async {
     final rp = _openResponsePort();
-    _dispatchRequest(
-      rp,
-      MultimodalPromptTokenCountRequest(
-        modelHandle,
-        prompt,
-        mediaMarker,
-        media,
-        rp.sendPort,
-      ),
-    );
-    final response = await _receiveResponse(rp);
-    if (response is int) return response;
-    if (response is ErrorResponse) throw _workerError(response);
-    throw LlamaInferenceException('Multimodal prompt token count failed.');
+    final flag = media.any((part) => part is LlamaVideoContent)
+        ? _NativeCancelFlag(_cancelFlagAllocator)
+        : null;
+    if (flag != null) _videoCountFlags[flag] = modelHandle;
+    void Function()? unregister;
+    try {
+      if (flag != null) {
+        unregister = onSubscriptionCancel?.call(() async => flag.raise());
+      }
+      _dispatchRequest(
+        rp,
+        MultimodalPromptTokenCountRequest(
+          modelHandle,
+          prompt,
+          mediaMarker,
+          media,
+          rp.sendPort,
+          cancelFlagAddress: flag?.address ?? 0,
+        ),
+      );
+      final response = await _receiveResponse(rp);
+      if (response is int) return response;
+      throw LlamaInferenceException('Multimodal prompt token count failed.');
+    } finally {
+      unregister?.call();
+      if (flag != null) {
+        try {
+          if (_workerFailure != null) {
+            await Future.wait(_workerExits.values.toList());
+            _throwIfWorkerCleanupFailed();
+          }
+        } finally {
+          _videoCountFlags.remove(flag);
+          flag.free();
+        }
+      }
+      _closeResponsePort(rp);
+    }
   }
 
   @override
@@ -1816,6 +1850,7 @@ class NativeLlamaBackend
 
   @override
   Future<void> multimodalContextFree(int mmContextHandle) async {
+    _cancelVideoCounts();
     final rp = _openResponsePort();
     _dispatchRequest(
       rp,

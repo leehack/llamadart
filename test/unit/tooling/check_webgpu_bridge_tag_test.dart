@@ -1320,7 +1320,7 @@ void main() {
   test('default assets include the qualified Web reranking API', () {
     expect(readPinnedBridgeTag(Directory.current), 'v0.1.115');
     expect(bridgeNativeReleaseTag, 'v1.2.0');
-    expect(bridgeApprovedNativePin, 'v1.2.0-2');
+    expect(bridgeApprovedNativePin, 'v1.2.0-3');
     expect(
       normalizeNativeLlamaCppTag(bridgeApprovedNativePin),
       bridgeLlamaCppTag,

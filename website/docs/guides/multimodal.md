@@ -199,7 +199,7 @@ final description = await engine.create([message]).text();
 print(description);
 ```
 
-On native `llama.cpp`, a request that carries image or audio parts and sets
+On native `llama.cpp`, a request that carries image, audio or video parts and sets
 `GenerationParams.thinkingBudget` or speculative decoding
 (`speculativeDecoding` or `speculativeDecodingConfig`) throws
 `LlamaUnsupportedException`; both are text-only there. Leave them unset for
@@ -217,7 +217,7 @@ for model, projector, CPU/backend and batching requirements.
 final capabilities = await engine.capabilities;
 final supportsVision = capabilities.supportsVision;
 final supportsAudio = capabilities.supportsAudio;
-final supportsVideo = await engine.supportsVideo; // false in current releases
+final supportsVideo = await engine.supportsVideo;
 ```
 
 Always prefer these runtime checks over model-card assumptions. Read
@@ -241,12 +241,72 @@ to GGUF models; the
 `engine.supportsVision` and `engine.supportsAudio` getters report what
 `capabilities` reports, for both formats.
 
-Video isn't supported; send extracted frames as `LlamaImageContent`.
-`LlamaVideoContent` fails with `LlamaUnsupportedException`.
-
 `LlamaAudioContent` is generic audio input routed through normal generation; it
 does not by itself provide a transcript contract. For typed transcription, see
 [Speech to Text](./speech-to-text).
+
+## Desktop video
+
+Use `LlamaVideoContent` with a local file or encoded bytes on macOS, Linux or
+Windows. Load the matching vision projector and use llamadart-native
+`v1.2.0-3` or later with the desktop video session API. Install FFmpeg and
+put both `ffmpeg` and `ffprobe` on the app's PATH. Desktop apps started
+from a launcher can inherit a different PATH than an interactive shell.
+Android, iOS, Web, LiteRT-LM and older native libraries throw
+`LlamaUnsupportedException` for video requests.
+
+```dart
+if (await engine.supportsVideo) {
+  final message = LlamaChatMessage.withContent(
+    role: LlamaChatRole.user,
+    content: [
+      LlamaVideoContent(path: 'clip.mp4', fps: 2, maxFrames: 24),
+      const LlamaTextContent('What happens in this clip?'),
+    ],
+  );
+  print(await engine.create([message]).text());
+}
+```
+
+The [desktop video example](https://github.com/leehack/llamadart/blob/main/example/desktop_video.dart)
+accepts the model, projector and clip paths and prints the model's reply.
+
+`supportsVideo` checks the loaded vision projector, runtime and both
+executable locations. Missing tools throw `LlamaUnsupportedException` and
+name the missing executable. A sandboxed macOS app can report
+`supportsVideo == true` because the probe finds the tools on PATH. App Sandbox
+blocks launching those external tools, so video decoding throws
+`LlamaUnsupportedException` with launch guidance. The installed media decoders
+run with the app's OS permissions.
+
+Gemma 4 video file and byte input passed with published `v1.2.0-3` on
+macOS arm64, Linux arm64 and Windows x64 (Windows Server 2022, CPU). The
+Windows run also covered Unicode paths, paths with spaces, missing tools and
+process and temporary-file cleanup after cancellation, disposal and native
+exit teardown.
+
+The defaults are 4 fps, 256 sampled frames and 256 MiB of retained RGB and
+soundtrack data per clip. A model can override the sampling rate and resize
+frames. At 1920×1080 RGB and 4 fps the byte cap allows 43 frames, about
+10.75 seconds without a soundtrack. A cap violation throws
+`LlamaInferenceException`. When the decoder knows the frame count and
+resolution, it suggests a shorter duration and lower `fps`. For example, a
+30-second 1080p clip at 4 fps can usually fit at 10.5 seconds or with
+`fps: 1.4` when the model honors the rate. The estimates allow for RGB
+frames. A soundtrack also uses the decoded-data budget.
+The native helper inserts model-specific timestamps and reads the soundtrack
+for video templates that consume it, such as LFM3-Omni. A truncated file can
+yield an answer from the portion FFmpeg decoded successfully.
+
+Generation decodes the clip once per turn. A `ChatSession` context-budget check
+decodes it separately to count actual multimodal tokens. Cancelling the session
+subscription stops that turn's count or generation. To stop a standalone
+`engine.chatTemplate(..., includeTokenCount: true)` count, call
+`engine.cancelGeneration()` or await disposal. Unloading the model or
+projector also stops active decoding. The native decoder checks cancellation
+during subprocess reads and cleans up its children. `dart:io`'s `exit()`
+skips native teardown and can leave FFmpeg running until it finishes. Await
+engine disposal before calling it. Video tool-result parts are unsupported.
 
 ## Web notes
 
@@ -265,7 +325,10 @@ does not by itself provide a transcript contract. For typed transcription, see
 - The Wuffs decoder in native llama.cpp `v1.2.0` and the
   [pinned Web bridge](../platforms/webgpu-bridge#pinned-bridge-assets) accepts
   BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA. Convert PSD, Radiance HDR, and
-  Softimage PIC before sending them to the engine.
+  Softimage PIC before sending them to the engine. On desktop llama.cpp
+  `v1.2.0-3+`, WebP images require `ffmpeg` and `ffprobe` on PATH and
+  permission to launch them. A WebP decode failure, including unavailable
+  tools, throws `LlamaInferenceException` for the image part.
 - Start with smaller images or audio inputs before changing backend settings.
 - Native llama.cpp reports a `LlamaInferenceException` for a missing,
   unreadable, empty, or undecodable image or audio file. The error identifies

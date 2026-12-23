@@ -25,6 +25,9 @@ class GenerationCancellation {
   factory GenerationCancellation.forEngine(LlamaEngine engine) =>
       _instances[engine] ??= GenerationCancellation._();
 
+  /// The request whose synchronous setup is running inside [inherit].
+  GenerationRequest? get inheritedRequest => _inherited;
+
   /// Cancels every request whose stream has been listened to.
   void cancel() {
     _epoch += 1;
@@ -63,6 +66,9 @@ final class GenerationRequest {
 
   GenerationRequest._(this._owner, this._parent);
 
+  /// Whether this request's subscription was cancelled.
+  bool get subscriptionCancelled => _subscriptionCancelled;
+
   /// Whether this request or an ancestor is cancelled: its subscription was
   /// cancelled, or [GenerationCancellation.cancel] ran after its stream was
   /// listened to.
@@ -84,12 +90,25 @@ final class GenerationRequest {
   }
 
   /// Calls [stop] when the subscription of this request or of any ancestor
-  /// is cancelled, before that cancel returns.
-  void onSubscriptionCancel(Future<void> Function() stop) {
-    for (GenerationRequest? request = this; request != null;) {
+  /// is cancelled, before that cancel returns. The returned callback removes
+  /// the registration when the operation finishes.
+  void Function() onSubscriptionCancel(Future<void> Function() stop) {
+    for (
+      GenerationRequest? request = this;
+      request != null;
+      request = request._parent
+    ) {
       request._stops.add(stop);
-      request = request._parent;
     }
+    return () {
+      for (
+        GenerationRequest? request = this;
+        request != null;
+        request = request._parent
+      ) {
+        request._stops.remove(stop);
+      }
+    };
   }
 
   List<Future<void>> _cancelSubscription() {

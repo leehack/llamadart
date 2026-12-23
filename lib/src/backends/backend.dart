@@ -552,16 +552,12 @@ abstract class BackendPromptSpeechToTextSupport {
   String? get promptSpeechToTextUnsupportedReason;
 }
 
-/// Internal backend probe for the loaded projector's native video runtime.
-///
-/// A true result only establishes that the native mtmd build and projector
-/// report video support. It does not make video publicly consumable until the
-/// Dart frame-ingestion and lifetime contract is implemented.
+/// Probe for a backend that accepts video input through its generation API.
 abstract class BackendVideoRuntimeSupport {
-  /// Whether the loaded native mtmd context reports compiled video support.
+  /// Whether the loaded context and runtime can accept video input.
   ///
-  /// Returns null when the selected delegate does not expose a native mtmd
-  /// video probe.
+  /// May throw a typed unsupported error identifying a missing prerequisite.
+  /// Returns null when the selected delegate exposes no video probe.
   Future<bool?> supportsVideoRuntime(int mmContextHandle);
 }
 
@@ -665,6 +661,10 @@ BackendRuntimeToolCalls? runtimeToolCallReporterOf(Object? backend) =>
     ? backend
     : _runtimeToolCallReporters[backend];
 
+/// Registers a stop for a subscription and returns its unregister callback.
+typedef RegisterMultimodalCountCancel =
+    void Function() Function(Future<void> Function() stop);
+
 /// Counts all prompt tokens, including the projected media, or throws if
 /// the loaded runtime cannot count them.
 typedef MultimodalPromptTokenCounter =
@@ -672,8 +672,9 @@ typedef MultimodalPromptTokenCounter =
       int modelHandle,
       String prompt,
       String mediaMarker,
-      List<LlamaContentPart> media,
-    );
+      List<LlamaContentPart> media, {
+      RegisterMultimodalCountCancel? onSubscriptionCancel,
+    });
 
 final _multimodalPromptTokenCounters =
     Expando<MultimodalPromptTokenCounter? Function()>();

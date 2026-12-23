@@ -86,7 +86,9 @@ speculative strategies before offering them.
   - `LlamaImageContent(path: ...)` or `LlamaImageContent(bytes: ...)` with
     encoded image bytes. Prefer `path` on native. Native llama.cpp `v1.2.0`
     and the pinned Web bridge decode BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
-    Convert PSD, Radiance HDR, and Softimage PIC before use.
+    Convert PSD, Radiance HDR, and Softimage PIC before use. Desktop WebP on
+    llama.cpp v1.2.0-3+ needs `ffmpeg` and `ffprobe`; unavailable tools yield
+    a typed image decode error (`LlamaInferenceException`).
   - `LlamaAudioContent(path: ...)`, `LlamaAudioContent(bytes: ...)` with
     encoded audio (for example WAV), or `samples:` (raw PCM `Float32List`).
   - `LlamaImageContent.url` is consumed only by the web bridge. Native
@@ -94,11 +96,21 @@ speculative strategies before offering them.
     download the image and pass bytes instead.
   - Native LiteRT-LM also rejects raw PCM `samples` and `bytes` combined with
     `width`/`height` (raw RGB). Do not set `width`/`height` on encoded bytes.
-- Video is not supported. `await engine.supportsVideo` is always `false` and
-  `LlamaVideoContent` fails with `LlamaUnsupportedException`; send extracted
-  frames as `LlamaImageContent` instead.
-  From `llamadart-native v1.2.0-1` onward, video data passed as image or audio
-  content fails with a decode error.
+- Desktop llama.cpp accepts `LlamaVideoContent(path: ...)` or encoded
+  `bytes` with a vision projector, native video API v1 (llamadart-native
+  v1.2.0-3+) and `ffmpeg` plus `ffprobe` on PATH. Check
+  `await engine.supportsVideo` after loading the projector. A sandboxed macOS
+  app can find the tools and report true while launch fails with
+  `LlamaUnsupportedException`. Missing tools raise the same type and name the
+  executable.
+- `LlamaVideoContent.fps` requests a sampling rate and `maxFrames` limits
+  sampled frames. Models may override sampling. The defaults are 4 fps,
+  256 frames and 256 MiB of decoded data. Exceeding a limit throws
+  `LlamaInferenceException`. On Android, iOS, Web and LiteRT-LM, video
+  throws `LlamaUnsupportedException`.
+- Cancelling a `ChatSession.create` subscription stops that turn's video
+  token count or generation. Use `engine.cancelGeneration()` or disposal to
+  stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
 - Loading a second projector replaces the first. `unloadMultimodalProjector()`
   drops only the projector; `unloadModel()` and `dispose()` also release it.
   `setModel` replaces the loaded model and its projector, with no

@@ -393,7 +393,7 @@ class ChatTemplateEngine {
         (part) =>
             part is LlamaImageContent ||
             part is LlamaAudioContent ||
-            (handlesMultimodalRendering && part is LlamaVideoContent),
+            part is LlamaVideoContent,
       ),
     );
     if (hasMediaParts &&

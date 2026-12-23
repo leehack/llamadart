@@ -138,6 +138,7 @@ class ChatSession {
   /// message. If the stream ends that way after the first chunk, the reply
   /// generated so far is added as the assistant turn, so roles keep
   /// alternating. Empty terminal chunks do not count as reply content.
+  /// Cancelling this subscription also stops its video context-budget count.
   /// Cancelling generation before any content throws [LlamaStateException]
   /// and rolls back this turn. A reply never enters history after [reset]
   /// or after its initiating message has been removed. A history edit while
@@ -246,26 +247,29 @@ class ChatSession {
       final reply = LlamaCompletionAccumulator();
       var started = false;
       var completed = false;
-      // Chunks that reach this generator after its subscription is cancelled
-      // are never delivered, so they neither start nor extend the reply.
-      var unsubscribed = false;
-      request.onSubscriptionCancel(() async => unsubscribed = true);
       Stream<LlamaCompletionChunk>? completion;
       try {
         // Ensure the rendered request, including tool schemas, leaves enough
         // room for the configured response rather than using a fixed small
         // reserve.
-        _lastRequestFitContext = await _enforceContextLimit(
-          edits,
-          params: params,
-          tools: tools,
-          toolChoice: toolChoice,
-          parallelToolCalls: parallelToolCalls,
-          enableThinking: enableThinking,
-          responseFormat: responseFormat,
-          chatTemplateKwargs: chatTemplateKwargs,
-          templateNow: templateNow,
-        );
+        try {
+          _lastRequestFitContext = await _enforceContextLimit(
+            edits,
+            request,
+            params: params,
+            tools: tools,
+            toolChoice: toolChoice,
+            parallelToolCalls: parallelToolCalls,
+            enableThinking: enableThinking,
+            responseFormat: responseFormat,
+            chatTemplateKwargs: chatTemplateKwargs,
+            templateNow: templateNow,
+          );
+        } catch (_) {
+          if (request.subscriptionCancelled) return;
+          rethrow;
+        }
+        if (request.subscriptionCancelled) return;
 
         final messages = _buildMessages();
         final engineStream = zone.run(
@@ -286,7 +290,8 @@ class ChatSession {
         );
         completion = engineStream;
         await for (final chunk in engineStream) {
-          if (unsubscribed) break;
+          // Chunks after cancellation are never delivered or saved in history.
+          if (request.subscriptionCancelled) break;
           started |= chunk.choices.any(
             (choice) =>
                 (choice.delta.content?.isNotEmpty ?? false) ||
@@ -296,7 +301,9 @@ class ChatSession {
           reply.add(chunk);
           yield chunk;
         }
-        if (!started && request.isCancelled() && !unsubscribed) {
+        if (!started &&
+            request.isCancelled() &&
+            !request.subscriptionCancelled) {
           throw LlamaStateException(
             'Generation was cancelled before any output.',
           );
@@ -385,7 +392,8 @@ class ChatSession {
 
   /// Truncates history if it exceeds the context limit.
   Future<bool> _enforceContextLimit(
-    _TurnEdits edits, {
+    _TurnEdits edits,
+    GenerationRequest request, {
     GenerationParams? params,
     List<ToolDefinition>? tools,
     ToolChoice? toolChoice,
@@ -419,6 +427,7 @@ class ChatSession {
 
     final fullTokenCount = await _getTemplateTokenCount(
       _buildMessagesFromOffset(0),
+      request,
       tools: tools,
       toolChoice: toolChoice,
       parallelToolCalls: parallelToolCalls,
@@ -440,6 +449,7 @@ class ChatSession {
         final mid = (low + high) >> 1;
         final tokenCount = await _getTemplateTokenCount(
           _buildMessagesFromOffset(turnOffsets[mid]),
+          request,
           tools: tools,
           toolChoice: toolChoice,
           parallelToolCalls: parallelToolCalls,
@@ -470,6 +480,7 @@ class ChatSession {
 
     final compacted = await _trimCompletedProtocolExchanges(
       edits,
+      request,
       targetLimit: targetLimit,
       tools: tools,
       toolChoice: toolChoice,
@@ -494,7 +505,8 @@ class ChatSession {
   }
 
   Future<bool> _trimCompletedProtocolExchanges(
-    _TurnEdits edits, {
+    _TurnEdits edits,
+    GenerationRequest request, {
     required int targetLimit,
     List<ToolDefinition>? tools,
     ToolChoice? toolChoice,
@@ -537,6 +549,7 @@ class ChatSession {
       final boundary = boundaries[mid];
       final tokenCount = await _getTemplateTokenCount(
         _buildMessagesPreservingAnchor(anchorIndex, boundary),
+        request,
         tools: tools,
         toolChoice: toolChoice,
         parallelToolCalls: parallelToolCalls,
@@ -560,7 +573,8 @@ class ChatSession {
   }
 
   Future<int> _getTemplateTokenCount(
-    List<LlamaChatMessage> messages, {
+    List<LlamaChatMessage> messages,
+    GenerationRequest request, {
     List<ToolDefinition>? tools,
     ToolChoice? toolChoice,
     required bool parallelToolCalls,
@@ -569,17 +583,30 @@ class ChatSession {
     Map<String, dynamic>? chatTemplateKwargs,
     required DateTime? templateNow,
   }) async {
-    final template = await _engine.chatTemplate(
-      messages,
-      tools: tools,
-      toolChoice: toolChoice ?? ToolChoice.auto,
-      parallelToolCalls: parallelToolCalls,
-      enableThinking: enableThinking,
-      responseFormat: responseFormat,
-      chatTemplateKwargs: chatTemplateKwargs,
-      templateNow: templateNow,
-      includeTokenCount: true,
+    void checkCancellation() {
+      if (request.isCancelled()) {
+        throw LlamaStateException(
+          'Generation was cancelled before any output.',
+        );
+      }
+    }
+
+    checkCancellation();
+    final template = await GenerationCancellation.forEngine(_engine).inherit(
+      request,
+      () => _engine.chatTemplate(
+        messages,
+        tools: tools,
+        toolChoice: toolChoice ?? ToolChoice.auto,
+        parallelToolCalls: parallelToolCalls,
+        enableThinking: enableThinking,
+        responseFormat: responseFormat,
+        chatTemplateKwargs: chatTemplateKwargs,
+        templateNow: templateNow,
+        includeTokenCount: true,
+      ),
     );
+    checkCancellation();
     return template.tokenCount ?? _estimateTokenCount(template.prompt);
   }
 

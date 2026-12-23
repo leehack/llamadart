@@ -717,7 +717,6 @@ class _MtmdApi {
   final _MtmdBitmapInitFromAudioDart bitmapInitFromAudio;
   final _MtmdSupportVisionDart supportsVision;
   final _MtmdSupportAudioDart supportsAudio;
-  final _MtmdSupportVideoDart? supportsVideo;
   final _MtmdBitmapFreeDart bitmapFree;
   final _MtmdTokenizeDart tokenize;
   final _MtmdHelperEvalChunksDart helperEvalChunks;
@@ -739,7 +738,6 @@ class _MtmdApi {
     required this.bitmapInitFromAudio,
     required this.supportsVision,
     required this.supportsAudio,
-    this.supportsVideo,
     required this.bitmapFree,
     required this.tokenize,
     required this.helperEvalChunks,
@@ -760,7 +758,6 @@ class _MtmdApi {
     try {
       _MtmdLogSetDart? logSet;
       _MtmdLogSetDart? helperLogSet;
-      _MtmdSupportVideoDart? supportsVideo;
       try {
         logSet = library.lookupFunction<_MtmdLogSetNative, _MtmdLogSetDart>(
           'mtmd_log_set',
@@ -772,18 +769,6 @@ class _MtmdApi {
               'mtmd_helper_log_set',
             );
       } catch (_) {}
-      try {
-        final capabilities = library
-            .lookupFunction<
-              _MtmdHelperCapabilitiesNative,
-              mtmd_helper_cap Function(
-                Pointer<llama_model>,
-                Pointer<mtmd_context>,
-              )
-            >('mtmd_helper_get_capabilities');
-        supportsVideo = (model, context) => capabilities(model, context).video;
-      } catch (_) {}
-
       return _MtmdApi(
         library: library,
         defaultMarker: library
@@ -836,7 +821,6 @@ class _MtmdApi {
             .lookupFunction<_MtmdSupportAudioNative, _MtmdSupportAudioDart>(
               'mtmd_support_audio',
             ),
-        supportsVideo: supportsVideo,
         bitmapFree: library
             .lookupFunction<_MtmdBitmapFreeNative, _MtmdBitmapFreeDart>(
               'mtmd_bitmap_free',
