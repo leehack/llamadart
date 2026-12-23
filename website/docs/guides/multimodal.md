@@ -344,6 +344,60 @@ context limit in the backend using the projected media tokens.
   in both bridge runtimes.
 - LiteRT-LM web through `@litert-lm/core` remains text-only in `llamadart`.
 
+### LFM3-Audio on Web
+
+Load [LFM3-Audio-2B Q4_K_M and its matching Q8_0 audio projector](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/tree/02355c1a141e464a064f2ab2c276638dbcb7f38a)
+from URLs after setting up the [Web bridge](../platforms/webgpu-bridge).
+The model GGUF contains the tokenizer and chat template. Send encoded WAV bytes
+as a user message and read the generated text.
+
+```dart
+import 'dart:typed_data';
+
+import 'package:llamadart/llamadart.dart';
+
+Future<String> readWav(Uint8List wav, Uri modelUrl, Uri projectorUrl) async {
+  final engine = await LlamaEngine.load(
+    LlamaModel(
+      ModelSource.path(modelUrl.toString()),
+      projector: ModelSource.path(projectorUrl.toString()),
+    ),
+    params: const ModelParams(contextSize: 2048),
+  );
+  try {
+    if (!(await engine.capabilities).supportsAudio) {
+      throw LlamaUnsupportedException('Load an audio-capable projector.');
+    }
+    final reply = await engine.complete([
+      const LlamaChatMessage.fromText(
+        role: LlamaChatRole.system,
+        text: 'Perform ASR in English.',
+      ),
+      LlamaChatMessage.withContent(
+        role: LlamaChatRole.user,
+        content: [LlamaAudioContent(bytes: wav)],
+      ),
+    ], params: const GenerationParams(temp: 0, maxTokens: 48));
+    return reply.text;
+  } finally {
+    await engine.dispose();
+  }
+}
+```
+
+Qualified in desktop Chrome 159 on an Apple M4 Max with the bridge assets
+identified in the receipt. Direct and worker runtimes matched native CPU output on both wasm32
+and memory64, with CPU Wasm and hardware WebGPU. The fixture was short, mono
+16 kHz PCM WAV. Other browsers, audio formats and model variants are
+unqualified by this run. See [model hashes and test setup](../maintainers/feature-validation#lfm3-audio-web-chat).
+
+An audio request without a loaded projector throws
+`LlamaUnsupportedException`. A projector URL that returns 404 throws
+`LlamaModelException`. Malformed audio bytes throw `LlamaInferenceException`,
+and Web audio in tool results throws `LlamaUnsupportedException`.
+This path returns chat output. For typed transcription, live input and their
+runtime requirements, see [Speech to text](./speech-to-text).
+
 ## Tuning notes
 
 - The Wuffs decoder in native llama.cpp `v1.2.0` and the

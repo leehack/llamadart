@@ -30,6 +30,15 @@ the user page's "Qualified on" line in step with what you can reproduce.
 Run a scenario with `dart run tool/testing/run_local_e2e.dart --list`, then
 `--scenario <name> --dry-run`, as in the repository's `AGENTS.md`.
 
+## LFM3-Audio Web chat
+
+The LFM3-Audio-2B Q4_K_M model and Q8_0 projector matched native CPU output
+for a short encoded WAV through the Dart chat API. The
+[qualification receipt](https://github.com/leehack/llamadart/blob/main/doc/web_lfm3_audio_qualification.md)
+records Chrome, bridge assets, Wasm memory mode and actual placement. See the
+[test matrix](https://github.com/leehack/llamadart/blob/main/doc/testing_matrix.md#web-lfm3-audio-chat)
+for model hashes and the repetition procedure.
+
 ## Local-only scenarios and receipts
 
 - **Reranking.** The local-only `native-reranking` scenario compares against

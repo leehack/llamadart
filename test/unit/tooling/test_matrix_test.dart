@@ -760,6 +760,22 @@ with TemporaryDirectory() as directory:
     }
   });
 
+  test('Web LFM3-Audio row reaches the model-backed scenario', () async {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-lfm3-audio-chat',
+    );
+    expect(row.mode, contains('local-only'));
+    final result = await runLocalE2e([
+      ...row.command.split(' ').skip(3),
+      '--dry-run',
+    ], projectRoot: '/repo');
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains('test/e2e/webgpu/lfm3_audio_chat_e2e_test.dart'),
+    );
+  });
+
   test('Web tool-result image is a documented local-only matrix row', () async {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'web-tool-result-image',

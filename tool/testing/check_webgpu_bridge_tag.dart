@@ -1218,6 +1218,7 @@ const List<String> tagHistoryFiles = <String>[
   'CHANGELOG.md',
   'doc/changelog_archive.md',
   'doc/multimodal_embeddings_web.md',
+  'doc/web_lfm3_audio_qualification.md',
   'website/docs/changelog/recent-releases.md',
   'test/e2e/webgpu/fixtures/single_thread_legacy_assets_url.txt',
   'test/fixtures/web_reranking/legacy_assets_tag.txt',

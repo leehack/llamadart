@@ -1640,6 +1640,46 @@ Future<void> main(List<String> args) async {
     });
   });
 
+  group('web-lfm3-audio-chat', () {
+    test('runs the isolated VM reference before the Chrome matrix', () async {
+      final result = await runLocalE2e(
+        ['--scenario', 'web-lfm3-audio-chat', '--dry-run'],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        stringContainsInOrder([
+          'WEBGPU_BRIDGE_OUT_DIR=/repo/build/web_lfm3_audio/bridge',
+          'fetch_webgpu_bridge_assets.sh',
+          'dart test -p vm -j 1',
+          'lfm3_audio_chat_reference_e2e_test.dart',
+          'The runner gives this command a fresh temp directory.',
+          'dart test -p chrome-webgpu -j 1',
+          'lfm3_audio_chat_e2e_test.dart',
+        ]),
+      );
+    });
+
+    test('refuses missing model bytes before starting any command', () async {
+      final root = await Directory.systemTemp.createTemp('lfm3-web-inputs-');
+      addTearDown(() => root.delete(recursive: true));
+      final result = await runLocalE2e([
+        '--scenario',
+        'web-lfm3-audio-chat',
+      ], projectRoot: root.path);
+
+      expect(result.exitCode, 64);
+      expect(
+        result.stderr,
+        contains('NOT_RUN: stage the pinned LFM3-Audio-2B-Q4_K_M.gguf'),
+      );
+      expect(result.stdout, isEmpty);
+    });
+  });
+
   group('web-webgpu-generation', () {
     test(
       'dry-run fetches pinned assets and runs the WebGPU platform',

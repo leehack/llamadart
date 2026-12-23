@@ -621,6 +621,16 @@
     },
     {
       "surfaces": [
+        "matrix:LFM3-Audio encoded WAV chat"
+      ],
+      "exemption": {
+        "id": "web-lfm3-audio-chat",
+        "issue": "https://github.com/leehack/llamadart/issues/1672",
+        "reason": "The multimodal_chat pack covers native Gemma 4. The local-only web-lfm3-audio-chat scenario binds a real LFM3-Audio model and projector, compares WAV chat with a native CPU reference, and asserts all eight browser placements separately, along with reuse, cancellation, typed refusals and disposal."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:LFM3 text and still-image chat"
       ],
       "exemption": {
