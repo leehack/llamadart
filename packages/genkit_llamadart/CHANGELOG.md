@@ -1,3 +1,7 @@
+## Unreleased
+
+- Report unsupported llamadart runtime operations as Genkit `UNIMPLEMENTED` in generation, embedding, next-token scoring, text sessions and remote media resolution. Direct action calls receive a `GenkitException` where the adapter previously passed through a core refusal, so Genkit can carry the status. The original typed cause remains available where diagnostics were already public, and warm-up still rethrows it.
+
 ## 3.21.0 - 2026-12-23
 
 - Support llamadart 0.36.x in the adapter and its DartPad example.

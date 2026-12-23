@@ -236,6 +236,44 @@ void main() {
     expect(engine.calls, 0);
   });
 
+  for (final streaming in [false, true]) {
+    test(
+      'unsupported media runtime is redacted (streaming: $streaming)',
+      () async {
+        final engine = _Recognizer()
+          ..error = llama.LlamaUnsupportedException(
+            '/private/audio?token=SECRET',
+          );
+        final plugin = LlamaDartMediaPlugin(
+          models: [LlamaDartSpeechToTextModel(name: 'asr', engine: engine)],
+        );
+        addTearDown(plugin.dispose);
+        final chunks = <genkit.ModelResponseChunk>[];
+        await expectLater(
+          (await action(plugin))(
+            request([audio]),
+            onChunk: streaming ? chunks.add : null,
+          ),
+          throwsA(
+            isA<genkit.GenkitException>()
+                .having(
+                  (e) => e.status,
+                  'status',
+                  genkit.StatusCode.unimplemented,
+                )
+                .having((e) => e.cause, 'cause', isNull)
+                .having(
+                  (e) => e.toString(),
+                  'message',
+                  isNot(contains('SECRET')),
+                ),
+          ),
+        );
+        expect(chunks, isEmpty);
+      },
+    );
+  }
+
   test(
     'malformed audio fails with sanitized INVALID_ARGUMENT and no content',
     () async {

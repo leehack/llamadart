@@ -18,6 +18,7 @@ import '../converters/constrained_tools.dart';
 import '../converters/llama_to_genkit.dart';
 import '../converters/remote_media.dart';
 import '../request_support.dart';
+import '../runtime_errors.dart';
 
 typedef _ModelActionContext =
     genkit.ActionFnArg<genkit.ModelResponseChunk, genkit.ModelRequest, void>;
@@ -27,6 +28,7 @@ genkit.Model<LlamaDartGenerationConfig> buildModelAction({
   required EngineRegistry registry,
   LlamaDartMediaResolver? mediaResolver,
   void Function(llama.LlamaEngineCapabilities?)? checkCapabilities,
+  String? redactedUnsupportedMessage,
 }) {
   final modelInfo = modelInfoFor(definition);
   final actionName = actionNameFor(definition.name);
@@ -56,7 +58,7 @@ genkit.Model<LlamaDartGenerationConfig> buildModelAction({
           ? await resolution
           : resolution;
       final capture = OperationUsage();
-      return runZoned(() async {
+      final operation = runZoned(() async {
         final response = await registry.withRuntime(definition.name, (
           runtime,
         ) async {
@@ -107,6 +109,10 @@ genkit.Model<LlamaDartGenerationConfig> buildModelAction({
         };
         return response;
       }, zoneValues: {operationUsageKey: capture});
+      return mapRuntimeUnsupported(
+        operation,
+        redactedMessage: redactedUnsupportedMessage,
+      );
     },
   );
   trackCapabilityMetadata(action.metadata, definition, registry);

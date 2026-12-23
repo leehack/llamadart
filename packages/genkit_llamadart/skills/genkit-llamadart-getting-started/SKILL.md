@@ -53,7 +53,7 @@ description: >-
   `parallelToolCalls`, `chatTemplateKwargs`). Defaults: temperature 0.8,
   maxTokens 4096, thinking off on native and llama.cpp Web. Legacy LiteRT-LM
   Web chat uses the model default for omitted `enableThinking` or `true`
-  and throws `LlamaUnsupportedException` for explicit `false`.
+  and reports `UNIMPLEMENTED` for explicit `false`.
 - Thinking budgets use `ThinkingBudget(maxTokens: ...)`, separate from
   `enableThinking`. Delimiters are resolved from the template for chat and JSON.
   `SpeculativeDecodingConfig` selects core strategies; the legacy-style boolean
@@ -78,6 +78,10 @@ description: >-
   `finishReason == FinishReason.failed`, and a cancel or exhausted `maxTurns`
   yields `FinishReason.aborted`. Check `finishReason`, then read
   `response.error` / `response.cause`, before using `text` or `output`.
+  Unsupported runtime operations report `error.status == 'UNIMPLEMENTED'`.
+  When the original `LlamaUnsupportedException` is available, it is the
+  Genkit exception's cause. `prepared.warmUp(ai)` still throws the original
+  typed error.
 - Cancel cooperatively by passing `cancel: controller.token` from a Genkit
   `CancellationController`. For a stop button, `plugin.cancelActiveGeneration(name)`
   or `prepared.cancelActiveGeneration()` requests cancellation of active generation or typed embedding;

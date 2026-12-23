@@ -63,6 +63,24 @@ void main() {
     },
   );
 
+  test('warmUp rethrows the original unsupported exception subtype', () async {
+    final error = _UnsupportedWarmUp();
+    final prepared = _preparedModel(
+      runtime: FakeRuntime()..createError = error,
+    );
+    final ai = prepared.createGenkit(isDevEnv: false);
+    addTearDown(() async {
+      await prepared.dispose();
+      await ai.shutdown();
+    });
+
+    expect(
+      (await ai.generate(prompt: 'Ready?')).error?.status,
+      'UNIMPLEMENTED',
+    );
+    await expectLater(prepared.warmUp<Object?>(ai), throwsA(same(error)));
+  });
+
   test(
     'warmUp initializes LiteRT-LM model paths through the runtime',
     () async {
@@ -200,4 +218,8 @@ class _PreparedInspectionRuntime extends FakeRuntime
     7,
     8,
   ];
+}
+
+class _UnsupportedWarmUp extends llama.LlamaUnsupportedException {
+  _UnsupportedWarmUp() : super('This model cannot warm up.');
 }

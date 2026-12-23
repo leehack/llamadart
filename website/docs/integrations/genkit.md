@@ -81,7 +81,9 @@ Future<void> main(List<String> args) async {
 `generate` calls here are independent requests. Use Genkit's history/session APIs
 when you want a conversation. Do not wrap this runtime in a second llamadart
 `ChatSession`. Always inspect the final result: Genkit may represent an adapter
-error as `finishReason: failed` instead of throwing during iteration.
+error as `finishReason: failed` instead of throwing during iteration. For
+unsupported runtime operations, the final result reports `UNIMPLEMENTED` in
+`error.status`.
 
 For a Stop button call `prepared.cancelActiveGeneration()` while a request
 is active. For per-request cancellation use Genkit's `CancellationController`;

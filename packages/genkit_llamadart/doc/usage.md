@@ -387,8 +387,9 @@ defaults:
 - `parallelToolCalls: false`
 
 Legacy LiteRT-LM Web chat uses the model's default thinking behavior for
-omitted `enableThinking` and `true`. Explicit `false` throws
-`LlamaUnsupportedException`. The default `warmUp()` request follows the same rule.
+omitted `enableThinking` and `true`. Explicit `false` reports
+`UNIMPLEMENTED` in the generation result. `warmUp()` rethrows the original
+`LlamaUnsupportedException`.
 
 Additional request controls include:
 

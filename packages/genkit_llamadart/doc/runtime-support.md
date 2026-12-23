@@ -43,8 +43,19 @@ for incompatible combinations and JSON configuration.
 Tools, strict JSON, embeddings, system messages, conversation history, images,
 and audio are checked before generation or embedding. Confirmed unsupported
 features fail with `UNIMPLEMENTED`; an unready runtime fails with
-`FAILED_PRECONDITION`. Through `ai.generate()`, failures can become a response
-with `finishReason: failed`, so inspect the result's error.
+`FAILED_PRECONDITION`. If llamadart refuses an operation with
+`LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
+With `ai.generate()` or `generateStream().onResult`, check
+`finishReason: failed` and `error.status`. The Genkit exception carries the
+original cause where the adapter already exposed it. Capability probes, text
+sessions, remote media resolution, batch media inference and next-token
+scoring keep their sanitized diagnostics where they already redacted errors.
+Invalid tool input schemas still report `INVALID_ARGUMENT`.
+
+`LlamaPreparedModel.warmUp()` rethrows the original cause when available,
+including the typed `LlamaUnsupportedException`. Direct inspection,
+tokenization and runtime-owner methods continue to use their Dart exception
+contracts.
 
 | Runtime capability snapshot | Adapter behavior |
 | --- | --- |
