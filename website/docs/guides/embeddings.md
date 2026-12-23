@@ -258,8 +258,8 @@ try {
 - On native and on Web, rank-pooled reranker
   GGUFs (such as Qwen3-Reranker) return classifier scores rather than
   embeddings, so `embed(...)` and `embedBatch(...)` throw
-  `LlamaUnsupportedException` for them. Use `LlamaReranker`; see
-  [Reranking](./reranking).
+  `LlamaUnsupportedException` for them. Use [`LlamaReranker`](./reranking)
+  on native llama.cpp or on CPU Wasm with bridge assets v0.1.115+.
 - On native, encoder-decoder GGUFs (such as T5) throw
   `LlamaUnsupportedException`; use an encoder-only or decoder-only embedding
   model.

@@ -195,6 +195,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Whole-file Voxtral or Granite Speech changes. Run one model at a time.',
   ),
   TestMatrixRow(
+    id: 'rpc-offload-smoke',
+    tier: 'targeted',
+    mode: 'local-only; macOS or Linux',
+    covers:
+        'Loopback llama.cpp RPC enumeration, single/split offload and CPU parity',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'rpc-offload-smoke --model-path <stories15M.gguf>',
+    useWhen:
+        'Native RPC selection, memory queries or multi-worker placement change.',
+  ),
+  TestMatrixRow(
     id: 'gguf-stop-sequences',
     tier: 'targeted',
     mode: 'local-only',
@@ -1109,6 +1121,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'routing, decision engine, or WebGPU bridge pin changes.',
   ),
   TestMatrixRow(
+    id: 'web-reranking',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'Qwen3, BGE and Jina CPU Wasm raw-logit parity against the pinned F32 '
+        'oracle on wasm32 and memory64, direct and worker, with one and four '
+        'sequence slots; overflow, cancellation and reuse; active WebGPU and '
+        'legacy assets refuse reranking',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-reranking',
+    useWhen: 'Web reranking or bridge pin changes.',
+  ),
+  TestMatrixRow(
     id: 'web-lazy-grammar',
     tier: 'targeted',
     mode: 'local-only',
@@ -1752,7 +1777,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'high-risk',
     mode: 'local-only; native host CPU or GPU',
     covers:
-        'Probe-gated LiteRT-LM native tool-call constraints on Gemma 4 E2B (capability true, required enum with thinking on/off, auto plain text, required rendered-prompt fallback for a rejected tool name, fromJsonSchema refusal) and Qwen3-0.6B (capability false, auto unconstrained, required refusal)',
+        'Probe-gated LiteRT-LM native tool-call constraints on Gemma 4 E2B (required enum with thinking on/off, auto plain text, required refusal for invalid tool and parameter names, fromJsonSchema refusal) and Qwen3-0.6B (capability false, auto unconstrained, required refusal)',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-tool-constraints --model-path <Qwen3-0.6B-or-gemma-4-E2B-it.litertlm> --backend cpu',
     useWhen:

@@ -2435,6 +2435,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
               effectiveTools != null &&
               effectiveTools.isNotEmpty &&
               !parallelToolCalls &&
+              messages.lastOrNull?.role != LlamaChatRole.system &&
               responseFormatSchema(responseFormat) == null &&
               !effectiveTools.any(toolUsesJsonSchema) &&
               backend is BackendNativeToolConstraintGeneration) {
@@ -5487,7 +5488,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return backend.isGpuSupported();
   }
 
-  /// Returns total and free VRAM in bytes.
+  /// Returns total and free local VRAM in bytes, excluding RPC devices.
   ///
   /// Throws [LlamaStateException] after [dispose].
   Future<({int total, int free})> getVramInfo() async {
@@ -5501,6 +5502,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// pass backends to opt into loading just those before enumerating.
   ///
   /// Throws [LlamaStateException] after [dispose].
+  ///
+  /// Native llama.cpp reports zero memory bytes for RPC devices until
+  /// [probeBackends] includes [GpuBackend.rpc]. That probe contacts every
+  /// registered worker and can block or terminate the app on worker failure.
   Future<List<GpuDeviceInfo>> listGpuDevices({
     List<GpuBackend> probeBackends = const [],
   }) async {

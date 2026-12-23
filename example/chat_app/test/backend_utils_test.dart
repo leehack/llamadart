@@ -3,6 +3,20 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_chat_example/utils/backend_utils.dart';
 
 void main() {
+  test('shows explicitly selected RPC without promoting it over Metal', () {
+    expect(
+      BackendUtils.deriveActiveBackendLabel(
+        'RPC (RPC0, RPC1)',
+        preferredBackend: GpuBackend.rpc,
+        gpuLayers: 7,
+      ),
+      'RPC',
+    );
+    expect(
+      BackendUtils.selectBestBackendFromInfo('RPC, Metal'),
+      GpuBackend.metal,
+    );
+  });
   group('BackendUtils', () {
     test('parses device list from backend info', () {
       final devices = BackendUtils.parseBackendDevices(

@@ -26,6 +26,7 @@ import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/next_token_scores.dart';
+import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
@@ -42,6 +43,7 @@ import 'webgpu_decision.dart';
 import 'webgpu_errors.dart';
 import 'webgpu_load_retry_policy.dart';
 import 'webgpu_lora.dart';
+import 'webgpu_reranking.dart';
 import 'webgpu_speculative.dart';
 import 'webgpu_state_identity.dart';
 import 'webgpu_url.dart';
@@ -101,6 +103,7 @@ class WebGpuLlamaBackend
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
+        BackendReranking,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationUsageReporting,
         BackendGenerationLimitReporting,
@@ -169,6 +172,7 @@ class WebGpuLlamaBackend
   bool? _activeJsBackedModelStaging;
   bool _isReady = false;
   int _embeddingCancelEpoch = 0;
+  Future<void>? _rerankingTail;
   String? _chatTemplate;
   String? _singleThreadPreflightNotes;
   LlamaLogLevel _logLevel = LlamaLogLevel.info;
@@ -3780,6 +3784,62 @@ class WebGpuLlamaBackend
 
   LlamaWebGpuBridge? get _activeBridge => _usingBridge ? _bridge : null;
 
+  WebGpuReranking? _reranking(int handle) {
+    final bridge = _activeBridge;
+    if (!_isReady || bridge == null || handle != 1) return null;
+    final epoch = _embeddingCancelEpoch;
+    return WebGpuReranking(bridge, () {
+      if (epoch != _embeddingCancelEpoch || !identical(bridge, _activeBridge)) {
+        throw LlamaInferenceException('Web reranking cancelled.');
+      }
+    });
+  }
+
+  @override
+  Future<int> createRerankingContext(
+    int modelHandle,
+    ModelParams params,
+  ) async {
+    final reranking = _reranking(modelHandle);
+    if (reranking == null) {
+      throw LlamaContextException('Load a reranker model first.');
+    }
+    await reranking.createContext();
+    return 1;
+  }
+
+  @override
+  Future<LlamaRerankingCapabilities> getRerankingCapabilities(
+    int contextHandle,
+  ) async {
+    final reranking = _reranking(contextHandle);
+    if (reranking == null) return WebGpuReranking.unloaded;
+    return reranking.capabilities();
+  }
+
+  @override
+  Future<BackendRerankingOutput> rerank(
+    int contextHandle,
+    String query,
+    List<String> documents,
+  ) async {
+    final reranking = _reranking(contextHandle);
+    if (reranking == null) {
+      throw LlamaContextException('Load a reranker model first.');
+    }
+    // Keep queued requests on the Dart side until their cancellation can be checked.
+    final previous = _rerankingTail;
+    final finished = Completer<void>();
+    _rerankingTail = finished.future;
+    try {
+      if (previous != null) await previous;
+      return await reranking.rerank(query, documents);
+    } finally {
+      if (identical(_rerankingTail, finished.future)) _rerankingTail = null;
+      finished.complete();
+    }
+  }
+
   static const String _mediaEmbeddingRequirement =
       'Web media embeddings require llama-web-bridge-assets v0.1.64+ '
       'with embedding capability API version 1 and a compatible loaded '
@@ -4104,8 +4164,7 @@ class WebGpuLlamaBackend
       return LlamaUnsupportedException(
         'Embeddings are not supported for rank-pooled models such as '
         'rerankers: llama.cpp returns classifier scores, not an embedding, '
-        'for pooling type RANK. Reranking is tracked in '
-        'https://github.com/leehack/llamadart/issues/323.',
+        'for pooling type RANK. Use LlamaReranker.',
       );
     }
     final tooLong = _embeddingPassTooLong.firstMatch(message);

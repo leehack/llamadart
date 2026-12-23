@@ -11,6 +11,15 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('RPC smoke has a targeted local-only matrix row', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'rpc-offload-smoke',
+    );
+    expect(row.tier, 'targeted');
+    expect(row.mode, contains('local-only'));
+    expect(row.command, contains('--scenario rpc-offload-smoke'));
+  });
+
   final pythonExecutable = Platform.pathSeparator == r'\'
       ? 'python'
       : 'python3';
@@ -838,6 +847,55 @@ with TemporaryDirectory() as directory:
       );
     }
   });
+
+  test(
+    'Web reranking selects the candidate plus an independent legacy control',
+    () async {
+      Future<List<LocalE2eCommandStep>> steps(Map<String, String> env) async {
+        final steps = <LocalE2eCommandStep>[];
+        final result = await runLocalE2e(
+          ['--scenario', 'web-reranking'],
+          environment: env,
+          foregroundStepRun: (step) async {
+            steps.add(step);
+            return ProcessResult(0, 0, '', '');
+          },
+        );
+        expect(result.exitCode, 0, reason: result.stderr);
+        return steps;
+      }
+
+      final defaults = await steps({});
+      final local = await steps({'LLAMADART_WEB_RERANK_LOCAL_BRIDGE': '1'});
+      expect(defaults, hasLength(3));
+      expect(
+        defaults.first.environment['WEBGPU_BRIDGE_OUT_DIR'],
+        endsWith('/build/web_reranking/bridge'),
+      );
+      expect(local, hasLength(2));
+      expect(
+        local.first.environment['WEBGPU_BRIDGE_ASSETS_TAG'],
+        File(
+          'test/fixtures/web_reranking/legacy_assets_tag.txt',
+        ).readAsStringSync().trim(),
+      );
+      expect(
+        local.first.environment['WEBGPU_BRIDGE_OUT_DIR'],
+        endsWith('/build/web_reranking/legacy'),
+      );
+      expect(
+        local.last.arguments,
+        containsAllInOrder([
+          '-p',
+          'chrome-webgpu',
+          '--run-skipped',
+          '-t',
+          'local-only',
+          'test/e2e/webgpu/reranking_e2e_test.dart',
+        ]),
+      );
+    },
+  );
 
   test('Safari and Firefox rows select the isolated chat-app smoke', () async {
     final doc = File('doc/testing_matrix.md').readAsStringSync();

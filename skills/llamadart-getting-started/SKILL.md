@@ -116,13 +116,16 @@ interface does not establish backend/model support; read `await engine.capabilit
   policy, not proof the load succeeds: LoRA limits, download options
   (`ModelLoadOptions`) and the file are checked by the load, and
   `engine.capabilities` still describes only a loaded model.
-- Native llama.cpp on Linux preflights Vulkan before automatic backend loading.
-  `GpuBackend.auto` skips unavailable Vulkan while keeping the other bundled
-  backends eligible. Explicit `GpuBackend.vulkan` throws
-  `LlamaUnsupportedException` before initialization; install a Vulkan driver and
-  ICD or choose `auto`/`cpu`. Opt-in Vulkan device enumeration skips an
-  unavailable module. This loader check does not qualify inference or driver
-  stability.
+- Experimental `GpuBackend.rpc` requires native llama.cpp, caller-built `libggml-rpc`
+  and version-matched workers. Register workers before any load or enumeration.
+  A missing device throws `LlamaUnsupportedException`. Pass `GpuBackend.rpc` in
+  `listGpuDevices(probeBackends: ...)` to query remote memory. RPC is unencrypted
+  and unauthenticated. A dropped worker aborts the app. A stalled worker can block
+  cancellation, disposal and exit indefinitely. Dispose before stopping workers.
+- Native llama.cpp on Linux skips unavailable Vulkan under `auto`. Explicit
+  Vulkan throws `LlamaUnsupportedException`. Opt-in listing skips an unavailable
+  module. Install a Vulkan driver and ICD or choose `auto` or `cpu`. The loader
+  probe covers discovery only.
 - Prefer GGUF / llama.cpp unless the model only ships as `.litertlm`. Only
   llama.cpp supports embeddings, grammar-constrained and structured JSON output,
   runtime LoRA, KV-cache state persistence, next-token scores and external
@@ -153,14 +156,14 @@ interface does not establish backend/model support; read `await engine.capabilit
   Use a `tokenCapacity` within 1..context size and large enough for the saved
   tokens. On a ready, idle native llama.cpp context, capacity outside those
   bounds throws `LlamaArgumentException` without invalidating the context.
-- Before restoring state, compare the saved model, adapter and projector digests
-  and use `saved.matches(await engine.stateIdentity())`. Identity needs native
-  `v0.7.0-3+` or Web bridge `v0.1.103+`; Web identities compare only with Web.
-  Native `v1.2.0-2` changes the build identity. The `v1.2.0-1` fix also
-  changed the V layout of `FlashAttention.auto` fallback contexts compared
-  with `v1.2.0`. Same-build identities may match across devices
-  even when `auto` chooses a different layout. If identity checks fail or
-  `stateLoadFile` throws `LlamaStateException`, re-evaluate and save new state.
+- Before restoring, check model, adapter and projector digests and call
+  `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
+  `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` changes the build
+  identity, and `v1.2.0-1` changed the auto fallback V layout from `v1.2.0`.
+  Restore with the saved flash attention mode. On CPU, `FlashAttention.auto`
+  is off with F16 KV and on with quantized K or V. Same-build identities can
+  match even with different auto layouts. Re-evaluate and save new state if
+  identity checks fail or `stateLoadFile` throws `LlamaStateException`.
 - Name the model with `ModelSource.parse(...)` (`hf://owner/repo/file.gguf`,
   an HTTP(S) URL, or a local path) and pass `params:` (`ModelParams`),
   `download:` (`ModelLoadOptions`) and `onProgress:` to `LlamaEngine.load` or
@@ -195,14 +198,11 @@ interface does not establish backend/model support; read `await engine.capabilit
   in backend name/capabilities and `0` resolved GPU layers. Layer and row
   splits do not disable GPUs this way; explicit `gpu` / `npu` rejects the
   single-device negative-index combination with `LlamaArgumentException`.
-- `ModelParams(device: ComputeDevice.cpu)` forces the CPU on every runtime.
-  Native llama.cpp `auto` already runs on the CPU on Android, an iOS
-  simulator and macOS x86_64 (Rosetta included). An explicit
-  `ComputeDevice.gpu` or `npu` runs on that GPU or NPU or throws
-  `LlamaUnsupportedException`, never on another device (`gpu` always throws
-  on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels, and an
-  explicit `GpuBackend.metal` there loads on the CPU with a warning); native LiteRT-LM
-  reports initialization failures from the first generation or `tokenize`.
+- `ModelParams(device: ComputeDevice.cpu)` forces CPU. Native llama.cpp `auto`
+  uses CPU on Android, iOS simulators and macOS x86_64. Explicit `gpu` or `npu`
+  throws `LlamaUnsupportedException` when unavailable. On iOS simulators, `gpu`
+  requires RPC. Explicit Metal under `ComputeDevice.auto` warns and uses CPU.
+  Native LiteRT-LM reports initialization failures at first generation or `tokenize`.
   On Android arm64, for LiteRT-LM check the extracted vendor dispatcher and
   placement ABI 1 with `probeLiteRtLmNpuDispatch()` before downloading a
   compatible bundle. Set `LiteRtLmModelParams(device: ComputeDevice.npu)` to

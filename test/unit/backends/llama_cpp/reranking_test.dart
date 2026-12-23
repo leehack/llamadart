@@ -145,6 +145,24 @@ void main() {
       );
     },
   );
+  for (final (name, template, expectedPrompt) in [
+    ('both', '{query}|{document}', 'a {document} b|D {query}'),
+    (
+      'repeated and adjacent',
+      '{document}{query}{query}{document}',
+      'D {query}a {document} ba {document} bD {query}',
+    ),
+    ('query only', '<{query}>', '<a {document} b>'),
+    ('document only', '<{document}>', '<D {query}>'),
+    ('neither', '{unknown} 文', '{unknown} 文'),
+  ]) {
+    test('named template substitutes only source placeholders ($name)', () {
+      final context = load(template: template);
+      final expectedTokens = service.tokenize(1, expectedPrompt, false);
+      service.rerank(context, 'a {document} b', ['D {query}']);
+      expect(recorder.decodedTokenIds.single, expectedTokens);
+    });
+  }
   test(
     'explicit classifier load creates RANK without changing the normal context',
     () {

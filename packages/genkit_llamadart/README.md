@@ -19,7 +19,7 @@ embedding model. See [runtime support](https://github.com/leehack/llamadart/blob
 ## Install
 
 Requires Dart 3.12 or newer, Genkit 1.x and llamadart 0.21.0 or newer within
-the supported range `>=0.21.0 <0.35.0` for this checkout.
+the supported range `>=0.21.0 <0.36.0` for this checkout.
 
 ```bash
 dart pub add genkit genkit_llamadart
@@ -29,11 +29,11 @@ For Flutter apps, use `flutter pub add` instead. Follow the
 [llamadart installation guide](https://llamadart.leehack.com/) for runtime and
 platform setup. Apple apps using Swift Package Manager need the runtime
 companion for their model family at the same minor version as llamadart. For
-llamadart 0.34.x, use these commands.
+a checkout using llamadart 0.35.x, use these commands.
 
 ```bash
-flutter pub add 'llamadart_llama_cpp_flutter:^0.34.0'
-flutter pub add 'llamadart_litert_lm_flutter:^0.34.0'
+flutter pub add 'llamadart_llama_cpp_flutter:^0.35.0'
+flutter pub add 'llamadart_litert_lm_flutter:^0.35.0'
 ```
 
 Choose the GGUF companion, the LiteRT-LM companion, or both if your app uses

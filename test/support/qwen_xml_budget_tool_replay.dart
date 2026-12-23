@@ -53,6 +53,8 @@ Future<void> expectQwenXmlBudgetToolReplay(LlamaEngine engine) async {
     );
     expect(rendered.format, ChatFormat.qwen3CoderXml.index);
     expect(rendered.thinkingForcedOpen, isTrue);
+    expect(rendered.grammarLazy, isFalse);
+    expect(rendered.grammarTriggers, isEmpty);
     final plan = ChatCompletionRequestPlanner.build(
       backend: engine.backend,
       templateResult: rendered,
@@ -80,20 +82,63 @@ Future<void> expectQwenXmlBudgetToolReplay(LlamaEngine engine) async {
 
     expectToolCall(raw);
     if (choice == ToolChoice.auto) {
-      final fromFormat = await engine
+      final formatBudget = ChatTemplateEngine.resolveThinkingBudget(
+        rendered.format,
+        budget,
+      );
+      final rawLazy = await engine
           .generate(
             prompt,
             params: plan.generationParams.copyWith(
-              thinkingBudget: ChatTemplateEngine.resolveThinkingBudget(
-                rendered.format,
-                budget,
-              ),
+              thinkingBudget: formatBudget,
+              grammarLazy: true,
+              grammarTriggers: const [
+                GenerationGrammarTrigger.typed(
+                  type: GrammarTriggerType.word,
+                  value: '<tool_call>',
+                ),
+              ],
             ),
           )
           .join();
-      expect(fromFormat, raw);
-      expectToolCall(fromFormat);
+      expect(rawLazy, raw);
+      expectToolCall(rawLazy);
+
+      // The doubled opener proves this fixture needs replay. A format-only
+      // budget lacks the planner binding that grants eager replay.
+      final unboundEager = await engine
+          .generate(
+            prompt,
+            params: plan.generationParams.copyWith(
+              thinkingBudget: formatBudget,
+            ),
+          )
+          .join();
+      expect(
+        unboundEager,
+        startsWith('<tool_call>\n<tool_call>\n<function=get_weather>'),
+      );
     }
+
+    final chunks = await engine
+        .create(
+          messages,
+          tools: tools,
+          toolChoice: choice,
+          enableThinking: true,
+          params: sampling.copyWith(
+            thinkingBudget: const ThinkingBudget(maxTokens: 1),
+          ),
+        )
+        .toList();
+    expect(chunks.last.choices.single.finishReason, 'tool_calls');
+    final deltas = chunks.map((chunk) => chunk.choices.single.delta);
+    expect(deltas.map((delta) => delta.content ?? '').join(), isEmpty);
+    final calls = deltas.expand((delta) => delta.toolCalls ?? const []);
+    expect(calls, hasLength(1));
+    final function = calls.single.function!;
+    expect(function.name, 'get_weather');
+    expect(jsonDecode(function.arguments!), {'location': 'Seoul'});
 
     // A structurally valid envelope alone must never produce a tool call.
     final undeclared = raw.replaceFirst('get_weather', 'undeclared');

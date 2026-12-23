@@ -63,12 +63,14 @@ void main() {
       expect(resolveLlamaCppBenchmarkBackend('opencl'), GpuBackend.opencl);
       expect(resolveLlamaCppBenchmarkBackend('hip'), GpuBackend.hip);
       expect(resolveLlamaCppBenchmarkBackend('blas'), GpuBackend.blas);
+      expect(resolveLlamaCppBenchmarkBackend('rpc'), GpuBackend.rpc);
     });
 
     test('labels requested llama.cpp backend in benchmark metrics', () {
       expect(llamaCppBenchmarkBackendLabel(GpuBackend.vulkan), 'Vulkan');
       expect(llamaCppBenchmarkBackendLabel(GpuBackend.metal), 'Metal');
       expect(llamaCppBenchmarkBackendLabel(GpuBackend.cpu), 'CPU');
+      expect(llamaCppBenchmarkBackendLabel(GpuBackend.rpc), 'RPC');
     });
 
     test('normalizes UI backend names from environment values', () {

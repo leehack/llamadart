@@ -1,5 +1,7 @@
 part of 'llama_cpp_service.dart';
 
+final _rerankPlaceholder = RegExp(r'\{query\}|\{document\}');
+
 /// Native query/document classifier scoring on the service's owned context.
 extension NativeReranking on LlamaCppService {
   /// Explicit owning-load path, requiring a real classifier tensor directory.
@@ -195,10 +197,10 @@ extension NativeReranking on LlamaCppService {
     String? template,
   ) {
     if (template != null) {
-      // Match upstream's ordered substitution, including placeholders in inputs.
-      final prompt = template
-          .replaceAll('{query}', query)
-          .replaceAll('{document}', document);
+      final prompt = template.replaceAllMapped(
+        _rerankPlaceholder,
+        (match) => match[0] == '{query}' ? query : document,
+      );
       return _rerankTokenize(vocab, prompt, parseSpecial: true);
     }
     final special = _calls.rerankingSpecialTokens(vocab);

@@ -1,5 +1,13 @@
 # Migration guide
 
+## Using llamadart 0.35
+
+This checkout supports llamadart 0.35.x. Upgrade any installed Apple runtime
+companions to the same minor. Regenerate saved llama.cpp state from the
+original prompt if it was written when automatic flash attention fell back to
+disabled. Direct native loads of incompatible KV layouts report a
+`LlamaStateException` with a KV layout mismatch.
+
 ## Using llamadart 0.32 through 0.34
 
 The adapter in this checkout supports llamadart 0.32.x through 0.34.x. Upgrade

@@ -795,6 +795,12 @@ void main() {
         final settingsCalls = calls(stage);
         failStage(stage);
         addTearDown(() => failStage(0));
+        if (stage == 30) {
+          native.lookupFunction<Void Function(), void Function()>(
+            'fixture_fork_on_failure',
+          )();
+          addTearDown(() => expect(count('release_child'), 0));
+        }
 
         final settingsError = isA<LiteRtLmEngineSettingsException>();
         await expectLater(
@@ -804,6 +810,7 @@ void main() {
         expect(count('npu_preflights'), preflights);
         expect(calls(3), engineCreates);
         expect(count('live'), 0);
+        if (stage == 30) expect(count('child_before_exec'), 1);
         final pendingAfterFailure = pendingTensorMarkers(modelFile).toList();
         await expectLater(
           service.tokenize(handle, 'hello', true),

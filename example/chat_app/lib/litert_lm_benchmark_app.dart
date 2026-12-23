@@ -18,6 +18,7 @@ const _llamaCppBenchmarkBackendNames = <String>{
   'opencl',
   'hip',
   'blas',
+  'rpc',
 };
 const _liteRtLmBenchmarkBackendNames = <String>{'auto', 'cpu', 'gpu', 'npu'};
 
@@ -66,10 +67,11 @@ GpuBackend resolveLlamaCppBenchmarkBackend(
     'opencl' => GpuBackend.opencl,
     'hip' => GpuBackend.hip,
     'blas' => GpuBackend.blas,
+    'rpc' => GpuBackend.rpc,
     _ => throw ArgumentError.value(
       backend,
       'LLAMADART_BACKEND',
-      'Expected auto, cpu, vulkan, metal, cuda, opencl, hip, or blas.',
+      'Expected auto, cpu, vulkan, metal, cuda, opencl, hip, blas, or rpc.',
     ),
   };
 }
@@ -93,6 +95,7 @@ String llamaCppBenchmarkBackendLabel(GpuBackend backend) {
     GpuBackend.opencl => 'OpenCL',
     GpuBackend.hip => 'HIP',
     GpuBackend.blas => 'BLAS',
+    GpuBackend.rpc => 'RPC',
   };
 }
 

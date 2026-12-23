@@ -196,6 +196,9 @@ final class _PosixEntryLock implements ModelCacheEntryLock, Finalizable {
     }
     _released = true;
     _libc.closeOnCollect.detach(this);
+    // A forked child can still hold the open file description until exec,
+    // even with O_CLOEXEC. Unlock it before closing the parent's descriptor.
+    _libc.unlock(_fd);
     _libc.close(_fd);
   }
 }
@@ -265,6 +268,7 @@ final class _PosixLockApi {
 
   static const int _lockExclusive = 2;
   static const int _lockNonBlocking = 4;
+  static const int _lockUnlock = 8;
   static const int _eIntr = 4;
 
   final _Open _open;
@@ -294,6 +298,10 @@ final class _PosixLockApi {
     return error == _eWouldBlock || error == _eIntr
         ? _PosixLockResult.busy
         : _PosixLockResult.unsupported;
+  }
+
+  void unlock(int fd) {
+    while (_flock(fd, _lockUnlock) != 0 && _errnoLocation().value == _eIntr) {}
   }
 
   void close(int fd) {

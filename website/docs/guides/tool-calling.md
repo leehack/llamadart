@@ -702,10 +702,13 @@ these templates. On native LiteRT-LM `v0.21.0-3`+, `ToolChoice.required`
 uses native constraints when the loaded model's processor compiles them for
 the requested tools, as Gemma 4 E2B can. `ToolChoice.auto` uses
 unconstrained decoding. `(await engine.capabilities).supportsConstrainedToolCalling`
-reports whether a canonical single-tool `required` probe succeeds. If the
-request's probe fails, Hermes-style templates (including Qwen3) throw
-`LlamaUnsupportedException` for `required`. Other templates can use their
-rendered-prompt fallback without native enforcement.
+reports whether a canonical single-tool `required` probe succeeds. If native
+LiteRT-LM cannot enforce the request, `ToolChoice.required` throws
+`LlamaUnsupportedException`. The error names the rejected tool declarations.
+When the request contains a quote or line break in a tool or parameter name,
+the error identifies the affected name and parameter path. For a required turn
+with tools, set `parallelToolCalls: false` and end the turn with a user or tool
+result message. A request with no tools can generate a text reply.
 `ToolDefinition.fromJsonSchema` remains unsupported on LiteRT-LM because
 LLGuidance compiles only a parameter subset. See
 [Chat templates and output parsing](./chat-template-and-parsing) for runtime

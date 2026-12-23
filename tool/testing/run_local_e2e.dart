@@ -690,6 +690,7 @@ const _nucleusOptionalDecoderVariables = [
 const Set<String> _dartWebE2eScenarios = {
   'decision-model-web-smoke',
   'web-lazy-grammar',
+  'web-reranking',
   'web-sampler-controls',
   'web-caller-model-source',
   'web-tool-choice-grammar',
@@ -1013,6 +1014,53 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'Qwen3.5 multimodal macOS repro E2E',
         ),
       ],
+    ),
+    LocalE2eScenario(
+      name: 'rpc-offload-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Verify single and split llama.cpp RPC offload on loopback.',
+      requiresDevice: false,
+      stepsBuilder: (context) {
+        final buildDir = p.absolute(
+          context.projectRoot,
+          context.environment['LLAMADART_RPC_BUILD_DIR'] ??
+              '.dart_tool/rpc-smoke',
+        );
+        return [
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: [
+              'tool/testing/build_llama_cpp_rpc_smoke.sh',
+              context.environment['LLAMADART_LLAMA_CPP_SRC'] ?? '',
+              buildDir,
+            ],
+            description: 'Build the pinned RPC module and CPU worker',
+          ),
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '-p',
+              'vm',
+              '--reporter',
+              'expanded',
+              '--run-skipped',
+              '-t',
+              'local-only',
+              'test/e2e/backends/llama_cpp_rpc_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_RPC_BUILD_DIR': buildDir,
+              if (context.modelPath != null)
+                'LLAMADART_RPC_MODEL': context.modelPath!,
+            },
+            isolateSystemTemp: true,
+            description: 'Verify worker traffic and greedy output parity',
+          ),
+        ];
+      },
     ),
     LocalE2eScenario(
       name: 'gguf-stop-sequences',
@@ -2187,6 +2235,58 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/backends/decision_engine_web_e2e_test.dart',
           ],
           description: 'Web decision model real-model parity smoke',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-reranking',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Check public Web CPU Wasm reranking against the pinned F32 oracle '
+          'and exercise WebGPU and old-asset refusal.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        if (context.environment['LLAMADART_WEB_RERANK_LOCAL_BRIDGE'] != '1')
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'bash',
+            arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+            environment: {
+              'WEBGPU_BRIDGE_OUT_DIR':
+                  '${context.projectRoot}/build/web_reranking/bridge',
+            },
+            description: 'Fetch pinned Web reranking assets',
+          ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'bash',
+          arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+          environment: {
+            'WEBGPU_BRIDGE_ASSETS_TAG': File(
+              '${context.projectRoot}/test/fixtures/web_reranking/legacy_assets_tag.txt',
+            ).readAsStringSync().trim(),
+            'WEBGPU_BRIDGE_OUT_DIR':
+                '${context.projectRoot}/build/web_reranking/legacy',
+          },
+          description: 'Fetch assets for the legacy reranking refusal control',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            '-j',
+            '1',
+            '-r',
+            'expanded',
+            'test/e2e/webgpu/reranking_e2e_test.dart',
+          ],
+          description: 'Compare CPU Wasm scores and exercise runtime refusals',
         ),
       ],
     ),
@@ -3649,7 +3749,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'LITERT_LM_MODEL': context.modelPath ?? '',
             'LITERT_LM_BACKEND': context.backend,
           },
-          description: 'Probe-gated native tool-call constraints and fallback',
+          description: 'Probe-gated native tool-call constraints and refusals',
         ),
       ],
     ),

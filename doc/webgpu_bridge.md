@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.114`.
+Default pinned tag in the example is `v0.1.115`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.114 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.115 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.114';
+  window.__llamadartBridgeAssetsTag = 'v0.1.115';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0-2`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.114` differs from the native runtime tag
-`v1.2.0-2`. Provenance for this immutable consumer artifact: release `490245086`,
-tag commit `3e4db73c87be4bccb44e748d2d950d19161a02f5`, bridge source
-`78438aa4ff26270eac9e3a39a8fd5ff939ceaf3c`, and manifest SHA-256
-`77dfdd45c2a784f1c3aa95728d4f4fa4131d90c0b655332fc4cd253f91aad72a`.
+even though the bridge asset tag `v0.1.115` differs from the native runtime tag
+`v1.2.0-2`. Provenance for this immutable consumer artifact: release `493462234`,
+tag commit `3ae9c61a0ba4fe05d8d1d324a813c551d9bec05a`, bridge source
+`6d4b7a7acaad828261d52a922b0fce7d4ddc8ad1`, and manifest SHA-256
+`b2724a4a62801dca54d15e463d9c50220b50aa017e05d73cb49fd525df6f6fe8`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -375,6 +375,9 @@ physical playback, intelligibility or speaker-reference fidelity.
   tool calls), and throws
   `LlamaUnsupportedException` for that combination on assets without the flag.
   Every other request omits `pauseGrammar` and is unchanged.
+- `v0.1.115+`: CPU Wasm reranking (API version 1), including explicit RANK
+  context selection and direct/worker scoring. The Wasm tokenizer accepts
+  GGUF vocabularies with unmapped characters, including Jina reranker GGUFs.
 
 ### Media embeddings
 
@@ -408,6 +411,27 @@ Repeated media batches are also qualified on wasm32 from `v0.1.76`, which
 removes the projector copy behind the earlier abort (measured on the pinned assets);
 memory64 stays recommended for headroom. See
 [multimodal embedding qualification](multimodal_embeddings_web.md).
+
+### Reranking
+
+`getRerankingCapabilities()` reports API version 1, classifier labels in output
+order, the maximum token count per complete pair and the allocated sequence
+slots. All three reranking methods and a valid response are required. Missing
+or incompatible facade, worker or core assets report the minimum bridge version.
+
+An already rank-pooled model can be scored directly. `createRerankingContext()`
+can replace the context after verifying the classifier head. This discards
+the previous context and its cached state. The bridge remembers the RANK
+context selection when it restores a worker model. A call to `rerank` clears
+context memory and the cached prompt, so the next compatible completion
+evaluates its prompt again. Use the same pooling and context settings when
+saving and restoring state. The state identity omits pooling.
+
+The shipped Web bridge supports reranking on CPU Wasm. A loaded WebGPU model
+reports `GPU_DISABLED`; reload it with `gpuLayers: 0`. The request preflights
+every complete pair and rejects an individual query or document over 512 KiB
+of UTF-8. The bridge checks cancellation between inference passes, and Dart
+discards scores from a cancelled operation. Await settlement before reuse.
 
 ### Model load cancellation
 
@@ -702,6 +726,8 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `stateSaveFile(path, tokens)`
 - `stateLoadFile(path, tokenCapacity)`
 - `getStateIdentity()` (assets v0.1.103+)
+- `getRerankingCapabilities()`, `createRerankingContext()` and
+  `rerank(query, documents)` (API version 1, assets v0.1.115+)
 - `getEmbeddingCapabilities()` (API version 1, assets v0.1.64+)
 - `embed(input, { normalize })` (string or ordered content parts)
 - `embedBatch(inputs, { normalize })`
@@ -896,6 +922,14 @@ and the `v0.1.103+` state identity across model reloads in both runtimes.
   [Safari compatibility](#safari-compatibility).
 
 ## Request errors
+
+Reranking version skew and unsupported models, contexts or GPU execution
+surface as `LlamaUnsupportedException`. Invalid input maps to
+`LlamaArgumentException`, and a failed RANK context switch maps to
+`LlamaContextException`. The `RERANKING_INPUT_TOO_LARGE` code becomes
+`LlamaInferenceException` with the pair index, token count and capacity when
+present, or the 512 KiB UTF-8 limit otherwise. Cancellation and inference
+failures also surface as `LlamaInferenceException`.
 
 With assets v0.1.92+, bridge `ModelStagingError` codes `MODEL_STAGING_UNSUPPORTED` and
 `MODEL_TENSOR_SIZE_LIMIT_EXCEEDED` map to `LlamaUnsupportedException`.

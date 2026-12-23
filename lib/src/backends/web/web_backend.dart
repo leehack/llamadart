@@ -15,6 +15,7 @@ import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/next_token_scores.dart';
+import '../../core/models/inference/reranking.dart';
 import '../../core/models/inference/state_identity.dart';
 import '../../core/models/model_format.dart';
 import '../../core/models/model_load_options.dart';
@@ -61,6 +62,7 @@ class WebAutoBackend
         BackendTextToSpeech,
         BackendTextToSpeechModelSupport,
         BackendDecision,
+        BackendReranking,
         BackendGenerationCapabilitiesSupport,
         BackendGenerationUsageReporting,
         BackendTokenLogprobsReporting,
@@ -635,6 +637,60 @@ class WebAutoBackend
       return (delegate as BackendDecision).decisionHeadFree(headHandle);
     }
     return Future<void>.value();
+  }
+
+  static const _rerankingUnsupported =
+      'Web reranking requires llama.cpp and a rank-pooled GGUF model. '
+      'LiteRT-LM does not support reranking.';
+
+  @override
+  Future<int> createRerankingContext(
+    int modelHandle,
+    ModelParams params,
+  ) async {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendReranking) {
+      throw LlamaUnsupportedException(_rerankingUnsupported);
+    }
+    return (delegate as BackendReranking).createRerankingContext(
+      modelHandle,
+      params,
+    );
+  }
+
+  @override
+  Future<LlamaRerankingCapabilities> getRerankingCapabilities(
+    int contextHandle,
+  ) async {
+    final delegate = _delegate;
+    if (delegate is! BackendReranking) {
+      return LlamaRerankingCapabilities(
+        isSupported: false,
+        unsupportedReason: delegate == null
+            ? 'Load a reranker model first.'
+            : _rerankingUnsupported,
+      );
+    }
+    return (delegate as BackendReranking).getRerankingCapabilities(
+      contextHandle,
+    );
+  }
+
+  @override
+  Future<BackendRerankingOutput> rerank(
+    int contextHandle,
+    String query,
+    List<String> documents,
+  ) async {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendReranking) {
+      throw LlamaUnsupportedException(_rerankingUnsupported);
+    }
+    return (delegate as BackendReranking).rerank(
+      contextHandle,
+      query,
+      documents,
+    );
   }
 
   @override

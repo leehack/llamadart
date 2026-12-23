@@ -26,18 +26,23 @@ modalities and speculative strategies before offering them.
   `await LlamaReranker.load(model, params: ...)`. The owning loader verifies a
   classifier tensor/count before selecting RANK for BERT/Jina files missing
   rank metadata; it rejects LoRA/projector inputs. `dispose()` frees an owned
-  engine and leaves a borrowed one alive. Probe `await reranker.capabilities`; only native
-  llama.cpp is supported, and ordinary embeddings/chat models are rejected.
+  engine and leaves a borrowed one alive. Probe `await reranker.capabilities`.
+  Native llama.cpp and Web CPU Wasm support compatible GGUF classifiers. On Web
+  use bridge assets v0.1.115+ and `gpuLayers: 0`; older assets and WebGPU
+  execution throw `LlamaUnsupportedException`. Each query or document must
+  fit in 512 KiB of UTF-8 on Web.
   Call `reranker.rerank(query, documents, topN: 5)` and use each result's original
   `index` to select the candidate. All native class scores and nullable labels
   are retained. Default `scoreIndex: 0` matches llama-server; explicitly select
   another label's index if needed. Never infer a positive class or normalize:
   Qwen3 returns probabilities while other rerankers can return raw scores.
+  A named rerank template expands placeholders once. Literal `{query}` and
+  `{document}` text inside either input is preserved.
   Complete framed pairs must fit the probed context/batch/micro-batch limit;
   overflow rejects the whole request before inference. Increase those load
   limits to fit input and set `maxParallelSequences` above one for independent
   sequence batching. `topN` does not reduce scoring compute. Cancellation via
-  `reranker.cancel()` affects the borrowed engine and waits for a native pass;
+  `reranker.cancel()` affects the borrowed engine and waits for the current pass;
   await operations before model changes, then dispose the owning helper or
   the caller-owned engine.
 
@@ -145,7 +150,7 @@ modalities and speculative strategies before offering them.
 - Rank-pooled reranker GGUFs (such as Qwen3-Reranker) produce classifier
   scores, not embeddings; `embed`/`embedBatch` throw
   `LlamaUnsupportedException` for them, as do encoder-decoder models such as
-  T5. On Web, rerankers throw it too.
+  T5 on native. For rerankers, use `LlamaReranker`.
 - Web embeddings need llama.cpp bridge assets with the embedding API (the
   pinned ones have it). When older assets lack it, calls throw
   `LlamaUnsupportedException`. Web throws

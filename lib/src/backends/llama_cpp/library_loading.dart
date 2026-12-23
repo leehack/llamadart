@@ -1532,6 +1532,14 @@ extension _LlamaCppLibraryLoading on LlamaCppService {
     );
   }
 
+  Pointer<Char> _ggmlBackendDevDescription(ggml_backend_dev_t dev) {
+    return _ggmlRegistryFallbackOr<Pointer<Char>>(
+      nullptr,
+      () => ggml_backend_dev_description(dev),
+      () => _ggmlBackendDevDescriptionFallback?.call(dev),
+    );
+  }
+
   ggml_backend_reg_t _ggmlBackendDevBackendReg(ggml_backend_dev_t dev) {
     return _ggmlRegistryFallbackOr<ggml_backend_reg_t>(
       nullptr,
