@@ -456,16 +456,15 @@ final class LlamaCppHexagonResolver {
     }
 
     var registeredDir = _registeredHexagonSkeletonDir;
+    var alreadyRegistered = registeredDir != null;
+    final getEnv = _getEnv ?? _defaultGetEnv;
     if (registeredDir == null) {
-      // Another isolate (e.g., probe vs worker) may have loaded libggml-hexagon
-      // earlier in this OS process; read process env if HTP is already registered.
-      final alreadyRegistered =
+      alreadyRegistered =
           (_isHtp0Registered ??
           () => (_findHtp0Device ?? _defaultFindHtp0Device)() != null)();
       if (alreadyRegistered) {
-        final getEnv = _getEnv ?? _defaultGetEnv;
-        final existingEnv =
-            getEnv('GGML_HEXAGON_LIBHTP_DIR') ?? getEnv('ADSP_LIBRARY_PATH');
+        // Other libraries can reorder or replace the shared ADSP search path.
+        final existingEnv = getEnv('GGML_HEXAGON_LIBHTP_DIR');
         if (existingEnv != null && existingEnv.isNotEmpty) {
           try {
             registeredDir =
@@ -479,24 +478,35 @@ final class LlamaCppHexagonResolver {
       }
     }
 
-    if (registeredDir != null && registeredDir != canonicalDir) {
+    if (alreadyRegistered && registeredDir != canonicalDir) {
       return LlamaCppHexagonResolution(
         report: LlamaCppHexagonReport(
           status: LlamaCppHexagonStatus.reinitializationRequired,
           verifiedSkeletons: verifiedSkeletons,
           hasHostModule: true,
           hasFastRpc: true,
-          unsupportedReason:
-              'Qualcomm Hexagon HTP is already initialized in this process for '
-              'a different skeleton directory. Restart the process to switch '
-              'directories.',
+          unsupportedReason: registeredDir == null
+              ? 'Qualcomm Hexagon HTP is already initialized, but llamadart '
+                    'cannot verify its skeleton directory. Restart the process '
+                    'to initialize Hexagon with the requested directory.'
+              : 'Qualcomm Hexagon HTP is already initialized in this process '
+                    'for a different skeleton directory. Restart the process '
+                    'to switch directories.',
         ),
       );
     }
 
     if (registeredDir == null) {
+      final existingEntries =
+          getEnv('ADSP_LIBRARY_PATH')?.split(';') ?? const <String>[];
+      final searchPath = [
+        canonicalDir,
+        ...existingEntries.where(
+          (entry) => entry.isNotEmpty && entry != canonicalDir,
+        ),
+      ].join(';');
       final setEnv = _setEnv ?? _defaultSetEnv;
-      if (setEnv('ADSP_LIBRARY_PATH', canonicalDir, 1) != 0 ||
+      if (setEnv('ADSP_LIBRARY_PATH', searchPath, 1) != 0 ||
           setEnv('GGML_HEXAGON_LIBHTP_DIR', canonicalDir, 1) != 0) {
         return _sessionFailedReport(
           'Failed to configure ADSP_LIBRARY_PATH and GGML_HEXAGON_LIBHTP_DIR '

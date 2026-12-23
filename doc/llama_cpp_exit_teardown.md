@@ -638,9 +638,14 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
 
 On Android arm64, `LlamaCppHexagonResolver` opens a short-lived `HTP0` backend
 session (`llama_dart_ggml_backend_dev_init`) only after verifying host
-`libggml-hexagon.so`, `libcdsprpc.so`, and extracted DSP skeletons, setting
-`ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR`, and calling
-`ggml_backend_load`. When non-null, the returned `ggml_backend_t` is registered
+`libggml-hexagon.so`, `libcdsprpc.so`, and extracted DSP skeletons. Before
+`ggml_backend_load`, it puts the canonical skeleton directory first in the
+semicolon-separated `ADSP_LIBRARY_PATH`, preserving other non-empty entries in
+order, and sets `GGML_HEXAGON_LIBHTP_DIR` to the skeleton directory alone.
+Across isolates, a registered HTP0 requires a matching
+`GGML_HEXAGON_LIBHTP_DIR` when the isolate has no registration record. The
+shared search path can change after registration and cannot identify the
+loaded directory. When non-null, the returned `ggml_backend_t` is registered
 with `llama_dart_exit_track(..., exitStageValue(ShutdownStage.backend))` and
 released in `finally` via `llama_dart_exit_free`, while `libcdsprpc.so` is
 closed in `finally` before returning. The startup rollback patch included in
