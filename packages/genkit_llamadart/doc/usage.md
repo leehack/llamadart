@@ -546,7 +546,9 @@ When generation reports a runtime failure, the printed exception uses a
 sanitized message. Read the original exception through
 `response.cause` and `LlamaDartErrorCause.exception` for a local diagnostic or
 a specific subtype. Use a trusted local logger that redacts credentials and
-sensitive paths.
+sensitive paths. The standalone chat example and DartPad playground read this
+cause at their local entry points. Pass the sanitized exception across Genkit
+flow and tool boundaries.
 
 ```dart
 import 'package:genkit/genkit.dart';

@@ -19,10 +19,11 @@ const _token = 'fixture-token-5821';
 enum _Surface { flow, model, embedder, scorer }
 
 void main() {
+  late FakeRuntime runtime;
   late LlamaDartPlugin plugin;
   late genkit.Genkit ai;
   setUp(() {
-    final runtime = FakeRuntime()
+    runtime = FakeRuntime()
       ..initializeError = llama.LlamaUnsupportedException(
         'ModelParams.loras adapter $_privatePath?token=$_token is unsupported.',
       );
@@ -39,36 +40,46 @@ void main() {
   });
 
   for (final streaming in [false, true]) {
-    for (final surface in _Surface.values) {
-      test(
-        '${surface.name} redacts HTTP failures (streaming: $streaming)',
-        () async {
-          final (action, input) = await _requestFor(surface, ai, plugin);
-          final response = await actionHandler(action)(
-            GenkitHttpRequest(
-              method: 'POST',
-              path: '/test',
-              headers: {if (streaming) 'accept': 'text/event-stream'},
-              body: Stream.value(utf8.encode(jsonEncode({'data': input}))),
-            ),
-          );
-          final body = await utf8.decodeStream(response.body);
-          expect(response.statusCode, streaming ? 200 : 501);
-          expect(body, isNot(contains(_privatePath)));
-          expect(body, isNot(contains(_token)));
-          final Object? payload;
-          if (streaming) {
-            final frame = body.trim().split('\n\n').last;
-            expect(frame, startsWith('data: '));
-            payload =
-                (jsonDecode(frame.substring('data: '.length)) as Map)['error'];
-          } else {
-            payload = jsonDecode(body);
-          }
-          expect(payload, containsPair('status', 'UNIMPLEMENTED'));
-          expect(payload, containsPair('code', 501));
-        },
-      );
+    for (final unsupported in [false, true]) {
+      final code = unsupported ? 501 : 500;
+      final status = unsupported ? 'UNIMPLEMENTED' : 'UNKNOWN';
+      for (final surface in _Surface.values) {
+        test(
+          '${surface.name} redacts $status HTTP failures (streaming: $streaming)',
+          () async {
+            if (!unsupported) {
+              runtime.initializeError = llama.LlamaModelException(
+                'Cannot load $_privatePath?token=$_token.',
+              );
+            }
+            final (action, input) = await _requestFor(surface, ai, plugin);
+            final response = await actionHandler(action)(
+              GenkitHttpRequest(
+                method: 'POST',
+                path: '/test',
+                headers: {if (streaming) 'accept': 'text/event-stream'},
+                body: Stream.value(utf8.encode(jsonEncode({'data': input}))),
+              ),
+            );
+            final body = await utf8.decodeStream(response.body);
+            expect(response.statusCode, streaming ? 200 : code);
+            expect(body, isNot(contains(_privatePath)));
+            expect(body, isNot(contains(_token)));
+            final Object? payload;
+            if (streaming) {
+              final frame = body.trim().split('\n\n').last;
+              expect(frame, startsWith('data: '));
+              payload =
+                  (jsonDecode(frame.substring('data: '.length))
+                      as Map)['error'];
+            } else {
+              payload = jsonDecode(body);
+            }
+            expect(payload, containsPair('status', status));
+            expect(payload, containsPair('code', code));
+          },
+        );
+      }
     }
   }
 }

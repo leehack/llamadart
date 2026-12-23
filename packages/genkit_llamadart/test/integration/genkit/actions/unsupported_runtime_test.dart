@@ -51,7 +51,7 @@ void main() {
           expect(result.finishReason, genkit.FinishReason.failed);
           expect(
             result.error?.status,
-            unsupported ? 'UNIMPLEMENTED' : 'INTERNAL',
+            unsupported ? 'UNIMPLEMENTED' : 'UNKNOWN',
           );
           final failure = result.cause! as genkit.GenkitException;
           expect(failure.cause, _causeOf(error));
@@ -145,6 +145,46 @@ void main() {
         ),
       );
     });
+  }
+
+  for (final (modalityProbe, message) in [
+    (false, 'LlamaRuntimeCapabilityProvider'),
+    (true, 'Unable to verify embedding modalities.'),
+  ]) {
+    test(
+      'sanitized state probe retains its diagnostic (modality: $modalityProbe)',
+      () async {
+        final runtime = FakeEmbeddingRuntime();
+        final error = StateError('/private/model?token=SECRET');
+        if (modalityProbe) {
+          runtime.probeError = error;
+        } else {
+          runtime.capabilityError = error;
+        }
+        await expectLater(
+          testEmbedderAction(runtime: runtime)(embedding),
+          throwsA(
+            isA<genkit.GenkitException>()
+                .having(
+                  (failure) => failure.status,
+                  'status',
+                  genkit.StatusCode.unknown,
+                )
+                .having(
+                  (failure) => failure.message,
+                  'safe diagnostic',
+                  contains(message),
+                )
+                .having((failure) => failure.cause, 'cause', isNull)
+                .having(
+                  (failure) => failure.toString(),
+                  'redaction',
+                  isNot(contains('SECRET')),
+                ),
+          ),
+        );
+      },
+    );
   }
 
   for (final modalityProbe in [false, true]) {

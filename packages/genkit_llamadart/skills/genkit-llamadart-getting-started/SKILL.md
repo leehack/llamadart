@@ -79,7 +79,8 @@ description: >-
   yields `FinishReason.aborted`. Check `finishReason`, then read
   `response.error` / `response.cause`, before using `text` or `output`.
   Runtime failures from actions report sanitized `UNIMPLEMENTED` or
-  `INTERNAL` errors. For local debugging, read the original exception from
+  `UNKNOWN` errors. Genkit's default `retry()` policy skips both.
+  For local debugging, read the original exception from
   `LlamaDartErrorCause.exception` on `GenkitException.cause`. See
   [diagnosing runtime refusals](../../doc/usage.md#diagnosing-runtime-refusals).
 - `warmUp()` rethrows the original runtime exception. Catch

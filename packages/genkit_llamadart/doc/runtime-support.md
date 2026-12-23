@@ -47,18 +47,29 @@ features fail with `UNIMPLEMENTED`; an unready runtime fails with
 `LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
 With `ai.generate()` or `generateStream().onResult`, check
 `finishReason: failed` and `error.status`. Model, embedder and next-token
-scoring actions report unsupported core errors as `UNIMPLEMENTED` and other
-core failures as `INTERNAL`, with a sanitized message and string form. The
-exception in `response.cause` or thrown by a direct call also matches the
-applicable core exception type. The final `LlamaModelUnloadedException`
-passes through with its fixed diagnostic.
+scoring actions report wrapped core errors as `UNIMPLEMENTED` for unsupported
+operations and `UNKNOWN` (HTTP 500) for other failures, with sanitized messages.
+Genkit's default `retry()` policy skips `UNKNOWN`. Add `StatusCode.unknown` to
+`retry(statuses: ...)` to opt in. The final `LlamaModelUnloadedException` passes
+through with its fixed diagnostic.
 
 When a raw runtime diagnostic is retained, `GenkitException.cause` is a
 `LlamaDartErrorCause`. Its string form is sanitized for Genkit custom-agent
 and prompt-agent replies, snapshots and telemetry. Read `cause.exception`
-locally for the original message or a newer or custom subtype. The original
+locally for the original message or subtype. genkit_llamadart 3.21.0 allows
+direct catches for `LlamaOpenVinoUnsupportedException`,
+`LlamaSpeculativeDecodingUnsupportedException` and other newer core subtypes.
+For wrapped errors, catch a supported parent and match the exact subtype on
+`LlamaDartErrorCause.exception` through `GenkitException.cause`. The original
 stack is available on `GenkitException.stackTrace`. See
 [diagnosing runtime refusals](usage.md#diagnosing-runtime-refusals).
+
+This action redaction applies only to `LlamaException`s. If a custom runtime
+throws another error such as `StateError`, `FileSystemException` or
+`ArgumentError`, Genkit can include the original text in agent replies.
+A runtime's own `GenkitException` with a raw cause can expose that cause in
+custom-agent replies too. Sanitize those exceptions before they leave the
+runtime.
 
 With genkit_llamadart 3.21.0, catch `LlamaException` inside a
 `defineCustomAgent` turn and throw a fresh `GenkitException` with a fixed

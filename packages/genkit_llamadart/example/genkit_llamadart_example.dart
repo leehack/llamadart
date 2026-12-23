@@ -30,7 +30,13 @@ Future<void> main(List<String> args) async {
     );
     if (response.finishReason == FinishReason.failed ||
         response.finishReason == FinishReason.aborted) {
-      throw response.cause ?? StateError('Generation did not complete.');
+      final cause = response.cause;
+      if (cause case GenkitException(
+        cause: LlamaDartErrorCause(:final exception),
+      )) {
+        throw exception;
+      }
+      throw cause ?? StateError('Generation did not complete.');
     }
     print(response.text);
   } finally {

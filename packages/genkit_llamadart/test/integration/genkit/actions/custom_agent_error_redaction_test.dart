@@ -15,6 +15,7 @@ import 'package:genkit/src/o11y/direct_http_instrumentation.dart';
 import 'package:genkit/src/o11y/instrumentation.dart' show resetInstrumentation;
 import 'package:genkit/src/o11y/telemetry/span_data.dart';
 import 'package:genkit/telemetry.dart';
+import 'package:genkit_llamadart/experimental.dart';
 import 'package:genkit_llamadart/genkit_llamadart.dart';
 import 'package:genkit_otel/genkit_otel.dart';
 import 'package:llamadart/llamadart.dart' as llama;
@@ -37,6 +38,11 @@ void main() {
       if (unsupported && (route == _Route.tool || route == _Route.prompt)) {
         continue;
       }
+      final status = switch (route) {
+        _Route.tool => 'INTERNAL',
+        _ when unsupported => 'UNIMPLEMENTED',
+        _ => 'UNKNOWN',
+      };
       for (final transport in _Transport.values) {
         final name =
             '${route.name}, unsupported=$unsupported, ${transport.name}';
@@ -47,7 +53,7 @@ void main() {
             transport,
             checkWire: true,
           );
-          _expectError(output.error, unsupported);
+          _expectError(output.error, status);
         });
         test('$name saved snapshot', () async {
           final fixture = _setup(route, _error(route, unsupported));
@@ -56,7 +62,7 @@ void main() {
             snapshotId: output.snapshotId!,
           );
           _expectRedacted(jsonEncode(snapshot!.toJson()), 'saved snapshot');
-          _expectError(snapshot.error, unsupported);
+          _expectError(snapshot.error, status);
         });
         test('$name snapshot HTTP', () async {
           final fixture = _setup(route, _error(route, unsupported));
@@ -66,7 +72,7 @@ void main() {
           final result = await _request(router, '/agent/getSnapshot', {
             'snapshotId': output.snapshotId!,
           }, _Transport.http);
-          _expectError(SessionSnapshot.fromJson(result).error, unsupported);
+          _expectError(SessionSnapshot.fromJson(result).error, status);
         });
       }
     }
@@ -165,6 +171,62 @@ void main() {
       );
     }
   }
+
+  test('bidi telemetry redacts failures in the inner model span', () async {
+    final sink = _TelemetryCapture();
+    resetInstrumentation();
+    configureInstrumentation(
+      DirectHttpInstrumentation(sink, captureLogs: false),
+    );
+    final runtime = FakeRuntime()
+      ..capabilitySnapshot = const llama.LlamaEngineCapabilities(
+        isSupported: true,
+        runtime: llama.LlamaRuntime.llamaCpp,
+        supportsMultiTurnChat: true,
+      )
+      ..createError = llama.LlamaInferenceException(_diagnostic);
+    final plugin = LlamaDartBidiPlugin(
+      models: const [
+        LlamaModelDefinition(name: 'local', modelPath: '/unused.gguf'),
+      ],
+      runtimeFactory: () => runtime,
+    );
+    final ai = Genkit(plugins: [plugin], isDevEnv: false);
+    addTearDown(() async {
+      await plugin.dispose();
+      await ai.shutdown();
+      resetInstrumentation();
+    });
+
+    final session = await ai.generateBidi(model: 'llamadart-bidi/local');
+    try {
+      final failed = expectLater(
+        session.stream.toList(),
+        throwsA(
+          isA<GenkitException>().having(
+            (error) => error.status,
+            'session status',
+            StatusCode.dataLoss,
+          ),
+        ),
+      );
+      session.send('hello');
+      await failed;
+    } finally {
+      await session.close();
+    }
+    final modelSpan = sink.spans.singleWhere(
+      (span) =>
+          span.endTimeUnixNano != 0 &&
+          span.attributes['genkit:type'] == 'model',
+    );
+    expect(modelSpan.status.code, GenkitStatusCode.error);
+    _expectRedacted(
+      jsonEncode(encodeResourceSpans([modelSpan])),
+      modelSpan.name,
+    );
+    expect(modelSpan.status.message, contains('UNKNOWN'));
+  });
 
   group('typed action errors', () {
     void check<T extends llama.LlamaException>(
@@ -449,10 +511,10 @@ Future<void> _traceAgentActions(bool unsupported) async {
   }
 }
 
-void _expectError(AgentErrorInfo? error, bool unsupported) {
+void _expectError(AgentErrorInfo? error, String status) {
   expect(error, isNotNull);
   _expectRedacted(jsonEncode(error!.toJson()), 'agent error');
-  expect(error.status, unsupported ? 'UNIMPLEMENTED' : 'INTERNAL');
+  expect(error.status, status);
 }
 
 void _expectRedacted(String rendered, String location) {

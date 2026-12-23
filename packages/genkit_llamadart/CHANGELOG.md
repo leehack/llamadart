@@ -1,7 +1,7 @@
 ## Unreleased
 
-- Redact llamadart runtime errors from model, embedder and scoring actions in Genkit replies, agent snapshots and telemetry. The adapter reports unsupported operations as `UNIMPLEMENTED` and other runtime failures as `INTERNAL`.
-- Wrapped errors match `GenkitException` and the applicable core exception type. An `on GenkitException` clause listed before `on LlamaException` now catches them first. Read the original diagnostic or subtype through `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up rethrows the original exception.
+- Redact llamadart runtime errors from model, embedder and scoring actions in Genkit replies, agent snapshots and telemetry. The adapter reports unsupported operations as `UNIMPLEMENTED` and other wrapped runtime failures as `UNKNOWN` (HTTP 500), which Genkit's default `retry()` policy skips.
+- Wrapped errors match `GenkitException` and the applicable core exception type. An `on GenkitException` clause listed before `on LlamaException` now catches them first. Exact catches for `LlamaOpenVinoUnsupportedException`, `LlamaSpeculativeDecodingUnsupportedException` and other subtypes added after llamadart 0.21.0 stop matching the wrapper. Catch a supported parent and read the original diagnostic and subtype from `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up rethrows the original exception.
 
 ## 3.21.0 - 2026-12-23
 

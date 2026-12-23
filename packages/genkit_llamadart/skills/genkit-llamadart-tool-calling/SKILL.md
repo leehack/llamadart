@@ -69,7 +69,9 @@ description: >-
   `FinishReason.failed`; exhausting `maxTurns` or a cancel yields
   `FinishReason.aborted`. Check `finishReason` before using `response.text`.
 - Adapter action errors sanitize core diagnostics in agent replies, snapshots
-  and telemetry. In process, read the original exception from
+  and telemetry. Wrapped runtime failures use `UNIMPLEMENTED` or `UNKNOWN`,
+  which Genkit's default `retry()` policy skips. In process, read the original
+  exception from
   `LlamaDartErrorCause.exception` on `GenkitException.cause`.
   Catch `LlamaException` from direct Dart APIs inside tools and custom-agent
   turns and throw a fresh `GenkitException` with a fixed message and no cause

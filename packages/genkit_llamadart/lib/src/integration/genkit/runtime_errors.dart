@@ -24,7 +24,7 @@ Future<T> mapRuntimeErrors<T>(
       if (error is llama.LlamaUnsupportedException) {
         throw RuntimeUnsupportedError(redactedMessage);
       }
-      throw _SafeRuntimeError(_failed, status: genkit.StatusCode.internal);
+      throw _SafeRuntimeError(_failed, status: genkit.StatusCode.unknown);
     }
     throw _wrapRuntimeException(error, stackTrace);
   }
@@ -95,13 +95,13 @@ base class _ReportedLlamaError<T extends llama.LlamaException>
   _ReportedLlamaError(this._original, StackTrace stack)
     : super(
         _failed,
-        status: genkit.StatusCode.internal,
+        status: genkit.StatusCode.unknown,
         cause: LlamaDartErrorCause(_original, summary: _failed),
         stackTrace: stack,
       );
 
   _ReportedLlamaError.sanitized(this._original)
-    : super(_original.message, status: genkit.StatusCode.internal);
+    : super(_original.message, status: genkit.StatusCode.unknown);
 
   final T _original;
 }
