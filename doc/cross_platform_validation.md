@@ -3752,7 +3752,10 @@ An unavailable tool blocks model preparation.
 
 The fixture contains two seconds of synthetic video. Two and eight sampled
 frames account for the respective token budgets. A missing frame costs 86
-tokens at the locked dimensions, far beyond the boundary tolerance.
+tokens at the locked dimensions, so a tolerance of two tokens cannot hide it.
+Reversed frame order, a clip made entirely of copies of the last frame, and
+damage confined to the final frame can all pass these checks.
+
 Each case has a 180-second deadline. [#3350](https://github.com/leehack/llamadart/issues/3350)
 tracks host receipts. Missing-tool refusals and in-decode cancellation use
 the [native video qualification](https://github.com/leehack/llamadart/pull/3349).

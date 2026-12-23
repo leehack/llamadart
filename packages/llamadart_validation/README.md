@@ -470,9 +470,13 @@ have equal prompt token counts. The text-only control answers MISSING.
 `Y02.video_sampling` checks the prompt token budget at each rate, confirms the
 later color at 4 fps, and requires the typed error from a one-frame cap.
 
+Reversed frame order, a clip made entirely of copies of the last frame, and
+damage confined to the final frame can all pass these checks.
+
 The later-frame pack qualified with sealed, real-model runs on macOS arm64,
-Linux x64, Linux arm64 and Windows x64 at `c3c7db24c`. Qualification is
-tracked in [#3350](https://github.com/leehack/llamadart/issues/3350).
+Linux x64, Linux arm64 and Windows x64 at `c3c7db24c`. See the receipt
+fingerprints in [PR #3357](https://github.com/leehack/llamadart/pull/3357)
+and the acceptance criteria in [#3350](https://github.com/leehack/llamadart/issues/3350).
 
 The earlier
 [`desktop-video-smoke` qualification](https://github.com/leehack/llamadart/pull/3349)

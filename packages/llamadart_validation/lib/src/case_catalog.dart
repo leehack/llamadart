@@ -1745,8 +1745,9 @@ const desktopVideoFixture = <String, Object>{
   'case_timeout_ms': 180000,
   'low_extra_prompt_tokens': 183,
   'high_extra_prompt_tokens': 699,
-  // One frame contributes 86 tokens at this resolution. Allow for a two-token
-  // boundary difference while requiring the requested frame count.
+  // All four hosts counted exactly 42, 225 and 741 prompt tokens for text
+  // alone, 1 fps and 4 fps. One frame costs 86 tokens, so ±2 cannot hide a
+  // missing frame.
   'prompt_token_tolerance': 2,
 };
 

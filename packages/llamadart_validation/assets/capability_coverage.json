@@ -87,7 +87,7 @@
     },
     {
       "id": "desktop_video",
-      "notes": "The later-frame pack qualified on macOS arm64, Linux x64/arm64 and Windows x64 at c3c7db24c. Qualification is tracked in https://github.com/leehack/llamadart/issues/3350. The earlier desktop-video-smoke passed on macOS arm64, Linux arm64 and Windows x64 in https://github.com/leehack/llamadart/pull/3349. Missing-tool refusals and in-decode cancellation remain covered by native tests and host qualification. Android, iOS and Web have no video profile.",
+      "notes": "The later-frame pack qualified on macOS arm64, Linux x64/arm64 and Windows x64 at c3c7db24c. See https://github.com/leehack/llamadart/pull/3357 for receipt fingerprints and https://github.com/leehack/llamadart/issues/3350 for the acceptance criteria. The earlier desktop-video-smoke passed on macOS arm64, Linux arm64 and Windows x64 in https://github.com/leehack/llamadart/pull/3349. Missing-tool refusals and in-decode cancellation remain covered by native tests and host qualification. Android, iOS and Web have no video profile.",
       "cases": [
         "Y01.video_parity",
         "Y02.video_sampling"
