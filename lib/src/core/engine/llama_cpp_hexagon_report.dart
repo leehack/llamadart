@@ -30,8 +30,9 @@ enum LlamaCppHexagonStatus {
   /// symlink was present inside [ModelParams.hexagonAssetsDir].
   invalidSkeletonHash,
 
-  /// Hexagon was already registered in this process with a different
-  /// skeleton directory; a fresh process is required to switch directories.
+  /// Hexagon is already registered with a different skeleton directory or
+  /// llamadart cannot verify the registered directory. Restart the app to
+  /// initialize Hexagon with the requested directory.
   reinitializationRequired,
 
   /// `HTP0` registration or `llama_dart_ggml_backend_dev_init` failed.

@@ -150,8 +150,10 @@ requires a compatible model and confirmed participation. See
 For opt-in llama.cpp Qualcomm Hexagon HTP on Android arm64, call
 `probeLlamaCppHexagon(hexagonAssetsDir: ...)` to check `libggml-hexagon.so`,
 FastRPC (`libcdsprpc.so`), extracted DSP skeletons + `hexagon-assets.json`,
-and `HTP0` session initialization (and restart the app process before switching
-skeleton directories if it reports `reinitializationRequired`). See
+and `HTP0` session initialization. If the probe reports
+`reinitializationRequired`, restart the app process. Hexagon is already
+registered with a different skeleton directory or llamadart cannot verify the
+registered directory. See
 [Qualcomm Hexagon HTP](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64).
 
 ### `ComputeDevice.gpu is not available ...: llama.cpp's Vulkan backend needs Vulkan 1.2`

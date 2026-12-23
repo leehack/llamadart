@@ -459,7 +459,20 @@ Future<String> runHexagonGguf(
 }
 ```
 
-`LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)` verifies `libllamadart.so` admission/barriers, `libggml-hexagon.so`, `libcdsprpc.so`, skeleton digests, and `owner_build_identity`, configures `ADSP_LIBRARY_PATH` and `GGML_HEXAGON_LIBHTP_DIR` once per process before loading `libggml-hexagon.so`, and routes single-device inference exclusively to `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`, `backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon for a directory, switching to another directory returns `LlamaCppHexagonStatus.reinitializationRequired`.
+`LlamaCppModelParams(device: ComputeDevice.npu, hexagonAssetsDir: ...)`
+verifies `libllamadart.so` admission and barriers, `libggml-hexagon.so`,
+`libcdsprpc.so`, skeleton digests, and `owner_build_identity`. Before loading
+`libggml-hexagon.so`, it puts the canonical skeleton directory first in the
+semicolon-separated `ADSP_LIBRARY_PATH`, removing repeated copies of that
+directory and empty entries while preserving the order of other entries.
+`GGML_HEXAGON_LIBHTP_DIR` contains the skeleton directory alone. llama.cpp
+tries that absolute directory before the FastRPC search path. Its last
+fallback can still replace the process search path if both attempts fail.
+
+Inference targets `HTP0` (`LlamaLoadReport.device == ComputeDevice.npu`,
+`backendName == 'Hexagon (HTP0)'`). Once a process initializes Hexagon,
+requesting a different skeleton directory or probing an unverified
+registration returns `LlamaCppHexagonStatus.reinitializationRequired`.
 
 ### Hexagon device evidence
 
