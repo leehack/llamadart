@@ -80,10 +80,15 @@ description: >-
   `response.error` / `response.cause`, before using `text` or `output`.
   Unsupported runtime operations report `error.status == 'UNIMPLEMENTED'`.
   For core runtime refusals, `response.cause` and errors thrown by `ai.embed()`
-  match both `GenkitException` and `LlamaUnsupportedException`. The message
-  is safe to send to clients. In process, use `GenkitException.cause` for the
-  original diagnostic or a specific subtype. `prepared.warmUp(ai)` throws the
+  match both `GenkitException` and `LlamaUnsupportedException`. See
+  [diagnosing runtime refusals](../../doc/usage.md#diagnosing-runtime-refusals)
+  for local logging and subtype checks. `prepared.warmUp(ai)` throws the
   original typed error.
+- Genkit's `defineCustomAgent` can stringify the original cause into client
+  errors, snapshots and telemetry, including with genkit_llamadart 3.21.0.
+  Catch `LlamaUnsupportedException` inside the turn and throw a fresh
+  `GenkitException` with a fixed safe message and `StatusCode.unimplemented`.
+  Omit `cause` and `details`.
 - Cancel cooperatively by passing `cancel: controller.token` from a Genkit
   `CancellationController`. For a stop button, `plugin.cancelActiveGeneration(name)`
   or `prepared.cancelActiveGeneration()` requests cancellation of active generation or typed embedding;

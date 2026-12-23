@@ -540,6 +540,36 @@ An application-supplied `modelInfo.configSchema` takes precedence. Grammar
 controls remain owned by Genkit output schemas and templates; raw GBNF overrides
 are not exposed in request config.
 
+## Diagnosing runtime refusals
+
+When generation reports `UNIMPLEMENTED`, the printed exception uses a generic
+message. Read the original exception through `response.cause` and
+`GenkitException.cause` for a local diagnostic or a specific subtype. Use a
+trusted local logger that redacts credentials and sensitive paths.
+
+```dart
+import 'package:genkit/genkit.dart';
+import 'package:genkit_llamadart/genkit_llamadart.dart';
+
+void logRuntimeRefusal(
+  GenerateResult<Object?> response,
+  void Function(String) logLocalDiagnostic,
+) {
+  final error = response.cause;
+  if (error case GenkitException(
+    status: StatusCode.unimplemented,
+    cause: LlamaUnsupportedException(:final message),
+  )) {
+    logLocalDiagnostic(message);
+  }
+}
+```
+
+For example, if native LiteRT-LM cannot enforce `ToolChoice.required`, the
+original message can identify that limitation. Use `ToolChoice.auto` to let
+the model decide whether to call a tool. For served custom agents, see the
+[error handling guidance](runtime-support.md).
+
 ## Lifecycle and cancellation
 
 - models load lazily on first use

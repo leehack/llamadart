@@ -114,6 +114,8 @@ With explicit `enableThinking: false`, generation reports `UNIMPLEMENTED` and
 `response.cause` matches `LlamaUnsupportedException`. `warmUp()` throws the
 original `LlamaUnsupportedException`.
 Use `ComputeDevice.auto` to let llamadart select a backend for your platform.
+For the full reason behind an `UNIMPLEMENTED` result, see
+[diagnosing runtime refusals](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/usage.md#diagnosing-runtime-refusals).
 
 Weights download during preparation and load into the runtime on first use.
 Requests to the same model run one at a time; different model names use separate
