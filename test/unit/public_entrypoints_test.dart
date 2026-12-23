@@ -478,6 +478,7 @@ void main() {
       'BackendTokenLogprobsReporting',
       'BackendTokenPromptGeneration',
       'BackendTokenPromptScoring',
+      'BackendVideoRuntimeSupport',
       'BackendLiteralTokenization',
       'BackendInfillGeneration',
       'BackendToolResultMedia',
