@@ -1175,7 +1175,7 @@ void main() {
       test('leaves unrelated render errors unchanged', () {
         expect(
           () => ChatTemplateEngine.render(
-            templateSource: '{{ 1 // 0 }}',
+            templateSource: '{{ (2.0 ** 2000) // true }}',
             messages: messages,
             metadata: const {},
           ),
