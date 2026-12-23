@@ -1,7 +1,9 @@
 ## 3.21.0 - 2026-12-23
 
 - Support llamadart 0.36.x in the adapter and its DartPad example.
+- **Breaking with llamadart 0.36:** the re-exported `GpuBackend` enum gains `rpc`, so an exhaustive `switch` needs a new arm. See the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
 - Native LiteRT-LM in llamadart 0.36 enforces `ToolChoice.required` on every Genkit turn that retains it, which can repeat side effects and abort without an answer. Use `auto` throughout or switch to `auto` after the first tool result to stop forcing calls. Use `none` to forbid further calls.
+- Native LiteRT-LM in llamadart 0.36 refuses a `ToolChoice.required` turn it cannot enforce, where earlier versions could ignore it. The refusal currently arrives as Genkit status `INTERNAL` ([#3360](https://github.com/leehack/llamadart/issues/3360)).
 
 ## 3.20.0 - 2026-12-22
 
