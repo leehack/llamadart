@@ -704,6 +704,30 @@ void main() {
     });
   }
 
+  for (final (code, refusal) in [
+    (
+      'CORE_INPUT_TOO_LARGE',
+      isA<LlamaInferenceException>().having(
+        (error) => error.message,
+        'message',
+        contains('Shorten it'),
+      ),
+    ),
+    (
+      'WORKER_METHOD_UNSUPPORTED',
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains('web_setup'),
+      ),
+    ),
+  ]) {
+    test('media embedding dispatch maps shared bridge code $code', () async {
+      fake.object['embedBatch'] = (() => _reject(error(code))).toJS;
+      await expectLater(run([image()]), throwsA(refusal));
+    });
+  }
+
   for (final part in <LlamaContentPart>[
     const LlamaImageContent(path: '/secret'),
     const LlamaImageContent(url: 'https://secret'),

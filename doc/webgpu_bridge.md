@@ -378,9 +378,9 @@ physical playback, intelligibility or speaker-reference fidelity.
 - `v0.1.115+`: CPU Wasm reranking (API version 1), including explicit RANK
   context selection and direct/worker scoring. The Wasm tokenizer accepts
   GGUF vocabularies with unmapped characters, including Jina reranker GGUFs.
-- The pinned core uses the Wasm heap for large inputs and keeps the model
-  loaded if the input cannot be marshalled. The worker reports missing methods
-  when its file and the bridge module expose different APIs.
+- `v0.1.116+`: The shipped core uses the Wasm heap for large inputs and keeps
+  the model loaded if the input cannot be marshalled. The worker reports
+  missing methods when its file and the bridge module expose different APIs.
 
 ### Media embeddings
 
@@ -432,10 +432,11 @@ saving and restoring state. The state identity omits pooling.
 
 The shipped Web bridge supports reranking on CPU Wasm. A loaded WebGPU model
 reports `GPU_DISABLED`; reload it with `gpuLayers: 0`. The request preflights
-every complete pair. The pinned core is bounded by its heap and token limits.
-Older cores without heap marshalling also cap each query or document at
-512 KiB of UTF-8. The bridge checks cancellation between inference passes, and Dart
-discards scores from a cancelled operation. Await settlement before reuse.
+every complete pair. The cores shipped with assets v0.1.116+ use heap and
+token limits. Older cores without heap marshalling also cap each query or
+document at 512 KiB of UTF-8. The bridge checks cancellation between inference
+passes, and Dart discards scores from a cancelled operation. Await settlement
+before reuse.
 
 ### Model load cancellation
 

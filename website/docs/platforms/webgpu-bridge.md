@@ -741,3 +741,4 @@ Where a feature has a capability probe, `llamadart` checks the probe.
 | `v0.1.103+` | `stateIdentity()` queries the active Wasm core in direct and worker mode | `LlamaUnsupportedException` when the bridge, worker or core cannot report an identity |
 | `v0.1.104+` | Loaded cores can report `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and `logitBias` | Explicit extended sampler requests throw `LlamaUnsupportedException` |
 | `v0.1.115+` | CPU Wasm reranking (API version 1) and loading of GGUF vocabularies with unmapped characters | `LlamaReranker` throws `LlamaUnsupportedException` naming the required assets |
+| `v0.1.116+` | Wasm heap transport for large inputs, reranking bounded by heap and token limits, and typed errors for missing worker methods | Reranking on older cores also caps each query or document at 512 KiB of UTF-8. Older bridges can abort on large inputs or give a generic error for a missing worker method. |

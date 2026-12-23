@@ -4504,8 +4504,14 @@ class WebGpuLlamaBackend
   }) async {
     final bridge = _requireBridge();
     final jsTokens = tokens.map((t) => t.toJS).toList().toJS;
-    final result = await _toFuture(bridge.detokenize(jsTokens, special));
-    return (result as JSString?)?.toDart ?? '';
+    try {
+      final result = await _toFuture(bridge.detokenize(jsTokens, special));
+      return (result as JSString?)?.toDart ?? '';
+    } catch (error) {
+      final classified = webGpuBridgeRequestError(error);
+      if (classified != null) throw classified;
+      rethrow;
+    }
   }
 
   @override
@@ -4571,6 +4577,8 @@ class WebGpuLlamaBackend
       }
       return StateLoadResult(tokens: _parseTokenList(rawTokens));
     } catch (error) {
+      final classified = webGpuBridgeRequestError(error, sourceUrls: [path]);
+      if (classified != null) throw classified;
       if (_isStatePersistenceMethodUnavailableError(error)) {
         throw UnsupportedError(
           'Web state persistence requires bridge assets with state support '
@@ -5101,17 +5109,22 @@ class WebGpuLlamaBackend
       jsMessages.setProperty(i.toJS, jsMsg);
     }
 
-    final result = bridge.applyChatTemplate(
-      jsMessages,
-      addAssistant,
-      customTemplate,
-    );
-    if (result == null) {
-      return '';
+    try {
+      final result = bridge.applyChatTemplate(
+        jsMessages,
+        addAssistant,
+        customTemplate,
+      );
+      if (result == null) {
+        return '';
+      }
+      final jsValue = await result.toDart;
+      return jsValue.toDart;
+    } catch (error) {
+      final classified = webGpuBridgeRequestError(error);
+      if (classified != null) throw classified;
+      rethrow;
     }
-
-    final jsValue = await result.toDart;
-    return jsValue.toDart;
   }
 }
 

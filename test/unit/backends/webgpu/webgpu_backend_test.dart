@@ -8680,6 +8680,7 @@ void main() {
         );
         for (final (method, invoke) in <(String, Future<Object?> Function())>[
           ('tokenize', () => backend.tokenize(1, 'text')),
+          ('detokenize', () => backend.detokenize(1, [1])),
           (
             'createCompletion',
             () =>
@@ -8716,6 +8717,51 @@ void main() {
             reason: method,
           );
         }
+      });
+    }
+
+    test('coded embedBatch error skips legacy single-input fallback', () async {
+      await backend.modelLoadFromUrl(
+        'https://example.com/model.gguf',
+        const ModelParams(),
+      );
+      final error = _jsError('embedBatch is not a function')
+        ..['code'] = 'EMBEDDING_FAILED'.toJS;
+      bridge['embedBatch'] = (() => _rejectPromise(error)).toJS;
+      var singleCalls = 0;
+      bridge['embed'] = (() {
+        singleCalls++;
+        return Future<JSAny?>.value([1.0].jsify()).toJS;
+      }).toJS;
+      await expectLater(
+        backend.embedBatch(1, ['text']),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+      expect(singleCalls, 0);
+    });
+
+    for (final (method, invoke) in [
+      ('applyChatTemplate', () => backend.applyChatTemplate(1, [])),
+      ('stateLoadFile', () => backend.stateLoadFile(1, '/state', 64)),
+    ]) {
+      test('$method classifies a missing worker method', () async {
+        await backend.modelLoadFromUrl(
+          'https://example.com/model.gguf',
+          const ModelParams(),
+        );
+        final error = _jsError('$method is not a function')
+          ..['code'] = 'WORKER_METHOD_UNSUPPORTED'.toJS;
+        bridge[method] = (() => _rejectPromise(error)).toJS;
+        await expectLater(
+          invoke(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('web_setup'),
+            ),
+          ),
+        );
       });
     }
 

@@ -505,6 +505,15 @@ void main() {
     );
   });
 
+  test('reranking maps a shared core size rejection', () async {
+    await load();
+    scoreError = _error('CORE_INPUT_TOO_LARGE');
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(_inference('Shorten it')),
+    );
+  });
+
   test(
     'malformed output is an inference error at the backend boundary',
     () async {
