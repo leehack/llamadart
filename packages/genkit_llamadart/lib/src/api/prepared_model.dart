@@ -8,6 +8,7 @@ import 'generation_config.dart';
 import 'model_definition.dart';
 import 'media_resolver.dart';
 import 'model_inspection.dart';
+import 'runtime_error_cause.dart';
 
 /// Result of preparing a `llamadart` model source for Genkit registration.
 ///
@@ -109,7 +110,13 @@ class LlamaPreparedModel {
     );
     if (response.finishReason == genkit.FinishReason.failed ||
         response.finishReason == genkit.FinishReason.aborted) {
-      throw response.cause ??
+      final cause = response.cause;
+      if (cause case genkit.GenkitException(
+        cause: LlamaDartErrorCause(:final exception),
+      )) {
+        throw exception;
+      }
+      throw cause ??
           genkit.GenkitException(
             response.finishMessage ?? 'Model warm-up failed.',
           );

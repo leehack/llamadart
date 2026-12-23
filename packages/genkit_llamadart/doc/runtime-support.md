@@ -43,8 +43,55 @@ for incompatible combinations and JSON configuration.
 Tools, strict JSON, embeddings, system messages, conversation history, images,
 and audio are checked before generation or embedding. Confirmed unsupported
 features fail with `UNIMPLEMENTED`; an unready runtime fails with
-`FAILED_PRECONDITION`. Through `ai.generate()`, failures can become a response
-with `finishReason: failed`, so inspect the result's error.
+`FAILED_PRECONDITION`. If llamadart refuses an operation with
+`LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
+With `ai.generate()` or `generateStream().onResult`, check
+`finishReason: failed` and `error.status`. Model, embedder and next-token
+scoring actions report wrapped core errors as `UNIMPLEMENTED` for unsupported
+operations and `UNKNOWN` (HTTP 500) for other failures, with sanitized messages.
+Genkit's default `retry()` policy skips `UNKNOWN`. Add `StatusCode.unknown` to
+`retry(statuses: ...)` to opt in. The final `LlamaModelUnloadedException` passes
+through with its fixed diagnostic.
+
+When a raw runtime diagnostic is retained, `GenkitException.cause` is a
+`LlamaDartErrorCause`. Its string form is sanitized for Genkit custom-agent
+and prompt-agent replies, snapshots and telemetry. The wrapped exception's
+string form adds a fixed hint pointing to the local cause. Genkit can include
+that hint in a tool failure's error details and saved snapshot. Read
+`cause.exception.toString()` locally for the full diagnostic, including
+details, or match `cause.exception` for the original subtype.
+
+genkit_llamadart 3.21.0 allows direct catches for
+`LlamaOpenVinoUnsupportedException`,
+`LlamaSpeculativeDecodingUnsupportedException` and other newer core subtypes.
+For wrapped errors, catch a supported parent and match the exact subtype on
+`LlamaDartErrorCause.exception` through `GenkitException.cause`. The original
+stack is available on `GenkitException.stackTrace`. See
+[diagnosing runtime refusals](usage.md#diagnosing-runtime-refusals).
+
+This action redaction applies only to `LlamaException`s. If a custom runtime
+throws another error such as `StateError`, `FileSystemException` or
+`ArgumentError`, Genkit can include the original text in agent replies.
+A runtime's own `GenkitException` with a raw cause can expose that cause in
+custom-agent replies too. Sanitize those exceptions before they leave the
+runtime.
+
+With genkit_llamadart 3.21.0, catch `LlamaException` inside a
+`defineCustomAgent` turn and throw a fresh `GenkitException` with a fixed
+message and no `cause` or `details` to protect replies and snapshots. Inner
+model, embedder and generation spans can already contain raw diagnostics
+before that catch runs. Direct Dart APIs such as `warmUp()`, `inspectModel()`
+and `tokenize()` also use core exceptions. Catch them inside traced tools
+or custom-agent turns before they cross those boundaries.
+
+Capability probes, text sessions, remote media resolution, batch media
+inference and next-token scoring preserve their existing diagnostic redaction.
+Invalid tool input schemas still report `INVALID_ARGUMENT`.
+
+`LlamaPreparedModel.warmUp()` rethrows the original cause when available,
+including the typed `LlamaUnsupportedException`. Direct inspection,
+tokenization and runtime-owner methods continue to use their Dart exception
+contracts.
 
 | Runtime capability snapshot | Adapter behavior |
 | --- | --- |

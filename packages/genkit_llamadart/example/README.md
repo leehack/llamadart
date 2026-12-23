@@ -38,6 +38,10 @@ Qwen3.5 default. Set `LLAMADART_MODEL_SOURCE` to a local instruct GGUF,
 `hf://` source or HTTPS URL. `LLAMADART_MMPROJ_SOURCE` selects its matching
 projector. The older `*_PATH` environment variables still work.
 Model quality and supported options can differ with that override.
+The standalone chat quickstart and DartPad playground display the original
+runtime diagnostic locally. If a flow or another example reports a sanitized
+failure, use [diagnosing runtime refusals](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/usage.md#diagnosing-runtime-refusals)
+to inspect the original cause at the CLI or UI boundary.
 
 | Example | Run with `dart run example/…` | What it demonstrates |
 | --- | --- | --- |

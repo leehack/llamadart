@@ -1,4 +1,5 @@
 import 'package:genkit/genkit.dart' as genkit;
+import 'package:genkit_llamadart/genkit_llamadart.dart';
 import 'package:llamadart/llamadart.dart' as llama;
 import 'package:test/test.dart';
 
@@ -85,7 +86,19 @@ void main() {
           output: genkit.OutputConfig(format: 'json'),
         ),
       ),
-      throwsA(isA<llama.LlamaUnsupportedException>()),
+      throwsA(
+        isA<genkit.GenkitException>()
+            .having((e) => e.status, 'status', genkit.StatusCode.unimplemented)
+            .having(
+              (e) => e.cause,
+              'cause',
+              isA<LlamaDartErrorCause>().having(
+                (cause) => cause.exception,
+                'exception',
+                isA<llama.LlamaUnsupportedException>(),
+              ),
+            ),
+      ),
     );
     expect(runtime.generateCallCount, 0);
   });

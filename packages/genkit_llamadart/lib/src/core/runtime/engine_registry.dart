@@ -45,8 +45,12 @@ class EngineRegistry {
     try {
       snapshot = await (runtime as LlamaRuntimeEmbeddingProvider)
           .embeddingCapabilities;
-    } catch (_) {
-      throw llama.LlamaStateException('Unable to verify embedding modalities.');
+    } catch (error) {
+      const message = 'Unable to verify embedding modalities.';
+      if (error is llama.LlamaUnsupportedException) {
+        throw UnsupportedCapabilityProbe(message);
+      }
+      throw SanitizedRuntimeStateException(message);
     }
     _entries[modelName]!.embeddingCapabilities = snapshot;
     _notifyCapabilities(modelName);
@@ -209,11 +213,14 @@ class _EngineEntry {
     try {
       capabilities =
           await (runtime as LlamaRuntimeCapabilityProvider).capabilities;
-    } catch (_) {
-      throw llama.LlamaStateException(
-        'Unable to verify runtime capabilities. Retry the request or check '
-        'the LlamaRuntimeCapabilityProvider implementation.',
-      );
+    } catch (error) {
+      const message =
+          'Unable to verify runtime capabilities. Retry the request or check '
+          'the LlamaRuntimeCapabilityProvider implementation.';
+      if (error is llama.LlamaUnsupportedException) {
+        throw UnsupportedCapabilityProbe(message);
+      }
+      throw SanitizedRuntimeStateException(message);
     }
     _onCapabilitiesChanged();
   }
@@ -259,6 +266,16 @@ class _EngineEntry {
 }
 
 llama.LlamaStateException
-_failedInitializationCleanup() => llama.LlamaStateException(
+_failedInitializationCleanup() => SanitizedRuntimeStateException(
   'Runtime initialization cleanup failed. The context cannot be reused or replaced until native resources are checked.',
 );
+
+// Preserve the sanitized state-error contract for direct inspection callers.
+final class UnsupportedCapabilityProbe extends llama.LlamaStateException {
+  UnsupportedCapabilityProbe(super.message);
+}
+
+// The registry constructs the message without including the underlying error.
+final class SanitizedRuntimeStateException extends llama.LlamaStateException {
+  SanitizedRuntimeStateException(super.message);
+}
