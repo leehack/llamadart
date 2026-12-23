@@ -457,6 +457,56 @@ The [runbook](../../doc/cross_platform_validation.md#catalog-17-multimodal-chat)
 documents the profile and scope. The [fixture notes](assets/multimodal_chat/README.md)
 record how the synthetic audio was made.
 
+## Desktop video input
+
+The `video-gemma4-cpu` profile locks Gemma 4 E2B IT Q4_K_S and its F16
+projector. It runs on macOS arm64, Linux x64/arm64 and Windows x64. Install
+FFmpeg on the run host and make both `ffmpeg` and `ffprobe` executable on
+PATH. Missing or unusable tools produce a preparation error.
+
+`Y01.video_parity` sends the same [synthetic clip](assets/desktop_video/README.md)
+by file and bytes at 1 fps. Both requests must identify the later color and
+have equal prompt token counts. The text-only control answers MISSING.
+`Y02.video_sampling` checks the prompt token budget at each rate, confirms the
+later color at 4 fps, and requires the typed error from a one-frame cap.
+
+Reversed frame order, a clip made entirely of copies of the last frame, and
+damage confined to the final frame can all pass these checks.
+
+The later-frame pack qualified with sealed, real-model runs on macOS arm64,
+Linux x64, Linux arm64 and Windows x64 at `c3c7db24c`. See the receipt
+fingerprints in [PR #3357](https://github.com/leehack/llamadart/pull/3357)
+and the acceptance criteria in [#3350](https://github.com/leehack/llamadart/issues/3350).
+
+The earlier
+[`desktop-video-smoke` qualification](https://github.com/leehack/llamadart/pull/3349)
+passed on macOS arm64, Linux arm64 and Windows x64.
+
+Build and run on a supported host from a clean checkout with the pinned SDK.
+The runner downloads the locked models if you omit `--model` and `--projector`.
+
+```sh
+dart run tool/testing/validation.dart build --target desktop --profile video-gemma4-cpu --out .dart_tool/validation/video-bundle
+./.dart_tool/validation/video-bundle/bin/llamadart-validate --profile video-gemma4-cpu --out .dart_tool/validation/video-results
+```
+
+On Windows PowerShell use `llamadart-validate.exe` in the same command. Check
+`results.json` in the output directory for assertions, qualification and
+provenance. For a local diagnostic use
+`dart run tool/testing/validation.dart local --profile video-gemma4-cpu`.
+
+Android, iOS and Web have no video qualification profile. The native test
+[`requires vision, a desktop build, and both native PATH tools`](../../test/unit/backends/llama_cpp/video_input_test.dart)
+covers typed Android, iOS and missing-tool refusals. The WebGPU test
+[`rejects video parts instead of silently dropping them`](../../test/unit/backends/webgpu/webgpu_backend_test.dart)
+and the LiteRT-LM Web test
+[`engine video refusal suggests switching off LiteRT-LM Web`](../../test/unit/backends/litert_lm/litert_lm_backend_web_test.dart)
+cover typed browser refusals. The native test
+[`cancel during step ends generation and frees the session`](../../test/unit/backends/llama_cpp/video_input_test.dart)
+and the [host-specific qualification](https://github.com/leehack/llamadart/pull/3349)
+cover cancellation during decoding. Missing-tool refusals and in-decode
+cancellation are outside the portable pack.
+
 ## Multimodal embeddings
 
 `embedding-gguf-cpu` (native desktop/Android/iOS) and `embedding-gguf-metal`

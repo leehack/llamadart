@@ -2698,7 +2698,8 @@ bytes or a local file with a vision projector, `llamadart-native` `v1.2.0-3`
 or later with the desktop video API, and `ffmpeg` and `ffprobe` on PATH.
 Check `await engine.supportsVideo` after loading the projector. The
 `desktop-video-smoke` local E2E scenario checks file and byte parity with
-Gemma 4 using a generated clip.
+Gemma 4 using a generated clip. The sealed [Catalog 31 desktop video pack](#catalog-31-desktop-video-input)
+also checks sampling rates, the frame cap, and an answer from the later frames.
 
 The built-in Android, iOS and Web paths and native LiteRT-LM refuse video.
 Native LiteRT-LM bundles can accept images and audio when the bundle supports
@@ -3735,6 +3736,29 @@ Check `summary.problems` in each `results.json`. The source-local runs can
 pass every case and still report unverified portable-bundle provenance.
 LiteRT-LM Web uses filename matching and these profiles refuse it. Other
 bundles, accelerators and hosts need separate qualification.
+
+## Catalog 31: Desktop video input
+
+The `video-gemma4-cpu` profile uses Gemma 4 E2B IT Q4_K_S and the locked F16
+projector on macOS arm64, Linux x64/arm64 and Windows x64. Install FFmpeg
+and put both `ffmpeg` and `ffprobe` on PATH before running the
+[sealed desktop bundle](../packages/llamadart_validation/README.md#desktop-video-input).
+An unavailable tool blocks model preparation.
+
+| Case | Required observation |
+| --- | --- |
+| `Y01.video_parity` | At 1 fps, file and byte input identify the color at 00:01 with equal prompt token counts. The text-only control answers MISSING. |
+| `Y02.video_sampling` | Prompt count above the text-only control must be within two tokens of 183 at 1 fps and 699 at 4 fps. The 4 fps answer identifies the later color. A one-frame cap at 4 fps raises a typed inference error naming that cap. |
+
+The fixture contains two seconds of synthetic video. Two and eight sampled
+frames account for the respective token budgets. A missing frame costs 86
+tokens at the locked dimensions, so a tolerance of two tokens cannot hide it.
+Reversed frame order, a clip made entirely of copies of the last frame, and
+damage confined to the final frame can all pass these checks.
+
+Each case has a 180-second deadline. [#3350](https://github.com/leehack/llamadart/issues/3350)
+tracks host receipts. Missing-tool refusals and in-decode cancellation use
+the [native video qualification](https://github.com/leehack/llamadart/pull/3349).
 
 ## Speech and image capability packs
 

@@ -12,6 +12,7 @@ import '../../../packages/llamadart_validation/lib/src/image_catalog.dart';
 // ignore: avoid_relative_lib_imports
 import '../../../packages/llamadart_validation/lib/src/speech_catalog.dart';
 import '../../../tool/testing/test_matrix.dart';
+import '../../../tool/testing/validation/bundle.dart';
 import 'support/validation_coverage.dart';
 
 const registryPath =
@@ -168,14 +169,43 @@ void main() {
     expect(media['notes'], contains(row.id));
   });
 
-  test('the video exemption tracks the portable validation pack', () {
-    final exemption = exemptionFor('matrix:Video');
-    expect(exemptionFor('api:LlamaEngine.supportsVideo'), exemption);
-    expect(
-      exemption['issue'],
-      'https://github.com/leehack/llamadart/issues/3350',
-    );
+  test('video input binds both desktop video cases', () {
+    expect(packFor('matrix:Video'), 'desktop_video');
+    expect(packFor('api:LlamaEngine.supportsVideo'), 'desktop_video');
+    final packs = (registry()['packs'] as List).cast<Map>();
+    final pack = packs.singleWhere((entry) => entry['id'] == 'desktop_video');
+    expect(pack['cases'], ['Y01.video_parity', 'Y02.video_sampling']);
+    expect(pack['profiles'], ['assets/profiles/video-gemma4-cpu.json']);
   });
+
+  for (final target in ['android', 'ios', 'web']) {
+    test(
+      'desktop video rejects a $target bundle before provider work',
+      () async {
+        final scratch = Directory.systemTemp.createTempSync(
+          'video-bundle-gate-',
+        );
+        addTearDown(() => scratch.deleteSync(recursive: true));
+        await expectLater(
+          buildValidationBundle(
+            root.path,
+            target,
+            p.join(scratch.path, 'bundle'),
+            profile: 'video-gemma4-cpu',
+            execute: (_, _, {directory, timeout, environment}) =>
+                throw StateError('Desktop video reached the bundle executor'),
+          ),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (error) => error.message,
+              'message',
+              'The video profile requires a supported desktop ABI.',
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   test('the LiteRT-LM Web thinking exemption names its local scenario', () {
     final row = testMatrixRows.singleWhere(

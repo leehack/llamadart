@@ -549,6 +549,7 @@ void main() {
                   'generated_token_logprobs',
                   'tool_result_media',
                   'multimodal_chat',
+                  'desktop_video',
                   ...catalogTwentyFourFeatures,
                   ...loraAndTextEmbeddingFeatures,
                   ...litertRoutingFeatures,
