@@ -1,8 +1,8 @@
 ## 3.20.0 - 2026-12-22
 
 - Support llamadart 0.35.x in the adapter and its DartPad example.
-- Preserve model-default thinking when the option is omitted in legacy LiteRT-LM Web chat and warm-up, and reject explicit `enableThinking: false` with a `LlamaUnsupportedException`.
-- On legacy LiteRT-LM Web, omitting `enableThinking` lets a custom `ModelParams.chatTemplate` use its own `enable_thinking` default. To keep the old thinking-off behavior in that template, leave `enableThinking` unset and pass `chatTemplateKwargs: {'enable_thinking': false}`. With the option omitted, any `<think>` text the model emits is returned as a reasoning part, separate from the answer text.
+- Legacy LiteRT-LM Web chat and warm-up accept an omitted `enableThinking` option and reject explicit `enableThinking: false` with a `LlamaUnsupportedException`.
+- On legacy LiteRT-LM Web, omitting `enableThinking` now passes `enable_thinking: true` to a custom `ModelParams.chatTemplate`; earlier versions passed `false`. To keep thinking off in that template, leave `enableThinking` unset and pass `chatTemplateKwargs: {'enable_thinking': false}`. Without that override, any `<think>` text the model emits is returned as a reasoning part, separate from the answer text.
 - Update the DartPad example's WebGPU bridge assets from 0.1.113 to 0.1.115, including the automatic flash attention fallback introduced in 0.1.114.
 
 ## 3.19.0 - 2026-12-20
