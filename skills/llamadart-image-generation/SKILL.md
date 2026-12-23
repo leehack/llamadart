@@ -345,17 +345,11 @@ description: >-
   without a final event. `dispose()` cancels, waits, then frees the model.
 - Progress arrives in order and before the final event, up to 50 ms
   after each runtime report.
-- Sampling previews are off by default. Check
-  `(await engine.capabilities).supportsSamplingPreviews` after load.
-  `PreviewImageGenerationRequest` opts into best-effort RGB projections on
-  `task.previews` while the listener is active and unpaused.
-  `ImagePreviewOptions(interval: 2)` samples every second step.
-  Use SD Turbo or SDXS (512-DS) with stable-diffusion-native v0.5.0-1 or
-  later on macOS arm64 CPU or Metal, or Linux x64 CPU or Vulkan. SD Turbo
-  with a separate four-channel TAESD is supported on macOS arm64 CPU or
-  Metal. Other recipes and platforms, loaded LoRA adapters and unsupported
-  runtimes throw `LlamaUnsupportedException` before generation. See the
-  [sampling preview recipe](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#sampling-previews).
+- Previews are off by default. Check `(await engine.capabilities).supportsSamplingPreviews` after load.
+  `PreviewImageGenerationRequest` offers best-effort RGB on `task.previews`; `ImagePreviewOptions(interval: 2)` samples every second step.
+  Use SD Turbo or SDXS (512-DS) with native v0.5.0-1 or later on macOS arm64 CPU or Metal, or Linux x64 CPU or Vulkan.
+  SD Turbo with four-channel TAESD works on macOS arm64 CPU or Metal. Unsupported previews throw `LlamaUnsupportedException`.
+  See the [sampling preview recipe](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#sampling-previews).
 - Dispose before a Flutter app quits. A process that ends with an image
   model loaded no longer aborts on macOS Metal, but nothing cancels a running
   generation when a Dart program ends or a Flutter app quits, so the process
