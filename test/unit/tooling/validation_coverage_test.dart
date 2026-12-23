@@ -168,13 +168,13 @@ void main() {
     expect(media['notes'], contains(row.id));
   });
 
-  test('the video exemption tracks the portable validation pack', () {
-    final exemption = exemptionFor('matrix:Video');
-    expect(exemptionFor('api:LlamaEngine.supportsVideo'), exemption);
-    expect(
-      exemption['issue'],
-      'https://github.com/leehack/llamadart/issues/3350',
-    );
+  test('video input binds both desktop video cases', () {
+    expect(packFor('matrix:Video'), 'desktop_video');
+    expect(packFor('api:LlamaEngine.supportsVideo'), 'desktop_video');
+    final packs = (registry()['packs'] as List).cast<Map>();
+    final pack = packs.singleWhere((entry) => entry['id'] == 'desktop_video');
+    expect(pack['cases'], ['Y01.video_parity', 'Y02.video_sampling']);
+    expect(pack['profiles'], ['assets/profiles/video-gemma4-cpu.json']);
   });
 
   test('the LiteRT-LM Web thinking exemption names its local scenario', () {

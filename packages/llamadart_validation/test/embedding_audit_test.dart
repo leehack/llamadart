@@ -89,6 +89,8 @@ const oldHashes = <String, String>{
       "b9f39172ef2883e0067ec9d54382eb835b1e161e016a2e59833d911560f1fe4e",
   "multimodal-chat-gemma4-cpu.json":
       "5494bc841f68c6f42dd93b70e245a9019fa614d7fc8b3951ce5221305c8e3ecd",
+  "video-gemma4-cpu.json":
+      "a3f395a1b8fd615bcf0a6306536d9369efa148e044bda6e270cf63c330a8567a",
   "scoring-litert-cpu.json":
       "35e2f644c19d7727ba4cdb6ae02fd4f3bc8e2fe5eca7ca89515e9410a90b9f56",
   "decision-gguf-webgpu.json":

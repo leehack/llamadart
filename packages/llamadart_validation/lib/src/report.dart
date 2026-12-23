@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'case_catalog.dart';
+import 'desktop_video_evidence.dart';
 import 'diagnostics_evidence.dart';
 import 'inflight_evidence.dart';
 import 'litert_routing_evidence.dart';
@@ -289,6 +290,16 @@ class ValidationReport {
           event['status'] == 'PASS' &&
           !validMultimodalChatEvidence(id, event, profile)) {
         problems.add('Invalid multimodal chat case evidence: $id');
+      }
+      if (profile?.isDesktopVideo == true &&
+          id.startsWith('Y') &&
+          event['status'] == 'PASS' &&
+          !validDesktopVideoEvidence(
+            id,
+            event,
+            (manifest['environment'] as Map?)?['host_abi'],
+          )) {
+        problems.add('Invalid desktop video case evidence: $id');
       }
       if (profile != null &&
           id.startsWith('N') &&

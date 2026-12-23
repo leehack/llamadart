@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -131,6 +132,38 @@ Future<void> main(List<String> args) async {
     final journal = FileValidationJournal(directory);
     Directory? loraGuards;
     try {
+      final hostAbi = Abi.current().toString();
+      ({String path, Uint8List bytes})? videoClip;
+      if (profile.isDesktopVideo) {
+        if (!desktopVideoHosts.contains(hostAbi)) {
+          throw UnsupportedError(
+            'The video profile requires a supported desktop ABI.',
+          );
+        }
+        for (final tool in ['ffmpeg', 'ffprobe']) {
+          var usable = false;
+          try {
+            usable = (await Process.run(tool, ['-version'])).exitCode == 0;
+          } on ProcessException {
+            // The preparation record gives the same remedy for an unusable executable.
+          }
+          if (!usable) {
+            throw StateError(
+              'Desktop video validation requires $tool. Install FFmpeg and '
+              'make $tool executable on PATH.',
+            );
+          }
+        }
+        final file = File(
+          p.join(
+            assetRoot,
+            'desktop_video',
+            'v1',
+            desktopVideoFixture['file'] as String,
+          ),
+        );
+        videoClip = (path: file.path, bytes: await file.readAsBytes());
+      }
       final cache = Directory(
         options['cache'] ??
             p.join(launchDirectory, '.dart_tool', 'validation', 'model-cache'),
@@ -175,6 +208,7 @@ Future<void> main(List<String> args) async {
       final environment = <String, dynamic>{
         ...provenance,
         'os': Platform.operatingSystem,
+        if (profile.isDesktopVideo) 'host_abi': hostAbi,
         'os_version': Platform.operatingSystemVersion,
         'processors': Platform.numberOfProcessors,
         'dart': Platform.version,
@@ -208,6 +242,7 @@ Future<void> main(List<String> args) async {
         stateWorkspaceFactory: IoStateValidationWorkspace.create,
         bundleAliasWorkspaceFactory: IoBundleAliasWorkspace.create,
         loraGuardPaths: loraGuardPaths,
+        desktopVideoClip: videoClip,
         embeddingAssets: profile.isEmbedding
             ? {
                 for (final name

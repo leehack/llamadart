@@ -8,6 +8,7 @@ import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 
 import 'case_catalog.dart';
+import 'desktop_video_evidence.dart';
 import 'device_memory_stub.dart' if (dart.library.io) 'device_memory_io.dart';
 import 'diagnostics_evidence.dart';
 import 'embedding_backend.dart';
@@ -31,6 +32,7 @@ import 'tokenization_evidence.dart';
 import 'tool_result_media_evidence.dart';
 
 part 'decision_runner.dart';
+part 'desktop_video_runner.dart';
 part 'diagnostics_runner.dart';
 part 'embedding_runner.dart';
 part 'litert_routing_runner.dart';
@@ -159,6 +161,14 @@ class PublicValidationEngine
   late LlamaEngine _engine = _createEngine();
   @override
   bool get isWeb => const bool.fromEnvironment('dart.library.js_interop');
+
+  /// The public video capability of the current model and projector.
+  Future<bool> get supportsVideo => _engine.supportsVideo;
+
+  /// Counts the full templated prompt, including any decoded media tokens.
+  Future<int?> videoPromptTokenCount(List<LlamaChatMessage> messages) async =>
+      (await _engine.chatTemplate(messages, enableThinking: false)).tokenCount;
+
   bool _disposed = false;
   int? _lastNpuTurnId;
 
@@ -732,6 +742,7 @@ class ValidationRunner {
     this.decisionReference,
     this.embeddingAssets,
     this.multimodalChatAudio,
+    this.desktopVideoClip,
     this.stateWorkspaceFactory,
     this.bundleAliasWorkspaceFactory,
     this.loraGuardPaths,
@@ -762,6 +773,9 @@ class ValidationRunner {
 
   /// Versioned synthetic WAV bytes supplied by the native host.
   final Map<String, Uint8List>? multimodalChatAudio;
+
+  /// One verified file used both by path and as encoded bytes.
+  final ({String path, Uint8List bytes})? desktopVideoClip;
 
   /// Cases that reload the model and generate within one deadline.
   static const engineReloadCaseIds = {
@@ -1646,6 +1660,7 @@ class ValidationRunner {
     if (id.startsWith('T')) return _tokenizationCase(id);
     if (id.startsWith('M')) return _toolResultMediaCase(id);
     if (id.startsWith('V')) return _multimodalChatCase(id);
+    if (id.startsWith('Y')) return _desktopVideoCase(id);
     if (id.startsWith('O')) return _diagnosticsCase(id, location);
     if (id.startsWith('K')) return _sessionClockCase(id, location);
     if (id.startsWith('F')) return _speculativeCase(id, location);
