@@ -80,7 +80,7 @@ feature. For which runtime supports which feature, see the
   therefore runs on the CPU with 0 GPU layers there under `auto`. Local
   `ComputeDevice.gpu` loads throw `LlamaUnsupportedException`. Experimental
   [RPC offload](../guides/backend-selection#experimental-remote-rpc-offload)
-  can use registered workers. `GpuBackend.metal`, or another explicit local
+  is untested on the iOS simulator. `GpuBackend.metal`, or another explicit local
   GPU backend such as `GpuBackend.vulkan`, under `ComputeDevice.auto` loads on
   the CPU and logs a warning, since Metal is the Apple runtime's only GPU
   backend. Test GPU inference on a physical device. The x86_64 (Rosetta)
@@ -370,8 +370,9 @@ feature. For which runtime supports which feature, see the
 The llama.cpp RPC module is caller-supplied and must match both the installed
 native core and the worker version. A dropped worker aborts the whole app
 during RPC. A stalled worker can block cancellation, disposal and exit
-indefinitely. Android `auto` keeps its existing CPU default, and explicit
-RPC has not been verified on Android hardware. See
+indefinitely. Android `auto` keeps its existing CPU default. Testing covered
+only macOS arm64 and Linux arm64 with same-machine CPU workers. Windows,
+iOS, Android and GPU workers are untested. See
 [remote RPC setup and diagnostics](../guides/backend-selection#experimental-remote-rpc-offload).
 
 ## Vulkan and the web

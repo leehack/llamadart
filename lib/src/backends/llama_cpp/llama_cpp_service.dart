@@ -11437,9 +11437,9 @@ class LlamaCppService {
 
     if (available.isEmpty) {
       available.addAll(getBackendInfo());
+    } else if (_devicesForBackendRegName('RPC') != null) {
+      available.add('RPC');
     }
-
-    if (_devicesForBackendRegName('RPC') != null) available.add('RPC');
     if (available.isEmpty) {
       available.add(_backendDisplayName('cpu'));
     }
@@ -12289,8 +12289,8 @@ class LlamaCppService {
   // --- Helper Getters ---
 
   /// Returns total and free VRAM (in bytes) of the first GPU-class ggml
-  /// backend device. Backend-agnostic — works for Vulkan, CUDA, HIP,
-  /// Metal, whichever the active backend(s) expose at runtime.
+  /// backend device, excluding RPC devices. Works for Vulkan, CUDA, HIP
+  /// and Metal when the active runtime exposes a local device.
   ///
   /// Reads memory via `ggml_backend_dev_get_props` (the struct-filling
   /// API) first. The older `ggml_backend_dev_memory` is unreliable on
@@ -13348,12 +13348,7 @@ class LlamaCppService {
       splitMode: params.splitMode,
       modelBackendName: _modelBackendNames[modelHandle],
       deviceBackends: [
-        // Unlisted loads used the unknown-backend bucket for RPC.
-        for (final entry in devices)
-          if (_isRpcRegistry(entry.registry))
-            GpuBackend.auto
-          else
-            gpuBackendFromRegName(entry.registry),
+        for (final entry in devices) gpuBackendFromRegName(entry.registry),
       ],
       mainGpu: params.mainGpu,
     );

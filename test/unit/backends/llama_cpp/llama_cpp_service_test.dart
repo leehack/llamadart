@@ -25,6 +25,7 @@ import 'package:llamadart/src/backends/llama_cpp/openvino_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
+import 'package:llamadart/src/backends/llama_cpp/native_library_candidates.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_param_helpers.dart';
 import 'package:llamadart/src/backends/llama_cpp/safetensors.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
@@ -1315,6 +1316,32 @@ void main() {
       expect(listing.first.description, '127.0.0.1:50052');
       expect(service.getVramInfo(), (total: 8192, free: 4096));
       expect(rpcMemoryCalls, isEmpty);
+      expect(service.getBackendInfo(), [
+        'RPC (RPC0)',
+        'MTL (MTL0)',
+        'RPC[127.0.0.1:50053] (RPC1)',
+      ]);
+      expect(rpcMemoryCalls, isEmpty, reason: 'diagnostics use local metadata');
+      expect(
+        service.getAvailableBackendInfo(),
+        unorderedEquals([
+          'RPC (RPC0)',
+          'MTL (MTL0)',
+          'RPC[127.0.0.1:50053] (RPC1)',
+        ]),
+      );
+      final split = Directory.systemTemp.createTempSync(
+        'llamadart_rpc_modules_',
+      );
+      addTearDown(() => split.deleteSync(recursive: true));
+      final module = _readPrivateForTesting<LlamaCppLibraryCandidates>(
+        service,
+        '_libraryCandidates',
+      ).backendFileName('cpu');
+      File(path.join(split.path, module)).createSync();
+      _writePrivateForTesting(service, '_backendModuleDirectory', split.path);
+      expect(service.getAvailableBackendInfo(), ['CPU', 'RPC']);
+      expect(rpcMemoryCalls, isEmpty, reason: 'selectors use local metadata');
       final probed = service.listGpuDevices(
         probeBackends: const [GpuBackend.rpc],
       );
@@ -1329,6 +1356,23 @@ void main() {
         32768,
       ]);
       expect(rpcMemoryCalls, [first, second]);
+    });
+
+    test('a missing local GPU hint skips registered RPC workers', () {
+      final service = LlamaCppService(
+        registeredDevices: () => [
+          GgmlDeviceEntry(name: 'RPC0', registry: 'RPC', type: gpu),
+          GgmlDeviceEntry(name: 'MTL0', registry: 'MTL', type: gpu),
+        ],
+      );
+      addTearDown(service.dispose);
+      final message = _invokePrivateForTesting<String>(
+        service,
+        '_noGpuMessage',
+        [GpuBackend.cuda],
+        {#forcedCpuFallback: false},
+      );
+      expect(message, contains('Use GpuBackend.metal'));
     });
 
     for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
@@ -1455,8 +1499,14 @@ void main() {
             device: ggml_backend_dev_t.fromAddress(0x1000 + 0x1000 * i),
           ),
       ];
+      final local = GgmlDeviceEntry(
+        name: 'MTL0',
+        registry: 'MTL',
+        type: gpu,
+        device: ggml_backend_dev_t.fromAddress(0x3000),
+      );
       final service = LlamaCppService(
-        registeredDevices: () => workers,
+        registeredDevices: () => [local, ...workers],
         backendDevices: (backend) => backend == GpuBackend.rpc
             ? workers.map((device) => device.device!).toList()
             : null,
@@ -1485,7 +1535,22 @@ void main() {
         [0.25, 0.75],
       ]);
       workers.clear();
-      expect(loadDraft, throwsA(isA<LlamaUnsupportedException>()));
+      _readPrivateForTesting<Map<int, ModelParams>>(
+        service,
+        '_modelLoadParams',
+      )[1] = const ModelParams(
+        preferredBackend: GpuBackend.rpc,
+      );
+      expect(
+        loadDraft,
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('requires a registered RPC device'),
+          ),
+        ),
+      );
       expect(recorder.loadDevices, hasLength(1));
     });
 
@@ -6142,6 +6207,47 @@ void main() {
 
         expect(service.getResolvedGpuLayers(), 42);
         expect(intelWarnings(), hasLength(1));
+      });
+
+      test('explicit RPC offload skips the Intel Metal warning', () {
+        final worker = GgmlDeviceEntry(
+          name: 'RPC0',
+          registry: 'RPC',
+          type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+          device: ggml_backend_dev_t.fromAddress(0x1000),
+        );
+        final recorder = RecordingExitTeardown(
+          ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+        );
+        recorder.modelLoad = (file, params) {
+          params.devices = nullptr;
+          params.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(file, params);
+        };
+        final service = LlamaCppService(
+          isMacosX64: true,
+          registeredDevices: () => [worker],
+          backendDevices: (backend) =>
+              backend == GpuBackend.rpc ? [worker.device!] : null,
+          deviceTypes: _hostWithGpu,
+          objectCalls: LlamaCppObjectCalls.tracked(recorder.api),
+        );
+        addTearDown(service.dispose);
+
+        service.loadModel(
+          modelPath,
+          const ModelParams(
+            contextSize: 64,
+            preferredBackend: GpuBackend.rpc,
+            gpuLayers: 1,
+          ),
+        );
+
+        expect(recorder.loadDevices, [
+          [worker.device!.address],
+        ]);
+        expect(service.getResolvedGpuLayers(), 1);
+        expect(intelWarnings(), isEmpty);
       });
 
       test('a draft model follows its auto target onto the CPU', () {

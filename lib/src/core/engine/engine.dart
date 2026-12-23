@@ -5496,7 +5496,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     return backend.isGpuSupported();
   }
 
-  /// Returns total and free VRAM in bytes.
+  /// Returns total and free local VRAM in bytes, excluding RPC devices.
   ///
   /// Throws [LlamaStateException] after [dispose].
   Future<({int total, int free})> getVramInfo() async {

@@ -250,7 +250,9 @@ queries and Linux or Windows `gpuMemoryFit`.
 If a worker drops during an RPC, the native runtime aborts the whole app.
 A stalled worker can block cancellation, disposal and exit indefinitely
 because RPC has no timeout. Finish or cancel requests and await engine
-disposal before stopping workers. Android has not been verified on a device.
+disposal before stopping workers. Testing covered only macOS arm64 and
+Linux arm64 with CPU workers on the same machine as the client. Windows,
+iOS (including the simulator), Android and GPU workers are untested.
 
 ### OpenVINO NPU on Linux x64
 
