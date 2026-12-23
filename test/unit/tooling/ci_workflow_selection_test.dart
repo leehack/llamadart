@@ -2168,6 +2168,24 @@ for event,attempt in itertools.product(('push','pull_request','workflow_dispatch
     expect(jobs['companion-packages']['runs-on'], 'macos-latest');
   });
 
+  test('every HF model download step has a ten-minute deadline', () {
+    for (final name in ['ci', 'main_macos']) {
+      final jobs = readWorkflow(name)['jobs'] as Map;
+      final downloads = [
+        for (final job in jobs.values.cast<Map>())
+          for (final step in ((job['steps'] as List?) ?? []).cast<Map>())
+            if ('${step['run']}'.startsWith(
+              'bash tool/ci/download_hf_model.sh',
+            ))
+              step,
+      ];
+      expect(downloads, isNotEmpty, reason: name);
+      for (final step in downloads) {
+        expect(step['timeout-minutes'], 10, reason: '$name: ${step['name']}');
+      }
+    }
+  });
+
   test('merge-only audit tools select the Linux VM suite', () async {
     for (final path in [
       'tool/git/merge_only_proof.dart',

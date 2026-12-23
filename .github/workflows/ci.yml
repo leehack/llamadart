@@ -780,6 +780,7 @@ jobs:
           key: tiny-gguf-stories15M-${{ runner.os }}-v1
 
       - name: Download tiny GGUF test model
+        timeout-minutes: 10
         if: steps.tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
@@ -875,6 +876,7 @@ jobs:
           key: tiny-gguf-stories15M-${{ runner.os }}-v1
 
       - name: Download tiny GGUF test model
+        timeout-minutes: 10
         if: steps.tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
@@ -1212,6 +1214,7 @@ jobs:
 
       - &chat-web-model-download
         name: Download tiny GGUF browser model
+        timeout-minutes: 10
         if: steps.web-tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:
@@ -1427,6 +1430,7 @@ jobs:
           key: tiny-gguf-stories15M-${{ runner.os }}-v1
 
       - name: Download tiny GGUF test model
+        timeout-minutes: 10
         if: steps.tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:

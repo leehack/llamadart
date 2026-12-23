@@ -168,6 +168,7 @@ jobs:
           key: tiny-gguf-stories15M-${{ runner.os }}-v1
 
       - name: Download tiny GGUF test model
+        timeout-minutes: 10
         if: steps.tiny-gguf-cache.outputs.cache-hit != 'true'
         shell: bash
         env:

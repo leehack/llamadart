@@ -15,7 +15,8 @@ if [[ -n "${HF_TOKEN:-}" ]]; then
   curl_args+=(--header "Authorization: Bearer $HF_TOKEN")
 fi
 
-curl "${curl_args[@]}" --max-time 360 --retry-max-time 540 --retry 10 --output "$partial" "$url"
+curl "${curl_args[@]}" --max-time 360 --retry-max-time 540 \
+  --retry 12 --retry-delay "${HF_DOWNLOAD_RETRY_DELAY:-30}" --output "$partial" "$url"
 if [[ -n "$sha256" ]]; then
   digest=$(sha256sum < "$partial")
   if [[ "${digest%% *}" != "$sha256" ]]; then

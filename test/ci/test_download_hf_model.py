@@ -37,6 +37,9 @@ class DownloadHfModelTest(unittest.TestCase):
                 handler.send_response(200)
                 handler.send_header("Content-Length", str(len(payload)))
                 handler.end_headers()
+                if handler.path == "/truncated" and first:
+                    handler.wfile.write(payload[:1])
+                    return
                 if handler.path == "/stall" and first:
                     handler.wfile.write(payload[:1])
                     handler.wfile.flush()
@@ -61,7 +64,7 @@ class DownloadHfModelTest(unittest.TestCase):
             ["bash", str(SCRIPT), self.url + route, str(self.target),
              hashlib.sha256(MODEL).hexdigest()],
             env={**os.environ, "HF_TOKEN": TOKEN, "HF_DOWNLOAD_SPEED_TIME": "1",
-                 "LC_ALL": "C"},
+                 "HF_DOWNLOAD_RETRY_DELAY": "1", "LC_ALL": "C"},
             capture_output=True, text=True, timeout=10,
         )
         self.assertNotIn(TOKEN, result.stdout + result.stderr)
@@ -75,6 +78,10 @@ class DownloadHfModelTest(unittest.TestCase):
 
     def test_retries_stalled_transfer(self):
         self.assertIn("Operation too slow", self.download("/stall"))
+        self.assertEqual(MODEL, self.target.read_bytes())
+
+    def test_retries_truncated_response(self):
+        self.assertIn("curl: (18)", self.download("/truncated"))
         self.assertEqual(MODEL, self.target.read_bytes())
 
     def test_redownloads_after_checksum_mismatch(self):
