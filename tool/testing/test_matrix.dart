@@ -927,9 +927,11 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     covers:
         'SDXS and SD Turbo sampling projection delivery, intervals, '
         'same-seed final RGB parity, cancellation and reuse on CPU and '
-        'Metal or Vulkan, with repeated alternating timing pairs on demand',
+        'Metal or Vulkan, including SD Turbo plus TAESD on macOS arm64, '
+        'with repeated alternating timing pairs on demand',
     command:
         'LLAMADART_SD_TURBO_MODEL=<sd-turbo.gguf> '
+        'LLAMADART_TAESD=<taesd.safetensors> '
         'dart run tool/testing/run_local_e2e.dart --scenario '
         'image-sampling-previews --model-path <sdxs.gguf>',
     useWhen:

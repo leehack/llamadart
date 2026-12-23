@@ -159,7 +159,8 @@ const _previewInterval = _previewReadCount + 4;
 const _previewWritten = _previewInterval + 4;
 const _previewAfter = _previewWritten + 4;
 const _previewFrame = _previewAfter + 4;
-const _stateBytes = _previewFrame + 7 * 4;
+const _ordinaryGenerationBusy = _previewFrame + 7 * 4;
+const _stateBytes = _ordinaryGenerationBusy + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -214,6 +215,10 @@ final class FakeStableDiffusionRuntime {
 
   /// Refuses a preview generation because all native slots are in use.
   set previewSlotsFull(bool value) => _state[_previewSlotsFull] = value ? 1 : 0;
+
+  /// Makes ordinary native generation return BUSY.
+  set ordinaryGenerationBusy(bool value) =>
+      _state[_ordinaryGenerationBusy] = value ? 1 : 0;
 
   /// The latest lower sequence bound sent to the native preview read.
   int get previewAfter => (_state + _previewAfter).cast<Int32>().value;
@@ -839,7 +844,9 @@ final class _FakeCalls {
             }
           : null,
       generateImage: (context, options, out) =>
-          _generateImage('sd_dart_generate_image_v2', options, out),
+          _state[_ordinaryGenerationBusy] != 0
+          ? sd.sd_status_t.SD_STATUS_BUSY.value
+          : _generateImage('sd_dart_generate_image_v2', options, out),
       generateImageRequiredLorasV1: _state[_noRequiredLoras] != 0
           ? null
           : (context, options, out) => _generateImage(

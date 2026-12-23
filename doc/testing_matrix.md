@@ -2459,5 +2459,6 @@ beyond the fixed prompts.
 
 Run `image-sampling-previews` with the two local checkpoints as shown in
 [Sampling preview qualification](./image_sampling_previews.md). This checks
-final RGB parity and cancellation on the loaded devices. Set
-`LLAMADART_IMAGE_PREVIEW_PAIRS=20` to collect paired cost measurements.
+final RGB parity and cancellation on the loaded devices. On macOS arm64, set
+`LLAMADART_TAESD` to a local TAESD file to include SD Turbo with that decoder.
+Set `LLAMADART_IMAGE_PREVIEW_PAIRS=20` to collect paired cost measurements.

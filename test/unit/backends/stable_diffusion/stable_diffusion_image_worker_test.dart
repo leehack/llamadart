@@ -311,6 +311,24 @@ void main() {
     },
   );
 
+  test(
+    'ordinary native BUSY does not report preview slot exhaustion',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..previewEnabled = true
+        ..ordinaryGenerationBusy = true;
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        previewConfig,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(await worker.generate(_request(), (_, _) {}), isNull);
+      runtime.ordinaryGenerationBusy = false;
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+    },
+  );
+
   test('a failed Metal command buffer disables preview capability', () async {
     final runtime = FakeStableDiffusionRuntime()..previewEnabled = true;
     addTearDown(runtime.close);

@@ -230,11 +230,11 @@ class ImageGenerationTask {
 
   void _finish(ImageGenerationCompletion completion) {
     _pollPreview = null;
+    unawaited(_events.close());
     // A synchronous preview listener can start a new generation from onDone.
     _done.complete(completion);
     final previews = _previews;
     if (previews != null) unawaited(previews.close());
-    unawaited(_events.close());
   }
 }
 

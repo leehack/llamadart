@@ -4581,18 +4581,17 @@ void main() {
           ('windows', false, 'CPU', 'SD 2.x', true, false),
         ]) {
           driver.operatingSystem = os;
-          driver.isMacosX64 = x64;
-          driver.isLinuxX64 = x64;
+          driver.isMacosX64 = os == 'macos' && x64;
+          driver.isLinuxX64 = os == 'linux' && x64;
           driver.status = _available(
-            device,
+            device == 'Vulkan0' ? 'Vulkan0\tNVIDIA\nCPU\tHost\n' : device,
             supportsSamplingPreviewsV1: exports,
           );
           driver.session.modelVersion = model;
           final engine = await load(_sdxs());
-          expect(
-            (await engine.capabilities).supportsSamplingPreviews,
-            supported,
-          );
+          final capabilities = await engine.capabilities;
+          if (device == 'Vulkan0') expect(capabilities.backendName, device);
+          expect(capabilities.supportsSamplingPreviews, supported);
           if (!supported) {
             await expectLater(
               engine.generate(request),
@@ -4691,6 +4690,22 @@ void main() {
         ..status = _available('CPU', supportsSamplingPreviewsV1: true);
       driver.session.modelVersion = 'SD 2.x';
       await expectRefused(await load(model), 'macOS arm64 only');
+    });
+
+    test('requires four-channel header evidence for separate TAESD', () async {
+      driver.status = _available('MTL0', supportsSamplingPreviewsV1: true);
+      driver.headers[_taesd] = ImageModelHeaders.unknown;
+      await expectRefused(
+        await load(
+          ImageGenerationModel(
+            _local(_model),
+            components: [
+              ImageModelComponent(_local(_taesd), role: ImageModelRole.taesd),
+            ],
+          ),
+        ),
+        'headers must identify four-channel latents',
+      );
     });
 
     test('names loaded LoRA adapters as the reason for refusal', () async {
@@ -4945,6 +4960,70 @@ void main() {
   });
 
   group('generate', () {
+    for (final state in ImageGenerationCompletionState.values) {
+      for (final paused in [false, true]) {
+        test(
+          'ordinary event completion order: ${state.name}, paused=$paused',
+          () async {
+            final engine = await load(_sdxs());
+            final session = driver.session;
+            final gate = session.gate = Completer<void>();
+            addTearDown(() {
+              if (!gate.isCompleted) gate.complete();
+            });
+
+            final task = await engine.generate(
+              const ImageGenerationRequest(prompt: 'a fox', steps: 1),
+            );
+            final firstEvent = Completer<void>();
+            final eventsClosed = Completer<void>();
+            final order = <String>[];
+            final subscription = task.events.listen(
+              (event) {
+                if (!firstEvent.isCompleted) firstEvent.complete();
+                if (event is ImageGenerationFinalEvent) order.add('final');
+              },
+              onDone: () {
+                order.add('events closed');
+                eventsClosed.complete();
+              },
+            );
+            addTearDown(subscription.cancel);
+            await firstEvent.future;
+            if (paused) subscription.pause();
+
+            final done = task.done.then((completion) {
+              order.add('done');
+              return completion;
+            });
+            if (state == ImageGenerationCompletionState.failed) {
+              session.error = LlamaInferenceException('generation failed');
+            }
+            if (state == ImageGenerationCompletionState.cancelled) {
+              task.cancel();
+            }
+            gate.complete();
+            if (paused) {
+              await done;
+              order.add('resume');
+              subscription.resume();
+            }
+            await eventsClosed.future;
+            expect((await done).state, state);
+            final succeeded = state == ImageGenerationCompletionState.completed;
+            expect(
+              order,
+              paused
+                  ? ['done', 'resume', if (succeeded) 'final', 'events closed']
+                  : succeeded
+                  ? ['final', 'done', 'events closed']
+                  : ['events closed', 'done'],
+            );
+          },
+        );
+      }
+    }
+
     test(
       'legacy/custom backend without tiling probe refuses opt-in only',
       () async {
