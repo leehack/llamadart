@@ -17,12 +17,13 @@ companions to the same minor.
   Genkit keeps `required` on every turn of its tool loop. The same tool can
   run repeatedly, repeating side effects and exhausting `maxTurns` with
   `FinishReason.aborted` and no final answer. This occurred with Gemma 4 E2B.
-  Use `ToolChoice.auto` throughout, or require a tool on the initial turn
-  and switch to `auto` or `none` once the tool result is in the history. See
+  Use `ToolChoice.auto` throughout, or require a tool on the initial turn and
+  switch to `auto` after the first result to allow further tool calls. Use
+  `none` after that result only when the task forbids further tool calls. See
   the [tool-calling skill](../skills/genkit-llamadart-tool-calling/SKILL.md#require-a-tool-on-the-first-turn).
-- The default LiteRT-LM Web route in the adapter still refuses forced tools
-  at the capability check. LiteRT-LM Web paths with tool support in core
-  accept `ToolChoice.auto` for best-effort calls and refuse
+- The adapter's default LiteRT-LM Web route rejects active tools at the
+  capability check even with `ToolChoice.auto`. LiteRT-LM Web paths with
+  tool support in core accept `auto` for best-effort calls and refuse
   `ToolChoice.required`.
 - Legacy LiteRT-LM Web chat refuses explicit `enableThinking: false`.
   Omit it to use the model's default.

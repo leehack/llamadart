@@ -59,8 +59,9 @@ description: >-
   can run repeatedly, repeating side effects and exhausting `maxTurns` with
   `FinishReason.aborted` and no final answer. Use `auto` throughout or
   [require a tool on the first turn](#require-a-tool-on-the-first-turn) and
-  switch to `auto` or `none` after its result. The adapter's default
-  LiteRT-LM Web route still refuses forced tools.
+  switch to `auto` after its result. Use `none` if the task forbids further
+  tool calls. The adapter's default LiteRT-LM Web route rejects all active
+  tools, including with `ToolChoice.auto`.
 - `LlamaDartGenerationConfig(parallelToolCalls: true)` lets the model emit
   several calls in one turn (default `false`). Keep `enableThinking: false`
   unless the model's template needs reasoning.
@@ -78,16 +79,16 @@ description: >-
 
 ### Require a tool on the first turn
 
-Call `registerFinishAfterTool(ai)` once and pass its result to `askWeather`
-for a fresh request. Switching to `none` on the tool-result turn lets the
-model answer from that result.
+Call `registerAutoAfterTool(ai)` once and pass its result to `askWeather`
+for a fresh request. On the tool-result turn, `auto` lets the model make
+another lookup or answer. `none` forbids further tool calls.
 
 ```dart
 import 'package:genkit/genkit.dart';
 import 'package:genkit/plugin.dart' as api;
 import 'package:genkit_llamadart/genkit_llamadart.dart';
 
-class FinishAfterTool extends GenerateMiddleware {
+class AutoAfterTool extends GenerateMiddleware {
   @override
   Future<ModelResponse> model(
     ModelRequest request,
@@ -97,12 +98,13 @@ class FinishAfterTool extends GenerateMiddleware {
       api.ActionFnArg<ModelResponseChunk, ModelRequest, void>,
     ) next,
   ) {
-    if (request.messages.lastOrNull?.role == Role.tool) {
+    if (request.toolChoice == ToolChoice.required &&
+        request.messages.lastOrNull?.role == Role.tool) {
       request = ModelRequest(
         messages: request.messages,
         config: request.config,
         tools: request.tools,
-        toolChoice: ToolChoice.none,
+        toolChoice: ToolChoice.auto,
         output: request.output,
         docs: request.docs,
       );
@@ -111,23 +113,24 @@ class FinishAfterTool extends GenerateMiddleware {
   }
 }
 
-GenerateMiddlewareDef<void> registerFinishAfterTool(Genkit ai) =>
+GenerateMiddlewareDef<void> registerAutoAfterTool(Genkit ai) =>
     ai.defineGenerateMiddleware<void>(
-      name: 'finishAfterTool',
-      create: (_, _) => FinishAfterTool(),
+      name: 'autoAfterTool',
+      create: (_, _) => AutoAfterTool(),
     );
 
 Future<GenerateResult<Object?>> askWeather(
   Genkit ai,
   Tool<Map<String, dynamic>, String> weatherTool,
-  GenerateMiddlewareDef<void> finishAfterTool,
-) => ai.generate(
+  GenerateMiddlewareDef<void> autoAfterTool, {
+  String prompt = 'Use the weather tool for Seoul, then report the result.',
+}) => ai.generate(
     model: llamaDart.model('local-agent'),
-    prompt: 'Use the weather tool for Seoul, then report the result.',
+    prompt: prompt,
     tools: [weatherTool],
     toolChoice: ToolChoice.required,
-    maxTurns: 3,
-    use: [finishAfterTool()],
+    maxTurns: 4,
+    use: [autoAfterTool()],
     config: const LlamaDartGenerationConfig(
       enableThinking: false,
       temperature: 0,
