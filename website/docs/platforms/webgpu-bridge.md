@@ -709,7 +709,10 @@ Which repository owns bridge changes:
 
 WASMFS paths are lost on reload. Use [app-managed byte storage](../guides/model-lifecycle#persist-state-across-browser-reloads)
 to keep prompt state across reloads. The bytes contain unencrypted
-conversation data. The bridge stages snapshots in WasmFS and can allocate
+conversation data. Call the byte methods when idle. During text generation,
+a save waits and captures the resulting state, and a load waits and replaces
+it. Pass the exact evaluated token sequence to save. A mismatch can produce
+wrong output without an error. The bridge stages snapshots in WasmFS and can allocate
 extra transfer and rollback buffers during restore. The configured Wasm
 linear memory maxima are 4 GiB for wasm32 and 12 GiB for memory64. Browser
 memory and storage limits still apply. The `web-state-bytes-reload` smoke

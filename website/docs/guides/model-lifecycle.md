@@ -512,6 +512,11 @@ and its chat record, and avoid saving shared or private sessions without
 consent. Use application encryption for sensitive conversations. Keep
 credentials and signed model URLs out of the record.
 
+Call the byte methods when the engine is idle. During text generation, a save
+waits and captures the resulting state. A load waits and replaces that state.
+Pass exactly the tokens evaluated into the cache. Incorrect token metadata
+can produce wrong output on resume without an error.
+
 llama.cpp does not detect corruption inside the snapshot payload. The recipe
 uses SHA-256 to detect accidental corruption. For untrusted storage, use
 authenticated encryption and verify its tag before restoring. The model
@@ -535,9 +540,15 @@ import 'package:web/web.dart' as web;
 
 const snapshotName = 'prompt-state.bin';
 
-bool storageError(Object error, String name) =>
-    (error as JSAny?).isA<web.DOMException>() &&
-    (error as web.DOMException).name == name;
+bool storageError(Object error, String name) {
+  try {
+    final value = error as JSAny;
+    return value.isA<web.DOMException>() &&
+        (value as web.DOMException).name == name;
+  } on TypeError {
+    return false;
+  }
+}
 
 Future<bool> savePromptState(
   LlamaEngine engine, {
@@ -689,9 +700,10 @@ also apply. Consider `preferMemory64: true` and `KvCacheType.q8_0` for both
 cache types where supported. Release the snapshot buffer after writing it and
 use `navigator.storage.estimate()` to inform storage limits.
 
-Native byte calls stage a file in a private system temporary directory and
-remove it before returning. Use the file API if you need to control the
-staging location.
+Native byte calls stage a file in a private system temporary directory.
+A process exit during staging can leave the file behind. If removal fails
+during normal cleanup, the runtime tries to truncate the file and logs a
+warning. Use `stateSaveFile` to control the file location.
 
 ### Check a state file from another process
 

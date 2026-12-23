@@ -1172,6 +1172,9 @@ void runLlamaWorkerForTesting(
         !message.runsDuringGeneration &&
         (draining ||
             deferred.isNotEmpty ||
+            (activeGenerations.isNotEmpty &&
+                (message is StateSaveBytesRequest ||
+                    message is StateLoadBytesRequest)) ||
             (parallelContext != null && !canJoinParallel(message)))) {
       deferred.add(message);
       return;

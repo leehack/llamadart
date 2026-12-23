@@ -4361,17 +4361,21 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             .supportsStateBytesPersistence;
   }
 
-  /// Exports the loaded model's KV cache and its evaluated [tokens] as
-  /// opaque llama.cpp session bytes. The format matches [stateSaveFile].
+  /// Exports the loaded model's KV cache as opaque llama.cpp session bytes.
+  /// The format matches [stateSaveFile].
+  ///
+  /// A call during text generation waits and saves the resulting state.
+  /// Normally call when idle. [tokens] must be exactly the evaluated token
+  /// sequence represented by the cache. Mismatched metadata can produce wrong
+  /// output on resume without a runtime error.
   ///
   /// These bytes contain the conversation and are unencrypted. Persist them
-  /// only with opt-in. On native, the runtime stages them through a private
-  /// system temporary directory and removes it before returning.
+  /// only with opt-in. Native uses private temporary storage. An interrupted
+  /// process can leave the file behind. Use [stateSaveFile] to choose its path.
   ///
   /// Throws [LlamaUnsupportedException] if the runtime lacks byte support,
   /// [LlamaContextException] if no model is loaded, or [LlamaStateException]
-  /// if the engine is disposed, busy generating or processing speech, or
-  /// cannot save the state.
+  /// if the engine is disposed or cannot save the state.
   Future<Uint8List> stateSaveBytes({required List<int> tokens}) async {
     _ensureReady();
     final persistence = _stateBytesPersistence;
@@ -4389,6 +4393,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
 
   /// Restores the KV cache from a previous [stateSaveBytes] or [stateSaveFile].
   ///
+  /// A call during text generation waits, then replaces the resulting state.
+  /// Normally call when idle.
+  ///
   /// [tokenCapacity] defaults to the live context size. Empty [bytes] or
   /// capacity outside 1..context size throws [LlamaArgumentException].
   /// The caller keeps ownership of [bytes].
@@ -4399,7 +4406,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// the snapshot's integrity in the application before loading it.
   ///
   /// Restore [ChatSession] messages separately. The bytes do not restore
-  /// logits or sampler state. Backend, context and busy errors match
+  /// logits or sampler state. Backend and context errors match
   /// [stateSaveBytes]. If restoration fails, evaluate the prompt again.
   Future<StateLoadResult> stateLoadBytes(
     Uint8List bytes, {

@@ -2104,10 +2104,14 @@ abstract interface class BackendStateBytesPersistence {
   /// Whether the active runtime provides both byte operations.
   bool get supportsStateBytesPersistence;
 
-  /// Exports the state of [contextHandle] with the evaluated [tokens].
+  /// Exports the resulting state of [contextHandle] after active text generation.
+  ///
+  /// [tokens] must match the sequence evaluated into that state exactly.
   Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens);
 
-  /// Restores [bytes] without taking ownership of the caller's buffer.
+  /// Replaces the resulting state after active text generation using [bytes].
+  ///
+  /// The caller keeps ownership of the byte buffer.
   ///
   /// A null [tokenCapacity] uses the live context size. Explicit capacities
   /// must be positive and at most that size.

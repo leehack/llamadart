@@ -1111,9 +1111,6 @@ class StateLoadFileRequest extends WorkerRequest {
 
 /// Saves state and token metadata to transferable session bytes.
 class StateSaveBytesRequest extends WorkerRequest {
-  @override
-  bool get runsDuringGeneration => true;
-
   /// The context to snapshot.
   final int contextHandle;
 
@@ -1126,9 +1123,6 @@ class StateSaveBytesRequest extends WorkerRequest {
 
 /// Restores a session snapshot from transferable bytes.
 class StateLoadBytesRequest extends WorkerRequest {
-  @override
-  bool get runsDuringGeneration => true;
-
   /// The context to restore.
   final int contextHandle;
 

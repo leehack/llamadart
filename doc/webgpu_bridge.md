@@ -869,7 +869,12 @@ gates against real assets and models; its header lists the setup.
 truncated-snapshot rejection, the `v0.1.73+` string embedding rejections,
 and the `v0.1.103+` state identity across model reloads in both runtimes.
 Run `web-state-bytes-reload` for actual page reloads in Chromium with IndexedDB
-and OPFS. State snapshots contain unencrypted conversation data. WASMFS staging,
+and OPFS. During text generation, byte saves and loads wait in the bridge's
+exclusive queue. Saves capture the resulting state. Loads replace it.
+Call them when idle and pass the exact token sequence evaluated into the
+cache. A mismatch can produce wrong output without an error. The worker
+request timeout starts at dispatch after the exclusive queue admits the call.
+State snapshots contain unencrypted conversation data. WASMFS staging,
 worker transfer and optional rollback copies share the browser's memory budget.
 The configured Wasm linear memory maxima are 4 GiB for wasm32 and 12 GiB for
 memory64.

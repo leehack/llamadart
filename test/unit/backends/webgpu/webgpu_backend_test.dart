@@ -7470,37 +7470,91 @@ void main() {
         },
       );
 
-      test('rejects byte operations during completion', () async {
+      test('forwards state requests to the active completion queue', () async {
         await load();
         final started = Completer<void>();
         final done = Completer<JSString>();
+        final queued = <String>[];
         bridge['createCompletion'] = ((JSAny? _, JSAny? _) {
           started.complete();
           return done.future.toJS;
+        }).toJS;
+        bridge['stateSaveBytes'] = ((JSArray _) {
+          queued.add('save');
+          return done.future.then((_) => Uint8List.fromList([4]).toJS).toJS;
+        }).toJS;
+        bridge['stateLoadBytes'] = ((JSUint8Array _, int _) {
+          queued.add('load');
+          return done.future.then((_) => restoredTokens).toJS;
         }).toJS;
         final generation = backend
             .generate(1, 'prompt', const GenerationParams())
             .drain<void>();
         await started.future;
-        try {
-          await expectLater(
-            backend.stateSaveBytes(1, []),
-            throwsA(isA<LlamaStateException>()),
-          );
-          await expectLater(
-            backend.stateLoadBytes(1, Uint8List(1), null),
-            throwsA(isA<LlamaStateException>()),
-          );
-          expect(calls, 0);
-        } finally {
-          done.complete(''.toJS);
-          await generation;
-        }
-        await backend.stateSaveBytes(1, []);
-        expect(calls, 1);
+        final save = backend
+            .stateSaveBytes(1, [])
+            .then<Object>((bytes) => bytes, onError: (Object error) => error);
+        final loadState = backend
+            .stateLoadBytes(1, Uint8List(1), null)
+            .then<Object>((state) => state, onError: (Object error) => error);
+        await Future<void>.delayed(Duration.zero);
+        final dispatched = List.of(queued);
+        done.complete(''.toJS);
+        await generation;
+
+        expect(await save, [4]);
+        expect(
+          await loadState,
+          isA<StateLoadResult>().having((r) => r.tokens, 'tokens', [7, 8]),
+        );
+        expect(dispatched, ['save', 'load']);
       });
 
-      test('rejects byte operations during speech synthesis', () async {
+      for (final stop in ['cancel', 'break', 'take']) {
+        test('queues a save immediately after stream $stop', () async {
+          await load();
+          final done = Completer<JSString>();
+          bridge['createCompletion'] = ((JSAny? _, JSObject options) {
+            (options['onToken'] as JSFunction).callAsFunction(
+              null,
+              'a'.toJS,
+              'a'.toJS,
+            );
+            return done.future.toJS;
+          }).toJS;
+          bridge['stateSaveBytes'] = ((JSArray _) {
+            calls++;
+            return done.future.then((_) => Uint8List.fromList([4]).toJS).toJS;
+          }).toJS;
+          final stream = backend.generate(
+            1,
+            'prompt',
+            const GenerationParams(),
+          );
+          switch (stop) {
+            case 'cancel':
+              final first = Completer<void>();
+              final subscription = stream.listen((_) => first.complete());
+              await first.future;
+              await subscription.cancel();
+            case 'break':
+              await for (final _ in stream) {
+                break;
+              }
+            case 'take':
+              await stream.take(1).drain<void>();
+          }
+          final save = backend
+              .stateSaveBytes(1, [])
+              .then<Object>((bytes) => bytes, onError: (Object error) => error);
+          await Future<void>.delayed(Duration.zero);
+          done.complete(''.toJS);
+          expect(await save, [4]);
+          expect(calls, 1);
+        });
+      }
+
+      test('lets the bridge order state requests during speech', () async {
         await load();
         final pending = Completer<JSObject>();
         bridge['getTextToSpeechCapabilities'] =
@@ -7521,21 +7575,16 @@ void main() {
           throwsA(isA<LlamaUnsupportedException>()),
         );
         try {
-          await expectLater(
-            backend.stateSaveBytes(1, []),
-            throwsA(isA<LlamaStateException>()),
-          );
-          await expectLater(
-            backend.stateLoadBytes(1, Uint8List(1), null),
-            throwsA(isA<LlamaStateException>()),
-          );
-          expect(calls, 0);
+          expect(await backend.stateSaveBytes(1, []), [4, 5, 6]);
+          expect((await backend.stateLoadBytes(1, Uint8List(1), null)).tokens, [
+            7,
+            8,
+          ]);
+          expect(calls, 2);
         } finally {
           pending.complete(JSObject()..['supported'] = false.toJS);
           await speech;
         }
-        await backend.stateSaveBytes(1, []);
-        expect(calls, 1);
       });
 
       for (final (message, code, matcher) in [
@@ -7594,6 +7643,23 @@ void main() {
           );
         });
       }
+
+      test('rejects a zero-length byte snapshot', () async {
+        await load();
+        bridge['stateSaveBytes'] = ((JSAny? _) => Future.value(
+          Uint8List(0).toJS,
+        ).toJS).toJS;
+        await expectLater(
+          backend.stateSaveBytes(1, []),
+          throwsA(
+            isA<LlamaStateException>().having(
+              (e) => e.message,
+              'message',
+              contains('empty state snapshot'),
+            ),
+          ),
+        );
+      });
 
       test('rejects a non-byte save result', () async {
         await load();

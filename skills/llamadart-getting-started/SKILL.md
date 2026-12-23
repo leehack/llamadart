@@ -146,16 +146,15 @@ interface does not establish backend/model support; read `await engine.capabilit
   attempted strategies. Validation failures for unsupported options or a
   missing native speculative API throw `LlamaUnsupportedException`.
 - KV-state restore omits live logits and sampler/RNG state. Native llama.cpp
-  re-evaluates the final token of an exact reused prompt. The restore contract is
-  numerical tolerance. Batch shape can change scores and greedy output.
-  Honor explicit `reusePromptPrefix: false` for full prompt evaluation.
-  Keep `tokenCapacity` within 1..context size and large enough for saved tokens.
-  Invalid capacity on an idle native context throws `LlamaArgumentException`
-  without invalidating it.
-- For app-owned storage, check `supportsStateBytesPersistence` and use
-  `stateSaveBytes` / `stateLoadBytes`. The byte load defaults to the live
-  context size. Snapshots contain unencrypted conversation data. On Web,
-  the file API's paths are lost on reload.
+  re-evaluates the last token of an exact reused prompt. Batch shape can
+  change scores and greedy output within numerical tolerance.
+  Use `reusePromptPrefix: false` for full prompt evaluation.
+  Capacity outside 1..context size throws `LlamaArgumentException` on an idle
+  native context. Byte loads default to the live context size.
+- Gate app-owned storage on `supportsStateBytesPersistence`. Call when idle.
+  `stateSaveBytes` waits for text generation and captures its resulting state.
+  `stateLoadBytes` waits and replaces it. Pass exactly the evaluated tokens.
+  A mismatch can produce wrong output without an error. Bytes are unencrypted.
 - Before restoring, check model, adapter and projector digests and call
   `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
   `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` and `v1.2.0-3`

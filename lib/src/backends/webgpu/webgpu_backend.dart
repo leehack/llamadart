@@ -178,7 +178,6 @@ class WebGpuLlamaBackend
   String? _singleThreadPreflightNotes;
   LlamaLogLevel _logLevel = LlamaLogLevel.info;
   _GenerationAbort? _generationAbort;
-  final Set<_GenerationAbort> _stateBlockingGenerations = {};
   AbortController? _modelLoadAbort;
   AbortController? _textToSpeechAbortController;
   int? _lastNCtx;
@@ -622,7 +621,6 @@ class WebGpuLlamaBackend
     _singleThreadPreflightNotes = null;
     _activeJsBackedModelStaging = null;
     _generationAbort = null;
-    _stateBlockingGenerations.clear();
     _chatTemplate = null;
     _decisionHeads.clear();
     _loraAdapters.forget();
@@ -2377,8 +2375,10 @@ class WebGpuLlamaBackend
   Future<void> contextFree(int contextHandle) async {}
 
   @override
-  Future<int> getContextSize(int contextHandle) async {
-    final bridge = _requireBridge();
+  Future<int> getContextSize(int contextHandle) async =>
+      _contextSizeForBridge(_requireBridge());
+
+  int _contextSizeForBridge(LlamaWebGpuBridge bridge) {
     try {
       final n = bridge.getContextSize();
       if (n != null && n > 0) {
@@ -3020,7 +3020,6 @@ class WebGpuLlamaBackend
     );
     generation = controller.stream;
     _generationAbort = generationAbort;
-    _stateBlockingGenerations.add(generationAbort);
     var emittedLength = 0;
     var latestText = '';
     var stoppedBySequence = false;
@@ -3342,7 +3341,6 @@ class WebGpuLlamaBackend
             );
           }
         } finally {
-          _stateBlockingGenerations.remove(generationAbort);
           if (identical(_generationAbort, generationAbort)) {
             _generationAbort = null;
           }
@@ -4612,21 +4610,11 @@ class WebGpuLlamaBackend
         _hasBridgeFunction(bridge, 'stateLoadBytes');
   }
 
-  void _ensureStateIdle() {
-    if (_stateBlockingGenerations.isNotEmpty ||
-        _textToSpeechAbortController != null) {
-      throw LlamaStateException(
-        'Cannot save or load state bytes during generation or speech synthesis.',
-      );
-    }
-  }
-
   LlamaWebGpuBridge _stateBytesBridge(int contextHandle) {
     final bridge = _requireBridge();
     if (contextHandle != 1) {
       throw LlamaStateException('Unknown context handle: $contextHandle');
     }
-    _ensureStateIdle();
     if (!supportsStateBytesPersistence) {
       throw LlamaUnsupportedException(_stateBytesRequirement);
     }
@@ -4643,7 +4631,6 @@ class WebGpuLlamaBackend
     } catch (error) {
       throw _stateBytesError('save', error);
     }
-    _checkStateBytesBridge(bridge);
     if (!result.isA<JSUint8Array>()) {
       throw LlamaStateException(
         'The Web runtime returned an invalid state snapshot.',
@@ -4671,9 +4658,7 @@ class WebGpuLlamaBackend
         name: 'bytes',
       );
     }
-    final contextSize = await getContextSize(contextHandle);
-    _checkStateBytesBridge(bridge);
-    _ensureStateIdle();
+    final contextSize = _contextSizeForBridge(bridge);
     final capacity = tokenCapacity ?? contextSize;
     if (capacity <= 0 || capacity > contextSize) {
       throw LlamaArgumentException(
@@ -4688,7 +4673,6 @@ class WebGpuLlamaBackend
     } catch (error) {
       throw _stateBytesError('load', error);
     }
-    _checkStateBytesBridge(bridge);
     final tokens = _stateResultTokens(result);
     if (!tokens.isA<JSArray>() &&
         !tokens.isA<JSUint32Array>() &&
@@ -4698,14 +4682,6 @@ class WebGpuLlamaBackend
       );
     }
     return StateLoadResult(tokens: _parseTokenList(tokens));
-  }
-
-  void _checkStateBytesBridge(LlamaWebGpuBridge bridge) {
-    if (!identical(_bridge, bridge)) {
-      throw LlamaStateException(
-        'The Web runtime changed during state persistence.',
-      );
-    }
   }
 
   LlamaException _stateBytesError(String action, Object error) {

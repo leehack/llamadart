@@ -10884,11 +10884,28 @@ class LlamaCppService {
           details?.replaceAll(directory.path, '<temporary state>'),
         );
       } finally {
-        directory.deleteSync(recursive: true);
+        _removeStateBytesFile(directory, file);
       }
     } on FileSystemException {
       throw LlamaStateException(
         'Could not stage state bytes in temporary storage.',
+      );
+    }
+  }
+
+  void _removeStateBytesFile(Directory directory, File file) {
+    try {
+      directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      try {
+        if (file.existsSync()) {
+          file.openSync(mode: FileMode.writeOnly).closeSync();
+        }
+      } on FileSystemException {
+        // Both cleanup operations are best effort once the state call finishes.
+      }
+      LlamaLogger.instance.warning(
+        'Could not remove temporary state storage. A private state file may remain.',
       );
     }
   }

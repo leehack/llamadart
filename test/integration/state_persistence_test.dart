@@ -156,6 +156,34 @@ void main() async {
     expect(rawGenerationUsage(resumed)?.cachedPromptTokens, tokens.length);
   });
 
+  test('state bytes wait for an in-flight Stories15M generation', () async {
+    const prompt = 'Once upon a time there was a';
+    final tokens = await engine.tokenize(prompt);
+    await engine.scoreNextToken(prompt, topK: 1, reusePromptPrefix: false);
+    final restore = await engine.stateSaveBytes(tokens: tokens);
+    final generated = <String>[];
+    Future<Uint8List>? saved;
+    Future<StateLoadResult>? loaded;
+    await for (final chunk in engine.generate(
+      '$prompt little girl who',
+      params: const GenerationParams(
+        maxTokens: 32,
+        temp: 0,
+        seed: 7,
+        ignoreEos: true,
+        streamBatchTokenThreshold: 1,
+      ),
+    )) {
+      generated.add(chunk);
+      saved ??= engine.stateSaveBytes(tokens: []);
+      loaded ??= engine.stateLoadBytes(restore);
+    }
+    expect(generated, hasLength(greaterThan(1)));
+    final completedSnapshot = await saved!;
+    expect(completedSnapshot.length, greaterThan(restore.length));
+    expect((await loaded!).tokens, tokens);
+  });
+
   test('rejects non-existent state files', () async {
     final missingPath = '${tmpDir.path}/does-not-exist.bin';
     expect(

@@ -204,7 +204,10 @@ Future<void> printBrowserSetupReport() async {
   - `engine.supportsNextTokenScoring` and
     `engine.supportsStatePersistence`.
     For reloads, gate on `engine.supportsStateBytesPersistence` and use
-    `stateSaveBytes` / `stateLoadBytes` with app-owned storage. Compare
+    `stateSaveBytes` / `stateLoadBytes` with app-owned storage. Call when idle.
+    A save waits for text generation and captures the resulting state. A load
+    waits and replaces it. Pass the exact evaluated token sequence to save.
+    A mismatch can produce wrong output without an error. Compare
     `stateIdentity()` and a model, adapter and projector digest before loading.
     The bytes contain the conversation and are not encrypted. Store them only
     with opt-in, provide a clear control and re-evaluate the prompt if storage
