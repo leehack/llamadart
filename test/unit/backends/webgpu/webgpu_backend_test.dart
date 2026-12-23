@@ -7366,6 +7366,247 @@ void main() {
       );
     });
 
+    group('state bytes', () {
+      var calls = 0;
+      late JSAny restoredTokens;
+      late Uint8List forwarded;
+      var capacity = 0;
+
+      setUp(() {
+        calls = 0;
+        restoredTokens = <JSNumber>[7.toJS, 8.toJS].toJS;
+        bridge['stateSaveBytes'] = ((JSArray tokens) {
+          calls++;
+          return Future.value(Uint8List.fromList([4, 5, 6]).toJS).toJS;
+        }).toJS;
+        bridge['stateLoadBytes'] = ((JSUint8Array bytes, int limit) {
+          calls++;
+          forwarded = bytes.toDart;
+          capacity = limit;
+          return Future<JSAny>.value(restoredTokens).toJS;
+        }).toJS;
+      });
+
+      Future<void> load() async {
+        await backend.modelLoadFromUrl(
+          'https://example.com/model.gguf',
+          const ModelParams(),
+        );
+      }
+
+      test('round trips a byte view and accepts bridge token shapes', () async {
+        expect(backend.supportsStateBytesPersistence, isFalse);
+        await load();
+        expect(backend.supportsStateBytesPersistence, isTrue);
+        expect(await backend.stateSaveBytes(1, [7, 8]), [4, 5, 6]);
+        final buffer = Uint8List.fromList([31, 4, 5, 6, 32]);
+        final view = Uint8List.sublistView(buffer, 1, 4);
+        for (final shape in [
+          <JSNumber>[7.toJS, 8.toJS].toJS,
+          Uint32List.fromList([7, 8]).toJS,
+          JSObject()..['tokens'] = <JSNumber>[7.toJS, 8.toJS].toJS,
+        ]) {
+          restoredTokens = shape;
+          expect((await backend.stateLoadBytes(1, view, null)).tokens, [7, 8]);
+          expect(forwarded, [4, 5, 6]);
+          expect(capacity, 4096);
+          expect(buffer, [31, 4, 5, 6, 32]);
+        }
+        await backend.stateLoadBytes(1, view, 12);
+        expect(capacity, 12);
+      });
+
+      test('old facade with file support cannot save bytes', () async {
+        await load();
+        for (final name in ['stateLoadBytes', 'stateSaveBytes']) {
+          final implementation = bridge[name];
+          bridge.delete(name.toJS);
+          expect(backend.supportsStatePersistence, isTrue);
+          expect(backend.supportsStateBytesPersistence, isFalse);
+          await expectLater(
+            backend.stateSaveBytes(1, []),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          bridge[name] = implementation;
+        }
+        expect(calls, 0);
+      });
+
+      test(
+        'validates the handle, empty input and capacity before bridge I/O',
+        () async {
+          await load();
+          await expectLater(
+            backend.stateSaveBytes(2, []),
+            throwsA(isA<LlamaStateException>()),
+          );
+          await expectLater(
+            backend.stateLoadBytes(2, Uint8List(1), null),
+            throwsA(isA<LlamaStateException>()),
+          );
+          await expectLater(
+            backend.stateLoadBytes(1, Uint8List(0), null),
+            throwsA(
+              isA<LlamaArgumentException>().having(
+                (e) => e.name,
+                'name',
+                'bytes',
+              ),
+            ),
+          );
+          for (final limit in [0, 4097]) {
+            await expectLater(
+              backend.stateLoadBytes(1, Uint8List(1), limit),
+              throwsA(
+                isA<LlamaArgumentException>().having(
+                  (e) => e.name,
+                  'name',
+                  'tokenCapacity',
+                ),
+              ),
+            );
+          }
+          expect(calls, 0);
+        },
+      );
+
+      test('rejects byte operations during completion', () async {
+        await load();
+        final started = Completer<void>();
+        final done = Completer<JSString>();
+        bridge['createCompletion'] = ((JSAny? _, JSAny? _) {
+          started.complete();
+          return done.future.toJS;
+        }).toJS;
+        final generation = backend
+            .generate(1, 'prompt', const GenerationParams())
+            .drain<void>();
+        await started.future;
+        try {
+          await expectLater(
+            backend.stateSaveBytes(1, []),
+            throwsA(isA<LlamaStateException>()),
+          );
+          await expectLater(
+            backend.stateLoadBytes(1, Uint8List(1), null),
+            throwsA(isA<LlamaStateException>()),
+          );
+          expect(calls, 0);
+        } finally {
+          done.complete(''.toJS);
+          await generation;
+        }
+        await backend.stateSaveBytes(1, []);
+        expect(calls, 1);
+      });
+
+      test('rejects byte operations during speech synthesis', () async {
+        await load();
+        final pending = Completer<JSObject>();
+        bridge['getTextToSpeechCapabilities'] =
+            (() => pending.future.toJS).toJS;
+        bridge['synthesizeSpeech'] = ((JSObject _) => Future<JSObject>.value(
+          JSObject(),
+        ).toJS).toJS;
+        final mmHandle = await backend.multimodalContextCreate(
+          1,
+          'https://example.com/mmproj.gguf',
+        );
+        final speech = expectLater(
+          backend.synthesizeTextToSpeech(
+            1,
+            mmHandle!,
+            const BackendTextToSpeechRequest(text: 'Hello.'),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        try {
+          await expectLater(
+            backend.stateSaveBytes(1, []),
+            throwsA(isA<LlamaStateException>()),
+          );
+          await expectLater(
+            backend.stateLoadBytes(1, Uint8List(1), null),
+            throwsA(isA<LlamaStateException>()),
+          );
+          expect(calls, 0);
+        } finally {
+          pending.complete(JSObject()..['supported'] = false.toJS);
+          await speech;
+        }
+        await backend.stateSaveBytes(1, []);
+        expect(calls, 1);
+      });
+
+      for (final (message, code, matcher) in [
+        (
+          'minified dispatch error',
+          'WORKER_METHOD_UNSUPPORTED',
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          'stateSaveBytes is not a function',
+          null,
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          'Unknown worker method: stateLoadBytes',
+          null,
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          'missing llamadart_webgpu_state_save_file',
+          null,
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          'retired',
+          'MODEL_UNLOADED_AFTER_CORE_ABORT',
+          isA<LlamaModelUnloadedException>(),
+        ),
+        (
+          'retired',
+          'MODEL_UNLOADED_AFTER_WORKER_FALLBACK',
+          isA<LlamaModelUnloadedException>(),
+        ),
+        (
+          'rejected https://example.com/model.gguf?token=private-secret',
+          null,
+          isA<LlamaStateException>().having(
+            (e) => e.toString(),
+            'diagnostic',
+            isNot(contains('private-secret')),
+          ),
+        ),
+      ]) {
+        test('maps byte bridge rejection ${code ?? message}', () async {
+          await load();
+          final error = _jsError(message);
+          if (code != null) error['code'] = code.toJS;
+          bridge['stateSaveBytes'] = ((JSAny? _) => _rejectPromise(error)).toJS;
+          bridge['stateLoadBytes'] = ((JSAny? _, JSAny? _) => _rejectPromise(
+            error,
+          )).toJS;
+          await expectLater(backend.stateSaveBytes(1, []), throwsA(matcher));
+          await expectLater(
+            backend.stateLoadBytes(1, Uint8List(1), null),
+            throwsA(matcher),
+          );
+        });
+      }
+
+      test('rejects a non-byte save result', () async {
+        await load();
+        bridge['stateSaveBytes'] = ((JSAny? _) => Future.value(
+          'invalid'.toJS,
+        ).toJS).toJS;
+        await expectLater(
+          backend.stateSaveBytes(1, []),
+          throwsA(isA<LlamaStateException>()),
+        );
+      });
+    });
+
     test('forwards state persistence calls to bridge', () async {
       expect(backend.supportsStatePersistence, isFalse);
       await backend.modelLoadFromUrl(

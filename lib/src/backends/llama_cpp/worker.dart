@@ -1122,6 +1122,23 @@ void runLlamaWorkerForTesting(
             );
             message.sendPort.send(StateLoadFileResponse(tokens));
 
+          case StateSaveBytesRequest():
+            final bytes = service.stateSaveBytes(
+              message.contextHandle,
+              message.tokens,
+            );
+            message.sendPort.send(
+              StateSaveBytesResponse(TransferableTypedData.fromList([bytes])),
+            );
+
+          case StateLoadBytesRequest():
+            final tokens = service.stateLoadBytes(
+              message.contextHandle,
+              message.bytes.materialize().asUint8List(),
+              message.tokenCapacity,
+            );
+            message.sendPort.send(StateLoadFileResponse(tokens));
+
           case StateIdentityRequest():
             message.sendPort.send(
               StateIdentityResponse(

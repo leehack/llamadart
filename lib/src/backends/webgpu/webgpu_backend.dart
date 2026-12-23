@@ -112,6 +112,7 @@ class WebGpuLlamaBackend
         BackendPromptPenaltyGeneration,
         BackendNextTokenScoring,
         BackendNextTokenScoringSupport,
+        BackendStateBytesPersistence,
         BackendStatePersistence,
         BackendStatePersistenceSupport,
         BackendStateIdentity,
@@ -177,6 +178,7 @@ class WebGpuLlamaBackend
   String? _singleThreadPreflightNotes;
   LlamaLogLevel _logLevel = LlamaLogLevel.info;
   _GenerationAbort? _generationAbort;
+  final Set<_GenerationAbort> _stateBlockingGenerations = {};
   AbortController? _modelLoadAbort;
   AbortController? _textToSpeechAbortController;
   int? _lastNCtx;
@@ -620,6 +622,7 @@ class WebGpuLlamaBackend
     _singleThreadPreflightNotes = null;
     _activeJsBackedModelStaging = null;
     _generationAbort = null;
+    _stateBlockingGenerations.clear();
     _chatTemplate = null;
     _decisionHeads.clear();
     _loraAdapters.forget();
@@ -3017,6 +3020,7 @@ class WebGpuLlamaBackend
     );
     generation = controller.stream;
     _generationAbort = generationAbort;
+    _stateBlockingGenerations.add(generationAbort);
     var emittedLength = 0;
     var latestText = '';
     var stoppedBySequence = false;
@@ -3338,6 +3342,7 @@ class WebGpuLlamaBackend
             );
           }
         } finally {
+          _stateBlockingGenerations.remove(generationAbort);
           if (identical(_generationAbort, generationAbort)) {
             _generationAbort = null;
           }
@@ -4565,17 +4570,9 @@ class WebGpuLlamaBackend
     }
     try {
       final result = await _toFuture(bridge.stateLoadFile(path, tokenCapacity));
-      JSAny? rawTokens;
-      if (result != null &&
-          result.isA<JSObject>() &&
-          !result.isA<JSArray>() &&
-          !result.isA<JSUint32Array>() &&
-          !result.isA<JSInt32Array>()) {
-        rawTokens = (result as JSObject).getProperty('tokens'.toJS);
-      } else {
-        rawTokens = result;
-      }
-      return StateLoadResult(tokens: _parseTokenList(rawTokens));
+      return StateLoadResult(
+        tokens: _parseTokenList(_stateResultTokens(result)),
+      );
     } catch (error) {
       final classified = webGpuBridgeRequestError(error, sourceUrls: [path]);
       if (classified != null) throw classified;
@@ -4587,6 +4584,144 @@ class WebGpuLlamaBackend
       }
       throw _stateError('load', error, path);
     }
+  }
+
+  JSAny? _stateResultTokens(JSAny? result) {
+    if (result != null &&
+        result.isA<JSObject>() &&
+        !result.isA<JSArray>() &&
+        !result.isA<JSUint32Array>() &&
+        !result.isA<JSInt32Array>()) {
+      return (result as JSObject).getProperty('tokens'.toJS);
+    }
+    return result;
+  }
+
+  static const String _stateBytesRequirement =
+      'Web state bytes require stateSaveBytes/stateLoadBytes in bridge assets '
+      'v0.1.15+. Update the module, worker and Wasm core together with '
+      'dart run llamadart:web_setup.';
+
+  @override
+  bool get supportsStateBytesPersistence {
+    final bridge = _bridge;
+    return _isReady &&
+        _usingBridge &&
+        bridge != null &&
+        _hasBridgeFunction(bridge, 'stateSaveBytes') &&
+        _hasBridgeFunction(bridge, 'stateLoadBytes');
+  }
+
+  void _ensureStateIdle() {
+    if (_stateBlockingGenerations.isNotEmpty ||
+        _textToSpeechAbortController != null) {
+      throw LlamaStateException(
+        'Cannot save or load state bytes during generation or speech synthesis.',
+      );
+    }
+  }
+
+  LlamaWebGpuBridge _stateBytesBridge(int contextHandle) {
+    final bridge = _requireBridge();
+    if (contextHandle != 1) {
+      throw LlamaStateException('Unknown context handle: $contextHandle');
+    }
+    _ensureStateIdle();
+    if (!supportsStateBytesPersistence) {
+      throw LlamaUnsupportedException(_stateBytesRequirement);
+    }
+    return bridge;
+  }
+
+  @override
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens) async {
+    final bridge = _stateBytesBridge(contextHandle);
+    final jsTokens = tokens.map((token) => token.toJS).toList().toJS;
+    final JSAny? result;
+    try {
+      result = await _toFuture(bridge.stateSaveBytes(jsTokens));
+    } catch (error) {
+      throw _stateBytesError('save', error);
+    }
+    _checkStateBytesBridge(bridge);
+    if (!result.isA<JSUint8Array>()) {
+      throw LlamaStateException(
+        'The Web runtime returned an invalid state snapshot.',
+      );
+    }
+    final bytes = (result as JSUint8Array).toDart;
+    if (bytes.isEmpty) {
+      throw LlamaStateException(
+        'The Web runtime returned an empty state snapshot.',
+      );
+    }
+    return bytes;
+  }
+
+  @override
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) async {
+    final bridge = _stateBytesBridge(contextHandle);
+    if (bytes.isEmpty) {
+      throw LlamaArgumentException(
+        'State bytes must not be empty.',
+        name: 'bytes',
+      );
+    }
+    final contextSize = await getContextSize(contextHandle);
+    _checkStateBytesBridge(bridge);
+    _ensureStateIdle();
+    final capacity = tokenCapacity ?? contextSize;
+    if (capacity <= 0 || capacity > contextSize) {
+      throw LlamaArgumentException(
+        'tokenCapacity must be in 1..$contextSize.',
+        name: 'tokenCapacity',
+        invalidValue: capacity,
+      );
+    }
+    final JSAny? result;
+    try {
+      result = await _toFuture(bridge.stateLoadBytes(bytes.toJS, capacity));
+    } catch (error) {
+      throw _stateBytesError('load', error);
+    }
+    _checkStateBytesBridge(bridge);
+    final tokens = _stateResultTokens(result);
+    if (!tokens.isA<JSArray>() &&
+        !tokens.isA<JSUint32Array>() &&
+        !tokens.isA<JSInt32Array>()) {
+      throw LlamaStateException(
+        'The Web runtime returned invalid state tokens.',
+      );
+    }
+    return StateLoadResult(tokens: _parseTokenList(tokens));
+  }
+
+  void _checkStateBytesBridge(LlamaWebGpuBridge bridge) {
+    if (!identical(_bridge, bridge)) {
+      throw LlamaStateException(
+        'The Web runtime changed during state persistence.',
+      );
+    }
+  }
+
+  LlamaException _stateBytesError(String action, Object error) {
+    final classified = webGpuBridgeRequestError(error);
+    if (classified != null) return classified;
+    final message = _errorText(error).toLowerCase();
+    if (_isStatePersistenceMethodUnavailableError(error) ||
+        message.contains('statesavebytes is not a function') ||
+        message.contains('stateloadbytes is not a function') ||
+        message.contains('unknown worker method')) {
+      return LlamaUnsupportedException(_stateBytesRequirement);
+    }
+    return LlamaStateException(
+      'The Web runtime could not $action state bytes.',
+      webGpuBridgeErrorText(error),
+    );
   }
 
   static const String _stateIdentityRequirement =

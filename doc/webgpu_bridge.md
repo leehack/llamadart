@@ -168,7 +168,8 @@ physical playback, intelligibility or speaker-reference fidelity.
 - `v0.1.14+`: cap automatically selected threads to the compiled pthread pool,
   so BERT-style embedding models no longer abort on hosts with more cores than
   the pool.
-- `v0.1.15+`: `stateSaveFile` / `stateLoadFile` on WASMFS virtual paths, not
+- `v0.1.15+`: `stateSaveBytes` / `stateLoadBytes` for app-owned storage and
+  `stateSaveFile` / `stateLoadFile` on WASMFS virtual paths, not
   durable across reloads.
 - `v0.1.30+`: typed Qwen3-ASR whole-file transcription of encoded audio
   bytes, with a loaded projector whose audio probe is positive.
@@ -380,7 +381,8 @@ physical playback, intelligibility or speaker-reference fidelity.
   GGUF vocabularies with unmapped characters, including Jina reranker GGUFs.
 - `v0.1.116+`: The shipped core uses the Wasm heap for large inputs and keeps
   the model loaded if the input cannot be marshalled. The worker reports
-  missing methods when its file and the bridge module expose different APIs.
+  `WORKER_METHOD_UNSUPPORTED` when its file and the bridge module expose
+  different APIs.
 
 ### Media embeddings
 
@@ -730,6 +732,7 @@ window.LlamaWebGpuBridge = class LlamaWebGpuBridge {
 - `detokenize(tokens, special)`
 - `stateSaveFile(path, tokens)`
 - `stateLoadFile(path, tokenCapacity)`
+- `stateSaveBytes(tokens)` and `stateLoadBytes(bytes, tokenCapacity)` for byte persistence
 - `getStateIdentity()` (assets v0.1.103+)
 - `getRerankingCapabilities()`, `createRerankingContext()` and
   `rerank(query, documents)` (API version 1, assets v0.1.115+)
@@ -865,6 +868,11 @@ gates against real assets and models; its header lists the setup.
 `v0.1.67+` state-file, relative-URL and reload behavior, the `v0.1.69+`
 truncated-snapshot rejection, the `v0.1.73+` string embedding rejections,
 and the `v0.1.103+` state identity across model reloads in both runtimes.
+Run `web-state-bytes-reload` for actual page reloads in Chromium with IndexedDB
+and OPFS. State snapshots contain unencrypted conversation data. WASMFS staging,
+worker transfer and optional rollback copies share the browser's memory budget.
+The configured Wasm linear memory maxima are 4 GiB for wasm32 and 12 GiB for
+memory64.
 
 ## Notes
 

@@ -10663,28 +10663,16 @@ class LlamaCppService {
   ///
   /// Wraps `llama_state_save_file`. Returns true on success.
   bool stateSaveFile(int contextHandle, String path, List<int> tokens) {
-    final ctx = _contexts[contextHandle];
-    if (ctx == null) {
-      throw LlamaStateException('Unknown context handle: $contextHandle');
-    }
-    ctx.requireSerial('State persistence');
-    _ensureContextUsable(contextHandle, ctx);
-    _ensureContextNotReservedByAsr(contextHandle);
-    if (_generatingContexts.containsKey(contextHandle)) {
-      final activity = _activeTtsContextHandle == contextHandle
-          ? 'text-to-speech'
-          : 'generation';
-      throw LlamaStateException(
-        'Cannot save state while $activity is active on context $contextHandle',
-      );
-    }
-    if (tokens.isNotEmpty && ctx.primarySequence.shifted) {
-      throw LlamaStateException(
-        'Cannot save state with token metadata after a context shift '
-        'or a state load without tokens. '
-        'Pass an empty token list or evaluate a fresh prompt before saving.',
-      );
-    }
+    final ctx = _requireStateContext(contextHandle, 'save');
+    _checkStateSaveTokens(ctx, tokens);
+    return _writeStateFile(ctx, path, tokens);
+  }
+
+  bool _writeStateFile(
+    _LlamaContextWrapper ctx,
+    String path,
+    List<int> tokens,
+  ) {
     _calls.synchronize(ctx.pointer);
     final pathPtr = path.toNativeUtf8();
     final tokensPtr = tokens.isEmpty ? nullptr : malloc<Int32>(tokens.length);
@@ -10732,37 +10720,16 @@ class LlamaCppService {
   /// A capacity outside 1..context size throws [LlamaArgumentException] before
   /// native state-load work and leaves a usable, idle context unchanged.
   List<int> stateLoadFile(int contextHandle, String path, int tokenCapacity) {
-    final ctx = _contexts[contextHandle];
-    if (ctx == null) {
-      throw LlamaStateException('Unknown context handle: $contextHandle');
-    }
-    ctx.requireSerial('State persistence');
-    _ensureContextUsable(contextHandle, ctx);
-    _ensureContextNotReservedByAsr(contextHandle);
-    if (_generatingContexts.containsKey(contextHandle)) {
-      final activity = _activeTtsContextHandle == contextHandle
-          ? 'text-to-speech'
-          : 'generation';
-      throw LlamaStateException(
-        'Cannot load state while $activity is active on context $contextHandle',
-      );
-    }
-    if (tokenCapacity <= 0) {
-      throw LlamaArgumentException(
-        'tokenCapacity must be positive; received $tokenCapacity.',
-        name: 'tokenCapacity',
-        invalidValue: tokenCapacity,
-      );
-    }
-    final contextCapacity = llama_n_ctx(ctx.pointer);
-    if (tokenCapacity > contextCapacity) {
-      throw LlamaArgumentException(
-        'tokenCapacity must not exceed context size ($contextCapacity); '
-        'received $tokenCapacity.',
-        name: 'tokenCapacity',
-        invalidValue: tokenCapacity,
-      );
-    }
+    final ctx = _requireStateContext(contextHandle, 'load');
+    _checkStateTokenCapacity(tokenCapacity, () => llama_n_ctx(ctx.pointer));
+    return _readStateFile(ctx, path, tokenCapacity);
+  }
+
+  List<int> _readStateFile(
+    _LlamaContextWrapper ctx,
+    String path,
+    int tokenCapacity,
+  ) {
     _calls.synchronize(ctx.pointer);
     final pathPtr = path.toNativeUtf8();
     final tokensPtr = malloc<Int32>(tokenCapacity);
@@ -10812,6 +10779,117 @@ class LlamaCppService {
       malloc.free(pathPtr);
       malloc.free(tokensPtr);
       malloc.free(countPtr);
+    }
+  }
+
+  _LlamaContextWrapper _requireStateContext(int contextHandle, String action) {
+    final ctx = _contexts[contextHandle];
+    if (ctx == null) {
+      throw LlamaStateException('Unknown context handle: $contextHandle');
+    }
+    ctx.requireSerial('State persistence');
+    _ensureContextUsable(contextHandle, ctx);
+    _ensureContextNotReservedByAsr(contextHandle);
+    if (_generatingContexts.containsKey(contextHandle)) {
+      final activity = _activeTtsContextHandle == contextHandle
+          ? 'text-to-speech'
+          : 'generation';
+      throw LlamaStateException(
+        'Cannot $action state while $activity is active on context $contextHandle',
+      );
+    }
+    return ctx;
+  }
+
+  void _checkStateSaveTokens(_LlamaContextWrapper ctx, List<int> tokens) {
+    if (tokens.isNotEmpty && ctx.primarySequence.shifted) {
+      throw LlamaStateException(
+        'Cannot save state with token metadata after a context shift '
+        'or a state load without tokens. '
+        'Pass an empty token list or evaluate a fresh prompt before saving.',
+      );
+    }
+  }
+
+  void _checkStateTokenCapacity(int tokenCapacity, int Function() contextSize) {
+    if (tokenCapacity <= 0) {
+      throw LlamaArgumentException(
+        'tokenCapacity must be positive; received $tokenCapacity.',
+        name: 'tokenCapacity',
+        invalidValue: tokenCapacity,
+      );
+    }
+    final contextCapacity = contextSize();
+    if (tokenCapacity > contextCapacity) {
+      throw LlamaArgumentException(
+        'tokenCapacity must not exceed context size ($contextCapacity); '
+        'received $tokenCapacity.',
+        name: 'tokenCapacity',
+        invalidValue: tokenCapacity,
+      );
+    }
+  }
+
+  /// Exports an idle context through the guarded native state file API.
+  Uint8List stateSaveBytes(int contextHandle, List<int> tokens) {
+    final ctx = _requireStateContext(contextHandle, 'save');
+    _checkStateSaveTokens(ctx, tokens);
+    return _withStateBytesFile((file) {
+      if (!_writeStateFile(ctx, file.path, tokens)) {
+        throw LlamaStateException(
+          'The native runtime could not save state bytes.',
+        );
+      }
+      return file.readAsBytesSync();
+    });
+  }
+
+  /// Restores an idle context through the guarded native state file API.
+  List<int> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) {
+    final ctx = _requireStateContext(contextHandle, 'load');
+    if (bytes.isEmpty) {
+      throw LlamaArgumentException(
+        'State bytes must not be empty.',
+        name: 'bytes',
+      );
+    }
+    final capacity = tokenCapacity ?? ctx.sequenceCapacity;
+    _checkStateTokenCapacity(capacity, () => ctx.sequenceCapacity);
+    return _withStateBytesFile((file) {
+      file.writeAsBytesSync(bytes);
+      return _readStateFile(ctx, file.path, capacity);
+    });
+  }
+
+  T _withStateBytesFile<T>(T Function(File file) operation) {
+    try {
+      final directory = Directory.systemTemp.createTempSync(
+        'llamadart_state_bytes_',
+      );
+      final file = File('${directory.path}${Platform.pathSeparator}state.bin');
+      try {
+        return operation(file);
+      } on LlamaStateException catch (error) {
+        final details = error.details?.toString();
+        if (!error.message.contains(directory.path) &&
+            !(details?.contains(directory.path) ?? false)) {
+          rethrow;
+        }
+        throw LlamaStateException(
+          error.message.replaceAll(directory.path, '<temporary state>'),
+          details?.replaceAll(directory.path, '<temporary state>'),
+        );
+      } finally {
+        directory.deleteSync(recursive: true);
+      }
+    } on FileSystemException {
+      throw LlamaStateException(
+        'Could not stage state bytes in temporary storage.',
+      );
     }
   }
 

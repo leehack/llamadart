@@ -462,6 +462,7 @@ void main() {
       'BackendRuntimeDiagnostics',
       'BackendRuntimeIdentity',
       'BackendStateIdentity',
+      'BackendStateBytesPersistence',
       'BackendStatePersistence',
       'BackendStatePersistenceSupport',
       'BackendStreamingSpeechToText',

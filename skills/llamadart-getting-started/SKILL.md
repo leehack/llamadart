@@ -145,17 +145,17 @@ interface does not establish backend/model support; read `await engine.capabilit
   cannot initialize the speculative session. Its `strategies` identify the
   attempted strategies. Validation failures for unsupported options or a
   missing native speculative API throw `LlamaUnsupportedException`.
-- KV-state save/load is not an exact generation checkpoint. On native
-  llama.cpp, an exact restored prompt with prefix reuse re-evaluates its final
-  token; scores and continuation may differ from full-prompt evaluation. The
-  contract is numerical tolerance, not bit-exactness: with automatic prompt
-  batching, probabilities may differ slightly and greedy output can change. Live
-  logits and sampler/RNG state are not restored. If the caller explicitly
-  chooses full prompt evaluation, use `reusePromptPrefix: false`; do not promise
-  exact resume or silently replace KV reuse with full prompt evaluation.
-  Use a `tokenCapacity` within 1..context size and large enough for the saved
-  tokens. On a ready, idle native llama.cpp context, capacity outside those
-  bounds throws `LlamaArgumentException` without invalidating the context.
+- KV-state restore omits live logits and sampler/RNG state. Native llama.cpp
+  re-evaluates the final token of an exact reused prompt. The restore contract is
+  numerical tolerance. Batch shape can change scores and greedy output.
+  Honor explicit `reusePromptPrefix: false` for full prompt evaluation.
+  Keep `tokenCapacity` within 1..context size and large enough for saved tokens.
+  Invalid capacity on an idle native context throws `LlamaArgumentException`
+  without invalidating it.
+- For app-owned storage, check `supportsStateBytesPersistence` and use
+  `stateSaveBytes` / `stateLoadBytes`. The byte load defaults to the live
+  context size. Snapshots contain unencrypted conversation data. On Web,
+  the file API's paths are lost on reload.
 - Before restoring, check model, adapter and projector digests and call
   `saved.matches(await engine.stateIdentity())` (native `v0.7.0-3+` or Web bridge
   `v0.1.103+`, Web compares only with Web). Native `v1.2.0-2` and `v1.2.0-3`

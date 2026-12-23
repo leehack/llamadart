@@ -1180,6 +1180,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Stage build/web_caller_model_source/config.json as doc/testing_matrix.md describes.',
   ),
   TestMatrixRow(
+    id: 'web-state-bytes-reload',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'GGUF state through real reload with IndexedDB and OPFS, matching '
+        'continuation and reused tokens on direct and worker CPU Wasm.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-state-bytes-reload --model-path <stories15M.gguf>',
+    useWhen: 'Web GGUF state persistence or bridge compatibility changes.',
+  ),
+  TestMatrixRow(
     id: 'web-single-thread-core',
     tier: 'targeted',
     mode: 'local-only, Chromium',

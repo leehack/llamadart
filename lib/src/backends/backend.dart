@@ -2099,10 +2099,28 @@ abstract interface class BackendLiteralTokenization {
   });
 }
 
-/// Result of [BackendStatePersistence.stateLoadFile]. Contains the token
-/// sequence saved alongside the native KV-cache state.
+/// Optional support for exporting and restoring llama.cpp session bytes.
+abstract interface class BackendStateBytesPersistence {
+  /// Whether the active runtime provides both byte operations.
+  bool get supportsStateBytesPersistence;
+
+  /// Exports the state of [contextHandle] with the evaluated [tokens].
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens);
+
+  /// Restores [bytes] without taking ownership of the caller's buffer.
+  ///
+  /// A null [tokenCapacity] uses the live context size. Explicit capacities
+  /// must be positive and at most that size.
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  );
+}
+
+/// Token metadata from restoring a llama.cpp session file or byte snapshot.
 ///
-/// Loading restores the native KV cache only. Callers using higher-level
+/// Loading restores the KV cache. Callers using higher-level
 /// chat abstractions must persist and reconstruct their chat message
 /// history separately; these raw token IDs are exposed mainly for
 /// diagnostics and raw-prompt callers.

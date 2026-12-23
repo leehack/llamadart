@@ -11,6 +11,14 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('state bytes matrix row points at the Chromium reload scenario', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-state-bytes-reload',
+    );
+    expect(row.command, contains('--scenario web-state-bytes-reload'));
+    expect(row.command, contains('--model-path <stories15M.gguf>'));
+  });
+
   test('RPC smoke has a targeted local-only matrix row', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'rpc-offload-smoke',
