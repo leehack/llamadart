@@ -90,7 +90,7 @@ separate four-channel TAESD decoder on macOS arm64 CPU or Metal. Loaded LoRA
 adapters and other added components are outside the preview recipe. Previews
 are best effort and off by default. Unsupported preview requests throw
 `LlamaUnsupportedException`. On iOS, full-VAE Metal decoding requires graph
-splitting, which stable-diffusion-native introduced in v0.4.0 and the pinned
+splitting, which stable-diffusion-native introduced in v0.3.0-4 and the pinned
 runtime includes. The available device measurements used earlier runtimes to
 decode SD-Turbo with its embedded full VAE at 512×512 on iPhone 16 Pro and
 iPhone 17 Pro ([#1047](https://github.com/leehack/llamadart/issues/1047)).
