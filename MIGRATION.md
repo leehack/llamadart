@@ -2,7 +2,10 @@
 
 This document covers the major breaking upgrade paths.
 
-## `0.35.x` -> `0.36.0`: decision models in one GGUF
+## `0.35.x` -> `0.36.0`: Decision models, GPU selection, and LiteRT-LM
+
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.36.0` companions require `llamadart: '>=0.36.0 <0.37.0'`.
 
 - `DecisionAnswer.actProbability` and `ChoiceOf.actProbability` are now
   `double?`. Laya always supplies the value. Handle null or use `!` where
@@ -12,6 +15,22 @@ This document covers the major breaking upgrade paths.
   non-null head.
 - `toJson()` omits `action` when there is no act head. Laya's JSON keeps the
   same fields and key order.
+- Add a `GpuBackend.rpc` arm to exhaustive switches on `GpuBackend`.
+  Registered RPC devices now report `GpuBackend.rpc`. Local VRAM totals
+  exclude their memory. Pass `probeBackends: [GpuBackend.rpc]` to the GPU
+  listing to query live memory from all registered workers.
+- On Adreno 750, switch llama.cpp from OpenCL to CPU. OpenCL selection now
+  throws `LlamaUnsupportedException` with both `ComputeDevice.auto` and
+  `ComputeDevice.gpu`.
+- Legacy LiteRT-LM Web chat now throws `LlamaUnsupportedException` for
+  `enableThinking: false`. Omit the option to use the model default, or use
+  text-history chat with a runtime and model template that support the switch.
+- On native LiteRT-LM, `ToolChoice.required` throws `LlamaUnsupportedException`
+  when the runtime cannot enforce the constraints. For a turn with tools, set
+  `parallelToolCalls: false`, end the history with a user or tool result message,
+  and remove quotes or line breaks from tool and parameter names.
+- A split Nucleus-Image model now rejects a VAE with a mismatched latent width.
+  Use a VAE that matches the transformer's latent channels.
 
 ## `0.34.x` -> `0.35.0`: Apple companions and llama.cpp state files
 
