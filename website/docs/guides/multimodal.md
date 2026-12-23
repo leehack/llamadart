@@ -317,9 +317,11 @@ Import `package:llamadart/backend.dart` and implement
 `LlamaUnsupportedException` to surface a missing prerequisite on generation.
 `engine.supportsVideo` reports `false` in all three cases.
 
-Generation receives the original `LlamaVideoContent` in `parts`, including
-`fps` and `maxFrames`. Stop decoding when the backend's generation stream
-subscription is cancelled or `LlamaBackend.cancelGeneration()` is called.
+The original `LlamaVideoContent` keeps its `fps` and `maxFrames`. It arrives
+in `parts` for `generate` and `generateChatPrompt`, or inside `messages` for
+`BackendNativeChatGeneration.generateChat`. Stop decoding when the backend's
+generation stream subscription is cancelled or `LlamaBackend.cancelGeneration()`
+is called.
 As with images and audio, custom backend prompt counts and `ChatSession`
 budgets count the rendered prompt with media placeholders. Enforce the actual
 context limit in the backend using the projected media tokens.

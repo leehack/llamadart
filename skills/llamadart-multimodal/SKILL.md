@@ -112,7 +112,9 @@ speculative strategies before offering them.
   or disposal to stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
 - Custom backends can implement `BackendVideoRuntimeSupport` from
   `package:llamadart/backend.dart` and report video support for the loaded
-  projector. Generation receives the original video part and sampling options.
+  projector. The video and its sampling options arrive in `parts` for
+  `generate` and `generateChatPrompt`, or inside `messages` for
+  `BackendNativeChatGeneration.generateChat`.
   Stop decoding on stream cancellation or `LlamaBackend.cancelGeneration()`.
   Custom backend session budgets and template counts use media placeholders
   for all media types. Enforce the actual context limit in the backend.

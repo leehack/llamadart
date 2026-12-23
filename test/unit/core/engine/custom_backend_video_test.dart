@@ -68,7 +68,10 @@ void main() {
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            contains('Choose a backend that reports video support.'),
+            allOf(
+              contains('desktop llama.cpp with a vision projector'),
+              contains('extract and send image frames'),
+            ),
           ),
         ),
       );

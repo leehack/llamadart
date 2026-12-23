@@ -4555,7 +4555,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (candidate is! BackendVideoRuntimeSupport) {
       throw LlamaUnsupportedException(
         'Video input is not supported by the active backend. '
-        'Choose a backend that reports video support.',
+        'Use desktop llama.cpp with a vision projector, or extract and send '
+        'image frames on a backend with image support.',
       );
     }
     final mmHandle = _mmContextHandle;

@@ -554,8 +554,10 @@ abstract class BackendPromptSpeechToTextSupport {
 
 /// Optional video support for a backend that loads a multimodal projector.
 ///
-/// Generation receives [LlamaVideoContent] in the `parts` argument, including
-/// its original [LlamaVideoContent.fps] and [LlamaVideoContent.maxFrames].
+/// The video part keeps its original [LlamaVideoContent.fps] and
+/// [LlamaVideoContent.maxFrames]. It arrives in `parts` for
+/// [LlamaBackend.generate] and [BackendChatPromptGeneration.generateChatPrompt],
+/// or inside `messages` for [BackendNativeChatGeneration.generateChat].
 /// Stop decoding when the generation stream subscription is cancelled or
 /// [LlamaBackend.cancelGeneration] is called, as for other generation work.
 ///
@@ -765,7 +767,7 @@ abstract class BackendRuntimeIdentity {
 abstract class BackendChatPromptGeneration {
   /// Generates like [LlamaBackend.generate] from the chat-rendered [prompt].
   ///
-  /// [mediaMarker] stands in [prompt] once for each image or audio part of
+  /// [mediaMarker] stands in [prompt] once for each image, audio or video part of
   /// [parts], in order, where that part was in its message. It is a random
   /// string, drawn once for the isolate, that message text does not hold.
   /// Everything else in [prompt] is template or message text: the backend

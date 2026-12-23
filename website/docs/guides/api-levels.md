@@ -32,7 +32,8 @@ implement `BackendModelFormatRouting`.
 
 To accept video, implement `BackendVideoRuntimeSupport` alongside the
 projector-loading interface `BackendMultimodalSupport`. The engine forwards
-`LlamaVideoContent` parts with their sampling options to generation. See
+video and its sampling options in `parts` for prompt generation, or inside
+`messages` for `BackendNativeChatGeneration.generateChat`. See
 [custom backend video](./multimodal#custom-backend-video) for probe,
 cancellation and context-budget behavior.
 
