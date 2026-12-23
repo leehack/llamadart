@@ -6,6 +6,44 @@ description: Seamless textures, local checkpoint sets, image editing, ControlNet
 
 Part of the [on-device image generation guide](./image-generation) (Preview). Each recipe is bounded to the models and platforms named in its section.
 
+## Sampling previews
+
+Sampling previews are off by default. Use `PreviewImageGenerationRequest`
+and subscribe to `task.previews` for low-resolution RGB projections during
+sampling. Delivery is best effort. A short run can finish before the listener
+sees a frame. Use `sequence` and `droppedCount` to detect skipped frames while
+the listener is active and unpaused. Read `task.events` for progress and
+`task.result` for the final image.
+
+```dart
+final task = await engine.generate(
+  const PreviewImageGenerationRequest(
+    prompt: 'a red fox in a snowy forest',
+    steps: 4,
+    guidanceScale: 1,
+    preview: ImagePreviewOptions(interval: 2),
+  ),
+);
+await for (final frame in task.previews) {
+  print('Step ${frame.step}/${frame.steps}: ${frame.width}x${frame.height}');
+}
+final image = (await task.result).images.single;
+```
+
+The recipe uses an SD 2.x (SD Turbo) or SDXS (512-DS) checkpoint on macOS
+arm64 CPU or Metal, or Linux x64 CPU or Vulkan. A separate four-channel TAESD
+decoder is supported with SD Turbo on macOS arm64 CPU or Metal. Loaded LoRA
+adapters and other added components are outside the preview recipe. It
+requires `stable-diffusion-native` v0.5.0-1 or later. Check
+`(await engine.capabilities).supportsSamplingPreviews` after load. Web,
+older runtimes and other recipes throw `LlamaUnsupportedException` before
+the task starts. Ordinary requests have an empty preview stream.
+`ImagePreviewOptions.interval` counts completed sampling steps and must
+be between 1 and `ImageGenerationRequest.maxSteps`.
+
+[Run the Dart example](https://github.com/leehack/llamadart/blob/main/example/basic_app/bin/image_sampling_previews.dart)
+with a local checkpoint to save the latest projection and the decoded PNG.
+
 ## Seamless textures
 
 `SeamlessImageGenerationRequest` opts into circular padding independently on
@@ -80,7 +118,7 @@ identified by all 1,323 tensor names, dtypes and shapes. The fingerprint is a
 versioned recipe boundary, not a generic architecture-completeness detector or
 weight authenticity check. Its measured source is the complete local checkpoint
 derived for the format qualification; other matching weights are unmeasured.
-Only macOS CPU with pinned SD v0.5.0/upstream `da52b0f`, explicit
+Only macOS CPU with pinned SD v0.5.0-1/upstream `da52b0f`, explicit
 `flashAttention: false` and `vaeDirectConvolution: false` is admitted. A loaded
 engine reports `supportsLocalSafetensorsSets`; it is false before load/after
 disposal. Editing, VAE tiling and seamless opt-ins remain refused for this path.

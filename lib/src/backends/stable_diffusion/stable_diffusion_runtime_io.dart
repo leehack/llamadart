@@ -45,6 +45,9 @@ abstract interface class StableDiffusionNativeApi {
   /// Whether the runtime exports the required-LoRA call and the error log
   /// that names a refused adapter.
   bool supportsRequiredLorasV1();
+
+  /// Whether this runtime exports the complete v1 preview API.
+  bool supportsSamplingPreviewsV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -196,6 +199,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       splitsGraphsOnMetal: api.splitsGraphsOnMetal(),
       supportsIntrinsicTinyDecoderV1: api.supportsIntrinsicTinyDecoderV1(),
       supportsRequiredLorasV1: api.supportsRequiredLorasV1(),
+      supportsSamplingPreviewsV1: api.supportsSamplingPreviewsV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -425,6 +429,9 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsIntrinsicTinyDecoderV1() =>
       resolveCalls()?.newContextIntrinsicTinyV1 != null;
+
+  @override
+  bool supportsSamplingPreviewsV1() => resolveCalls()?.preview != null;
 
   @override
   bool supportsRequiredLorasV1() {

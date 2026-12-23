@@ -147,6 +147,18 @@ void main() {
       expect(absent.supportsRequiredLorasV1(), isFalse);
     });
 
+    test('reports all-or-nothing preview availability', () {
+      for (final supportsPreviews in [false, true]) {
+        final status = probeStableDiffusionRuntime(
+          abi: Abi.macosArm64,
+          api: _FakeApi(supportsPreviews: supportsPreviews),
+        );
+        expect(status.supportsSamplingPreviewsV1, supportsPreviews);
+      }
+      final absent = BundledStableDiffusionApi(resolveCalls: () => null);
+      expect(absent.supportsSamplingPreviewsV1(), isFalse);
+    });
+
     test('reports whether the runtime splits graphs on Metal', () {
       for (final splits in [false, true]) {
         final status = probeStableDiffusionRuntime(
@@ -818,6 +830,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.intrinsicTinyV1 = false,
     this.graphSplit = false,
     this.requiredLorasV1 = false,
+    this.supportsPreviews = false,
   });
 
   final String devices;
@@ -828,6 +841,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool intrinsicTinyV1;
   final bool graphSplit;
   final bool requiredLorasV1;
+  final bool supportsPreviews;
   int calls = 0;
   final List<String> order = [];
 
@@ -877,4 +891,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsRequiredLorasV1() => _call(requiredLorasV1);
+
+  @override
+  bool supportsSamplingPreviewsV1() => _call(supportsPreviews);
 }

@@ -47,6 +47,11 @@ SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 apply through `LoraImageGenerationRequest` on the
 [bounded Linux recipe](./image-generation-advanced#lora-adapters).
 
+Use `PreviewImageGenerationRequest` to see rough RGB projections while a
+supported model samples. Check `(await engine.capabilities).supportsSamplingPreviews`
+after loading the model. See the
+[sampling preview recipe](./image-generation-advanced#sampling-previews).
+
 ## Support
 
 | Platform | Device | Minimum OS | Notes |
@@ -229,7 +234,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-1` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure

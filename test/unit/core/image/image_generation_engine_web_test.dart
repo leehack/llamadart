@@ -68,6 +68,28 @@ void main() {
     store: ModelFileStore(downloadManager: downloads),
   );
 
+  test('sampling previews are false at runtime and refused on Web', () async {
+    await useBridge(defaultBridge());
+    expect(
+      (await ImageGenerationEngine.checkRuntime()).supportsSamplingPreviews,
+      isFalse,
+    );
+    final engine = await loadSdxs();
+    addTearDown(engine.dispose);
+    expect((await engine.capabilities).supportsSamplingPreviews, isFalse);
+    await expectLater(
+      engine.generate(const PreviewImageGenerationRequest(prompt: 'a fox')),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'bridge limitation',
+          contains('WebGPU image bridge'),
+        ),
+      ),
+    );
+    expect(bridge.calls, isNot(contains('generateImage')));
+  });
+
   group('checkRuntime', () {
     test(
       'reports image generation supported with a version 1 bridge',

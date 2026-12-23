@@ -453,7 +453,7 @@ FMA, F16C and BMI2); elsewhere, or when the runtime is not bundled, it exits
 with code 2 and the reason.
 
 For Flutter iOS consumers, SDXS on Metal requires the runtime's intrinsic
-tiny-decoder context policy. The v0.5.0 pin supplies it through the v2
+tiny-decoder context policy. The pinned runtime supplies it through the v2
 wrapper. Full-VAE Metal paths use the runtime's graph split. CPU generation
 and `ImageModelPlacement(vaeOnCpu: true)` remain available.
 
