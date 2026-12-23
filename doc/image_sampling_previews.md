@@ -24,10 +24,37 @@ and checks cancellation followed by an ordinary generation. Set
 On an older runtime, set `LLAMADART_IMAGE_PREVIEWS_EXPECT_ABSENT=1` to check
 the typed refusal and ordinary generation through the same entry point.
 
-Native preview ABI source for this integration is
-[stable-diffusion-native commit 9c950df8](https://github.com/leehack/stable-diffusion-native/commit/9c950df85b00eb4f2904bf46325dfa2694712d47).
-The release pin step must regenerate the bindings from the verified
-v0.5.0-1 archive and check byte-for-byte equality.
+## Published runtime qualification
+
+The [v0.5.0-1 release](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-1)
+matches the qualified [prepared artifacts](https://github.com/leehack/stable-diffusion-native/actions/runs/51306261053/artifacts/17672997894),
+at native source `8a842c0de44cab49a168d2b7446acc5072c8d264`. The manifest passed
+SHA-256 verification (`6a5bd6fbf5ca5115ee6d7badb54ca762905c7449505c6859bad4f74521436dda`).
+The packaged header regenerated the checked-in Dart bindings byte for byte
+after formatting.
+
+| Platform and backend | SDXS | SD Turbo | SD Turbo + TAESD |
+| --- | --- | --- | --- |
+| macOS arm64 CPU | Pass | Pass | Pass |
+| macOS arm64 Metal | Pass | Pass | Pass |
+| Linux x64 CPU | Pass | Pass | Pass with typed preview refusal |
+| Linux x64 Vulkan (NVIDIA L4) | Pass | Pass | Pass with typed preview refusal |
+
+Each run verified the SHA-256 of the library loaded by Dart. Ordinary final
+RGB pixels matched v0.5.0 on the same backend. Every supported preview case
+delivered projections at intervals 1 and 2, matched those same pixels,
+cancelled and reused the worker, and disposed during sampling. Linux SD
+Turbo with TAESD reported previews unavailable, refused the preview request
+with `LlamaUnsupportedException`, and generated identical ordinary pixels.
+One supplemental single-step SDXS Metal run finished without a preview.
+
+With previews off, median times differed by at most 1.1% except SD Turbo
+with TAESD on Linux CPU, which measured 105.4 s on v0.5.0 and 116.8 s on
+v0.5.0-1 across two samples per release. Candidate samples ranged from
+106.5 s to 127.1 s. Sampled peak GPU memory was identical for all three
+Vulkan recipes. CPU peak process RSS was 1816–3347 MiB on v0.5.0 and
+1896–3399 MiB on v0.5.0-1. Vulkan peak process RSS was 921–958 MiB on
+v0.5.0 and 896–948 MiB on v0.5.0-1.
 
 ## macOS verification
 

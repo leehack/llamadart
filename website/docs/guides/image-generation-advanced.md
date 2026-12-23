@@ -8,11 +8,12 @@ Part of the [on-device image generation guide](./image-generation) (Preview). Ea
 
 ## Sampling previews
 
-Subscribe to `task.previews` for low-resolution RGB projections while a task
-samples. The stream carries the newest available frame while a listener is
-active and unpaused. Use `sequence` and `droppedCount` to tell when the
-runtime replaced or dropped frames. Task progress and the final image still
-come through `task.events` and `task.result`.
+Sampling previews are off by default. Use `PreviewImageGenerationRequest`
+and subscribe to `task.previews` for low-resolution RGB projections during
+sampling. Delivery is best effort. A short run can finish before the listener
+sees a frame. Use `sequence` and `droppedCount` to detect skipped frames while
+the listener is active and unpaused. Read `task.events` for progress and
+`task.result` for the final image.
 
 ```dart
 final task = await engine.generate(
@@ -117,7 +118,7 @@ identified by all 1,323 tensor names, dtypes and shapes. The fingerprint is a
 versioned recipe boundary, not a generic architecture-completeness detector or
 weight authenticity check. Its measured source is the complete local checkpoint
 derived for the format qualification; other matching weights are unmeasured.
-Only macOS CPU with pinned SD v0.5.0/upstream `da52b0f`, explicit
+Only macOS CPU with pinned SD v0.5.0-1/upstream `da52b0f`, explicit
 `flashAttention: false` and `vaeDirectConvolution: false` is admitted. A loaded
 engine reports `supportsLocalSafetensorsSets`; it is false before load/after
 disposal. Editing, VAE tiling and seamless opt-ins remain refused for this path.

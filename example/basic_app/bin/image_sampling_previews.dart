@@ -21,6 +21,11 @@ Future<void> main(List<String> args) async {
     params: ImageModelParams(device: device, threads: 2),
   );
   try {
+    final capabilities = await engine.capabilities;
+    stdout.writeln(
+      '${capabilities.modelVersion} on ${capabilities.backendName}: '
+      'sampling previews supported = ${capabilities.supportsSamplingPreviews}',
+    );
     final task = await engine.generate(
       const PreviewImageGenerationRequest(
         prompt: 'a red fox in a snowy forest, photograph',
@@ -29,6 +34,7 @@ Future<void> main(List<String> args) async {
         steps: 4,
         guidanceScale: 1,
         seed: 42,
+        preview: ImagePreviewOptions(interval: 2),
       ),
     );
     ImageGenerationPreview? latest;
@@ -42,6 +48,8 @@ Future<void> main(List<String> args) async {
     final preview = latest;
     if (preview != null) {
       await File('${args[1]}-preview.png').writeAsBytes(preview.toPng());
+    } else {
+      stdout.writeln('Generation finished without a preview frame.');
     }
     await File(
       '${args[1]}.png',
