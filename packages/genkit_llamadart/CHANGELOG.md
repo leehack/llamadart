@@ -1,6 +1,8 @@
-## Unreleased
+## 3.20.0 - 2026-12-22
 
 - Support llamadart 0.35.x in the adapter and its DartPad example.
+- Preserve model-default thinking when the option is omitted in legacy LiteRT-LM Web chat and warm-up, and reject explicit `enableThinking: false` with a `LlamaUnsupportedException`.
+- Update the DartPad example's WebGPU bridge assets from 0.1.113 to 0.1.115, including the automatic flash attention fallback introduced in 0.1.114.
 
 ## 3.19.0 - 2026-12-20
 
