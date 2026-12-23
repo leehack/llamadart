@@ -116,7 +116,9 @@ throws `LlamaInferenceException`; it is never truncated and no partial result
 is returned. Set `contextSize`, `batchSize` and `microBatchSize` at load to fit
 your inputs. `maxParallelSequences > 1` enables independent sequence batching
 within those limits; the default one scores documents sequentially. On Web,
-the bridge also limits each query or document to 512 KiB of UTF-8.
+the Wasm cores shipped with bridge assets v0.1.116+ use heap and token
+limits. Older cores without heap marshalling also limit each query or
+document to 512 KiB of UTF-8.
 
 ## Ordering and cancellation
 

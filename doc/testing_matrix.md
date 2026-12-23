@@ -2338,7 +2338,9 @@ bridge manifest and model SHA-256s. CPU Wasm evidence qualifies the CPU path.
 `web-webgpu-generation` loads one GGUF at `gpuLayers: 99` and at `gpuLayers: 0`
 through the pinned bridge in direct and worker runtimes, and requires the first
 eight greedy tokens to match with no replacement characters. Later divergence is
-printed as `WEBGPU_GENERATION_MATCH`, not failed. Use a small model that
+printed as `WEBGPU_GENERATION_MATCH`, not failed. Both CPU Wasm runs also
+tokenize 1.1 MB of text and verify that the same model can still tokenize
+and generate afterward. Use a small model that
 llamadart does not cap on WebGPU (not Qwen3.5-0.8B). Stage
 `build/webgpu_generation_e2e/config.json`:
 
