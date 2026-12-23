@@ -1920,9 +1920,7 @@ class LlamaCppModelParams extends ModelParams {
 /// named without the `liteRtLm` prefix they carry on [ModelParams], and a
 /// load of a GGUF model with it throws `LlamaUnsupportedException`.
 /// [gpuLayers] is an all-or-CPU hint: `0` or [ModelParams.maxGpuLayers].
-/// LiteRT-LM Web takes only [contextSize], [device], [gpuLayers],
-/// [preferredBackend] and [chatTemplate]; a Web load with any other field
-/// set throws `LlamaUnsupportedException` naming it.
+/// On WebGPU, [enableVision] opts in to image input for supported bundles.
 ///
 /// ```dart
 /// final engine = await LlamaEngine.load(
@@ -1957,6 +1955,9 @@ class LiteRtLmModelParams extends ModelParams {
     String? cacheDir,
     int? maxProgramCacheBytes,
     this.retryUnfinishedNpuAttempt = false,
+    this.enableVision = false,
+    this.maxNumImages,
+    this.maxVisionTokensPerImage,
   }) : super(
          liteRtLmEmbeddingEngine: embeddingEngine,
          liteRtLmActivationDataType: activationDataType,
@@ -1967,8 +1968,49 @@ class LiteRtLmModelParams extends ModelParams {
          liteRtLmMaxProgramCacheBytes: maxProgramCacheBytes,
        );
 
-  LiteRtLmModelParams._copy(super.other, this.retryUnfinishedNpuAttempt)
-    : super._copy();
+  LiteRtLmModelParams._copy(
+    super.other,
+    this.retryUnfinishedNpuAttempt,
+    this.enableVision,
+    this.maxNumImages,
+    this.maxVisionTokensPerImage,
+  ) : super._copy();
+
+  /// Enables an encoded-image input on LiteRT-LM WebGPU with a vision bundle
+  /// and a backend created with `withTextHistory()`.
+  ///
+  /// Defaults to false. Requires a runtime that reports the resolved WebGPU
+  /// vision encoder. Native LiteRT-LM manages its bundle's encoders.
+  final bool enableVision;
+
+  /// Image capacity reserved by the LiteRT-LM WebGPU executor.
+  ///
+  /// Requires [enableVision] and a positive signed 32-bit value. Uses the
+  /// runtime default when omitted on @litert-lm/core@0.21.0.
+  final int? maxNumImages;
+
+  /// Vision tokens per image requested from a LiteRT-LM WebGPU engine.
+  ///
+  /// Requires [enableVision] and a positive signed 32-bit value. Uses the
+  /// model default when omitted.
+  final int? maxVisionTokensPerImage;
+
+  @override
+  void validate() {
+    super.validate();
+    for (final (name, value) in [
+      ('maxNumImages', maxNumImages),
+      ('maxVisionTokensPerImage', maxVisionTokensPerImage),
+    ]) {
+      if (value == null) continue;
+      if (!enableVision) {
+        throw _invalid(name, value, 'requires enableVision');
+      }
+      if (value < 1 || value > 0x7fffffff) {
+        throw _invalid(name, value, 'must be a positive signed 32-bit integer');
+      }
+    }
+  }
 
   /// Retries a Google Tensor NPU engine creation that previously left an
   /// unfinished attempt marker. The same native fault may recur.
@@ -2017,6 +2059,11 @@ class LiteRtLmModelParams extends ModelParams {
   @override
   LiteRtLmModelParams copyWith({
     bool? retryUnfinishedNpuAttempt,
+    bool? enableVision,
+    int? maxNumImages,
+    bool clearMaxNumImages = false,
+    int? maxVisionTokensPerImage,
+    bool clearMaxVisionTokensPerImage = false,
     bool? embeddingEngine,
     LiteRtLmActivationDataType? activationDataType,
     bool clearActivationDataType = false,
@@ -2250,6 +2297,11 @@ class LiteRtLmModelParams extends ModelParams {
         loadMtp: loadMtp,
       ),
       retryUnfinishedNpuAttempt ?? this.retryUnfinishedNpuAttempt,
+      enableVision ?? this.enableVision,
+      clearMaxNumImages ? null : maxNumImages ?? this.maxNumImages,
+      clearMaxVisionTokensPerImage
+          ? null
+          : maxVisionTokensPerImage ?? this.maxVisionTokensPerImage,
     );
   }
 }

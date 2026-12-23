@@ -3,6 +3,39 @@ import 'package:llamadart/src/core/models/inference/model_params_runtime_support
 import 'package:test/test.dart';
 
 void main() {
+  test('LiteRT-LM vision load options apply only to LiteRT-LM Web', () {
+    const params = LiteRtLmModelParams(
+      enableVision: true,
+      maxNumImages: 2,
+      maxVisionTokensPerImage: 70,
+    );
+    checkModelParamsSupportedBy(params, LlamaRuntime.liteRtLm, web: true);
+    expect(
+      () => checkModelParamsSupportedBy(
+        params,
+        LlamaRuntime.liteRtLm,
+        web: false,
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('enableVision'),
+            contains('maxNumImages'),
+            contains('maxVisionTokensPerImage'),
+            contains('automatically'),
+          ),
+        ),
+      ),
+    );
+    expect(
+      () =>
+          checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: true),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+
   for (final device in [ComputeDevice.auto, ComputeDevice.gpu]) {
     test(
       'RPC is unsupported outside native llama.cpp with device ${device.name}',

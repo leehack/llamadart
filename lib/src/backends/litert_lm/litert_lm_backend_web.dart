@@ -46,8 +46,8 @@ import 'litert_lm_templates.dart';
 /// [LiteRtLmBackend.withTextHistory] opts into ordered system/user/assistant
 /// text and manual tool calling through a probed conversation preface. The
 /// original constructor retains single-user-text dispatch and existing
-/// subclass generation overrides. Media, custom templates and thinking
-/// budgets are unavailable. Raw [generate] sends one user text.
+/// subclass generation overrides. Image input is opt-in on WebGPU. Raw
+/// [generate] sends one user text.
 class LiteRtLmBackend
     implements
         BackendRuntimeIdentity,
@@ -55,6 +55,7 @@ class LiteRtLmBackend
         LlamaBackend,
         BackendAvailability,
         BackendChatScope,
+        BackendDirectMediaInput,
         BackendGenerationLimitSupport,
         BackendGenerationCapabilitiesSupport,
         BackendGrammarConstraintsSupport,
@@ -79,6 +80,7 @@ class LiteRtLmBackend
 
   _LiteRtLmWebEngine? _engine;
   _LiteRtLmWebConversation? _activeConversation;
+  Future<_LiteRtLmWebConversation>? _pendingConversation;
   _LiteRtLmWebRun? _activeRun;
   _LiteRtLmWebRun? _queuedRun;
   final Expando<Future<void>> _conversationDeletes = Expando<Future<void>>();
@@ -89,6 +91,7 @@ class LiteRtLmBackend
   LlamaLogLevel _logLevel = LlamaLogLevel.warn;
   bool _isReady = false;
   bool _supportsTextHistory = false;
+  bool _supportsVision = false;
   bool _supportsThinkingOff = false;
   bool _supportsToolDeclarations = false;
   // The context size the loaded engine's executor enforces, once the load
@@ -141,13 +144,16 @@ class LiteRtLmBackend
   /// and automatic tool loops run. A reply whose end-of-turn token is its
   /// `maxTokens`-th token also ends with `length`: the runtime does not say
   /// which of the two ended it. `ToolChoice.required`, parallel tool calls,
-  /// media, template overrides and thinking budgets throw
-  /// [LlamaUnsupportedException]. Chat can pass `enableThinking: false` to
+  /// audio, video, template overrides and thinking budgets throw
+  /// [LlamaUnsupportedException]. Load with [LiteRtLmModelParams.enableVision]
+  /// and a compatible WebGPU vision bundle to send encoded image bytes in
+  /// user messages. Chat can pass `enableThinking: false` to
   /// `@litert-lm/core@0.21.0` when the runtime reads its thinking config.
   /// The bundle template determines the effect. Omitting the option or
   /// passing true preserves the model default. The original constructor's
   /// subclass dispatch contract remains unchanged. Session budgets use a
-  /// full-transcript UTF-8 estimate; exact JS tokenization is unavailable.
+  /// full-transcript UTF-8 estimate that excludes encoded image tokens.
+  /// The runtime enforces the actual context limit.
   factory LiteRtLmBackend.withTextHistory({
     Object? initialSendPort,
     @Deprecated('Use ModelParams.device. This will be removed in 1.0.')
@@ -186,6 +192,10 @@ class LiteRtLmBackend
 
   @override
   bool get supportsUrlLoading => true;
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async =>
+      (vision: _isReady && _supportsVision, audio: false);
 
   @override
   bool get supportsEmbeddings => false;
@@ -267,14 +277,32 @@ class LiteRtLmBackend
   }) async {
     liteRtLmWebCheckLoad(params, preferredBackend: _preferredBackend);
     _validateModelParams(params);
+    final vision = params is LiteRtLmModelParams && params.enableVision
+        ? params
+        : null;
     final backend = _resolveBackendName(params);
+    if (vision != null) {
+      if (!_textHistoryEnabled) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM Web vision needs LlamaBackend.withTextHistory() or '
+          'LiteRtLmBackend.withTextHistory().',
+        );
+      }
+      if (!await webGpuAdapterAvailable()) {
+        throw LlamaUnsupportedException(
+          'LiteRT-LM Web vision needs WebGPU, but this browser grants no '
+          'WebGPU adapter.',
+        );
+      }
+    }
     if (params.loadMtp && !await webGpuAdapterAvailable()) {
       throw LlamaUnsupportedException(
         'LiteRT-LM Web MTP (loadMtp) needs WebGPU, but this browser grants no '
         'WebGPU adapter. Use a browser with WebGPU enabled or omit loadMtp.',
       );
     }
-    if (!params.loadMtp &&
+    if (vision == null &&
+        !params.loadMtp &&
         params.device == ComputeDevice.gpu &&
         !await webGpuAdapterAvailable()) {
       throw LlamaUnsupportedException(
@@ -290,6 +318,19 @@ class LiteRtLmBackend
         ? _readSpeculativeModes(constructor)
         : null;
     final backendValue = _backendValueFromEnum(constructor, backend);
+    final backendEnum = vision == null
+        ? null
+        : _runtimeEnum(constructor, 'Backend', 'LiteRtLmBackendEnum');
+    final visionBackend = backendEnum == null
+        ? null
+        : _readBackendId(backendEnum, 'GPU');
+    if (vision != null && visionBackend == null) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM Web vision needs Backend.GPU from @litert-lm/core. '
+        'When preloading Engine, set window.LiteRtLmBackendEnum = '
+        'module.Backend from the same module.',
+      );
+    }
     if (backend == 'cpu' && backendValue == null) {
       throw LlamaUnsupportedException(
         'CPU inference with LiteRT-LM on the Web requires a numeric CPU '
@@ -306,6 +347,9 @@ class LiteRtLmBackend
       params: params,
       cpuBackend: backend == 'cpu' ? backendValue : null,
       speculativeMode: speculativeModes?.on,
+      visionBackend: visionBackend,
+      maxNumImages: vision?.maxNumImages,
+      maxVisionTokensPerImage: vision?.maxVisionTokensPerImage,
     );
 
     await _disposeEngine();
@@ -346,11 +390,28 @@ class LiteRtLmBackend
             );
           }
         }
+        if (visionBackend != null) {
+          final diagnostic = error.toString();
+          if (diagnostic.contains('Vision backend constraint mismatch') ||
+              RegExp(
+                r'Streaming \w+ (?:models|section) is not supported yet\.',
+              ).hasMatch(diagnostic)) {
+            throw _visionUnavailable();
+          }
+        }
         throw StateError('LiteRT-LM web engine creation failed: $error');
+      }
+      if (visionBackend != null &&
+          !_resolvedWebGpuVision(_engine!, visionBackend, vision!)) {
+        throw _visionUnavailable();
       }
       _engineBackendValue = _reportedBackendValue(_engine!) ?? backendValue;
       _supportsTextHistory =
           _textHistoryEnabled && await _probeTextHistory(_engine!);
+      if (visionBackend != null && !_supportsTextHistory) {
+        throw _visionUnavailable();
+      }
+      _supportsVision = visionBackend != null;
       _supportsToolDeclarations =
           _supportsTextHistory && await _probeToolDeclarations(_engine!);
       final resolvedContext = _supportsTextHistory
@@ -543,7 +604,7 @@ class LiteRtLmBackend
     rejectDeferredTools('LiteRT-LM Web', null, const [], parts: parts);
     if (parts?.any((part) => part is LlamaVideoContent) ?? false) {
       _throwChatUnsupported(
-        'LiteRT-LM Web chat supports text only for user input. '
+        'LiteRT-LM Web does not accept video parts. '
         'For video, use desktop llama.cpp with a vision projector and FFmpeg. '
         'To stay on Web, use the llama.cpp WebGPU bridge with a vision '
         'projector and send extracted image frames.',
@@ -576,7 +637,15 @@ class LiteRtLmBackend
     if (!enableThinking) {
       _configureThinkingOff(config, () => readThinkingConfig = true);
     }
-    final conversation = await engine.createConversation(config).toDart;
+    final pending = _pendingConversation = engine
+        .createConversation(config)
+        .toDart;
+    final _LiteRtLmWebConversation conversation;
+    try {
+      conversation = await pending;
+    } finally {
+      _pendingConversation = null;
+    }
     _activeConversation = conversation;
 
     final stopSequences = params.stopSequences
@@ -942,6 +1011,9 @@ class LiteRtLmBackend
     required ModelParams params,
     required int? cpuBackend,
     required int? speculativeMode,
+    required int? visionBackend,
+    required int? maxNumImages,
+    required int? maxVisionTokensPerImage,
   }) {
     final settings = JSObject();
     settings.setProperty('model'.toJS, model);
@@ -968,10 +1040,25 @@ class LiteRtLmBackend
       settings.setProperty('maxNumTokens'.toJS, contextSize);
     }
     if (!usesFlatConfig) {
-      settings.setProperty(
-        'mainExecutorSettings'.toJS,
-        JSObject()..setProperty('maxNumTokens'.toJS, contextSize),
-      );
+      final executor = JSObject()
+        ..setProperty('maxNumTokens'.toJS, contextSize);
+      if (visionBackend != null) {
+        // Earlier Artisan runtimes need a nonzero media cache reservation.
+        executor.setProperty('maxNumImages'.toJS, (maxNumImages ?? 1).toJS);
+      }
+      settings.setProperty('mainExecutorSettings'.toJS, executor);
+    }
+    if (visionBackend != null) {
+      settings.setProperty('visionBackend'.toJS, visionBackend.toJS);
+      if ((usesFlatConfig || !usesNestedConfig) && maxNumImages != null) {
+        settings.setProperty('maxNumImages'.toJS, maxNumImages.toJS);
+      }
+      if (maxVisionTokensPerImage != null) {
+        settings.setProperty(
+          'maxVisionTokensPerImage'.toJS,
+          maxVisionTokensPerImage.toJS,
+        );
+      }
     }
     if (speculativeMode != null) {
       _setSpeculativeMode(settings, speculativeMode);
@@ -1633,16 +1720,14 @@ class LiteRtLmBackend
   Future<void> _disposeEngine() async {
     _cancelActiveRun();
     _closeQueuedRun();
-    final conversation = _activeConversation;
+    final pending = _pendingConversation;
+    var conversation = _activeConversation;
     _activeConversation = null;
-    if (conversation != null) {
-      await _deleteConversation(conversation);
-    }
-
     final engine = _engine;
     _engine = null;
     _isReady = false;
     _supportsTextHistory = false;
+    _supportsVision = false;
     _supportsThinkingOff = false;
     _supportsToolDeclarations = false;
     _reportedContextTokens = null;
@@ -1657,6 +1742,18 @@ class LiteRtLmBackend
     _activeBackend = null;
     _engineBackendValue = null;
     _speculativeModes = null;
+    if (pending != null) {
+      // A conversation being created can still own resources from this
+      // engine after cancellation. Close it before releasing the engine.
+      try {
+        conversation = await pending;
+      } catch (_) {
+        // The run reports its conversation creation error.
+      }
+    }
+    if (conversation != null) {
+      await _deleteConversation(conversation);
+    }
     if (engine != null) {
       await _closeRuntimeObject(engine);
     }
@@ -2003,6 +2100,45 @@ class LiteRtLmBackend
     }
   }
 
+  LlamaUnsupportedException _visionUnavailable() => LlamaUnsupportedException(
+    'LiteRT-LM Web could not verify the WebGPU vision encoder and requested '
+    'image settings. Use '
+    '@litert-lm/core 0.20.0 or later and a vision-capable WebGPU bundle.',
+  );
+
+  bool _resolvedWebGpuVision(
+    _LiteRtLmWebEngine engine,
+    int gpu,
+    LiteRtLmModelParams params,
+  ) {
+    try {
+      final settings = engine.getProperty<JSObject?>('settings'.toJS);
+      if (settings == null ||
+          _readBackendId(settings, 'visionBackend') != gpu) {
+        return false;
+      }
+      // Engine.create can copy the input config. This field comes from the
+      // resolved vision executor settings and is never in our input config.
+      if (_readEnumValue(settings, 'visionActivationDataType') == null) {
+        return false;
+      }
+      final executor = settings.getProperty<JSObject?>(
+        'mainExecutorSettings'.toJS,
+      );
+      final capacity =
+          _readEnumValue(settings, 'maxNumImages') ??
+          (executor == null ? null : _readEnumValue(executor, 'maxNumImages'));
+      return capacity != null &&
+          capacity > 0 &&
+          (params.maxNumImages == null || capacity == params.maxNumImages) &&
+          (params.maxVisionTokensPerImage == null ||
+              _readEnumValue(settings, 'maxVisionTokensPerImage') ==
+                  params.maxVisionTokensPerImage);
+    } catch (_) {
+      return false;
+    }
+  }
+
   int? _backendValueFromEnum(
     _LiteRtLmEngineConstructor constructor,
     String backend,
@@ -2160,9 +2296,11 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
     final metadata = await super.modelMetadata(modelHandle);
     metadata[parsingChatTemplateMetadataKey] = _accountingTemplate;
     metadata['tokenizer.chat_template'] = _toolAccountingTemplate;
-    if (supportsToolCalling) {
+    if (_supportsVision || supportsToolCalling) {
       metadata['llamadart.litert_lm_web.chat_scope'] =
-          'system-user-assistant-text-and-tools';
+          'system-user-assistant-text'
+          '${supportsToolCalling ? '-and-tools' : ''}'
+          '${_supportsVision ? '-and-user-images' : ''}';
     }
     metadata['llamadart.litert_lm_web.prompt_accounting'] =
         'utf8-byte-estimate';
@@ -2196,7 +2334,10 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
   /// [messages] as `@litert-lm/core@0.21.0` `Message` objects, in the shape
   /// native LiteRT-LM sends: assistant calls in `tool_calls`, results as
   /// `tool_response` parts of one `tool` message.
-  List<Map<String, Object?>> _wireMessages(List<LlamaChatMessage> messages) {
+  List<Map<String, Object?>> _wireMessages(
+    List<LlamaChatMessage> messages, {
+    bool encodeHistory = false,
+  }) {
     if (messages.isEmpty) {
       throw LlamaUnsupportedException(
         '$_runtime needs a final user text or tool result message.',
@@ -2208,7 +2349,8 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
     for (final message in messages) {
       final role = message.roleEnum?.name ?? message.roleString;
       bool allowed(LlamaContentPart part) => switch (role) {
-        'system' || 'user' => part is LlamaTextContent,
+        'system' => part is LlamaTextContent,
+        'user' => part is LlamaTextContent || part is LlamaImageContent,
         'assistant' =>
           part is LlamaTextContent ||
               part is LlamaThinkingContent ||
@@ -2220,9 +2362,35 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
           !message.parts.every(allowed)) {
         throw LlamaUnsupportedException(
           '$_runtime supports system/user/assistant text, assistant tool '
-          'calls and tool results; media, user/system thinking content and '
-          'text in a tool message are unavailable.',
+          'calls and tool results. Images are supported only in user messages. '
+          'Audio, video, user/system thinking and tool text are unavailable.',
         );
+      }
+      if (role == 'user') {
+        final images = message.parts.whereType<LlamaImageContent>();
+        if (images.isNotEmpty) {
+          for (final image in images) {
+            _validateImage(image);
+          }
+          if (encodeHistory && wire.length < messages.length - 1) {
+            // createConversation stringifies preface without the binary
+            // conversion that sendMessageStream does for the active turn.
+            wire.add({
+              'role': 'user',
+              'content': [
+                for (final part in message.parts)
+                  if (part is LlamaTextContent)
+                    {'type': 'text', 'text': part.text}
+                  else
+                    {
+                      'type': 'image',
+                      'blob': base64Encode((part as LlamaImageContent).bytes!),
+                    },
+              ],
+            });
+            continue;
+          }
+        }
       }
       final calls = message.parts.whereType<LlamaToolCallContent>();
       if (role == 'tool') {
@@ -2293,6 +2461,46 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
     return wire;
   }
 
+  void _validateImage(LlamaImageContent image) {
+    if (!_supportsVision) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM Web images need a vision-capable WebGPU bundle loaded '
+        'with LiteRtLmModelParams(enableVision: true) through '
+        'LlamaBackend.withTextHistory() or LiteRtLmBackend.withTextHistory().',
+      );
+    }
+    if (image.path != null ||
+        image.url != null ||
+        image.width != null ||
+        image.height != null) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM Web images need encoded bytes such as PNG or JPEG.',
+      );
+    }
+    if (image.bytes?.isNotEmpty != true) {
+      throw LlamaArgumentException(
+        'LiteRT-LM Web image bytes must be nonempty.',
+      );
+    }
+  }
+
+  JSObject _activeImageTurn(List<LlamaContentPart> parts) {
+    final content = <JSObject>[
+      for (final part in parts)
+        if (part is LlamaTextContent)
+          JSObject()
+            ..setProperty('type'.toJS, 'text'.toJS)
+            ..setProperty('text'.toJS, part.text.toJS)
+        else
+          JSObject()
+            ..setProperty('type'.toJS, 'image'.toJS)
+            ..setProperty('data'.toJS, (part as LlamaImageContent).bytes!.toJS),
+    ];
+    return JSObject()
+      ..setProperty('role'.toJS, 'user'.toJS)
+      ..setProperty('content'.toJS, content.toJS);
+  }
+
   LlamaUnsupportedException _toolsUnavailable() => LlamaUnsupportedException(
     'The loaded LiteRT-LM Web runtime did not read preface.tools when it '
     'created a conversation, so tool calling is unavailable. It requires '
@@ -2344,14 +2552,18 @@ final class _TextHistoryLiteRtLmBackend extends LiteRtLmBackend
       if (declarations.isNotEmpty && !supportsToolCalling) {
         throw _toolsUnavailable();
       }
-      wire = _wireMessages(messages);
+      wire = _wireMessages(messages, encodeHistory: true);
     } on LlamaException catch (error, stackTrace) {
       return Stream.error(error, stackTrace);
     }
     final last = wire.last;
     return _generateWithHistory(
       contextHandle,
-      last['role'] == 'user' ? (last['content'] as String).toJS : last.jsify()!,
+      last['role'] != 'user'
+          ? last.jsify()!
+          : messages.last.parts.any((part) => part is LlamaImageContent)
+          ? _activeImageTurn(messages.last.parts)
+          : (last['content'] as String).toJS,
       params,
       history: wire.sublist(0, wire.length - 1),
       tools: declarations,
@@ -2485,6 +2697,19 @@ void liteRtLmWebCheckLoad(ModelParams params, {String? preferredBackend}) {
       'Web EmbeddingGemma-2 is unqualified (0.20.0 missed native CPU parity: '
       'cosine >= 0.9998 and relative L2 < 2%). A qualified runtime is required.',
     );
+  }
+  if (params is LiteRtLmModelParams && params.enableVision) {
+    if (liteRtLmWebBackendName(params, preferredBackend: preferredBackend) ==
+        'cpu') {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM vision is unavailable on Web CPU. Use WebGPU.',
+      );
+    }
+    if (params.loadMtp) {
+      throw LlamaUnsupportedException(
+        'LiteRT-LM Web vision cannot be combined with loadMtp.',
+      );
+    }
   }
   if (params.loadMtp &&
       liteRtLmWebBackendName(params, preferredBackend: preferredBackend) ==

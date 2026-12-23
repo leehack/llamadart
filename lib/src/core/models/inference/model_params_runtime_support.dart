@@ -59,6 +59,11 @@ List<String> modelParamsUnsupportedBy(
     if (params.speculativeRollbackTokenMax != 0) 'speculativeRollbackTokenMax',
     if (!params.useMmap) 'useMmap=false',
     if (params.useMlock) 'useMlock',
+    if (!web && params is LiteRtLmModelParams) ...[
+      if (params.enableVision) 'enableVision',
+      if (params.maxNumImages != null) 'maxNumImages',
+      if (params.maxVisionTokensPerImage != null) 'maxVisionTokensPerImage',
+    ],
     if (!web && params.loadMtp) 'loadMtp',
     if (params.flashAttention != FlashAttention.auto) 'flashAttention',
     if (params.cacheTypeK != KvCacheType.f16) 'cacheTypeK',
@@ -177,8 +182,22 @@ String unsupportedModelParamsMessage(
           'llama.cpp-specific ModelParams: $fields. Supported LiteRT-LM web '
           'load options are contextSize, chatTemplate, device or the '
           'deprecated liteRtLmBackend for CPU/GPU selection, '
-          'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp on WebGPU.',
+          'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp or '
+          'enableVision with optional maxNumImages and maxVisionTokensPerImage '
+          'on WebGPU.',
   };
+  if (runtime == LlamaRuntime.liteRtLm &&
+      !web &&
+      unsupported.any(
+        const {
+          'enableVision',
+          'maxNumImages',
+          'maxVisionTokensPerImage',
+        }.contains,
+      )) {
+    return '$message The vision load options are WebGPU-only. Native '
+        'LiteRT-LM manages the bundle encoders automatically.';
+  }
   return unsupported.contains(_rpcPreferenceField)
       ? '$message $rpcBackendNativeOnlyMessage'
       : message;

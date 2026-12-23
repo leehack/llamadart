@@ -1765,6 +1765,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LiteRT-LM Web generation-limit reporting, the token-count load probe, automatic tool loops or a @litert-lm/core pin change. Repeat with the affected model/backend.',
   ),
   TestMatrixRow(
+    id: 'litert-lm-web-media',
+    tier: 'targeted',
+    mode: 'local-only; headed Chrome WebGPU',
+    covers:
+        'Encoded images, image history, cancellation and decode-error reuse, '
+        'and typed refusals for text-only bundles and old runtimes',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-media --model-path <vision-model.litertlm> --backend gpu',
+    useWhen:
+        'LiteRT-LM WebGPU image admission or serialization changes. Run the '
+        'load controls with --expect text-only and --expect old-runtime.',
+  ),
+  TestMatrixRow(
     id: 'litert-lm-web-speculative',
     tier: 'targeted',
     mode: 'local-only; headed Chrome WebGPU',

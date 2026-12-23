@@ -1,4 +1,5 @@
 import '../models/inference/generation_params.dart';
+import '../models/inference/model_params.dart';
 import 'engine_observer.dart';
 
 /// What an engine reports about its support: whether it can run, why not,
@@ -58,11 +59,12 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   ///
   /// llama.cpp needs a loaded multimodal projector that reports vision.
   /// Native LiteRT-LM needs no projector and reports the encoders the bundle
-  /// declares. LiteRT-LM web takes no media.
+  /// declares. LiteRT-LM WebGPU requires a text-history backend and a
+  /// successful [LiteRtLmModelParams.enableVision] load.
   final bool supportsVision;
 
-  /// Whether chat requests can include audio parts, under the same rules as
-  /// [supportsVision].
+  /// Whether chat requests can include audio parts from a loaded llama.cpp
+  /// projector or native LiteRT-LM bundle. False on LiteRT-LM Web.
   final bool supportsAudio;
 
   /// Whether `LlamaEngine.embed` and `embedBatch` are available.
@@ -88,9 +90,10 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Explicit `withTextHistory` factories support
   /// LiteRT-LM system/user/assistant text only when their loaded
   /// runtime consumes a conversation preface and exposes a working history API.
-  /// It requires a final user or tool result message. Media and user/system
-  /// thinking parts are rejected; stored assistant reasoning is replayed only
-  /// with an assistant tool call, as native LiteRT-LM does.
+  /// It requires a final user or tool result message. On LiteRT-LM Web,
+  /// [supportsVision] permits images in user turns. User/system thinking
+  /// parts are rejected. Stored assistant reasoning is replayed only with an
+  /// assistant tool call, as native LiteRT-LM does.
   /// The probe does not qualify a particular model's behavior.
   final bool supportsMultiTurnChat;
 

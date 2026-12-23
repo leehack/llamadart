@@ -48,6 +48,7 @@ class WebAutoBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendDirectMediaInput,
         BackendToolResultMedia,
         BackendChatMessageValidation,
         BackendChatScope,
@@ -164,6 +165,14 @@ class WebAutoBackend
     }
     if (format.runtime == LlamaRuntime.liteRtLm) liteRtLmWebCheckLoad(params);
     return null;
+  }
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async {
+    final delegate = _delegate;
+    return delegate is BackendDirectMediaInput
+        ? (delegate as BackendDirectMediaInput).directMediaInput()
+        : (vision: false, audio: false);
   }
 
   @override

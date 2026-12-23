@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart' as api;
 import 'package:llamadart/backend.dart' as spi;
@@ -166,6 +167,386 @@ void main() {
 
   setUp(_clearGlobals);
   tearDown(_clearGlobals);
+
+  group('Web vision', () {
+    const model = 'model.litertlm';
+    const params = LiteRtLmModelParams(
+      enableVision: true,
+      maxNumImages: 2,
+      maxVisionTokensPerImage: 70,
+    );
+    const resolvedVision = {
+      'backend': 1,
+      'visionBackend': 3,
+      'visionActivationDataType': 1,
+      'maxNumImages': 2,
+      'maxVisionTokensPerImage': 70,
+    };
+    final image = LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3]));
+    final turn = LlamaChatMessage.withContent(
+      role: LlamaChatRole.user,
+      content: [const LlamaTextContent('Which color?'), image],
+    );
+    Matcher unsupported(String text) => isA<LlamaUnsupportedException>().having(
+      (error) => error.message,
+      'message',
+      contains(text),
+    );
+
+    setUp(() {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.adapter));
+      globalContext.setProperty('LiteRtLmBackendEnum'.toJS, {'GPU': 3}.jsify());
+    });
+
+    for (final routed in [false, true]) {
+      test(
+        'reports vision and writes both image wire formats (routed=$routed)',
+        () async {
+          final sent = <JSAny>[];
+          final prefaces = <String>[];
+          _installFakeEngine(
+            chunks: [_messageChunk('Blue')],
+            textHistory: true,
+            configExport: 'fillWasmEngineSettingsFromEngineConfig',
+            resolvedSettings: (_) => resolvedVision.jsify()! as JSObject,
+            onCreate: (settings) {
+              expect(settings.has('mainExecutorSettings'), isFalse);
+              expect(
+                settings.getProperty<JSNumber>('visionBackend'.toJS).toDartInt,
+                3,
+              );
+              expect(
+                settings.getProperty<JSNumber>('maxNumImages'.toJS).toDartInt,
+                2,
+              );
+              expect(
+                settings
+                    .getProperty<JSNumber>('maxVisionTokensPerImage'.toJS)
+                    .toDartInt,
+                70,
+              );
+            },
+            onMessage: sent.add,
+            onCreateConversation: (config) {
+              final preface = config.getProperty<JSAny?>('preface'.toJS);
+              if (preface != null) {
+                prefaces.add(
+                  globalContext
+                      .getProperty<JSObject>('JSON'.toJS)
+                      .callMethod<JSString>('stringify'.toJS, preface)
+                      .toDart,
+                );
+              }
+            },
+          );
+          final engine = LlamaEngine(
+            routed
+                ? spi.LlamaBackend.withTextHistory()
+                : LiteRtLmBackend.withTextHistory(),
+          );
+          addTearDown(engine.dispose);
+          await engine.loadModel(model, modelParams: params);
+          expect(await engine.supportsVision, isTrue);
+          expect(await engine.supportsAudio, isFalse);
+          expect((await engine.capabilities).supportsVision, isTrue);
+          final session = api.ChatSession(engine);
+          await session.create(turn.parts).drain<void>();
+          final active = sent.single as JSObject;
+          final parts = active
+              .getProperty<JSArray<JSObject>>('content'.toJS)
+              .toDart;
+          expect(parts.first.dartify(), {
+            'type': 'text',
+            'text': 'Which color?',
+          });
+          expect(parts.last.getProperty<JSString>('type'.toJS).toDart, 'image');
+          final data = parts.last.getProperty<JSAny>('data'.toJS);
+          expect(data.isA<JSUint8Array>(), isTrue);
+          expect((data as JSUint8Array).toDart, [1, 2, 3]);
+          await session.create(const [
+            LlamaTextContent('Say it again.'),
+          ]).drain<void>();
+          expect((sent.last as JSString).toDart, 'Say it again.');
+          final preface = jsonDecode(prefaces.single) as Map<String, dynamic>;
+          expect(preface['messages'][0], {
+            'role': 'user',
+            'content': [
+              {'type': 'text', 'text': 'Which color?'},
+              {'type': 'image', 'blob': 'AQID'},
+            ],
+          });
+          await engine.unloadModel();
+          expect(await engine.supportsVision, isFalse);
+        },
+      );
+    }
+
+    for (final (name, resolved) in <(String, Map<String, int>)>[
+      ('0.18.0 runtime', {'backend': 1}),
+      ('preload that echoes the requested encoder', <String, int>{}),
+      ('text-only bundle', {'maxNumImages': 4}),
+      ('CPU vision encoder', {...resolvedVision, 'visionBackend': 2}),
+      ('disabled media cache', {...resolvedVision, 'maxNumImages': 0}),
+      ('ignored image reservation', {...resolvedVision, 'maxNumImages': 4}),
+      (
+        'ignored image token budget',
+        {...resolvedVision, 'maxVisionTokensPerImage': 280},
+      ),
+    ]) {
+      test('refuses $name and closes its engine', () async {
+        var closed = 0;
+        _installFakeEngine(
+          chunks: [],
+          textHistory: true,
+          resolvedSettings: (settings) {
+            // The published Engine.create reads all top-level settings by
+            // spreading them, even when Wasm ignores the vision options.
+            final copied = globalContext
+                .getProperty<JSObject>('Object'.toJS)
+                .callMethod<JSObject>('assign'.toJS, JSObject(), settings);
+            expect(
+              copied.getProperty<JSNumber>('visionBackend'.toJS).toDartInt,
+              3,
+            );
+            if (resolved.isEmpty) return copied;
+            return resolved.jsify()! as JSObject;
+          },
+          onEngineDelete: () => closed++,
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, params),
+          throwsA(unsupported('WebGPU vision encoder')),
+        );
+        expect(backend.isReady, isFalse);
+        expect(closed, 1);
+      });
+    }
+
+    test(
+      'routes reservations through nested config on older preloads',
+      () async {
+        _installFakeEngine(
+          chunks: [],
+          textHistory: true,
+          configExport: 'fillWasmEngineSettingsFromEngineSettings',
+          resolvedSettings: (_) =>
+              {
+                    'visionBackend': 3,
+                    'visionActivationDataType': 1,
+                    'maxVisionTokensPerImage': 70,
+                    'mainExecutorSettings': {'maxNumImages': 2},
+                  }.jsify()!
+                  as JSObject,
+          onCreate: (settings) {
+            expect(settings.has('maxNumImages'), isFalse);
+            final nested = settings.getProperty<JSObject>(
+              'mainExecutorSettings'.toJS,
+            );
+            expect(
+              nested.getProperty<JSNumber>('maxNumImages'.toJS).toDartInt,
+              2,
+            );
+          },
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await backend.modelLoad(model, params);
+        expect(backend.isReady, isTrue);
+      },
+    );
+
+    test(
+      'refuses CPU, legacy, MTP, unavailable adapter and missing GPU enum before creation',
+      () async {
+        var created = 0;
+        _installFakeEngine(chunks: [], onCreate: (_) => created++);
+        final backend = LiteRtLmBackend.withTextHistory();
+        final legacy = LiteRtLmBackend();
+        addTearDown(backend.dispose);
+        addTearDown(legacy.dispose);
+        await expectLater(
+          backend.modelLoad(model, params.copyWith(device: ComputeDevice.cpu)),
+          throwsA(unsupported('Web CPU')),
+        );
+        await expectLater(
+          backend.modelLoad(model, params.copyWith(loadMtp: true)),
+          throwsA(unsupported('loadMtp')),
+        );
+        await expectLater(
+          legacy.modelLoad(model, params),
+          throwsA(unsupported('withTextHistory')),
+        );
+        final restoreGpu = fakeNavigatorGpu(FakeWebGpu.noAdapter);
+        try {
+          await expectLater(
+            backend.modelLoad(model, params),
+            throwsA(unsupported('adapter')),
+          );
+        } finally {
+          restoreGpu();
+        }
+        addTearDown(fakeNavigatorGpu(FakeWebGpu.adapter));
+        globalContext.delete('LiteRtLmBackendEnum'.toJS);
+        await expectLater(
+          backend.modelLoad(model, params),
+          throwsA(unsupported('LiteRtLmBackendEnum')),
+        );
+        expect(created, 0);
+      },
+    );
+
+    test('refuses unsupported content before a conversation opens', () async {
+      var created = 0;
+      _installFakeEngine(
+        chunks: [],
+        textHistory: true,
+        resolvedSettings: (_) => resolvedVision.jsify()! as JSObject,
+        onCreateConversation: (_) => created++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      await engine.loadModel(model, modelParams: params);
+      for (final part in [
+        const LlamaImageContent(path: 'x.png'),
+        const LlamaImageContent(url: 'https://example.com/x.png'),
+        LlamaImageContent(bytes: image.bytes, width: 1),
+        LlamaAudioContent(bytes: image.bytes),
+      ]) {
+        await expectLater(
+          engine.create([
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [part],
+            ),
+          ]),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+      }
+      await expectLater(
+        engine.create([
+          LlamaChatMessage.withContent(
+            role: LlamaChatRole.user,
+            content: [LlamaImageContent(bytes: Uint8List(0))],
+          ),
+        ]),
+        emitsError(isA<LlamaArgumentException>()),
+      );
+      for (final role in [
+        LlamaChatRole.system,
+        LlamaChatRole.assistant,
+        LlamaChatRole.tool,
+      ]) {
+        await expectLater(
+          engine.create([
+            LlamaChatMessage.withContent(role: role, content: [image]),
+            const LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Hi',
+            ),
+          ]),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+      }
+      await expectLater(
+        engine.generate('Hi', parts: [image]),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      expect(created, 0);
+    });
+
+    test(
+      'refuses an old runtime that cannot stream a bundle component',
+      () async {
+        _installFakeEngine(
+          chunks: [],
+          onCreate: (_) => throw StateError(
+            'Streaming kTfLiteAudioEncoderHw models is not supported yet.',
+          ),
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, params),
+          throwsA(unsupported('WebGPU vision encoder')),
+        );
+      },
+    );
+
+    test(
+      'disposal closes a pending image conversation before its engine',
+      () async {
+        final creating = Completer<void>();
+        final allowCreation = Completer<void>();
+        final closed = <String>[];
+        var holdConversation = false;
+        _installFakeEngine(
+          chunks: [_messageChunk('Blue')],
+          textHistory: true,
+          resolvedSettings: (_) => resolvedVision.jsify()! as JSObject,
+          beforeConversationReady: () async {
+            if (!holdConversation) return;
+            creating.complete();
+            await allowCreation.future;
+          },
+          onConversationDelete: () => closed.add('conversation'),
+          onEngineDelete: () => closed.add('engine'),
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        final handle = await backend.modelLoad(model, params);
+        final context = await backend.contextCreate(handle, params);
+        final structured = backend as spi.BackendNativeChatGeneration;
+        closed.clear();
+        holdConversation = true;
+        final generation = structured.generateChat(context, [
+          turn,
+        ], const GenerationParams()).toList();
+        await creating.future;
+        final disposing = backend.dispose();
+        try {
+          await _settle();
+          expect(closed, isEmpty);
+        } finally {
+          allowCreation.complete();
+          await disposing;
+          await generation;
+        }
+        expect(await generation, isEmpty);
+        expect(closed, ['conversation', 'engine']);
+      },
+    );
+
+    test(
+      'text-only load sends no image settings and refuses image turns',
+      () async {
+        _installFakeEngine(
+          chunks: [],
+          textHistory: true,
+          onCreate: (settings) {
+            for (final field in [
+              'visionBackend',
+              'maxNumImages',
+              'maxVisionTokensPerImage',
+            ]) {
+              expect(settings.has(field), isFalse);
+            }
+          },
+        );
+        final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+        addTearDown(engine.dispose);
+        await engine.loadModel(model);
+        expect(await engine.supportsVision, isFalse);
+        await expectLater(
+          engine.create([turn]),
+          emitsError(unsupported('enableVision')),
+        );
+      },
+    );
+  });
 
   group('chat thinking controls', () {
     const messages = [
@@ -5678,6 +6059,11 @@ void _installFakeEngine({
   bool toolDeclarations = false,
   List<JSAny?> Function(int run)? chunksForRun,
   int? reportedBackend,
+  JSObject Function(JSObject settings)? resolvedSettings,
+  void Function(JSAny)? onMessage,
+  void Function()? onEngineDelete,
+  Future<void> Function()? beforeConversationReady,
+  String? configExport,
 }) {
   var runs = 0;
   final engineClass = JSObject();
@@ -5686,7 +6072,9 @@ void _installFakeEngine({
     ((JSObject settings) {
       onCreate?.call(settings);
       final engine = JSObject();
-      if (reportedBackend != null) {
+      if (resolvedSettings != null) {
+        engine.setProperty('settings'.toJS, resolvedSettings(settings));
+      } else if (reportedBackend != null) {
         engine.setProperty(
           'settings'.toJS,
           JSObject()..setProperty('backend'.toJS, reportedBackend.toJS),
@@ -5712,6 +6100,7 @@ void _installFakeEngine({
                 ? null
                 : () => chunksForRun(runs++),
             onPrompt: onPrompt,
+            onMessage: onMessage,
             onCancel: onCancel,
             onReaderCancel: onReaderCancel,
           );
@@ -5733,16 +6122,30 @@ void _installFakeEngine({
           if (preface != null && !_isProbePreface(preface as JSObject)) {
             onCreateConversation?.call(config);
           }
-          return Future<JSObject>.value(conversation).toJS;
+          return (beforeConversationReady?.call() ?? Future<void>.value())
+              .then((_) => conversation)
+              .toJS;
         }).toJS,
       );
       engine.setProperty(
         'delete'.toJS,
-        (() => Future<JSAny?>.value(null).toJS).toJS,
+        (() {
+          onEngineDelete?.call();
+          return Future<JSAny?>.value(null).toJS;
+        }).toJS,
       );
       return Future<JSObject>.value(engine).toJS;
     }).toJS,
   );
+  if (configExport != null) {
+    globalContext.setProperty(
+      '__llamadartLiteRtLmModule'.toJS,
+      JSObject()
+        ..setProperty('Engine'.toJS, engineClass)
+        ..setProperty('Backend'.toJS, globalContext['LiteRtLmBackendEnum'])
+        ..setProperty(configExport.toJS, (() {}).toJS),
+    );
+  }
   globalContext.setProperty('LiteRtLmEngine'.toJS, engineClass);
 }
 
@@ -5991,6 +6394,7 @@ JSObject _fakeConversation({
   required List<JSAny?> chunks,
   List<JSAny?> Function()? chunksForRun,
   _PromptHook? onPrompt,
+  void Function(JSAny)? onMessage,
   void Function()? onCancel,
   void Function()? onReaderCancel,
 }) {
@@ -5998,6 +6402,7 @@ JSObject _fakeConversation({
   conversation.setProperty(
     'sendMessageStreaming'.toJS,
     ((JSAny message) {
+      onMessage?.call(message);
       // A `Message` object is reported as its JSON.
       onPrompt?.call(
         message.isA<JSString>()

@@ -617,7 +617,18 @@
         "capability:LlamaEngineCapabilities.supportsVision",
         "matrix:Multimodal"
       ],
-      "pack": "multimodal_chat"
+      "pack": "multimodal_chat",
+      "notes": "The LiteRT-LM WebGPU image path is exercised separately by litert-lm-web-media (#1789)."
+    },
+    {
+      "surfaces": [
+        "matrix:LiteRT-LM WebGPU image input"
+      ],
+      "exemption": {
+        "id": "litert-lm-web-vision",
+        "issue": "https://github.com/leehack/llamadart/issues/1789",
+        "reason": "The multimodal pack covers native Gemma 4 CPU. The local-only litert-lm-web-media scenario covers headed Chrome WebGPU image turns, history, cancellation and reuse, and typed load refusals. Chrome interop tests cover serialization and version skew."
+      }
     },
     {
       "surfaces": [
