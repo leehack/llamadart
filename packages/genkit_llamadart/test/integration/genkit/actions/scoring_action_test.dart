@@ -29,7 +29,12 @@ void main() {
                 'status',
                 genkit.StatusCode.unimplemented,
               )
-              .having((e) => e.message, 'message', error.message)
+              .having((e) => e, 'typed catch', isA<LlamaUnsupportedException>())
+              .having(
+                (e) => e.message,
+                'safe message',
+                isNot(contains(error.message)),
+              )
               .having((e) => e.cause, 'cause', same(error)),
         ),
       );

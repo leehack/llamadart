@@ -15,7 +15,7 @@ void main() {
         () async {
           final error = unsupported
               ? _Unsupported(
-                  'This runtime cannot enforce required tool choice.',
+                  'Unsupported adapter /private/models/adapter.gguf?token=fixture-token.',
                 )
               : llama.LlamaInferenceException('Inference failed.');
           final runtime = FakeRuntime()
@@ -53,17 +53,62 @@ void main() {
             result.error?.status,
             unsupported ? 'UNIMPLEMENTED' : 'INTERNAL',
           );
-          expect(result.error?.message, contains(error.message));
-          expect(
-            unsupported
-                ? (result.cause as genkit.GenkitException).cause
-                : result.cause,
-            same(error),
-          );
+          if (!unsupported) {
+            expect(result.error?.message, contains(error.message));
+            expect(result.cause, same(error));
+            return;
+          }
+          expect(result.cause, isA<llama.LlamaUnsupportedException>());
+          try {
+            throw result.cause!;
+          } on llama.LlamaUnsupportedException catch (caught) {
+            final failure = caught as genkit.GenkitException;
+            expect(failure.cause, same(error));
+            expect(
+              (failure.cause! as llama.LlamaUnsupportedException).message,
+              error.message,
+            );
+            expect(failure.details, isNull);
+            for (final formatted in [
+              result.error!.message,
+              failure.toString(),
+            ]) {
+              expect(
+                formatted,
+                isNot(contains('/private/models/adapter.gguf')),
+              );
+              expect(formatted, isNot(contains('fixture-token')));
+            }
+          }
         },
       );
     }
   }
+
+  test('original stack is in-process only', () async {
+    final original = _Unsupported('Unsupported runtime.');
+    const stackText = 'private stack marker';
+    final originalStack = StackTrace.fromString(stackText);
+    final runtime = _RefusingRuntime(original, originalStack);
+    final action = testModelAction(runtime: runtime);
+    try {
+      await action(
+        genkit.ModelRequest(
+          messages: [
+            genkit.Message(
+              role: genkit.Role.user,
+              content: [genkit.TextPart(text: 'hello')],
+            ),
+          ],
+        ),
+      );
+      fail('Expected an unsupported runtime error.');
+    } on genkit.GenkitException catch (error, thrownStack) {
+      expect(error.stackTrace, same(originalStack));
+      expect(thrownStack.toString(), isNot(contains(stackText)));
+      expect(error.toString(), isNot(contains(stackText)));
+    }
+  });
 
   final embedding = genkit.EmbedRequest(
     input: [
@@ -73,26 +118,40 @@ void main() {
   for (final typed in [false, true]) {
     test('embedding preserves diagnostics (typed provider: $typed)', () async {
       final runtime = typed ? FakeEmbeddingRuntime() : FakeRuntime();
-      final action = testEmbedderAction(runtime: runtime);
-      final error = _Unsupported('Embedding is unavailable in this runtime.');
-      runtime.embedError = error;
-      await expectLater(
-        action(embedding),
-        throwsA(
-          isA<genkit.GenkitException>()
-              .having(
-                (e) => e.status,
-                'status',
-                genkit.StatusCode.unimplemented,
-              )
-              .having((e) => e.message, 'message', error.message)
-              .having((e) => e.cause, 'cause', same(error)),
-        ),
+      final plugin = LlamaDartPlugin(
+        models: [testModelDefinition()],
+        runtimeFactory: () => runtime,
       );
+      final ai = genkit.Genkit(plugins: [plugin], isDevEnv: false);
+      addTearDown(() async {
+        await plugin.dispose();
+        await ai.shutdown();
+      });
+      final error = _Unsupported(
+        'Embedding refused /private/models/adapter.gguf.',
+      );
+      runtime.embedError = error;
+      Future<List<genkit.Embedding>> embed() => ai.embed(
+        embedder: llamaDart.embedder('local'),
+        document: embedding.input.single,
+      );
+
+      try {
+        await embed();
+        fail('Expected a typed unsupported exception from ai.embed.');
+      } on llama.LlamaUnsupportedException catch (caught) {
+        final failure = caught as genkit.GenkitException;
+        expect(failure.status, genkit.StatusCode.unimplemented);
+        expect(
+          failure.message,
+          isNot(contains('/private/models/adapter.gguf')),
+        );
+        expect(failure.cause, same(error));
+      }
 
       final inferenceError = llama.LlamaInferenceException('Decode failed.');
       runtime.embedError = inferenceError;
-      await expectLater(action(embedding), throwsA(same(inferenceError)));
+      await expectLater(embed(), throwsA(same(inferenceError)));
     });
   }
 
@@ -130,4 +189,14 @@ void main() {
 
 class _Unsupported extends llama.LlamaUnsupportedException {
   _Unsupported(super.message);
+}
+
+class _RefusingRuntime extends FakeRuntime {
+  _RefusingRuntime(this.error, this.stack);
+  final Object error;
+  final StackTrace stack;
+
+  @override
+  Future<void> initialize(LlamaModelDefinition definition) =>
+      Future<void>.error(error, stack);
 }

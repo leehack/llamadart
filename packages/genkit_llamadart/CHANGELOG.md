@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Report unsupported llamadart runtime operations as Genkit `UNIMPLEMENTED` in generation, embedding, next-token scoring, text sessions and remote media resolution. Direct action calls receive a `GenkitException` where the adapter previously passed through a core refusal, so Genkit can carry the status. The original typed cause remains available where diagnostics were already public, and warm-up still rethrows it.
+- Report unsupported llamadart runtime operations as Genkit `UNIMPLEMENTED`. Generation's `response.cause` and exceptions from `ai.embed` still match `LlamaUnsupportedException` for runtime refusals. Their public message is sanitized. In-process callers can read the original diagnostic or match a specific core subtype through `GenkitException.cause`. Warm-up still rethrows the original typed exception.
 
 ## 3.21.0 - 2026-12-23
 

@@ -46,10 +46,15 @@ features fail with `UNIMPLEMENTED`; an unready runtime fails with
 `FAILED_PRECONDITION`. If llamadart refuses an operation with
 `LlamaUnsupportedException` or a subtype, Genkit reports `UNIMPLEMENTED`.
 With `ai.generate()` or `generateStream().onResult`, check
-`finishReason: failed` and `error.status`. The Genkit exception carries the
-original cause where the adapter already exposed it. Capability probes, text
-sessions, remote media resolution, batch media inference and next-token
-scoring keep their sanitized diagnostics where they already redacted errors.
+`finishReason: failed` and `error.status`. If the core refused the request,
+`response.cause` is both a `GenkitException` and a `LlamaUnsupportedException`.
+`ai.embed()` and direct actions throw that same kind of exception. Its message
+is safe to send to clients. In process, read `GenkitException.cause` for the
+full diagnostic or to match a specific core subtype. The original stack trace
+is available on `GenkitException.stackTrace`.
+
+Capability probes, text sessions, remote media resolution, batch media
+inference and next-token scoring preserve their existing diagnostic redaction.
 Invalid tool input schemas still report `INVALID_ARGUMENT`.
 
 `LlamaPreparedModel.warmUp()` rethrows the original cause when available,

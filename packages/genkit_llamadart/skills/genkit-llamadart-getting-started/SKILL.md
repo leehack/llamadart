@@ -79,9 +79,11 @@ description: >-
   yields `FinishReason.aborted`. Check `finishReason`, then read
   `response.error` / `response.cause`, before using `text` or `output`.
   Unsupported runtime operations report `error.status == 'UNIMPLEMENTED'`.
-  When the original `LlamaUnsupportedException` is available, it is the
-  Genkit exception's cause. `prepared.warmUp(ai)` still throws the original
-  typed error.
+  For core runtime refusals, `response.cause` and errors thrown by `ai.embed()`
+  match both `GenkitException` and `LlamaUnsupportedException`. The message
+  is safe to send to clients. In process, use `GenkitException.cause` for the
+  original diagnostic or a specific subtype. `prepared.warmUp(ai)` throws the
+  original typed error.
 - Cancel cooperatively by passing `cancel: controller.token` from a Genkit
   `CancellationController`. For a stop button, `plugin.cancelActiveGeneration(name)`
   or `prepared.cancelActiveGeneration()` requests cancellation of active generation or typed embedding;
