@@ -2610,6 +2610,8 @@ void main() {
               ? const Duration(seconds: 300)
               : selected.isMultimodalChat && id.startsWith('V')
               ? const Duration(minutes: 3)
+              : selected.isDesktopVideo && id.startsWith('Y')
+              ? const Duration(minutes: 3)
               : selected.focusFeatures.any(litertRoutingFeatures.contains) &&
                     id.startsWith('R')
               ? const Duration(milliseconds: litertRoutingCaseTimeoutMs)

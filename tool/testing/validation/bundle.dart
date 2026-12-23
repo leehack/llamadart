@@ -5,6 +5,9 @@ import 'dart:ffi' show Abi;
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+// ignore: avoid_relative_lib_imports
+import '../../../packages/llamadart_validation/lib/src/case_catalog.dart';
+
 // The root orchestrator shares policy with the private, unpublished harness;
 // adding a root package dependency would create a dependency cycle.
 // ignore: avoid_relative_lib_imports
@@ -336,6 +339,14 @@ Future<Directory> buildValidationBundle(
   final selectedProfile =
       jsonDecode(validationProfileFile(package, profile).readAsStringSync())
           as Map<String, dynamic>;
+  if ((selectedProfile['focus_features'] as List?)?.contains('desktop_video') ==
+          true &&
+      (target != 'desktop' ||
+          !desktopVideoHosts.contains(Abi.current().toString()))) {
+    throw UnsupportedError(
+      'The video profile requires a supported desktop ABI.',
+    );
+  }
   final image = isImageGenerationProfile(selectedProfile);
   if (image) {
     requireImageGenerationProfile(selectedProfile, target);

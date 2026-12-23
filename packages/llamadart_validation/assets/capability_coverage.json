@@ -86,6 +86,17 @@
       ]
     },
     {
+      "id": "desktop_video",
+      "notes": "The later-frame pack qualified on macOS arm64, Linux x64/arm64 and Windows x64 at c3c7db24c. See https://github.com/leehack/llamadart/pull/3357 for receipt fingerprints and https://github.com/leehack/llamadart/issues/3350 for the acceptance criteria. The earlier desktop-video-smoke passed on macOS arm64, Linux arm64 and Windows x64 in https://github.com/leehack/llamadart/pull/3349. Missing-tool refusals and in-decode cancellation remain covered by native tests and host qualification. Android, iOS and Web have no video profile.",
+      "cases": [
+        "Y01.video_parity",
+        "Y02.video_sampling"
+      ],
+      "profiles": [
+        "assets/profiles/video-gemma4-cpu.json"
+      ]
+    },
+    {
       "id": "next_token_scoring",
       "notes": "Catalog 13 binds raw top-K and candidate scores, prompt-prefix reuse equivalence and argument guards on CPU Stories15M, plus typed unsupported rejection for LiteRT-LM (scoring-litert-cpu runs only N01 as an expected-unsupported profile; LiteRT-LM scoring has an unresolved API/semantic contract, issue 1158; runtime upgrades are tracked separately in leehack/litert-lm-native#75 and do not establish scoring support). A mapping is not qualification of other models, platforms or WebGPU, and reuse equivalence does not prove the cache was used.",
       "cases": [
@@ -879,11 +890,7 @@
         "api:LlamaEngine.supportsVideo",
         "matrix:Video"
       ],
-      "exemption": {
-        "id": "video",
-        "reason": "The desktop-video-smoke local scenario checks Gemma 4 file and byte input with the published v1.2.0-3 runtime and FFmpeg. macOS arm64, Linux arm64 and Windows x64 passed with real models. Windows also covered missing tools, repeated byte staging and decoder cleanup. No portable video qualification pack exists.",
-        "issue": "https://github.com/leehack/llamadart/issues/3350"
-      }
+      "pack": "desktop_video"
     },
     {
       "surfaces": [

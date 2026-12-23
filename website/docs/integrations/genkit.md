@@ -11,16 +11,16 @@ and its guides are canonical for adapter behavior.
 
 ## Install the published combination
 
-This example uses **genkit_llamadart 3.18.0** and **Genkit 1.0.0** on Dart
-**3.12+**. That adapter release supports `llamadart >=0.21.0 <0.32.0`.
-The adapter in the repository supports `llamadart >=0.21.0 <0.36.0`.
+This example uses **genkit_llamadart 3.20.0** and **Genkit 1.0.0** on Dart
+**3.12+**. That adapter release supports `llamadart >=0.21.0 <0.36.0`.
+The adapter in this repository supports `llamadart >=0.21.0 <0.37.0`.
 
 ```bash
-dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.18.0' 'llamadart:0.31.0'
+dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.20.0' 'llamadart:0.35.0'
 ```
 
 For a Flutter app use `flutter pub add`. Apple SwiftPM apps using GGUF also add
-`llamadart_llama_cpp_flutter:0.31.0` directly. A LiteRT-LM app instead needs its
+`llamadart_llama_cpp_flutter:0.35.0` directly. A LiteRT-LM app needs its
 matching companion; see [installation](../getting-started/installation).
 iOS requires 16.4+ and macOS 14.0+. On Windows install the matching Microsoft
 Visual C++ runtime. CPU is the baseline; GPU placement needs its own qualification.
@@ -111,7 +111,7 @@ choose **Qwen3 0.6B** (default) or **Gemma 4 E2B** with
 WebGPU. The LiteRT-LM Gemma 4 E2B download is ~2 GB and reached ~3 GB peak
 browser memory on desktop Chrome. Reloading the page or switching back to
 the model re-downloads the file. The example in the repository uses
-`@litert-lm/core@0.21.0` with llamadart `>=0.32.0 <0.36.0`.
+`@litert-lm/core@0.21.0` with llamadart `>=0.32.0 <0.37.0`.
 Running the DartPad example locally requires
 Flutter 3.47+ / Dart 3.13+ (`material_ui`),
 while the `genkit_llamadart` package itself keeps a Dart 3.12+ floor. In

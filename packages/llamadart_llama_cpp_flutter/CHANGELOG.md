@@ -1,5 +1,6 @@
-## Unreleased
+## 0.36.0
 
+- Require core `0.36.x`.
 - Updated Apple SwiftPM native pin to `leehack/llamadart-native@v1.2.0-3`.
 
 ## 0.35.0
