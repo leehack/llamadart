@@ -543,8 +543,10 @@ class LiteRtLmBackend
     rejectDeferredTools('LiteRT-LM Web', null, const [], parts: parts);
     if (parts?.any((part) => part is LlamaVideoContent) ?? false) {
       _throwChatUnsupported(
-        'LiteRT-LM Web video input is not supported through llamadart. '
-        'Extract and send image frames instead.',
+        'LiteRT-LM Web chat supports text only for user input. '
+        'For video, use desktop llama.cpp with a vision projector and FFmpeg. '
+        'To stay on Web, use the llama.cpp WebGPU bridge with a vision '
+        'projector and send extracted image frames.',
       );
     }
     if (_hasMediaParts(parts)) {

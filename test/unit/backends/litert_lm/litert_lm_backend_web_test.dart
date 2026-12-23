@@ -3706,13 +3706,40 @@ void main() {
           isA<UnsupportedError>().having(
             (error) => error.message.toString(),
             'message',
-            contains('image frames'),
+            allOf(
+              contains('desktop llama.cpp with a vision projector'),
+              contains('WebGPU bridge with a vision projector'),
+            ),
           ),
         ),
       );
     } finally {
       await backend.dispose();
     }
+  });
+
+  test('engine video refusal suggests switching off LiteRT-LM Web', () async {
+    _installFakeEngine(chunks: []);
+    final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+    addTearDown(engine.dispose);
+    await engine.loadModel('https://example.com/model.litertlm');
+
+    await expectLater(
+      engine.generate(
+        'describe',
+        parts: [LlamaVideoContent(path: '/tmp/clip.mp4')],
+      ),
+      emitsError(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          allOf(
+            contains('desktop llama.cpp with a vision projector'),
+            contains('WebGPU bridge with a vision projector'),
+          ),
+        ),
+      ),
+    );
   });
 
   group('Web MTP', () {

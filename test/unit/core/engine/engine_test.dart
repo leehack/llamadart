@@ -3302,7 +3302,12 @@ void main() {
         'could not confirm',
       ),
       ('no probe', MockLlamaBackend.new, false, 'active backend'),
-      ('LiteRT-LM', LiteRtLmVideoMockBackend.new, false, 'LiteRT-LM'),
+      (
+        'LiteRT-LM',
+        LiteRtLmVideoMockBackend.new,
+        false,
+        'send them in a chat message with a vision-capable LiteRT-LM bundle',
+      ),
       (
         'failing probe',
         () => VideoProbeMockBackend(videoProbeError: StateError('probe')),
