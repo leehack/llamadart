@@ -1,3 +1,7 @@
+## Unreleased
+
+- Update the DartPad bridge to keep the model loaded when handling large inputs and detect mismatched workers.
+
 ## 3.21.0 - 2026-12-23
 
 - Support llamadart 0.36.x in the adapter and its DartPad example.

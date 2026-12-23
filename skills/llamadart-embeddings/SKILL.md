@@ -29,8 +29,8 @@ modalities and speculative strategies before offering them.
   engine and leaves a borrowed one alive. Probe `await reranker.capabilities`.
   Native llama.cpp and Web CPU Wasm support compatible GGUF classifiers. On Web
   use bridge assets v0.1.115+ and `gpuLayers: 0`; older assets and WebGPU
-  execution throw `LlamaUnsupportedException`. Each query or document must
-  fit in 512 KiB of UTF-8 on Web.
+  execution throw `LlamaUnsupportedException`. Older Wasm cores without heap
+  marshalling cap each query or document at 512 KiB of UTF-8.
   Call `reranker.rerank(query, documents, topN: 5)` and use each result's original
   `index` to select the candidate. All native class scores and nullable labels
   are retained. Default `scoreIndex: 0` matches llama-server; explicitly select

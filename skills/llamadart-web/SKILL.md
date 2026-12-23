@@ -203,6 +203,9 @@ Future<void> printBrowserSetupReport() async {
     `thinkingBudgetMultiEnd`; older assets throw `LlamaUnsupportedException`.
   - `engine.supportsNextTokenScoring` and
     `engine.supportsStatePersistence`.
+  - When the Web runtime reports an oversized input, shorten or split the
+    request. When it reports a missing worker method, update the module,
+    worker and Wasm core together and reload the page.
   - Runtime LoRA calls, and loads with `ModelParams.loras`, throw
     `LlamaUnsupportedException` unless the assets report LoRA support.
   - Cross-encoder reranking uses `LlamaReranker.load` with

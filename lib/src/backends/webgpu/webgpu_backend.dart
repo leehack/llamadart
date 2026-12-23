@@ -3876,10 +3876,12 @@ class WebGpuLlamaBackend
       value = await bridge.getEmbeddingCapabilities()?.toDart;
     } catch (error) {
       checkCancelled();
-      final code = _embeddingBridgeCode(error);
-      final message = webGpuBridgeErrorText(error);
+      final code = webGpuBridgeErrorCode(error);
       if (code == 'EMBEDDING_CAPABILITY_UNAVAILABLE' ||
-          message == 'bridge[method] is not a function') {
+          code == 'WORKER_METHOD_UNSUPPORTED' ||
+          (code == null &&
+              webGpuBridgeErrorText(error) ==
+                  'bridge[method] is not a function')) {
         return legacy;
       }
       throw _mediaEmbeddingError(error);
@@ -4037,20 +4039,11 @@ class WebGpuLlamaBackend
     return parts.toJS;
   }
 
-  static String? _embeddingBridgeCode(Object error) {
-    try {
-      final value = (error as JSObject).getProperty<JSAny?>('code'.toJS);
-      if (value.isA<JSString>()) return (value as JSString).toDart;
-    } catch (_) {
-      // Primitive and Dart rejections carry no bridge error code.
-    }
-    return null;
-  }
-
   static LlamaException _mediaEmbeddingError(Object error) {
-    final unloaded = webGpuModelUnloadedError(error);
-    if (unloaded != null) return unloaded;
-    final code = _embeddingBridgeCode(error);
+    final code = webGpuBridgeErrorCode(error);
+    final typed =
+        webGpuModelUnloadedError(error) ?? webGpuBridgeCodedRequestError(code);
+    if (typed != null) return typed;
     // Only known stable codes cross this boundary; diagnostics may carry media,
     // paths or URLs. Unknown codes are untrusted input too.
     const knownCodes = {
@@ -4102,7 +4095,8 @@ class WebGpuLlamaBackend
       );
       return _parseEmbeddingVector(result);
     } catch (error) {
-      if (_isEmbeddingMethodUnavailableError(error)) {
+      if (webGpuBridgeErrorCode(error) == null &&
+          _isEmbeddingMethodUnavailableError(error)) {
         throw UnsupportedError(
           'Web embeddings require bridge assets with embedding support '
           '(v0.1.7 or newer).',
@@ -4133,7 +4127,8 @@ class WebGpuLlamaBackend
       );
       return _parseEmbeddingBatch(result);
     } catch (error) {
-      if (_isEmbeddingMethodUnavailableError(error)) {
+      if (webGpuBridgeErrorCode(error) == null &&
+          _isEmbeddingMethodUnavailableError(error)) {
         final vectors = <List<double>>[];
         for (final text in texts) {
           vectors.add(await embed(contextHandle, text, normalize: normalize));
@@ -4159,6 +4154,12 @@ class WebGpuLlamaBackend
   static LlamaException _embeddingError(Object error) {
     final requestError = webGpuBridgeRequestError(error);
     if (requestError != null) return requestError;
+    if (webGpuBridgeErrorCode(error) == 'EMBEDDING_INPUT_TOO_LARGE') {
+      return LlamaInferenceException(
+        'The embedding input is too large for the Web runtime. Shorten it or '
+        'split it into smaller inputs.',
+      );
+    }
     final message = webGpuBridgeErrorText(error);
     if (_rankPooledEmbedding.hasMatch(message)) {
       return LlamaUnsupportedException(
@@ -4463,8 +4464,7 @@ class WebGpuLlamaBackend
   Future<int> countEmbeddingTextTokens(int modelHandle, String text) async {
     final bridge = _requireBridge();
     // The bridge embeds the raw text with add_special and parse_special set.
-    final result = await _toFuture(bridge.tokenize(text, true));
-    return _parseTokenList(result).length;
+    return (await _tokenize(bridge, text, true)).length;
   }
 
   @override
@@ -4477,8 +4477,23 @@ class WebGpuLlamaBackend
     final normalizedText = addSpecial
         ? _normalizePromptForBridge(text, bridge)
         : text;
-    final result = await _toFuture(bridge.tokenize(normalizedText, addSpecial));
-    return _parseTokenList(result);
+    return _tokenize(bridge, normalizedText, addSpecial);
+  }
+
+  Future<List<int>> _tokenize(
+    LlamaWebGpuBridge bridge,
+    String text,
+    bool addSpecial,
+  ) async {
+    try {
+      return _parseTokenList(
+        await _toFuture(bridge.tokenize(text, addSpecial)),
+      );
+    } catch (error) {
+      final classified = webGpuBridgeRequestError(error);
+      if (classified != null) throw classified;
+      rethrow;
+    }
   }
 
   @override
@@ -4517,6 +4532,8 @@ class WebGpuLlamaBackend
       }
       return true;
     } catch (error) {
+      final classified = webGpuBridgeRequestError(error);
+      if (classified != null) throw classified;
       if (_isStatePersistenceMethodUnavailableError(error)) {
         throw UnsupportedError(
           'Web state persistence requires bridge assets with state support '

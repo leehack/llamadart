@@ -8672,6 +8672,53 @@ void main() {
       });
     });
 
+    for (final code in ['CORE_INPUT_TOO_LARGE', 'WORKER_METHOD_UNSUPPORTED']) {
+      test('request APIs preserve the typed bridge code $code', () async {
+        await backend.modelLoadFromUrl(
+          'https://example.com/model.gguf',
+          const ModelParams(),
+        );
+        for (final (method, invoke) in <(String, Future<Object?> Function())>[
+          ('tokenize', () => backend.tokenize(1, 'text')),
+          (
+            'createCompletion',
+            () =>
+                backend.generate(1, 'text', const GenerationParams()).toList(),
+          ),
+          ('embed', () => backend.embed(1, 'text')),
+          ('embedBatch', () => backend.embedBatch(1, ['text'])),
+          ('stateSaveFile', () => backend.stateSaveFile(1, '/state', [1])),
+        ]) {
+          final missing = code == 'WORKER_METHOD_UNSUPPORTED';
+          final error =
+              _jsError(missing ? '$method is not a function' : 'too large')
+                ..['code'] =
+                    (method.startsWith('embed') && !missing
+                            ? 'EMBEDDING_INPUT_TOO_LARGE'
+                            : code)
+                        .toJS;
+          bridge[method] = ((JSAny? _, JSAny? _) => _rejectPromise(error)).toJS;
+          await expectLater(
+            invoke(),
+            throwsA(
+              missing
+                  ? isA<LlamaUnsupportedException>().having(
+                      (error) => error.message,
+                      'message',
+                      contains('web_setup'),
+                    )
+                  : isA<LlamaInferenceException>().having(
+                      (error) => error.message,
+                      'message',
+                      contains('too large'),
+                    ),
+            ),
+            reason: method,
+          );
+        }
+      });
+    }
+
     group('an unmapped bridge error', () {
       const signedPath = 'https://example.com/s.bin?sig=SIGsecret123';
       final rejection = _jsError(

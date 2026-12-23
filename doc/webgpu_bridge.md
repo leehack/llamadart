@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.115`.
+Default pinned tag in the example is `v0.1.116`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.115 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.116 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.115';
+  window.__llamadartBridgeAssetsTag = 'v0.1.116';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0-3`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.115` differs from the native runtime tag
-`v1.2.0-3`. Provenance for this immutable consumer artifact: release `493462234`,
-tag commit `3ae9c61a0ba4fe05d8d1d324a813c551d9bec05a`, bridge source
-`6d4b7a7acaad828261d52a922b0fce7d4ddc8ad1`, and manifest SHA-256
-`b2724a4a62801dca54d15e463d9c50220b50aa017e05d73cb49fd525df6f6fe8`.
+even though the bridge asset tag `v0.1.116` differs from the native runtime tag
+`v1.2.0-3`. Provenance for this immutable consumer artifact: release `494930936`,
+tag commit `46a0a10baa979f6514eaecc61f4b97c393fd90b3`, bridge source
+`72d7b1c5724dd5784ff272ef5f9664405a0ae6aa`, and manifest SHA-256
+`e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -378,6 +378,9 @@ physical playback, intelligibility or speaker-reference fidelity.
 - `v0.1.115+`: CPU Wasm reranking (API version 1), including explicit RANK
   context selection and direct/worker scoring. The Wasm tokenizer accepts
   GGUF vocabularies with unmapped characters, including Jina reranker GGUFs.
+- The pinned core uses the Wasm heap for large inputs and keeps the model
+  loaded if the input cannot be marshalled. The worker reports missing methods
+  when its file and the bridge module expose different APIs.
 
 ### Media embeddings
 
@@ -429,8 +432,9 @@ saving and restoring state. The state identity omits pooling.
 
 The shipped Web bridge supports reranking on CPU Wasm. A loaded WebGPU model
 reports `GPU_DISABLED`; reload it with `gpuLayers: 0`. The request preflights
-every complete pair and rejects an individual query or document over 512 KiB
-of UTF-8. The bridge checks cancellation between inference passes, and Dart
+every complete pair. The pinned core is bounded by its heap and token limits.
+Older cores without heap marshalling also cap each query or document at
+512 KiB of UTF-8. The bridge checks cancellation between inference passes, and Dart
 discards scores from a cancelled operation. Await settlement before reuse.
 
 ### Model load cancellation
@@ -928,8 +932,14 @@ surface as `LlamaUnsupportedException`. Invalid input maps to
 `LlamaArgumentException`, and a failed RANK context switch maps to
 `LlamaContextException`. The `RERANKING_INPUT_TOO_LARGE` code becomes
 `LlamaInferenceException` with the pair index, token count and capacity when
-present, or the 512 KiB UTF-8 limit otherwise. Cancellation and inference
-failures also surface as `LlamaInferenceException`.
+available. Older cores report their 512 KiB UTF-8 limit when exceeded.
+Cancellation and inference failures also surface as `LlamaInferenceException`.
+
+`CORE_INPUT_TOO_LARGE` and the text embedding equivalent
+`EMBEDDING_INPUT_TOO_LARGE` surface as `LlamaInferenceException` with advice
+to shorten the input. `WORKER_METHOD_UNSUPPORTED` surfaces as
+`LlamaUnsupportedException` with asset update instructions. The media
+embedding probe treats it as unavailable so legacy text embedding can continue.
 
 With assets v0.1.92+, bridge `ModelStagingError` codes `MODEL_STAGING_UNSUPPORTED` and
 `MODEL_TENSOR_SIZE_LIMIT_EXCEEDED` map to `LlamaUnsupportedException`.

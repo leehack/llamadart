@@ -216,7 +216,15 @@ LlamaException _bridgeError(Object error) {
   if (_string(_property(object, 'name')) == 'AbortError') {
     return LlamaInferenceException('Web reranking cancelled.');
   }
-  return switch (_string(_property(object, 'code'))) {
+  final code = webGpuBridgeErrorCode(error);
+  if (code == 'WORKER_METHOD_UNSUPPORTED') {
+    return LlamaUnsupportedException(
+      '$_bridgeRequirement Update the module, worker and Wasm core together.',
+    );
+  }
+  final typed = webGpuBridgeCodedRequestError(code);
+  if (typed != null) return typed;
+  return switch (code) {
     'RERANKING_CAPABILITY_UNAVAILABLE' => LlamaUnsupportedException(
       _bridgeRequirement,
     ),
@@ -243,10 +251,16 @@ LlamaInferenceException _overflow(JSObject? error) {
   final index = _integer(_property(error, 'index'));
   final count = _integer(_property(error, 'tokenCount'));
   final limit = _integer(_property(error, 'maxInputTokens'));
+  final legacyByteLimit =
+      _string(_property(error, 'message')) ==
+      'A reranking query or document must fit in 512 KiB of UTF-8.';
   return LlamaInferenceException(
     index == null || count == null || limit == null
-        ? 'A Web reranking query or document must fit in 512 KiB of UTF-8. '
-              'Shorten the query or document.'
+        ? legacyByteLimit
+              ? 'This Web core limits each reranking query or document to '
+                    '512 KiB of UTF-8. Shorten the input or update the bridge assets.'
+              : 'A reranking query or document is too large for the Web runtime. '
+                    'Shorten the query or document.'
         : 'Reranking pair $index has $count tokens; a complete pair must fit '
               'contextSize, batchSize and microBatchSize (effective capacity '
               '$limit). Shorten the input or increase those limits.',

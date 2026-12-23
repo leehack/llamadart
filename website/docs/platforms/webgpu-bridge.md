@@ -634,11 +634,14 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.115`, which include the
+This llamadart version pins bridge assets `v0.1.116`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.115` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-3`.
+- The pinned `v0.1.116` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-3`.
+- Large requests use the Wasm heap. Inputs the runtime cannot marshal throw
+  `LlamaInferenceException` while the model stays loaded. If a mismatched
+  worker lacks a required method, update the module, worker and core together.
 - The Wasm tokenizer accepts GGUF vocabularies with unmapped characters,
   including Jina reranker GGUFs.
 - The Wasm Wuffs decoder accepts BMP, GIF, JPEG, Netpbm (PNM), PNG, and TGA.
@@ -683,7 +686,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.115 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.116 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -691,7 +694,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.115';
+  window.__llamadartBridgeAssetsTag = 'v0.1.116';
 </script>
 ```
 

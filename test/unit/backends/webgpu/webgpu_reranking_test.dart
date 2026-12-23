@@ -480,10 +480,28 @@ void main() {
         allOf(_inference('pair 1'), _inference('700'), _inference('512')),
       ),
     );
-    scoreError = _error('RERANKING_INPUT_TOO_LARGE');
+    scoreError = _error(
+      'RERANKING_INPUT_TOO_LARGE',
+      message: 'A reranking query or document must fit in 512 KiB of UTF-8.',
+    );
     await expectLater(
       reranker.rerank('q', ['d']),
       throwsA(_inference('512 KiB of UTF-8')),
+    );
+    scoreError = _error('RERANKING_INPUT_TOO_LARGE');
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(_inference('too large for the Web runtime')),
+    );
+    scoreError = _error('WORKER_METHOD_UNSUPPORTED');
+    probeError = scoreError;
+    expect(
+      (await reranker.capabilities).unsupportedReason,
+      contains('v0.1.115+'),
+    );
+    await expectLater(
+      reranker.rerank('q', ['d']),
+      throwsA(_unsupported('web_setup')),
     );
   });
 

@@ -116,7 +116,8 @@ throws `LlamaInferenceException`; it is never truncated and no partial result
 is returned. Set `contextSize`, `batchSize` and `microBatchSize` at load to fit
 your inputs. `maxParallelSequences > 1` enables independent sequence batching
 within those limits; the default one scores documents sequentially. On Web,
-the bridge also limits each query or document to 512 KiB of UTF-8.
+older cores without heap marshalling also limit each query or document to
+512 KiB of UTF-8. The pinned core uses heap memory for large inputs.
 
 ## Ordering and cancellation
 
