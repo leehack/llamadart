@@ -156,8 +156,8 @@ void main() {
   });
 
   test('warmUp surfaces generation failures', () async {
-    final runtime = FakeRuntime()
-      ..initializeError = llama.LlamaModelException('failed to load');
+    final original = llama.LlamaModelException('failed to load');
+    final runtime = FakeRuntime()..initializeError = original;
     final prepared = _preparedModel(runtime: runtime);
     final ai = prepared.createGenkit(isDevEnv: false);
     addTearDown(() async {
@@ -165,10 +165,7 @@ void main() {
       await ai.shutdown();
     });
 
-    await expectLater(
-      prepared.warmUp<Object?>(ai),
-      throwsA(isA<llama.LlamaModelException>()),
-    );
+    await expectLater(prepared.warmUp<Object?>(ai), throwsA(same(original)));
     expect(runtime.disposeCount, 1);
   });
 }

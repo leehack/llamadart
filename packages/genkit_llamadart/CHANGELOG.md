@@ -1,6 +1,8 @@
 ## Unreleased
 
-- Report unsupported llamadart runtime operations as Genkit `UNIMPLEMENTED`. Generation's `response.cause` and exceptions from `ai.embed` still match `LlamaUnsupportedException` for runtime refusals. Their public message is sanitized. In-process callers can read the original diagnostic or match a specific core subtype through `GenkitException.cause`. An `on GenkitException` clause listed before `on LlamaUnsupportedException` now catches these errors first. Warm-up still rethrows the original typed exception.
+- Redact llamadart runtime errors from model, embedder and scoring actions in Genkit replies, agent snapshots and telemetry. The adapter reports unsupported operations as `UNIMPLEMENTED` and other wrapped runtime failures as `UNKNOWN` (HTTP 500), which Genkit's default `retry()` policy skips.
+- Wrapped errors match `GenkitException` and the applicable core exception type. An `on GenkitException` clause listed before `on LlamaException` now catches them first. Exact catches for `LlamaOpenVinoUnsupportedException`, `LlamaSpeculativeDecodingUnsupportedException` and other subtypes added after llamadart 0.21.0 stop matching the wrapper. Catch a supported parent and read the original diagnostic and subtype from `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up rethrows the original exception.
+- Printed action exceptions with a retained runtime cause include a fixed hint for local inspection. DartPad shows the full local generation diagnostic, including runtime details.
 
 ## 3.21.0 - 2026-12-23
 

@@ -542,10 +542,13 @@ are not exposed in request config.
 
 ## Diagnosing runtime refusals
 
-When generation reports `UNIMPLEMENTED`, the printed exception uses a generic
-message. Read the original exception through `response.cause` and
-`GenkitException.cause` for a local diagnostic or a specific subtype. Use a
-trusted local logger that redacts credentials and sensitive paths.
+When generation reports a runtime failure, the printed exception uses a
+sanitized message. Read the original exception through
+`response.cause` and `LlamaDartErrorCause.exception` for a local diagnostic or
+a specific subtype. Use a trusted local logger that redacts credentials and
+sensitive paths. The standalone chat example and DartPad playground read this
+cause at their local entry points. Pass the sanitized exception across Genkit
+flow and tool boundaries.
 
 ```dart
 import 'package:genkit/genkit.dart';
@@ -557,10 +560,9 @@ void logRuntimeRefusal(
 ) {
   final error = response.cause;
   if (error case GenkitException(
-    status: StatusCode.unimplemented,
-    cause: LlamaUnsupportedException(:final message),
+    cause: LlamaDartErrorCause(:final exception),
   )) {
-    logLocalDiagnostic(message);
+    logLocalDiagnostic(exception.toString());
   }
 }
 ```

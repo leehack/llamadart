@@ -50,7 +50,7 @@ class EngineRegistry {
       if (error is llama.LlamaUnsupportedException) {
         throw UnsupportedCapabilityProbe(message);
       }
-      throw llama.LlamaStateException(message);
+      throw SanitizedRuntimeStateException(message);
     }
     _entries[modelName]!.embeddingCapabilities = snapshot;
     _notifyCapabilities(modelName);
@@ -220,7 +220,7 @@ class _EngineEntry {
       if (error is llama.LlamaUnsupportedException) {
         throw UnsupportedCapabilityProbe(message);
       }
-      throw llama.LlamaStateException(message);
+      throw SanitizedRuntimeStateException(message);
     }
     _onCapabilitiesChanged();
   }
@@ -266,11 +266,16 @@ class _EngineEntry {
 }
 
 llama.LlamaStateException
-_failedInitializationCleanup() => llama.LlamaStateException(
+_failedInitializationCleanup() => SanitizedRuntimeStateException(
   'Runtime initialization cleanup failed. The context cannot be reused or replaced until native resources are checked.',
 );
 
 // Preserve the sanitized state-error contract for direct inspection callers.
 final class UnsupportedCapabilityProbe extends llama.LlamaStateException {
   UnsupportedCapabilityProbe(super.message);
+}
+
+// The registry constructs the message without including the underlying error.
+final class SanitizedRuntimeStateException extends llama.LlamaStateException {
+  SanitizedRuntimeStateException(super.message);
 }
