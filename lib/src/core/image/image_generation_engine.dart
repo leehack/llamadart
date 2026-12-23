@@ -435,7 +435,7 @@ class ImageGenerationEngine
   /// capped on Metal by the GPU's recommended working set. A refusal throws
   /// [LlamaImageMemoryException] with the estimate and budget.
   ///
-  /// On iOS and macOS Metal with the pinned stable-diffusion-native v0.5.0
+  /// On iOS and macOS Metal with the pinned stable-diffusion-native v0.5.0-1
   /// runtime, auto-fit can leave weights on disk. With auto-fit on and no
   /// modules assigned to the CPU, the check uses the working-memory estimate
   /// alone for refusal. It warns when keeping all weights resident would
@@ -878,14 +878,14 @@ class ImageGenerationEngine
               params.device == ComputeDevice.auto && placement.autoFit,
           gpus: gpus,
         ),
-        // The v0.5.0 RunPlan carry can stream automatic GPU components on
+        // The v0.5.0-1 RunPlan carry can stream automatic GPU components on
         // Apple. CPU-assigned weights cannot use that fallback, and a single
         // checkpoint can contain both CPU and GPU components.
         mayStreamWeightsFromDisk:
             memoryDevice == ImageGenerationComputeDevice.metal &&
             (driver.operatingSystem == 'ios' ||
                 driver.operatingSystem == 'macos') &&
-            stableDiffusionReleaseTag == 'v0.5.0' &&
+            stableDiffusionReleaseTag == 'v0.5.0-1' &&
             _isV2RuntimeSource(runtime) &&
             placement.autoFit &&
             !placement.textEncoderOnCpu &&
