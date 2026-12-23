@@ -85,7 +85,15 @@ void main() {
           output: genkit.OutputConfig(format: 'json'),
         ),
       ),
-      throwsA(isA<llama.LlamaUnsupportedException>()),
+      throwsA(
+        isA<genkit.GenkitException>()
+            .having((e) => e.status, 'status', genkit.StatusCode.unimplemented)
+            .having(
+              (e) => e.cause,
+              'cause',
+              isA<llama.LlamaUnsupportedException>(),
+            ),
+      ),
     );
     expect(runtime.generateCallCount, 0);
   });

@@ -79,9 +79,12 @@ FutureOr<List<llama.LlamaChatMessage>> resolveLlamaMessages(
         throw genkit.GenkitException(
           'Remote media resolution failed. Check URL policy, authentication, '
           'response MIME type and transfer limits.',
-          status: error is genkit.GenkitException
-              ? error.status
-              : genkit.StatusCode.invalidArgument,
+          status: switch (error) {
+            genkit.GenkitException(:final status) => status,
+            llama.LlamaUnsupportedException() =>
+              genkit.StatusCode.unimplemented,
+            _ => genkit.StatusCode.invalidArgument,
+          },
         );
       }
       if (cancel?.isCancelled ?? false) {

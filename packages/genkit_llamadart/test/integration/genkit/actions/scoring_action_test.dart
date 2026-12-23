@@ -13,6 +13,35 @@ import '../../../core/runtime/test_support/fake_runtime.dart';
 
 void main() {
   test(
+    'unsupported scoring initialization preserves the core diagnostic',
+    () async {
+      final error = LlamaUnsupportedException(
+        'This scoring backend cannot load.',
+      );
+      final plugin = _plugin(_ScoringRuntime()..initializeError = error);
+      addTearDown(plugin.dispose);
+      await expectLater(
+        plugin.scorer('local')(_request),
+        throwsA(
+          isA<genkit.GenkitException>()
+              .having(
+                (e) => e.status,
+                'status',
+                genkit.StatusCode.unimplemented,
+              )
+              .having((e) => e, 'typed catch', isA<LlamaUnsupportedException>())
+              .having(
+                (e) => e.message,
+                'safe message',
+                isNot(contains(error.message)),
+              )
+              .having((e) => e.cause, 'cause', same(error)),
+        ),
+      );
+    },
+  );
+
+  test(
     'result schema rejects malformed typed/JSON values with a safe error',
     () async {
       final plugin = _plugin(_ScoringRuntime());
