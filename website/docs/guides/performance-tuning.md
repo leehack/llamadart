@@ -49,6 +49,34 @@ Work in this order:
 5. Tune sampling (`temp`, `topK`, `topP`) last. It changes output style more
    than runtime cost.
 
+## CPU flash attention
+
+In native llama.cpp CPU contexts, `FlashAttention.auto` leaves flash attention
+off with F16 KV and enables it when either K or V is quantized. With F16 KV,
+try `FlashAttention.enabled` when measurements on your model, device and prompt
+length show a gain in the phase you care about. Check the generated text too.
+
+The following values are medians of five repeats with `llamadart-native`
+`v1.2.0-2`, a 4,096-token synthetic prompt, two CPU threads and F16 KV.
+Each cell shows tokens per second with flash attention off / on.
+
+| Host | Model | Prefill (tok/s) | Decode (tok/s) |
+| --- | --- | ---: | ---: |
+| Apple M4 Max | Qwen3-0.6B Q4_K_M | 229.5 / 198.2 | 54.9 / 16.5 |
+| Apple M4 Max | Gemma 3 270M IT Q4_K_M | 568.4 / 640.4 | 164.1 / 204.7 |
+| Intel Xeon 8581C (Linux x86-64) | Qwen3-0.6B Q4_K_M | 82.9 / 105.3 | 14.4 / 8.0 |
+| Intel Xeon 8581C (Linux x86-64) | Gemma 3 270M IT Q4_K_M | 270.3 / 383.5 | 36.5 / 44.8 |
+
+On a Pixel 9 Pro, flash attention slowed prefill for all four tested GGUF model
+files with 512-token prompts. The longer Android runs had fewer than five
+repeats. These measurements cover specific models and hosts. In the long Mac
+Gemma 3 test, enabling flash attention improved throughput and changed the
+greedy reply from a short answer to a repeated list of choices.
+[Benchmark results and scope](https://github.com/leehack/llamadart/issues/3331).
+
+Restore saved states with the flash attention mode used to save them. Changing
+the mode can change the V cache layout and make the saved state fail to load.
+
 ## Model load tuning (`ModelParams`)
 
 ```dart

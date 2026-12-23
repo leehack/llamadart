@@ -5483,6 +5483,9 @@ class LlamaCppService {
     )) {
       ctxParams.offload_kqv = false;
       ctxParams.op_offload = false;
+      // CPU gains depend on the model and prompt length. Flash attention slows
+      // long Qwen3 decode, and changing the default would break saved states
+      // with the current KV layout. https://github.com/leehack/llamadart/issues/3331
       ctxParams.flash_attn_typeAsInt =
           llama_flash_attn_type.LLAMA_FLASH_ATTN_TYPE_DISABLED.value;
     } else if (shouldUseConservativeAndroidVulkanContextConfig(
