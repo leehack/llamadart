@@ -225,6 +225,7 @@
           "next_token_scoring",
           "sampler_controls",
           "multimodal_chat",
+          "desktop_video",
           "diagnostics",
           "session_clock",
           "speculative_decoding",
@@ -469,6 +470,11 @@
           "properties": {}
         },
         "multimodal_chat": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {}
+        },
+        "desktop_video": {
           "type": "object",
           "additionalProperties": false,
           "properties": {}
@@ -1339,11 +1345,34 @@
             "properties": {
               "focus_features": {
                 "contains": {
-                  "const": "multimodal_chat"
+                  "enum": ["multimodal_chat", "desktop_video"]
                 }
               }
             }
           }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["focus_features"],
+        "properties": {
+          "focus_features": {
+            "contains": {"const": "desktop_video"}
+          }
+        }
+      },
+      "then": {
+        "required": ["projector", "threads"],
+        "not": {"required": ["fixtures"]},
+        "properties": {
+          "focus_features": {"const": ["desktop_video"]},
+          "backend": {"const": "cpu"},
+          "selection": {"const": "focused"},
+          "threads": {"const": 2},
+          "context_size": {"const": 4096},
+          "max_tokens": {"const": 24},
+          "enable_thinking": {"const": false}
         }
       }
     }

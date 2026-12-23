@@ -271,13 +271,15 @@ class ValidationProfile {
       );
     }
     if (data.containsKey('projector') !=
-            (focusFeatures.contains('tool_result_media') || isMultimodalChat) ||
+            (focusFeatures.contains('tool_result_media') ||
+                isMultimodalChat ||
+                isDesktopVideo) ||
         (data.containsKey('projector') &&
             (runtime != 'gguf' ||
                 ![
                   'cpu',
                   'metal',
-                  if (!isMultimodalChat) 'webgpu',
+                  if (!isMultimodalChat && !isDesktopVideo) 'webgpu',
                 ].contains(backend) ||
                 !isChat ||
                 nativeReference ||
@@ -285,7 +287,7 @@ class ValidationProfile {
                 data['projector']['revision'] != model['revision']))) {
       throw const ValidationProfileException(
         'Chat media needs a native CPU/Metal GGUF chat profile with a matching '
-        'immutable projector lock and the tool_result_media or multimodal_chat '
+        'immutable projector lock and a chat media '
         'focus; WebGPU admits tool_result_media only',
       );
     }
@@ -299,6 +301,23 @@ class ValidationProfile {
       throw const ValidationProfileException(
         'Multimodal chat needs a dedicated CPU profile with context 4096, '
         '24 output tokens, four threads and thinking disabled',
+      );
+    }
+    if (isDesktopVideo &&
+        (focusFeatures.length != 1 ||
+            selection != 'focused' ||
+            backend != 'cpu' ||
+            contextSize != 4096 ||
+            maxTokens != 24 ||
+            threads != 2 ||
+            enableThinking ||
+            model['sha256'] != desktopVideoFixture['model_sha256'] ||
+            chatProjector?['sha256'] !=
+                desktopVideoFixture['projector_sha256'] ||
+            data.containsKey('fixtures'))) {
+      throw const ValidationProfileException(
+        'Desktop video needs the locked Gemma 4 CPU chat model and projector '
+        'with two threads, context 4096, 24 output tokens and thinking disabled',
       );
     }
     final overrides = data['fixtures'];
@@ -323,6 +342,7 @@ class ValidationProfile {
                         'min_p_threshold_discrimination',
                         'generated_token_logprobs',
                         'multimodal_chat',
+                        'desktop_video',
                         ...catalogTwentyFourFeatures,
                         ...loraAndTextEmbeddingFeatures,
                         ...litertRoutingFeatures,
@@ -426,13 +446,16 @@ class ValidationProfile {
   /// Whether the profile selects the dedicated user-media chat pack.
   bool get isMultimodalChat => focusFeatures.contains('multimodal_chat');
 
+  /// Whether the profile selects the desktop video pack.
+  bool get isDesktopVideo => focusFeatures.contains('desktop_video');
+
   /// Locked projector for a chat media profile, if any.
   Map<String, dynamic>? get chatProjector =>
       data['projector'] as Map<String, dynamic>?;
 
   /// Locked vision projector of a tool-result media profile, if any.
   Map<String, dynamic>? get toolResultProjector =>
-      isMultimodalChat ? null : chatProjector;
+      isMultimodalChat || isDesktopVideo ? null : chatProjector;
 
   /// Whether this is a catalog 28 Web pack profile: LiteRT-LM Web CPU history
   /// and tools, or WebGPU tool-result media. Their load cases record the
@@ -545,6 +568,7 @@ class ValidationProfile {
       : backend == 'web_cpu'
       ? ['C01.load', 'C06.history', 'C09.reload', 'C12.recovery']
       : isMultimodalChat ||
+            isDesktopVideo ||
             isTextEmbedding ||
             focusFeatures.contains('lora') ||
             focusFeatures.any(litertRoutingFeatures.contains)
@@ -611,6 +635,7 @@ class ValidationProfile {
           _scoringOmission(definition.id) == null &&
           _samplerOmission(definition.id) == null &&
           _multimodalChatOmission(definition.id) == null &&
+          _desktopVideoOmission(definition.id) == null &&
           _catalogTwentyFourOmission(definition.id) == null &&
           _loraOmission(definition.id) == null &&
           _textEmbeddingOmission(definition.id) == null &&
@@ -634,6 +659,7 @@ class ValidationProfile {
 
   Map<String, dynamic> _fixturesForVersion(int version) {
     final resolved = fixtures;
+    if (version < desktopVideoCatalogVersion) resolved.remove('desktop_video');
     if (version < litertRoutingV2CatalogVersion) {
       litertRoutingV2Fixtures.forEach(resolved.remove);
     }
@@ -728,6 +754,12 @@ class ValidationProfile {
       );
     }
     final overrides = data['fixtures'] as Map?;
+    if (version < desktopVideoCatalogVersion &&
+        (isDesktopVideo || overrides?.containsKey('desktop_video') == true)) {
+      throw const ValidationProfileException(
+        'Desktop video requires catalog $desktopVideoCatalogVersion or newer',
+      );
+    }
     if (version < webProfileCatalogVersion && isWebPackProfile) {
       throw const ValidationProfileException(
         'LiteRT-LM Web CPU and WebGPU tool-result media profiles require '
@@ -892,6 +924,8 @@ class ValidationProfile {
               (version >= 13 || entry.key != 'next_token_scoring') &&
               (version >= 15 || entry.key != 'sampler_controls') &&
               (version >= 17 || entry.key != 'multimodal_chat') &&
+              (version >= desktopVideoCatalogVersion ||
+                  entry.key != 'desktop_video') &&
               (version >= 24 ||
                   !catalogTwentyFourFeatures.contains(entry.key)) &&
               (version >= loraAndTextEmbeddingCatalogVersion ||
@@ -990,6 +1024,11 @@ class ValidationProfile {
       ? 'outside_locked_multimodal_chat_scope'
       : null;
 
+  String? _desktopVideoOmission(String id) =>
+      id.startsWith('Y') && !isDesktopVideo
+      ? 'outside_locked_desktop_video_scope'
+      : null;
+
   /// Why this profile cannot run a diagnostics, template-clock or
   /// speculative case [id], or null. Each pack runs only on a profile that
   /// focuses it; LiteRT-LM runs only the speculative capability refusal.
@@ -1045,7 +1084,8 @@ class ValidationProfile {
     final packOmission =
         _loraOmission(id) ??
         _textEmbeddingOmission(id) ??
-        _litertRoutingOmission(id);
+        _litertRoutingOmission(id) ??
+        _desktopVideoOmission(id);
     if (packOmission != null) return packOmission;
     if (isTextEmbedding) return 'text_embedding_model_has_no_text_generation';
     final catalogTwentyFour = _catalogTwentyFourOmission(id);
@@ -1118,6 +1158,11 @@ class ValidationProfile {
         'NPU validation needs installed-app vendor packaging, SoC checks and '
         'per-generation execution proof. Use validation.dart npu-preflight '
         'to inspect the locked inputs without downloading or loading a model.',
+      );
+    }
+    if (isDesktopVideo && web) {
+      throw LlamaUnsupportedException(
+        'Video input validation requires desktop llama.cpp and FFmpeg.',
       );
     }
     if (isMultimodalChat && web) {
