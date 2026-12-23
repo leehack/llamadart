@@ -252,8 +252,8 @@ Windows. Load the matching vision projector and use llamadart-native
 `v1.2.0-3` or later with the desktop video session API. Install FFmpeg and
 put both `ffmpeg` and `ffprobe` on the app's PATH. Desktop apps started
 from a launcher can inherit a different PATH than an interactive shell.
-Android, iOS, Web, LiteRT-LM and older native libraries throw
-`LlamaUnsupportedException` for video requests.
+The built-in backends on Android, iOS and Web, LiteRT-LM and older native
+libraries throw `LlamaUnsupportedException` for video requests.
 
 ```dart
 if (await engine.supportsVideo) {
@@ -271,8 +271,8 @@ if (await engine.supportsVideo) {
 The [desktop video example](https://github.com/leehack/llamadart/blob/main/example/desktop_video.dart)
 accepts the model, projector and clip paths and prints the model's reply.
 
-`supportsVideo` checks the loaded vision projector, runtime and both
-executable locations. Missing tools throw `LlamaUnsupportedException` and
+On desktop llama.cpp, `supportsVideo` checks the vision projector, runtime and
+both executable locations. Missing tools throw `LlamaUnsupportedException` and
 name the missing executable. A sandboxed macOS app can report
 `supportsVideo == true` because the probe finds the tools on PATH. App Sandbox
 blocks launching those external tools, so video decoding throws
@@ -307,6 +307,24 @@ projector also stops active decoding. The native decoder checks cancellation
 during subprocess reads and cleans up its children. `dart:io`'s `exit()`
 skips native teardown and can leave FFmpeg running until it finishes. Await
 engine disposal before calling it. Video tool-result parts are unsupported.
+
+### Custom backend video
+
+Import `package:llamadart/backend.dart` and implement
+`BackendVideoRuntimeSupport` alongside `BackendMultimodalSupport`. Return
+`true` for a loaded projector and runtime that can accept video. Return
+`false` for unsupported video or `null` when support is unknown. Throw
+`LlamaUnsupportedException` to surface a missing prerequisite on generation.
+`engine.supportsVideo` reports `false` in all three cases.
+
+The original `LlamaVideoContent` keeps its `fps` and `maxFrames`. It arrives
+in `parts` for `generate` and `generateChatPrompt`, or inside `messages` for
+`BackendNativeChatGeneration.generateChat`. Stop decoding when the backend's
+generation stream subscription is cancelled or `LlamaBackend.cancelGeneration()`
+is called.
+As with images and audio, custom backend prompt counts and `ChatSession`
+budgets count the rendered prompt with media placeholders. Enforce the actual
+context limit in the backend using the projected media tokens.
 
 ## Web notes
 

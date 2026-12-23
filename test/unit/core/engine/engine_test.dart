@@ -15,7 +15,6 @@ import 'package:llamadart/src/backends/backend.dart'
         BackendGenerationUsageReporting,
         BackendGpuMemoryFitReporting,
         BackendRuntimePromptTokenization,
-        BackendVideoRuntimeSupport,
         RegisterMultimodalCountCancel,
         registerMultimodalPromptTokenCounter,
         registerRuntimePromptTokenizer;
@@ -3290,7 +3289,12 @@ void main() {
 
     for (final (scenario, makeBackend, projector, message) in [
       ('false probe', VideoProbeMockBackend.new, true, 'could not confirm'),
-      ('no projector', VideoProbeMockBackend.new, false, 'vision encoder'),
+      (
+        'no projector',
+        VideoProbeMockBackend.new,
+        false,
+        'multimodal projector',
+      ),
       (
         'unknown probe',
         () => VideoProbeMockBackend(nativeVideoRuntimeSupported: null),

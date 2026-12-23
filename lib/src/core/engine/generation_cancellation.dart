@@ -66,8 +66,9 @@ final class GenerationRequest {
 
   GenerationRequest._(this._owner, this._parent);
 
-  /// Whether this request's subscription was cancelled.
-  bool get subscriptionCancelled => _subscriptionCancelled;
+  /// Whether this request's subscription or an ancestor's was cancelled.
+  bool get subscriptionCancelled =>
+      _subscriptionCancelled || (_parent?.subscriptionCancelled ?? false);
 
   /// Whether this request or an ancestor is cancelled: its subscription was
   /// cancelled, or [GenerationCancellation.cancel] ran after its stream was

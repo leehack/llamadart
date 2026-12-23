@@ -30,6 +30,13 @@ A custom backend that runs one runtime reports it with
 only that runtime's `ModelSource.format`. To load any explicit format,
 implement `BackendModelFormatRouting`.
 
+To accept video, implement `BackendVideoRuntimeSupport` alongside the
+projector-loading interface `BackendMultimodalSupport`. The engine forwards
+video and its sampling options in `parts` for prompt generation, or inside
+`messages` for `BackendNativeChatGeneration.generateChat`. See
+[custom backend video](./multimodal#custom-backend-video) for probe,
+cancellation and context-budget behavior.
+
 Custom backends and test fakes declare URL-load progress as
 `void Function(double progress)? onProgress` in 0.14. Forward the callback's
 fractions without using its return value: it is a notification, not a load
