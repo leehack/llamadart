@@ -41,6 +41,13 @@ const _deviceMemorySymbols = [
 
 const _fp8MetalSymbols = ['sd_dart_ctx_create_v2'];
 
+const _previewSymbols = [
+  'sd_dart_preview_next_id',
+  'sd_dart_ctx_supports_preview_v1',
+  'sd_dart_generate_image_preview_v1',
+  'sd_dart_preview_read',
+];
+
 // v0.3.0-4's Metal graph split; Dart reads only the threshold.
 const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 
@@ -100,6 +107,7 @@ void main() {
         ..._deviceMemorySymbols,
         ..._fp8MetalSymbols,
         ..._graphSplitSymbols,
+        ..._previewSymbols,
         'sd_dart_ctx_create_intrinsic_tiny_v2',
         'sd_dart_generate_image_required_loras_v2',
       ]),
@@ -130,6 +138,20 @@ void main() {
     expect(calls, isNotNull);
     expect(calls!.log, isNull);
     expect(calls.gpu, isNull);
+  });
+
+  test('requires every preview export and preserves the ordinary ABI', () {
+    expect(StableDiffusionCalls.previewSymbols, _previewSymbols);
+    expect(StableDiffusionCalls.previewNativeRelease, 'v0.5.0-1');
+    for (final missing in [null, ..._previewSymbols]) {
+      final calls = resolveFakeStableDiffusionExports(
+        (name) => name == missing
+            ? throw ArgumentError.value(name)
+            : Pointer.fromAddress(0x1000),
+      );
+      expect(calls, isNotNull, reason: missing);
+      expect(calls!.preview != null, missing == null, reason: missing);
+    }
   });
 
   test('the log and the GPU queries are each bound only when the runtime '

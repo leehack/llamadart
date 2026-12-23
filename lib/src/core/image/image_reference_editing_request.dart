@@ -28,7 +28,7 @@ enum ImageReferenceEditingRecipe {
 /// native call has ended, including after a cancel.
 ///
 /// The bounded recipe was qualified on stable_diffusion v0.3.0-1 with
-/// macOS Metal. The bundled v0.5.0 runtime refuses it pending recipe
+/// macOS Metal. The pinned stable_diffusion runtime refuses it pending recipe
 /// requalification. Check
 /// `ImageGenerationCapabilities.supportsReferenceImageEditing` before use.
 /// Unqualified recipes and requests that combine reference editing with

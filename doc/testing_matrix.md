@@ -182,6 +182,7 @@ Pick targeted rows based on the touched surface:
 | Physical macOS microphone through the Dart speech SDK | [`macos-mic-asr`](#macos-physical-microphone-asr) |
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
+| Sampling preview API or native preview ABI | `image-sampling-previews` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
 | Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
@@ -2454,3 +2455,12 @@ conflicts with `--allow-any-response`. Run it with Qwen3.5-0.8B.
 
 This is CPU Wasm on the staged weights: no GPU claim, and no accuracy claim
 beyond the fixed prompts.
+
+
+### Sampling previews
+
+Run `image-sampling-previews` with the two local checkpoints as shown in
+[Sampling preview qualification](./image_sampling_previews.md). This checks
+final RGB parity and cancellation on the loaded devices. On macOS arm64, set
+`LLAMADART_TAESD` to a local TAESD file to include SD Turbo with that decoder.
+Set `LLAMADART_IMAGE_PREVIEW_PAIRS=20` to collect paired cost measurements.

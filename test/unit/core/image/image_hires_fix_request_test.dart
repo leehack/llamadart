@@ -226,7 +226,10 @@ void main() {
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
-            allOf(contains('v0.5.0'), contains('not qualified')),
+            allOf(
+              contains('qualified stable_diffusion runtime'),
+              contains('not qualified'),
+            ),
           ),
         ),
         reason: family,

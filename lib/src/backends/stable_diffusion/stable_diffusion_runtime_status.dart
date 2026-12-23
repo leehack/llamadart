@@ -49,6 +49,9 @@ final class StableDiffusionRuntimeStatus {
   /// checkpoints without a tiny autoencoder on WebGPU.
   final bool supportsFullVaeDecodeOnWeb;
 
+  /// Whether this native runtime exports all four v1 preview functions.
+  final bool supportsSamplingPreviewsV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -59,6 +62,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsIntrinsicTinyDecoderV1 = false,
     this.supportsRequiredLorasV1 = false,
     this.supportsFullVaeDecodeOnWeb = false,
+    this.supportsSamplingPreviewsV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -72,7 +76,8 @@ final class StableDiffusionRuntimeStatus {
       splitsGraphsOnMetal = false,
       supportsIntrinsicTinyDecoderV1 = false,
       supportsRequiredLorasV1 = false,
-      supportsFullVaeDecodeOnWeb = false;
+      supportsFullVaeDecodeOnWeb = false,
+      supportsSamplingPreviewsV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

@@ -329,6 +329,12 @@ sd_status_t sd_dart_ctx_create_v2(
 @ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>)>()
 external bool sd_dart_ctx_has_control_net_v2(ffi.Pointer<sd_ctx_t> ctx);
 
+@ffi.Native<ffi.Bool Function(ffi.Pointer<sd_ctx_t>, ffi.Int32)>()
+external bool sd_dart_ctx_supports_preview_v1(
+  ffi.Pointer<sd_ctx_t> ctx,
+  int mode,
+);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Void>)>()
 external void sd_dart_exit_free(ffi.Pointer<ffi.Void> object);
 
@@ -337,6 +343,32 @@ external void sd_dart_exit_set_wait_ms(int wait_ms, int work_wait_ms);
 
 @ffi.Native<ffi.Int32 Function()>()
 external int sd_dart_exit_tracked_count();
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Pointer<sd_img_gen_opt_t>,
+    ffi.Pointer<sd_dart_preview_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_dart_generate_image_preview_v1')
+external int _sd_dart_generate_image_preview_v1(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<sd_dart_preview_opt_t> preview,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+);
+
+sd_status_t sd_dart_generate_image_preview_v1(
+  ffi.Pointer<sd_ctx_t> ctx,
+  ffi.Pointer<sd_img_gen_opt_t> options,
+  ffi.Pointer<sd_dart_preview_opt_t> preview,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_generate_image_preview_v1(ctx, options, preview, result_out),
+  );
+}
 
 @ffi.Native<
   ffi.UnsignedInt Function(
@@ -432,6 +464,26 @@ external int sd_dart_log_read(
 
 @ffi.Native<ffi.Void Function(ffi.Int32)>()
 external void sd_dart_log_set_level(int level);
+
+@ffi.Native<ffi.Uint64 Function()>()
+external int sd_dart_preview_next_id();
+
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Uint64,
+    ffi.Uint64,
+    ffi.Pointer<sd_dart_preview_t>,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>()
+external int sd_dart_preview_read(
+  int request_id,
+  int after_sequence,
+  ffi.Pointer<sd_dart_preview_t> preview_out,
+  ffi.Pointer<ffi.Uint8> pixels_out,
+  int pixels_capacity,
+);
 
 @ffi.Native<ffi.Void Function()>()
 external void sd_dart_progress_enable();
@@ -1452,6 +1504,8 @@ const int SD_DART_GPU_DEFAULT_DEVICE = -1;
 
 const int SD_DART_LOG_TEXT_SIZE = 4096;
 
+const int SD_DART_PREVIEW_MAX_BYTES = 262144;
+
 const int SD_TENSOR_F32 = 4;
 
 const int SD_TENSOR_F64 = 5;
@@ -1589,6 +1643,117 @@ enum sd_dart_gpu_status {
     -4 => SD_DART_GPU_UNAVAILABLE,
     _ => throw ArgumentError('Unknown value for sd_dart_gpu_status: $value'),
   };
+}
+
+enum sd_dart_preview_mode_t {
+  SD_DART_PREVIEW_MODE_PROJ(1);
+
+  final int value;
+  const sd_dart_preview_mode_t(this.value);
+
+  static sd_dart_preview_mode_t fromValue(int value) => switch (value) {
+    1 => SD_DART_PREVIEW_MODE_PROJ,
+    _ => throw ArgumentError(
+      'Unknown value for sd_dart_preview_mode_t: $value',
+    ),
+  };
+}
+
+final class sd_dart_preview_opt_t extends ffi.Struct {
+  @ffi.Uint64()
+  external int request_id;
+
+  @ffi.Int32()
+  external int mode;
+
+  @ffi.Int32()
+  external int interval;
+
+  @ffi.Uint32()
+  external int max_bytes;
+
+  static ffi.Pointer<sd_dart_preview_opt_t> $allocate(
+    ffi.Allocator $allocator, {
+    required int request_id,
+    required int mode,
+    required int interval,
+    required int max_bytes,
+  }) => $allocator<sd_dart_preview_opt_t>()
+    ..ref.request_id = request_id
+    ..ref.mode = mode
+    ..ref.interval = interval
+    ..ref.max_bytes = max_bytes;
+}
+
+enum sd_dart_preview_read_status_t {
+  SD_DART_PREVIEW_READ_EMPTY(0),
+  SD_DART_PREVIEW_READ_OK(1),
+  SD_DART_PREVIEW_READ_INVALID(-1),
+  SD_DART_PREVIEW_READ_TOO_SMALL(-2);
+
+  final int value;
+  const sd_dart_preview_read_status_t(this.value);
+
+  static sd_dart_preview_read_status_t fromValue(int value) => switch (value) {
+    0 => SD_DART_PREVIEW_READ_EMPTY,
+    1 => SD_DART_PREVIEW_READ_OK,
+    -1 => SD_DART_PREVIEW_READ_INVALID,
+    -2 => SD_DART_PREVIEW_READ_TOO_SMALL,
+    _ => throw ArgumentError(
+      'Unknown value for sd_dart_preview_read_status_t: $value',
+    ),
+  };
+}
+
+final class sd_dart_preview_t extends ffi.Struct {
+  @ffi.Uint64()
+  external int sequence;
+
+  @ffi.Uint64()
+  external int dropped;
+
+  @ffi.Int32()
+  external int step;
+
+  @ffi.Int32()
+  external int steps;
+
+  @ffi.Int32()
+  external int sample_pass;
+
+  @ffi.Uint32()
+  external int width;
+
+  @ffi.Uint32()
+  external int height;
+
+  @ffi.Uint32()
+  external int channels;
+
+  @ffi.Size()
+  external int byte_size;
+
+  static ffi.Pointer<sd_dart_preview_t> $allocate(
+    ffi.Allocator $allocator, {
+    required int sequence,
+    required int dropped,
+    required int step,
+    required int steps,
+    required int sample_pass,
+    required int width,
+    required int height,
+    required int channels,
+    required int byte_size,
+  }) => $allocator<sd_dart_preview_t>()
+    ..ref.sequence = sequence
+    ..ref.dropped = dropped
+    ..ref.step = step
+    ..ref.steps = steps
+    ..ref.sample_pass = sample_pass
+    ..ref.width = width
+    ..ref.height = height
+    ..ref.channels = channels
+    ..ref.byte_size = byte_size;
 }
 
 final class sd_dart_progress_t extends ffi.Struct {

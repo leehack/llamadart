@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import '../exceptions.dart';
 import 'generated_image.dart';
+import 'png_encoder.dart';
 
 /// Stage of an image generation.
 enum ImageGenerationPhase {
@@ -123,4 +126,66 @@ class ImageGenerationCompletion {
 class _CancelledImageGenerationCompletion extends ImageGenerationCompletion {
   const _CancelledImageGenerationCompletion()
     : super._(state: ImageGenerationCompletionState.cancelled);
+}
+
+/// A provisional, low-resolution RGB projection during image sampling.
+final class ImageGenerationPreview {
+  /// Completed step of this sampling pass, starting at 1.
+  final int step;
+
+  /// Total steps of this sampling pass.
+  final int steps;
+
+  /// Zero-based index of the image in the result batch.
+  final int imageIndex;
+
+  /// Number of images requested for the batch.
+  final int imageCount;
+
+  /// Zero-based pass within the image. The projection recipe uses one pass.
+  final int pass;
+
+  /// Number of sampling passes per image.
+  final int passCount;
+
+  /// Monotonically increasing, one-based frame number for this task.
+  final int sequence;
+
+  /// Cumulative number of frames superseded, rejected, or skipped by native polling.
+  final int droppedCount;
+
+  /// Width of the preview in pixels.
+  final int width;
+
+  /// Height of the preview in pixels.
+  final int height;
+
+  /// Interleaved channels per pixel. Projection previews are RGB.
+  final int channels = 3;
+
+  /// Owned, row-major RGB bytes, independent of later previews.
+  final Uint8List pixels;
+
+  /// Creates an RGB preview from a pixel buffer owned by the caller.
+  const ImageGenerationPreview({
+    required this.step,
+    required this.steps,
+    required this.imageIndex,
+    required this.imageCount,
+    required this.pass,
+    required this.passCount,
+    required this.sequence,
+    required this.droppedCount,
+    required this.width,
+    required this.height,
+    required this.pixels,
+  });
+
+  /// Encodes this projection as PNG bytes.
+  Uint8List toPng() => encodePng(
+    width: width,
+    height: height,
+    channels: channels,
+    pixels: pixels,
+  );
 }
