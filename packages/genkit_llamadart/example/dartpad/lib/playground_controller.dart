@@ -435,11 +435,12 @@ class PlaygroundController extends ChangeNotifier {
       _ai = ai;
       _local = local;
     } catch (error) {
-      _setStatus(switch (error) {
-        _ when isGemini => 'Gemini setup failed. Re-enter your API key.',
-        LlamaException(:final message) => message,
-        _ => 'Could not load $loadingLabel.',
-      });
+      _setStatus(
+        isGemini
+            ? 'Gemini setup failed. Re-enter your API key.'
+            : _localException(error)?.message ??
+                  'Could not load $loadingLabel.',
+      );
     } finally {
       loadTicker?.cancel();
       if (_loadTicker == loadTicker) _loadTicker = null;
@@ -543,13 +544,21 @@ class PlaygroundController extends ChangeNotifier {
         FinishReason.failed =>
           gemini
               ? errorMessage
-              : withLocalHistoryHint(result.finishMessage ?? errorMessage),
+              : withLocalHistoryHint(
+                  _localException(result.cause)?.toString() ??
+                      result.finishMessage ??
+                      errorMessage,
+                ),
         FinishReason.blocked => 'The model blocked this response.',
         _ when reply.isEmpty => 'The model returned no response text.',
         _ => 'Done.',
       };
-    } catch (_) {
-      status = withLocalHistoryHint(errorMessage);
+    } catch (error) {
+      status = withLocalHistoryHint(
+        gemini
+            ? errorMessage
+            : _localException(error)?.toString() ?? errorMessage,
+      );
     }
     if (isCurrent()) _finishTurn(status);
   }
@@ -646,3 +655,9 @@ class _GeminiClient extends http.BaseClient {
   @override
   void close() => _client.close();
 }
+
+LlamaException? _localException(Object? error) => switch (error) {
+  GenkitException(cause: LlamaDartErrorCause(:final exception)) => exception,
+  LlamaException() => error,
+  _ => null,
+};

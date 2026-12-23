@@ -1,6 +1,6 @@
 # Bounded reference-image editing qualification
 
-The current stable-diffusion-native v0.5.0 pin reports
+The current stable-diffusion-native pin reports
 `supportsReferenceImageEditing == false`. A FLUX.1 Kontext reference-editing
 request throws `LlamaUnsupportedException` before generation starts. The
 owner's upstream refresh validation measured a 23-row bar for the fixed

@@ -387,8 +387,9 @@ defaults:
 - `parallelToolCalls: false`
 
 Legacy LiteRT-LM Web chat uses the model's default thinking behavior for
-omitted `enableThinking` and `true`. Explicit `false` throws
-`LlamaUnsupportedException`. The default `warmUp()` request follows the same rule.
+omitted `enableThinking` and `true`. Explicit `false` reports
+`UNIMPLEMENTED` in the generation result. `warmUp()` rethrows the original
+`LlamaUnsupportedException`.
 
 Additional request controls include:
 
@@ -538,6 +539,38 @@ never loads a model; inspect `ready`/`state` and recheck after initialization.
 An application-supplied `modelInfo.configSchema` takes precedence. Grammar
 controls remain owned by Genkit output schemas and templates; raw GBNF overrides
 are not exposed in request config.
+
+## Diagnosing runtime refusals
+
+When generation reports a runtime failure, the printed exception uses a
+sanitized message. Read the original exception through
+`response.cause` and `LlamaDartErrorCause.exception` for a local diagnostic or
+a specific subtype. Use a trusted local logger that redacts credentials and
+sensitive paths. The standalone chat example and DartPad playground read this
+cause at their local entry points. Pass the sanitized exception across Genkit
+flow and tool boundaries.
+
+```dart
+import 'package:genkit/genkit.dart';
+import 'package:genkit_llamadart/genkit_llamadart.dart';
+
+void logRuntimeRefusal(
+  GenerateResult<Object?> response,
+  void Function(String) logLocalDiagnostic,
+) {
+  final error = response.cause;
+  if (error case GenkitException(
+    cause: LlamaDartErrorCause(:final exception),
+  )) {
+    logLocalDiagnostic(exception.toString());
+  }
+}
+```
+
+For example, if native LiteRT-LM cannot enforce `ToolChoice.required`, the
+original message can identify that limitation. Use `ToolChoice.auto` to let
+the model decide whether to call a tool. For served custom agents, see the
+[error handling guidance](runtime-support.md).
 
 ## Lifecycle and cancellation
 

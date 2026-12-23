@@ -34,6 +34,7 @@ import 'image_model_classifier.dart';
 import 'image_model_metal_preflight.dart';
 import 'image_model_params.dart';
 import 'image_model_placement.dart';
+import 'image_preview_request.dart';
 import 'local_image_set_model.dart';
 import 'local_image_set_stub.dart'
     if (dart.library.io) '../../platform/io/local_image_set_io.dart';
@@ -101,6 +102,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// before load, for a model without adapters, and after disposal.
   final bool supportsLoras;
 
+  /// Whether the loaded model, device and runtime can emit sampling previews.
+  /// False before load, after disposal, and on Web.
+  final bool supportsSamplingPreviews;
+
   /// Maximum concurrent generations: one per process.
   final int maxConcurrentTasks;
 
@@ -119,6 +124,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
+    this.supportsSamplingPreviews = false,
     this.maxConcurrentTasks = 0,
   });
 }
@@ -132,7 +138,43 @@ class ImageGenerationTask {
   final void Function() _onCancel;
   bool _cancelled = false;
 
-  ImageGenerationTask._(this._onCancel);
+  StreamController<ImageGenerationPreview>? _previews;
+  void Function()? _pollPreview;
+
+  ImageGenerationTask._(this._onCancel, {required bool preview}) {
+    if (preview) {
+      _previews = StreamController<ImageGenerationPreview>(
+        sync: true,
+        onListen: _schedulePreviewPoll,
+        onResume: _schedulePreviewPoll,
+      );
+    }
+  }
+
+  void _schedulePreviewPoll() => scheduleMicrotask(() => _pollPreview?.call());
+
+  bool get _wantsPreview {
+    final previews = _previews;
+    return !_cancelled &&
+        !_done.isCompleted &&
+        previews != null &&
+        !previews.isClosed &&
+        previews.hasListener &&
+        !previews.isPaused;
+  }
+
+  void _addPreview(ImageGenerationPreview preview) {
+    if (_wantsPreview) _previews!.add(preview);
+  }
+
+  /// Rough RGB projections made during sampling for an opted-in request.
+  ///
+  /// Subscribe once. Polling stops while the listener is paused or absent.
+  /// The runtime keeps only the latest projection, so a listener can miss
+  /// frames. The stream closes when the task ends and is empty for ordinary
+  /// requests. Read [done] or [result] for the outcome.
+  Stream<ImageGenerationPreview> get previews =>
+      _previews?.stream ?? const Stream<ImageGenerationPreview>.empty();
 
   /// Progress events followed by one [ImageGenerationFinalEvent].
   ///
@@ -187,12 +229,12 @@ class ImageGenerationTask {
   }
 
   void _finish(ImageGenerationCompletion completion) {
-    if (!_events.isClosed) {
-      unawaited(_events.close());
-    }
-    if (!_done.isCompleted) {
-      _done.complete(completion);
-    }
+    _pollPreview = null;
+    unawaited(_events.close());
+    // A synchronous preview listener can start a new generation from onDone.
+    _done.complete(completion);
+    final previews = _previews;
+    if (previews != null) unawaited(previews.close());
   }
 }
 
@@ -262,6 +304,8 @@ class ImageGenerationEngine
   final ImageGenerationSession _session;
   final StableDiffusionRuntimeStatus _runtime;
   final String _backendName;
+  final String _previewHost;
+  final String? _previewSetupRefusal;
   final ImageGenerationSessionConfig _config;
   ImageGenerationTask? _activeTask;
   Future<void>? _disposal;
@@ -274,6 +318,8 @@ class ImageGenerationEngine
     this._session,
     this._runtime,
     this._backendName,
+    this._previewHost,
+    this._previewSetupRefusal,
     this._config,
     this._managedLocalSet,
   );
@@ -389,8 +435,8 @@ class ImageGenerationEngine
   /// capped on Metal by the GPU's recommended working set. A refusal throws
   /// [LlamaImageMemoryException] with the estimate and budget.
   ///
-  /// On iOS and macOS Metal with the pinned stable-diffusion-native v0.5.0
-  /// runtime, auto-fit can leave weights on disk. With auto-fit on and no
+  /// On iOS and macOS Metal with the pinned stable_diffusion runtime,
+  /// auto-fit can leave weights on disk. With auto-fit on and no
   /// modules assigned to the CPU, the check uses the working-memory estimate
   /// alone for refusal. It warns when keeping all weights resident would
   /// exceed the budget. The runtime decides which weights can stream.
@@ -597,8 +643,8 @@ class ImageGenerationEngine
           params.vaeDirectConvolution != false ||
           !_isQualifiedRuntime(runtime)) {
         throw LlamaUnsupportedException(
-          'Local checkpoint sets require the pinned stable_diffusion v0.5.0 '
-          'runtime on macOS CPU with explicit flash attention and direct VAE '
+          'Local checkpoint sets require the pinned stable_diffusion '
+          '$stableDiffusionReleaseTag runtime on macOS CPU with explicit flash attention and direct VAE '
           'convolution off.',
         );
       }
@@ -776,8 +822,8 @@ class ImageGenerationEngine
         !vaeDirectConvolution;
     if (loadsControlNet && !controlNetRecipeVerified) {
       throw LlamaUnsupportedException(
-        'Loading a ControlNet requires the pinned stable_diffusion v0.5.0 '
-        'runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
+        'Loading a ControlNet requires the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
         'vaeDirectConvolution: false, and exactly an SD 1.x checkpoint with '
         'its embedded full VAE plus an SD 1.x ControlNet in the original '
         '(lllyasviel) layout whose header shows a 768-wide text context and '
@@ -832,14 +878,14 @@ class ImageGenerationEngine
               params.device == ComputeDevice.auto && placement.autoFit,
           gpus: gpus,
         ),
-        // The v0.5.0 RunPlan carry can stream automatic GPU components on
+        // The v0.5.0-1 RunPlan carry can stream automatic GPU components on
         // Apple. CPU-assigned weights cannot use that fallback, and a single
         // checkpoint can contain both CPU and GPU components.
         mayStreamWeightsFromDisk:
             memoryDevice == ImageGenerationComputeDevice.metal &&
             (driver.operatingSystem == 'ios' ||
                 driver.operatingSystem == 'macos') &&
-            stableDiffusionReleaseTag == 'v0.5.0' &&
+            stableDiffusionReleaseTag == 'v0.5.0-1' &&
             _isV2RuntimeSource(runtime) &&
             placement.autoFit &&
             !placement.textEncoderOnCpu &&
@@ -851,6 +897,14 @@ class ImageGenerationEngine
         _runtimeRoleNames[role]!: paths[index],
     };
 
+    final previewSetupRefusal = _samplingPreviewSetupRefusal(
+      driver,
+      runtime,
+      backendName,
+      files,
+      hasLoras: loras.isNotEmpty,
+      taesdHeaderVerified: assignment.vaeTilingDecoderVerified,
+    );
     final operation = _acquireOperation();
     try {
       final config = ImageGenerationSessionConfig(
@@ -913,6 +967,7 @@ class ImageGenerationEngine
           for (final (index, lora) in loras.indexed) lora.id: loraPaths[index],
         },
         loraRecipeVerified: loraRecipeVerified,
+        previewRecipeVerified: previewSetupRefusal == null,
       );
       final session = await driver.start(config);
       // Retain a driver-boundary check in addition to the native context
@@ -964,6 +1019,12 @@ class ImageGenerationEngine
         session,
         runtime,
         backendName,
+        switch (driver.operatingSystem) {
+          'macos' => driver.isMacosX64 ? 'macOS x64' : 'macOS arm64',
+          'linux' => driver.isLinuxX64 ? 'Linux x64' : 'Linux arm64',
+          final platform => platform,
+        },
+        previewSetupRefusal,
         config,
         snapshot != null,
       );
@@ -1018,9 +1079,22 @@ class ImageGenerationEngine
           _config.loraRecipeVerified &&
           _session.modelVersion == 'SD 1.x' &&
           _supportsLoras(_session),
+      supportsSamplingPreviews: _supportsSamplingPreviews,
       maxConcurrentTasks: 1,
     );
   }
+
+  bool get _supportsSamplingPreviews =>
+      _config.previewRecipeVerified &&
+      _runtime.supportsSamplingPreviewsV1 &&
+      imagePreviewModelSupportsRecipe(
+        _session.modelVersion,
+        hasSeparateDecoder: _config.files.containsKey('taesd'),
+      ) &&
+      switch (_session) {
+        ImagePreviewSession session => session.supportsSamplingPreviews,
+        _ => false,
+      };
 
   /// Whether [dispose] has been called.
   @override
@@ -1043,6 +1117,12 @@ class ImageGenerationEngine
   /// takes effect before the runtime's next sampling step or before decoding,
   /// so the task can run up to one more step before it reports
   /// [ImageGenerationCompletionState.cancelled]. [dispose] cancels the task.
+  ///
+  /// A [PreviewImageGenerationRequest] delivers provisional RGB frames on
+  /// [ImageGenerationTask.previews]. It requires
+  /// [ImageGenerationCapabilities.supportsSamplingPreviews] on the loaded
+  /// engine. An unsupported recipe throws [LlamaUnsupportedException], and
+  /// an invalid preview interval throws [LlamaImageGenerationException].
   ///
   /// A [HiresFixImageGenerationRequest] reports both sampling passes, with
   /// [ImageGenerationProgressEvent.pass] 0 and then 1, before decoding.
@@ -1078,6 +1158,10 @@ class ImageGenerationEngine
   /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
     final effective = _resolve(request);
+    final preview = request is PreviewImageGenerationRequest
+        ? request.preview
+        : null;
+    if (preview != null) validateImagePreviewOptions(preview);
     final hiresFix = request is HiresFixImageGenerationRequest
         ? resolveImageHiresFix(
             request.hiresFix,
@@ -1099,6 +1183,7 @@ class ImageGenerationEngine
       sampler: effective.sampler,
       scheduler: effective.scheduler,
       flowShift: effective.flowShift,
+      preview: preview,
       vaeTiling: imageRequestVaeTiling(request),
       circularX: request is SeamlessImageGenerationRequest && request.circularX,
       circularY: request is SeamlessImageGenerationRequest && request.circularY,
@@ -1125,11 +1210,28 @@ class ImageGenerationEngine
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
     }
+    if (preview != null && !_supportsSamplingPreviews) {
+      final detected = _session.modelVersion;
+      final reason =
+          _previewSetupRefusal ??
+          (!_runtime.supportsSamplingPreviewsV1
+              ? 'The runtime does not export the sampling preview API.'
+              : _config.files.containsKey('taesd') && detected != 'SD 2.x'
+              ? 'A separate TAESD decoder is qualified only with SD 2.x (SD Turbo).'
+              : 'This session does not report support for sampling previews.');
+      throw LlamaUnsupportedException(
+        'Sampling previews are unavailable for the detected '
+        '${detected.isEmpty ? 'unknown model family' : detected} on '
+        '$_previewHost with $_backendName '
+        '(runtime ${_runtime.version ?? 'unknown'}). '
+        '$reason $imagePreviewRecipe',
+      );
+    }
     if (resolved.loras.isNotEmpty && !_supportsLoras(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for LoRA '
         'adapters. Load the model with them on the pinned stable_diffusion '
-        'v0.5.0 runtime with the supported Linux x64 SD 1.x recipe.',
+        '$stableDiffusionReleaseTag runtime with the supported Linux x64 SD 1.x recipe.',
       );
     }
     validateSeamlessImageGenerationRecipe(
@@ -1157,15 +1259,17 @@ class ImageGenerationEngine
     if (resolved.hiresFix != null && !_supportsHiresFix(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for a hires '
-        'fix. Use the pinned stable_diffusion v0.5.0 runtime with the '
-        'supported macOS CPU or Metal SD 1.x or SD 2.x full-VAE recipe.',
+        'fix. Use the pinned stable_diffusion $stableDiffusionReleaseTag '
+        'runtime with the supported macOS CPU or Metal SD 1.x or SD 2.x '
+        'full-VAE recipe.',
       );
     }
     if (resolved.controlImage != null && !_supportsControlNet(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report a loaded ControlNet. '
         'Load an SD 1.x ControlNet with its checkpoint on the pinned '
-        'stable_diffusion v0.5.0 runtime with the supported macOS CPU recipe.',
+        'stable_diffusion $stableDiffusionReleaseTag runtime with the supported '
+        'macOS CPU recipe.',
       );
     }
     if (resolved.initialImage != null &&
@@ -1176,7 +1280,8 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
         'owned RGB/mask image editing. Use the pinned stable_diffusion '
-        'v0.5.0 runtime with the supported macOS CPU SD 2.x full-VAE recipe.',
+        '$stableDiffusionReleaseTag runtime with the supported macOS CPU SD 2.x '
+        'full-VAE recipe.',
       );
     }
     if (resolved.vaeTiling != null &&
@@ -1186,12 +1291,15 @@ class ImageGenerationEngine
         }) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for '
-        'per-request VAE tiling. Use the pinned stable_diffusion v0.5.0 '
-        'runtime with a supported SD 2.x decoder recipe.',
+        'per-request VAE tiling. Use the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime with a supported SD 2.x decoder recipe.',
       );
     }
     final operation = _acquireOperation();
-    final task = ImageGenerationTask._(_session.cancel);
+    final task = ImageGenerationTask._(
+      _session.cancel,
+      preview: preview != null,
+    );
     _activeTask = task;
     unawaited(_run(task, resolved, operation));
     return task;
@@ -1355,7 +1463,8 @@ class ImageGenerationEngine
       );
       task._add(tracker.start());
       final stopwatch = Stopwatch()..start();
-      final images = await _session.generate(request, (step, steps) {
+      void onProgress(int step, int steps) {
+        if (task._done.isCompleted) return;
         if (task.isCancellationRequested) {
           // stable-diffusion.cpp clears the cancel flag when a generation
           // starts, so a cancel that arrived before then is re-applied here.
@@ -1363,7 +1472,17 @@ class ImageGenerationEngine
           return;
         }
         tracker.onNativeProgress(step, steps).forEach(task._add);
-      });
+      }
+
+      final images = request.preview == null
+          ? await _session.generate(request, onProgress)
+          : await (_session as ImagePreviewSession).generateWithPreview(
+              request,
+              onProgress,
+              wantsPreview: () => task._wantsPreview,
+              onPreview: task._addPreview,
+              setPreviewPoll: (poll) => task._pollPreview = poll,
+            );
       stopwatch.stop();
       if (task.isCancellationRequested) {
         completion = const ImageGenerationCompletion.cancelled();
@@ -1442,6 +1561,44 @@ class ImageGenerationEngine
     ImageModelRole.llm: 'llm',
     ImageModelRole.controlNet: 'controlNet',
   };
+
+  static String? _samplingPreviewSetupRefusal(
+    ImageGenerationDriver driver,
+    StableDiffusionRuntimeStatus runtime,
+    String backend,
+    Map<String, String> files, {
+    required bool hasLoras,
+    required bool taesdHeaderVerified,
+  }) {
+    if (hasLoras) {
+      return 'Sampling previews do not support loaded LoRA adapters.';
+    }
+    if (files.keys.any((role) => role != 'model' && role != 'taesd')) {
+      return 'The loaded components (${files.keys.join(', ')}) fall outside '
+          'the checkpoint-only or SD Turbo plus TAESD recipe.';
+    }
+    if (!_isV2RuntimeSource(runtime)) {
+      return 'The native runtime source is outside the qualified preview recipe.';
+    }
+    final macos = driver.operatingSystem == 'macos' && !driver.isMacosX64;
+    final linux = driver.operatingSystem == 'linux' && driver.isLinuxX64;
+    final supportedDevice =
+        (macos && (backend == 'CPU' || _isMetal(backend))) ||
+        (linux &&
+            (backend == 'CPU' || backend.toLowerCase().startsWith('vulkan')));
+    if (!supportedDevice) {
+      return 'The host or compute backend is outside the preview recipe.';
+    }
+    if (files.containsKey('taesd')) {
+      if (!macos) {
+        return 'A separate TAESD decoder is qualified on macOS arm64 only.';
+      }
+      if (!taesdHeaderVerified) {
+        return 'The checkpoint and TAESD headers must identify four-channel latents.';
+      }
+    }
+    return null;
+  }
 
   /// Source identities admitted for the bounded recipes other than Kontext.
   static bool _isQualifiedRuntime(StableDiffusionRuntimeStatus status) =>
@@ -1661,9 +1818,9 @@ class ImageGenerationEngine
 
   static LlamaUnsupportedException _unsupportedLoras(String backendName) =>
       LlamaUnsupportedException(
-        'LoRA adapters require the pinned stable_diffusion v0.5.0 runtime '
-        '(stable-diffusion-native v0.5.0 or later, which fails a '
-        'generation whose adapter applies no tensor) on Linux x64 with '
+        'LoRA adapters require the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime, which fails a generation whose '
+        'adapter applies no tensor, on Linux x64 with '
         'ComputeDevice.cpu, and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '

@@ -675,18 +675,58 @@ void main() {
     );
   }
 
-  test('unknown worker probe method retains version fallback', () async {
-    final rejection = JSObject()
-      ..setProperty('message'.toJS, 'bridge[method] is not a function'.toJS);
-    fake.object.setProperty(
-      'getEmbeddingCapabilities'.toJS,
-      (() => _reject(rejection)).toJS,
-    );
-    expect(
-      (await backend.probeEmbeddingCapabilities(1)).mediaUnsupportedReason,
-      contains('v0.1.64+'),
-    );
-  });
+  for (final (code, message, legacy) in [
+    (null, 'bridge[method] is not a function', true),
+    (
+      'WORKER_METHOD_UNSUPPORTED',
+      'getEmbeddingCapabilities is not a function',
+      true,
+    ),
+    ('EMBEDDING_FAILED', 'bridge[method] is not a function', false),
+    (null, 'an internal helper is not a function', false),
+  ]) {
+    test('worker probe rejection $code: $message', () async {
+      final rejection = JSObject()..['message'] = message.toJS;
+      if (code != null) rejection['code'] = code.toJS;
+      fake.object['getEmbeddingCapabilities'] = (() => _reject(rejection)).toJS;
+      final capabilities = backend.probeEmbeddingCapabilities(1);
+      if (legacy) {
+        expect(
+          (await capabilities).mediaUnsupportedReason,
+          contains('v0.1.64+'),
+        );
+      } else {
+        await expectLater(
+          capabilities,
+          throwsA(isA<LlamaInferenceException>()),
+        );
+      }
+    });
+  }
+
+  for (final (code, refusal) in [
+    (
+      'CORE_INPUT_TOO_LARGE',
+      isA<LlamaInferenceException>().having(
+        (error) => error.message,
+        'message',
+        contains('Shorten it'),
+      ),
+    ),
+    (
+      'WORKER_METHOD_UNSUPPORTED',
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains('web_setup'),
+      ),
+    ),
+  ]) {
+    test('media embedding dispatch maps shared bridge code $code', () async {
+      fake.object['embedBatch'] = (() => _reject(error(code))).toJS;
+      await expectLater(run([image()]), throwsA(refusal));
+    });
+  }
 
   for (final part in <LlamaContentPart>[
     const LlamaImageContent(path: '/secret'),

@@ -1798,6 +1798,32 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-sampling-previews',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Check RGB sampling previews, cancellation and same-seed final '
+          'image parity on SDXS and SD Turbo over CPU and Metal or Vulkan.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-j',
+            '1',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_sampling_previews_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_SDXS_MODEL': context.modelPath!},
+          description: 'Sampling preview parity and cancellation',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-container-formats',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5146,6 +5172,7 @@ Future<LocalE2eResult> runLocalE2e(
     );
   }
   if ((scenario.name == 'image-generation-smoke' ||
+          scenario.name == 'image-sampling-previews' ||
           scenario.name == 'image-seamless-textures' ||
           scenario.name == 'web-image-generation' ||
           scenario.name == 'chat-app-web-image-generation' ||

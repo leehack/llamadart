@@ -85,7 +85,8 @@ final class LlamaReranker {
   /// unloaded engine throws [LlamaContextException]; disposal throws
   /// [LlamaStateException]. Cancellation via [cancel] or the engine fails the
   /// call with [LlamaInferenceException] after its current pass settles.
-  /// On Web, a query or document must also fit in 512 KiB of UTF-8.
+  /// On Web, older Wasm cores also limit each input to 512 KiB of UTF-8.
+  /// The cores shipped with bridge assets v0.1.116+ use heap and token limits.
   Future<List<LlamaRerankResult>> rerank(
     String query,
     List<String> documents, {

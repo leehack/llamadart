@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:genkit/genkit.dart';
 import 'package:genkit/plugin.dart';
+import 'package:genkit/src/o11y/instrumentation.dart' show resetInstrumentation;
+import 'package:genkit/telemetry.dart';
 import 'package:genkit_llamadart/genkit_llamadart.dart';
 import 'package:genkit_llamadart_dartpad_example/main.dart';
 import 'package:genkit_llamadart_dartpad_example/playground_controller.dart';
@@ -242,18 +244,42 @@ void main() {
       final failingRuntime = _LocalRuntime();
       await _openLocal(tester, label, failingRuntime);
       await _tap(tester, 'Send');
-      failingRuntime.chunks.addError(
-        llama.LlamaStateException('The runtime could not decode.'),
+      final error = llama.LlamaInferenceException(
+        'The runtime could not decode.',
+        'Invalid tensor shape.',
       );
+      failingRuntime.chunks.addError(error);
       await failingRuntime.chunks.close();
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('The runtime could not decode.'),
-        findsOneWidget,
-      );
+      expect(find.text(error.toString()), findsOneWidget);
       expect(find.text('Done.'), findsNothing);
     });
   }
+
+  testWidgets('local generation shows the diagnostic of a thrown error', (
+    tester,
+  ) async {
+    final runtime = _LocalRuntime();
+    await _openLocal(tester, 'GGUF', runtime);
+    final original = llama.LlamaInferenceException(
+      'The runtime could not start generation.',
+      'The device could not allocate a tensor.',
+    );
+    configureInstrumentation(
+      _FailingGenerateInstrumentation(
+        GenkitException(
+          'Generation failed.',
+          cause: LlamaDartErrorCause(original, summary: 'Generation failed.'),
+        ),
+      ),
+    );
+    addTearDown(resetInstrumentation);
+
+    await _tap(tester, 'Send');
+    await tester.pumpAndSettle();
+    expect(runtime.history, isEmpty);
+    expect(find.text(original.toString()), findsOneWidget);
+  });
 
   testWidgets('switching providers releases the runtime and clears the chat', (
     tester,
@@ -1210,6 +1236,21 @@ llama.LlamaCompletionChunk _chunk(
   ],
 );
 
+class _FailingGenerateInstrumentation implements Instrumentation {
+  _FailingGenerateInstrumentation(this.error);
+
+  final GenkitException error;
+
+  @override
+  Future<O> runInNewSpan<O>(
+    SpanMetadata metadata,
+    Future<O> Function([SpanContext? span]) next,
+  ) async {
+    if (metadata.name == 'generate') throw error;
+    return next();
+  }
+}
+
 class _LocalRuntime
     implements LlamaDartRuntime, LlamaRuntimeCapabilityProvider {
   _LocalRuntime({this.supportsMultiTurn = false, this.backendName = 'CPU'});
@@ -1238,7 +1279,12 @@ class _LocalRuntime
   @override
   Future<void> initialize(LlamaModelDefinition definition) async {
     this.definition = definition;
-    if (failLoad) throw llama.LlamaModelException('The model download failed.');
+    if (failLoad) {
+      throw llama.LlamaModelException(
+        'The model download failed.',
+        'The model file was incomplete.',
+      );
+    }
     await loading;
   }
 

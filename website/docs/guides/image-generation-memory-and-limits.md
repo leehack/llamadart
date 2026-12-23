@@ -32,7 +32,7 @@ offer a smaller model. Use `source` as a display label. Its wording can change.
 Set `ImageModelParams(checkMemory: false)` to try loading without the check
 or its warning.
 
-On iOS and macOS Metal, the pinned v0.5.0 runtime can stream weights from
+On iOS and macOS Metal, the pinned v0.5.0-1 runtime can stream weights from
 disk with automatic fit. When every module computes on Metal, the
 engine refuses only if the working-memory estimate (a quarter of the weight
 bytes plus 512 MiB) exceeds the budget. If the full estimate exceeds the

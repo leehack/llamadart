@@ -33,7 +33,7 @@ need no network once the model is downloaded. Web support is experimental.
 | Projector image-token budget | Minimum and maximum resize budgets for supported native llama.cpp vision projectors | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | Embeddings and reranking | Vectors for search and retrieval (RAG) | [Embeddings](https://llamadart.leehack.com/docs/guides/embeddings) |
 | Speech | Whole-file transcription with Qwen3-ASR, Voxtral and Granite Speech, plus live transcription and text to speech | [Speech to text](https://llamadart.leehack.com/docs/guides/speech-to-text), [Text to speech](https://llamadart.leehack.com/docs/guides/text-to-speech) |
-| Image generation (Preview) | Text to image with stable-diffusion-native v0.5.0 on native platforms and a separate WebGPU runtime | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
+| Image generation (Preview) | Text to image with stable-diffusion-native v0.5.0-1 on native platforms and a WebGPU runtime | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
 | Decision models | Laya and LFM3 d1 yes/no, choice and score answers | [Decision models](https://llamadart.leehack.com/docs/guides/decision-models) |
 | LoRA adapters | Load and switch adapters at runtime on llama.cpp | [LoRA adapters](https://llamadart.leehack.com/docs/guides/lora-adapters) |
 | Control vectors | Steer a llama.cpp context with GGUF control vectors, native only | [Control vectors](https://llamadart.leehack.com/docs/guides/lora-adapters#control-vectors) |
@@ -181,7 +181,7 @@ More in the [examples overview](https://llamadart.leehack.com/docs/examples/over
 | --- | --- |
 | Native llama.cpp / GGUF | `leehack/llamadart-native@v1.2.0-3` |
 | Native LiteRT-LM / `.litertlm` | `leehack/litert-lm-native@v0.21.0-3` |
-| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.115` |
+| Web llama.cpp / GGUF | `leehack/llama-web-bridge-assets@v0.1.116` |
 | Web LiteRT-LM / `.litertlm` | `@litert-lm/core@0.21.0` |
 
 Native llama.cpp and compatible WebGPU runtimes stream generated-token

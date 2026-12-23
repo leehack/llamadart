@@ -184,6 +184,35 @@ void webGpuThrowIfModelUnloaded(LlamaWebGpuBridge bridge) {
   if (unloaded) throw LlamaModelUnloadedException();
 }
 
+/// Reads a stable code from a JavaScript bridge rejection.
+String? webGpuBridgeErrorCode(Object error) {
+  try {
+    final value = (error as JSObject)['code'];
+    return value.isA<JSString>() ? (value as JSString).toDart : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Maps request failures with stable codes shared by multiple operations.
+LlamaException? webGpuBridgeCodedRequestError(String? code) {
+  switch (code) {
+    case 'WORKER_METHOD_UNSUPPORTED':
+      return LlamaUnsupportedException(
+        'The Web bridge worker does not support this operation. Update the '
+        'bridge module, worker and Wasm core together with '
+        'dart run llamadart:web_setup, then reload the page.',
+      );
+    case 'CORE_INPUT_TOO_LARGE':
+      return LlamaInferenceException(
+        'The input is too large for the Web runtime. Shorten it or split it '
+        'into smaller requests.',
+      );
+    default:
+      return null;
+  }
+}
+
 /// Classifies request rejections without reclassifying unknown runtime errors.
 ///
 /// General request validators expose JS RangeError/TypeError. Media embedding
@@ -193,8 +222,10 @@ LlamaException? webGpuBridgeRequestError(
   Iterable<String> sourceUrls = const <String>[],
 }) {
   if (error is LlamaException) return error;
-  final unloaded = webGpuModelUnloadedError(error);
-  if (unloaded != null) return unloaded;
+  final typed =
+      webGpuModelUnloadedError(error) ??
+      webGpuBridgeCodedRequestError(webGpuBridgeErrorCode(error));
+  if (typed != null) return typed;
   String? name;
   try {
     final value = (error as JSObject).getProperty<JSAny?>('name'.toJS);

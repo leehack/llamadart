@@ -67,6 +67,23 @@ void main() {
         expect(await engine.getBackendName(), contains('WebGPU'));
         expect(metadata['llamadart.webgpu.n_gpu_layers'], '99');
       }
+      if (params.device == ComputeDevice.cpu && tokens == 8) {
+        final input = 'hello world' * 100000;
+        final shortTokens = await engine.tokenize(_prompt, addSpecial: false);
+        final longTokens = await engine.tokenize(input, addSpecial: false);
+        expect(longTokens, hasLength(greaterThan(100000)));
+        expect(await engine.tokenize(_prompt, addSpecial: false), shortTokens);
+        final retained = await engine.getMetadata();
+        for (final key in ['execution', 'model_bytes']) {
+          expect(
+            retained['llamadart.webgpu.$key'],
+            metadata['llamadart.webgpu.$key'],
+          );
+        }
+        print(
+          'WEBGPU_LARGE_TOKENIZE ${jsonEncode({'runtime': worker ? 'worker' : 'direct', 'core': retained['llamadart.webgpu.core_variant'], 'bytes': input.length, 'tokens': longTokens.length})}',
+        );
+      }
       final watch = Stopwatch()..start();
       final text = await engine
           .generate(_prompt, params: _greedy.copyWith(maxTokens: tokens))

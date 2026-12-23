@@ -8,6 +8,7 @@ import '../../../core/runtime/engine_registry.dart';
 import '../../../core/runtime/llama_runtime.dart';
 import '../action_support.dart';
 import '../request_support.dart';
+import '../runtime_errors.dart';
 
 const nextTokenScoringActionType = genkit.ActionType('next-token-scorer');
 
@@ -81,7 +82,9 @@ buildScoringAction({
             );
           }
           validateScoringRequest(request);
-          return registry.withRuntime(definition.name, (runtime) async {
+          final operation = registry.withRuntime(definition.name, (
+            runtime,
+          ) async {
             context.cancel?.throwIfCancelled();
             final capabilities = registry.capabilitiesFor(definition.name);
             checkRuntimeReady(definition, capabilities);
@@ -142,6 +145,7 @@ buildScoringAction({
             }
             return result;
           }, beforeInitialize: () => context.cancel?.throwIfCancelled());
+          return mapRuntimeErrors(operation);
         },
       );
   void refresh() {

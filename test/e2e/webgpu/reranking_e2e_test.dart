@@ -137,8 +137,8 @@ Future<void> _exerciseLifecycle(
     _throwsMessage<LlamaInferenceException>('pair 1'),
   );
   await expectLater(
-    reranker.rerank('é' * (256 * 1024 + 1), ['short']),
-    _throwsMessage<LlamaInferenceException>('512 KiB of UTF-8'),
+    reranker.rerank(' long' * 105000, ['short']),
+    _throwsMessage<LlamaInferenceException>('pair 0'),
   );
   await expectLater(
     reranker.engine.embed('text'),

@@ -11,6 +11,7 @@ import '../converters/genkit_to_llama.dart';
 import '../converters/embedding_input.dart';
 import '../converters/remote_media.dart';
 import '../request_support.dart';
+import '../runtime_errors.dart';
 
 genkit.Embedder<LlamaDartEmbedConfig> buildEmbedderAction({
   required LlamaModelDefinition definition,
@@ -42,9 +43,7 @@ genkit.Embedder<LlamaDartEmbedConfig> buildEmbedderAction({
         (m) => m != llama.LlamaEmbeddingModality.text,
       );
 
-      final embeddings = await registry.withRuntime(definition.name, (
-        runtime,
-      ) async {
+      final operation = registry.withRuntime(definition.name, (runtime) async {
         context.cancel?.throwIfCancelled();
         final capabilities = registry.capabilitiesFor(definition.name);
         checkRuntimeReady(definition, capabilities);
@@ -107,6 +106,7 @@ genkit.Embedder<LlamaDartEmbedConfig> buildEmbedderAction({
         }
       }, beforeInitialize: context.cancel?.throwIfCancelled);
 
+      final embeddings = await mapRuntimeErrors(operation);
       if (embeddings.length != documents.length) {
         throw genkit.GenkitException(
           'Embedding runtime returned an unexpected vector count.',
