@@ -3306,7 +3306,9 @@ void main() {
         'LiteRT-LM',
         LiteRtLmVideoMockBackend.new,
         false,
-        'send them in a chat message with a vision-capable LiteRT-LM bundle',
+        const bool.fromEnvironment('dart.library.js_interop')
+            ? 'use the llama.cpp WebGPU bridge with a vision projector'
+            : 'send them in a chat message with a vision-capable LiteRT-LM bundle',
       ),
       (
         'failing probe',
