@@ -224,6 +224,20 @@ void main() {
       }
     },
   );
+
+  for (final (answer, field) in [
+    ('department', 'action'),
+    ('urgency', 'action'),
+    ('refund', 'action'),
+    ('refund', 'confidence'),
+  ]) {
+    test('Laya triage schema requires $answer.$field', () async {
+      final result = _result();
+      final answers = result['answers'] as Map<String, Object?>;
+      (answers[answer] as Map<String, Object?>).remove(field);
+      expect(await triageOutputSchema.validate(result), isNotEmpty);
+    });
+  }
 }
 
 TypeMatcher<GenkitException> _status(StatusCode status) =>

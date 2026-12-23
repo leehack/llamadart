@@ -1,4 +1,7 @@
 // ignore_for_file: experimental_member_use
+@TestOn('vm')
+library;
+
 import 'dart:async';
 
 import 'package:genkit/experimental.dart';
