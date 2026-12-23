@@ -1,5 +1,25 @@
 # Migration guide
 
+## Using llamadart 0.36
+
+This checkout supports llamadart 0.36.x. Upgrade installed Apple runtime
+companions to the same minor.
+
+- The adapter re-exports `GpuBackend`. Add an arm for `GpuBackend.rpc` in any
+  exhaustive switches in your app.
+- The Laya triage recipe expects Laya's complete JSON response. For LFM3 d1,
+  use a schema that allows omitted `action` fields and omitted `confidence`
+  on yes/no answers. Read yes/no confidence from `NoulAnswer.confidence`
+  in Dart. `DecisionAnswer.actProbability`, `ChoiceOf.actProbability`, and
+  `DecisionModel.head` can be null.
+- The adapter forwards `ToolChoice.required` to native LiteRT-LM. Core 0.36
+  refuses the request when the runtime cannot enforce the constraints.
+  Legacy LiteRT-LM Web chat in the adapter rejects tool requests at the
+  capability check. LiteRT-LM Web paths with tool support in core accept
+  `ToolChoice.auto` for best-effort calls and refuse `ToolChoice.required`.
+- Legacy LiteRT-LM Web chat refuses explicit `enableThinking: false`.
+  Omit it to use the model's default.
+
 ## Using llamadart 0.35
 
 This checkout supports llamadart 0.35.x. Upgrade any installed Apple runtime

@@ -1,3 +1,7 @@
+## Unreleased
+
+- Support llamadart 0.36.x in the adapter and its DartPad example.
+
 ## 3.20.0 - 2026-12-22
 
 - Support llamadart 0.35.x in the adapter and its DartPad example.

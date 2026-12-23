@@ -224,6 +224,16 @@ void main() {
       }
     },
   );
+
+  test('Laya triage schema rejects the LFM3 d1 answer shape', () async {
+    final result = _result()..['model'] = 'LFM3-d1';
+    final answers = result['answers'] as Map<String, Object?>;
+    for (final answer in answers.values.cast<Map<String, Object?>>()) {
+      answer.remove('action');
+    }
+    (answers['refund'] as Map<String, Object?>).remove('confidence');
+    expect(await triageOutputSchema.validate(result), isNotEmpty);
+  });
 }
 
 TypeMatcher<GenkitException> _status(StatusCode status) =>
