@@ -552,12 +552,27 @@ abstract class BackendPromptSpeechToTextSupport {
   String? get promptSpeechToTextUnsupportedReason;
 }
 
-/// Probe for a backend that accepts video input through its generation API.
+/// Optional video support for a backend that loads a multimodal projector.
+///
+/// The video part keeps its original [LlamaVideoContent.fps] and
+/// [LlamaVideoContent.maxFrames]. It arrives in `parts` for
+/// [LlamaBackend.generate] and [BackendChatPromptGeneration.generateChatPrompt],
+/// or inside `messages` for [BackendNativeChatGeneration.generateChat].
+/// Stop decoding when the generation stream subscription is cancelled or
+/// [LlamaBackend.cancelGeneration] is called, as for other generation work.
+///
+/// For custom backends, `ChatSession` budgets and `LlamaEngine.chatTemplate`
+/// counts use only the rendered prompt with media placeholders. The backend
+/// must enforce its context limit with the projected image, audio and video
+/// tokens.
 abstract class BackendVideoRuntimeSupport {
-  /// Whether the loaded context and runtime can accept video input.
+  /// Probes whether the loaded projector [mmContextHandle] and runtime can
+  /// accept video. Return `true` to admit video, `false` for known lack of
+  /// support, or `null` when support cannot be determined.
   ///
-  /// May throw a typed unsupported error identifying a missing prerequisite.
-  /// Returns null when the selected delegate exposes no video probe.
+  /// Throw [LlamaUnsupportedException] to explain a missing prerequisite.
+  /// The engine's capability query reports `false` and a generation request
+  /// surfaces the exception to the caller.
   Future<bool?> supportsVideoRuntime(int mmContextHandle);
 }
 
@@ -752,7 +767,7 @@ abstract class BackendRuntimeIdentity {
 abstract class BackendChatPromptGeneration {
   /// Generates like [LlamaBackend.generate] from the chat-rendered [prompt].
   ///
-  /// [mediaMarker] stands in [prompt] once for each image or audio part of
+  /// [mediaMarker] stands in [prompt] once for each image, audio or video part of
   /// [parts], in order, where that part was in its message. It is a random
   /// string, drawn once for the isolate, that message text does not hold.
   /// Everything else in [prompt] is template or message text: the backend

@@ -168,6 +168,15 @@ void main() {
     expect(media['notes'], contains(row.id));
   });
 
+  test('the video exemption tracks the portable validation pack', () {
+    final exemption = exemptionFor('matrix:Video');
+    expect(exemptionFor('api:LlamaEngine.supportsVideo'), exemption);
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/3350',
+    );
+  });
+
   test('the LiteRT-LM Web thinking exemption names its local scenario', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'litert-lm-web-thinking',

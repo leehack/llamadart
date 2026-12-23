@@ -882,7 +882,7 @@
       "exemption": {
         "id": "video",
         "reason": "The desktop-video-smoke local scenario checks Gemma 4 file and byte input with the published v1.2.0-3 runtime and FFmpeg. macOS arm64, Linux arm64 and Windows x64 passed with real models. Windows also covered missing tools, repeated byte staging and decoder cleanup. No portable video qualification pack exists.",
-        "issue": "https://github.com/leehack/llamadart/issues/2327"
+        "issue": "https://github.com/leehack/llamadart/issues/3350"
       }
     },
     {

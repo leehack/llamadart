@@ -325,6 +325,9 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 | llama.cpp Hexagon NPU (Android arm64, opt-in) | Experimental `HTP0` sidecar from `llamadart-native v1.2.0-3`. Probe with `probeLlamaCppHexagon()` before requesting `ComputeDevice.npu`. Qwen3-0.6B Q4_0 matched CPU output on Galaxy S24 (SM8650/v75, API 34) with `v1.2.0`. The S25 Ultra (SM8750/v79, API 35) ran with `v1.1.0-6`. [Forced process exit can produce fatal signals](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64). | No | N/A | N/A |
 | llama.cpp OpenVINO NPU (Linux x64, opt-in) | Experimental Intel NPU with `openvino` bundled and `ComputeDevice.npu`. The model-free `probeLlamaCppOpenVino()` reports typed prerequisites. Intel hardware and Windows qualification are pending ([#2554](https://github.com/leehack/llamadart/issues/2554)). | No | N/A | N/A |
 
+A custom backend with a loaded projector can report video through
+[`BackendVideoRuntimeSupport`](../guides/multimodal#custom-backend-video).
+
 When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
 
