@@ -98,6 +98,7 @@ export 'src/backends/backend.dart'
         BackendTokenLogprobsReporting,
         BackendTokenPromptGeneration,
         BackendTokenPromptScoring,
+        BackendVideoRuntimeSupport,
         BackendLiteralTokenization,
         BackendInfillGeneration,
         BackendToolResultMedia,

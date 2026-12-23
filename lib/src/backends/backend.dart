@@ -552,12 +552,25 @@ abstract class BackendPromptSpeechToTextSupport {
   String? get promptSpeechToTextUnsupportedReason;
 }
 
-/// Probe for a backend that accepts video input through its generation API.
+/// Optional video support for a backend that loads a multimodal projector.
+///
+/// Generation receives [LlamaVideoContent] in the `parts` argument, including
+/// its original [LlamaVideoContent.fps] and [LlamaVideoContent.maxFrames].
+/// Stop decoding when the generation stream subscription is cancelled or
+/// [LlamaBackend.cancelGeneration] is called, as for other generation work.
+///
+/// For custom backends, `ChatSession` budgets and `LlamaEngine.chatTemplate`
+/// counts use only the rendered prompt with media placeholders. The backend
+/// must enforce its context limit with the projected image, audio and video
+/// tokens.
 abstract class BackendVideoRuntimeSupport {
-  /// Whether the loaded context and runtime can accept video input.
+  /// Probes whether the loaded projector [mmContextHandle] and runtime can
+  /// accept video. Return `true` to admit video, `false` for known lack of
+  /// support, or `null` when support cannot be determined.
   ///
-  /// May throw a typed unsupported error identifying a missing prerequisite.
-  /// Returns null when the selected delegate exposes no video probe.
+  /// Throw [LlamaUnsupportedException] to explain a missing prerequisite.
+  /// The engine's capability query reports `false` and a generation request
+  /// surfaces the exception to the caller.
   Future<bool?> supportsVideoRuntime(int mmContextHandle);
 }
 

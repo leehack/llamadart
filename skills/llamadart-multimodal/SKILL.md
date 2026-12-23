@@ -1,10 +1,9 @@
 ---
 name: llamadart-multimodal
 description: >-
-  Use when sending images or audio to a model with llamadart: loading a GGUF
-  multimodal projector (mmproj), building LlamaImageContent or
-  LlamaAudioContent messages, checking engine.capabilities for vision and
-  audio input, using
+  Use when sending images, audio or video to a model with llamadart: loading
+  a GGUF multimodal projector (mmproj), building media messages, checking
+  engine.capabilities for vision and audio or engine.supportsVideo, using
   LiteRT-LM bundle-native media, handling web limits, or debugging media that
   is ignored or rejected.
 ---
@@ -106,11 +105,17 @@ speculative strategies before offering them.
 - `LlamaVideoContent.fps` requests a sampling rate and `maxFrames` limits
   sampled frames. Models may override sampling. The defaults are 4 fps,
   256 frames and 256 MiB of decoded data. Exceeding a limit throws
-  `LlamaInferenceException`. On Android, iOS, Web and LiteRT-LM, video
-  throws `LlamaUnsupportedException`.
-- Cancelling a `ChatSession.create` subscription stops that turn's video
-  token count or generation. Use `engine.cancelGeneration()` or disposal to
-  stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
+  `LlamaInferenceException`. Built-in backends on Android, iOS and Web,
+  and LiteRT-LM throw `LlamaUnsupportedException` for video.
+- On desktop llama.cpp, cancelling a `ChatSession.create` subscription stops
+  that turn's video token count or generation. Use `engine.cancelGeneration()`
+  or disposal to stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
+- Custom backends can implement `BackendVideoRuntimeSupport` from
+  `package:llamadart/backend.dart` and report video support for the loaded
+  projector. Generation receives the original video part and sampling options.
+  Stop decoding on stream cancellation or `LlamaBackend.cancelGeneration()`.
+  Custom backend session budgets and template counts use media placeholders
+  for all media types. Enforce the actual context limit in the backend.
 - Loading a second projector replaces the first. `unloadMultimodalProjector()`
   drops only the projector; `unloadModel()` and `dispose()` also release it.
   `setModel` replaces the loaded model and its projector, with no

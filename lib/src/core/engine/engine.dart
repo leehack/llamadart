@@ -4512,11 +4512,12 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
   }
 
-  /// Whether the loaded model and projector can accept desktop video input.
+  /// Whether the active backend reports video support for the loaded model
+  /// and multimodal projector via [BackendVideoRuntimeSupport].
   ///
-  /// Includes runtime support and whether both ffmpeg and ffprobe are on PATH.
-  /// The probe does not launch either tool, so permission errors can still
-  /// occur at generation time.
+  /// The built-in desktop llama.cpp probe checks the runtime, projector and
+  /// whether `ffmpeg` and `ffprobe` are on PATH. It does not launch either
+  /// tool, so permission errors can still occur at generation time.
   Future<bool> get supportsVideo async {
     final epoch = _modelEpoch;
     final mmHandle = _mmContextHandle;
@@ -4553,14 +4554,14 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final candidate = backend;
     if (candidate is! BackendVideoRuntimeSupport) {
       throw LlamaUnsupportedException(
-        'Video input is not supported by the active backend. Use desktop '
-        'llama.cpp with a vision projector.',
+        'Video input is not supported by the active backend. '
+        'Choose a backend that reports video support.',
       );
     }
     final mmHandle = _mmContextHandle;
     if (mmHandle == null) {
       throw LlamaUnsupportedException(
-        'Video input requires a loaded multimodal projector with a vision encoder.',
+        'Video input requires a loaded multimodal projector.',
       );
     }
     bool? supported;
@@ -4575,7 +4576,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (supported != true) {
       throw LlamaUnsupportedException(
         'The active backend could not confirm video input support for the '
-        'loaded projector. Use desktop llama.cpp with ffmpeg and ffprobe on PATH.',
+        'loaded projector. For example, built-in desktop llama.cpp requires '
+        'a vision projector and ffmpeg and ffprobe on PATH.',
       );
     }
   }
