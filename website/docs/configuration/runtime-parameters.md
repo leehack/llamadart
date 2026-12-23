@@ -75,13 +75,18 @@ Important fields:
   CPU; a negative value means all layers, as in llama.cpp, and every runtime
   treats it like `ModelParams.maxGpuLayers`.
 - `preferredBackend`: backend preference (`auto`, `vulkan`, `metal`, etc).
+  Experimental `GpuBackend.rpc` needs caller-registered RPC devices on
+  native llama.cpp. Its device indices follow RPC registration order.
+  `gpuMemoryFit` retains its Linux and Windows gate. See
+  [remote RPC setup and failure modes](../guides/backend-selection#experimental-remote-rpc-offload).
   On native llama.cpp, `auto` loads on the CPU with 0 GPU layers on Android,
   an iOS simulator and macOS x86_64, Rosetta included ([#1597](https://github.com/leehack/llamadart/issues/1597)); an
-  explicit GPU backend or `device: ComputeDevice.gpu` still loads on the GPU,
-  except on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels
+  explicit local GPU backend or `device: ComputeDevice.gpu` still loads on the
+  GPU, except on an iOS simulator, whose GPU cannot run llama.cpp's Metal kernels
   ([#950](https://github.com/leehack/llamadart/issues/950)): an explicit GPU
-  backend loads on the CPU with a warning, and `ComputeDevice.gpu` throws.
-  On Linux and Windows, an explicit GPU backend whose module is missing loads
+  backend loads on the CPU with a warning, and `ComputeDevice.gpu` throws
+  unless it explicitly selects RPC. On Linux and Windows, an explicit local
+  GPU backend whose module is missing loads
   the model on CPU with 0 GPU layers and logs a Dart warning;
   `getBackendName()` then reports `CPU`. With `device: ComputeDevice.gpu` the
   load throws `LlamaUnsupportedException` instead. See

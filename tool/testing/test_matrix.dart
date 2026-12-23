@@ -185,6 +185,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Whole-file Voxtral or Granite Speech changes. Run one model at a time.',
   ),
   TestMatrixRow(
+    id: 'rpc-offload-smoke',
+    tier: 'targeted',
+    mode: 'local-only; macOS or Linux',
+    covers:
+        'Loopback llama.cpp RPC enumeration, single/split offload and CPU parity',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'rpc-offload-smoke --model-path <stories15M.gguf>',
+    useWhen:
+        'Native RPC selection, memory queries or multi-worker placement change.',
+  ),
+  TestMatrixRow(
     id: 'gguf-stop-sequences',
     tier: 'targeted',
     mode: 'local-only',

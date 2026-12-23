@@ -232,8 +232,8 @@ void main() {
         '_ggmlBackendRegCountFallback',
       );
       expect(count(), 7);
-      expect(lookedUp, hasLength(20));
-      expect(lookedUp.toSet(), hasLength(20));
+      expect(lookedUp, hasLength(21));
+      expect(lookedUp.toSet(), hasLength(21));
       expect(
         lookedUp,
         containsAll([
@@ -242,6 +242,7 @@ void main() {
           'ggml_backend_reg_count',
           'ggml_backend_reg_get_proc_address',
           'ggml_backend_dev_buffer_type',
+          'ggml_backend_dev_description',
         ]),
       );
       _write(service, '_backendModuleDirectory', '/another/runtime');
@@ -267,6 +268,10 @@ void main() {
         7,
       );
       expect(_read<Object?>(service, '_ggmlBackendDevMemoryFallback'), isNull);
+      expect(
+        _read<Object?>(service, '_ggmlBackendDevDescriptionFallback'),
+        isNull,
+      );
       expect(_read<Object?>(service, '_ggmlBackendLoadAllFallback'), isNull);
     });
 

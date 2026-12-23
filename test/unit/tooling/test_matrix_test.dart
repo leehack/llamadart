@@ -11,6 +11,15 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('RPC smoke has a targeted local-only matrix row', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'rpc-offload-smoke',
+    );
+    expect(row.tier, 'targeted');
+    expect(row.mode, contains('local-only'));
+    expect(row.command, contains('--scenario rpc-offload-smoke'));
+  });
+
   final pythonExecutable = Platform.pathSeparator == r'\'
       ? 'python'
       : 'python3';

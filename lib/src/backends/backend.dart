@@ -1742,6 +1742,11 @@ abstract class BackendGpuEnumeration {
   /// [probeBackends] to opt into loading just those modules (each guarded)
   /// before enumerating. Backends with no offload devices (and web/WebGPU)
   /// return an empty list.
+  ///
+  /// Native llama.cpp lists registered RPC devices with zero memory bytes
+  /// unless [probeBackends] includes [GpuBackend.rpc]. Opting in contacts
+  /// every registered RPC worker and can block or terminate the app if a
+  /// worker stalls or drops.
   Future<List<GpuDeviceInfo>> listGpuDevices({
     List<GpuBackend> probeBackends = const [],
   });

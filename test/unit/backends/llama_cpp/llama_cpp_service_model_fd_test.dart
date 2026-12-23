@@ -395,14 +395,11 @@ void main() {
   });
 
   group('Android CPU projector rule on a model with no file name', () {
-    final gpuParams = _params.copyWith(
-      gpuLayers: ModelParams.maxGpuLayers,
-      preferredBackend: GpuBackend.vulkan,
-    );
-
-    // Placement is faked as Vulkan so the load keeps its GPU layers on any
-    // host; the real load runs on the CPU.
-    LlamaCppService androidVulkanService({required bool android}) {
+    // Fake placement keeps the chosen GPU while the native fixture loads on CPU.
+    LlamaCppService projectorService({
+      required bool android,
+      required GpuBackend backend,
+    }) {
       final realFd = ModelFdApi.tryResolve()!;
       final calls = RecordingExitTeardown(
         ExitTeardownApi.tryResolve(isWindows: false)!,
@@ -413,8 +410,9 @@ void main() {
         params.n_gpu_layers = 0;
         return realLoad(file, params);
       };
-      final service = _VulkanService(
+      final service = _ProjectorPlacementService(
         isAndroid: android,
+        backend: backend,
         objectCalls: LlamaCppObjectCalls.tracked(
           calls.api,
           modelFdResolver: () => ModelFdApi(
@@ -443,6 +441,7 @@ void main() {
 
     bool loadedProjectorUsesGpu({
       bool android = true,
+      GpuBackend backend = GpuBackend.vulkan,
       Map<String, String> metadata = const {},
       bool byDescriptor = true,
       void Function(File file)? patch,
@@ -452,7 +451,11 @@ void main() {
         stringMetadata: metadata,
       );
       patch?.call(file);
-      final service = androidVulkanService(android: android);
+      final service = projectorService(android: android, backend: backend);
+      final gpuParams = _params.copyWith(
+        gpuLayers: ModelParams.maxGpuLayers,
+        preferredBackend: backend,
+      );
       if (!byDescriptor) {
         return projectorUsesGpu(
           service,
@@ -551,6 +554,16 @@ void main() {
       );
     });
 
+    test('keeps the descriptor-loaded projector on RPC on Android', () {
+      expect(
+        loadedProjectorUsesGpu(
+          backend: GpuBackend.rpc,
+          metadata: {'general.name': 'Qwen3.5-0.8B'},
+        ),
+        isTrue,
+      );
+    });
+
     test('leaves a path-loaded model to the file-name rule', () {
       expect(
         loadedProjectorUsesGpu(
@@ -594,32 +607,36 @@ int _indexOf(List<int> bytes, List<int> pattern) {
   return -1;
 }
 
-class _VulkanService extends LlamaCppService {
-  _VulkanService({super.isAndroid, super.objectCalls})
-    : super(
-        deviceTypes: (_) => [
-          ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
-        ],
-        registeredDevices: () => [
-          GgmlDeviceEntry(
-            name: 'Vulkan0',
-            registry: 'Vulkan',
-            type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
-          ),
-        ],
-        backendDevices: (_) => null,
-        vulkanDeviceProbe: () => VulkanDeviceProbe.devices([
-          VulkanDeviceFacts(
-            name: 'Mali-G715',
-            deviceType: 1,
-            instanceApiVersion: VulkanDeviceFacts.vulkan12,
-            apiVersion: VulkanDeviceFacts.vulkan12,
-            subgroupSize: 32,
-          ),
-        ]),
-        linuxVulkanProbe: () => null,
-      );
+class _ProjectorPlacementService extends LlamaCppService {
+  _ProjectorPlacementService({
+    required GpuBackend backend,
+    super.isAndroid,
+    super.objectCalls,
+  }) : super(
+         deviceTypes: (_) => [
+           ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+         ],
+         registeredDevices: () => [
+           GgmlDeviceEntry(
+             name: backend == GpuBackend.rpc ? 'RPC0' : 'Vulkan0',
+             registry: backend == GpuBackend.rpc ? 'RPC' : 'Vulkan',
+             type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+             device: backend == GpuBackend.rpc ? _rpcDevice : null,
+           ),
+         ],
+         backendDevices: (requested) =>
+             requested == GpuBackend.rpc ? [_rpcDevice] : null,
+         vulkanDeviceProbe: () => VulkanDeviceProbe.devices([
+           VulkanDeviceFacts(
+             name: 'Mali-G715',
+             deviceType: 1,
+             instanceApiVersion: VulkanDeviceFacts.vulkan12,
+             apiVersion: VulkanDeviceFacts.vulkan12,
+             subgroupSize: 32,
+           ),
+         ]),
+         linuxVulkanProbe: () => null,
+       );
 
-  @override
-  List<String> getBackendInfo() => const ['CPU', 'Vulkan (injected registry)'];
+  static final _rpcDevice = ggml_backend_dev_t.fromAddress(0x1000);
 }

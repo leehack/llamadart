@@ -77,8 +77,10 @@ feature. For which runtime supports which feature, see the
   host) Qwen3.5 0.8B (`Q4_K_M`) generates garbage text on Metal and answers
   correctly on the CPU, and Qwen2.5 0.5B fails on Metal the same way
   ([#950](https://github.com/leehack/llamadart/issues/950)). llama.cpp
-  therefore runs on the CPU with 0 GPU layers there. `ComputeDevice.gpu`
-  throws `LlamaUnsupportedException`. `GpuBackend.metal`, or another explicit
+  therefore runs on the CPU with 0 GPU layers there under `auto`. Local
+  `ComputeDevice.gpu` loads throw `LlamaUnsupportedException`. Experimental
+  [RPC offload](../guides/backend-selection#experimental-remote-rpc-offload)
+  is untested on the iOS simulator. `GpuBackend.metal`, or another explicit local
   GPU backend such as `GpuBackend.vulkan`, under `ComputeDevice.auto` loads on
   the CPU and logs a warning, since Metal is the Apple runtime's only GPU
   backend. Test GPU inference on a physical device. The x86_64 (Rosetta)
@@ -362,6 +364,16 @@ feature. For which runtime supports which feature, see the
   memory. Set `GGML_KLEIDIAI_SME=1` in the app process before the first
   KleidiAI initialization to opt in with a one-thread cap.
   [Native issue #333](https://github.com/leehack/llamadart-native/issues/333).
+
+## Experimental remote RPC offload
+
+The llama.cpp RPC module is caller-supplied and must match both the installed
+native core and the worker version. A dropped worker aborts the whole app
+during RPC. A stalled worker can block cancellation, disposal and exit
+indefinitely. Android `auto` keeps its existing CPU default. Testing covered
+only macOS arm64 and Linux arm64 with same-machine CPU workers. Windows,
+iOS, Android and GPU workers are untested. See
+[remote RPC setup and diagnostics](../guides/backend-selection#experimental-remote-rpc-offload).
 
 ## Vulkan and the web
 

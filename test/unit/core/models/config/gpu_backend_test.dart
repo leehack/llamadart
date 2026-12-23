@@ -12,6 +12,7 @@ void main() {
       'blas',
       'opencl',
       'hip',
+      'rpc',
     ]);
   });
 }

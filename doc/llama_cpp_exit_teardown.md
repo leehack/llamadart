@@ -678,6 +678,29 @@ PID as a fatal signal. Await `engine.dispose()` for cooperative shutdown and
 let Android manage process exit. Crash-free forced exit remains unqualified.
 See [#2553](https://github.com/leehack/llamadart/issues/2553).
 
+## RPC backend (experimental)
+
+RPC model, context, projector and auxiliary calls use the same guarded
+native ownership and teardown paths as local llama.cpp. Keep all workers
+available until requests finish or cancel and `engine.dispose()` returns.
+Disposal frees worker buffers synchronously. Cancellation takes effect when
+the in-flight call returns and the engine next checks the cancellation flag.
+
+A dropped worker during an RPC call aborts the whole app through
+`GGML_ABORT`. This includes worker calls from disposal or explicit memory
+enumeration. A stalled worker can block cancellation, disposal and exit
+indefinitely. ggml RPC has no RPC timeout and Dart cannot interrupt an
+in-flight native receive. The bounded Apple C exit guard waits for guarded
+calls and skips freeing when they remain in flight. The caller-loaded RPC
+library has its own native destructors outside that guard.
+
+Register workers before any engine load or device listing. Default listing
+uses local RPC metadata and reports zero for remote memory. Explicit
+`listGpuDevices(probeBackends: [GpuBackend.rpc])` contacts every registered
+worker. Model selection and memory fit can also contact workers during a
+load, including with `auto`. RPC traffic is unencrypted and unauthenticated,
+and the module, workers and native llama.cpp version must match.
+
 ## Image models
 
 `libstable-diffusion` (`stable-diffusion-native` `v0.2.0-1` and later) keeps a
