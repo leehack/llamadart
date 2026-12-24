@@ -160,18 +160,19 @@ red = fixture_urls["red"]
 prefix, encoded = red.split(",", 1)
 changed = prefix + "," + ("A" if encoded[0] != "A" else "B") + encoded[1:]
 third = prefix + "," + base64.b64encode(b"another image").decode()
-for label, case_id, url, version, keep in [
-    ("red fixture", "M01.tool_result_image", red, 32, True),
-    ("blue fixture", "M01.tool_result_image", fixture_urls["blue"], 32, True),
-    ("different MIME label", "M01.tool_result_image", "data:image/png;base64," + encoded, 32, False),
-    ("altered bytes", "M01.tool_result_image", changed, 32, False),
-    ("another image", "M01.tool_result_image", third, 32, False),
-    ("other case", "C01.load", red, 32, False),
-    ("archived catalog", "M01.tool_result_image", red, 31, False),
+for label, kind, case_id, url, version, keep in [
+    ("red fixture", "case", "M01.tool_result_image", red, 32, True),
+    ("blue fixture", "case", "M01.tool_result_image", fixture_urls["blue"], 32, True),
+    ("different MIME label", "case", "M01.tool_result_image", "data:image/png;base64," + encoded, 32, False),
+    ("altered bytes", "case", "M01.tool_result_image", changed, 32, False),
+    ("another image", "case", "M01.tool_result_image", third, 32, False),
+    ("other case", "case", "C01.load", red, 32, False),
+    ("nonterminal event", "case_start", "M01.tool_result_image", red, 32, False),
+    ("archived catalog", "case", "M01.tool_result_image", red, 31, False),
 ]:
     manifest["catalog"]["version"] = version
     event = {
-        "type": "case", "case_id": case_id, "sequence": 3, "other_field": red,
+        "type": kind, "case_id": case_id, "sequence": 3, "other_field": red,
         "trials": [{"messages": [{"content": [
             {"type": "text", "text": red},
             {"type": "image_url", "image_url": {"url": url}},
@@ -192,6 +193,20 @@ manifest["catalog"]["version"] = 32
 manifest["catalog"]["fixtures"]["tool_result_media"]["images"] = {
     **images, "red": {"png_base64": third.split(",")[1], "sha256": hashlib.sha256(b"another image").hexdigest()},
 }
+assert not capture_module.fixture_image_urls(manifest)
+
+fixture_fields = manifest["catalog"]["fixtures"]["tool_result_media"]
+fixture_fields["images"] = {**images, "red": {**images["red"], "png_base64": "A" * 1028}}
+with patch.object(base64, "b64decode", wraps=base64.b64decode) as decode:
+    assert not capture_module.fixture_image_urls(manifest)
+    decode.assert_not_called()
+
+alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+assert encoded.endswith("=")
+last = len(encoded.rstrip("=")) - 1
+noncanonical = encoded[:last] + alphabet[alphabet.index(encoded[last]) ^ 1] + encoded[last + 1:]
+assert base64.b64decode(noncanonical, validate=True) == base64.b64decode(encoded, validate=True)
+fixture_fields["images"] = {**images, "red": {**images["red"], "png_base64": noncanonical}}
 assert not capture_module.fixture_image_urls(manifest)
 
 clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": [1, 2],

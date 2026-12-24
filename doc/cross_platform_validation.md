@@ -936,6 +936,12 @@ counts beside the verdict and label partial offload. Chrome capture preserves
 the two locked tool-result PNGs in `M01.tool_result_image`'s image URL fields
 so the importer can verify the inline bytes.
 
+Catalog 33 also checks `C08.cancel.early` recovery against the earlier
+passing `C04.hello` for Web GGUF WebGPU. The request, visible reply, finish
+and public completion-token count must match. Native and Web CPU continue
+to require a completed, non-empty recovery. Catalog 32 and earlier keep
+their original grading.
+
 LiteRT-LM reported `LiteRT-LM web gpu` and a browser model-cache miss on
 each load. All six cases passed with thinking off in each run, including
 history and all tool trials. The reports stayed unqualified because

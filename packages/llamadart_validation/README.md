@@ -216,6 +216,12 @@ LiteRT-LM browser API exposes no native placement log. See the
 [Catalog 32 runbook](../../doc/cross_platform_validation.md#catalog-32-gemma-4-browser-profiles)
 for the locked artifacts and Chrome measurements.
 
+Catalog 33 gives `C08.cancel.early` case version 2. For Web GGUF WebGPU,
+the reply after cancellation must match the earlier passing `C04.hello`
+in the same run, including its finish and public completion-token count.
+Other backends keep the existing recovery assertion. Catalog 32 and earlier
+retain their original grading and hashes.
+
 ## LiteRT-LM NPU restart grading
 
 Catalog 29 adds placement grading for the two turns in the existing
