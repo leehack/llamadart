@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 void main() {
   const names = [
     'model_index.json',
+    'scheduler/scheduler_config.json',
     'unet/diffusion_pytorch_model.safetensors',
     'vae/diffusion_pytorch_model.safetensors',
     'text_encoder/model.safetensors',
@@ -21,7 +22,7 @@ void main() {
     expect(model.loras, isEmpty);
   });
 
-  test('copies, normalizes and freezes the four per-file identities', () {
+  test('copies, normalizes and freezes the five per-file identities', () {
     final supplied = {for (final name in names) name: 'A' * 64};
     final model =
         ImageGenerationModel.localDiffusersDirectory(
@@ -79,7 +80,7 @@ void main() {
     expect(
       () => ImageGenerationModel.localDiffusersDirectory(
         '/sensitive',
-        sha256: {},
+        sha256: {...manifest}..remove('scheduler/scheduler_config.json'),
       ),
       refusal,
     );

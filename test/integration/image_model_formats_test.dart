@@ -294,7 +294,7 @@ void main() {
 
     test('sums the three weight files in CPU memory preflight', () async {
       final size = [
-        for (final name in diffusersFiles.skip(1))
+        for (final name in diffusersWeights)
           await diffusersFile(directory, name).length(),
       ].reduce((a, b) => a + b);
       driver.memoryBudget = (
@@ -308,6 +308,71 @@ void main() {
             (error) => error.weightBytes,
             'aggregate bytes',
             size,
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+    });
+
+    test(
+      'directory and single file pass the same F32 convolution budget',
+      () async {
+        const shape = [64, 4, 3, 3];
+        await writeDiffusersFixture(
+          directory,
+          extraUnet: {'conv_in.weight': (shape: shape, dtype: 'F32')},
+        );
+        await writeDiffusersWeights(directory, 'checkpoint.safetensors', {
+          'model.diffusion_model.input_blocks.0.0.weight': (
+            shape: shape,
+            dtype: 'F32',
+          ),
+        });
+        final diskBytes = [
+          for (final name in diffusersWeights)
+            await diffusersFile(directory, name).length(),
+        ].reduce((a, b) => a + b);
+        const saved = 64 * 4 * 3 * 3 * 2;
+        final budget = estimateImageGenerationMemoryBytes(diskBytes - saved);
+        driver.memoryBudget = (bytes: budget, source: 'test');
+        final single = await load(
+          ImageGenerationModel(
+            ModelSource.path(
+              diffusersFile(directory, 'checkpoint.safetensors').path,
+            ),
+            role: ImageModelRole.checkpoint,
+          ),
+        );
+        await single.dispose();
+        final engine = await load(model);
+        await engine.dispose();
+        driver.memoryBudget = (bytes: budget - 1, source: 'test');
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaImageMemoryException>().having(
+              (error) => error.weightBytes,
+              'resident weight bytes',
+              diskBytes - saved,
+            ),
+          ),
+        );
+        expect(driver.starts, 2);
+      },
+    );
+
+    test('refuses v-prediction before starting a native session', () async {
+      await writeDiffusersScheduler(directory, {
+        ...diffusersSchedulerConfig,
+        'prediction_type': 'v_prediction',
+      });
+      await expectLater(
+        load(model),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('scheduler prediction_type'),
           ),
         ),
       );
@@ -329,7 +394,7 @@ void main() {
           ),
         });
         final diskBytes = [
-          for (final name in diffusersFiles.skip(1))
+          for (final name in diffusersWeights)
             await diffusersFile(directory, name).length(),
         ].reduce((a, b) => a + b);
         driver.memoryBudget = (

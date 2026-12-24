@@ -5,15 +5,16 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 
 const diffusersIndex = 'model_index.json';
+const diffusersScheduler = 'scheduler/scheduler_config.json';
 const diffusersUnet = 'unet/diffusion_pytorch_model.safetensors';
 const diffusersVae = 'vae/diffusion_pytorch_model.safetensors';
 const diffusersText = 'text_encoder/model.safetensors';
 const diffusersFiles = [
   diffusersIndex,
-  diffusersUnet,
-  diffusersVae,
-  diffusersText,
+  diffusersScheduler,
+  ...diffusersWeights,
 ];
+const diffusersWeights = [diffusersUnet, diffusersVae, diffusersText];
 
 File diffusersFile(Directory root, String relative) =>
     File(p.join(root.path, relative));
@@ -24,6 +25,8 @@ Future<void> writeDiffusersFixture(
   int textWidth = 768,
   int unetWidth = 768,
   int unetChannels = 4,
+  int unetOutputChannels = 4,
+  bool pruned = false,
   bool? tinyVae,
   bool decoderOnly = false,
   Map<String, Object?> extraIndex = const {},
@@ -34,20 +37,33 @@ Future<void> writeDiffusersFixture(
     jsonEncode({
       '_class_name': 'StableDiffusionPipeline',
       'unet': ['diffusers', 'UNet2DConditionModel'],
+      'scheduler': ['diffusers', 'PNDMScheduler'],
       'text_encoder': ['transformers', 'CLIPTextModel'],
       'vae': ['diffusers', useTinyVae ? 'AutoencoderTiny' : 'AutoencoderKL'],
       ...extraIndex,
     }),
   );
+  await writeDiffusersScheduler(root);
   await writeDiffusersWeights(root, diffusersUnet, {
     'conv_in.weight': (shape: [1, unetChannels, 1, 1], dtype: 'F32'),
-    'conv_out.weight': (shape: [4, 1, 1, 1], dtype: 'F32'),
+    'conv_out.weight': (shape: [unetOutputChannels, 1, 1, 1], dtype: 'F16'),
     'down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight': (
       shape: [1, unetWidth],
       dtype: 'F32',
     ),
     if (!tiny)
       'mid_block.resnets.1.conv1.weight': (shape: [1, 1, 1, 1], dtype: 'F32'),
+    if (!tiny && !pruned)
+      for (var block = 0; block < 4; block++) ...{
+        'down_blocks.$block.resnets.1.conv2.weight': (
+          shape: [1, 1, 1, 1],
+          dtype: 'F16',
+        ),
+        'up_blocks.$block.resnets.2.conv2.weight': (
+          shape: [1, 1, 1, 1],
+          dtype: 'F16',
+        ),
+      },
     ...extraUnet,
   });
   await writeDiffusersWeights(root, diffusersVae, {
@@ -68,6 +84,22 @@ Future<void> writeDiffusersFixture(
       dtype: 'F32',
     ),
   });
+}
+
+const diffusersSchedulerConfig = <String, Object?>{
+  '_class_name': 'PNDMScheduler',
+  'beta_start': 0.00085,
+  'beta_end': 0.012,
+  'beta_schedule': 'scaled_linear',
+};
+
+Future<void> writeDiffusersScheduler(
+  Directory root, [
+  Map<String, Object?> config = diffusersSchedulerConfig,
+]) async {
+  final file = diffusersFile(root, diffusersScheduler);
+  await file.parent.create(recursive: true);
+  await file.writeAsString(jsonEncode(config));
 }
 
 Future<void> writeDiffusersWeights(

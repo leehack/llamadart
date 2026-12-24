@@ -5,6 +5,9 @@ import 'image_generation_model.dart';
 /// Index used to identify the pipeline and its component classes.
 const diffusersIndexPath = 'model_index.json';
 
+/// The scheduler config records the training noise schedule.
+const diffusersSchedulerPath = 'scheduler/scheduler_config.json';
+
 /// The native directory loader opens the unsharded UNet at this path.
 const diffusersUnetPath = 'unet/diffusion_pytorch_model.safetensors';
 
@@ -21,7 +24,11 @@ const diffusersWeightPaths = [
   diffusersTextEncoderPath,
 ];
 
-const _diffusersPaths = {diffusersIndexPath, ...diffusersWeightPaths};
+const _diffusersPaths = {
+  diffusersIndexPath,
+  diffusersSchedulerPath,
+  ...diffusersWeightPaths,
+};
 
 /// Internal load specification for the public Diffusers directory factory.
 final class LocalDiffusersModel extends ImageGenerationModel {
@@ -40,7 +47,7 @@ typedef ResolvedLocalDiffusersDirectory = ({
   int weightBytes,
   String expectedModelVersion,
   bool usesTinyAutoencoder,
-  List<String> weightPaths,
+  Map<ImageModelRole, ({String path, int size})> weightFiles,
   Future<void> Function() recheck,
 });
 
@@ -61,8 +68,8 @@ Map<String, String> _identities(Map<String, String> values) {
         (value) => value.length != 64 || !digest.hasMatch(value),
       )) {
     throw LlamaArgumentException(
-      'Diffusers identities require a SHA-256 digest for model_index.json '
-      'and each of the three canonical weights.',
+      'Diffusers identities require SHA-256 digests for model_index.json, '
+      'scheduler/scheduler_config.json and the three canonical weight files.',
     );
   }
   return Map.unmodifiable(

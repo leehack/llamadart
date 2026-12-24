@@ -852,7 +852,9 @@ class ImageGenerationEngine
       throw unsupportedIosDecoder();
     }
     if (_isMetal(backendName) && !runtime.loadsFp8AsF16OnMetal) {
-      for (final (index, path) in (diffusers?.weightPaths ?? paths).indexed) {
+      final weightPaths =
+          diffusers?.weightFiles.values.map((file) => file.path) ?? paths;
+      for (final (index, path) in weightPaths.indexed) {
         await validateImageModelMetalDtypes(
           (offset, length) => driver.readFileRange(path, offset, length),
           name: diffusers == null
@@ -898,10 +900,18 @@ class ImageGenerationEngine
         _isMetal(backendName) && runtime.loadsFp8AsF16OnMetal;
     if (diffusers != null) {
       if (params.checkMemory) {
-        for (final path in diffusers.weightPaths) {
+        for (final MapEntry(key: role, value: file)
+            in diffusers.weightFiles.entries) {
+          Future<Uint8List> read(int offset, int length) =>
+              driver.readFileRange(file.path, offset, length);
           weightBytes += await imageModelFp8ExtraBytes(
-            (offset, length) => driver.readFileRange(path, offset, length),
+            read,
             estimateNonLookupAsF16: estimateFp8AsF16,
+          );
+          weightBytes -= await imageModelF32ConvolutionSavedBytes(
+            read,
+            fileBytes: file.size,
+            diffusersRole: role,
           );
           throwIfCancelled();
         }

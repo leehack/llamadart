@@ -42,11 +42,6 @@ int main(int argc, char** argv) {
     check(sd_opt_set_bool(request, "circular_y", false));
     check(sd_opt_set_int(request, "sample.steps", atoi(argv[3])));
     check(sd_opt_set_string(request, "sample.scheduler", "discrete"));
-    check(sd_opt_set_floats(request, "sample.sigmas", sigmas, sizeof(sigmas) / sizeof(sigmas[0])));
-    } else {
-        check(sd_opt_set_int(request, "sample.steps", atoi(argv[3])));
-        check(sd_opt_set_string(request, "sample.scheduler", "discrete"));
-    }
     check(sd_opt_set_float(request, "sample.guidance.txt_cfg", atof(argv[4])));
     check(sd_opt_set_string(request, "sample.method", "euler"));
     sd_result_t* result = NULL;

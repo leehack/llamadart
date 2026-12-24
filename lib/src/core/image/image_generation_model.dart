@@ -124,17 +124,19 @@ class ImageGenerationModel {
   /// A local Diffusers directory for SD 1.x or SDXS 512-DS text to image.
   ///
   /// Requires macOS arm64 with CPU or Metal and the qualified native runtime.
-  /// Supply a regular directory with `model_index.json` and unsharded
+  /// Supply a regular directory with `model_index.json`,
+  /// `scheduler/scheduler_config.json` and unsharded
   /// Safetensors weights at `unet/diffusion_pytorch_model.safetensors`,
   /// `vae/diffusion_pytorch_model.safetensors` and
   /// `text_encoder/model.safetensors`. Symlinks at the root, component
   /// directories or required files, sharded and variant-only layouts, and
   /// remote sources are refused.
   ///
-  /// When supplied, [sha256] identifies all four files by their exact relative
+  /// When supplied, [sha256] identifies all five files by their exact relative
   /// paths above, using 64 hexadecimal digits per SHA-256 digest. Without it,
   /// headers are checked but a mix of same-layout weights may be undetectable.
-  /// The runtime uses its own tokenizer and sampling defaults.
+  /// The scheduler config must describe the runtime's epsilon training
+  /// schedule. Sampling settings and the tokenizer come from the runtime.
   ///
   /// The directory is used in place. Keep its contents and layout immutable
   /// from the start of loading until the engine is disposed. Construction

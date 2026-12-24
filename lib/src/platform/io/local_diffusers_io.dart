@@ -6,16 +6,26 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/exceptions.dart';
+import '../../core/image/image_generation_model.dart';
 import '../../core/image/image_model_classifier.dart';
 import '../../core/image/local_diffusers_model.dart';
 import '../../core/image/strict_json_scanner.dart';
 import '../../core/models/download/model_download_manager.dart';
 import '../../core/models/model_load_options.dart';
 
-const _maxIndexBytes = 64 * 1024;
+const _maxConfigBytes = 64 * 1024;
 const _maxComponentEntries = 256;
 const _componentDirs = ['unet', 'vae', 'text_encoder'];
-const _requiredFiles = [diffusersIndexPath, ...diffusersWeightPaths];
+const _requiredFiles = [
+  diffusersIndexPath,
+  diffusersSchedulerPath,
+  ...diffusersWeightPaths,
+];
+const _weightRoles = [
+  ImageModelRole.diffusionModel,
+  ImageModelRole.vae,
+  ImageModelRole.clipL,
+];
 const _dtypeBytes = {
   'F32': 4,
   'F16': 2,
@@ -75,6 +85,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       root,
       identities[diffusersIndexPath]!.size,
     );
+    await _checkScheduler(root, identities[diffusersSchedulerPath]!.size);
     final weights = <String, Map<String, List<int>>>{};
     for (final name in diffusersWeightPaths) {
       cancelled();
@@ -129,12 +140,19 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     cancelled();
     return (
       path: root,
-      weightBytes: totalBytes - identities[diffusersIndexPath]!.size,
+      weightBytes:
+          totalBytes -
+          identities[diffusersIndexPath]!.size -
+          identities[diffusersSchedulerPath]!.size,
       expectedModelVersion: tiny ? 'SDXS (512-DS)' : 'SD 1.x',
       usesTinyAutoencoder: tiny,
-      weightPaths: [
-        for (final name in diffusersWeightPaths) p.join(root, name),
-      ],
+      weightFiles: {
+        for (final (i, name) in diffusersWeightPaths.indexed)
+          _weightRoles[i]: (
+            path: p.join(root, name),
+            size: identities[name]!.size,
+          ),
+      },
       recheck: () async {
         cancelled();
         try {
@@ -144,10 +162,18 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
             );
           }
           final current = await _inspectLayout(root, cancelled);
-          if (_requiredFiles.any((name) => current[name] != identities[name])) {
-            throw LlamaModelException(
-              'A Diffusers file changed after validation.',
-            );
+          for (final name in _requiredFiles) {
+            final before = identities[name]!;
+            final after = current[name]!;
+            if (before.size != after.size) {
+              throw _changedFile('size');
+            }
+            if (before.modified != after.modified) {
+              throw _changedFile('modification time');
+            }
+            if (before.changed != after.changed) {
+              throw _changedFile('change time');
+            }
           }
         } on FileSystemException {
           throw LlamaModelException(
@@ -163,6 +189,10 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     );
   }
 }
+
+LlamaModelException _changedFile(String property) => LlamaModelException(
+  'A Diffusers file changed after validation ($property).',
+);
 
 Future<String> _canonicalRoot(String path) async {
   if (await FileSystemEntity.type(path, followLinks: false) !=
@@ -203,20 +233,14 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
       );
     }
   }
+  await _componentDirectory(root, 'scheduler');
   final identities = <String, _FileIdentity>{
     diffusersIndexPath: await _fileIdentity(root, diffusersIndexPath),
+    diffusersSchedulerPath: await _fileIdentity(root, diffusersSchedulerPath),
   };
   for (final (index, directory) in _componentDirs.indexed) {
     cancelled();
-    final path = p.join(root, directory);
-    final component = Directory(path);
-    if (await FileSystemEntity.type(path, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        await component.resolveSymbolicLinks() != path) {
-      throw LlamaModelException(
-        'Diffusers requires a regular $directory component directory.',
-      );
-    }
+    final component = await _componentDirectory(root, directory);
     var count = 0;
     var hasVariant = false;
     await for (final entry in component.list(followLinks: false)) {
@@ -251,6 +275,19 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
   return identities;
 }
 
+Future<Directory> _componentDirectory(String root, String name) async {
+  final path = p.join(root, name);
+  final directory = Directory(path);
+  if (await FileSystemEntity.type(path, followLinks: false) !=
+          FileSystemEntityType.directory ||
+      await directory.resolveSymbolicLinks() != path) {
+    throw LlamaModelException(
+      'Diffusers requires a regular $name component directory.',
+    );
+  }
+  return directory;
+}
+
 Future<_FileIdentity> _fileIdentity(String root, String name) async {
   final path = p.normalize(p.join(root, name));
   final file = File(path);
@@ -269,21 +306,66 @@ Future<_FileIdentity> _fileIdentity(String root, String name) async {
   return (size: stat.size, modified: stat.modified, changed: stat.changed);
 }
 
-Future<bool> _readIndex(String root, int size) async {
-  if (size > _maxIndexBytes) {
-    throw LlamaModelException('Diffusers model_index.json exceeds 64 KiB.');
+Future<Map<String, dynamic>> _readConfig(
+  String root,
+  String name,
+  int size,
+) async {
+  if (size > _maxConfigBytes) {
+    throw LlamaModelException('Diffusers $name exceeds 64 KiB.');
   }
-  final file = await File(p.join(root, diffusersIndexPath)).open();
-  final Map<String, dynamic> index;
+  final file = await File(p.join(root, name)).open();
   try {
     final data = await file.read(size);
     if (data.length != size) {
-      throw LlamaModelException('Diffusers model_index.json is truncated.');
+      throw LlamaModelException('Diffusers $name is truncated.');
     }
-    index = _readJsonObject(data, diffusersIndexPath);
+    return _readJsonObject(data, name);
   } finally {
     await file.close();
   }
+}
+
+Future<void> _checkScheduler(String root, int size) async {
+  final config = await _readConfig(root, diffusersSchedulerPath, size);
+  if (!_schedulerClasses.contains(config['_class_name'])) {
+    throw LlamaUnsupportedException('Unsupported Diffusers scheduler class.');
+  }
+
+  // The native SD 1.x/SDXS directory route computes one CompVis epsilon
+  // schedule. These admitted Diffusers classes share their training defaults.
+  const trainingSchedule = {
+    'prediction_type': (fallback: 'epsilon', native: 'epsilon'),
+    'beta_start': (fallback: 0.0001, native: 0.00085),
+    'beta_end': (fallback: 0.02, native: 0.012),
+    'beta_schedule': (fallback: 'linear', native: 'scaled_linear'),
+    'num_train_timesteps': (fallback: 1000, native: 1000),
+    'trained_betas': (fallback: null, native: null),
+    'rescale_betas_zero_snr': (fallback: false, native: false),
+  };
+  for (final MapEntry(key: field, value: expected)
+      in trainingSchedule.entries) {
+    final value = config.containsKey(field) ? config[field] : expected.fallback;
+    if (value != expected.native ||
+        (field == 'num_train_timesteps' && value is! int)) {
+      throw LlamaUnsupportedException(
+        'Unsupported Diffusers scheduler $field for the native epsilon '
+        'training schedule.',
+      );
+    }
+  }
+}
+
+const _schedulerClasses = {
+  'PNDMScheduler',
+  'DDIMScheduler',
+  'EulerDiscreteScheduler',
+  'DEISMultistepScheduler',
+  'DPMSolverMultistepScheduler',
+};
+
+Future<bool> _readIndex(String root, int size) async {
+  final index = await _readConfig(root, diffusersIndexPath, size);
   const unsupported = [
     'text_encoder_2',
     'text_encoder_3',
@@ -335,9 +417,11 @@ Future<Map<String, List<int>>> _readWeights(
       prefix,
     ).getUint64(0, Endian.little);
     if (headerLength <= 2 ||
-        headerLength > maxImageModelSafetensorsHeaderBytes ||
-        headerLength > length - 8) {
+        headerLength > maxImageModelSafetensorsHeaderBytes) {
       throw _invalidWeights(name);
+    }
+    if (headerLength > length - 8) {
+      throw _invalidWeights(name, 'the header length exceeds the file size');
     }
     final bytes = await file.read(headerLength);
     if (bytes.length != headerLength) throw _invalidWeights(name);
@@ -348,16 +432,16 @@ Future<Map<String, List<int>>> _readWeights(
     for (final MapEntry(key: tensor, value: data) in header.entries) {
       if (tensor == '__metadata__') {
         if (data is! Map || data.values.any((value) => value is! String)) {
-          throw _invalidWeights(name);
+          throw _invalidWeights(name, 'metadata must be an object of strings');
         }
         continue;
       }
       if (tensor.isEmpty ||
           _checkpointPrefixes.any(tensor.startsWith) ||
-          (name == diffusersTextEncoderPath && tensor.startsWith('1.')) ||
-          data is! Map) {
-        throw _invalidWeights(name);
+          (name == diffusersTextEncoderPath && tensor.startsWith('1.'))) {
+        throw _invalidWeights(name, 'invalid tensor name or component prefix');
       }
+      if (data is! Map) throw _invalidWeights(name);
       final bytes = _dtypeBytes[data['dtype']];
       if (bytes == null) {
         throw LlamaUnsupportedException(
@@ -383,15 +467,22 @@ Future<Map<String, List<int>>> _readWeights(
       var elements = 1;
       const maxInt64 = 0x7fffffffffffffff;
       for (final dimension in shape) {
-        if (dimension is! int ||
-            dimension < 0 ||
-            (dimension != 0 && elements > maxInt64 ~/ dimension)) {
-          throw _invalidWeights(name);
+        if (dimension is! int || dimension < 0) {
+          throw _invalidWeights(name, 'invalid tensor dimension');
+        }
+        if (dimension != 0 && elements > maxInt64 ~/ dimension) {
+          throw _invalidWeights(name, 'tensor element count overflows');
         }
         elements *= dimension;
       }
-      if (elements > maxInt64 ~/ bytes || end - begin != elements * bytes) {
-        throw _invalidWeights(name);
+      if (elements > maxInt64 ~/ bytes) {
+        throw _invalidWeights(name, 'tensor byte length overflows');
+      }
+      if (end - begin != elements * bytes) {
+        throw _invalidWeights(
+          name,
+          'tensor byte length does not match its span',
+        );
       }
       spans.add((begin, end));
       shapes[tensor] = shape.cast<int>();
@@ -402,19 +493,27 @@ Future<Map<String, List<int>>> _readWeights(
     });
     var offset = 0;
     for (final (begin, end) in spans) {
-      if (begin != offset) throw _invalidWeights(name);
+      if (begin < offset) {
+        throw _invalidWeights(name, 'overlapping tensor spans');
+      }
+      if (begin > offset) {
+        throw _invalidWeights(name, 'gap between tensor spans');
+      }
       offset = end;
     }
-    if (shapes.isEmpty || offset < payload) throw _invalidWeights(name);
+    if (shapes.isEmpty) throw _invalidWeights(name);
+    if (offset < payload) throw _invalidWeights(name, 'trailing payload bytes');
     return shapes;
   } finally {
     await file.close();
   }
 }
 
-LlamaModelException _invalidWeights(String name) => LlamaModelException(
-  'Malformed or incomplete Diffusers Safetensors weights in $name.',
-);
+LlamaModelException _invalidWeights(String name, [String? reason]) =>
+    LlamaModelException(
+      'Malformed or incomplete Diffusers Safetensors weights in $name'
+      '${reason == null ? '.' : ': $reason.'}',
+    );
 
 bool _checkRecipe(
   Map<String, List<int>> unet,
@@ -431,8 +530,12 @@ bool _checkRecipe(
       !unet.keys.any((name) => name.startsWith('down_blocks.'))) {
     throw LlamaModelException('Diffusers requires a complete UNet layout.');
   }
+  if (convOut[0] != 4) {
+    throw LlamaUnsupportedException(
+      'Diffusers UNet must have four output channels.',
+    );
+  }
   if (convIn[1] != 4 ||
-      convOut[0] != 4 ||
       unet.keys.any((name) => name.startsWith('add_embedding.'))) {
     throw LlamaUnsupportedException(
       'Diffusers requires a four-channel base text-to-image UNet.',
@@ -468,6 +571,18 @@ bool _checkRecipe(
     throw LlamaUnsupportedException(
       'Diffusers supports only SD 1.x and SDXS 512-DS.',
     );
+  }
+  if (!tiny) {
+    // The native SD 1.x UNet fixes four down/up stages at two and three
+    // residual blocks per stage. Pruned BK-SDM headers omit these weights.
+    for (var block = 0; block < 4; block++) {
+      if (unet['down_blocks.$block.resnets.1.conv2.weight']?.length != 4 ||
+          unet['up_blocks.$block.resnets.2.conv2.weight']?.length != 4) {
+        throw LlamaUnsupportedException(
+          'Diffusers SD 1.x requires the full UNet residual block layout.',
+        );
+      }
+    }
   }
   final decoder =
       vae[tinyVae ? 'decoder.layers.0.weight' : 'decoder.conv_in.weight'];

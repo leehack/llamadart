@@ -7,13 +7,19 @@ text-to-image models on macOS arm64 CPU and Metal with the qualified
 for the public API. Keep the source directory immutable until disposal.
 The loader checks file type, canonical location, header, and component
 compatibility, and immediately before passing the directory to the runtime it
-rechecks its layout and the size and timestamps of each required file. Supply
+rechecks its layout and the size and timestamps of each required file. A small
+window remains between this check and native load. Supply
 trusted per-file SHA-256 digests to detect substitutions with the same layout.
 The preflight totals the three weight files and excludes the index and ignored
-siblings. It applies the same FP8 expansion accounting as individual files.
+siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
+expansion using the same rules as individual files.
 
-The JSON index is checked by Dart. The native loader ignores the index
-contents, scheduler, tokenizer, safety checker, and component config files.
+Dart checks the JSON index and the required scheduler config. The latter must
+describe epsilon prediction and the native scaled-linear beta schedule
+(1,000 training timesteps, endpoints 0.00085 and 0.012, no trained beta array
+or zero-terminal-SNR rescaling). Missing fields take the Diffusers defaults
+for the declared scheduler class. Inference sampler settings, tokenizer,
+safety checker, and component config files are ignored.
 Synthetic fixtures against the published binary showed that a variant-only or
 sharded VAE is silently skipped during metadata probing, a second encoder
 changes family detection to SDXL, and a 1024-wide SDXS-09 layout is reported as
@@ -58,10 +64,18 @@ different RGB, consistent with the stored alphas also affecting the
 sigma-to-timestep mapping. The scenario uses exact comparisons with each
 direct-C output and checks the exact Metal schedule control.
 
+The directory estimates were 2,788.58 MiB for SD 1.5 and 1,324.90 MiB for
+SDXS. The runtime reported 2,788.45 MiB and 1,324.83 MiB, respectively. The
+single-file SD 1.5 control estimated 2,784.65 MiB against 2,784.45 MiB in
+the runtime log. These values count resident weights, with the engine's
+working-memory allowance added separately.
+
 ## Reproduce
 
-Prepare the two pinned directories with only the index and canonical weight
-files, and place the EMA checkpoint beside the SD 1.5 index. Use the digest
+Prepare the two pinned directories with their index, scheduler config and
+canonical weights. Place the EMA checkpoint beside the SD 1.5 index. Use
+`hf download --local-dir` to get regular files. Symlinked cache snapshots
+are refused. Use the digest
 map in `example/basic_app/test/local_diffusers_e2e_test.dart` to verify inputs.
 Unpack the verified native archive into a scratch directory. Point
 `runtime` to the extracted root, `references` to a writable scratch directory,
@@ -81,7 +95,8 @@ for backend in cpu gpu; do
       sd15-file) input="$models/stable-diffusion-v1-5/v1-5-pruned-emaonly.safetensors"; steps=8; cfg=7 ;;
     esac
     "$references/diff1219-reference" "$input" "$backend" "$steps" "$cfg" \
-      "$prompt" "$references/diff1219-$case_name-native-$backend.rgb"
+      "$prompt" "$references/diff1219-$case_name-native-$backend.rgb" \
+      > "$references/diff1219-$case_name-native-$backend.log" 2>&1
   done
 done
 ```
@@ -111,12 +126,22 @@ PY
 
 export LLAMADART_DIFFUSERS_SDXS_GGUF="$gguf"
 export LLAMADART_DIFFUSERS_REFERENCE_DIR="$references"
+export LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime"
+export LLAMADART_DIFFUSERS_VPRED_DIR="$easyfluff"
 export TMPDIR="$(mktemp -d /private/tmp/diff1219-qualification.XXXXXX)"
 dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers \
   --model-path "$models" --dry-run
 dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers \
   --model-path "$models"
 ```
+
+Set `easyfluff` to the local
+[zatochu/EasyFluff revision 44fc3bd8](https://huggingface.co/zatochu/EasyFluff/tree/44fc3bd8c631119ea6f731e624009c62a7f1f99e)
+directory. The scenario compiles the checked-in C fixture and verifies that
+this directory fails strict JSON validation because its config contains
+`-Infinity`. In a scratch clone, the test replaces only that inference
+setting with `null` and verifies that the same model is refused for
+v-prediction before native load.
 
 The scenario writes RGB, PNG, load and generation timings, and comparison
 receipts under `build/image-local-diffusers`. The receipts include the machine

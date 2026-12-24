@@ -1,7 +1,9 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
@@ -59,7 +61,6 @@ void main() {
       () async {
         if (tiny) await writeDiffusersFixture(root, tiny: true);
         for (final sibling in [
-          'scheduler/scheduler_config.json',
           'tokenizer/vocab.json',
           'safety_checker/model.safetensors',
           'feature_extractor/config.json',
@@ -82,14 +83,16 @@ void main() {
         expect(result.expectedModelVersion, tiny ? 'SDXS (512-DS)' : 'SD 1.x');
         expect(result.usesTinyAutoencoder, tiny);
         final expected = [
-          for (final name in diffusersFiles.skip(1))
+          for (final name in diffusersWeights)
             await diffusersFile(root, name).length(),
         ].reduce((a, b) => a + b);
         expect(result.weightBytes, expected);
         expect(progress, hasLength(1));
         expect(
           progress.single.totalBytes,
-          expected + await diffusersFile(root, diffusersIndex).length(),
+          expected +
+              await diffusersFile(root, diffusersIndex).length() +
+              await diffusersFile(root, diffusersScheduler).length(),
         );
         expect(progress.single.receivedBytes, progress.single.totalBytes);
         await result.recheck();
@@ -120,7 +123,7 @@ void main() {
     },
   );
 
-  for (final component in ['unet', 'vae', 'text_encoder']) {
+  for (final component in ['unet', 'vae', 'text_encoder', 'scheduler']) {
     test('rejects a symlinked $component directory', () async {
       final original = Directory(p.join(root.path, component));
       final relocated = await original.rename(p.join(parent.path, component));
@@ -175,7 +178,7 @@ void main() {
     );
   });
 
-  for (final name in diffusersFiles.skip(1)) {
+  for (final name in diffusersWeights) {
     test('refuses a shard index alongside canonical $name', () async {
       await diffusersFile(
         root,
@@ -249,6 +252,94 @@ void main() {
     test('refuses $name model index JSON', () async {
       await diffusersFile(root, diffusersIndex).writeAsString(content);
       await expectLater(resolve(), refused<LlamaModelException>());
+    });
+  }
+
+  for (final scheduler in [
+    'PNDMScheduler',
+    'DDIMScheduler',
+    'EulerDiscreteScheduler',
+    'DEISMultistepScheduler',
+    'DPMSolverMultistepScheduler',
+  ]) {
+    test('admits $scheduler with compatible training defaults', () async {
+      await writeDiffusersScheduler(root, {
+        ...diffusersSchedulerConfig,
+        '_class_name': scheduler,
+        'timestep_spacing': 'trailing',
+      });
+      expect((await resolve()).expectedModelVersion, 'SD 1.x');
+    });
+  }
+
+  for (final (field, value) in <(String, Object?)>[
+    ('prediction_type', 'v_prediction'),
+    ('prediction_type', null),
+    ('beta_start', 0.0001),
+    ('beta_end', 0.02),
+    ('beta_schedule', 'linear'),
+    ('num_train_timesteps', 750),
+    ('trained_betas', [0.001]),
+    ('rescale_betas_zero_snr', true),
+  ]) {
+    test('refuses incompatible scheduler $field ($value)', () async {
+      await writeDiffusersScheduler(root, {
+        ...diffusersSchedulerConfig,
+        field: value,
+      });
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('scheduler $field'),
+      );
+    });
+  }
+
+  for (final field in ['beta_start', 'beta_end', 'beta_schedule']) {
+    test('applies the Diffusers default when $field is absent', () async {
+      await writeDiffusersScheduler(
+        root,
+        {...diffusersSchedulerConfig}..remove(field),
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('scheduler $field'),
+      );
+    });
+  }
+
+  for (final scheduler in ['LCMScheduler', 'private-payload']) {
+    test('refuses an unsupported scheduler class ($scheduler)', () async {
+      await writeDiffusersScheduler(root, {
+        ...diffusersSchedulerConfig,
+        '_class_name': scheduler,
+      });
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('scheduler class'),
+      );
+    });
+  }
+
+  for (final (label, text, diagnostic) in [
+    ('malformed', '{', 'invalid or duplicate-key'),
+    (
+      'duplicate',
+      '{"_class_name":"PNDMScheduler","_class_name":"PNDMScheduler"}',
+      'invalid or duplicate-key',
+    ),
+    ('oversized', ' ' * 65537, 'exceeds 64 KiB'),
+    ('deep', '{"x":${'[' * 33}0${']' * 33}}', 'invalid or duplicate-key'),
+  ]) {
+    test('refuses $label scheduler metadata', () async {
+      await diffusersFile(root, diffusersScheduler).writeAsString(text);
+      await expectLater(
+        resolve(),
+        refused<LlamaModelException>(
+          diagnostic == 'invalid or duplicate-key'
+              ? 'Invalid or duplicate-key'
+              : diagnostic,
+        ),
+      );
     });
   }
 
@@ -381,50 +472,156 @@ void main() {
     );
   });
 
-  for (final (description, header, size) in [
+  Future<({Map<String, dynamic> header, int payload})> readWeights(
+    String name,
+  ) async {
+    final raw = await diffusersFile(root, name).readAsBytes();
+    final end = 8 + ByteData.sublistView(raw).getUint64(0, Endian.little);
+    return (
+      header:
+          jsonDecode(utf8.decode(raw.sublist(8, end))) as Map<String, dynamic>,
+      payload: raw.length - end,
+    );
+  }
+
+  test('rejects a declared Safetensors header longer than its file', () async {
+    final file = diffusersFile(root, diffusersUnet);
+    final raw = await file.readAsBytes();
+    ByteData.sublistView(raw).setUint64(0, raw.length - 7, Endian.little);
+    await file.writeAsBytes(raw);
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('header length exceeds the file size'),
+    );
+  });
+
+  test('rejects duplicate tensors in a valid recipe', () async {
+    final valid = await readWeights(diffusersUnet);
+    final duplicate = jsonEncode({
+      'conv_out.weight': valid.header['conv_out.weight'],
+    });
+    final header = jsonEncode(valid.header);
+    await writeDiffusersRawWeights(
+      root,
+      diffusersUnet,
+      '${header.substring(0, header.length - 1)},${duplicate.substring(1)}',
+      valid.payload,
+    );
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('duplicate-key JSON'),
+    );
+  });
+
+  test('rejects invalid metadata in a valid recipe', () async {
+    final valid = await readWeights(diffusersUnet);
+    valid.header['__metadata__'] = {'private-payload': 2};
+    await writeDiffusersRawWeights(
+      root,
+      diffusersUnet,
+      jsonEncode(valid.header),
+      valid.payload,
+    );
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('metadata must be an object of strings'),
+    );
+  });
+
+  test('rejects a masquerading second text encoder tensor prefix', () async {
+    final valid = await readWeights(diffusersText);
+    valid.header['1.private-payload'] = {
+      'dtype': 'F32',
+      'shape': [1],
+      'data_offsets': [valid.payload, valid.payload + 4],
+    };
+    await writeDiffusersRawWeights(
+      root,
+      diffusersText,
+      jsonEncode(valid.header),
+      valid.payload + 4,
+    );
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('invalid tensor name or component prefix'),
+    );
+  });
+
+  for (final (description, shape, beginDelta, added, diagnostic) in [
+    ('overlap', [1], -2, 2, 'overlapping tensor spans'),
+    ('gap', [1], 2, 6, 'gap between tensor spans'),
+    ('length mismatch', [2], 0, 4, 'tensor byte length does not match'),
+    ('negative dimension', [-1], 0, 4, 'invalid tensor dimension'),
+    ('fractional dimension', [1.5], 0, 4, 'invalid tensor dimension'),
     (
-      'duplicate tensors',
-      '{"x":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"x":{"dtype":"F32","shape":[1],"data_offsets":[4,8]}}',
-      8,
+      'element count overflow',
+      [1 << 62, 4],
+      0,
+      0,
+      'tensor element count overflows',
     ),
-    (
-      'overlap',
-      '{"x":{"dtype":"F32","shape":[1],"data_offsets":[0,4]},"y":{"dtype":"F32","shape":[1],"data_offsets":[2,6]}}',
-      6,
-    ),
-    ('gap', '{"x":{"dtype":"F32","shape":[1],"data_offsets":[1,5]}}', 5),
-    (
-      'length mismatch',
-      '{"x":{"dtype":"F32","shape":[2],"data_offsets":[0,4]}}',
-      4,
-    ),
-    (
-      'negative dimension',
-      '{"x":{"dtype":"F32","shape":[-1],"data_offsets":[0,4]}}',
-      4,
-    ),
-    (
-      'fractional dimension',
-      '{"x":{"dtype":"F32","shape":[1.5],"data_offsets":[0,4]}}',
-      4,
-    ),
-    (
-      'overflow',
-      '{"x":{"dtype":"F32","shape":[9223372036854775807,2],"data_offsets":[0,4]}}',
-      4,
-    ),
-    (
-      'negative offset',
-      '{"x":{"dtype":"F32","shape":[1],"data_offsets":[-1,3]}}',
-      4,
-    ),
-    ('invalid metadata', '{"__metadata__":{"private-payload":2}}', 0),
+    ('byte length overflow', [1 << 62], 0, 0, 'tensor byte length overflows'),
   ]) {
-    test('rejects $description', () async {
-      await writeDiffusersRawWeights(root, diffusersUnet, header, size);
-      await expectLater(resolve(), refused<LlamaModelException>());
+    test('rejects $description in a valid recipe', () async {
+      final valid = await readWeights(diffusersUnet);
+      valid.header['probe.weight'] = {
+        'dtype': 'F32',
+        'shape': shape,
+        'data_offsets': [valid.payload + beginDelta, valid.payload + added],
+      };
+      await writeDiffusersRawWeights(
+        root,
+        diffusersUnet,
+        jsonEncode(valid.header),
+        valid.payload + added,
+      );
+      await expectLater(resolve(), refused<LlamaModelException>(diagnostic));
     });
   }
+
+  test('rejects negative offsets in a valid recipe', () async {
+    final valid = await readWeights(diffusersUnet);
+    valid.header['probe.weight'] = {
+      'dtype': 'F32',
+      'shape': [1],
+      'data_offsets': [-1, 3],
+    };
+    await writeDiffusersRawWeights(
+      root,
+      diffusersUnet,
+      jsonEncode(valid.header),
+      valid.payload,
+    );
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('Safetensors weights'),
+    );
+  });
+
+  test('rejects trailing payload bytes in a valid recipe', () async {
+    final file = diffusersFile(root, diffusersUnet);
+    await file.writeAsBytes([0], mode: FileMode.append);
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('trailing payload bytes'),
+    );
+  });
+
+  test('rejects the wrong UNet output channels', () async {
+    await writeDiffusersFixture(root, unetOutputChannels: 5);
+    await expectLater(
+      resolve(),
+      refused<LlamaUnsupportedException>('four output channels'),
+    );
+  });
+
+  test('rejects an SD 1.x UNet pruned like BK-SDM', () async {
+    await writeDiffusersFixture(root, pruned: true);
+    await expectLater(
+      resolve(),
+      refused<LlamaUnsupportedException>('full UNet residual block layout'),
+    );
+  });
 
   test('rejects an oversized weight header', () async {
     await writeDiffusersRawWeights(
@@ -457,7 +654,7 @@ void main() {
         identities: manifest,
         onProgress: progress.add,
       );
-      expect(progress, hasLength(4));
+      expect(progress, hasLength(diffusersFiles.length));
       expect(
         progress.map((item) => item.receivedBytes),
         orderedEquals(
@@ -467,7 +664,7 @@ void main() {
       expect(progress.last.receivedBytes, progress.last.totalBytes);
       await resolved.recheck();
       await expectLater(
-        resolve(identities: {...manifest, diffusersText: '0' * 64}),
+        resolve(identities: {...manifest, diffusersScheduler: '0' * 64}),
         refused<LlamaModelException>('SHA-256 mismatch'),
       );
     },
@@ -513,29 +710,55 @@ void main() {
     });
   }
 
+  test('rechecks scheduler file size before load', () async {
+    final result = await resolve();
+    await diffusersFile(
+      root,
+      diffusersScheduler,
+    ).writeAsString(' ', mode: FileMode.append);
+    await expectLater(
+      result.recheck(),
+      refused<LlamaModelException>('after validation (size)'),
+    );
+  });
+
+  test('rechecks modification time before load', () async {
+    final result = await resolve();
+    await diffusersFile(
+      root,
+      diffusersUnet,
+    ).setLastModified(DateTime.utc(2012));
+    await expectLater(
+      result.recheck(),
+      refused<LlamaModelException>('after validation (modification time)'),
+    );
+  });
+
   test(
-    'rechecks file size, modification times, and topology before load',
+    'rechecks change time even when size and mtime match',
     () async {
       final file = diffusersFile(root, diffusersUnet);
-      var resolved = await resolve();
-      await file.writeAsBytes([0], mode: FileMode.append);
+      final before = await file.stat();
+      final result = await resolve();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final mode = before.mode & 0x1ff == 0x180 ? '644' : '600';
+      final change = await Process.run('chmod', [mode, file.path]);
+      expect(change.exitCode, 0, reason: '${change.stderr}');
+      final after = await file.stat();
+      expect(after.size, before.size);
+      expect(after.modified, before.modified);
+      expect(after.changed, isNot(before.changed));
       await expectLater(
-        resolved.recheck(),
-        refused<LlamaModelException>('changed'),
-      );
-      await writeDiffusersFixture(root);
-      resolved = await resolve();
-      await file.setLastModified(DateTime.utc(2012));
-      await expectLater(
-        resolved.recheck(),
-        refused<LlamaModelException>('changed'),
-      );
-      resolved = await resolve();
-      await Directory(p.join(root.path, 'text_encoder_2')).create();
-      await expectLater(
-        resolved.recheck(),
-        refused<LlamaUnsupportedException>(),
+        result.recheck(),
+        refused<LlamaModelException>('after validation (change time)'),
       );
     },
+    skip: Platform.isWindows ? 'Independent ctime mutation uses chmod.' : null,
   );
+
+  test('rechecks component topology before load', () async {
+    final result = await resolve();
+    await Directory(p.join(root.path, 'text_encoder_2')).create();
+    await expectLater(result.recheck(), refused<LlamaUnsupportedException>());
+  });
 }

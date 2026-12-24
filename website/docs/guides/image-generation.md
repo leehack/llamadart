@@ -266,7 +266,7 @@ at 512×512 on macOS arm64 CPU and Metal.
 | Safetensors file | Automatic or explicit | Complete checkpoint, or component files | Same 1,323 SD-Turbo tensors | Other architectures and dtypes; FP8 has its own Metal rules above |
 | PyTorch legacy `.pth`, ZIP `.pt`, nested `state_dict` ZIP `.ckpt` | Explicit only | Tensor-only state dictionary | Same SD-Turbo tensors, including a >2-GiB legacy file | Other layouts and architectures; whole modules, TorchScript, legacy TAR and arbitrary pickle callables |
 | Safetensors index and 1..16 shards | `ImageGenerationModel.localSafetensorsSet` | Contiguous `model-0000N-of-000NN.safetensors`, 3 GiB cap | SD-Turbo F16/F32 fingerprint, since core 0.16.5 | Other fingerprints and platforms; remote shard fetch |
-| Local Diffusers directory | `ImageGenerationModel.localDiffusersDirectory` | `model_index.json` and three canonical unsharded Safetensors components | SD 1.5 and SDXS 512-DS, macOS arm64 CPU and Metal | Remote repositories, sharded or variant-only components, other families and platforms |
+| Local Diffusers directory | `ImageGenerationModel.localDiffusersDirectory` | `model_index.json`, compatible scheduler config and three canonical unsharded Safetensors components | SD 1.5 and SDXS 512-DS, macOS arm64 CPU and Metal | Remote repositories, sharded or variant-only components, other families and platforms |
 
 - The >2-GiB legacy checkpoint reader repair is stable-diffusion-native
   `v0.3.0`, shipped in core 0.16.0 and later. The earlier ZIP timeout's cause

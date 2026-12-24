@@ -200,9 +200,15 @@ components in place:
 
 - `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
   CLIP text encoder, and compatible VAE.
+- `scheduler/scheduler_config.json` declares a supported scheduler class and
+  the native epsilon training schedule.
 - `unet/diffusion_pytorch_model.safetensors`
 - `vae/diffusion_pytorch_model.safetensors`
 - `text_encoder/model.safetensors`
+
+Hugging Face cache snapshots normally contain symlinks and are refused. Use
+`hf download <repo> --local-dir <directory>` to place regular files in a
+local directory.
 
 ```dart
 final engine = await ImageGenerationEngine.load(
@@ -220,7 +226,8 @@ try {
 ```
 
 Keep the directory and its contents unchanged from load through disposal.
-Supply the optional `sha256` map with all four canonical paths as keys and
+A small window remains between the final file recheck and native load.
+Supply the optional `sha256` map with all five canonical paths as keys and
 trusted per-file digests as values. Header checks detect incompatible
 component layouts. With digests, the loader can also detect unintended files
 that share those layouts. `onProgress` reports verified bytes during hashing
@@ -228,13 +235,19 @@ or reports one completion after header checks. Only `cancelToken` applies
 from `ModelLoadOptions`. The engine totals the three weight files for memory
 preflight and checks the loaded model family.
 
-Root or required component symlinks, shard indexes, variant-only weights,
-SD 2.x, SDXL, and transformer pipelines are refused before native model load.
+Root or required component symlinks, shard indexes, `.bin`-only or
+`.fp16.safetensors`-only layouts, LCM, inpainting, SD 2.x, SDXS-09, BK-SDM,
+SDXL, transformer pipelines, and v-prediction are refused before native
+model load.
 Remote directories, Web, other native platforms, external components and
 LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
 and sampling previews are outside this text-to-image recipe. The runtime uses
-its own tokenizer and sampler settings. Scheduler, tokenizer, and safety
-checker files in the directory are ignored.
+its own tokenizer and sampler settings. Dart checks the training schedule
+from `scheduler_config.json` against epsilon prediction and the native
+1,000-step scaled-linear beta schedule (0.00085 to 0.012, without a custom
+beta array or zero-terminal-SNR rescaling). An omitted field takes the
+Diffusers default. Scheduler inference settings, tokenizer and safety
+checker files are ignored.
 
 Read `supportsLocalDiffusersDirectories` on the loaded engine. A runnable
 consumer is `example/basic_app/bin/local_diffusers.dart`.

@@ -118,7 +118,7 @@ const Map<String, String> _ciToolFiles = {
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @abdd1367',
-  'tool/testing/run_local_e2e.dart': '.md @3ce3065c',
+  'tool/testing/run_local_e2e.dart': '.md @9e30018e',
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @1bd85f51',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
@@ -416,7 +416,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: 'Writes an ignored README sibling in a temporary model directory.',
     evidence: {
       'test/unit/platform/io/local_diffusers_io_test.dart':
-          '.md | README @ccbc5448',
+          '.md | README @0e84d59f',
     },
     gate: null,
   ),

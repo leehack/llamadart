@@ -5521,13 +5521,16 @@ Future<LocalE2eResult> runLocalE2e(
     if (parsed.modelPath == null ||
         env['LLAMADART_DIFFUSERS_SDXS_GGUF']?.trim().isNotEmpty != true ||
         env['LLAMADART_DIFFUSERS_REFERENCE_DIR']?.trim().isNotEmpty != true ||
+        env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty != true ||
+        env['LLAMADART_DIFFUSERS_VPRED_DIR']?.trim().isNotEmpty != true ||
         !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
         stderr:
             'image-local-diffusers requires --model-path <model-pair-root>, '
             '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_SDXS_GGUF and '
-            'LLAMADART_DIFFUSERS_REFERENCE_DIR. See doc/local_diffusers_directories.md.\n',
+            'LLAMADART_DIFFUSERS_REFERENCE_DIR, LLAMADART_DIFFUSERS_NATIVE_RUNTIME and '
+            'LLAMADART_DIFFUSERS_VPRED_DIR. See doc/local_diffusers_directories.md.\n',
       );
     }
   }

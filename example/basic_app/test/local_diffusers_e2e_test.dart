@@ -8,10 +8,16 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
+import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
+import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
 import 'package:test/test.dart';
 
 const _prompt = 'A red fox in autumn leaves, natural light';
 const _sdxsIndex = {
+  'scheduler/scheduler_config.json':
+      '91d57030b1a965f4878c952acaaa84d6956b640697b69fc642a13d3bf83e5e9c',
   'model_index.json':
       '4d18feafb537f185598af080e8894d99a00425e9ab7861d31c832043c68c840c',
   'unet/diffusion_pytorch_model.safetensors':
@@ -22,6 +28,8 @@ const _sdxsIndex = {
       '5cd76eb3ed326974cfd66795384e890742dfdb5a80f5f4e4cb1547d51ec75d86',
 };
 const _sd15Index = {
+  'scheduler/scheduler_config.json':
+      '699cce92eb7c122e2eb7dfdea78e6187fda76a5ed4a8e42319b85610e620e091',
   'model_index.json':
       'e2f6f22e274374010aec30c79eb2d6e53fff4a36ac0225523a92cb2d41a83347',
   'unet/diffusion_pytorch_model.safetensors':
@@ -43,13 +51,93 @@ void main() {
   final sdxsGguf = environment['LLAMADART_DIFFUSERS_SDXS_GGUF'];
   final references = environment['LLAMADART_DIFFUSERS_REFERENCE_DIR'];
   final output = environment['LLAMADART_IMAGE_OUTPUT_DIR'];
+  final runtime = environment['LLAMADART_DIFFUSERS_NATIVE_RUNTIME'];
+  final vPrediction = environment['LLAMADART_DIFFUSERS_VPRED_DIR'];
   final backend = environment['LLAMADART_DIFFUSERS_BACKEND'];
   final missing = [
     models,
     sdxsGguf,
     references,
     output,
+    runtime,
+    vPrediction,
   ].any((s) => s == null || s.isEmpty);
+
+  setUpAll(() async {
+    if (missing) return;
+    final scratch = await Directory.systemTemp.createTemp('diff1219-build-');
+    addTearDown(() => scratch.delete(recursive: true));
+    final result = await Process.run('clang', [
+      '-I$runtime/include',
+      'test/fixtures/local_diffusers_reference.c',
+      '-L$runtime/lib',
+      '-lstable-diffusion',
+      '-Wl,-rpath,$runtime/lib',
+      '-o',
+      '${scratch.path}/diff1219-reference',
+    ]);
+    expect(
+      result.exitCode,
+      0,
+      reason:
+          'Could not build the checked-in direct-C reference fixture:\n'
+          '${result.stdout}${result.stderr}',
+    );
+  });
+
+  test(
+    'rejects the pinned EasyFluff directory and its valid-JSON v-prediction control',
+    () async {
+      const name = 'scheduler/scheduler_config.json';
+      final original = File('$vPrediction/$name');
+      final contents = await original.readAsBytes();
+      expect(
+        sha256.convert(contents).toString(),
+        '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
+      );
+      Future<ImageGenerationEngine> load(String path) =>
+          ImageGenerationEngine.load(
+            ImageGenerationModel.localDiffusersDirectory(path),
+            params: const ImageModelParams(device: ComputeDevice.cpu),
+          );
+      await expectLater(
+        load(vPrediction!),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            contains('Invalid or duplicate-key JSON'),
+          ),
+        ),
+      );
+      final scratch = await Directory.systemTemp.createTemp('diff1219-vpred-');
+      addTearDown(() => scratch.delete(recursive: true));
+      final control = '${scratch.path}/diff1219-easyfluff-json';
+      final clone = await Process.run('cp', ['-cR', vPrediction, control]);
+      expect(clone.exitCode, 0, reason: '${clone.stderr}');
+      final text = utf8.decode(contents);
+      expect('-Infinity'.allMatches(text), hasLength(1));
+      await File(
+        '$control/$name',
+      ).writeAsString(text.replaceFirst('-Infinity', 'null'));
+      await expectLater(
+        load(control),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('scheduler prediction_type'),
+              isNot(contains(control)),
+            ),
+          ),
+        ),
+      );
+    },
+    skip: missing
+        ? 'Run image-local-diffusers with the pinned EasyFluff fixture.'
+        : null,
+  );
 
   for (final (
         family,
@@ -218,6 +306,39 @@ void main() {
                   'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
             );
           }
+          final estimated = await _directoryWeightBytes(root);
+          final native = await _nativeWeightBytes(
+            '$references/diff1219-$dirReference-native-$cDevice.log',
+          );
+          final directoryMargin = estimated - native;
+          // Native logs round each component to two decimals of a MiB.
+          expect(directoryMargin, greaterThanOrEqualTo(0));
+          expect(directoryMargin, lessThan(1 << 20));
+          final metadata = {
+            'estimatedWeightBytes': estimated,
+            'nativeWeightBytes': native,
+            'weightMarginBytes': directoryMargin,
+          };
+          if (family == 'sd15') {
+            final cached = await File(file).length();
+            final singleEstimate =
+                cached -
+                await imageModelF32ConvolutionSavedBytes(
+                  (offset, length) =>
+                      readStableDiffusionFileRange(file, offset, length),
+                  fileBytes: cached,
+                );
+            final singleNative = await _nativeWeightBytes(
+              '$references/diff1219-$fileReference-native-$cDevice.log',
+            );
+            final singleMargin = singleEstimate - singleNative;
+            expect(singleMargin, greaterThanOrEqualTo(0));
+            expect(
+              directoryMargin,
+              lessThanOrEqualTo(singleMargin + (1 << 15)),
+            );
+            metadata['singleFileWeightMarginBytes'] = singleMargin;
+          }
           final receipt = {
             'loadAverage': (load.stdout as String).trim(),
             'settings': {
@@ -235,6 +356,7 @@ void main() {
             'checkpointIdentity': fileSha,
             ...receipts,
             'checkpointComparison': comparison,
+            'weightEstimate': metadata,
             'checkpointWithoutStoredAlphas': ?scheduleControl,
           };
           await File(
@@ -260,6 +382,39 @@ void main() {
       );
     }
   }
+}
+
+Future<int> _directoryWeightBytes(String root) async {
+  final resolved = await resolveLocalDiffusersDirectory(
+    LocalDiffusersModel(root),
+    options: ModelLoadOptions.defaults,
+  );
+  var bytes = resolved.weightBytes;
+  for (final MapEntry(key: role, value: file) in resolved.weightFiles.entries) {
+    bytes -= await imageModelF32ConvolutionSavedBytes(
+      (offset, length) =>
+          readStableDiffusionFileRange(file.path, offset, length),
+      fileBytes: file.size,
+      diffusersRole: role,
+    );
+  }
+  return bytes;
+}
+
+Future<int> _nativeWeightBytes(String path) async {
+  final log = await File(path).readAsString();
+  final weights = RegExp(
+    r'(?:Diffusion model|Conditioner model|VAE) weights: ([0-9.]+) MiB',
+  ).allMatches(log);
+  expect(
+    weights,
+    hasLength(3),
+    reason: 'The direct-C log must report each loaded component.',
+  );
+  return weights.fold<int>(
+    0,
+    (total, match) => total + (double.parse(match[1]!) * (1 << 20)).round(),
+  );
 }
 
 Map<String, num> _difference(Uint8List a, Uint8List b) {
