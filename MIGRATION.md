@@ -2,14 +2,38 @@
 
 This document covers the major breaking upgrade paths.
 
-## Unreleased: Image sampling selectors
+## `0.36.x` -> `0.37.0`: Image APIs, GGUF state, and LiteRT-LM Web
 
-- Fakes that implement `ImageGenerationCapabilities` must provide
-  `supportsCustomSigmas`. Return `false` unless the test covers a session
-  that supports custom schedules.
-- Add `dpmpp2mSde`, `heun`, and `resMultistep` arms to exhaustive switches on
-  `ImageGenerationSampler`. Add `ays` and `beta` arms to exhaustive switches
-  on `ImageGenerationScheduler`.
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.37.0` companions require `llamadart: '>=0.37.0 <0.38.0'`.
+- Add `dpmpp2mSde`, `heun`, and `resMultistep` to exhaustive switches on
+  `ImageGenerationSampler`, and `ays` and `beta` to exhaustive switches on
+  `ImageGenerationScheduler`. Populate new picker entries from the loaded
+  model's `supportedSamplers` and `supportedSchedulers`. An explicit new
+  selector that the runtime or model cannot honor throws
+  `LlamaUnsupportedException`.
+- Fakes implementing `ImageGenerationCapabilities` must provide
+  `supportsCustomSigmas`, `supportsSamplingPreviews`,
+  `supportsLocalDiffusersDirectories`, `supportedSamplers` and
+  `supportedSchedulers`. Use `false` and empty sets when the fake has no
+  matching capability. Fakes implementing `ImageGenerationTask` must add
+  `previews`. Use an empty stream for regular requests.
+- Fakes implementing `LlamaEngineCapabilities` must provide
+  `supportsStateBytesPersistence`. Return `false` when state byte I/O is
+  unavailable. Fakes implementing `LlamaEngine` need that getter plus
+  `stateSaveBytes` and `stateLoadBytes`. Custom backends can opt in via
+  `BackendStateBytesPersistence`.
+- Implementations of `LiteRtLmModelParams` must provide `enableVision`,
+  `enableAudio`, `maxNumImages` and `maxVisionTokensPerImage`. Update
+  `copyWith` overrides to accept these options plus `clearMaxNumImages` and
+  `clearMaxVisionTokensPerImage`. The media settings are for WebGPU.
+- Fakes implementing `LiteRtLmBackend` on Web must add
+  `directMediaInput()`. Return `(vision: false, audio: false)` when the
+  fake has no media encoders.
+- LiteRT-LM Web now throws `LlamaInferenceException` when a turn ends without
+  output and the runtime reports zero processed tokens. Handle it as a
+  failed turn. Upgrade custom module pins from `@litert-lm/core@0.20.0` to
+  `0.21.0` or later to surface the original runtime error.
 
 ## `0.35.x` -> `0.36.0`: Decision models, GPU selection, and LiteRT-LM
 

@@ -139,7 +139,7 @@ excluded runtime from an incomplete build. Text reports linked SwiftPM runtimes 
 and absent runtimes as `NOT INCLUDED`. A failure includes its code and a fix.
 
 ```text
-llamadart 0.36.0 native check: Linux 6.14.0 x64, Dart 3.13.1
+llamadart 0.37.0 native check: Linux 6.14.0 x64, Dart 3.13.1
 Result: 1 of 3 runtimes failed to load.
 
 llama.cpp         OK      v1.2.0-3 expected; backends: cpu, vulkan
