@@ -30,12 +30,59 @@ schedule changes the image relative to the runtime's default schedule at the
 same step count. The test cancels a batch after sampling starts, then checks
 reuse and progress through every step and into decoding.
 
-The native source admits the generic solver families because their image
-templates use the caller's full sigma vector as input to `sample`. SeFi-Image
-still builds a semantic schedule, and PiD requires a reference image. Both
-are refused. This scenario measures only the checkpoints above on macOS
-arm64. Qwen Image 2.1 Turbo qualification remains in
+## Model admission
+
+The custom sigma allowlist is independent of sampler and scheduler
+admission. The image templates pass the first supplied sigma to `add_noise`
+and the vector to the generic solver. `components.cpp:269` delegates initial
+noise to the selected denoiser. `sampling.cpp:40–85` passes the supplied
+vector to the solver and forwards its per-step sigma and target to the
+predictor. `dit.cpp:334–368` uses the selected denoiser for scaling and
+timestep conversion, and passes that timestep to the model. Source paths
+below refer to the pinned upstream revision. [Pinned source](https://github.com/leejet/stable-diffusion.cpp/tree/da52b0f2ccd6310d0466acc3add1402bdde4d3ed/src)
+
+The following 48 families use the supplied schedule for initial noise and
+conditioning. CompVis noise is `latent + sigma * noise` and flow noise is
+`(1 - sigma) * latent + sigma * noise`. These are the implementations in
+`runtime/denoiser.hpp:1266` and `:1359`. Prediction selection and family time
+conversions are in `dgl/models/denoising_parameterization.cpp:53–108,160–175`.
+Source inspection establishes admission. The three real checkpoints above
+establish macOS arm64 parity. Qwen Image 2.1 Turbo remains open in
 [#1070](https://github.com/leehack/llamadart/issues/1070).
+
+| Runtime family names | Initial noise | Native conditioning evidence |
+| --- | --- | --- |
+| SD 1.x, SD 1.x Inpaint, Instruct-Pix2Pix, SD 1.x Tiny UNet, SD 2.x, SD 2.x Inpaint, SD 2.x Tiny UNet, SDXS (512-DS), SDXS (09), SDXL, SDXL Inpaint, SDXL Instruct-Pix2Pix, SDXL (Vega), SDXL (SSD1B) | CompVis, including v/EDM variants | The CompVis log-sigma interpolation or EDM log conversion drives the UNet timestep embedding (`runtime/denoiser.hpp:1225,1304`, `unet.hpp:576,865`). |
+| PixArt | CompVis | The linear-beta training grid drives the AdaLN timestep embedding (`denoising_parameterization.cpp:127`, `pixart.hpp:263,391`). |
+| Chroma, Chroma Radiance, Flex.2, Flux, Flux Control, Flux Fill, Flux.2, Flux.2 klein, Ovis Image, Longcat-Image | Flow | `FluxFlowDenoiser` supplies sigma directly to the shared Flux runner. The Chroma and standard time embeddings both consume it (`denoiser.hpp:1480`, `flux.hpp:1032,1061,1660`). |
+| Flux.3 Image Klein | Flow | Its denoiser inherits the direct sigma mapping. The runner embeds the current timestep and, for flow-map weights, the solver's target sigma (`denoiser.hpp:1493`, `dit.cpp:360,387`, `flux3.hpp:163,282`). |
+| Krea2, Lens | Flow | Both use the direct Flux sigma mapping with their own embeddings (`krea2.hpp:657,797`, `lens.hpp:90,423`). |
+| Anima, Boogu Image | Flow | The parameterization divides the flow timestep by 1000 before the runner embeds it (`denoising_parameterization.cpp:162–166`, `anima.hpp:518,731`, `boogu.hpp:164,833`). |
+| Ernie Image | Flow | The flow timestep feeds the sinusoidal embedding and AdaLN modulation (`ernie_image.hpp:353,454`). |
+| Fibo-2.0 | Flow | The current timestep feeds the noise refiner and image transformer. Reference tokens use their own clean embedding (`fibo2.hpp:313–318,396`). |
+| HiDream O1 | Flow | The model embeds the reversed normalized timestep (`denoising_parameterization.cpp:168`, `hidream_o1.hpp:202,399,458`). |
+| Ideogram 4, Ideogram 4.6 | Flow | Each version embeds its reversed timestep, using the normalized form for 4.6 (`denoising_parameterization.cpp:168–172`, `ideogram4.hpp:345–365,475,634`). |
+| Iris-3B | Flow | Its pixel template and runner use the supplied noise level and embed the current timestep via the pixel-DiT time embedder (`image_pixel.dgl:41,57–58`, `iris.hpp:347,409–417`). |
+| LLaDA-Image | Flow | The text-to-image runner sends the current timestep into its timestep embedder (`llada_image.hpp:198,526–529`). |
+| Mage Flow | Flow | The runner derives the embedding from the supplied timestep at the checkpoint's trained BF16 precision (`mage_flow.hpp:29–38,130,157`). |
+| Ming-Image | Flow | Its custom shift affects generated schedules. Explicit sigmas use inherited flow noise and the reversed timestep embedding (`denoiser.hpp:1374–1411`, `denoising_parameterization.cpp:171`, `ming_image.hpp:51,106`). |
+| MOSS-Image | Flow | The runner forms sine and cosine features from the current timestep and uses them in model modulation (`moss_image.hpp:201–203,307–325`). |
+| Nucleus-Image | Flow | The current flow timestep drives the model's time embedding (`nucleus_image.hpp:362,406,476`). |
+| P-H3-Image | Flow | Family detection requires the audio projection and the single-frame VAE. With audio channels, the runner accepts only a single output head. It derives current and optional endpoint conditioning from the supplied sigmas, with sinusoidal embeddings or interpolated AdaLN curves (`model_loader.cpp:614–625`, `generation.cpp:94–104`, `minimax_h3.hpp:108–122,887–910,1478–1519,1590–1601`). |
+| Qwen Image, Qwen Image Layered | Flow | The shared runner embeds the current timestep for the generated image tokens, including when the layered template is selected (`image_layered.dgl:33–46`, `qwen_image.hpp:116,463,720`). |
+| Qwen Image 2.1 | Flow | The distinct 2.1 runner also embeds the current timestep (`qwen_image_2_1.hpp:326–327,557`). |
+| SD3.x | Flow | The MMDiT runner consumes the supplied flow timestep in its timestep embedder (`mmdit.hpp:275,915,1008`). |
+| Z-Image, Z-Image L2P | Flow | The runners embed the reversed flow timestep (`denoising_parameterization.cpp:171–172`, `z_image.hpp:847,1127`, `z_image_l2p.hpp:141,221`). |
+
+| Refused family | Reason in the pinned runtime |
+| --- | --- |
+| MiniT2I | Initial noise is always `noise * 2` (`denoiser.hpp:1624–1630`). |
+| SenseNova U1.5 | Initial noise scaling uses image size alone (`denoiser.hpp:1688–1697`). |
+| MiniMax-H3-Image | Its six-head PDD bank chooses weights by snapping the current and target sigmas to a seven-point grid (`minimax_h3.hpp:121,743–761,803–808`). |
+| SeFi-Image | The supplied vector controls texture sampling while a separate semantic schedule is generated (`image_sefi.dgl:54–60`). |
+| PiD | Its native image path requires a reference image (`generation_image.cpp:237–241`). |
+
+Web, video, upscaler and unrecognized families are also excluded.
 
 ## macOS arm64 results
 

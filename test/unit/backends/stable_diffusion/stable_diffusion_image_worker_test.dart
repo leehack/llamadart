@@ -228,17 +228,18 @@ void main() {
   });
 
   test('worker advertises and enforces custom sigma families', () async {
-    for (final family in [
-      'SD 1.x',
-      'SD 2.x',
-      'SDXS (512-DS)',
-      'Qwen Image 2.1',
-      'MiniT2I',
-      'SenseNova U1.5',
-      'MiniMax-H3-Image',
-      'SeFi-Image',
-      'PiD',
-      '',
+    for (final (family, supported) in [
+      ('SD 1.x', true),
+      ('SD 2.x', true),
+      ('SDXS (512-DS)', true),
+      ('P-H3-Image', true),
+      ('Qwen Image 2.1', true),
+      ('MiniT2I', false),
+      ('SenseNova U1.5', false),
+      ('MiniMax-H3-Image', false),
+      ('SeFi-Image', false),
+      ('PiD', false),
+      ('', false),
     ]) {
       final runtime = FakeStableDiffusionRuntime()..modelVersion = family;
       addTearDown(runtime.close);
@@ -247,7 +248,6 @@ void main() {
         resolveCalls: runtime.resolver,
       );
       addTearDown(worker.dispose);
-      final supported = !{'SeFi-Image', 'PiD', ''}.contains(family);
       expect(worker.supportsCustomSigmas, supported, reason: family);
       final generation = worker.generate(
         _request(sigmas: [2, 0.1, 0]),
@@ -262,16 +262,65 @@ void main() {
         );
       }
       await runtime.flush();
+      final calls = runtime.calls('worker');
+      expect(calls.contains('sd_dart_generate_image_v2+held'), supported);
       expect(
-        runtime
-            .calls('worker')
-            .where((call) => call.startsWith('sd_opt_set_floats')),
+        calls.where((call) => call.startsWith('sd_opt_set_floats')),
         supported
             ? ['sd_opt_set_floats:sample.sigmas:[2.0, 0.10000000149011612, 0.0]']
             : isEmpty,
       );
     }
   });
+
+  test(
+    'worker reports no custom sigma capability without the setter',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..modelVersion = 'SD 1.x'
+        ..hideSigmaSetter();
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(worker.supportsCustomSigmas, isFalse);
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+    },
+  );
+
+  test(
+    'worker refuses custom sigmas before generation without the setter',
+    () async {
+      for (final workerOnly in [false, true]) {
+        final runtime = FakeStableDiffusionRuntime()
+          ..modelVersion = 'SD 1.x'
+          ..hideSigmaSetter(workerOnly: workerOnly);
+        addTearDown(runtime.close);
+        final worker = await StableDiffusionImageWorker.start(
+          _config,
+          resolveCalls: runtime.resolver,
+        );
+        addTearDown(worker.dispose);
+        await expectLater(
+          worker.generate(_request(sigmas: [2, 0.75, 0]), (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(workerOnly ? 'sd_opt_set_floats' : 'Custom sigmas'),
+            ),
+          ),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains('sd_dart_generate_image_v2+held')),
+        );
+      }
+    },
+  );
 
   test('worker discards output after a custom sigma family changes', () async {
     final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SD 1.x';
@@ -285,28 +334,35 @@ void main() {
     runtime.modelVersion = 'SD 2.x';
     expect(await worker.generate(request, (_, _) {}), hasLength(1));
     await runtime.flush();
-    runtime.clearCalls();
-
-    runtime.modelVersion = 'SeFi-Image';
-    await expectLater(
-      worker.generate(request, (_, _) {}),
-      throwsA(
-        isA<LlamaUnsupportedException>().having(
-          (error) => error.message,
-          'message',
-          allOf(contains('Custom sigmas'), contains('SeFi-Image')),
+    for (final family in [
+      'SeFi-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+      'MiniMax-H3-Image',
+    ]) {
+      runtime.clearCalls();
+      runtime.modelVersion = family;
+      await expectLater(
+        worker.generate(request, (_, _) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('Custom sigmas'), contains(family)),
+          ),
         ),
-      ),
-    );
-    await runtime.flush();
-    expect(
-      runtime.calls('worker'),
-      containsAllInOrder([
-        'sd_dart_generate_image_v2+held',
-        'sd_get_model_version_name+held',
-        'sd_result_free+held',
-      ]),
-    );
+      );
+      await runtime.flush();
+      expect(
+        runtime.calls('worker'),
+        containsAllInOrder([
+          'sd_dart_generate_image_v2+held',
+          'sd_get_model_version_name+held',
+          'sd_result_free+held',
+        ]),
+        reason: family,
+      );
+    }
     expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
   });
 

@@ -95,8 +95,9 @@ and platform qualification is tracked in [#1232](https://github.com/leehack/llam
 
 [Custom sigma schedules](../guides/image-generation-settings#custom-sigma-schedules)
 are available for native text-to-image on eligible model families. Check
-`supportsCustomSigmas` after load. Web, SeFi-Image, PiD, and unknown families
-throw `LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the
+`supportsCustomSigmas` after load. Web, SeFi-Image, PiD, MiniT2I, SenseNova
+U1.5, MiniMax-H3-Image, and unknown families throw
+`LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the
 pinned `sd-cli` on macOS arm64 CPU and Metal.
 
 [Sampling previews](../guides/image-generation-advanced#sampling-previews)

@@ -98,6 +98,8 @@ After loading a native model, check
 levels. The list has 2 to 151 finite values in `[0, 100000]` and must decrease
 strictly to zero at float32 precision. Sampling takes one step per transition.
 Choose levels appropriate to the checkpoint's noise parameterization.
+Values far above the model's own range are accepted and can yield a blank or
+unusable image, as with `sd-cli`.
 
 ```dart
 final request = CustomSigmaImageGenerationRequest(
@@ -118,8 +120,9 @@ Qualification of that checkpoint is tracked in
 Custom schedules are for text-to-image generation with one sampling pass.
 The request takes no `steps`, `scheduler`, `flowShift`, editing, hires fix,
 tiling, seamless textures, previews, ControlNet, LoRA, or reference options.
-Web, SeFi-Image, PiD and families outside the native allowlist throw
-`LlamaUnsupportedException`. If a checkpoint refresh switches to an excluded
+Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and other
+families outside the native allowlist throw `LlamaUnsupportedException`.
+If a checkpoint refresh switches to an excluded
 family during generation, the task fails with the same exception and the
 worker discards the images. Load a new engine when changing families.
 

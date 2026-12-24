@@ -76,10 +76,26 @@ void main() {
       'Future family',
       '',
     };
+    const partialSigmaSupport = {
+      'MiniMax-H3-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+    };
     expect(
       {...families, 'SVD', 'ESRGAN'}.where(supportsImageCustomSigmasForModel),
-      unorderedEquals(genericSamplers),
+      unorderedEquals(genericSamplers.difference(partialSigmaSupport)),
     );
+    for (final family in partialSigmaSupport) {
+      expect(
+        supportedImageSamplersForModel(family),
+        contains(ImageGenerationSampler.heun),
+      );
+      expect(
+        supportsImageCustomSigmasForModel(family),
+        isFalse,
+        reason: family,
+      );
+    }
     for (final (sampler, expected) in [
       (ImageGenerationSampler.dpmpp2mSde, sde),
       (ImageGenerationSampler.heun, genericSamplers),

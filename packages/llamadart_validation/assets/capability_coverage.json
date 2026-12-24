@@ -1119,7 +1119,7 @@
       "exemption": {
         "id": "image-custom-sigmas",
         "issue": "https://github.com/leehack/llamadart/issues/1070",
-        "reason": "Request, worker and Web tests cover float32 validation, option transport, version skew and refusals. The local-only image-custom-sigmas scenario compares SDXS, SD Turbo and SD 1.5 with the pinned sd-cli on macOS arm64 CPU and Metal. A versioned validation-pack case and Qwen Image 2.1 Turbo qualification remain open."
+        "reason": "Request, worker and Web tests cover float32 validation, option transport, a missing float-array export and refusals of Web, unknown families, SeFi-Image, PiD, MiniT2I, SenseNova U1.5 and MiniMax-H3-Image. The local-only image-custom-sigmas scenario compares SDXS, SD Turbo and SD 1.5 with the pinned sd-cli on macOS arm64 CPU and Metal. A versioned validation-pack case and Qwen Image 2.1 Turbo qualification remain open."
       }
     },
     {

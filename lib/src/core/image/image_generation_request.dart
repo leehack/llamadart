@@ -105,6 +105,9 @@ class ImageGenerationRequest {
 /// Supply noise levels for the loaded model’s parameterization. The list
 /// must be strictly decreasing at float32 precision and end in zero.
 /// Sampling takes [sigmas] length minus one steps.
+///
+/// Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and
+/// unrecognized families throw [LlamaUnsupportedException].
 final class CustomSigmaImageGenerationRequest extends ImageGenerationRequest {
   /// Fewest noise levels, for one sampling step.
   static const int minLength = 2;
@@ -548,9 +551,63 @@ const _genericSamplingModelVersions = {
   'Z-Image L2P',
 };
 
-/// Whether the pinned image template uses custom sigmas for sampling.
+// A family must use the supplied schedule for initializing noise and for
+// conditioning the model throughout sampling. Sampler support alone is
+// insufficient. See doc/image_custom_sigmas.md for the pinned source trace.
+const _customSigmaModelVersions = {
+  'Anima',
+  'Boogu Image',
+  'Chroma',
+  'Chroma Radiance',
+  'Ernie Image',
+  'Fibo-2.0',
+  'Flex.2',
+  'Flux',
+  'Flux Control',
+  'Flux Fill',
+  'Flux.2',
+  'Flux.2 klein',
+  'Flux.3 Image Klein',
+  'HiDream O1',
+  'Ideogram 4',
+  'Ideogram 4.6',
+  'Instruct-Pix2Pix',
+  'Iris-3B',
+  'Krea2',
+  'LLaDA-Image',
+  'Lens',
+  'Longcat-Image',
+  'MOSS-Image',
+  'Mage Flow',
+  'Ming-Image',
+  'Nucleus-Image',
+  'Ovis Image',
+  'P-H3-Image',
+  'PixArt',
+  'Qwen Image',
+  'Qwen Image 2.1',
+  'Qwen Image Layered',
+  'SD 1.x',
+  'SD 1.x Inpaint',
+  'SD 1.x Tiny UNet',
+  'SD 2.x',
+  'SD 2.x Inpaint',
+  'SD 2.x Tiny UNet',
+  'SD3.x',
+  'SDXL',
+  'SDXL (SSD1B)',
+  'SDXL (Vega)',
+  'SDXL Inpaint',
+  'SDXL Instruct-Pix2Pix',
+  'SDXS (09)',
+  'SDXS (512-DS)',
+  'Z-Image',
+  'Z-Image L2P',
+};
+
+/// Whether the pinned model applies custom sigmas to noise and sampling.
 bool supportsImageCustomSigmasForModel(String version) =>
-    _genericSamplingModelVersions.contains(version);
+    _customSigmaModelVersions.contains(version);
 
 /// Refuses a custom schedule on a session that cannot honor it.
 void validateImageCustomSigmas(

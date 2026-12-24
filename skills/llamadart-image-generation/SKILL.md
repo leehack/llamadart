@@ -249,7 +249,7 @@ description: >-
   AYS requires SD 1.x (including SDXS 512-DS) or SDXL and native v0.5.0-1 or later. Web refuses all five with `LlamaUnsupportedException`.
 - Check the loaded engine's `supportsCustomSigmas` before using `CustomSigmaImageGenerationRequest` for native text-to-image.
   Supply 2–151 finite levels in [0, 100000] decreasing to 0 at float32 precision. The list gives `length - 1` steps and cannot be combined with a scheduler, flow shift, editing, hires fix, tiling, seamless axes, previews, ControlNet, LoRA or references.
-  Web, SeFi-Image, PiD and unrecognized families refuse custom sigmas with `LlamaUnsupportedException`.
+  Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and unrecognized families refuse custom sigmas with `LlamaUnsupportedException`.
 - `TiledImageGenerationRequest(vaeTiling: ImageVaeTiling(), prompt: ...)` decodes in overlapping tiles (output
   pixels, multiples of 64 from 64 to 2048, default 256; `overlap` 0 to 0.5,
   default 0.5) to cut the decoder's peak memory for large images or full
