@@ -59,21 +59,17 @@ interface does not establish backend/model support; read `await engine.capabilit
   Redistribute the notices in `.dart_tool/llamadart/licenses/openvino/`.
   Dart NPU selection and hardware qualification are pending #2554.
 
-- For an opt-in native artifact check, use
-  `dart run llamadart:doctor_native --runtime llama_cpp --json`, or explicitly
-  choose `litert_lm` / `stable_diffusion`. It opens local manifest declarations
-  (or, for undeclared macOS LiteRT-LM, the build hook cache the runtime loads,
-  reported as `target_source: build_hook_cache`) in an isolated child and
-  checks selected symbols/static ABI markers. Native
-  constructors can run; no engine/model/device probe is started. Result codes
-  are fixed and raw child output is discarded. Exit 0 means a report, including
-  failed checks. Keep loaded release identity, emitted app assets, production
-  loader behavior, GPU and inference unknown/unchecked; no path or expected pin
-  proves the loaded release. This source-CLI check does not validate Flutter
-  apps, devices or browsers. The default collector remains metadata-only.
-  It requires regular local manifest/IPC files and refuses their symlinks or
-  special files. Its 30-second coordinator budget has a three-second cleanup
-  reserve; arbitrary stalled filesystem operations remain outside the contract.
+- Use `dart run llamadart:doctor --check [--runtime llama_cpp] [--json]` to
+  open locally declared files in separate processes and inspect selected
+  symbols and build identity. `litert_lm` and `stable_diffusion` are the other
+  runtime names. Undeclared macOS LiteRT-LM can use the build hook cache.
+  Text shows OK, FAILED with a fix, NOT INCLUDED, or IN APP. JSON groups tips
+  by code. The check stops at native loading and omits raw loader output.
+  Exit 0 means checks passed, 2 means a report with a failed check, 1 means no
+  report, and 64 means invalid arguments. The all-runtime check treats
+  undeclared optional image assets as informational. On macOS/Linux,
+  Ctrl-C and SIGTERM stop the active check. `doctor_native` exits 0 for a report.
+  The default doctor and public collector remain metadata-only.
 
 - In custom backends and fakes, declare URL-load callbacks as
   `void Function(double progress)? onProgress` (0.14+), including

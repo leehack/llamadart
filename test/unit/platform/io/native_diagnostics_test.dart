@@ -43,6 +43,12 @@ void main() {
         ),
         isTrue,
       );
+      for (final entry in [
+        root.resolve('bin/doctor.dart'),
+        config.resolve('pub/bin/llamadart/doctor.dart-3.13.1.snapshot'),
+      ]) {
+        expect(isNativeDiagnosticCliInvocation(entry, config, helper), isTrue);
+      }
       expect(
         isNativeDiagnosticCliInvocation(
           config.resolve(
@@ -99,6 +105,7 @@ void main() {
         );
       }
       for (final file in [
+        'bin/doctor.dart',
         'bin/doctor_native.dart',
         'lib/src/platform/io/native_diagnostics.dart',
       ]) {
@@ -147,7 +154,7 @@ void main() {
       );
       for (final entry in [
         ['relative', 'secret'],
-        ['process'],
+        ['process', 'extra'],
         ['absolute', 'relative/path'],
         ['absolute', '/a', 'extra'],
       ]) {
@@ -253,6 +260,93 @@ void main() {
     );
   }
 
+  test(
+    'manifest inventories core companions and backend modules without loading them',
+    () {
+      const prefix = 'package:llamadart/';
+      const vc = ['vcruntime140', 'vcruntime140_1', 'msvcp140'];
+      const core = ['ggml-base', 'ggml'];
+      const postPrimary = ['llama-common', 'mtmd'];
+      for (final abi in ['windows_x64', 'linux_x64']) {
+        final windows = abi.startsWith('windows');
+        final names = [
+          'llamadart',
+          if (windows) 'llamadart_wrapper',
+          if (windows) ...vc,
+          if (windows) 'vcomp140',
+          ...core,
+          ...postPrimary,
+          'ggml-cpu',
+          'ggml-vulkan',
+        ];
+        final target = parseNativeDiagnosticManifest(
+          manifest({
+            for (final name in names)
+              '$prefix$name': ['absolute', File(name).absolute.path],
+          }, abi: abi),
+          abi,
+          'llama_cpp',
+        )!;
+        expect(
+          target.companions.map((file) => File(file).uri.pathSegments.last),
+          [
+            if (windows) ...vc,
+            if (windows) 'vcomp140',
+            ...core,
+            if (!windows) ...postPrimary,
+          ],
+        );
+        expect(
+          target.wrapperCompanions.map(
+            (file) => File(file).uri.pathSegments.last,
+          ),
+          windows ? postPrimary : isEmpty,
+        );
+        expect(target.backends, ['cpu', 'vulkan']);
+        expect(
+          isNativeDiagnosticDetails({
+            'emitted_assets': {
+              'core': target.files.keys.toList(),
+              'backends': target.backends,
+              'missing_files': [if (windows) 'vcomp140'],
+            },
+          }),
+          isTrue,
+        );
+      }
+
+      final liteRt = parseNativeDiagnosticManifest(
+        manifest({
+          for (final name in [
+            'litert_lm_LiteRtLm',
+            'litert_lm_dxcompiler',
+            'litert_lm_dxil',
+            'vcruntime140',
+          ])
+            '$prefix$name': ['absolute', File(name).absolute.path],
+        }, abi: 'windows_x64'),
+        'windows_x64',
+        'litert_lm',
+      )!;
+      expect(
+        liteRt.companions.map((file) => File(file).uri.pathSegments.last),
+        ['vcruntime140', 'litert_lm_dxil', 'litert_lm_dxcompiler'],
+      );
+    },
+  );
+
+  test('SwiftPM process declarations are observed without a file load', () {
+    final target = parseNativeDiagnosticManifest(
+      manifest({
+        id: ['process'],
+      }),
+      'macos_arm64',
+      'llama_cpp',
+    );
+    expect(target?.linkedInProcess, isTrue);
+    expect(target?.companions, isEmpty);
+  });
+
   test('text report names the checked target source', () {
     final manifestProbe = nativeDiagnosticObservation(
       'litert_lm',
@@ -328,7 +422,7 @@ void main() {
       );
     });
     tearDown(() => dir.delete(recursive: true));
-    Future<Map<String, Object>> run(
+    Future<Map<String, Object?>> run(
       String mode, {
       String runtime = 'llama_cpp',
       Duration timeout = const Duration(seconds: 10),
@@ -384,6 +478,14 @@ void main() {
       'oversized',
       'duplicate',
       'extra',
+      'unsafe-dependency',
+      'unsafe-identity',
+      'unsafe-os-error',
+      'unsafe-version',
+      'unsafe-core',
+      'unsafe-backends',
+      'unsafe-missing-files',
+      'non-admitted',
       'wrong-nonce',
       'wrong-runtime',
       'inconsistent',
@@ -392,11 +494,42 @@ void main() {
     ]) {
       test('rejects $mode without exposing child-controlled strings', () async {
         final result = await run(mode);
-        expect(result['code'], 'CHILD_PROTOCOL_INVALID');
+        expect(
+          result['code'],
+          (mode == 'extra' || mode.startsWith('unsafe-'))
+              ? 'CHILD_FAILED'
+              : 'CHILD_PROTOCOL_INVALID',
+        );
+        expect(jsonEncode(result), isNot(contains('username_canary')));
         expect(jsonEncode(result), isNot(contains('PRIVATE')));
         expect(jsonEncode(result), isNot(contains('private-user')));
       });
     }
+    test(
+      'reports an unavailable temp root separately from an invalid CLI host',
+      () async {
+        final result = await IOOverrides.runZoned(
+          () => run('success'),
+          getSystemTempDirectory: () =>
+              Directory('${dir.path}/private-missing'),
+        );
+        expect(result['code'], 'PROBE_TEMP_UNAVAILABLE');
+        expect(jsonEncode(result), isNot(contains('private-missing')));
+      },
+    );
+    test('an already cancelled check never starts a child', () async {
+      final cancellation = Completer<void>()..complete();
+      await expectLater(
+        runNativeDiagnostic(
+          'llama_cpp',
+          packageConfig: config,
+          childScript: childScript,
+          cancellation: cancellation,
+          start: (_, _) => fail('Started a child after cancellation'),
+        ),
+        throwsA(isA<NativeDiagnosticInterrupted>()),
+      );
+    });
     test('reports child failure with only the last fixed phase', () async {
       expect((await run('fail'))['phase'], 'declaration');
       final result = await run('phase-fail');
@@ -415,11 +548,41 @@ void main() {
       expect(result['code'], 'PROBE_TIMEOUT');
       expect(privateTemp.listSync(), isEmpty);
     });
+    test('keeps sibling results after child failure and timeout', () async {
+      final privateTemp = Directory.systemTemp.createTempSync(
+        'diagnostic_batch_',
+      );
+      addTearDown(() => privateTemp.deleteSync(recursive: true));
+      final results = await IOOverrides.runZoned(
+        () => runAllNativeDiagnostics(
+          check: (runtime) => switch (runtime) {
+            'llama_cpp' => run('phase-fail'),
+            'litert_lm' => run(
+              'hang',
+              runtime: runtime,
+              timeout: const Duration(milliseconds: 350),
+            ),
+            _ => run('stable-diffusion-success', runtime: runtime),
+          },
+        ),
+        getSystemTempDirectory: () => privateTemp,
+      );
+      expect(
+        results.map((value) => value['runtime']),
+        nativeDiagnosticRuntimes.toList(),
+      );
+      expect(results.map((value) => value['code']), [
+        'CHILD_FAILED',
+        'PROBE_TIMEOUT',
+        'SURFACE_OBSERVED',
+      ]);
+      expect(privateTemp.listSync(), isEmpty);
+    });
     test(
       'absence is metadata-only; regular declarations are parsed in the child',
       () async {
         var starts = 0;
-        Future<Map<String, Object>> check() => runNativeDiagnostic(
+        Future<Map<String, Object?>> check() => runNativeDiagnostic(
           'llama_cpp',
           packageConfig: config,
           childScript: realChild,

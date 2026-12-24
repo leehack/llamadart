@@ -22,12 +22,9 @@ outcomes. They add no model/backend capability; see [task ownership](../guides/g
 
 ## At a glance
 
-Desktop source-CLI diagnostics can opt into
-`dart run llamadart:doctor_native --runtime llama_cpp --json` (or
-`litert_lm` / `stable_diffusion`) to check a declared artifact in an isolated
-process. It checks selected symbols/static ABI markers, without device or model
-initialization. This adds no runtime/platform/model capability: production loader
-behavior, loaded release identity, emitted app assets and GPU/inference remain
+Run `dart run llamadart:doctor --check` on desktop to check local native
+assets, selected symbols and build identity in an isolated process per runtime.
+GPU, model, inference, production app loading and exact loaded release remain
 unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
 
 | Platform | GGUF backends | LiteRT-LM backends | Minimum OS | Speech to text | Text to speech | Decision models | Image generation (Preview) | Status |
