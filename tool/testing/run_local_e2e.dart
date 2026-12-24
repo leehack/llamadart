@@ -2005,6 +2005,36 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-local-diffusers',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify local SDXS 512-DS and SD 1.5 directories against direct-C '
+          'and single-file controls on macOS arm64 CPU and Metal.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/local_diffusers_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_DIFFUSERS_MODELS': context.modelPath!,
+            'LLAMADART_DIFFUSERS_BACKEND': context.backend,
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                '${context.projectRoot}/build/image-local-diffusers',
+          },
+          description:
+              'Public Diffusers directory and single-file pixel comparisons',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5485,6 +5515,21 @@ Future<LocalE2eResult> runLocalE2e(
       64,
       stderr: '--model-path <sdxs.gguf> is required for ${scenario.name}.\n',
     );
+  }
+  if (scenario.name == 'image-local-diffusers') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        env['LLAMADART_DIFFUSERS_SDXS_GGUF']?.trim().isNotEmpty != true ||
+        env['LLAMADART_DIFFUSERS_REFERENCE_DIR']?.trim().isNotEmpty != true ||
+        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'image-local-diffusers requires --model-path <model-pair-root>, '
+            '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_SDXS_GGUF and '
+            'LLAMADART_DIFFUSERS_REFERENCE_DIR. See doc/local_diffusers_directories.md.\n',
+      );
+    }
   }
   if (scenario.name == 'image-upscaling') {
     if (parsed.modelPath == null) {

@@ -79,8 +79,9 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
 
 - The bridge downloads each `ModelSource.url` or `ModelSource.huggingFace`
   file into the browser's private storage (OPFS) once; a reload reads it back.
-  Local paths, local checkpoint sets and download options other than
-  `cancelToken` throw `LlamaUnsupportedException` before anything downloads.
+  Local paths, local checkpoint sets, local Diffusers directories and download
+  options other than `cancelToken` throw `LlamaUnsupportedException` before model
+  downloads. Diffusers directories are refused before probing the bridge.
 - The core loads one checkpoint and optionally a tiny autoencoder (TAESD).
   Full-VAE checkpoints require bridge assets `v0.1.100+` that report strict
   boolean `true` on both `LlamaWebGpuImageBridge.supportsFullVaeDecode` and
@@ -194,7 +195,7 @@ model formats; leave `ModelSource.format` unset for image files.
 | Safetensors file (`.safetensors`) | Direct loading; automatic role detection from tensor names and shapes | Complete SD-Turbo F16 and existing SDXL-Lightning/VAE/TAESD recipes; see the bounded checks below |
 | PyTorch checkpoint (`.ckpt`, `.pth`, `.pt`) | Explicit role required; forwarded to the native loader | Selected complete SD-Turbo tensor-only ZIP/nested ZIP/legacy checkpoints pass on macOS CPU; arbitrary layouts remain unqualified ([#1218](https://github.com/leehack/llamadart/issues/1218)) |
 | Separate component files | Each file resolves independently and gets a role; GGUF and Safetensors can be mixed | Supply the matching diffusion weights, encoders and decoder from the [preset index](../examples/basic-app#image-generation-presets) |
-| Diffusers component directory or repository | No public Diffusers pipeline/repository ingestion | Pass compatible component files individually; this does not describe the separate complete-checkpoint index recipe |
+| Local Diffusers component directory | `ImageGenerationModel.localDiffusersDirectory` | SD 1.x and SDXS 512-DS on macOS arm64 CPU or Metal using unsharded canonical Safetensors weights. See [local Diffusers directories](./image-generation-advanced#local-diffusers-directories). |
 | Complete Safetensors checkpoint index and shards | Opt in with `ImageGenerationModel.localSafetensorsSet` | Bounded SD-Turbo F16/F32 tensor recipe, macOS CPU, owned verified cache and whole-set accounting; no automatic remote shard fetch. See [local checkpoint sets](./image-generation-advanced#local-checkpoint-sets) |
 
 GGUF magic bytes and Safetensors headers drive role detection, not their
@@ -253,9 +254,11 @@ policy still serves SDXS Metal decoding. See the
 
 A format being loadable is not the same as it being qualified. Each row keeps
 the container, role selection, layout, architecture, dtype and platform apart.
-Everything qualified below is one recipe: SD-Turbo F16/F32 tensors with the
-embedded full VAE, 128-square, one step, macOS arm64 CPU, compared with a
-separate direct-C reference ([checks](../maintainers/feature-validation#full-checkpoint-container-checks)).
+The complete-checkpoint comparisons use SD-Turbo F16/F32 tensors with its
+embedded full VAE, 128×128 at one step on macOS arm64 CPU
+([checks](../maintainers/feature-validation#full-checkpoint-container-checks)).
+Local Diffusers directories have separate SD 1.5 and SDXS 512-DS comparisons
+at 512×512 on macOS arm64 CPU and Metal.
 
 | Container | Role selection | Layout | Qualified here | Not qualified |
 | --- | --- | --- | --- | --- |
@@ -263,7 +266,7 @@ separate direct-C reference ([checks](../maintainers/feature-validation#full-che
 | Safetensors file | Automatic or explicit | Complete checkpoint, or component files | Same 1,323 SD-Turbo tensors | Other architectures and dtypes; FP8 has its own Metal rules above |
 | PyTorch legacy `.pth`, ZIP `.pt`, nested `state_dict` ZIP `.ckpt` | Explicit only | Tensor-only state dictionary | Same SD-Turbo tensors, including a >2-GiB legacy file | Other layouts and architectures; whole modules, TorchScript, legacy TAR and arbitrary pickle callables |
 | Safetensors index and 1..16 shards | `ImageGenerationModel.localSafetensorsSet` | Contiguous `model-0000N-of-000NN.safetensors`, 3 GiB cap | SD-Turbo F16/F32 fingerprint, since core 0.16.5 | Other fingerprints and platforms; remote shard fetch |
-| Diffusers directory or repository | None | None | Nothing | No public ingestion; pass component files |
+| Local Diffusers directory | `ImageGenerationModel.localDiffusersDirectory` | `model_index.json` and three canonical unsharded Safetensors components | SD 1.5 and SDXS 512-DS, macOS arm64 CPU and Metal | Remote repositories, sharded or variant-only components, other families and platforms |
 
 - The >2-GiB legacy checkpoint reader repair is stable-diffusion-native
   `v0.3.0`, shipped in core 0.16.0 and later. The earlier ZIP timeout's cause

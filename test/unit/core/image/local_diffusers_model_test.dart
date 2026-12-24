@@ -1,0 +1,87 @@
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
+import 'package:test/test.dart';
+
+void main() {
+  const names = [
+    'model_index.json',
+    'unet/diffusion_pytorch_model.safetensors',
+    'vae/diffusion_pytorch_model.safetensors',
+    'text_encoder/model.safetensors',
+  ];
+  final manifest = {for (final name in names) name: 'a' * 64};
+
+  test('constructs without IO and retains the original source', () {
+    final model = ImageGenerationModel.localDiffusersDirectory(
+      '/missing/model',
+    );
+    expect(model.source.path, '/missing/model');
+    expect(model.role, ImageModelRole.checkpoint);
+    expect(model.components, isEmpty);
+    expect(model.loras, isEmpty);
+  });
+
+  test('copies, normalizes and freezes the four per-file identities', () {
+    final supplied = {for (final name in names) name: 'A' * 64};
+    final model =
+        ImageGenerationModel.localDiffusersDirectory(
+              '/missing/model',
+              sha256: supplied,
+            )
+            as LocalDiffusersModel;
+    supplied.clear();
+    expect(model.sha256, manifest);
+    expect(() => model.sha256!.clear(), throwsUnsupportedError);
+  });
+
+  test('rejects invalid local paths and identities without echoing input', () {
+    final refusal = throwsA(
+      isA<LlamaArgumentException>().having(
+        (error) => error.toString(),
+        'redacted exception',
+        isNot(contains('sensitive')),
+      ),
+    );
+    for (final path in [
+      '',
+      '   ',
+      'https://example.org/sensitive',
+      'hf://sensitive',
+      '/sensitive\u0000',
+    ]) {
+      expect(() => ImageGenerationModel.localDiffusersDirectory(path), refusal);
+    }
+    for (final digest in ['sensitive', 'g' * 64, '${'a' * 64}\n']) {
+      expect(
+        () => ImageGenerationModel.localDiffusersDirectory(
+          '/sensitive',
+          sha256: {...manifest, names.first: digest},
+        ),
+        refusal,
+      );
+    }
+    for (final key in [
+      '../sensitive',
+      'unet\\sensitive',
+      'unet%2Fsensitive',
+      'sensitive',
+    ]) {
+      expect(
+        () => ImageGenerationModel.localDiffusersDirectory(
+          '/sensitive',
+          sha256: {...manifest}
+            ..remove(names.first)
+            ..[key] = 'a' * 64,
+        ),
+        refusal,
+      );
+    }
+    expect(
+      () => ImageGenerationModel.localDiffusersDirectory(
+        '/sensitive',
+        sha256: {},
+      ),
+      refusal,
+    );
+  });
+}

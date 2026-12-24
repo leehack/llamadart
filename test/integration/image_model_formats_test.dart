@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 
 import '../support/fake_stable_diffusion_runtime.dart';
 import '../support/image_model_headers.dart';
+import '../support/local_diffusers_fixture.dart';
 import '../support/native_image_file_resolution.dart';
 
 // Header fixtures exercise real file resolution and the worker's native
@@ -250,6 +251,269 @@ void main() {
     );
   });
 
+  test('a Diffusers directory reaches native model_path once', () async {
+    await writeDiffusersFixture(directory);
+    driver
+      ..operatingSystemOverride = 'macos'
+      ..runtimeCommit = 'da52b0f';
+    runtime.modelVersion = 'SD 1.x';
+    final model = ImageGenerationModel.localDiffusersDirectory(directory.path);
+    expect(
+      (await ImageGenerationEngine.checkRuntime())
+          .supportsLocalDiffusersDirectories,
+      isFalse,
+    );
+    final engine = await load(model);
+    expect(engine.roles, {ImageModelRole.checkpoint: model.source});
+    expect(runtime.loadedFiles, {
+      'model': await directory.resolveSymbolicLinks(),
+    });
+    expect(driver.starts, 1);
+    expect(
+      (await engine.capabilities).supportsLocalDiffusersDirectories,
+      isTrue,
+    );
+    await engine.dispose();
+    expect(
+      (await engine.capabilities).supportsLocalDiffusersDirectories,
+      isFalse,
+    );
+  });
+
+  group('local Diffusers guards', () {
+    late ImageGenerationModel model;
+
+    setUp(() async {
+      await writeDiffusersFixture(directory);
+      model = ImageGenerationModel.localDiffusersDirectory(directory.path);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f';
+      runtime.modelVersion = 'SD 1.x';
+    });
+
+    test('sums the three weight files in CPU memory preflight', () async {
+      final size = [
+        for (final name in diffusersFiles.skip(1))
+          await diffusersFile(directory, name).length(),
+      ].reduce((a, b) => a + b);
+      driver.memoryBudget = (
+        bytes: estimateImageGenerationMemoryBytes(size - 1),
+        source: 'test',
+      );
+      await expectLater(
+        load(model),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.weightBytes,
+            'aggregate bytes',
+            size,
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+    });
+
+    test(
+      'counts FP8 expansion and refuses FP8 on an incapable Metal runtime',
+      () async {
+        await writeDiffusersFixture(directory);
+        await writeDiffusersWeights(directory, diffusersText, {
+          'text_model.embeddings.token_embedding.weight': (
+            shape: [2, 768],
+            dtype: 'F8_E4M3',
+          ),
+          'text_model.encoder.layers.0.layer_norm1.weight': (
+            shape: [768],
+            dtype: 'F32',
+          ),
+        });
+        final diskBytes = [
+          for (final name in diffusersFiles.skip(1))
+            await diffusersFile(directory, name).length(),
+        ].reduce((a, b) => a + b);
+        driver.memoryBudget = (
+          bytes: estimateImageGenerationMemoryBytes(diskBytes),
+          source: 'test',
+        );
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaImageMemoryException>().having(
+              (error) => error.weightBytes,
+              'expanded lookup weights',
+              diskBytes + 2 * 768 * 3,
+            ),
+          ),
+        );
+        driver
+          ..devices = 'MTL0\tMetal\nCPU\tCPU\n'
+          ..loadsFp8AsF16OnMetal = false;
+        await expectLater(
+          ImageGenerationEngine.load(
+            model,
+            params: const ImageModelParams(device: ComputeDevice.gpu),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'FP8 Metal refusal',
+              contains('FP8'),
+            ),
+          ),
+        );
+        expect(driver.starts, 0);
+      },
+    );
+
+    test(
+      'checks host and native runtime availability before filesystem resolution',
+      () async {
+        final missing = ImageGenerationModel.localDiffusersDirectory(
+          'missing/private',
+        );
+        for (final (platform, intel, commit, api, diagnostic) in [
+          ('linux', false, 'da52b0f', true, 'linux'),
+          ('macos', true, 'da52b0f', true, 'macOS x64'),
+          ('macos', false, 'be48649', true, 'macOS arm64 CPU or Metal'),
+          ('macos', false, 'da52b0f', false, 'macOS arm64 CPU or Metal'),
+        ]) {
+          driver
+            ..operatingSystemOverride = platform
+            ..macosX64 = intel
+            ..runtimeCommit = commit
+            ..hasUpscalerApi = api;
+          await expectLater(
+            load(missing),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'host or runtime',
+                contains(diagnostic),
+              ),
+            ),
+          );
+        }
+        expect(driver.starts, 0);
+      },
+    );
+
+    test(
+      'disposes a native session whose model family differs from its header',
+      () async {
+        runtime.modelVersion = 'SD 2.x';
+        await expectLater(
+          load(model),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await runtime.flush();
+        expect(driver.starts, 1);
+        expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+      },
+    );
+
+    test('disposes a native session after cancellation during load', () async {
+      final token = ModelDownloadCancelToken();
+      driver.onStart = token.cancel;
+      await expectLater(
+        ImageGenerationEngine.load(
+          model,
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+          download: ModelLoadOptions(cancelToken: token),
+        ),
+        throwsA(isA<LlamaStateException>()),
+      );
+      await runtime.flush();
+      expect(driver.starts, 1);
+      expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+    });
+
+    test(
+      'refuses changes after validation before the native worker starts',
+      () async {
+        await expectLater(
+          ImageGenerationEngine.load(
+            model,
+            params: const ImageModelParams(device: ComputeDevice.cpu),
+            onProgress: (_) => diffusersFile(
+              directory,
+              diffusersVae,
+            ).writeAsBytesSync([0], mode: FileMode.append),
+          ),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'identity recheck',
+              contains('changed'),
+            ),
+          ),
+        );
+        expect(driver.starts, 0);
+      },
+    );
+
+    for (final tiny in [false, true]) {
+      test(
+        'refuses unqualified request types for ${tiny ? 'SDXS' : 'SD 1.x'}',
+        () async {
+          if (tiny) {
+            await writeDiffusersFixture(directory, tiny: true);
+            runtime.modelVersion = 'SDXS (512-DS)';
+          }
+          final engine = await load(model);
+          final caps = await engine.capabilities;
+          expect(caps.supportsImageEditing, isFalse);
+          expect(caps.supportsHiresFix, isFalse);
+          expect(caps.supportsControlNet, isFalse);
+          expect(caps.supportsSamplingPreviews, isFalse);
+          final image = ImageEditingPixels.rgb(
+            width: 64,
+            height: 64,
+            pixels: Uint8List(64 * 64 * 3),
+          );
+          for (final request in [
+            ImageEditingRequest(prompt: 'edit', initialImage: image),
+            ControlNetImageGenerationRequest(
+              prompt: 'control',
+              control: ImageControlNetCondition(image: image),
+            ),
+            const TiledImageGenerationRequest(
+              prompt: 'tiles',
+              vaeTiling: ImageVaeTiling(),
+            ),
+            const SeamlessImageGenerationRequest(
+              prompt: 'seamless',
+              circularX: true,
+            ),
+            const HiresFixImageGenerationRequest(
+              prompt: 'hires',
+              hiresFix: ImageHiresFix.scale(
+                1.5,
+                steps: 2,
+                denoisingStrength: 0.4,
+              ),
+            ),
+            const PreviewImageGenerationRequest(prompt: 'preview'),
+          ]) {
+            await expectLater(
+              engine.generate(request),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          }
+          await expectLater(
+            engine.generate(
+              const LoraImageGenerationRequest(
+                prompt: 'adapter',
+                loras: [ImageLoraWeight('adapter', 1)],
+              ),
+            ),
+            throwsA(isA<LlamaImageGenerationException>()),
+          );
+        },
+      );
+    }
+  });
+
   test('a directory cannot bypass the individual-file contract', () async {
     await expectLater(
       load(ImageGenerationModel(ModelSource.path(directory.path))),
@@ -268,13 +532,19 @@ final class _RecordingDriver
   int starts = 0;
   String? operatingSystemOverride;
   String runtimeCommit = 'fixture';
+  bool macosX64 = false;
+  bool hasUpscalerApi = true;
+  bool loadsFp8AsF16OnMetal = true;
+  String devices = 'CPU\tRecording runtime\n';
+  ImageGenerationMemoryBudget? memoryBudget;
+  void Function()? onStart;
 
   @override
   String get operatingSystem =>
       operatingSystemOverride ?? Platform.operatingSystem;
 
   @override
-  bool get isMacosX64 => false;
+  bool get isMacosX64 => macosX64;
 
   @override
   bool get isLinuxX64 => false;
@@ -284,7 +554,9 @@ final class _RecordingDriver
       StableDiffusionRuntimeStatus.available(
         version: 'recording-runtime',
         commit: runtimeCommit,
-        devices: parseStableDiffusionDeviceList('CPU\tRecording runtime\n'),
+        supportsUpscalerV1: hasUpscalerApi,
+        loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
+        devices: parseStableDiffusionDeviceList(devices),
       );
 
   @override
@@ -299,7 +571,7 @@ final class _RecordingDriver
     ImageGenerationComputeDevice device, {
     required bool runtimePicksGpu,
     List<StableDiffusionGpuMemory>? gpus,
-  }) async => (refuse: null, slower: null);
+  }) async => (refuse: memoryBudget, slower: null);
 
   @override
   Future<List<StableDiffusionGpuMemory>?> readGpuMemory() async => null;
@@ -307,6 +579,7 @@ final class _RecordingDriver
   @override
   Future<ImageGenerationSession> start(ImageGenerationSessionConfig config) {
     starts++;
+    onStart?.call();
     return StableDiffusionImageWorker.start(
       config,
       resolveCalls: runtime.resolver,

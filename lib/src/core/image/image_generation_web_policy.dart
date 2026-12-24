@@ -6,10 +6,21 @@ import 'image_generation_model.dart';
 import 'image_model_classifier.dart';
 import 'image_model_params.dart';
 import 'image_model_placement.dart';
+import 'local_diffusers_model.dart';
 import 'local_image_set_model.dart';
 
 /// The bridge asset release floor for the full-VAE decode capability.
 const String webGpuImageFullVaeMinimumTag = 'v0.1.100+';
+
+/// Refuses a local directory even when the bridge is unavailable.
+void checkWebLocalDiffusers(ImageGenerationModel model) {
+  if (model is LocalDiffusersModel) {
+    throw LlamaUnsupportedException(
+      'Local Diffusers directories are unsupported on Web. '
+      'Use a supported HTTP(S) or Hugging Face checkpoint file.',
+    );
+  }
+}
 
 /// Throws [LlamaUnsupportedException] for what the web image bridge cannot
 /// honour, before any file resolves or downloads.
@@ -23,6 +34,7 @@ void checkWebImageLoad(
   required ImageModelPlacement placement,
   required ModelLoadOptions download,
 }) {
+  checkWebLocalDiffusers(model);
   if (params.device == ComputeDevice.cpu) {
     throw LlamaUnsupportedException(
       'ComputeDevice.cpu is not supported for image generation on the web: '

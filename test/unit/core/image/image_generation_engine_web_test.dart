@@ -244,6 +244,24 @@ void main() {
   });
 
   group('load', () {
+    test('refuses Diffusers directories before probing or fetching', () async {
+      await useBridge(defaultBridge());
+      await expectLater(
+        loadSdxs(
+          model: ImageGenerationModel.localDiffusersDirectory('/private'),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'diagnostic',
+            contains('Diffusers directories'),
+          ),
+        ),
+      );
+      expect(bridge.calls, isEmpty);
+      expect(downloads.requested, isEmpty);
+    });
+
     test('requests nothing before the probe passes', () async {
       await useBridge(
         FakeWebGpuImageBridge(

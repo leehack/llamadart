@@ -35,6 +35,9 @@ import 'image_model_metal_preflight.dart';
 import 'image_model_params.dart';
 import 'image_model_placement.dart';
 import 'image_preview_request.dart';
+import 'local_diffusers_model.dart';
+import 'local_diffusers_stub.dart'
+    if (dart.library.io) '../../platform/io/local_diffusers_io.dart';
 import 'local_image_set_model.dart';
 import 'local_image_set_stub.dart'
     if (dart.library.io) '../../platform/io/local_image_set_io.dart';
@@ -74,6 +77,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// complete-checkpoint set recipe. False before load and after disposal.
   /// This does not imply Diffusers or image-editing support.
   final bool supportsLocalSafetensorsSets;
+
+  /// Whether the loaded engine uses the qualified local Diffusers recipe.
+  /// False before load and after disposal.
+  final bool supportsLocalDiffusersDirectories;
 
   /// Whether the loaded model and runtime support [ImageEditingRequest] with
   /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal.
@@ -134,6 +141,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.modelVersion,
     this.supportsCancellation = false,
     this.supportsLocalSafetensorsSets = false,
+    this.supportsLocalDiffusersDirectories = false,
     this.supportsImageEditing = false,
     this.supportsControlNet = false,
     this.supportsHiresFix = false,
@@ -555,9 +563,19 @@ class ImageGenerationEngine
     ModelFileStore? store,
   }) async {
     final driver = _driver;
+    final platform = driver.operatingSystem;
+    final isWeb = platform == 'web';
+    final localDiffusers = model is LocalDiffusersModel ? model : null;
+    if (isWeb) checkWebLocalDiffusers(model);
+    if (localDiffusers != null && (platform != 'macos' || driver.isMacosX64)) {
+      final host = platform == 'macos' ? 'macOS x64' : platform;
+      throw LlamaUnsupportedException(
+        'Local Diffusers directories require macOS arm64 on CPU or Metal. '
+        'The current platform is $host.',
+      );
+    }
     final runtime = await _probeRuntime(driver)
       ..throwIfUnavailable();
-    final isWeb = driver.operatingSystem == 'web';
     if (isWeb) {
       checkWebImageLoad(
         model,
@@ -642,6 +660,7 @@ class ImageGenerationEngine
     if (loras.isNotEmpty) {
       _checkLoraAdapters(loras);
       if (model is LocalImageSetModel ||
+          localDiffusers != null ||
           model.components.isNotEmpty ||
           !driver.isLinuxX64 ||
           backendName != 'CPU' ||
@@ -649,6 +668,23 @@ class ImageGenerationEngine
           !runtime.supportsRequiredLorasV1) {
         throw _unsupportedLoras(backendName);
       }
+    }
+    ResolvedLocalDiffusersDirectory? diffusers;
+    if (localDiffusers != null) {
+      if (!_isV2RuntimeSource(runtime) ||
+          !runtime.supportsUpscalerV1 ||
+          (backendName != 'CPU' && !_isMetal(backendName))) {
+        throw LlamaUnsupportedException(
+          'Local Diffusers directories require the qualified stable-diffusion-native '
+          '$stableDiffusionReleaseTag runtime on macOS arm64 CPU or Metal. '
+          'The current backend is $backendName.',
+        );
+      }
+      diffusers = await resolveLocalDiffusersDirectory(
+        localDiffusers,
+        options: download,
+        onProgress: onProgress,
+      );
     }
     final localSet = model is LocalImageSetModel ? model : null;
     ({String indexPath, int totalBytes, String layoutSha256})? snapshot;
@@ -704,7 +740,10 @@ class ImageGenerationEngine
     final knownSizes = <int, int>{
       for (final (index, source) in sources.indexed)
         if (source.isLocal)
-          index: snapshot?.totalBytes ?? _fileSize(driver, index, source.path!),
+          index:
+              diffusers?.weightBytes ??
+              snapshot?.totalBytes ??
+              _fileSize(driver, index, source.path!),
       for (final (index, source) in loraSources.indexed)
         if (source.isLocal)
           sources.length + index: _loraFileSize(
@@ -717,7 +756,9 @@ class ImageGenerationEngine
     final List<String> paths;
     final List<String> loraPaths;
     try {
-      final resolved = snapshot != null
+      final resolved = diffusers != null
+          ? [diffusers.path]
+          : snapshot != null
           ? [snapshot.indexPath]
           : await driver.resolveFiles(
               [...sources, ...loraSources],
@@ -752,10 +793,11 @@ class ImageGenerationEngine
     throwIfCancelled();
     // Container qualification covers text-to-image; decoder opt-ins need
     // independent evidence even though the snapshot has a full VAE.
-    final assignment = snapshot != null
-        ? const ImageModelAssignment({
-            ImageModelRole.checkpoint: 0,
-          }, decodesWithTinyAutoencoder: false)
+    final assignment = snapshot != null || diffusers != null
+        ? ImageModelAssignment(
+            {ImageModelRole.checkpoint: 0},
+            decodesWithTinyAutoencoder: diffusers?.usesTinyAutoencoder ?? false,
+          )
         : await assignImageModelRoles([
             for (final (index, path) in paths.indexed)
               ImageModelFileInput(
@@ -810,10 +852,12 @@ class ImageGenerationEngine
       throw unsupportedIosDecoder();
     }
     if (_isMetal(backendName) && !runtime.loadsFp8AsF16OnMetal) {
-      for (final (index, path) in paths.indexed) {
+      for (final (index, path) in (diffusers?.weightPaths ?? paths).indexed) {
         await validateImageModelMetalDtypes(
           (offset, length) => driver.readFileRange(path, offset, length),
-          name: describeImageModelFile(index),
+          name: diffusers == null
+              ? describeImageModelFile(index)
+              : 'Diffusers component ${index + 1}',
           isJsonIndex: path.endsWith('.json'),
         );
       }
@@ -849,10 +893,20 @@ class ImageGenerationEngine
         'extra components, devices and platforms are not qualified.',
       );
     }
-    var weightBytes = snapshot?.totalBytes ?? 0;
+    var weightBytes = diffusers?.weightBytes ?? snapshot?.totalBytes ?? 0;
     final estimateFp8AsF16 =
         _isMetal(backendName) && runtime.loadsFp8AsF16OnMetal;
-    if (snapshot == null) {
+    if (diffusers != null) {
+      if (params.checkMemory) {
+        for (final path in diffusers.weightPaths) {
+          weightBytes += await imageModelFp8ExtraBytes(
+            (offset, length) => driver.readFileRange(path, offset, length),
+            estimateNonLookupAsF16: estimateFp8AsF16,
+          );
+          throwIfCancelled();
+        }
+      }
+    } else if (snapshot == null) {
       final checkpoint = assignment.roles[ImageModelRole.checkpoint];
       for (final (index, path) in paths.indexed) {
         final fileBytes = _fileSize(driver, index, path);
@@ -918,14 +972,16 @@ class ImageGenerationEngine
         _runtimeRoleNames[role]!: paths[index],
     };
 
-    final previewSetupRefusal = _samplingPreviewSetupRefusal(
-      driver,
-      runtime,
-      backendName,
-      files,
-      hasLoras: loras.isNotEmpty,
-      taesdHeaderVerified: assignment.vaeTilingDecoderVerified,
-    );
+    final previewSetupRefusal = diffusers != null
+        ? 'Sampling previews are unavailable for local Diffusers directories.'
+        : _samplingPreviewSetupRefusal(
+            driver,
+            runtime,
+            backendName,
+            files,
+            hasLoras: loras.isNotEmpty,
+            taesdHeaderVerified: assignment.vaeTilingDecoderVerified,
+          );
     final operation = _acquireOperation();
     try {
       final config = ImageGenerationSessionConfig(
@@ -978,6 +1034,7 @@ class ImageGenerationEngine
             _isQualifiedKontextRuntime(runtime) &&
             assignment.fluxKontextRecipeVerified,
         seamlessRecipeVerified:
+            diffusers == null &&
             assignment.decodesWithTinyAutoencoder &&
             assignment.roles.length == 1 &&
             assignment.roles.containsKey(ImageModelRole.checkpoint) &&
@@ -990,7 +1047,19 @@ class ImageGenerationEngine
         loraRecipeVerified: loraRecipeVerified,
         previewRecipeVerified: previewSetupRefusal == null,
       );
+      if (diffusers != null) {
+        await diffusers.recheck();
+        throwIfCancelled();
+      }
       final session = await driver.start(config);
+      if (diffusers != null &&
+          session.modelVersion != diffusers.expectedModelVersion) {
+        await session.dispose();
+        throw LlamaUnsupportedException(
+          'The local Diffusers directory did not load as the qualified '
+          '${diffusers.expectedModelVersion} family.',
+        );
+      }
       // Retain a driver-boundary check in addition to the native context
       // policy, which must remain effective after every source refresh.
       if (requiresIosTinyDecoder &&
@@ -1075,6 +1144,7 @@ class ImageGenerationEngine
       modelVersion: _session.modelVersion,
       supportsCancellation: true,
       supportsLocalSafetensorsSets: _managedLocalSet,
+      supportsLocalDiffusersDirectories: model is LocalDiffusersModel,
       supportsImageEditing:
           supportsImageEditingRecipe(_config, _session.modelVersion) &&
           switch (_session) {
