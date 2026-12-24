@@ -48,6 +48,33 @@ void main() {
     }
     expect(checks['stable_diffusion']!['code'], 'ASSET_NOT_DECLARED');
 
+    final devices = await run(['--devices', '--json']);
+    expect(devices.exitCode, 0, reason: '${devices.stdout}${devices.stderr}');
+    final reportWithDevices = jsonDecode(devices.stdout as String) as Map;
+    expect(reportWithDevices['scope'], 'desktop_native_device_check');
+    final checksWithDevices = {
+      for (final check in reportWithDevices['native_checks'] as List)
+        check['runtime']: check,
+    };
+    expect(
+      checksWithDevices['llama_cpp'],
+      containsPair('code', 'SURFACE_OBSERVED'),
+    );
+    expect(
+      checksWithDevices['llama_cpp']['device_probe']['status'],
+      anyOf('checked', 'partial'),
+    );
+    if (Abi.current() == Abi.windowsX64) {
+      expect(
+        checksWithDevices['litert_lm'],
+        containsPair('selected_backend', 'cpu'),
+      );
+      expect(
+        checksWithDevices['litert_lm'],
+        containsPair('gpu_usability', 'unknown'),
+      );
+    }
+
     final text = await run([]);
     expect(text.exitCode, 0, reason: '${text.stdout}${text.stderr}');
     expect(text.stdout, matches(RegExp(r'llama\.cpp\s+OK')));

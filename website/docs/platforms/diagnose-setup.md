@@ -9,6 +9,7 @@ These model-free desktop commands run on macOS, Linux and Windows.
 | --- | --- | --- |
 | `dart run llamadart:doctor` | [Setup snapshot](#desktop-setup-report) | `0` report produced (or `--help`), `1` no report could be produced, `64` invalid arguments |
 | `dart run llamadart:doctor --check` | [Setup snapshot plus isolated runtime checks](#isolated-native-check) | `0` checks passed, `2` report produced with a failed check, `1` no report, `64` invalid arguments |
+| `dart run llamadart:doctor --check --devices` | [Desktop backend and GPU check](#desktop-backend-and-gpu-check) | Same as `--check`. CPU selection and unavailable GPU information alone exit `0`. |
 | `dart run llamadart:doctor_native` | [Setup snapshot plus one runtime probe](#isolated-native-check) | `0` report produced (or `--help`), including a failed check; `1` no report; `64` invalid arguments |
 
 ## Desktop setup report
@@ -240,3 +241,33 @@ errors can contain private paths. On macOS, Gatekeeper can delay the load of a q
 The default `doctor` report and `collectLlamaRuntimeSetupReport()` remain
 metadata-only. Broader diagnostics remain in
 [#124](https://github.com/leehack/llamadart/issues/124).
+
+## Desktop backend and GPU check
+
+```sh
+dart run llamadart:doctor --check --devices
+dart run llamadart:doctor --check --devices --runtime llama_cpp --json
+```
+
+Add `--devices` to inspect registered backends, GPU slots, available memory
+readings, and what the default settings select. The check also explains
+CPU selection, such as a missing GPU module, software-only Vulkan, a GPU
+that fails backend requirements, or a runtime that defaults to CPU.
+`unknown` means the probe could not settle the answer. LiteRT-LM can report
+its backend policy on macOS and Windows, where listing GPUs would require
+loading a model. With multiple image GPUs, stable-diffusion.cpp resolves
+placement at model load using available memory and runtime settings.
+
+The JSON scope is `desktop_native_device_check`. Read each runtime's
+`device_probe`. When a scalar selection is `multiple`, read both ordered
+lists in `device_probe.default_selection`. A device whose name is withheld
+still has a slot. The report omits PCI identifiers, UUIDs, paths, raw loader
+output, and environment values. RPC and NPU backends are outside this check.
+
+Each runtime gets a fresh child process and a 20-second deadline, plus
+three seconds for termination and cleanup. The child flushes its report
+and uses Dart's process exit to skip native static destructors. A crash
+or timeout during device initialization fails that runtime's check and
+exits `2` after the other runtimes finish. A clean probe exits `0` even
+with CPU selection or unknown GPU usability. Model loading, VRAM fit,
+inference, and the application's own loader require separate checks.

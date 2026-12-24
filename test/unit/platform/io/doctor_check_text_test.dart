@@ -1,6 +1,9 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:llamadart/src/core/diagnostics/runtime_setup_report.dart';
 import 'package:llamadart/src/platform/io/doctor_check_text.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
@@ -13,11 +16,14 @@ const _caveat =
 LlamaRuntimeSetupReport _setup({
   String os = 'macos',
   bool unavailable = false,
+  String architecture = 'arm64',
+  String osVersion = '27.2.1',
+  String stableDiffusionTag = 'v0.5.0-1',
   Map<String, String> overrides = const {},
 }) => buildRuntimeSetupReport(
   os: os,
-  osVersion: '27.2.1',
-  architecture: 'arm64',
+  osVersion: osVersion,
+  architecture: architecture,
   dartVersion: '3.13.1',
   packageVersion: '0.36.0',
   policies: [
@@ -27,7 +33,11 @@ LlamaRuntimeSetupReport _setup({
       tag: 'v0.21.0-3',
       publication: unavailable ? 'unavailable' : 'published',
     ),
-    (name: 'stable_diffusion', tag: 'v0.5.0-1', publication: 'published'),
+    (
+      name: 'stable_diffusion',
+      tag: stableDiffusionTag,
+      publication: 'published',
+    ),
   ],
   environment: overrides,
 );
@@ -47,7 +57,269 @@ final _lite = _result('litert_lm', 'SURFACE_OBSERVED', {
   'identity': {'c_api_version': '1.2.0'},
 });
 
+List<Map<String, Object?>> _deviceGoldenChecks(String os) {
+  final mac = os == 'macos';
+  final linux = os == 'linux';
+  final vulkanReason = linux ? 'VULKAN_SOFTWARE_ONLY' : 'VULKAN_LOADER_MISSING';
+  final cpuDevices = [
+    if (linux)
+      {
+        'backend': 'vulkan',
+        'slot': 'VulkanAdapter0',
+        'name': 'llvmpipe (LLVM 19.1.7, 256 bits)',
+        'type': 'software',
+        'usable': false,
+        'selected_by_default': false,
+        'reason': vulkanReason,
+        'memory_total_bytes': null,
+        'memory_free_bytes': null,
+        'vulkan_api_version': null,
+        'vulkan_loader_version': null,
+      },
+  ];
+  Map<String, Object?> checked(String runtime, Map<String, Object?> devices) =>
+      nativeDiagnosticObservation(
+        runtime,
+        'SURFACE_OBSERVED',
+        phase: 'complete',
+        marker: switch (runtime) {
+          'llama_cpp' => 'tts_v1',
+          'litert_lm' => 'callback_v2_finish_v1',
+          _ => 'not_available',
+        },
+        details: {
+          'identity': {
+            'admitted': true,
+            if (runtime == 'litert_lm') 'c_api_version': '1.2.0',
+          },
+          ...devices,
+        },
+      );
+  return [
+    checked(
+      'llama_cpp',
+      nativeDiagnosticDeviceResult(
+        status: 'checked',
+        usability: mac ? 'available' : 'unavailable',
+        available: ['cpu', if (mac) 'metal'],
+        selectedBackends: [mac ? 'metal' : 'cpu'],
+        selectedSlots: [if (mac) 'MTL0'],
+        selectionReason: mac ? null : vulkanReason,
+        modelDependent: true,
+        gpuReason: mac ? null : vulkanReason,
+        devices: mac
+            ? [
+                {
+                  'backend': 'metal',
+                  'slot': 'MTL0',
+                  'name': 'Apple M4 Max',
+                  'type': 'gpu',
+                  'usable': true,
+                  'selected_by_default': true,
+                  'reason': null,
+                  'memory_total_bytes': 55662788608,
+                  'memory_free_bytes': 55662313472,
+                  'vulkan_api_version': null,
+                  'vulkan_loader_version': null,
+                },
+              ]
+            : cpuDevices,
+        failures: [
+          if (os == 'windows')
+            {
+              'backend': 'vulkan',
+              'code': vulkanReason,
+              'missing_dependency': 'vulkan-1.dll',
+            },
+        ],
+      ),
+    ),
+    checked(
+      'litert_lm',
+      nativeDiagnosticDeviceResult(
+        status: linux ? 'checked' : 'partial',
+        usability: linux ? 'unavailable' : 'unknown',
+        available: ['cpu', 'gpu'],
+        selectedBackends: [mac ? 'gpu' : 'cpu'],
+        selectionReason: mac ? null : 'PLATFORM_DEFAULT_CPU',
+        modelDependent: true,
+        gpuReason: linux ? vulkanReason : 'DEVICE_PROBE_UNSUPPORTED',
+        devices: cpuDevices,
+      ),
+    ),
+    if (linux)
+      checked(
+        'stable_diffusion',
+        nativeDiagnosticDeviceResult(
+          status: 'checked',
+          usability: 'unavailable',
+          available: ['cpu'],
+          selectedBackends: ['cpu'],
+          selectionReason: vulkanReason,
+          modelDependent: true,
+          gpuReason: vulkanReason,
+          devices: cpuDevices,
+        ),
+      )
+    else
+      nativeDiagnosticObservation(
+        'stable_diffusion',
+        'ASSET_NOT_DECLARED',
+        phase: 'declaration',
+      ),
+  ];
+}
+
 void main() {
+  for (final os in ['macos', 'linux', 'windows']) {
+    test('desktop device report golden for $os', () {
+      final setup = _setup(
+        os: os,
+        architecture: os == 'macos' ? 'arm64' : 'x64',
+        osVersion: switch (os) {
+          'linux' => '6.14.0',
+          'windows' => '10.0.22631',
+          _ => '27.2.1',
+        },
+        stableDiffusionTag: 'v0.5.0-2',
+      );
+      final checks = _deviceGoldenChecks(os);
+      final result = {
+        'text': doctorCheckTextReport(
+          setup,
+          checks,
+          explicitRuntime: false,
+          probeDevices: true,
+        ),
+        'json': doctorCheckJsonReport(setup, checks, probeDevices: true),
+      };
+      final file = File('test/fixtures/doctor_devices_$os.json');
+      final encoded = const JsonEncoder.withIndent('  ').convert(result);
+      expect('$encoded\n', file.readAsStringSync());
+    });
+  }
+
+  test('device text keeps the slot when a private name is omitted', () {
+    final checked = _result('llama_cpp', 'SURFACE_OBSERVED', {
+      'gpu_usability': 'available',
+      'device_probe': {
+        'status': 'checked',
+        'available_backends': ['cpu', 'cuda', 'vulkan'],
+        'default_selection': {
+          'backends': ['cuda', 'vulkan'],
+          'devices': ['CUDA0', 'Vulkan1'],
+          'reason': null,
+          'model_dependent': true,
+        },
+        'gpu_reason': null,
+        'backend_failures': [],
+        'env_filters_set': [],
+        'devices': [
+          {
+            'backend': 'cuda',
+            'slot': 'CUDA0',
+            'name': null,
+            'type': 'gpu',
+            'usable': true,
+            'selected_by_default': true,
+            'reason': null,
+            'memory_total_bytes': null,
+            'memory_free_bytes': null,
+            'vulkan_api_version': null,
+            'vulkan_loader_version': null,
+          },
+          {
+            'backend': 'vulkan',
+            'slot': 'Vulkan1',
+            'name': 'Apple M4 Max',
+            'type': 'gpu',
+            'usable': true,
+            'selected_by_default': true,
+            'reason': null,
+            'memory_total_bytes': null,
+            'memory_free_bytes': null,
+            'vulkan_api_version': null,
+            'vulkan_loader_version': null,
+          },
+        ],
+      },
+    });
+    final report = doctorCheckTextReport(
+      _setup(),
+      [checked],
+      explicitRuntime: true,
+      probeDevices: true,
+    );
+    expect(report, contains('CUDA0 (name not shown, gpu)'));
+    expect(report, contains('Default: cuda, vulkan (CUDA0, Vulkan1)'));
+    expect(
+      doctorCheckHasFailures(_setup(), [checked], explicitRuntime: true),
+      isFalse,
+    );
+  });
+
+  for (final code in ['CHILD_FAILED', 'PROBE_TIMEOUT']) {
+    test('device-phase $code identifies the driver initialization phase', () {
+      final result = nativeDiagnosticObservation(
+        'llama_cpp',
+        code,
+        phase: 'devices',
+      );
+      final text = doctorCheckTextReport(
+        _setup(),
+        [result],
+        explicitRuntime: true,
+        probeDevices: true,
+      );
+      expect(text, contains('during GPU device initialization'));
+      expect(
+        doctorCheckHasFailures(_setup(), [result], explicitRuntime: true),
+        isTrue,
+      );
+    });
+  }
+  test('device JSON keeps CPU fallback successful and deduplicates hints', () {
+    final checks = [
+      for (final runtime in ['llama_cpp', 'stable_diffusion'])
+        _result(
+          runtime,
+          'SURFACE_OBSERVED',
+          nativeDiagnosticDeviceResult(
+            status: 'checked',
+            usability: 'unavailable',
+            available: ['cpu'],
+            selectedBackends: ['cpu'],
+            selectionReason: 'VULKAN_SOFTWARE_ONLY',
+            gpuReason: 'VULKAN_SOFTWARE_ONLY',
+          ),
+        ),
+    ];
+    expect(
+      doctorCheckHasFailures(_setup(), checks, explicitRuntime: false),
+      isFalse,
+    );
+    final json = doctorCheckJsonReport(_setup(), checks, probeDevices: true);
+    expect(json['scope'], 'desktop_native_device_check');
+    expect(json['observations'], containsPair('gpu_usability', 'checked'));
+    expect(json['observations'], containsPair('selected_backend', 'unknown'));
+    expect(
+      (json['remediation'] as List).where(
+        (item) => item['code'] == 'VULKAN_SOFTWARE_ONLY',
+      ),
+      hasLength(1),
+    );
+    for (final check in (json['native_checks'] as List).cast<Map>()) {
+      expect(check['selected_backend'], 'cpu');
+      expect(check['selected_gpu'], 'none');
+      expect(check['device_probe']['default_selection'], {
+        'backends': ['cpu'],
+        'devices': [],
+        'reason': 'VULKAN_SOFTWARE_ONLY',
+        'model_dependent': false,
+      });
+    }
+  });
+
   test('golden for all three runtimes loading', () {
     expect(
       doctorCheckTextReport(_setup(), [

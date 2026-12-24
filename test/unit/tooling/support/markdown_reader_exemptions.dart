@@ -277,7 +277,8 @@ const Map<String, Exemption> suiteExemptions = {
     reason:
         'Copies lib and bin and checks that private temporary IPC is removed.',
     evidence: {
-      'test/integration/native_diagnostics_test.dart': 'listSync @a55683c6',
+      'test/integration/native_diagnostics_test.dart':
+          'list | listSync @096f88a3',
     },
     gate: 'local-only',
   ),

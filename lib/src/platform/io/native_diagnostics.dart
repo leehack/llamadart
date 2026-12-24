@@ -40,6 +40,7 @@ const _phases = {
   'open',
   'symbols',
   'abi',
+  'devices',
   'complete',
 };
 const _sources = {'local_manifest_declaration', 'build_hook_cache'};
@@ -71,6 +72,18 @@ Map<String, Object?> nativeDiagnosticObservation(
       !_sources.contains(source)) {
     throw const FormatException('Invalid native diagnostic observation');
   }
+  final devices = details['device_probe'] as Map?;
+  final selection = devices?['default_selection'] as Map?;
+  String choice(String key, String empty) {
+    final choices = selection?[key] as List?;
+    return switch (choices?.length) {
+      null => 'unknown',
+      0 => empty,
+      1 => choices!.single as String,
+      _ => 'multiple',
+    };
+  }
+
   return Map.unmodifiable({
     'runtime': runtime,
     'code': code,
@@ -100,11 +113,15 @@ Map<String, Object?> nativeDiagnosticObservation(
     'required_version': details['required_version'],
     'emitted_app_libraries': 'not_checked',
     'production_loader': 'not_checked',
-    'selected_backend': 'unknown',
-    'selected_gpu': 'unknown',
-    'gpu_usability': 'not_checked',
+    'selected_backend': choice('backends', 'unknown'),
+    'selected_gpu': choice(
+      'devices',
+      choice('backends', 'unknown') == 'cpu' ? 'none' : 'unknown',
+    ),
+    'gpu_usability': details['gpu_usability'] ?? 'not_checked',
     'model_capabilities': 'not_checked',
     'inference': 'not_checked',
+    'device_probe': ?devices,
     'remediation': switch (code) {
       'SURFACE_OBSERVED' =>
         'Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately.',
@@ -228,6 +245,8 @@ final class NativeDiagnosticTarget {
     this.linkedInProcess = false,
     this.files = const {},
     this.backends = const [],
+    this.backendFiles = const {},
+    this.backendDependencies = const {},
   });
 
   /// Whether the manifest declares an app-linked runtime.
@@ -238,6 +257,12 @@ final class NativeDiagnosticTarget {
 
   /// Backend module families in the manifest.
   final List<String> backends;
+
+  /// Declared paths of the modules eligible for device probing.
+  final Map<String, List<String>> backendFiles;
+
+  /// Declared sidecars needed only when opening an optional backend module.
+  final Map<String, String> backendDependencies;
 
   /// The runtime's declared primary file.
   final String primary;
@@ -403,13 +428,28 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
     }
   }
   final backends = <String>{};
+  final backendFiles = <String, List<String>>{};
+  final backendDependencies = <String, String>{};
   if (runtime == 'llama_cpp') {
     for (final id in entries.keys.whereType<String>()) {
-      if (!id.startsWith('package:llamadart/ggml-')) continue;
+      if (!id.startsWith('package:llamadart/')) continue;
       final name = id.split('/').last;
+      if (windows &&
+          RegExp(
+            r'^(?:cudart|cublas(?:lt)?|ggml-blas-dep|libopenblas)(?:64)?(?:_\d+)?$',
+            caseSensitive: false,
+          ).hasMatch(name)) {
+        final candidate = file(id);
+        if (candidate != null) backendDependencies[name] = candidate;
+      }
+      if (!name.startsWith('ggml-')) continue;
       final backend = describeNativeLibrary(name).backend;
-      if (nativeDiagnosticBackends.contains(backend) && file(id) != null) {
-        backends.add(backend!);
+      if (!nativeDiagnosticBackends.contains(backend)) continue;
+      final candidate = file(id);
+      if (candidate == null) continue;
+      backends.add(backend!);
+      if (nativeDiagnosticDeviceModules.contains(backend)) {
+        (backendFiles[backend] ??= []).add(candidate);
       }
     }
   }
@@ -420,6 +460,8 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
     files: files,
     wrapperCompanions: wrapperCompanions,
     backends: backends.toList()..sort(),
+    backendFiles: backendFiles,
+    backendDependencies: backendDependencies,
   );
 }
 
@@ -452,10 +494,12 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   Uri? childScript,
   String? abi,
   NativeDiagnosticProcessStarter? start,
-  Duration timeout = const Duration(seconds: 30),
+  Duration? timeout,
+  bool probeDevices = false,
   Completer<void>? cancellation,
 }) async {
   final elapsed = Stopwatch()..start();
+  final deadline = timeout ?? Duration(seconds: probeDevices ? 20 : 30);
   if (!nativeDiagnosticRuntimes.contains(runtime)) {
     throw ArgumentError('Unknown runtime');
   }
@@ -463,7 +507,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     if (cancellation?.isCompleted == true) {
       throw const NativeDiagnosticInterrupted();
     }
-    final left = timeout - elapsed.elapsed;
+    final left = deadline - elapsed.elapsed;
     if (left <= Duration.zero) throw TimeoutException('Diagnostic deadline');
     return left;
   }
@@ -607,6 +651,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
       'phase': phaseFile!.path,
       'manifest': manifest.path,
       'abi': abi ?? Abi.current().toString(),
+      if (probeDevices) 'probe_devices': true,
     });
     final code = await waitFor(
       (() async {
@@ -636,7 +681,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     }
     if (code != 0) return result('CHILD_FAILED');
     final payload = decodeNativeDiagnosticJson(
-      readNativeDiagnosticFile(output, 8192),
+      readNativeDiagnosticFile(output, probeDevices ? 32 * 1024 : 8192),
     );
     remaining();
     if (payload is! Map ||
@@ -649,9 +694,19 @@ Future<Map<String, Object?>> runNativeDiagnostic(
         (payload['source'] == 'build_hook_cache' && runtime != 'litert_lm')) {
       return result('CHILD_PROTOCOL_INVALID');
     }
+    final details = payload['details'];
     if (payload.keys.join(',') !=
             'runtime,nonce,code,phase,marker,source,details' ||
-        !isNativeDiagnosticDetails(payload['details'])) {
+        !isNativeDiagnosticDetails(details) ||
+        ((details as Map).containsKey('device_probe') &&
+            (!probeDevices ||
+                !const {
+                  'SURFACE_OBSERVED',
+                  'LINKED_IN_PROCESS',
+                }.contains(payload['code']))) ||
+        (probeDevices &&
+            payload['code'] == 'SURFACE_OBSERVED' &&
+            (!details.containsKey('device_probe') || phase != 'complete'))) {
       return result('CHILD_FAILED');
     }
     if (const {
@@ -748,7 +803,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   } catch (_) {
     /* Pipe cancellation must not prevent cleanup after a confirmed exit. */
   }
-  if (terminated && elapsed.elapsed >= timeout && phaseFile != null) {
+  if (terminated && elapsed.elapsed >= deadline && phaseFile != null) {
     try {
       final lastPhase = readNativeDiagnosticFile(phaseFile!, 32);
       if (_phases.contains(lastPhase)) phase = lastPhase;
@@ -763,7 +818,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   }
   if (interrupted) throw const NativeDiagnosticInterrupted();
   if (!terminated) return result('TERMINATION_UNCONFIRMED');
-  if (elapsed.elapsed >= timeout) return result('PROBE_TIMEOUT');
+  if (elapsed.elapsed >= deadline) return result('PROBE_TIMEOUT');
   return observation;
 }
 
@@ -854,6 +909,9 @@ bool isNativeDiagnosticVersion(Object? value) =>
 /// Validates all additive child-controlled report fields.
 bool isNativeDiagnosticDetails(Object? input) {
   if (input is! Map) return false;
+  if (input.containsKey('device_probe') != input.containsKey('gpu_usability')) {
+    return false;
+  }
   bool setOf(Object? value, Set<String> allowed) =>
       value is List &&
       value.length <= allowed.length &&
@@ -885,6 +943,13 @@ bool isNativeDiagnosticDetails(Object? input) {
   return input.entries.every(
     (entry) => switch (entry.key) {
       'emitted_assets' => assets(entry.value),
+      'device_probe' => isNativeDiagnosticDeviceProbe(entry.value),
+      'gpu_usability' => const {
+        'available',
+        'unavailable',
+        'unknown',
+        'not_checked',
+      }.contains(entry.value),
       'identity' => identity(entry.value),
       'missing_dependency' => isNativeDiagnosticDependency(entry.value),
       'required_version' => isNativeDiagnosticVersionToken(entry.value),
@@ -900,6 +965,7 @@ bool isNativeDiagnosticDetails(Object? input) {
 /// Checks each runtime in its own process, in report order.
 Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
   String? runtime,
+  bool probeDevices = false,
   Completer<void>? cancellation,
   Future<Map<String, Object?>> Function(String)? check,
 }) async => [
@@ -907,7 +973,8 @@ Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
     await (check?.call(name) ??
         runNativeDiagnostic(
           name,
-          timeout: const Duration(seconds: 15),
+          timeout: Duration(seconds: probeDevices ? 20 : 15),
+          probeDevices: probeDevices,
           cancellation: cancellation,
         )),
 ];
@@ -932,14 +999,17 @@ bool doctorCheckHasFailures(
 /// Overlays isolated observations on the existing setup schema.
 Map<String, Object?> doctorCheckJsonReport(
   LlamaRuntimeSetupReport setup,
-  List<Map<String, Object?>> checks,
-) {
+  List<Map<String, Object?>> checks, {
+  bool probeDevices = false,
+}) {
   final json = setup.toJson();
   final checked = {for (final check in checks) check['runtime']};
   final seen = <Object?>{};
   return {
     ...json,
-    'scope': 'desktop_native_check',
+    'scope': probeDevices
+        ? 'desktop_native_device_check'
+        : 'desktop_native_check',
     'publication_policy': [
       for (final runtime in setup.runtimes)
         {
@@ -959,13 +1029,362 @@ Map<String, Object?> doctorCheckJsonReport(
                 check['phase'] != 'not_started'),
       ))
         'emitted_libraries': 'checked',
+      if (probeDevices &&
+          checks.any(
+            (check) => const {
+              'checked',
+              'partial',
+              'failed',
+            }.contains((check['device_probe'] as Map?)?['status']),
+          ))
+        'gpu_usability': 'checked',
     },
     'remediation': [
       for (final message in json['remediation'] as List) message,
       for (final check in checks)
         if (seen.add(check['code']))
           {'code': check['code'], 'hint': check['remediation']},
+      if (probeDevices)
+        for (final check in checks)
+          for (final reason in nativeDiagnosticDeviceReasons(
+            check['device_probe'],
+          ))
+            if (seen.add(reason))
+              {
+                'code': reason,
+                'hint': nativeDiagnosticDeviceAdvice[reason]!.$2,
+              },
     ],
-    'native_checks': checks,
+    'native_checks': probeDevices
+        ? [
+            for (final check in checks)
+              {
+                ...check,
+                if (!check.containsKey('device_probe'))
+                  'device_probe': nativeDiagnosticDeviceResult(
+                    status: check['phase'] == 'devices'
+                        ? 'failed'
+                        : 'not_checked',
+                    usability: 'not_checked',
+                  )['device_probe'],
+              },
+          ]
+        : checks,
   };
+}
+
+/// Backend modules that the child may attempt to register.
+const nativeDiagnosticDeviceModules = {
+  'cpu',
+  'blas',
+  'cuda',
+  'hip',
+  'vulkan',
+  'opencl',
+};
+const _deviceBackends = {...nativeDiagnosticDeviceModules, 'metal', 'gpu'};
+
+/// Device filters whose presence alone can be reported.
+const nativeDiagnosticDeviceEnvFilters = {
+  'CUDA_VISIBLE_DEVICES',
+  'GGML_METAL_DEVICES',
+  'GGML_VK_VISIBLE_DEVICES',
+  'HIP_VISIBLE_DEVICES',
+  'ROCR_VISIBLE_DEVICES',
+  'SD_VK_DEVICE',
+};
+
+/// Privacy-safe descriptions and remedies for device observations.
+const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
+  'VULKAN_LOADER_MISSING': (
+    'The Vulkan loader could not be opened.',
+    'Install a Vulkan GPU driver and the system Vulkan loader, or use CPU.',
+  ),
+  'VULKAN_DRIVER_UNAVAILABLE': (
+    'The Vulkan loader could not list devices. GPU usability is unknown.',
+    'Check the GPU vendor’s Vulkan driver installation.',
+  ),
+  'VULKAN_SOFTWARE_ONLY': (
+    'Only software Vulkan adapters were found.',
+    'Install the GPU vendor’s hardware Vulkan driver.',
+  ),
+  'VULKAN_NO_HARDWARE_DEVICE': (
+    'The Vulkan loader reported no physical devices.',
+    'Install a supported GPU driver or use CPU.',
+  ),
+  'VULKAN_DEVICE_REQUIREMENTS_NOT_MET': (
+    'No Vulkan device met this backend’s requirements.',
+    'Check the requirements for the GPU and driver, or use CPU.',
+  ),
+  'VULKAN_BELOW_1_2': (
+    'llama.cpp needs Vulkan 1.2 from both the GPU driver and the loader.',
+    'Update the Vulkan driver and loader, or use CPU.',
+  ),
+  'MACOS_X64_METAL_DEFAULT_CPU': (
+    'macOS x64 defaults to CPU because Metal can return incorrect output on Intel Macs with AMD GPUs.',
+    'Run natively on Apple silicon or explicitly request a GPU.',
+  ),
+  'PLATFORM_DEFAULT_CPU': (
+    'LiteRT-LM defaults to CPU on this platform.',
+    'Pass ComputeDevice.gpu to opt into the GPU backend.',
+  ),
+  'GPU_BACKEND_UNAVAILABLE_ON_ABI': (
+    'This LiteRT-LM build exposes only the CPU backend.',
+    'Use CPU or choose a runtime that supports a GPU on this architecture.',
+  ),
+  'BACKEND_NOT_BUNDLED': (
+    'This build contains no bundled GPU backend.',
+    'Enable a supported GPU backend in the native assets hook and rebuild.',
+  ),
+  'CUDA_RUNTIME_MISSING': (
+    'A CUDA dependency could not be loaded.',
+    'Install the NVIDIA driver and matching CUDA runtime, or rebuild without CUDA.',
+  ),
+  'BACKEND_MODULE_LOAD_FAILED': (
+    'A bundled backend module failed to initialize.',
+    'Check the driver and runtime dependencies for the affected backend.',
+  ),
+  'OPENCL_ADRENO_750_REFUSED': (
+    'llama.cpp refuses OpenCL on Adreno 750 because its kernels can produce incorrect output.',
+    'Use CPU or another backend.',
+  ),
+  'NO_GPU_DEVICE_FOUND': (
+    'The loaded backends reported no usable GPU devices.',
+    'Check the GPU drivers and visibility filters, or use CPU.',
+  ),
+  'MACOS_OS_TOO_OLD': (
+    'LiteRT-LM requires macOS 14 or newer on Apple silicon.',
+    'Upgrade macOS or use llama.cpp.',
+  ),
+  'DEVICE_PROBE_UNSUPPORTED': (
+    'Model-free device enumeration is unavailable for this runtime configuration.',
+    'Check GPU startup with the intended model and runtime.',
+  ),
+  'DEVICE_PROBE_FAILED': (
+    'Device enumeration could not complete. GPU usability is unknown.',
+    'Check the installed runtime and driver, then retry.',
+  ),
+  'DUPLICATE_OF_SELECTED_DEVICE': (
+    'Another backend already lists this GPU in the default selection.',
+    'No action needed.',
+  ),
+  'GPU_CHOICE_DEPENDS_ON_MEMORY': (
+    'stable-diffusion.cpp chooses the device at model load based on available memory and the runtime configuration.',
+    'Check device selection with the intended model.',
+  ),
+};
+
+final _deviceSlot = RegExp(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$');
+final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,-]{0,127}$');
+final _deviceIdentifier = RegExp(
+  r'[0-9a-f]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+  caseSensitive: false,
+);
+final _vulkanVersion = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}$');
+
+bool _matchesEntire(RegExp expression, Object? value) =>
+    value is String && expression.firstMatch(value)?.end == value.length;
+
+/// Validates a device slot before it crosses the diagnostic boundary.
+bool isNativeDiagnosticDeviceSlot(Object? value) =>
+    _matchesEntire(_deviceSlot, value) &&
+    !const {'none', 'unknown', 'multiple'}.contains(value);
+
+/// Allows printable device names without paths or identifying values.
+bool isNativeDiagnosticDeviceName(Object? value) =>
+    value is String &&
+    _matchesEntire(_deviceName, value) &&
+    value.trim() == value &&
+    !value.contains('  ') &&
+    !_deviceIdentifier.hasMatch(value);
+
+/// Validates a short Vulkan major and minor version.
+bool isNativeDiagnosticVulkanVersion(Object? value) =>
+    _matchesEntire(_vulkanVersion, value);
+
+/// Drops unreported or invalid driver memory readings.
+int? nativeDiagnosticMemoryBytes(int value) =>
+    value > 0 && value <= 1 << 50 ? value : null;
+
+/// Validates the device report before any child data is published.
+bool isNativeDiagnosticDeviceProbe(Object? input) {
+  bool shape(Object? value, List<String> fields) =>
+      value is Map &&
+      value.length == fields.length &&
+      fields.every(value.containsKey);
+  bool listOf(Object? value, bool Function(Object?) valid, int limit) =>
+      value is List && value.length <= limit && value.every(valid);
+  bool memory(Object? value) =>
+      value == null ||
+      (value is int && nativeDiagnosticMemoryBytes(value) != null);
+  bool version(Object? value) =>
+      value == null || isNativeDiagnosticVulkanVersion(value);
+  bool reason(Object? value) =>
+      value == null || nativeDiagnosticDeviceAdvice.containsKey(value);
+  bool device(Object? value) {
+    if (!shape(value, const [
+      'backend',
+      'slot',
+      'name',
+      'type',
+      'usable',
+      'selected_by_default',
+      'reason',
+      'memory_total_bytes',
+      'memory_free_bytes',
+      'vulkan_api_version',
+      'vulkan_loader_version',
+    ])) {
+      return false;
+    }
+    final map = value as Map;
+    return _deviceBackends.contains(map['backend']) &&
+        isNativeDiagnosticDeviceSlot(map['slot']) &&
+        (map['name'] == null || isNativeDiagnosticDeviceName(map['name'])) &&
+        const {
+          'gpu',
+          'integrated_gpu',
+          'accelerator',
+          'software',
+          'unknown',
+        }.contains(map['type']) &&
+        (map['usable'] == null || map['usable'] is bool) &&
+        map['selected_by_default'] is bool &&
+        reason(map['reason']) &&
+        memory(map['memory_total_bytes']) &&
+        memory(map['memory_free_bytes']) &&
+        version(map['vulkan_api_version']) &&
+        version(map['vulkan_loader_version']);
+  }
+
+  bool failure(Object? value) {
+    if (!shape(value, const ['backend', 'code', 'missing_dependency'])) {
+      return false;
+    }
+    final map = value as Map;
+    return _deviceBackends.contains(map['backend']) &&
+        nativeDiagnosticDeviceAdvice.containsKey(map['code']) &&
+        (map['missing_dependency'] == null ||
+            const {
+              'vulkan-1.dll',
+              'libvulkan.so.1',
+              'nvcuda.dll',
+              'libcuda.so.1',
+            }.contains(map['missing_dependency']) ||
+            isNativeDiagnosticDependency(map['missing_dependency']));
+  }
+
+  if (!shape(input, const [
+    'status',
+    'available_backends',
+    'default_selection',
+    'gpu_reason',
+    'devices',
+    'backend_failures',
+    'env_filters_set',
+  ])) {
+    return false;
+  }
+  final probe = input as Map;
+  final selection = probe['default_selection'];
+  if (!shape(selection, const [
+    'backends',
+    'devices',
+    'reason',
+    'model_dependent',
+  ])) {
+    return false;
+  }
+  final defaults = selection as Map;
+  if (!const {
+        'checked',
+        'partial',
+        'unsupported',
+        'failed',
+        'not_checked',
+      }.contains(probe['status']) ||
+      !listOf(
+        probe['available_backends'],
+        _deviceBackends.contains,
+        _deviceBackends.length,
+      ) ||
+      !listOf(probe['devices'], device, 32) ||
+      !listOf(probe['backend_failures'], failure, 8) ||
+      !listOf(
+        probe['env_filters_set'],
+        nativeDiagnosticDeviceEnvFilters.contains,
+        nativeDiagnosticDeviceEnvFilters.length,
+      ) ||
+      !reason(probe['gpu_reason']) ||
+      !listOf(
+        defaults['backends'],
+        (value) => _deviceBackends.contains(value) || value == 'unknown',
+        _deviceBackends.length,
+      ) ||
+      !listOf(defaults['devices'], isNativeDiagnosticDeviceSlot, 32) ||
+      !reason(defaults['reason']) ||
+      defaults['model_dependent'] is! bool) {
+    return false;
+  }
+  bool distinct(List values) => values.toSet().length == values.length;
+  final slots = defaults['devices'] as List;
+  final backends = defaults['backends'] as List;
+  final devices = (probe['devices'] as List).cast<Map>();
+  final filterNames = (probe['env_filters_set'] as List).cast<String>();
+  return distinct(probe['available_backends'] as List) &&
+      distinct(backends) &&
+      distinct(slots) &&
+      distinct(filterNames) &&
+      filterNames.join(',') == (filterNames.toList()..sort()).join(',') &&
+      distinct(devices.map((device) => device['slot']).toList()) &&
+      devices.every(
+        (device) =>
+            device['selected_by_default'] == slots.contains(device['slot']) &&
+            (device['selected_by_default'] != true ||
+                backends.contains(device['backend'])),
+      ) &&
+      slots.every((slot) => devices.any((device) => device['slot'] == slot));
+}
+
+/// Builds the device extension to the internal result envelope.
+Map<String, Object?> nativeDiagnosticDeviceResult({
+  required String status,
+  required String usability,
+  List<String> available = const [],
+  List<String> selectedBackends = const [],
+  List<String> selectedSlots = const [],
+  String? selectionReason,
+  bool modelDependent = false,
+  String? gpuReason,
+  List<Map<String, Object?>> devices = const [],
+  List<Map<String, Object?>> failures = const [],
+  List<String> filters = const [],
+}) => {
+  'gpu_usability': usability,
+  'device_probe': {
+    'status': status,
+    'available_backends': available,
+    'default_selection': {
+      'backends': selectedBackends,
+      'devices': selectedSlots,
+      'reason': selectionReason,
+      'model_dependent': modelDependent,
+    },
+    'gpu_reason': gpuReason,
+    'devices': devices,
+    'backend_failures': failures,
+    'env_filters_set': filters,
+  },
+};
+
+/// Lists the reason codes that describe the reported selection and failures.
+Iterable<String> nativeDiagnosticDeviceReasons(Object? input) sync* {
+  if (input is! Map) return;
+  if (input['gpu_reason'] case final String reason) yield reason;
+  if ((input['default_selection'] as Map)['reason'] case final String reason) {
+    yield reason;
+  }
+  for (final failure in input['backend_failures'] as List) {
+    yield (failure as Map)['code'] as String;
+  }
 }

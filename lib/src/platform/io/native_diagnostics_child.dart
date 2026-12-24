@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
@@ -20,7 +21,12 @@ Future<void> main() async {
     }
     final request = decodeNativeDiagnosticJson(utf8.decode(bytes));
     if (request is! Map ||
-        request.keys.join(',') != 'runtime,nonce,output,phase,manifest,abi' ||
+        !const {
+          'runtime,nonce,output,phase,manifest,abi',
+          'runtime,nonce,output,phase,manifest,abi,probe_devices',
+        }.contains(request.keys.join(',')) ||
+        (request.containsKey('probe_devices') &&
+            request['probe_devices'] is! bool) ||
         !nativeDiagnosticRuntimes.contains(request['runtime']) ||
         request['nonce'] is! String ||
         !RegExp(r'^[a-f0-9]{48}$').hasMatch(request['nonce'] as String) ||
@@ -32,6 +38,7 @@ Future<void> main() async {
       exitCode = 1;
       return;
     }
+    final probeDevices = request['probe_devices'] == true;
     final output = File(request['output'] as String);
     final phase = File(request['phase'] as String);
     if (!path.isAbsolute(output.path) ||
@@ -98,6 +105,8 @@ Future<void> main() async {
         request['runtime'] as String,
         target,
         manifestPath: manifest.path,
+        abi: Abi.current(),
+        probeDevices: probeDevices,
         onPhase: (value) => phase.writeAsStringSync(value, flush: true),
       );
     }
@@ -118,8 +127,11 @@ Future<void> main() async {
             'missing_dependency',
             'os_error',
             'required_version',
+            'gpu_usability',
+            'device_probe',
           ])
-            if (observation[key] != null)
+            if (observation[key] != null &&
+                (key != 'gpu_usability' || observation['device_probe'] != null))
               key: key == 'identity'
                   ? (Map<String, Object?>.from(observation[key] as Map)
                       ..remove('abi_marker')
@@ -129,6 +141,8 @@ Future<void> main() async {
       }),
       flush: true,
     );
+    // The child owns no models. Skip native static destructors after flushing IPC.
+    if (probeDevices) exit(0);
   } catch (_) {
     exitCode = 1;
   }

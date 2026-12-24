@@ -45,3 +45,12 @@ const char *llama_dart_build_identity(void) {
   return "llamadart-native-build/1;llama.cpp=" PROBE_ADMITTED_COMMIT ";backends=cpu;";
 #endif
 }
+
+size_t ggml_backend_dev_count(void) {
+#if defined(PROBE_DEVICES_ABORT)
+  abort();
+#elif defined(PROBE_DEVICES_HANG)
+  sleep(60);
+#endif
+  return 0;
+}

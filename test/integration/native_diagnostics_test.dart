@@ -33,6 +33,7 @@ void main() {
     String runtime,
     NativeDiagnosticTarget target, {
     Duration timeout = const Duration(seconds: 20),
+    bool probeDevices = false,
   }) async {
     final id = switch (runtime) {
       'llama_cpp' => 'llamadart',
@@ -55,6 +56,7 @@ void main() {
       packageConfig: config,
       childScript: child,
       timeout: timeout,
+      probeDevices: probeDevices,
       start: (executable, _) => Process.start(executable, [
         '--disable-dart-dev',
         '--packages=${packageConfig.toFilePath()}',
@@ -96,6 +98,72 @@ void main() {
     });
   }
 
+  test(
+    'device child returns nonzero if result.json cannot be written',
+    () async {
+      final sandbox = await scratch.createTemp('llamadart_native_diagnostic_');
+      final output = await Directory('${sandbox.path}/result.json').create();
+      final packages = Isolate.packageConfigSync!;
+      final process = await Process.start(Platform.resolvedExecutable, [
+        '--disable-dart-dev',
+        '--packages=${packages.toFilePath()}',
+        child.toFilePath(),
+      ]);
+      final stdout = process.stdout.drain<void>();
+      final stderr = process.stderr.drain<void>();
+      process.stdin.writeln(
+        jsonEncode({
+          'runtime': 'llama_cpp',
+          'nonce': '0' * 48,
+          'output': output.path,
+          'phase': '${sandbox.path}/phase',
+          'manifest': '${scratch.path}/absent.yaml',
+          'abi': Abi.current().toString(),
+          'probe_devices': true,
+        }),
+      );
+      await process.stdin.close();
+      expect(await process.exitCode, isNot(0));
+      await Future.wait([stdout, stderr]);
+      expect(await output.list().isEmpty, isTrue);
+    },
+  );
+  for (final (define, code) in [
+    ('PROBE_DEVICES_ABORT', 'CHILD_FAILED'),
+    ('PROBE_DEVICES_HANG', 'PROBE_TIMEOUT'),
+  ]) {
+    test('real child contains $define during device enumeration', () async {
+      final file = '${scratch.path}/fake${Platform.isMacOS ? '.dylib' : '.so'}';
+      final compiler = await Process.run('cc', [
+        Platform.isMacOS ? '-dynamiclib' : '-shared',
+        '-fPIC',
+        '-D$define',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+        'test/fixtures/native_diagnostics_runtime.c',
+        '-o',
+        file,
+      ]);
+      expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+      final result = await probe(
+        'llama_cpp',
+        NativeDiagnosticTarget(file, file, const []),
+        timeout: Duration(seconds: define.endsWith('HANG') ? 5 : 20),
+        probeDevices: true,
+      );
+      expect(result['code'], code);
+      expect(result['phase'], 'devices');
+      expect(jsonEncode(result), isNot(contains('PRIVATE_DIAGNOSTIC_TOKEN')));
+      expect(
+        Directory.systemTemp.listSync().where(
+          (entry) => entry.path
+              .split('/')
+              .last
+              .startsWith('llamadart_native_diagnostic_'),
+        ),
+        isEmpty,
+      );
+    });
+  }
   for (final (signal, expectedExit) in [
     (ProcessSignal.sigint, 130),
     (ProcessSignal.sigterm, 143),
@@ -268,6 +336,31 @@ void main() {
     },
   );
 
+  test(
+    'doctor device check reports real Metal and unknown LiteRT-LM GPU',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'llamadart:doctor',
+        '--check',
+        '--devices',
+        '--json',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      final report = jsonDecode(result.stdout as String) as Map;
+      final checks = {
+        for (final check in report['native_checks'] as List)
+          check['runtime']: check,
+      };
+      expect(report['scope'], 'desktop_native_device_check');
+      expect(checks['llama_cpp'], containsPair('selected_backend', 'metal'));
+      expect(checks['llama_cpp'], containsPair('selected_gpu', 'MTL0'));
+      expect(checks['llama_cpp'], containsPair('gpu_usability', 'available'));
+      expect(checks['litert_lm'], containsPair('selected_backend', 'gpu'));
+      expect(checks['litert_lm'], containsPair('gpu_usability', 'unknown'));
+    },
+    skip: Abi.current() != Abi.macosArm64,
+  );
   test('doctor --check reports an admitted declared Mac artifact', () async {
     final result = await Process.run(Platform.resolvedExecutable, [
       'run',

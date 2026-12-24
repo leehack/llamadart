@@ -108,6 +108,7 @@ void main() {
         'bin/doctor.dart',
         'bin/doctor_native.dart',
         'lib/src/platform/io/native_diagnostics.dart',
+        'lib/src/platform/io/doctor_check_text.dart',
       ]) {
         final imports = File(file)
             .readAsLinesSync()
@@ -169,6 +170,108 @@ void main() {
       }
     },
   );
+  test('manifest forwards only GPU and CPU diagnostic backend modules', () {
+    final files = {
+      for (final name in [
+        'cpu',
+        'vulkan',
+        'cuda',
+        'rpc',
+        'openvino',
+        'hexagon',
+      ])
+        name: File('libggml-$name.so').absolute.path,
+    };
+    final target = parseNativeDiagnosticManifest(
+      manifest({
+        id: ['absolute', File('libllamadart.so').absolute.path],
+        for (final MapEntry(:key, :value) in files.entries)
+          'package:llamadart/ggml-$key': ['absolute', value],
+      }, abi: 'linux_x64'),
+      'linux_x64',
+      'llama_cpp',
+    )!;
+    expect(target.backendFiles, {
+      for (final backend in ['cpu', 'vulkan', 'cuda'])
+        backend: [files[backend]],
+    });
+    expect(target.backends, containsAll(['rpc', 'openvino', 'hexagon']));
+  });
+  test('device IPC rejects unbounded and private fields', () {
+    Map<String, Object?> deviceEffects({
+      Map<String, Object?> device = const {},
+      Map<String, Object?> probe = const {},
+    }) {
+      return {
+        'gpu_usability': 'available',
+        'device_probe': {
+          'status': 'checked',
+          'available_backends': ['cpu', 'metal'],
+          'default_selection': {
+            'backends': ['metal'],
+            'devices': ['MTL0'],
+            'reason': null,
+            'model_dependent': true,
+          },
+          'gpu_reason': null,
+          'backend_failures': [],
+          'env_filters_set': [],
+          'devices': [
+            {
+              'backend': 'metal',
+              'slot': 'MTL0',
+              'name': 'Apple M4 Max',
+              'type': 'gpu',
+              'usable': true,
+              'selected_by_default': true,
+              'reason': null,
+              'memory_total_bytes': 1024,
+              'memory_free_bytes': 512,
+              'vulkan_api_version': null,
+              'vulkan_loader_version': null,
+              ...device,
+            },
+          ],
+          ...probe,
+        },
+      };
+    }
+
+    expect(isNativeDiagnosticDetails(deviceEffects()), isTrue);
+    for (final fields in [
+      {'name': '/private/device'},
+      {'name': 'https://private.example'},
+      {'name': '550e8400-e29b-41d4-a716-446655440000'},
+      {'name': 'deadbeef0123456789'},
+      {'slot': 'RPC[10.0.0.1:50052]'},
+      {'slot': '../evil'},
+      {'memory_free_bytes': -1},
+      {'memory_total_bytes': 1 << 51},
+      {'vulkan_api_version': '1.3.17'},
+      {'reason': 'secret'},
+      {'device_id': 'secret'},
+    ]) {
+      expect(
+        isNativeDiagnosticDetails(deviceEffects(device: fields)),
+        isFalse,
+        reason: '$fields',
+      );
+    }
+    for (final fields in [
+      {'extra': true},
+      {'gpu_reason': 'secret'},
+      {
+        'env_filters_set': ['HOME'],
+      },
+      {'devices': List.filled(33, {})},
+    ]) {
+      expect(
+        isNativeDiagnosticDetails(deviceEffects(probe: fields)),
+        isFalse,
+        reason: '$fields',
+      );
+    }
+  });
   test(
     'manifest rejects duplicates, future versions, malformed and oversized data',
     () {
@@ -426,6 +529,7 @@ void main() {
       String mode, {
       String runtime = 'llama_cpp',
       Duration timeout = const Duration(seconds: 10),
+      bool probeDevices = false,
     }) async {
       return runNativeDiagnostic(
         runtime,
@@ -433,6 +537,7 @@ void main() {
         childScript: childScript,
         abi: 'macos_arm64',
         timeout: timeout,
+        probeDevices: probeDevices,
         start: (executable, arguments) => Process.start(executable, [
           '--disable-dart-dev',
           packagesOption,
@@ -455,6 +560,17 @@ void main() {
           expect(result['loader_strategy'], 'direct_declared_files');
           expect(jsonEncode(result), isNot(contains('PRIVATE')));
         }
+      },
+    );
+    test(
+      'accepts opted-in device IPC and rejects private or unsolicited results',
+      () async {
+        final valid = await run('devices-success', probeDevices: true);
+        expect(valid['selected_gpu'], 'MTL0');
+        final private = await run('devices-private', probeDevices: true);
+        expect(private['code'], 'CHILD_FAILED');
+        expect(jsonEncode(private), isNot(contains('PRIVATE_DEVICE_CANARY')));
+        expect((await run('devices-success'))['code'], 'CHILD_FAILED');
       },
     );
     test('rejects a hook-cache source on a declaration-phase result', () async {

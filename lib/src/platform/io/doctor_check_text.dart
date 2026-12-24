@@ -13,6 +13,7 @@ String doctorCheckTextReport(
   LlamaRuntimeSetupReport setup,
   List<Map<String, Object?>> checks, {
   required bool explicitRuntime,
+  bool probeDevices = false,
 }) {
   final failed = [
     for (final check in checks)
@@ -46,16 +47,35 @@ String doctorCheckTextReport(
   final overrides = setup.overrides.entries
       .where((entry) => entry.value)
       .map((entry) => entry.key);
+  final filters = {
+    if (probeDevices)
+      for (final check in checks)
+        ...((check['device_probe'] as Map?)?['env_filters_set'] as List? ??
+            const []),
+  }.toList()..sort((a, b) => (a as String).compareTo(b as String));
+  final checkLabel = probeDevices ? 'native & device check' : 'native check';
   return [
-    'llamadart ${setup.packageVersion} native check: $os ${setup.operatingSystemVersion} ${setup.architecture}, Dart ${setup.dartVersion}',
+    'llamadart ${setup.packageVersion} $checkLabel: $os ${setup.operatingSystemVersion} ${setup.architecture}, Dart ${setup.dartVersion}',
     'Result: $summary',
     for (final check in checks) ...[
       '',
-      ..._runtimeLines(setup, check, failed: failed.contains(check)),
+      ..._runtimeLines(
+        setup,
+        check,
+        failed: failed.contains(check),
+        probeDevices: probeDevices,
+      ),
+      if (probeDevices && check['device_probe'] is Map)
+        ..._deviceLines(check, check['device_probe'] as Map),
     ],
     '',
-    'This checks that the native libraries load. It does not test a GPU, a model or your app.',
+    if (probeDevices)
+      'This checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.'
+    else
+      'This checks that the native libraries load. It does not test a GPU, a model or your app.',
     if (overrides.isNotEmpty) 'Native overrides set: ${overrides.join(', ')}.',
+    if (filters.isNotEmpty)
+      'GPU visibility filters set: ${filters.join(', ')}.',
   ].join('\n');
 }
 
@@ -63,6 +83,7 @@ List<String> _runtimeLines(
   LlamaRuntimeSetupReport setup,
   Map<String, Object?> check, {
   required bool failed,
+  required bool probeDevices,
 }) {
   final runtime = check['runtime'] as String;
   final code = check['code'] as String;
@@ -76,7 +97,8 @@ List<String> _runtimeLines(
     final cApiVersion = identity['c_api_version'];
     final facts = [
       '${policy.expectedReleaseTag} expected',
-      if (backends.isNotEmpty) 'backends: ${backends.join(', ')}',
+      if (backends.isNotEmpty && !probeDevices)
+        'backends: ${backends.join(', ')}',
       if (cApiVersion == 'legacy')
         'legacy C API'
       else if (cApiVersion != null)
@@ -106,12 +128,75 @@ List<String> _runtimeLines(
       ],
     ];
   }
+  if (probeDevices &&
+      check['phase'] == 'devices' &&
+      const {'CHILD_FAILED', 'PROBE_TIMEOUT'}.contains(code)) {
+    return [
+      '${label}FAILED  $code',
+      code == 'PROBE_TIMEOUT'
+          ? '    The library loaded, then timed out during GPU device initialization.'
+          : '    The library loaded, then the child failed during GPU device initialization.',
+      '    Fix: Check the GPU driver and retry. Use --check for a library load check.',
+    ];
+  }
   final advice = _failureAdvice(setup, check);
   return [
     '${label}FAILED  $code',
     '    ${advice.problem}',
     '    Fix: ${advice.fix}',
   ];
+}
+
+Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
+  final available = probe['available_backends'] as List;
+  final devices = (probe['devices'] as List).cast<Map>();
+  final defaults = probe['default_selection'] as Map;
+  final backends = defaults['backends'] as List;
+  final selection = defaults['devices'] as List;
+  final cpu = check['selected_backend'] == 'cpu';
+  final reasons = nativeDiagnosticDeviceReasons(probe).toSet();
+  yield '    Backends: ${available.isEmpty ? 'unknown' : available.join(', ')}';
+  if (devices.isEmpty) {
+    yield '    Devices: ${check['gpu_usability'] == 'unknown' ? 'unknown' : 'none'}';
+  } else {
+    yield '    Devices:';
+    for (final device in devices) {
+      final facts = [
+        device['name'] ?? 'name not shown',
+        device['type'],
+        if (device['memory_total_bytes'] case final int bytes)
+          '${(bytes / (1 << 30)).toStringAsFixed(1)} GiB total',
+        if (device['memory_free_bytes'] case final int bytes)
+          '${(bytes / (1 << 30)).toStringAsFixed(1)} GiB free',
+        if (device['vulkan_api_version'] case final String version)
+          'Vulkan $version',
+        if (device['vulkan_loader_version'] case final String version)
+          'loader $version',
+      ];
+      yield '      ${device['slot']} (${facts.join(', ')})';
+      if (device['reason'] case final String reason) {
+        final advice = nativeDiagnosticDeviceAdvice[reason];
+        if (advice != null && !reasons.contains(reason)) {
+          yield '        ${advice.$1}';
+        }
+      }
+    }
+  }
+  final chosen = backends.isEmpty ? 'unknown' : backends.join(', ');
+  final slots = selection.isEmpty ? '' : ' (${selection.join(', ')})';
+  final qualification = defaults['model_dependent'] == true && !cpu
+      ? '; actual placement depends on the model'
+      : '';
+  yield '    Default: $chosen$slots$qualification.';
+  for (final reason in reasons) {
+    final (problem, fix) = nativeDiagnosticDeviceAdvice[reason]!;
+    yield '    ${cpu && reason == defaults['reason'] ? 'Why CPU' : 'GPU'}: $problem';
+    yield '    Fix: $fix';
+  }
+  for (final failure in (probe['backend_failures'] as List).cast<Map>()) {
+    final dependency = failure['missing_dependency'];
+    yield '    ${failure['backend']}: ${failure['code']}${dependency == null ? '' : ' ($dependency)'}.';
+  }
 }
 
 ({String problem, String fix}) _failureAdvice(

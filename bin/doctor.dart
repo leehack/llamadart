@@ -9,13 +9,13 @@ import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 
 const String _usage = '''
 Usage: dart run llamadart:doctor [--json]
-       dart run llamadart:doctor --check [--runtime <llama_cpp|litert_lm|stable_diffusion>] [--json]
+       dart run llamadart:doctor --check [--devices] [--runtime <llama_cpp|litert_lm|stable_diffusion>] [--json]
        dart run llamadart:doctor --help
 
 Produces a model-free desktop setup report (macOS, Linux, Windows).
 The default report initializes no native libraries and starts no commands.
-With --check, each runtime is loaded in a separate process without GPU,
-device, model or inference probes.
+With --check, each runtime is loaded in a separate process.
+Add --devices to inspect backends, GPUs and default selection without a model.
 Before main, dart run's build hook can prepare/download assets or fail.
 Web/mobile and Flutter app/device/browser validation are outside this scope.
 Exit codes: 0 report/help, 1 report unavailable, 2 check failed, 64 invalid arguments.''';
@@ -35,7 +35,7 @@ Future<void> main(List<String> arguments) async {
   String? runtime;
   for (var i = 0; i < arguments.length; i++) {
     final flag = arguments[i];
-    if (!const {'--json', '--check', '--runtime'}.contains(flag) ||
+    if (!const {'--json', '--check', '--runtime', '--devices'}.contains(flag) ||
         !flags.add(flag)) {
       invalid();
       return;
@@ -51,7 +51,8 @@ Future<void> main(List<String> arguments) async {
   }
   final check = flags.contains('--check');
   final json = flags.contains('--json');
-  if (runtime != null && !check) {
+  final devices = flags.contains('--devices');
+  if ((runtime != null || devices) && !check) {
     invalid();
     return;
   }
@@ -74,16 +75,20 @@ Future<void> main(List<String> arguments) async {
     if (check) {
       final checks = await runAllNativeDiagnostics(
         runtime: runtime,
+        probeDevices: devices,
         cancellation: signals.isEmpty ? null : interrupt,
       );
       if (interruptedBy != null) throw const NativeDiagnosticInterrupted();
       stdout.writeln(
         json
-            ? jsonEncode(doctorCheckJsonReport(report, checks))
+            ? jsonEncode(
+                doctorCheckJsonReport(report, checks, probeDevices: devices),
+              )
             : doctorCheckTextReport(
                 report,
                 checks,
                 explicitRuntime: runtime != null,
+                probeDevices: devices,
               ),
       );
       exitCode =
