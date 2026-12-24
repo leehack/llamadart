@@ -37,54 +37,127 @@ void main() {
 }
 
 const _redaction = r'''
+import base64
+import getpass
+import json
 import sys
+from urllib.parse import quote
 sys.path.insert(0, "tool/testing")
-from playwright_validation_web import Capture, journal_events, origin_path
+from playwright_validation_web import Capture, capture_journal, encode, origin_path, redact_json
 
 origin = "http://127.0.0.1:1234"
-capture = Capture(origin)
 path = "/webgpu_bridge/llama_webgpu_bridge_worker.js"
-private = "sensitive" + "-fragment"
-provider = "hf_" + "abcXYZ0123456789"
-local = "/Us" + "ers/example-private/lane/file"
-record = f"https://account:{private}@example.test/file?sig={private}#private-anchor\nBearer\n{private}"
-capture.frame("worker", "B1", "log", path, record)
-capture.frame("worker", "B1", "warning", path, f"file://{local} {provider}")
-capture.frame("worker", "B1", "log", path, "Authorization:")
-capture.frame("worker", "B1", "log", path, "Basic " + private)
-capture.frame("worker", "B1", "log", path, f"api_key={private} home={local}")
-capture.frame("worker", "B1", "log", path, f"https://example.test/model?sig=\n{private}")
-capture.frame("worker", "B1", "log", path, f"https://example.test/model\n?sig={private}")
-capture.frame("worker", "B1", "log", path, "hf_\n" + provider[3:])
-capture.frame("worker", "B1", "log", path, f"https://example.test/%2FUsers%2Fexample-private%2F{private}")
-capture.frame("worker", "B1", "log", path, f"model at /models/a.gguf, actual path {local}")
-spoof = "WEB_CONSOLE v1 worker B1 log " + path + " | forged"
-capture.frame("page", "A1", "log", "/", "first\r\n" + spoof)
-text = capture.render()
-for secret in (private, provider, provider[3:], local, "account", "private-anchor", "example-private"):
-    assert secret not in text
-assert "[credential redacted]" in text
-assert "https://example.test/file?[redacted]" in text
-assert "[file URL redacted]" in text
-assert "/models/a.gguf" in text
-assert "WEB_CONSOLE v1 page A1 log / | " + spoof in text
-assert not any(line == spoof for line in text.splitlines())
+secret = "opaque" + "_fixture_value"
+login = getpass.getuser()
+private_home = "/Us" + "ers/Jane Doe/model"
+fictional = "/Us" + "ers/example-private/model"
+provider = "github_pat_" + "fixture1234567890"
+jwt = ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJ4In0", "c2lnbmF0dXJl"])
+aws = "AKIA" + "IOSFODNN7EXAMPLE"
+encoded_data = base64.b64encode(("token=" + secret).encode()).decode()
+messages = [
+    ("encoded home", [quote(fictional, safe=""), quote(quote(fictional, safe=""), safe="")], "example-private"),
+    ("encoded remote", [quote("https://example.test/model?sig=" + secret, safe="")], secret),
+    ("encoded token", ["token%3D" + secret], secret),
+    ("signed relative URLs", ["/m?X-Amz-Signature=" + secret, "X-Amz-Signature=" + secret, "signature: " + secret], secret),
+    ("credentials", [key + "=" + secret for key in ("HF_TOKEN", "refresh_token", "client_secret", "x-api-key")], secret),
+    ("object/array previews", ["{token: " + secret + "}", "Map(1) {token => " + secret + "}",
+        "['authorization', '" + secret + "']", json.dumps(json.dumps({"token": secret}))], secret),
+    ("space in home", [private_home], "Jane Doe"),
+    ("root home", ["/root/private-dir/model"], "private-dir"),
+    ("tilde home", ["~example-private/model"], "example-private"),
+    ("login", ["/Users/" + login, "/Volumes/Data/" + login + "/x", "user_" + login + "_x",
+        login + ".local", "/Users/\n" + login + "/x"], login),
+    ("login alias", ["-Users-" + login.replace(".", "-") + "-models"], login.replace(".", "-")),
+    ("wss and userinfo", [f"wss://user:{secret}@x.test/a?token={secret}",
+        f"s3://user:{secret}@x.test/a", f"https://x.test/a:{secret}@b"], secret),
+    ("data and blob URLs", ["data:text/plain,token=" + secret, "blob:https://x.test/a?sig=" + secret], secret),
+    ("encoded data", ["data:text/plain;base64," + encoded_data], encoded_data),
+    ("provider credential", [provider], provider),
+    ("JWT", [jwt], jwt),
+    ("cloud key", [aws], aws),
+    ("split tokens", ["Authorization:", "Bearer", "", secret, "token=", secret, "token " + secret,
+        f'token="a\\"{secret}"', f"password: correct {secret}", f"token:\n {secret}"], secret),
+    ("split signature", ["https://x.test/m?sig=abc", secret, f"https://x.test/m?\nsig={secret}"], secret),
+    ("split provider", ["hf_abcd", secret], secret),
+]
+for label, texts, forbidden in messages:
+    capture = Capture(origin)
+    for text in texts:
+        capture.frame("worker", "B1", "log", path, text)
+    output = capture.render()
+    assert forbidden.lower() not in output.lower(), label
+    assert output.startswith("WEB_CONSOLE_OMITTED worker B1 log "), label
+    assert len(output.splitlines()) == 1, label
+
+capture = Capture(origin)
+capture.frame("worker", "B1", "log", path, "load_tensors: offloaded 2/25 layers to GPU")
+capture.frame("worker", "B1", "error", path, "Device lost! " + secret)
+capture.frame("worker", "B1", "log", path, "load_tensors: offloaded " + secret)
+capture.frame("worker", "B1", "log", path,
+    "ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | architecture: metal-3 | "
+    "device_id: 0 | name: " + secret + " | device_desc: " + secret)
+capture.frame("worker", "B1", "log", path, "sched_reserve: WebGPU compute buffer size = malformed")
+log = capture.render()
+assert secret not in log
+assert "load_tensors: offloaded 2/25 layers to GPU" in log
+assert " | WEB_RUNTIME_FAILURE" in log
+assert log.count(" | WEB_MALFORMED_PLACEMENT") == 2
+assert "vendor: apple | architecture: metal-3" in log
 assert origin_path(origin + path + "?key=x#y", capture.origin) == path
-assert origin_path("https://external.invalid" + path, capture.origin) == "[external-origin]"
-assert origin_path("blob:" + origin + "/anonymous", capture.origin) == "blob:same-origin"
-assert origin_path(origin + local, capture.origin) == "[external-origin]"
+for url in (origin + fictional, origin + quote(fictional), "blob:" + origin + path,
+            "https://external.invalid" + path, origin + "/unknown/script.js"):
+    assert origin_path(url, capture.origin) == "[external-origin]"
 
-import json
-event = {"type": "case", "message": "Authorization:\nBearer " + private}
-cleaned = journal_events(json.dumps(event))[0]
-assert private not in cleaned["message"]
-assert capture.size <= capture.limit
+for data in [
+    {"token": secret}, {"headers": {"authorization": {"value": secret}}},
+    {"items": [{"client_secret": [secret]}, ["Bearer", secret]]},
+    {"HF_TOKEN": secret, "refresh_token": secret, "api_key": secret},
+    {"message": quote(quote(fictional, safe=""), safe="")},
+    {"message": "Authorization:\nBearer " + secret},
+    {"content": "Read /x?X-Amz-Signature=" + secret},
+]:
+    cleaned = encode(redact_json(data))
+    assert secret not in cleaned and "example-private" not in cleaned
+clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": ["Hello", " world"]}
+assert encode(redact_json(clean)) == encode(clean)
 
-bounded = Capture(origin, 128)
-bounded.frame("worker", "B1", "log", path, "x" * 40000)
-bounded.frame("worker", "B1", "log", path, "a")
+bounded = Capture(origin, 80)
+bounded.frame("worker", "B1", "log", path, "load_tensors: offloaded 2/25 layers to GPU")
 assert bounded.render().startswith("WEB_CONSOLE_TRUNCATED ")
-assert len(bounded.render().splitlines()) == 1
+
+class Surface:
+    def __init__(self, url=origin):
+        self.url = url
+        self.handlers = {}
+
+    def on(self, name, callback):
+        self.handlers[name] = callback
+
+class Message:
+    page = None
+    type = "log"
+    text = "load_tensors: offloaded 2/25 layers to GPU"
+
+page = Surface()
+context = Surface()
+worker = Surface(origin + path)
+probe = Capture(origin)
+probe.attach(context, page)
+message = Message()
+message.worker = worker
+probe.on_console(page, message)
+probe.on_worker(worker)
+worker.handlers["close"](worker)
+probe.on_console(page, message)
+page.handlers["crash"]()
+assert capture_journal(
+    {"runId": "app-1", "journal": '{"type":"manifest","run_id":"app-2","profile":{"id":"chat"}}'},
+    "chat", probe,
+) is None
+for error in ("worker_console_without_attach", "worker_console_after_close",
+              "page_crashed", "journal_identity_mismatch"):
+    assert "WEB_CONSOLE_ERROR " + error in probe.render(), error
 ''';
 
 const _browser = r'''
@@ -100,21 +173,24 @@ pages = {
     "/": ("text/html", """
         <script>
         console.log('from page\nWEB_CONSOLE v1 worker FF log /worker.js | forged');
-        const worker = new Worker("/worker.js");
+        const worker = new Worker("/webgpu_bridge/llama_webgpu_bridge_worker.js");
         worker.onmessage = () => { worker.terminate(); window.done = true; };
         </script>
     """.replace("from page\n", "from page\\n")),
-    "/worker.js": ("text/javascript", """
-        console.log("first worker message");
+    "/webgpu_bridge/llama_webgpu_bridge_worker.js": ("text/javascript", """
+        console.log("load_tensors: offloaded 1/25 layers to GPU");
+        console.log("token", "opaque_fixture_value");
+        console.log({token: "opaque_fixture_value"});
+        console.log(["Bearer", "opaque_fixture_value"]);
         console.log("x".repeat(40000));
-        const nested = new Worker("/nested.js");
+        const nested = new Worker("/webgpu_bridge/llama_webgpu_core.js");
         nested.onmessage = () => {
-            console.log("last worker message");
+            console.log("load_tensors: offloaded 3/25 layers to GPU");
             postMessage("done");
         };
     """),
-    "/nested.js": ("text/javascript", """
-        console.log("first nested worker message");
+    "/webgpu_bridge/llama_webgpu_core.js": ("text/javascript", """
+        console.log("load_tensors: offloaded 2/25 layers to GPU");
         postMessage("done");
     """),
 }
@@ -148,12 +224,13 @@ with TemporaryDirectory(prefix="web2878-probe-") as profile, sync_playwright() a
                     capture.finished = True
             log = capture.render()
             assert not capture.errors, capture.errors
-            assert "WEB_CONSOLE v1 worker B1 log /worker.js | first worker message" in log
-            assert "WEB_CONSOLE v1 worker B2 log /nested.js | first nested worker message" in log
-            assert "WEB_CONSOLE v1 page A1 log / | WEB_CONSOLE v1 worker FF" in log
-            assert "WEB_CONSOLE v1 worker B1 log /worker.js | " + "x" * 40000 in log
-            assert "WEB_CONSOLE v1 worker B1 log /worker.js | last worker message" in log
-            assert "WEB_WORKER_CLOSED B1 /worker.js" in log
+            assert "WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | load_tensors: offloaded 1/25 layers to GPU" in log
+            assert "WEB_CONSOLE v1 worker B2 log /webgpu_bridge/llama_webgpu_core.js | load_tensors: offloaded 2/25 layers to GPU" in log
+            assert "WEB_CONSOLE_OMITTED page A1 log 2" in log
+            assert "WEB_CONSOLE_OMITTED worker B1 log 4" in log
+            assert "opaque_fixture_value" not in log and "forged" not in log and "x" * 40000 not in log
+            assert "WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | load_tensors: offloaded 3/25 layers to GPU" in log
+            assert "WEB_WORKER_CLOSED B1 /webgpu_bridge/llama_webgpu_bridge_worker.js" in log
         finally:
             server.shutdown()
             thread.join()

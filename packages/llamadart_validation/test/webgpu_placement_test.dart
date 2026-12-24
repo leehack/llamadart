@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:llamadart_validation/src/placement.dart';
 import 'package:test/test.dart';
 
@@ -33,12 +34,12 @@ final class Scenario {
       final start = {
         'type': 'case_start',
         'case_id': id,
-        'sequence': 2 * index,
+        'sequence': 3 * index,
       };
       final end = <String, dynamic>{
         'type': 'case',
         'case_id': id,
-        'sequence': 2 * index + 1,
+        'sequence': 3 * index + 2,
         'status': 'PASS',
         'diagnostics': <String, dynamic>{'backend_name': 'WebGPU, CPU'},
         if (id == 'D01.head' || id == 'D03.logits') 'device_name': _head,
@@ -51,10 +52,19 @@ final class Scenario {
       cases.add(end);
       final load = id.startsWith('C') || id == 'D06.reload';
       final activeWorker = load ? worker : 'B1';
-      lines.add(page('LLAMADART_VALIDATION ${jsonEncode(start)}'));
+      lines.add(eventFrame(start));
       if (load) {
         if (index > 0) lines.add('WEB_WORKER_CLOSED $previousWorker $_bridge');
         previousWorker = worker;
+        if (id == 'C12.recovery') {
+          final phase = {
+            'type': 'load_start',
+            'case_id': id,
+            'sequence': 3 * index + 1,
+          };
+          events.add(phase);
+          lines.add(eventFrame(phase));
+        }
         lines.add('WEB_WORKER_OPENED $worker $_bridge');
         for (final message in [_adapter, _device, _offload, _buffer]) {
           lines.add(bridge(worker, message));
@@ -71,7 +81,7 @@ final class Scenario {
       } else if (!load) {
         lines.add(bridge(activeWorker, _buffer));
       }
-      lines.add(page('LLAMADART_VALIDATION ${jsonEncode(end)}'));
+      lines.add(eventFrame(end));
     }
     lines.add(page('LLAMADART_VALIDATION_RUN_END app-123'));
   }
@@ -85,6 +95,11 @@ final class Scenario {
   Map<String, dynamic> grade(String? log) =>
       inspectPlacement(manifest, cases, log, journalEvents: events);
 }
+
+String eventFrame(Map<String, dynamic> event) => page(
+  'LLAMADART_VALIDATION_EVENT ${event['sequence']} '
+  '${sha256.convert(utf8.encode(jsonEncode(event)))}',
+);
 
 String page(String message) => 'WEB_CONSOLE v1 page A1 log / | $message';
 String bridge(String id, String message) =>
@@ -132,7 +147,16 @@ void main() {
           'catalog': {'version': 31},
         },
         events.where((event) => event['type'] == 'case').toList(),
-        log,
+        lines
+            .map(
+              (line) => line.contains(prefix)
+                  ? eventFrame(
+                      jsonDecode(line.split(prefix).last)
+                          as Map<String, dynamic>,
+                    )
+                  : line,
+            )
+            .join('\n'),
         journalEvents: events,
       );
       expect(result['verified'], isTrue, reason: '$result');
@@ -155,6 +179,90 @@ void main() {
     final run = decision();
     final placement = run.grade(run.log);
     expect(placement['verified'], isTrue, reason: '$placement');
+  });
+
+  for (final id in ['B1', 'B2', 'B3']) {
+    test('rejects $id closing after compute and before its load case end', () {
+      final run = chat();
+      final closing = 'WEB_WORKER_CLOSED $id $_bridge';
+      final log = run.log
+          .replaceFirst(closing, '')
+          .replaceFirst(
+            bridge(id, _buffer),
+            '${bridge(id, _buffer)}\n$closing',
+          );
+      expect(run.grade(log)['reason'], contains('was not open at the end'));
+    });
+  }
+
+  test('rejects a replacement bridge worker with only a CPU buffer', () {
+    final run = decision();
+    final last = bridge('B4', _buffer);
+    final index = run.lines.lastIndexOf(last);
+    run.lines.insertAll(index + 1, [
+      'WEB_WORKER_OPENED B5 $_bridge',
+      bridge('B5', 'sched_reserve: CPU compute buffer size = 4.00 MiB'),
+    ]);
+    expect(
+      run.grade(run.log)['reason'],
+      contains('More than one bridge worker'),
+    );
+  });
+
+  test('rejects a case digest that contradicts the journal', () {
+    final run = decision();
+    final log = run.log;
+    final digest = sha256.convert(utf8.encode(jsonEncode(run.events.first)));
+    expect(run.grade(log)['verified'], isTrue);
+    expect(
+      run.grade(log.replaceFirst('$digest', '0' * 64))['reason'],
+      contains('contradicts the journal'),
+    );
+  });
+
+  test('rejects placement between cases even from an active bridge worker', () {
+    final run = decision();
+    final event = eventFrame(run.cases.first);
+    final index = run.lines.indexOf(event);
+    run.lines.insert(index + 1, bridge('B1', _buffer));
+    expect(
+      run.grade(run.log)['reason'],
+      contains('outside its bridge worker and load window'),
+    );
+  });
+
+  test('requires a finished decision-head case window in the capture', () {
+    final run = decision();
+    final start = run.events.firstWhere(
+      (event) =>
+          event['type'] == 'case_start' && event['case_id'] == 'D01.head',
+    );
+    final id = run.lines.indexOf(eventFrame(start));
+    run.lines.removeRange(id, id + 3);
+    expect(
+      run.grade(run.log)['reason'],
+      contains('every required case window'),
+    );
+  });
+
+  test('requires load windows in profile order', () {
+    final run = Scenario('chat-gguf-webgpu', [
+      'C09.reload',
+      'C01.load',
+      'C12.recovery',
+    ]);
+    expect(run.grade(run.log)['reason'], contains('load order contradicts'));
+  });
+
+  test('rejects a previous head buffer delivered after its worker closed', () {
+    final run = decision();
+    final close = run.lines.indexOf('WEB_WORKER_CLOSED B1 $_bridge');
+    expect(run.lines[close - 1], bridge('B1', _buffer));
+    run.lines.insert(close + 1, run.lines.removeAt(close - 1));
+    expect(
+      run.grade(run.log)['reason'],
+      contains('outside its bridge worker and load window'),
+    );
   });
 
   test('projector placement requires separate model and projector buffers', () {
@@ -235,14 +343,13 @@ void main() {
           bridge('B1', _buffer),
           '${bridge('B1', _buffer)}\n${bridge('B1', _buffer)}',
         ),
-    'contradictory journal event': (log) =>
-        log.replaceFirst('"sequence":0', '"sequence":2'),
+    'contradictory journal event': (log) => log.replaceFirst(
+      'LLAMADART_VALIDATION_EVENT 0 ',
+      'LLAMADART_VALIDATION_EVENT 3 ',
+    ),
     'lost case start': (log) => log
         .split('\n')
-        .where(
-          (line) =>
-              !line.contains('"type":"case_start","case_id":"C09.reload"'),
-        )
+        .where((line) => !line.contains('LLAMADART_VALIDATION_EVENT 3 '))
         .join('\n'),
     'worker closes mid-load': (log) => log.replaceFirst(
       bridge('B3', _buffer),

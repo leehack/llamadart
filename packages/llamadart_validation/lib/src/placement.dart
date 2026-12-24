@@ -18,6 +18,7 @@ Map<String, dynamic> inspectPlacement(
   List<Map<String, dynamic>> cases,
   String? log, {
   List<Map<String, dynamic>> journalEvents = const [],
+  Map<int, String> journalEventDigests = const {},
 }) {
   final profile = manifest['profile'] is Map
       ? manifest['profile'] as Map
@@ -113,6 +114,7 @@ Map<String, dynamic> inspectPlacement(
       manifest,
       cases,
       journalEvents,
+      journalEventDigests,
       expectedIds,
       headContexts,
       mediaProjector,
@@ -1175,6 +1177,15 @@ final _webWorker = RegExp(
 final _webBridgePath = RegExp(
   r'^/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:[._-][\w.-]+)?)\.js$',
 );
+final _webEvent = RegExp(
+  r'^LLAMADART_VALIDATION_EVENT ([0-9]{1,6}) ([0-9a-f]{64})$',
+);
+final _webOmitted = RegExp(
+  r'^WEB_CONSOLE_OMITTED (?:page|worker) [0-9A-Fa-f-]+ '
+  r'(?:log|info|warning|error|debug) [1-9]\d*$',
+);
+const _webBridgeWorker = '/webgpu_bridge/llama_webgpu_bridge_worker.js';
+const _webRecovery = 'C12.recovery';
 final _webMarker = RegExp(r'^LLAMADART_VALIDATION_RUN_(START|END) (\S+)$');
 final _webFallback = RegExp(
   r'WebGPU is unavailable|loading on the WebAssembly CPU runtime|'
@@ -1204,6 +1215,7 @@ Map<String, dynamic> _inspectWebGpu(
   Map<String, dynamic> manifest,
   List<Map<String, dynamic>> cases,
   List<Map<String, dynamic>> events,
+  Map<int, String> journalEventDigests,
   List<String> expectedIds,
   Map<String, int> headContexts,
   bool mediaProjector,
@@ -1255,7 +1267,10 @@ Map<String, dynamic> _inspectWebGpu(
       if (event['sequence'] is int) event['sequence'] as int: event,
   };
   final activeWorkers = <String, String>{};
-  final workerBirths = <String, String?>{};
+  final openedWorkers = <String>{};
+  final loadWorkers = <String, String>{};
+  String? recoveryProbe;
+  var recoveryStarted = false;
   final adapters = <String, String>{};
   final placements = <String, Map<String, List<String>>>{};
   final startedCases = <String>{};
@@ -1268,16 +1283,35 @@ Map<String, dynamic> _inspectWebGpu(
   var ended = false;
   var sequence = -1;
   for (final line in const LineSplitter().convert(log)) {
-    if (line.isEmpty) continue;
+    if (line.isEmpty || _webOmitted.hasMatch(line)) continue;
     final lifecycle = _webWorker.firstMatch(line);
     if (lifecycle != null) {
       final id = lifecycle[2]!;
       final path = lifecycle[3]!;
       if (lifecycle[1] == 'OPENED') {
-        if (workerBirths.containsKey(id)) {
+        if (!openedWorkers.add(id)) {
           return reject('Duplicate Web worker identity');
         }
-        workerBirths[id] = activeCase;
+        final loadCase = activeCase;
+        if (path == _webBridgeWorker &&
+            loadCase != null &&
+            expectedIds.contains(loadCase)) {
+          if (loadCase == _webRecovery && !recoveryStarted) {
+            if (recoveryProbe != null) {
+              return reject(
+                'More than one worker opened for the recovery probe',
+              );
+            }
+            recoveryProbe = id;
+          } else {
+            if (loadWorkers.containsKey(loadCase)) {
+              return reject(
+                'More than one bridge worker opened during $loadCase',
+              );
+            }
+            loadWorkers[loadCase] = id;
+          }
+        }
         activeWorkers[id] = path;
       } else if (activeWorkers.remove(id) != path) {
         return reject('Unknown Web worker closed');
@@ -1310,49 +1344,64 @@ Map<String, dynamic> _inspectWebGpu(
       continue;
     }
     final inRun = page != null && !ended;
-    if (message.startsWith('LLAMADART_VALIDATION ')) {
+    if (message == 'WEB_MALFORMED_PLACEMENT') {
+      return reject('Malformed WebGPU placement or failure record');
+    }
+    if (message.startsWith('LLAMADART_VALIDATION_EVENT')) {
       if (!inRun || source != 'page' || id != page || path != '/') {
         return reject('Web console journal event is outside its page and run');
       }
-      try {
-        final event =
-            jsonDecode(message.substring('LLAMADART_VALIDATION '.length))
-                as Map;
-        final eventType = event['type'];
-        if (eventType == 'manifest') {
-          if (jsonHash(event) != jsonHash(manifest)) {
-            return reject('Web console manifest contradicts the journal');
-          }
-          continue;
-        }
-        final eventSequence = event['sequence'];
-        if (eventSequence is! int ||
-            eventSequence <= sequence ||
-            !journal.containsKey(eventSequence) ||
-            jsonHash(event) != jsonHash(journal[eventSequence])) {
-          return reject('Web console event contradicts the journal');
-        }
-        sequence = eventSequence;
-        final caseId = event['case_id'];
-        if (eventType == 'case_start') {
+      final compact = _webEvent.firstMatch(message);
+      if (compact == null) return reject('Invalid Web console journal event');
+      final eventSequence = int.parse(compact[1]!);
+      final bound = journal[eventSequence];
+      if (bound == null ||
+          compact[2] !=
+              (journalEventDigests[eventSequence] ??
+                  sha256.convert(utf8.encode(jsonEncode(bound))).toString())) {
+        return reject('Web console event contradicts the journal');
+      }
+      if (eventSequence <= sequence) {
+        return reject(
+          'Web console journal events are duplicated or out of order',
+        );
+      }
+      sequence = eventSequence;
+      final caseId = bound['case_id'];
+      switch (bound['type']) {
+        case 'case_start':
           if (activeCase != null ||
               caseId is! String ||
               !startedCases.add(caseId)) {
             return reject('Web console case windows overlap or repeat');
           }
           activeCase = caseId;
-        } else if (eventType == 'case' && activeCase == caseId) {
-          finishedCases.add(activeCase!);
+        case 'load_start':
+          if (caseId != _webRecovery ||
+              activeCase != caseId ||
+              recoveryStarted ||
+              activeWorkers.containsKey(recoveryProbe)) {
+            return reject(
+              'WebGPU recovery did not finish its missing-model probe',
+            );
+          }
+          recoveryStarted = true;
+        case 'case' when activeCase == caseId && activeCase != null:
+          if (expectedIds.contains(activeCase)) {
+            final worker = loadWorkers[activeCase];
+            if (worker == null || activeWorkers[worker] != _webBridgeWorker) {
+              return reject(
+                'WebGPU load worker was not open at the end of $activeCase',
+              );
+            }
+          }
+          finishedCases.add(activeCase);
           activeCase = null;
-        }
-      } on FormatException {
-        return reject('Invalid Web console journal event');
-      } on TypeError {
-        return reject('Invalid Web console journal event');
       }
       continue;
     }
-    if (inRun && _webFallback.hasMatch(message)) {
+    if (inRun &&
+        (message == 'WEB_RUNTIME_FAILURE' || _webFallback.hasMatch(message))) {
       return reject('Web console reported fallback or device failure');
     }
     final isPlacement = _webPlacementLine.hasMatch(message);
@@ -1367,7 +1416,12 @@ Map<String, dynamic> _inspectWebGpu(
         'WebGPU placement line is outside its bridge worker and load window',
       );
     }
-    if (!inRun || activeCase == null || activeWorkers[id] != path) continue;
+    if (!inRun || activeCase == null) continue;
+    if (id == recoveryProbe &&
+        isPlacement &&
+        !message.startsWith('ggml_webgpu: adapter_info:')) {
+      return reject('Missing-model probe produced WebGPU placement evidence');
+    }
     final adapter = _webAdapter.firstMatch(message);
     if (adapter != null) {
       final identity = [
@@ -1415,8 +1469,7 @@ Map<String, dynamic> _inspectWebGpu(
       return reject('WebGPU decision head has no preceding model load');
     }
     final workers = placements[caseId] ?? const <String, List<String>>{};
-    final candidates = workers.keys.where((id) => workerBirths[id] == caseId);
-    final worker = load && candidates.length == 1 ? candidates.single : null;
+    final worker = loadWorkers[caseId];
     if (load && worker == null) {
       return reject('WebGPU load has missing or conflicting worker evidence');
     }

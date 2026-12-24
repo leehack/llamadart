@@ -345,8 +345,10 @@ GGUF accelerator proof for these profiles expects two model loads (`C01.load`,
 `D06.reload`) and six compute buffers: one per model load plus one encoder
 context per successful head load (`D01`, `D03`, two in `D06`). Every head
 device must name the backend, such as `MTL0`. Reports also require the verified
-head hash and size. The Web host keeps no native log, so `decision-gguf-webgpu`
-reports cannot verify placement and do not qualify.
+head hash and size. For `decision-gguf-webgpu`, the
+[Chrome validation command](#chrome-webgpu-placement) captures the worker
+records and checks that the worker serving each load is still open when its
+case ends.
 
 Desktop, Android and iOS hosts download and verify the head beside the model,
 each file within the host's download deadline. The Web host verifies both in
@@ -828,11 +830,14 @@ and matching head diagnostics. A normal worker close can occur between
 loads. Missing records, capture errors, truncation, software adapters and CPU
 fallback leave placement unverified. An interactive **Export JSONL** download
 contains the journal. The host-side console capture supplies WebGPU evidence.
+It records only parsed placement fields and journal event digests and counts
+other messages without retaining their text.
 LiteRT-LM Web GPU remains unverified because its browser API exposes backend
 selection and settings without a native placement log.
 
 On 2026-12-24, Google Chrome 159.0.8154.113 on macOS arm64 reported the
-`apple` / `metal-3` adapter with bridge `v0.1.116` and llama.cpp `v1.2.0`.
+`apple` / `metal-3` adapter with the [pinned bridge](webgpu_bridge.md#pinned-assets)
+and llama.cpp `v1.2.0`.
 The clean decision and chat bundles started with empty Chrome profiles and
 fetched the locked artifacts from Hugging Face. The initial model loads
 populated the bridge cache and the subsequent loads hit it.

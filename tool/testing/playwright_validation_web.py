@@ -1,6 +1,7 @@
 """Capture a validation journal and its browser-attributed placement evidence."""
 
 import argparse
+import hashlib
 import getpass
 import json
 import re
@@ -11,78 +12,106 @@ from urllib.parse import unquote, urlsplit
 
 LIMIT = 8 * 1024 * 1024
 EVENT = "LLAMADART_VALIDATION "
-URL = re.compile(r"""https?://[^\s<>"'\x60]+""", re.IGNORECASE)
-FILE_URL = re.compile(r"""file://[^\s<>"'\x60]+""", re.IGNORECASE)
-AUTH_SCHEME = re.compile(r"""\b(?:bearer|basic)\s+[^\s"'<>;,]+""", re.IGNORECASE)
-CREDENTIAL = re.compile(
-    r"""\b(?:api[_-]?key|access[_-]?token|token|password|secret|authorization)"""
-    r"""["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s"'<>;,]+)""",
+BRIDGE_PATH = re.compile(
+    r"/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:[._-][\w.-]+)?)\.js",
+    re.ASCII,
+)
+LEVELS = {"log", "info", "warning", "error", "debug"}
+RUN = re.compile(r"LLAMADART_VALIDATION_RUN_(START|END) (app-[0-9]{1,20})")
+ADAPTER = re.compile(
+    r"ggml_webgpu: adapter_info: vendor_id: ([0-9]{1,10}) \| vendor: *(.*?) *\| "
+    r"architecture: *(.*?) *\| device_id: ([0-9]{1,10}) \| name: *(.*?) *\| "
+    r"device_desc: *(.*)"
+)
+VENDORS = {
+    "nvidia", "amd", "radeon", "intel", "apple", "adreno", "mali",
+    "powervr", "immortalis", "xclipse", "qualcomm",
+}
+SOFTWARE = re.compile(
+    r"llvmpipe|lavapipe|swiftshader|microsoft basic render driver|\b(cpu|software|virtual)\b",
     re.IGNORECASE,
 )
-TOKEN = re.compile(r"\b(?:hf_\s*[A-Za-z0-9]{10,}|gh[pousr]_\s*[A-Za-z0-9_]{10,})")
-HOST_PATH = re.compile(
-    r"""(?:/(?:Users|home|(?:private/)?tmp|(?:private/)?var/folders)/|"""
-    r"""[a-z]:[\\/]Users[\\/])[^\s"'<>)]*""",
+FAILURE = re.compile(
+    r"WebGPU is unavailable|loading on the WebAssembly CPU runtime|"
+    r"CPU fallback|falling back to CPU|gpu_unavailable:|generation_recovery_cpu_applied|"
+    r"core abort|Device lost|Device error",
     re.IGNORECASE,
 )
-SPLIT_SECRET = re.compile(
-    r"""(?:\b(?:Bearer|Basic)|\b(?:api[_-]?key|access[_-]?token|token|"""
-    r"""password|secret|authorization)\s*[:=]|https?://\S*[?#&=]|"""
-    r"""hf_|gh[pousr]_)\s*$""",
+DEVICE = re.compile(
+    r"llama_prepare_model_devices: using device WebGPU \(WebGPU\) "
+    r"\(unknown id\) - ([0-9]{1,10}) MiB free"
+)
+OFFLOAD = re.compile(r"load_tensors: offloaded ([0-9]{1,6})/([0-9]{1,6}) layers to GPU")
+BUFFER = re.compile(
+    r"(sched_reserve|mtmd_context|reserve_compute_meta): *(WebGPU|CPU) "
+    r"compute buffer size = *([0-9]{1,12}(?:\.[0-9]{1,8})?) (MiB|MB)"
+)
+RESERVE_END = re.compile(r"sched_reserve: reserve took [0-9]{1,12}(?:\.[0-9]{1,8})? ms(?:, .*)?")
+PLACEMENT_LIKE = re.compile(
+    r"LLAMADART_VALIDATION_RUN_|ggml_webgpu:.*adapter_info|"
+    r"llama_prepare_model_devices:.*WebGPU|load_tensors:.*offload(?:ed|\s+layers)|"
+    r"(?:WebGPU|CPU) compute buffer size|"
+    r"mtmd_backends:|load_hparams:\s*projector:|sched_reserve: reserv(?:ing|e took)",
     re.IGNORECASE,
 )
-SIGNED_CONTINUATION = re.compile(
-    r"(https?://[^\s<>\x22\x27]+)[ \t]*[\r\n]+[ \t]*[?#].*|"
-    r"(https?://[^\s<>\x22\x27]*[?#][^\r\n]*)[\r\n]+.+",
-    re.DOTALL,
+JOURNAL_TYPES = {"case_start", "load_start", "case", "cleanup", "run_end"}
+SENSITIVE_KEY = re.compile(
+    r"(?:.*token|.*password|.*secret|.*authorization|.*apikey|.*signature|"
+    r"credential|cookie|setcookie|sig|xamz.*|xgoog.*)"
 )
-LOGIN = re.compile(
-    r"(?<![\w.])" + re.escape(getpass.getuser()) + r"(?![\w.])",
+SECRET_TEXT = re.compile(
+    r"""\b(?:bearer|basic)\s+\S+|\b(?:[\w-]*(?:token|password|secret|authorization|"""
+    r"""api[_-]?key|signature)|sig|x-amz-[\w-]+|x-goog-[\w-]+)["']?\s*[:=]|"""
+    r"""\b(?:hf_|gh[pousr]_|github_pat_)[A-Za-z0-9_]+|"""
+    r"""\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\beyJ[\w-]+\.[\w-]+\.[\w-]+|"""
+    r"""(?:/(?:Users|home|root|Volumes|(?:private/)?tmp|(?:private/)?var/folders)(?:/|\b)|"""
+    r"""[a-z]:[\\/]Users[\\/]|~[\w.-]+/)|"""
+    r"""\b(?:file|data|blob|wss?|s3|ftp):|\bhttps?://[^\s"'<>]*(?:[@?#])|"""
+    r"""(?:^|\s|["'(])/(?:[^\s"'<>])*\?""",
     re.IGNORECASE,
 )
+AUTH_LABEL = re.compile(r"(?:bearer|basic)\s*:?|authorization\s*[:=]?", re.IGNORECASE)
+LOGIN = getpass.getuser().lower()
 
 
 def redact(text):
-    def safe_url(match):
-        try:
-            uri = urlsplit(match[0])
-            host = uri.netloc.rsplit("@", 1)[-1]
-            decoded_path = unquote(uri.path)
-            path = (
-                "/[path redacted]"
-                if any(rule.search(decoded_path) for rule in (HOST_PATH, TOKEN, LOGIN))
-                else uri.path
-            )
-            return f"{uri.scheme}://{host}{path}" + (
-                "?[redacted]" if "?" in match[0].split("#", 1)[0] else ""
-            )
-        except ValueError:
-            return "[URL redacted]"
+    decoded = text
+    while True:
+        expanded = unquote(decoded)
+        if expanded == decoded:
+            break
+        decoded = expanded
+    if SECRET_TEXT.search(decoded) or (
+        LOGIN and (LOGIN in decoded.lower() or LOGIN.replace(".", "-") in decoded.lower())
+    ):
+        return "[diagnostic redacted]"
+    return text
 
-    text = SIGNED_CONTINUATION.sub(
-        lambda match: (match[1] or match[2]) + " [continuation redacted]", text
-    )
-    text = URL.sub(safe_url, text)
-    text = FILE_URL.sub("[file URL redacted]", text)
-    text = AUTH_SCHEME.sub("[credential redacted]", text)
-    text = CREDENTIAL.sub("[credential redacted]", text)
-    text = TOKEN.sub("[token redacted]", text)
-    text = HOST_PATH.sub("[path redacted]", text)
-    return LOGIN.sub("[user redacted]", text)
+
+def sensitive_key(key):
+    return SENSITIVE_KEY.fullmatch(re.sub(r"[^a-z0-9]", "", key.lower())) is not None
 
 
 def redact_json(data):
     if isinstance(data, str):
         return redact(data)
     if isinstance(data, list):
-        return [redact_json(item) for item in data]
+        return [
+            "[redacted]" if index and isinstance(data[index - 1], str) and (
+                AUTH_LABEL.fullmatch(data[index - 1]) or sensitive_key(data[index - 1])
+            ) else redact_json(item)
+            for index, item in enumerate(data)
+        ]
     if isinstance(data, dict):
-        return {redact(key): redact_json(value) for key, value in data.items()}
+        return {
+            redact(key): "[redacted]" if sensitive_key(key) else redact_json(value)
+            for key, value in data.items()
+        }
     return data
 
 
 def encode(data):
-    return json.dumps(data, separators=(",", ":"), ensure_ascii=True)
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
 def journal_events(journal):
@@ -91,18 +120,57 @@ def journal_events(journal):
 
 def origin_path(url, origin):
     try:
-        blob = url.startswith("blob:")
-        uri = urlsplit(url[5:] if blob else url)
-        if (uri.scheme, uri.hostname, uri.port) != origin:
-            return "[external-origin]"
-        if blob:
-            return "blob:same-origin"
-        path = uri.path or "/"
-        if re.fullmatch(r"/[a-zA-Z0-9_./-]*", path) and redact(path) == path:
-            return path
+        uri = urlsplit(url)
+        if (uri.scheme, uri.hostname, uri.port) == origin and not uri.username:
+            if uri.path in {"", "/"}:
+                return "/"
+            if BRIDGE_PATH.fullmatch(uri.path):
+                return uri.path
     except ValueError:
         pass
     return "[external-origin]"
+
+
+def placement_payload(line):
+    """Rebuild placement records from a closed set of bounded fields."""
+    if match := RUN.fullmatch(line):
+        return f"LLAMADART_VALIDATION_RUN_{match[1]} {match[2]}"
+    if FAILURE.search(line) or (ADAPTER.fullmatch(line) and SOFTWARE.search(line)):
+        return "WEB_RUNTIME_FAILURE"
+    if match := ADAPTER.fullmatch(line):
+        vendor = match[2].lower()
+        if vendor not in VENDORS:
+            return "WEB_MALFORMED_PLACEMENT"
+        architecture = match[3].lower()
+        if not re.fullmatch(r"(?:metal|gen|rdna|gfx|sm)-?[0-9]{1,5}", architecture):
+            architecture = "unspecified"
+        return (
+            f"ggml_webgpu: adapter_info: vendor_id: {match[1]} | vendor: {vendor} | "
+            f"architecture: {architecture} | device_id: {match[4]} | name: | device_desc:"
+        )
+    if match := DEVICE.fullmatch(line):
+        return (
+            "llama_prepare_model_devices: using device WebGPU (WebGPU) "
+            f"(unknown id) - {match[1]} MiB free"
+        )
+    if match := OFFLOAD.fullmatch(line):
+        return f"load_tensors: offloaded {match[1]}/{match[2]} layers to GPU"
+    if match := BUFFER.fullmatch(line):
+        return f"{match[1]}: {match[2]} compute buffer size = {match[3]} {match[4]}"
+    if RESERVE_END.fullmatch(line):
+        return "sched_reserve: reserve took"
+    if line in {
+        "llama_context: constructing llama_context",
+        "sched_reserve: reserving ...",
+        "mtmd_backends: using WebGPU: WebGPU backend",
+        "mtmd_backends: using CPU backend",
+    }:
+        return line
+    if re.fullmatch(r"load_hparams: projector: +qwen3vl_merger", line):
+        return "load_hparams: projector: qwen3vl_merger"
+    if PLACEMENT_LIKE.search(line):
+        return "WEB_MALFORMED_PLACEMENT"
+    return None
 
 
 class Capture:
@@ -114,7 +182,7 @@ class Capture:
         self.lines = []
         self.truncated = False
         self.errors = set()
-        self.pending_secret = set()
+        self.omitted = None
         self.workers = {}
         self.closed = set()
         self.finished = False
@@ -129,30 +197,49 @@ class Capture:
             self.lines.append(line)
 
     def error(self, reason):
+        self.flush_omitted()
         if reason not in self.errors:
             self.errors.add(reason)
             self.append(f"WEB_CONSOLE_ERROR {reason}")
 
+    def flush_omitted(self):
+        if self.omitted is not None:
+            source, identity, level, count = self.omitted
+            self.append(f"WEB_CONSOLE_OMITTED {source} {identity} {level} {count}")
+            self.omitted = None
+
     def frame(self, source, identity, level, path, message):
         if self.truncated:
             return
-        if identity in self.pending_secret:
-            self.pending_secret.remove(identity)
-            message = "[credential continuation redacted]"
-        elif source == "page" and message.startswith(EVENT):
+        level = level if level in LEVELS else "log"
+        path = path if path == "/" or BRIDGE_PATH.fullmatch(path) else "[external-origin]"
+        if source == "page" and message.startswith(EVENT):
             try:
-                message = EVENT + encode(redact_json(json.loads(message[len(EVENT):])))
+                event = redact_json(json.loads(message[len(EVENT):]))
+                if not isinstance(event, dict):
+                    raise ValueError()
+                if event.get("type") in {"manifest", "preparation_error"}:
+                    return
+                sequence = event.get("sequence")
+                if event.get("type") not in JOURNAL_TYPES or type(sequence) is not int or not 0 <= sequence < 1_000_000:
+                    raise ValueError()
+                digest = hashlib.sha256(encode(event).encode("ascii")).hexdigest()
+                payloads = [f"LLAMADART_VALIDATION_EVENT {sequence} {digest}"]
             except (TypeError, ValueError):
                 self.error("invalid_journal_console_event")
                 return
         else:
-            if SPLIT_SECRET.search(message):
-                self.pending_secret.add(identity)
-            message = redact(message)
-        if level not in {"log", "info", "warning", "error", "debug"}:
-            level = "log"
-        for line in message.splitlines() or [""]:
-            self.append(f"WEB_CONSOLE v1 {source} {identity} {level} {path} | {line}")
+            payloads = (placement_payload(line.strip()) for line in message.splitlines() or [""])
+        for payload in payloads:
+            if payload is None:
+                origin = (source, identity, level)
+                if self.omitted is None or self.omitted[:3] != origin:
+                    self.flush_omitted()
+                    self.omitted = (*origin, 0)
+                self.omitted = (*origin, self.omitted[3] + 1)
+            else:
+                self.flush_omitted()
+                self.append(f"WEB_CONSOLE v1 {source} {identity} {level} {path} | {payload}")
 
     def attach(self, context, page):
         context.on("console", lambda message: self.on_console(page, message))
@@ -167,11 +254,13 @@ class Capture:
         identity = f"B{len(self.workers) + 1:X}"
         path = origin_path(worker.url, self.origin)
         self.workers[worker] = (identity, path)
+        self.flush_omitted()
         self.append(f"WEB_WORKER_OPENED {identity} {path}")
         worker.on("close", lambda _: self.on_worker_closed(identity, path))
 
     def on_worker_closed(self, identity, path):
         self.closed.add(identity)
+        self.flush_omitted()
         self.append(f"WEB_WORKER_CLOSED {identity} {path}")
 
     def on_console(self, page, message):
@@ -193,21 +282,51 @@ class Capture:
             self.error("unknown_console_target")
 
     def render(self):
+        self.flush_omitted()
         lines = self.lines.copy()
         if self.truncated:
             lines.append(f"WEB_CONSOLE_TRUNCATED {self.size}")
         return "".join(f"{line}\n" for line in lines)
 
 
+def capture_journal(snapshot, profile, capture):
+    events = journal_events(snapshot["journal"])
+    if not events or events[0].get("type") != "manifest":
+        capture.error("missing_manifest")
+    elif (
+        events[0]["profile"]["id"] != profile
+        or events[0]["run_id"] != snapshot["runId"]
+    ):
+        capture.error("journal_identity_mismatch")
+        return None
+    return events
+
+
+class DependencyError(Exception):
+    def __init__(self, code):
+        self.code = code
+
+
 def run(args, capture):
-    from playwright.sync_api import sync_playwright
-    from playwright_chat_app_utils import browser_args, enable_flutter_semantics
+    try:
+        from playwright.sync_api import ConsoleMessage, Error, sync_playwright
+        from playwright_chat_app_utils import browser_args, enable_flutter_semantics
+    except ImportError as error:
+        raise DependencyError(2) from error
+    if not hasattr(ConsoleMessage, "worker"):
+        raise DependencyError(2)
 
     with TemporaryDirectory(prefix="web2878-chrome-") as profile, sync_playwright() as playwright:
-        with playwright.chromium.launch_persistent_context(
-            profile, channel="chrome", headless=not args.headed,
-            args=browser_args("auto"), service_workers="block",
-        ) as context:
+        try:
+            context = playwright.chromium.launch_persistent_context(
+                profile, channel="chrome", headless=not args.headed,
+                args=browser_args("auto"), service_workers="block",
+            )
+        except Error as error:
+            if re.search(r"distribution .* is not found|executable doesn't exist", str(error), re.IGNORECASE):
+                raise DependencyError(3) from error
+            raise
+        with context:
             page = context.pages[0]
             capture.attach(context, page)
             phase = "setup"
@@ -234,14 +353,8 @@ def run(args, capture):
                 )
                 phase = "journal"
                 snapshot = page.evaluate("window.__llamadartValidationLastRun")
-                events = journal_events(snapshot["journal"])
-                if not events or events[0].get("type") != "manifest":
-                    capture.error("missing_manifest")
-                elif (
-                    events[0]["profile"]["id"] != args.profile
-                    or events[0]["run_id"] != snapshot["runId"]
-                ):
-                    capture.error("journal_identity_mismatch")
+                events = capture_journal(snapshot, args.profile, capture)
+                if events is None:
                     return
                 (args.out / "events.jsonl").write_text(
                     "".join(f"{encode(event)}\n" for event in events), encoding="utf-8",
@@ -267,12 +380,16 @@ def main():
     parser.add_argument("--headed", action="store_true")
     args = parser.parse_args()
     capture = Capture(args.url)
+    dependency_error = 0
     try:
         run(args, capture)
+    except DependencyError as error:
+        dependency_error = error.code
+        capture.error("playwright_unavailable" if error.code == 2 else "chrome_unavailable")
     except Exception:
         capture.error("browser_setup_failed")
     (args.out / "console.log").write_text(capture.render(), encoding="utf-8")
-    return int(bool(capture.errors or capture.truncated))
+    return dependency_error or int(bool(capture.errors or capture.truncated))
 
 
 if __name__ == "__main__":

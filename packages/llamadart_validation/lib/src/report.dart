@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:crypto/crypto.dart';
+
 import 'case_catalog.dart';
 import 'desktop_video_evidence.dart';
 import 'diagnostics_evidence.dart';
@@ -66,12 +68,19 @@ class ValidationReport {
   factory ValidationReport.parse(String jsonl, {String? nativeLog}) {
     final problems = <String>[];
     final events = <Map<String, dynamic>>[];
+    final webDigests = <int, String>{};
+    final hasWebConsole = nativeLog?.startsWith('WEB_') ?? false;
     var lineNumber = 0;
     for (final line in const LineSplitter().convert(jsonl)) {
       lineNumber++;
       if (line.trim().isEmpty) continue;
       try {
-        events.add(jsonDecode(line) as Map<String, dynamic>);
+        final event = jsonDecode(line) as Map<String, dynamic>;
+        events.add(event);
+        if (hasWebConsole && event['sequence'] is int) {
+          final sequence = event['sequence'] as int;
+          webDigests[sequence] = sha256.convert(utf8.encode(line)).toString();
+        }
       } catch (_) {
         problems.add('Invalid JSON event at line $lineNumber');
       }
@@ -184,12 +193,18 @@ class ValidationReport {
         if (index != 0) problems.add('Manifest must be first');
         continue;
       }
-      if (![
-        'case_start',
-        'case',
-        'cleanup',
-        'run_end',
-      ].contains(event['type'])) {
+      final webRecoveryLoad =
+          profile?.backend == 'webgpu' &&
+          (manifest['environment'] as Map?)?['web'] == true &&
+          event['type'] == 'load_start' &&
+          event['case_id'] == 'C12.recovery';
+      if (!webRecoveryLoad &&
+          ![
+            'case_start',
+            'case',
+            'cleanup',
+            'run_end',
+          ].contains(event['type'])) {
         problems.add('Unknown event type');
       }
       if (event['sequence'] != sequence++) {
@@ -511,6 +526,7 @@ class ValidationReport {
         [for (final id in expected) records[id]!],
         nativeLog,
         journalEvents: events,
+        journalEventDigests: webDigests,
       ),
     );
   }

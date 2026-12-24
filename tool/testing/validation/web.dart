@@ -107,6 +107,17 @@ Future<int> runWebValidation(
       if (options.containsKey('headed')) '--headed',
       if (lockedUrl != null) ...['--model-url', lockedUrl.toString()],
     ]);
+    if (capture.exitCode == 2) {
+      stderr.writeln(
+        'Install Playwright 1.66.1 or newer in .dart_tool/playwright-python '
+        'for browser worker console attribution.',
+      );
+      return 1;
+    }
+    if (capture.exitCode == 3) {
+      stderr.writeln('Install Google Chrome to run Web validation.');
+      return 1;
+    }
     if (capture.exitCode != 0) {
       stderr.writeln(
         'Chrome capture failed. Inspect the redacted console.log.',
