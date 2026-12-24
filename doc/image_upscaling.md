@@ -89,7 +89,7 @@ receipts under `build/image-upscaling`. The single-device selections
 | 64×64 untiled and 160×120 tiled input, 4× ESRGAN | RGB bytes match same-device CLI output exactly |
 | Metal against CPU | RGB mean absolute error ≤ 1.0 |
 | Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
-| Largest supported 128×128 tile, one thread | Cold and warm untiled runs each under 10 seconds |
+| Largest supported 128×128 tile, 6-block checkpoint, one thread | Cold and warm untiled runs each under 10 seconds |
 | 160×120 at tile size 64 | Monotonic 0/6 through 6/6 |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
@@ -110,11 +110,11 @@ and the `sd-cli` executable SHA-256 was
 
 | Check | CPU | Metal (MTL0) |
 | --- | ---: | ---: |
-| Maximum supported 128×128 tile, cold / warm, one thread | 6.083 s / 6.006 s | 0.116 s / 0.060 s |
+| Maximum supported 128×128 tile, cold / warm, one thread | 5.957 s / 5.918 s | 0.114 s / 0.061 s |
 | Same-device CLI mean absolute RGB error, untiled and tiled | 0 / 0 | 0 / 0 |
 | Tiled vs untiled reference, mean / maximum RGB channel error | 0.23643 / 20 | 0.23658 / 20 |
 | Largest measured seam-to-interior gradient ratio | 1.074× | 1.099× |
-| C exit during active upscale, from the active-tile marker | 0.767 s | 0.214 s |
+| C exit during active upscale, from the active-tile marker | 0.756 s | 0.222 s |
 
 The 64×64 and 160×120 inputs produced 256×256 and 640×480 RGB output.
 Metal vs CPU had mean absolute RGB channel error of 0.01318 untiled
@@ -129,3 +129,44 @@ loads. Short PyTorch and Safetensors payloads, a PyTorch CRC error, random
 bytes, and synthetic diffusion and MoSR gps weights all produced typed
 failures. The tracked handle count returned to its initial value after
 disposal. Both active-upscale subprocesses exited with code 0.
+
+### Cancellation latency
+
+A tile already in progress cannot be interrupted. An independent local
+audit measured the 23-block `RealESRGAN_x4plus.pth` at 18.6 s on one CPU
+thread, 9.8 s on two threads, 5.1 s on four threads, and 2.5 s with the
+runtime default for one 128×128 tile. Cancellation and disposal can wait
+for that tile. Use a smaller tile with large models on few CPU threads when
+latency matters. The active C-exit measurements above use the 6-block
+checkpoint. A 23-block tile on one thread can outlast the native 15-second
+exit wait.
+
+The 23-block checkpoint is from the
+[Real-ESRGAN v0.1.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.1.0).
+Its SHA-256 is
+`4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1`.
+
+### Memory preflight
+
+The optional memory check reserves 256 MiB for runtime and allocator
+overhead, three times the largest observed file size for mapped weights,
+copies and transient residency, and 32 KiB per input tile pixel for
+intermediates. The tile term reserves 512 MiB at the 128×128 limit. It
+rounds up the working-set needs observed in the one-tile CPU runs. The
+request check adds 24 bytes per final output pixel, equivalent to two
+float32 RGB buffers, to allow for native accumulation, staging and result
+transfer. Metal on unified memory uses the lower of host RAM and the
+device's recommended working-set size.
+
+Each row ran in a fresh, AOT-compiled Dart process with memory checks
+enabled, one native thread, tile size 128, and a zero-filled RGB input.
+The observed peak is the larger of peak RSS and peak memory footprint
+from macOS `/usr/bin/time -l`. These measurements cover the listed
+checkpoints and shapes.
+
+| Checkpoint | Backend | Input → output, passes | Time | Observed peak | Request estimate |
+| --- | --- | --- | ---: | ---: | ---: |
+| 6-block | CPU | 128² → 512², 1 | 5.878 s | 499 MiB | 825 MiB |
+| 23-block | CPU | 128² → 512², 1 | 18.241 s | 542 MiB | 966 MiB |
+| 6-block | Metal | 512² → 8192², 2 | 23.151 s | 1,509 MiB | 2,355 MiB |
+| 23-block | Metal | 512² → 8192², 2 | 76.157 s | 1,539 MiB | 2,496 MiB |

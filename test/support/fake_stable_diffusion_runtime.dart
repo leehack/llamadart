@@ -169,7 +169,9 @@ const _missingSigmaSetter = _rejectSigmasOption + 1;
 const _upscaleStarted = _missingSigmaSetter + 1;
 const _upscaleFamily = _upscaleStarted + 1;
 const _upscaleScale = _upscaleFamily + 1;
-const _stateBytes = _upscaleScale + 1;
+const _upscaleIgnoresCancel = _upscaleScale + 1;
+const _upscaleWrongResultWidth = _upscaleIgnoresCancel + 1;
+const _stateBytes = _upscaleWrongResultWidth + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -555,6 +557,14 @@ final class FakeStableDiffusionRuntime {
     _state[_upscaleScale] = scale;
   }
 
+  /// Lets the native call return a result after a cancellation was requested.
+  set upscaleIgnoresCancel(bool value) =>
+      _state[_upscaleIgnoresCancel] = value ? 1 : 0;
+
+  /// Reports the wrong result width without changing its buffer.
+  set upscaleWrongResultWidth(bool value) =>
+      _state[_upscaleWrongResultWidth] = value ? 1 : 0;
+
   /// Completes once the worker has started a cancellable upscale.
   Future<void> waitForUpscale() => _next('upscaling');
 
@@ -907,6 +917,18 @@ final class _FakeCalls {
       upscaler: StableDiffusionUpscalerCalls(
         create: (options, out) {
           _record('sd_dart_upscaler_create_v1');
+          final modelPath = _options[options.address]!['model_path']! as String;
+          _logText(_sdLogInfo, "loading '$modelPath'");
+          _logText(_sdLogInfo, 'MTL0: available weight/compute budget');
+          if (_state[_rejectLoad] != 0) {
+            final error =
+                "cannot load '$modelPath': INT8 tensorwise/convrot is not supported";
+            _logText(_sdLogError, error);
+            final bytes = utf8.encode(error);
+            _ints[_lastErrorLength ~/ 4] = bytes.length;
+            (_state + _lastError).asTypedList(bytes.length).setAll(0, bytes);
+            return sd.sd_status_t.SD_STATUS_LOAD_FAILED.value;
+          }
           out.value = malloc<Uint8>().cast();
           return 0;
         },
@@ -1086,7 +1108,9 @@ final class _FakeCalls {
         _tensorFree(tensor);
         _ints[_liveInputTensors ~/ 4]--;
       },
-      tensorDim: (tensor, axis) => _tensors[tensor.address]!.shape[axis],
+      tensorDim: (tensor, axis) =>
+          _tensors[tensor.address]!.shape[axis] +
+          (axis == 1 ? _state[_upscaleWrongResultWidth] : 0),
       tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
       tensorByteSize: (tensor) =>
           _tensors[tensor.address]!.size - _state[_badResultSize],
@@ -1153,7 +1177,9 @@ final class _FakeCalls {
           _state[_resume] == 0 &&
           _state[_cancelled] == 0,
     );
-    if (_state[_cancelled] != 0) return 10;
+    if (_state[_cancelled] != 0 && _state[_upscaleIgnoresCancel] == 0) {
+      return 10;
+    }
     final errorLength = _ints[_generationErrorLength ~/ 4];
     if (errorLength >= 0) {
       _ints[_lastErrorLength ~/ 4] = errorLength;

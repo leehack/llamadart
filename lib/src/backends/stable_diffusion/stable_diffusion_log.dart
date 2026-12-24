@@ -144,11 +144,11 @@ String readStableDiffusionLastError(StableDiffusionLogCalls log) =>
 /// the runtime, so that errors and log records name image model files by
 /// role, as the rest of the image API does, and never by path.
 ///
-/// Turn on [hideUnrecognizedPaths] for records from the process-wide
-/// recorder, which can include work from a different engine.
+/// With [hideAbsolutePaths], replace the actual model paths and suppress
+/// remaining absolute paths and URLs from other engines in the shared log.
 String Function(String text) stableDiffusionPathRedactor(
   Map<String, String> files, {
-  bool hideUnrecognizedPaths = false,
+  bool hideAbsolutePaths = false,
 }) {
   final replacements = <String, String>{};
   final directories = <String>{};
@@ -179,8 +179,10 @@ String Function(String text) stableDiffusionPathRedactor(
       }
     }
   }
-  for (final directory in directories) {
-    replacements.putIfAbsent(directory, () => '<model directory>');
+  if (!hideAbsolutePaths) {
+    for (final directory in directories) {
+      replacements.putIfAbsent(directory, () => '<model directory>');
+    }
   }
   // Longest first, so a path goes before the directory it starts with.
   final ordered = replacements.keys.toList()
@@ -189,11 +191,11 @@ String Function(String text) stableDiffusionPathRedactor(
     for (final path in ordered) {
       text = text.replaceAll(path, replacements[path]!);
     }
-    if (!hideUnrecognizedPaths) return text;
+    if (!hideAbsolutePaths) return text;
     return text
         .split('\n')
         .map((line) {
-          if (_unknownNativePath.hasMatch(line)) {
+          if (_absoluteNativePath.hasMatch(line)) {
             return '<native diagnostic with an unrecognized path>';
           }
           return line;
@@ -202,10 +204,9 @@ String Function(String text) stableDiffusionPathRedactor(
   };
 }
 
-final RegExp _unknownNativePath = RegExp(
-  r'''(?:^|[\s"'(=>\[])(?:[a-z][a-z0-9+.-]*://|[a-z]:[\\/]|[\\/][^\s]|'''
-  r'''(?:[a-z][a-z0-9_.-]*|\.{1,2})[\\/][^\s])|'''
-  r'''(?:^|[\s"'(=>\[])[^"'<>\r\n]*\.(?:gguf|safetensors|pth|pt|ckpt|json)\b''',
+final RegExp _absoluteNativePath = RegExp(
+  r'''(?:^|[\s"'(=,:>\[])(?:[a-z][a-z0-9+.-]*://|[a-z]:[\\/]|'''
+  r'''~[a-z0-9_-]*[\\/]|/|\\\\)[^\s]''',
   caseSensitive: false,
 );
 

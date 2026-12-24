@@ -37,7 +37,7 @@ final class ImageUpscalerCapabilities implements EngineCapabilities {
   /// The detected model family, after a model has been loaded.
   final String? architecture;
 
-  /// Initial model scale, after a model has been loaded.
+  /// The latest confirmed model scale, from load or a successful upscale.
   final int? scale;
 
   /// Whether active tasks accept cooperative cancellation.
@@ -89,8 +89,10 @@ final class ImageUpscaleTask {
   /// Whether the task has been asked to stop.
   bool get isCancellationRequested => _cancelled;
 
-  /// Requests a stop at a tile or pass boundary. An untiled pass may finish
-  /// computing before cancellation takes effect.
+  /// Requests a stop at a tile or pass boundary. A tile already running
+  /// cannot be interrupted. A large ESRGAN model took about 19 seconds for
+  /// one 128-pixel tile on one CPU thread. Use a smaller tile for faster
+  /// cancellation.
   void cancel() {
     if (_cancelled || _done.isCompleted) return;
     _cancelled = true;
@@ -107,16 +109,18 @@ final class ImageUpscalerEngine
   ImageUpscalerEngine._(
     this._session,
     this._capabilities,
-    this._residentBytes,
+    this._modelPath,
+    this._tileSize,
     this._weightBytes,
     this._driver,
     this._checkMemory,
   );
 
   final ImageUpscalerSession _session;
-  final ImageUpscalerCapabilities _capabilities;
-  final int _residentBytes;
-  final int _weightBytes;
+  ImageUpscalerCapabilities _capabilities;
+  final String _modelPath;
+  final int _tileSize;
+  int _weightBytes;
   final ImageUpscalerDriver _driver;
   final bool _checkMemory;
   ImageUpscaleTask? _activeTask;
@@ -180,9 +184,9 @@ final class ImageUpscalerEngine
     ModelDownloadProgressCallback? onProgress,
     ModelFileStore? store,
   }) async {
-    if (params.threads < 0 || params.threads > 0x7fffffff) {
+    if (params.threads < 0 || params.threads > 4096) {
       throw LlamaImageGenerationException(
-        'Upscaler threads must be in 0..2147483647.',
+        'Upscaler threads must be 0 (runtime default) or in 1..4096.',
       );
     }
     if (params.tileSize < 16 || params.tileSize > 128) {
@@ -203,34 +207,32 @@ final class ImageUpscalerEngine
         'with ModelSource.format unset.',
       );
     }
+    final source = model.source;
+    _requireSingleWeightFile(source.fileName);
+    final sourceUri = source.resolvedUri;
+    if (sourceUri != null && sourceUri.pathSegments.isNotEmpty) {
+      _requireSingleWeightFile(sourceUri.pathSegments.last);
+    }
     final driver = _platform;
     final runtime = await _probe(driver, params.device);
     final path = await driver.resolveFile(
-      model.source,
+      source,
       store ?? ModelFileStore(),
       download,
       onProgress,
     );
-    if (path.toLowerCase().endsWith('.json')) {
-      throw LlamaUnsupportedException(
-        'Image upscaling requires a single weight file. A JSON tensor '
-        'index can reference multiple files.',
-      );
-    }
+    _requireSingleWeightFile(path);
     final weights = driver.fileSize(path);
     if (weights == null || weights == 0) {
       throw LlamaModelException(
         'The upscaler weights must be a nonempty file.',
       );
     }
-    // A tile allocates intermediate feature maps at both input and upscaled
-    // resolutions, independent of the size of the final image.
-    final resident = weights + params.tileSize * params.tileSize * 8192;
     final backend = runtime.backendName!;
     if (params.checkMemory) {
       _checkBudget(
         'load the upscaler',
-        resident,
+        _residentBytes(weights, params.tileSize),
         weights,
         driver.budget(metal: backend != 'cpu'),
       );
@@ -248,7 +250,8 @@ final class ImageUpscalerEngine
           architecture: session.info.architecture,
           scale: session.info.scale,
         ),
-        resident,
+        path,
+        params.tileSize,
         weights,
         driver,
         params.checkMemory,
@@ -258,6 +261,19 @@ final class ImageUpscalerEngine
       rethrow;
     }
   }
+
+  static void _requireSingleWeightFile(String name) {
+    if (name.toLowerCase().endsWith('.json')) {
+      throw LlamaUnsupportedException(
+        'Image upscaling requires a single weight file. A JSON tensor '
+        'index can reference multiple files.',
+      );
+    }
+  }
+
+  // See doc/image_upscaling.md for the measured peak-memory basis.
+  static int _residentBytes(int weights, int tileSize) =>
+      256 * 1024 * 1024 + weights * 3 + tileSize * tileSize * 32768;
 
   static void _checkBudget(
     String action,
@@ -299,12 +315,17 @@ final class ImageUpscalerEngine
     }
     final size = imageUpscaleOutputSize(request, _capabilities.scale!);
     if (_checkMemory) {
-      // Account for the tiled float RGB accumulator and the byte RGB result.
+      // The native session can still hold weights from before a file swap.
+      final fileBytes = _driver.fileSize(_modelPath);
+      if (fileBytes != null && fileBytes > _weightBytes) {
+        _weightBytes = fileBytes;
+      }
+      // Reserve two float RGB frames for intermediate and output buffers.
       _checkBudget(
         'allocate the upscale output',
-        _residentBytes + size.width * size.height * 15,
+        _residentBytes(_weightBytes, _tileSize) + size.width * size.height * 24,
         _weightBytes,
-        _driver.budget(metal: false),
+        _driver.budget(metal: _capabilities.backendName != 'cpu'),
       );
     }
     final task = ImageUpscaleTask._(_session.cancel);
@@ -323,6 +344,18 @@ final class ImageUpscalerEngine
       final result = await _session.upscale(request, (progress) {
         if (!task._cancelled) task._events.add(progress);
       });
+      final info = _session.info;
+      if (_capabilities.scale != info.scale ||
+          _capabilities.architecture != info.architecture) {
+        _capabilities = ImageUpscalerCapabilities._(
+          isSupported: true,
+          backendName: _capabilities.backendName,
+          deviceNames: _capabilities.deviceNames,
+          runtimeVersion: _capabilities.runtimeVersion,
+          architecture: info.architecture,
+          scale: info.scale,
+        );
+      }
       if (task._cancelled || result == null) {
         completion = const ImageUpscaleCompletion.cancelled();
       } else {
@@ -342,6 +375,8 @@ final class ImageUpscalerEngine
   }
 
   /// Cancels the active task, waits for it to stop, and frees the model.
+  /// An active tile runs to completion before the worker can stop. Use a
+  /// smaller tile for faster disposal with a large model on a few CPU threads.
   @override
   Future<void> dispose() {
     final existing = _disposal;

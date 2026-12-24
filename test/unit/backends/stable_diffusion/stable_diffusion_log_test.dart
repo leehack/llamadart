@@ -297,36 +297,38 @@ void main() {
       );
     });
 
-    test(
-      'drops unrecognized model paths and URLs from the shared recorder',
-      () {
-        final redact = stableDiffusionPathRedactor({
-          'model': '/mine/weights.gguf',
-        }, hideUnrecognizedPaths: true);
+    test('only upscaler opts in to hiding absolute paths and URLs', () {
+      final upscalerRedact = stableDiffusionPathRedactor({
+        'upscaler': 'weight/weight-file.pth',
+      }, hideAbsolutePaths: true);
+      for (final line in [
+        'MTL0: available weight/compute budget',
+        'INT8 tensorwise/convrot is not supported',
+        'loading weights/another-model.pth',
+        'refused another-model.pth',
+      ]) {
+        expect(redact(line), line);
+        expect(upscalerRedact(line), line);
+      }
+      expect(
+        upscalerRedact('loading weight/weight-file.pth'),
+        'loading <upscaler file>',
+      );
+      for (final path in [
+        '/elsewhere/another model.pth',
+        '~/weights/another.safetensors',
+        '~guest/another.safetensors',
+        r'\\share\another.safetensors',
+        r'C:\models\another model.gguf',
+        'https://example.test/model.pth?token=value',
+      ]) {
+        expect(redact("reading '$path'"), "reading '$path'");
         expect(
-          redact("loading '/mine/weights.gguf'"),
-          "loading '<checkpoint file>'",
-        );
-        expect(redact('Metal backend failed'), 'Metal backend failed');
-        expect(
-          redact('unable to read another-model.pth'),
+          upscalerRedact("reading '$path'"),
           '<native diagnostic with an unrecognized path>',
         );
-        for (final path in [
-          '/elsewhere/another model.pth',
-          '../weights/another.safetensors',
-          'weights/another.gguf',
-          r'C:\models\another model.gguf',
-          'https://example.test/model.pth?token=value',
-          'another-model.pth',
-        ]) {
-          expect(
-            redact("reading '$path'"),
-            '<native diagnostic with an unrecognized path>',
-          );
-        }
-      },
-    );
+      }
+    });
 
     test('leaves a text without those paths alone', () {
       expect(

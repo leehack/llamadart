@@ -15,10 +15,12 @@ final class ImageUpscalerParams {
   /// CPU, Metal GPU, or automatic selection from those devices.
   final ComputeDevice device;
 
-  /// Native worker threads. Zero leaves the runtime default in effect.
+  /// Native worker threads, from 1 to 4096. Zero uses the runtime default.
   final int threads;
 
-  /// Native tile edge in pixels, before upscaling.
+  /// Native tile edge in pixels, from 16 to 128, before upscaling.
+  /// A tile cannot be interrupted. Smaller tiles shorten cancellation and
+  /// disposal waits for large models on a few CPU threads.
   final int tileSize;
 
   /// Requests direct convolution, which currently requires qualification.

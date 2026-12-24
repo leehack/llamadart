@@ -37,5 +37,7 @@ NPUs and direct convolution are refused.
 
 Use `startUpscale` for tile progress and cancellation. Each tiled pass
 reports its own tile counts. Untiled passes do not emit tile progress, and
-cancellation is cooperative. Run only one task per engine. Dispose and reload
+cancellation is cooperative. A running tile cannot be interrupted. Use
+smaller tiles for large models on a few CPU threads when cancel or dispose
+latency matters. Run only one task per engine. Dispose and reload
 after a Metal backend failure.

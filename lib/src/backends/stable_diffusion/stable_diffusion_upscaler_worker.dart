@@ -24,18 +24,20 @@ import 'stable_diffusion_upscaler_params.dart';
 /// The isolate owning a guarded native upscaler and its cross-isolate controls.
 final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
   StableDiffusionUpscalerWorker._(this._replies, this._loaded, this._api)
-    : _handle = Pointer.fromAddress(_loaded.address);
+    : _info = _loaded.info,
+      _handle = Pointer.fromAddress(_loaded.address);
 
   final _Replies _replies;
   final _Loaded _loaded;
   final StableDiffusionUpscalerCalls _api;
   Pointer<sd.sd_upscaler_t> _handle;
+  ImageUpscalerInfo _info;
   bool _running = false;
   bool _cancel = false;
   Future<void>? _disposal;
 
   @override
-  ImageUpscalerInfo get info => _loaded.info;
+  ImageUpscalerInfo get info => _info;
 
   /// Creates a worker for a single local upscaler file.
   static Future<StableDiffusionUpscalerWorker> start(
@@ -44,10 +46,12 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
     ImageUpscalerParams params, {
     LlamaLogLevel logLevel = LlamaLogLevel.none,
     StableDiffusionCallsResolver resolveCalls = StableDiffusionCalls.tryResolve,
+    RawReceivePort Function(void Function(Object?), String) createReplyPort =
+        RawReceivePort.new,
   }) async {
     final api = resolveCalls()?.upscaler;
     if (api == null) throw stableDiffusionUpscalerUnsupported();
-    final replies = _Replies();
+    final replies = _Replies(createReplyPort);
     Isolate? isolate;
     try {
       final loaded =
@@ -71,6 +75,7 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
       return StableDiffusionUpscalerWorker._(replies, loaded, api);
     } catch (_) {
       if (isolate != null) {
+        replies.port.keepIsolateAlive = true;
         isolate!.kill(priority: Isolate.immediate);
         await replies.exited.future;
       }
@@ -103,7 +108,9 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
       final reply =
           await _replies.exchange(() => _loaded.commands.send(request))
               as _Output?;
-      if (_cancel || reply == null) return null;
+      if (reply == null) return null;
+      _info = reply.info;
+      if (_cancel) return null;
       progress.poll(onProgress);
       return ImageUpscaleResult(
         image: GeneratedImage(
@@ -112,7 +119,7 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
           channels: 3,
           pixels: reply.bytes.materialize().asUint8List(),
         ),
-        scale: reply.scale,
+        scale: reply.info.scale,
         elapsed: reply.elapsed,
       );
     } finally {
@@ -158,8 +165,8 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
 }
 
 final class _Replies {
-  _Replies() {
-    port = RawReceivePort((Object? message) {
+  _Replies(RawReceivePort Function(void Function(Object?), String) createPort) {
+    port = createPort((Object? message) {
       switch (message) {
         case null:
           exited.complete();
@@ -236,11 +243,11 @@ final class _Stop {
 }
 
 final class _Output {
-  const _Output(this.width, this.height, this.scale, this.bytes, this.elapsed);
+  const _Output(this.width, this.height, this.info, this.bytes, this.elapsed);
 
   final int width;
   final int height;
-  final int scale;
+  final ImageUpscalerInfo info;
   final TransferableTypedData bytes;
   final Duration elapsed;
 }
@@ -303,7 +310,7 @@ final class _NativeWorker {
   _NativeWorker(this.calls, this.api, this.path, this.level, this.replies)
     : redact = stableDiffusionPathRedactor({
         'upscaler': path,
-      }, hideUnrecognizedPaths: true);
+      }, hideAbsolutePaths: true);
 
   final StableDiffusionCalls calls;
   final StableDiffusionUpscalerCalls api;
@@ -483,7 +490,7 @@ final class _NativeWorker {
         return _Output(
           size.width,
           size.height,
-          info.scale,
+          info,
           TransferableTypedData.fromList([data.asTypedList(length)]),
           watch.elapsed,
         );

@@ -48,14 +48,17 @@ corrupt. Decode your input to interleaved RGB before constructing
 multiplies both axes. Output must fit within 16,384 pixels per axis and
 67,108,864 pixels in total. The engine estimates memory for the weights,
 tile workspace and output. `ImageUpscalerParams.tileSize` accepts 16–128
-pixels and defaults to 128.
+pixels and defaults to 128. Threads are 1–4096, or zero to use the runtime default.
 
 Use `startUpscale` for a cancellable task with a single-subscription
 `events` stream and a `done` future. Tiled passes emit tile counts from zero
 through their total. An untiled pass emits no tile progress. Cancellation
-is cooperative at tile or pass boundaries. Each engine runs one task at a
-time. Await `dispose()` to cancel the active task and release the native
-worker. A Metal failure can also invalidate overlapping image work on
+is cooperative at tile or pass boundaries. A running tile cannot be
+interrupted, so cancelling or disposing can take as long as one tile.
+A 128-pixel tile took about 19 seconds on one CPU thread with a large
+ESRGAN model on an M4 Max. Use a smaller tile to shorten the wait.
+Each engine runs one task at a time. Await `dispose()` to cancel
+the active task and release the worker. A Metal failure can also invalidate overlapping image work on
 the same runtime. Dispose and reload any session that reports such a
 failure.
 

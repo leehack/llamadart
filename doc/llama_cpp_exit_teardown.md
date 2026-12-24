@@ -937,9 +937,9 @@ reads them:
 - `sd_dart_log_dropped` counts the messages that left the buffer unread. Its
   increase since the last read is logged as one warning.
 - Texts are decoded leniently and file paths are replaced by roles
-  (`stableDiffusionPathRedactor`) in forwarded records and errors. The
-  process-wide recorder can also capture other sessions' messages, so
-  diagnostics with unrecognized paths are suppressed.
+  (`stableDiffusionPathRedactor`), in forwarded records and in the reason of
+  a failed load. The upscaler also suppresses records with unrecognized
+  absolute paths, home paths or URLs from the shared recorder.
 
 A C `exit()` while an isolate executes Dart code, rather than waiting in its
 event loop or inside a native call, aborts in the Dart VM

@@ -46,7 +46,7 @@ abstract interface class ImageUpscalerDriver {
 
 /// The native upscaler held by its worker.
 abstract interface class ImageUpscalerSession {
-  /// Model metadata read at creation.
+  /// Latest accepted metadata read at creation or after a successful upscale.
   ImageUpscalerInfo get info;
 
   /// Runs a request. Null indicates native cancellation.

@@ -881,7 +881,7 @@ bool stableDiffusionBackendInErrorState(String lastError) =>
 /// recorder.
 final class _WorkerLog {
   _WorkerLog(this._log, this._level, this._replies, Map<String, String> files)
-    : _redact = stableDiffusionPathRedactor(files, hideUnrecognizedPaths: true);
+    : _redact = stableDiffusionPathRedactor(files);
 
   final StableDiffusionLogCalls? _log;
   final LlamaLogLevel _level;

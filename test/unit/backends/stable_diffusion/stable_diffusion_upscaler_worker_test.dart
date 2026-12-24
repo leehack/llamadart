@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
@@ -87,7 +88,7 @@ void main() {
       final result = await worker.upscale(request, (_) {});
       expect(result?.scale, 2);
       expect(result?.image.width, 6);
-      expect(worker.info.scale, 4);
+      expect(worker.info.scale, 2);
       runtime.upscaleModel(scale: 4, mosr: true);
       await expectLater(
         worker.upscale(request, (_) {}),
@@ -99,6 +100,113 @@ void main() {
           ),
         ),
       );
+    },
+  );
+
+  test('discards a native result arriving after cancellation', () async {
+    runtime
+      ..upscaleIgnoresCancel = true
+      ..pauseAfter = 0;
+    final pending = worker.upscale(request, (_) {});
+    await runtime.waitForUpscale();
+    worker.cancel();
+    expect(await pending, isNull);
+    await runtime.flush();
+    expect(runtime.calls('worker'), contains('sd_result_free+held'));
+  });
+
+  test(
+    'refuses wrong result dimensions even when the byte count matches',
+    () async {
+      runtime.upscaleWrongResultWidth = true;
+      await expectLater(
+        worker.upscale(request, (_) {}),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (error) => error.message,
+            'message',
+            contains('dimensions'),
+          ),
+        ),
+      );
+    },
+  );
+
+  for (final outcome in ['success', 'error', 'cancel']) {
+    test('releases the input tensor and options on $outcome', () async {
+      if (outcome == 'error') runtime.generationErrors = 'upscaler failed';
+      if (outcome == 'cancel') runtime.pauseAfter = 0;
+      runtime.clearCalls();
+      final pending = worker.upscale(request, (_) {});
+      switch (outcome) {
+        case 'success':
+          expect(await pending, isNotNull);
+        case 'error':
+          await expectLater(pending, throwsA(isA<LlamaInferenceException>()));
+        case 'cancel':
+          await runtime.waitForUpscale();
+          worker.cancel();
+          expect(await pending, isNull);
+      }
+      await runtime.flush();
+      expect(runtime.liveInputTensors, 0);
+      expect(
+        runtime.calls('worker'),
+        containsAllInOrder([
+          'sd_upscale_opt_create+held',
+          'sd_dart_upscale_v1+held',
+          'sd_opt_free+held',
+        ]),
+      );
+    });
+  }
+
+  test(
+    'redacts failed-load details and logs, then reaps the worker and closes its port',
+    () async {
+      final log = <String>[];
+      final lifecycle = <String>[];
+      await LlamaLogging.configure(
+        level: LlamaLogLevel.info,
+        handler: (record) => log.add(record.message),
+      );
+      addTearDown(() => LlamaLogging.configure());
+      runtime.resolver()!.log!.enable();
+      runtime.rejectLoad = true;
+      const path = 'private-relative-checkpoint.pth';
+      await expectLater(
+        StableDiffusionUpscalerWorker.start(
+          path,
+          'cpu',
+          const ImageUpscalerParams(),
+          logLevel: LlamaLogLevel.info,
+          resolveCalls: runtime.resolver,
+          createReplyPort: (handler, name) =>
+              _TrackingPort(handler, name, lifecycle),
+        ),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.details,
+            'details',
+            allOf(
+              contains('<upscaler file>'),
+              contains('INT8 tensorwise/convrot is not supported'),
+              isNot(contains(path)),
+            ),
+          ),
+        ),
+      );
+      await runtime.flush();
+      expect(
+        log,
+        containsAll([
+          "stable_diffusion: loading '<upscaler file>'",
+          'stable_diffusion: MTL0: available weight/compute budget',
+        ]),
+      );
+      expect(log.join('\n'), isNot(contains(path)));
+      expect(lifecycle, ['exit', 'close']);
+      expect(runtime.calls('worker'), contains('sd_opt_free'));
     },
   );
 
@@ -121,4 +229,33 @@ void main() {
       hasLength(1),
     );
   });
+}
+
+final class _TrackingPort implements RawReceivePort {
+  _TrackingPort(void Function(Object?) receive, String name, this.events)
+    : delegate = RawReceivePort((Object? message) {
+        if (message == null) events.add('exit');
+        receive(message);
+      }, name);
+
+  final RawReceivePort delegate;
+  final List<String> events;
+
+  @override
+  SendPort get sendPort => delegate.sendPort;
+
+  @override
+  set handler(Function? value) => delegate.handler = value;
+
+  @override
+  bool get keepIsolateAlive => delegate.keepIsolateAlive;
+
+  @override
+  set keepIsolateAlive(bool value) => delegate.keepIsolateAlive = value;
+
+  @override
+  void close() {
+    events.add('close');
+    delegate.close();
+  }
 }

@@ -72,6 +72,7 @@ void main() {
     () async {
       for (final params in [
         const ImageUpscalerParams(threads: -1),
+        const ImageUpscalerParams(threads: 4097),
         const ImageUpscalerParams(tileSize: 15),
         const ImageUpscalerParams(tileSize: 129),
       ]) {
@@ -99,6 +100,96 @@ void main() {
     },
   );
 
+  test('accepts explicit thread bounds and the native default', () async {
+    for (final threads in [0, 1, 4096]) {
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(threads: threads),
+      );
+      await engine.dispose();
+    }
+    expect(driver.resolves, 3);
+  });
+
+  test('refuses JSON tensor indexes before resolving or downloading', () async {
+    for (final source in [
+      ModelSource.path('weights.JSON'),
+      ModelSource.url(
+        Uri.parse('https://example.test/index.json?signature=private'),
+      ),
+      ModelSource.url(
+        Uri.parse('https://example.test/index%2EJSON'),
+        fileName: 'alias.pth',
+      ),
+      ModelSource.url(
+        Uri.parse('https://example.test/opaque'),
+        fileName: 'index.json',
+      ),
+      ModelSource.huggingFace(
+        repoId: 'example/weights',
+        filePath: 'index.json',
+        fileName: 'alias.pth',
+      ),
+    ]) {
+      await expectLater(
+        ImageUpscalerEngine.load(ImageUpscalerModel(source)),
+        throwsA(unsupported),
+      );
+      expect(driver.resolves, 0);
+    }
+  });
+
+  test('also refuses a resolved JSON tensor index', () async {
+    driver.resolvedPath = 'resolved.JSON';
+    await expectLater(ImageUpscalerEngine.load(model), throwsA(unsupported));
+    expect(driver.resolves, 1);
+    expect(driver.starts, 0);
+  });
+
+  test(
+    'dispose waits for an active task that cannot stop immediately',
+    () async {
+      final engine = await ImageUpscalerEngine.load(model);
+      driver.session.finishOnCancel = false;
+      final task = engine.startUpscale(_request(4, 4));
+      final disposal = engine.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(driver.session.cancels, 1);
+      expect(driver.session.disposals, 0);
+      final events = task.events.toList();
+      driver.session.complete();
+      await disposal;
+      expect((await task.done).state, ImageUpscaleCompletionState.cancelled);
+      expect(await events, isEmpty);
+      expect(driver.session.disposals, 1);
+    },
+  );
+
+  test(
+    'refreshes capabilities and rechecks output bounds with the new scale',
+    () async {
+      driver.session.info = (architecture: 'esrgan', scale: 2);
+      final engine = await ImageUpscalerEngine.load(model);
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).scale, 2);
+      final task = engine.startUpscale(_request(4, 4));
+      driver.session.info = (architecture: 'esrgan', scale: 4);
+      driver.session.complete();
+      expect((await task.result).scale, 4);
+      expect((await engine.capabilities).scale, 4);
+      expect(
+        () => engine.startUpscale(_request(65, 1, repeats: 4)),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+      driver.bytes = 830 * 1024 * 1024;
+      expect(
+        () => engine.startUpscale(_request(128, 128, repeats: 2)),
+        throwsA(isA<LlamaImageMemoryException>()),
+      );
+      expect(driver.session.runs, 1);
+    },
+  );
+
   test(
     'closes the native session when the loaded family is unqualified',
     () async {
@@ -110,6 +201,27 @@ void main() {
         ),
       );
       expect(driver.session.disposals, 1);
+    },
+  );
+
+  test(
+    'accounts for a larger replacement weight file before dispatch',
+    () async {
+      driver.bytes = 830 * 1024 * 1024;
+      final engine = await ImageUpscalerEngine.load(model);
+      addTearDown(engine.dispose);
+      driver.weightBytes = 64 * 1024 * 1024;
+      expect(
+        () => engine.startUpscale(_request(4, 4)),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.weightBytes,
+            'weightBytes',
+            driver.weightBytes,
+          ),
+        ),
+      );
+      expect(driver.session.runs, 0);
     },
   );
 
@@ -126,7 +238,7 @@ void main() {
   });
 
   test('memory checks account for tile size and output pixels', () async {
-    driver.bytes = 3 * 1024 * 1024;
+    driver.bytes = 512 * 1024 * 1024;
     await expectLater(
       ImageUpscalerEngine.load(model),
       throwsA(
@@ -143,7 +255,7 @@ void main() {
     );
     addTearDown(engine.dispose);
     expect(
-      () => engine.startUpscale(_request(64, 64, repeats: 2)),
+      () => engine.startUpscale(_request(256, 256, repeats: 2)),
       throwsA(isA<LlamaImageMemoryException>()),
     );
     expect(driver.session.runs, 0);
@@ -195,7 +307,10 @@ final class _Driver implements ImageUpscalerDriver {
   bool supportsV1 = true;
   List<String> devices = ['CPU', 'MTL0'];
   int resolves = 0;
+  int starts = 0;
+  String resolvedPath = 'weights';
   int bytes = 1 << 30;
+  int weightBytes = 1024;
   final session = _Session();
 
   @override
@@ -221,11 +336,11 @@ final class _Driver implements ImageUpscalerDriver {
     ModelDownloadProgressCallback? onProgress,
   ) async {
     resolves++;
-    return 'weights';
+    return resolvedPath;
   }
 
   @override
-  int? fileSize(String path) => 1024;
+  int? fileSize(String path) => weightBytes;
 
   @override
   ImageUpscalerMemoryBudget? budget({required bool metal}) =>
@@ -236,12 +351,17 @@ final class _Driver implements ImageUpscalerDriver {
     String path,
     String backend,
     ImageUpscalerParams params,
-  ) async => session;
+  ) async {
+    starts++;
+    return session;
+  }
 }
 
 final class _Session implements ImageUpscalerSession {
   int disposals = 0;
   int runs = 0;
+  int cancels = 0;
+  bool finishOnCancel = true;
   late Completer<ImageUpscaleResult?> _pending;
   late void Function(ImageUpscaleProgressEvent) _report;
 
@@ -260,7 +380,10 @@ final class _Session implements ImageUpscalerSession {
   }
 
   @override
-  void cancel() => _pending.complete();
+  void cancel() {
+    cancels++;
+    if (finishOnCancel) _pending.complete();
+  }
 
   @override
   Future<void> dispose() async => disposals++;
