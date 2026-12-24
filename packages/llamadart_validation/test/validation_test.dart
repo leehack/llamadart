@@ -3313,8 +3313,9 @@ void main() {
                 restart,
                 'missing queue usage',
                 (e) {
-                  for (final side in ['first', 'second'])
+                  for (final side in ['first', 'second']) {
                     (e[side]['metrics'] as Map).remove(count);
+                  }
                 },
               ),
               (
@@ -3480,8 +3481,9 @@ void main() {
                 overlap,
                 'missing paired usage',
                 (e) {
-                  for (final side in ['first', 'second'])
+                  for (final side in ['first', 'second']) {
                     (e[side]['metrics'] as Map).remove(count);
+                  }
                 },
               ),
               (
