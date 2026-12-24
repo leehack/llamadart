@@ -223,7 +223,9 @@ Android's default `GpuBackend.auto` still selects the CPU.
    workers, and llama.cpp core must match versions. Load the module against
    the same ggml library image used by llamadart. The native bundle does not
    ship this module. For a consolidated macOS build, the module must link
-   to the bundle's `libllamadart.dylib`.
+   to the bundle's `libllamadart.dylib`. On Android, build the module with
+   `-DANDROID_STL=c++_static`, because the bundled ggml libraries do not
+   export the C++ runtime.
 2. Start the workers. For a worker on the app host, bind it to loopback
    (`ggml-rpc-server -H 127.0.0.1 -p 50052`). Traffic is unencrypted and
    unauthenticated. Use a trusted private network for a remote worker.
@@ -250,9 +252,15 @@ queries and Linux or Windows `gpuMemoryFit`.
 If a worker drops during an RPC, the native runtime aborts the whole app.
 A stalled worker can block cancellation, disposal and exit indefinitely
 because RPC has no timeout. Finish or cancel requests and await engine
-disposal before stopping workers. Testing covered only macOS arm64 and
-Linux arm64 with CPU workers on the same machine as the client. Windows,
-iOS (including the simulator), Android and GPU workers are untested.
+disposal before stopping workers.
+
+Our tests covered only macOS arm64 and Linux arm64, with CPU workers on the
+same machine as the client. A user also ran llamadart 0.36.0 on a Pixel 6 with
+one Metal worker on a Mac: layers loaded on the worker, at about 11.7 tokens
+per second against 24.3 on the phone alone ([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)).
+RPC is meant for models too large for one device; expect it to be slower for a
+model that already fits. Windows, iOS (including the simulator) and other GPU
+workers are untested, as are several workers on Android.
 
 ### OpenVINO NPU on Linux x64
 
