@@ -18,6 +18,7 @@ import '../../backends/windows_runtime_libraries.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/inference/model_params.dart';
 import 'native_diagnostics.dart';
+import 'native_diagnostics_loader_errors.dart';
 
 const _macosCpu = 'MACOS_X64_METAL_DEFAULT_CPU';
 const _noGpu = 'NO_GPU_DEVICE_FOUND';
@@ -25,6 +26,9 @@ const _notBundled = 'BACKEND_NOT_BUNDLED';
 const _unsupported = 'DEVICE_PROBE_UNSUPPORTED';
 const _failed = 'DEVICE_PROBE_FAILED';
 const _softwareOnly = 'VULKAN_SOFTWARE_ONLY';
+const _softwareSkipped = 'VULKAN_SOFTWARE_ADAPTER_SKIPPED';
+const _visibilityFilter = 'GPU_VISIBILITY_FILTER';
+const _duplicateDevice = 'DUPLICATE_OF_SELECTED_DEVICE';
 const _oldVulkan = 'VULKAN_BELOW_1_2';
 const _noVulkanDevices = 'VULKAN_NO_HARDWARE_DEVICE';
 const _vulkanRequirements = 'VULKAN_DEVICE_REQUIREMENTS_NOT_MET';
@@ -84,7 +88,11 @@ final class DiagnosticVulkanResult {
 
 /// Normalizes and validates a device description for the diagnostic report.
 String? sanitizeNativeDiagnosticDeviceName(String? value) {
-  final normalized = value?.trim().replaceAll(RegExp(' +'), ' ');
+  final normalized = value
+      ?.trim()
+      .replaceAll('™', '(TM)')
+      .replaceAll('®', '(R)')
+      .replaceAll(RegExp(' +'), ' ');
   return isNativeDiagnosticDeviceName(normalized) ? normalized : null;
 }
 
@@ -96,31 +104,41 @@ Map<String, Object?> probeNativeDiagnosticDevices(
   required DynamicLibrary? primary,
   required DynamicLibrary? wrapper,
   required DynamicLibrary? ggmlCore,
+  DynamicLibrary? ggmlBase,
+  DynamicLibrary Function(String) openLibrary = DynamicLibrary.open,
   required List<String> compiledBackends,
 }) {
   final windows = abi == Abi.windowsX64 || abi == Abi.windowsArm64;
   final environment = Platform.environment;
-  DiagnosticVulkanResult vulkan() => _probeVulkan(windows);
+  DiagnosticVulkanResult vulkan() => _probeVulkan(windows, openLibrary);
   try {
     switch (runtime) {
       case 'llama_cpp':
-        final core = ggmlCore ?? primary;
-        if (core == null || wrapper == null) return _unreadable(environment);
+        final libraries = [?ggmlCore, ?ggmlBase, ?primary, ?wrapper];
+        DynamicLibrary? find(String symbol) =>
+            libraries.where((lib) => lib.providesSymbol(symbol)).firstOrNull;
+        DynamicLibrary resolve(String symbol) =>
+            find(symbol) ?? (throw ArgumentError('Missing registry export'));
         return probeLlamaCppDiagnosticDevices(
           abi: abi,
           bundledBackends: target.backendFiles.keys.toList(),
           compiledBackends: compiledBackends,
-          load: (backend) =>
-              _loadGgmlModule(core, target, backend, abi, windows),
-          registered: () => _registeredGgmlDevices(core, wrapper),
+          load: (backend) => _loadGgmlModule(
+            find('ggml_backend_load'),
+            target,
+            backend,
+            abi,
+            windows,
+          ),
+          registered: () => _registeredGgmlDevices(resolve, find),
           vulkan: vulkan,
           vulkanFacts: () =>
               VulkanDeviceInfoApi.tryResolve(
                 isWindows: windows,
-                symbol: (name) => wrapper.lookup(name),
+                symbol: (name) => resolve(name).lookup(name),
               )?.probe() ??
               const VulkanDeviceProbe.unavailable('missing symbols'),
-          cudaDependency: () => _missingCuda(windows),
+          cudaDependency: () => _missingCuda(windows, target, openLibrary),
           environment: environment,
         );
       case 'litert_lm':
@@ -168,6 +186,28 @@ String? _ggmlBackend(String registry) {
   return nativeDiagnosticDeviceModules.contains(name) || name == 'metal'
       ? name
       : null;
+}
+
+bool _filterHidesAll(String backend, Map<String, String> environment) {
+  if (backend == 'metal') {
+    final value = environment['GGML_METAL_DEVICES']?.trim();
+    return value != null && (value.isEmpty || (int.tryParse(value) ?? 1) <= 0);
+  }
+  final keys = switch (backend) {
+    'vulkan' => const ['GGML_VK_VISIBLE_DEVICES'],
+    'cuda' => const ['CUDA_VISIBLE_DEVICES'],
+    'hip' => const [
+      'HIP_VISIBLE_DEVICES',
+      'ROCR_VISIBLE_DEVICES',
+      'CUDA_VISIBLE_DEVICES',
+    ],
+    _ => const <String>[],
+  };
+  return keys.any((key) {
+    final value = environment[key]?.trim();
+    return value != null &&
+        (value.isEmpty || key != 'GGML_VK_VISIBLE_DEVICES' && value == '-1');
+  });
 }
 
 /// Loads eligible modules and applies llama.cpp model-free placement rules.
@@ -288,7 +328,7 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
     if (device.deviceId != null &&
         !selected.contains(device) &&
         selected.any((other) => other.deviceId == device.deviceId)) {
-      return 'DUPLICATE_OF_SELECTED_DEVICE';
+      return _duplicateDevice;
     }
     if (isUnsupportedOpenClDevice(device)) return _adreno;
     if (device.isVulkan &&
@@ -305,7 +345,7 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
         entry.type == 3) {
       return false;
     }
-    if (entry.isVulkan && fact == null) return null;
+    if (entry.isVulkan && fact == null && !software(entry)) return null;
     return entry.type == 1 || entry.type == 2;
   }
 
@@ -313,7 +353,11 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
   final slots = <GgmlDeviceEntry, String>{};
   final occupied = <String>{};
   for (final entry in entries.where((entry) => entry.type != 0).take(32)) {
-    final slot = _displaySlot(entry.name, occupied);
+    final slot = _displaySlot(
+      entry.name,
+      _ggmlBackend(entry.registry)!,
+      occupied,
+    );
     slots[entry] = slot;
     final reason = deviceReason(entry);
     final fact = vulkanFactsOf(entry, facts?.devices ?? const []);
@@ -346,26 +390,40 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
     registered: gpus
         .where((entry) => entry.isVulkan)
         .map((entry) => entry.description),
-    absentReason: absence ?? (hasVulkan ? null : _vulkanRequirements),
+    absentReason:
+        absence ??
+        (hasVulkan
+            ? null
+            : _filterHidesAll('vulkan', environment)
+            ? _visibilityFilter
+            : _vulkanRequirements),
     hardwareUsable: null,
   );
 
   final hasUsable = gpus.any(
     (entry) =>
-        !software(entry) &&
-        !{_oldVulkan, _adreno}.contains(deviceReason(entry)),
+        considerDeviceUsable(
+          entry,
+          vulkanFactsOf(entry, facts?.devices ?? const []),
+        ) !=
+        false,
   );
+  final filtered = {
+    ...loaded,
+    ...compiledBackends,
+  }.any((backend) => _filterHidesAll(backend, environment));
   final gpuReason = hasUsable
       ? null
       : decision.refused
       ? _oldVulkan
       : openClRefused
       ? _adreno
+      : filtered
+      ? _visibilityFilter
       : absence ??
             (bundledBackends.contains('vulkan') &&
                     !hasVulkan &&
-                    failures.isEmpty &&
-                    !environment.containsKey('GGML_VK_VISIBLE_DEVICES')
+                    failures.isEmpty
                 ? _vulkanRequirements
                 : failures.isNotEmpty
                 ? failures.first['code'] as String
@@ -378,12 +436,14 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
                   )
                 ? _notBundled
                 : _noGpu);
-  final incomplete =
+  final vulkanUnknown =
+      gpus.any((device) => device.isVulkan && !software(device)) &&
+      facts?.devices == null;
+  final usabilityUnknown =
       adapters?.unknown == true ||
       failures.any((item) => item['code'] == _moduleFailed) ||
-      (hasVulkan && facts?.devices == null);
-  final selectionUnknown =
-      openClRefused || (selected.isEmpty && layers > 0 && incomplete);
+      vulkanUnknown;
+  final incomplete = usabilityUnknown || failures.isNotEmpty;
   final selectedBackends = selected
       .map((device) => _ggmlBackend(device.registry)!)
       .toSet()
@@ -391,16 +451,15 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
   return nativeDiagnosticDeviceResult(
     status: incomplete ? 'partial' : 'checked',
     usability: hasUsable
-        ? (hasVulkan &&
-                  facts?.devices == null &&
-                  gpus.every((device) => device.isVulkan)
+        ? (vulkanUnknown &&
+                  gpus.every((device) => device.isVulkan && !software(device))
               ? 'unknown'
               : 'available')
-        : incomplete
+        : usabilityUnknown
         ? 'unknown'
         : 'unavailable',
     available: available.toList()..sort(),
-    selectedBackends: selectionUnknown
+    selectedBackends: openClRefused
         ? ['unknown']
         : selected.isEmpty
         ? ['cpu']
@@ -416,7 +475,7 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
         ? gpuReason
         : null,
     modelDependent: true,
-    gpuReason: gpuReason ?? (incomplete && !hasUsable ? _failed : null),
+    gpuReason: gpuReason,
     devices: reported,
     failures: failures,
     filters: _filters(environment),
@@ -540,13 +599,19 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
       : incomplete
       ? _failed
       : gpuCount == 0
-      ? adapters?.absence ?? (adapters == null ? _noGpu : _vulkanRequirements)
+      ? (onMac && _filterHidesAll('metal', environment)) ||
+                _filterHidesAll('vulkan', environment) &&
+                    adapters?.devices?.isNotEmpty == true
+            ? _visibilityFilter
+            : adapters?.absence ??
+                  (adapters == null ? _noGpu : _vulkanRequirements)
       : null;
   final certainSlot =
-      gpuCount == 1 && listed.length == 1 && !filtered && !low && !macPolicyCpu;
+      gpuCount == 1 && listed.length == 1 && !filtered && !macPolicyCpu;
   String? selectedSlot;
   for (final entry in listed.take(32)) {
-    final slot = _displaySlot(entry.name, occupies);
+    final backend = _ggmlBackend(entry.name) ?? (onMac ? 'metal' : 'vulkan');
+    final slot = _displaySlot(entry.name, backend, occupies);
     if (certainSlot) selectedSlot = slot;
     final measurement = memoryBySlot[entry.name];
     final adapterType = adapters?.devices
@@ -555,7 +620,7 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
         ?.deviceType;
     reported.add(
       _device(
-        backend: _ggmlBackend(entry.name) ?? (onMac ? 'metal' : 'vulkan'),
+        backend: backend,
         slot: slot,
         name: entry.description,
         type: switch (adapterType) {
@@ -598,7 +663,7 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
     available: available.toList()..sort(),
     selectedBackends: macPolicyCpu
         ? ['cpu']
-        : unknown || low || gpuBackends.length > 1
+        : incomplete || gpuBackends.length > 1
         ? ['unknown']
         : gpuCount > 0 && gpuBackends.length == 1
         ? gpuBackends
@@ -606,7 +671,7 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
     selectedSlots: [?selectedSlot],
     selectionReason: macPolicyCpu
         ? _macosCpu
-        : gpuCount > 0 && !certainSlot
+        : gpuCount > 0 && (!certainSlot || low)
         ? _memoryDependent
         : reason,
     modelDependent: gpuCount != -2,
@@ -616,10 +681,15 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
   );
 }
 
-String _displaySlot(String raw, Set<String> occupied) {
+String _displaySlot(String raw, String backend, Set<String> occupied) {
   if (isNativeDiagnosticDeviceSlot(raw) && occupied.add(raw)) return raw;
-  for (var i = occupied.length; ; i++) {
-    final slot = 'Device$i';
+  for (var i = 0; ; i++) {
+    final slot =
+        '${backend == 'blas'
+            ? 'BLAS'
+            : backend == 'opencl'
+            ? 'OpenCL'
+            : backend}$i';
     if (occupied.add(slot)) return slot;
   }
 }
@@ -632,15 +702,26 @@ void _appendVulkanAdapters(
   required String? absentReason,
   required bool? hardwareUsable,
 }) {
-  final matched = registered.toList();
-  for (final (index, adapter)
-      in (adapters ?? const <LiteRtLmVulkanAdapter>[]).indexed) {
+  if (adapters == null) return;
+  final registrations = registered.toList();
+  final matched = {
+    for (final (index, adapter) in adapters.indexed)
+      if (registrations.remove(adapter.name)) index,
+  };
+  final seen = {
+    for (final index in matched)
+      if (adapters[index].physicalId case final String id) id,
+  };
+  final softwareOnly = adapters.every((adapter) => adapter.isSoftware);
+  for (final (index, adapter) in adapters.indexed) {
     if (reported.length >= 32) break;
-    if (matched.remove(adapter.name)) continue;
+    if (matched.contains(index)) continue;
+    final id = adapter.physicalId;
+    final duplicate = id != null && !seen.add(id);
     reported.add(
       _device(
         backend: 'vulkan',
-        slot: _displaySlot('VulkanAdapter$index', slots),
+        slot: _displaySlot('VulkanAdapter$index', 'vulkan', slots),
         name: adapter.name,
         type: switch (adapter.deviceType) {
           1 => 'integrated_gpu',
@@ -648,8 +729,14 @@ void _appendVulkanAdapters(
           4 => 'software',
           _ => 'unknown',
         },
-        usable: adapter.isSoftware ? false : hardwareUsable,
-        reason: adapter.isSoftware ? _softwareOnly : absentReason,
+        usable: adapter.isSoftware || duplicate ? false : hardwareUsable,
+        reason: duplicate
+            ? _duplicateDevice
+            : adapter.isSoftware
+            ? softwareOnly
+                  ? _softwareOnly
+                  : _softwareSkipped
+            : absentReason,
       ),
     );
   }
@@ -688,7 +775,10 @@ Map<String, Object?> _device({
   };
 }
 
-DiagnosticVulkanResult _probeVulkan(bool windows) {
+DiagnosticVulkanResult _probeVulkan(
+  bool windows,
+  DynamicLibrary Function(String) openLibrary,
+) {
   final dependency = windows
       ? 'vulkan-1.dll'
       : LiteRtLmVulkanLoader.libraryName;
@@ -700,7 +790,7 @@ DiagnosticVulkanResult _probeVulkan(bool windows) {
   }
   final DynamicLibrary library;
   try {
-    library = DynamicLibrary.open(dependency);
+    library = openLibrary(dependency);
   } on ArgumentError catch (error) {
     final missing =
         !windows &&
@@ -726,9 +816,16 @@ DiagnosticVulkanResult _probeVulkan(bool windows) {
   } else {
     loaderVersion = 1 << 22;
   }
-  final report = LiteRtLmVulkanLoader.tryOpen(
+  final identify = (loaderVersion ?? 0) >= (1 << 22 | 1 << 12);
+  var report = LiteRtLmVulkanLoader.tryOpen(
     openLibrary: (_) => library,
+    includePhysicalIds: identify,
   )?.listAdapters();
+  if (identify && report?.devices == null) {
+    report = LiteRtLmVulkanLoader.tryOpen(
+      openLibrary: (_) => library,
+    )?.listAdapters();
+  }
   return DiagnosticVulkanResult(
     devices: report?.devices,
     reason: report?.devices == null ? _driverUnavailable : null,
@@ -736,31 +833,50 @@ DiagnosticVulkanResult _probeVulkan(bool windows) {
   );
 }
 
-String? _missingCuda(bool windows) {
+String? _missingCuda(
+  bool windows,
+  NativeDiagnosticTarget target,
+  DynamicLibrary Function(String) openLibrary,
+) {
   if (windows) {
     return findMissingWindowsLibraries(['nvcuda.dll']).isEmpty
         ? null
         : 'nvcuda.dll';
   }
+  const driver = 'libcuda.so.1';
   try {
-    DynamicLibrary.open('libcuda.so.1');
-    return null;
+    openLibrary(driver);
   } on ArgumentError catch (error) {
-    return error.toString().contains(
-          'libcuda.so.1: cannot open shared object file: No such file or directory',
-        )
-        ? 'libcuda.so.1'
-        : null;
+    if (error.toString().contains(
+      '$driver: cannot open shared object file: No such file or directory',
+    )) {
+      return driver;
+    }
   }
+  for (final file in target.backendFiles['cuda'] ?? const <String>[]) {
+    if (!File(file).existsSync()) continue;
+    try {
+      openLibrary(file);
+    } on ArgumentError catch (error) {
+      final failure = classifyNativeLoaderFailure(
+        error,
+        os: 'linux',
+        artifact: file,
+      );
+      if (failure.code == _cudaMissing) return failure.dependency;
+    }
+  }
+  return null;
 }
 
 bool _loadGgmlModule(
-  DynamicLibrary library,
+  DynamicLibrary? library,
   NativeDiagnosticTarget target,
   String backend,
   Abi abi,
   bool windows,
 ) {
+  if (library == null) return false;
   final load = library
       .lookupFunction<
         ggml.ggml_backend_reg_t Function(Pointer<Char>),
@@ -850,62 +966,62 @@ Pointer<Void> _preloadWindowsModule(String file, Arena arena) {
 }
 
 List<GgmlDeviceEntry> _registeredGgmlDevices(
-  DynamicLibrary library,
-  DynamicLibrary wrapper,
+  DynamicLibrary Function(String) resolve,
+  DynamicLibrary? Function(String) find,
 ) {
-  final count = library.lookupFunction<Size Function(), int Function()>(
+  final count = resolve(
     'ggml_backend_dev_count',
-  )();
+  ).lookupFunction<Size Function(), int Function()>('ggml_backend_dev_count')();
   if (count == 0) return const [];
   if (count < 0 || count > 256) {
     throw const FormatException('Invalid ggml registry size');
   }
-  final get = library
+  final get = resolve('ggml_backend_dev_get')
       .lookupFunction<
         ggml.ggml_backend_dev_t Function(Size),
         ggml.ggml_backend_dev_t Function(int)
       >('ggml_backend_dev_get');
-  final registry = library
+  final registry = resolve('ggml_backend_dev_backend_reg')
       .lookupFunction<
         ggml.ggml_backend_reg_t Function(ggml.ggml_backend_dev_t),
         ggml.ggml_backend_reg_t Function(ggml.ggml_backend_dev_t)
       >('ggml_backend_dev_backend_reg');
-  final registryName = library
+  final registryName = resolve('ggml_backend_reg_name')
       .lookupFunction<
         Pointer<Char> Function(ggml.ggml_backend_reg_t),
         Pointer<Char> Function(ggml.ggml_backend_reg_t)
       >('ggml_backend_reg_name');
-  final type = library
+  final type = resolve('ggml_backend_dev_type')
       .lookupFunction<
         UnsignedInt Function(ggml.ggml_backend_dev_t),
         int Function(ggml.ggml_backend_dev_t)
       >('ggml_backend_dev_type');
-  final name = library
+  final name = resolve('ggml_backend_dev_name')
       .lookupFunction<
         Pointer<Char> Function(ggml.ggml_backend_dev_t),
         Pointer<Char> Function(ggml.ggml_backend_dev_t)
       >('ggml_backend_dev_name');
-  final description = library
+  final description = resolve('ggml_backend_dev_description')
       .lookupFunction<
         Pointer<Char> Function(ggml.ggml_backend_dev_t),
         Pointer<Char> Function(ggml.ggml_backend_dev_t)
       >('ggml_backend_dev_description');
-  final guarded =
-      wrapper.providesSymbol('llama_dart_ggml_backend_dev_get_props')
-      ? wrapper.lookupFunction<
-          Bool Function(
-            ggml.ggml_backend_dev_t,
-            Pointer<ggml.ggml_backend_dev_props>,
-          ),
-          bool Function(
-            ggml.ggml_backend_dev_t,
-            Pointer<ggml.ggml_backend_dev_props>,
-          )
-        >('llama_dart_ggml_backend_dev_get_props')
-      : null;
-  final raw =
-      guarded == null && library.providesSymbol('ggml_backend_dev_get_props')
-      ? library.lookupFunction<
+  const guardedName = 'llama_dart_ggml_backend_dev_get_props';
+  const rawName = 'ggml_backend_dev_get_props';
+  const memoryName = 'ggml_backend_dev_memory';
+  final guarded = find(guardedName)
+      ?.lookupFunction<
+        Bool Function(
+          ggml.ggml_backend_dev_t,
+          Pointer<ggml.ggml_backend_dev_props>,
+        ),
+        bool Function(
+          ggml.ggml_backend_dev_t,
+          Pointer<ggml.ggml_backend_dev_props>,
+        )
+      >(guardedName);
+  final raw = guarded == null
+      ? find(rawName)?.lookupFunction<
           Void Function(
             ggml.ggml_backend_dev_t,
             Pointer<ggml.ggml_backend_dev_props>,
@@ -914,16 +1030,13 @@ List<GgmlDeviceEntry> _registeredGgmlDevices(
             ggml.ggml_backend_dev_t,
             Pointer<ggml.ggml_backend_dev_props>,
           )
-        >('ggml_backend_dev_get_props')
+        >(rawName)
       : null;
-  final rawMemory =
-      guarded == null &&
-          raw == null &&
-          library.providesSymbol('ggml_backend_dev_memory')
-      ? library.lookupFunction<
+  final rawMemory = guarded == null && raw == null
+      ? find(memoryName)?.lookupFunction<
           Void Function(ggml.ggml_backend_dev_t, Pointer<Size>, Pointer<Size>),
           void Function(ggml.ggml_backend_dev_t, Pointer<Size>, Pointer<Size>)
-        >('ggml_backend_dev_memory')
+        >(memoryName)
       : null;
   return using((arena) {
     final result = <GgmlDeviceEntry>[];

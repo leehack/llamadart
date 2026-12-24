@@ -99,6 +99,31 @@ void main() {
   }
 
   test(
+    'device child flushes a usable result before skipping native exit handlers',
+    () async {
+      final file = '${scratch.path}/exit${Platform.isMacOS ? '.dylib' : '.so'}';
+      final compiler = await Process.run('cc', [
+        Platform.isMacOS ? '-dynamiclib' : '-shared',
+        '-fPIC',
+        '-DPROBE_EXIT_ABORT',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+        'test/fixtures/native_diagnostics_runtime.c',
+        '-o',
+        file,
+      ]);
+      expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+      final result = await probe(
+        'llama_cpp',
+        NativeDiagnosticTarget(file, file, []),
+        probeDevices: true,
+      );
+      expect(result['code'], 'SURFACE_OBSERVED');
+      expect(result['phase'], 'complete');
+      expect(result['device_probe'], containsPair('status', 'checked'));
+    },
+  );
+
+  test(
     'device child returns nonzero if result.json cannot be written',
     () async {
       final sandbox = await scratch.createTemp('llamadart_native_diagnostic_');

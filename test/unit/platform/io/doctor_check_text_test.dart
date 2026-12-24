@@ -171,6 +171,63 @@ List<Map<String, Object?>> _deviceGoldenChecks(String os) {
 }
 
 void main() {
+  for (final state in ['1-no-loader', '2-no-icd', '3-llvmpipe']) {
+    test('Linux receipt $state qualifies LiteRT-LM GPU advice', () {
+      final receipts =
+          jsonDecode(
+                File(
+                  'test/fixtures/doctor_devices_linux_receipts.json',
+                ).readAsStringSync(),
+              )
+              as Map;
+      final check = (receipts[state] as Map).cast<String, Object?>();
+      final report = doctorCheckTextReport(
+        _setup(os: 'linux'),
+        [check],
+        explicitRuntime: true,
+        probeDevices: true,
+      );
+      final unavailable = state != '2-no-icd';
+      expect(
+        report,
+        contains(
+          unavailable
+              ? 'Backends: cpu, gpu (not usable here)'
+              : 'Backends: cpu, gpu\n',
+        ),
+      );
+      expect(report.contains('Pass ComputeDevice.gpu'), !unavailable);
+      expect((check['device_probe'] as Map)['available_backends'], [
+        'cpu',
+        'gpu',
+      ]);
+    });
+  }
+
+  test('a Vulkan driver failure can leave CPU selection known', () {
+    final check = nativeDiagnosticObservation(
+      'llama_cpp',
+      'SURFACE_OBSERVED',
+      details: nativeDiagnosticDeviceResult(
+        status: 'partial',
+        usability: 'unknown',
+        selectedBackends: ['cpu'],
+        selectionReason: 'VULKAN_DRIVER_UNAVAILABLE',
+        gpuReason: 'VULKAN_DRIVER_UNAVAILABLE',
+      ),
+    );
+    final report = doctorCheckTextReport(
+      _setup(os: 'linux'),
+      [check],
+      explicitRuntime: true,
+      probeDevices: true,
+    );
+    expect(
+      report,
+      contains('Why CPU: The Vulkan loader could not list devices.'),
+    );
+  });
+
   for (final os in ['macos', 'linux', 'windows']) {
     test('desktop device report golden for $os', () {
       final setup = _setup(

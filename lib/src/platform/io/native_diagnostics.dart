@@ -436,7 +436,7 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
       final name = id.split('/').last;
       if (windows &&
           RegExp(
-            r'^(?:cudart|cublas(?:lt)?|ggml-blas-dep|libopenblas)(?:64)?(?:_\d+)?$',
+            r'^(?:cudart|cublas(?:lt)?|ggml-blas-dep|(?:lib)?openblas)(?:64)?(?:[_-]?\d+)?$',
             caseSensitive: false,
           ).hasMatch(name)) {
         final candidate = file(id);
@@ -1108,6 +1108,14 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
     'Only software Vulkan adapters were found.',
     'Install the GPU vendor’s hardware Vulkan driver.',
   ),
+  'VULKAN_SOFTWARE_ADAPTER_SKIPPED': (
+    'This software Vulkan adapter is skipped.',
+    'Use a hardware Vulkan driver for GPU acceleration.',
+  ),
+  'GPU_VISIBILITY_FILTER': (
+    'A device visibility filter hides the GPUs for this backend.',
+    'Clear the reported visibility filter to make those devices available.',
+  ),
   'VULKAN_NO_HARDWARE_DEVICE': (
     'The Vulkan loader reported no physical devices.',
     'Install a supported GPU driver or use CPU.',
@@ -1165,7 +1173,7 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
     'Check the installed runtime and driver, then retry.',
   ),
   'DUPLICATE_OF_SELECTED_DEVICE': (
-    'Another backend already lists this GPU in the default selection.',
+    'Another entry represents the same physical device.',
     'No action needed.',
   ),
   'GPU_CHOICE_DEPENDS_ON_MEMORY': (
@@ -1174,10 +1182,13 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
   ),
 };
 
-final _deviceSlot = RegExp(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$');
-final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,-]{0,127}$');
+final _deviceSlot = RegExp(
+  r'^(?:(?:MTL|Metal|Vulkan(?:Adapter)?|CUDA|HIP|ROCm|OpenCL|GPUOpenCL|CPU|BLAS)[0-9]{1,3}|BLAS)$',
+  caseSensitive: false,
+);
+final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,\[\]-]{0,127}$');
 final _deviceIdentifier = RegExp(
-  r'[0-9a-f]{16,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+  r'[0-9a-f]{16,}|[0-9]{10,}|[0-9a-f]{8}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{12}',
   caseSensitive: false,
 );
 final _vulkanVersion = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}$');
@@ -1187,13 +1198,13 @@ bool _matchesEntire(RegExp expression, Object? value) =>
 
 /// Validates a device slot before it crosses the diagnostic boundary.
 bool isNativeDiagnosticDeviceSlot(Object? value) =>
-    _matchesEntire(_deviceSlot, value) &&
-    !const {'none', 'unknown', 'multiple'}.contains(value);
+    _matchesEntire(_deviceSlot, value);
 
 /// Allows printable device names without paths or identifying values.
 bool isNativeDiagnosticDeviceName(Object? value) =>
     value is String &&
-    _matchesEntire(_deviceName, value) &&
+    value.length <= 128 &&
+    _matchesEntire(_deviceName, value.replaceAll(' w/ ', ' w ')) &&
     value.trim() == value &&
     !value.contains('  ') &&
     !_deviceIdentifier.hasMatch(value);

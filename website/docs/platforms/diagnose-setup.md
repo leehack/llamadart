@@ -255,8 +255,15 @@ CPU selection, such as a missing GPU module, software-only Vulkan, a GPU
 that fails backend requirements, or a runtime that defaults to CPU.
 `unknown` means the probe could not settle the answer. LiteRT-LM can report
 its backend policy on macOS and Windows, where listing GPUs would require
-loading a model. With multiple image GPUs, stable-diffusion.cpp resolves
-placement at model load using available memory and runtime settings.
+loading a model. For LiteRT-LM, the JSON `available_backends` list is the
+build's backend policy. Read `gpu_usability` for host availability. The text
+marks a policy backend when GPU use is unavailable on that host.
+
+With multiple image GPUs, stable-diffusion.cpp resolves placement at model
+load using available memory and runtime settings. A single visible image GPU
+remains the default even when free memory is at or below the planner's
+reserve. An explicit visibility filter can hide GPUs or expose a software
+Vulkan adapter; the report lists filter names only.
 
 The JSON scope is `desktop_native_device_check`. Read each runtime's
 `device_probe`. When a scalar selection is `multiple`, read both ordered

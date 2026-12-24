@@ -148,7 +148,11 @@ List<String> _runtimeLines(
 }
 
 Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
-  final available = probe['available_backends'] as List;
+  final unavailable = check['gpu_usability'] == 'unavailable';
+  final available = [
+    for (final backend in probe['available_backends'] as List)
+      if (backend == 'gpu' && unavailable) 'gpu (not usable here)' else backend,
+  ];
   final devices = (probe['devices'] as List).cast<Map>();
   final defaults = probe['default_selection'] as Map;
   final backends = defaults['backends'] as List;
@@ -191,7 +195,7 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
   for (final reason in reasons) {
     final (problem, fix) = nativeDiagnosticDeviceAdvice[reason]!;
     yield '    ${cpu && reason == defaults['reason'] ? 'Why CPU' : 'GPU'}: $problem';
-    yield '    Fix: $fix';
+    if (reason != 'PLATFORM_DEFAULT_CPU' || !unavailable) yield '    Fix: $fix';
   }
   for (final failure in (probe['backend_failures'] as List).cast<Map>()) {
     final dependency = failure['missing_dependency'];

@@ -46,7 +46,14 @@ const char *llama_dart_build_identity(void) {
 #endif
 }
 
+#ifdef PROBE_EXIT_ABORT
+static void abort_at_exit(void) { abort(); }
+#endif
+
 size_t ggml_backend_dev_count(void) {
+#ifdef PROBE_EXIT_ABORT
+  atexit(abort_at_exit);
+#endif
 #if defined(PROBE_DEVICES_ABORT)
   abort();
 #elif defined(PROBE_DEVICES_HANG)

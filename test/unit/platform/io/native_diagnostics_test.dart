@@ -197,6 +197,53 @@ void main() {
     });
     expect(target.backends, containsAll(['rpc', 'openvino', 'hexagon']));
   });
+  test('slot validator independently rejects opaque identifiers', () {
+    for (final slot in [
+      'deadbeef1234',
+      'CUDA',
+      'MTL1234567890',
+      'adapter12',
+      'Vulkan2/',
+    ]) {
+      expect(isNativeDiagnosticDeviceSlot(slot), isFalse, reason: slot);
+    }
+    for (final slot in [
+      'CUDA0',
+      'MTL3',
+      'VulkanAdapter12',
+      'OpenCL0',
+      'BLAS',
+    ]) {
+      expect(isNativeDiagnosticDeviceSlot(slot), isTrue, reason: slot);
+    }
+  });
+
+  test('device manifest includes the shipped Windows OpenBLAS sidecar', () {
+    final target = parseNativeDiagnosticManifest(
+      manifest({
+        id: ['absolute', File('llama.dll').absolute.path],
+        'package:llamadart/llamadart_wrapper': [
+          'absolute',
+          File('llamadart.dll').absolute.path,
+        ],
+        'package:llamadart/openblas': [
+          'absolute',
+          File('openblas.dll').absolute.path,
+        ],
+        'package:llamadart/ggml-blas': [
+          'absolute',
+          File('ggml-blas.dll').absolute.path,
+        ],
+      }, abi: 'windows_x64'),
+      'windows_x64',
+      'llama_cpp',
+    )!;
+    expect(
+      target.backendDependencies['openblas'],
+      File('openblas.dll').absolute.path,
+    );
+  });
+
   test('device IPC rejects unbounded and private fields', () {
     Map<String, Object?> deviceEffects({
       Map<String, Object?> device = const {},
@@ -250,6 +297,8 @@ void main() {
       {'vulkan_api_version': '1.3.17'},
       {'reason': 'secret'},
       {'device_id': 'secret'},
+      {'selected_by_default': false},
+      {'slot': 'deadbeef1234'},
     ]) {
       expect(
         isNativeDiagnosticDetails(deviceEffects(device: fields)),

@@ -269,6 +269,7 @@ Map<String, Object?> probeNativeDiagnostic(
         primary: nativeHandle(primary),
         wrapper: nativeHandle(wrapper),
         ggmlCore: nativeHandle(handles[target.files['ggml']]),
+        ggmlBase: nativeHandle(handles[target.files['ggml-base']]),
         compiledBackends:
             (identity['compiled_backends'] as List<String>?) ?? const [],
       );

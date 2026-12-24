@@ -60,6 +60,7 @@ Map<String, Object?> _llama(
   List<GgmlDeviceEntry> registered, {
   Abi abi = Abi.macosArm64,
   List<String> modules = const [],
+  List<String> compiled = const [],
   bool Function(String)? load,
   DiagnosticVulkanResult Function()? adapters,
   VulkanDeviceProbe Function()? facts,
@@ -67,6 +68,7 @@ Map<String, Object?> _llama(
 }) => probeLlamaCppDiagnosticDevices(
   abi: abi,
   bundledBackends: modules,
+  compiledBackends: compiled,
   load: load ?? (_) => true,
   registered: () => registered,
   vulkan: adapters ?? () => const DiagnosticVulkanResult(devices: [_hardware]),
@@ -82,6 +84,199 @@ List<Map> _devices(Map<String, Object?> details) =>
     (_probe(details)['devices'] as List).cast<Map>();
 
 void main() {
+  test('failed modules and unavailable Vulkan still select CPU', () {
+    for (final (module, reason) in [
+      ('vulkan', 'VULKAN_DRIVER_UNAVAILABLE'),
+      ('cuda', 'CUDA_RUNTIME_MISSING'),
+      ('hip', 'BACKEND_MODULE_LOAD_FAILED'),
+    ]) {
+      final result = _llama(
+        [],
+        abi: Abi.linuxX64,
+        modules: [module],
+        adapters: () =>
+            const DiagnosticVulkanResult(reason: 'VULKAN_DRIVER_UNAVAILABLE'),
+        load: (_) => false,
+      );
+      expect(_selection(result)['backends'], ['cpu']);
+      expect(_selection(result)['reason'], reason);
+      expect(_probe(result)['status'], 'partial');
+    }
+  });
+
+  test('empty visibility filter explains the CPU default for its backend', () {
+    for (final (backend, variable, value) in [
+      ('vulkan', 'GGML_VK_VISIBLE_DEVICES', ''),
+      ('cuda', 'CUDA_VISIBLE_DEVICES', '-1'),
+      ('hip', 'HIP_VISIBLE_DEVICES', ''),
+    ]) {
+      final result = _llama(
+        [],
+        abi: Abi.linuxX64,
+        modules: [backend],
+        environment: {variable: value},
+      );
+      expect(_selection(result)['backends'], ['cpu']);
+      expect(_selection(result)['reason'], 'GPU_VISIBILITY_FILTER');
+      expect(_probe(result)['env_filters_set'], [variable]);
+    }
+  });
+
+  test('Metal and image Vulkan explain a hidden registry', () {
+    final metal = _llama(
+      [],
+      compiled: ['cpu', 'metal'],
+      environment: {'GGML_METAL_DEVICES': '0'},
+    );
+    final image = probeStableDiffusionDiagnosticDevices(
+      abi: Abi.linuxX64,
+      enableLogging: () {},
+      count: () => 0,
+      list: () => [],
+      memory: (_) => null,
+      vulkan: () => const DiagnosticVulkanResult(devices: [_hardware]),
+      environment: {'GGML_VK_VISIBLE_DEVICES': ''},
+    );
+    for (final result in [metal, image]) {
+      expect(_selection(result)['backends'], ['cpu']);
+      expect(_selection(result)['reason'], 'GPU_VISIBILITY_FILTER');
+    }
+  });
+
+  test(
+    'forced software Vulkan is visible and usable in both ggml runtimes',
+    () {
+      const environment = {'GGML_VK_VISIBLE_DEVICES': '0'};
+      const slot = 'Vulkan0';
+      const name = 'llvmpipe (LLVM 19.1.7, 256 bits)';
+      DiagnosticVulkanResult adapters() =>
+          const DiagnosticVulkanResult(devices: [_software]);
+      final loaded = <String>[];
+      final llama = _llama(
+        [
+          const GgmlDeviceEntry(
+            name: slot,
+            type: 1,
+            registry: 'Vulkan',
+            description: name,
+          ),
+        ],
+        abi: Abi.linuxX64,
+        modules: ['vulkan'],
+        adapters: adapters,
+        environment: environment,
+        load: (backend) {
+          loaded.add(backend);
+          return true;
+        },
+      );
+      final image = probeStableDiffusionDiagnosticDevices(
+        abi: Abi.linuxX64,
+        enableLogging: () {},
+        count: () => 1,
+        list: () => [
+          const StableDiffusionDevice(name: slot, description: name),
+        ],
+        memory: (_) => null,
+        vulkan: adapters,
+        environment: environment,
+      );
+      expect(loaded, ['vulkan']);
+      for (final result in [llama, image]) {
+        expect(result['gpu_usability'], 'available');
+        expect(_probe(result)['gpu_reason'], isNull);
+        expect(_devices(result).single['type'], 'software');
+        expect(_devices(result).single['usable'], isTrue);
+        expect(_selection(result)['devices'], [slot]);
+      }
+    },
+  );
+
+  test(
+    'two Vulkan drivers for a card retain the unused alias in every list',
+    () {
+      const radv = LiteRtLmVulkanAdapter(
+        name: 'AMD Radeon (RADV)',
+        deviceType: 2,
+        physicalId: 'private-card-a',
+      );
+      const amdvlk = LiteRtLmVulkanAdapter(
+        name: 'AMD Radeon (AMDVLK)',
+        deviceType: 2,
+        physicalId: 'private-card-a',
+      );
+      DiagnosticVulkanResult adapters() =>
+          const DiagnosticVulkanResult(devices: [radv, amdvlk]);
+      final llama = _llama(
+        [
+          const GgmlDeviceEntry(
+            name: 'Vulkan0',
+            type: 1,
+            registry: 'Vulkan',
+            description: 'AMD Radeon (RADV)',
+          ),
+        ],
+        abi: Abi.linuxX64,
+        modules: ['vulkan'],
+        adapters: adapters,
+      );
+      final image = probeStableDiffusionDiagnosticDevices(
+        abi: Abi.linuxX64,
+        enableLogging: () {},
+        count: () => 1,
+        list: () => [
+          const StableDiffusionDevice(
+            name: 'Vulkan0',
+            description: 'AMD Radeon (RADV)',
+          ),
+        ],
+        memory: (_) => null,
+        vulkan: adapters,
+        environment: const {},
+      );
+      final lite = probeLiteRtLmDiagnosticDevices(
+        abi: Abi.linuxX64,
+        vulkan: adapters,
+        osVersion: '',
+      );
+      for (final result in [llama, image, lite]) {
+        expect(_devices(result), hasLength(2));
+        final alias = _devices(
+          result,
+        ).singleWhere((d) => d['name'] == amdvlk.name);
+        expect(alias['reason'], 'DUPLICATE_OF_SELECTED_DEVICE');
+        expect(alias['selected_by_default'], isFalse);
+        expect(result.toString(), isNot(contains('private-card-a')));
+      }
+    },
+  );
+
+  test(
+    'matching adapter names with different physical identities remain usable',
+    () {
+      final details = probeLiteRtLmDiagnosticDevices(
+        abi: Abi.linuxX64,
+        osVersion: '',
+        vulkan: () => const DiagnosticVulkanResult(
+          devices: [
+            LiteRtLmVulkanAdapter(
+              name: 'Same GPU model',
+              deviceType: 2,
+              physicalId: 'device-a',
+            ),
+            LiteRtLmVulkanAdapter(
+              name: 'Same GPU model',
+              deviceType: 2,
+              physicalId: 'device-b',
+            ),
+          ],
+        ),
+      );
+      expect(_devices(details).map((device) => device['reason']), [null, null]);
+      expect(_devices(details).map((device) => device['usable']), [true, true]);
+    },
+  );
+
   test('Metal is a generic GPU, and Intel Mac defaults to CPU', () {
     final apple = _llama([_metal]);
     expect(_selection(apple)['devices'], ['MTL0']);
@@ -193,6 +388,10 @@ void main() {
       _devices(result).map((d) => d['type']),
       containsAll(['software', 'gpu', 'integrated_gpu']),
     );
+    expect(
+      _devices(result).singleWhere((d) => d['type'] == 'software')['reason'],
+      'VULKAN_SOFTWARE_ADAPTER_SKIPPED',
+    );
     expect(_selection(result)['devices'], ['Vulkan0']);
     expect(
       _devices(
@@ -302,26 +501,39 @@ void main() {
       const GgmlDeviceEntry(name: 'RPC0', type: 1, registry: 'RPC'),
     ]);
     expect(_selection(opencl)['reason'], 'OPENCL_ADRENO_750_REFUSED');
-    expect(_devices(opencl).single['slot'], 'GPUOpenCL');
+    expect(_devices(opencl).single['slot'], 'OpenCL0');
   });
 
   test('names keep common names without exposing path or identifier forms', () {
+    expect(
+      sanitizeNativeDiagnosticDeviceName(
+        'AMD Ryzen 7 7840U w/ Radeon 780M Graphics',
+      ),
+      'AMD Ryzen 7 7840U w/ Radeon 780M Graphics',
+    );
+    expect(
+      sanitizeNativeDiagnosticDeviceName('Intel® Arc™ [770]'),
+      'Intel(R) Arc(TM) [770]',
+    );
     for (final name in [
       'Intel(R) Arc(TM) Graphics',
       'Apple M4 Max',
       'llvmpipe (LLVM 19.1.7, 256 bits)',
       'NVIDIA GeForce RTX 4090',
       'AMD Radeon(TM) Graphics',
+      'AMD Radeon(TM) Graphics w/ Radeon 780M',
     ]) {
       expect(sanitizeNativeDiagnosticDeviceName(name), name);
     }
     for (final name in [
       'NVIDIA GeForce RTX 4090/PCIe/SSE2',
-      'AMD Radeon(TM) Graphics w/ Radeon 780M',
       '/Users/alice/gpu',
       '550e8400-e29b-41d4-a716-446655440000',
       '0000:01:00.0',
       'deadbeef0123456789',
+      'AMD GPU 1234567890',
+      'AMD GPU 550e8400 e29b 41d4 a716 446655440000',
+      'Vendor w/../secret',
     ]) {
       expect(sanitizeNativeDiagnosticDeviceName(name), isNull);
     }
@@ -438,8 +650,8 @@ void main() {
           1,
           512 << 20,
           <String, String>{},
-          ['unknown'],
-          <String>[],
+          ['vulkan'],
+          ['Vulkan0'],
           'GPU_CHOICE_DEPENDS_ON_MEMORY',
         ),
         (
