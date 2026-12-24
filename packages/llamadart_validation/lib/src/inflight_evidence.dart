@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'manifest.dart';
 
 /// Evidence predicates shared by execution and catalog-6 journal import.
@@ -133,42 +135,87 @@ class WebCompletionUsage {
   int? get count => _conflict ? null : _last;
 }
 
-int? _webCompletionTokens(Map evidence) {
-  final metrics = evidence['metrics'];
-  final max = evidence['max_tokens'];
-  if (metrics is! Map ||
-      metrics['public_usage_token_source'] != webUsageTokenSource) {
-    return null;
-  }
-  final count = metrics['public_usage_completion_tokens'];
-  final estimate = metrics['estimated_output_tokens'];
-  final native = metrics['native_decode_tokens'];
-  // Retokenizing visible text can shift a boundary by one token.
-  return count is int &&
-          max is int &&
-          count > 0 &&
-          count <= max &&
-          estimate is int &&
-          estimate > 0 &&
-          (estimate - count).abs() <= 1 &&
-          metrics['token_count_source'] == visibleOutputTokenSource &&
-          (native == null ||
-              native is int &&
-                  native == count &&
-                  metrics['native_timing_source'] == nativeTimingSource &&
-                  metrics['missing_native_metrics_reason'] == null)
-      ? count
-      : null;
+/// Removes at most one incomplete final character emitted at cancellation.
+String webCancelledVisibleText(String text) {
+  if (text.isEmpty) return text;
+  final last = text.codeUnitAt(text.length - 1);
+  return last == 0xfffd || last >= 0xd800 && last <= 0xdbff
+      ? text.substring(0, text.length - 1)
+      : text;
 }
 
+/// The early-cancel probe must save a quarter of the control and at least two tokens.
+int webCancellationMaximum(int controlCount) =>
+    controlCount - math.max(2, (controlCount + 3) ~/ 4);
+
+String? _usageProblem(
+  Map evidence,
+  String label, {
+  int maxEstimateShortfall = 1,
+}) {
+  final metrics = evidence['metrics'];
+  final limit = evidence['max_tokens'];
+  if (metrics is! Map ||
+      metrics['public_usage_token_source'] != webUsageTokenSource) {
+    return '$label lacks the public completion-token source';
+  }
+  final count = metrics['public_usage_completion_tokens'];
+  if (count is! int || count <= 0) {
+    return '$label lacks a positive public completion-token count';
+  }
+  if (limit is! int || limit <= 0) {
+    return '$label lacks a positive token budget';
+  }
+  if (count > limit) return '$label used $count tokens. Its budget was $limit';
+  final estimate = metrics['estimated_output_tokens'];
+  if (estimate is! int ||
+      estimate <= 0 ||
+      metrics['token_count_source'] != visibleOutputTokenSource) {
+    return '$label lacks a retokenized estimate of the visible reply';
+  }
+  if (count - estimate > maxEstimateShortfall || estimate - count > 1) {
+    return '$label used $count public completion tokens but its visible estimate was $estimate';
+  }
+  final native = metrics['native_decode_tokens'];
+  if (native != null) {
+    if (native is! int ||
+        metrics['native_timing_source'] != nativeTimingSource ||
+        metrics['missing_native_metrics_reason'] != null) {
+      return '$label has a native count without native performance evidence';
+    }
+    if (native != count) {
+      return '$label used $count public completion tokens but its native count was $native';
+    }
+  }
+  return null;
+}
+
+int _usageCount(Map evidence) =>
+    (evidence['metrics'] as Map)['public_usage_completion_tokens'] as int;
+
 /// Grades the catalog 32 browser controls identically during execution and import.
-bool validWebGgufCaseEvidence(
+String? webGgufCaseProblem(
   String id,
   Map evidence, {
   required ValidationProfile profile,
+  required Map? hello,
 }) {
   final raw = !profile.isChat;
   final shortPrompt = profile.fixtureText(raw ? 'raw' : 'hello', 'prompt');
+  if (hello == null || hello['status'] != 'PASS') {
+    return 'No passing C04.hello baseline was recorded before cancellation';
+  }
+  if (hello['prompt'] != shortPrompt ||
+      hello['max_tokens'] != profile.maxTokens ||
+      hello['content'] is! String ||
+      !RegExp(
+        profile.fixtureText('hello', 'regex'),
+        caseSensitive: false,
+      ).hasMatch((hello['content'] as String).trim())) {
+    return 'C04.hello baseline does not match the locked hello check';
+  }
+  final helloProblem = _replyProblem(hello, 'C04.hello baseline');
+  if (helloProblem != null) return helloProblem;
   final cancelPrompt = profile.fixtureText('cancel', 'chat_prompt');
   final cancel = profile.fixtures['cancel'] as Map;
   final longLimit = cancel['max_tokens'] as int;
@@ -176,52 +223,110 @@ bool validWebGgufCaseEvidence(
   switch (id) {
     case 'C10.limit':
       final limit = (profile.fixtures['limit'] as Map)['max_tokens'] as int;
-      return evidence['prompt'] == shortPrompt &&
-          _reachedLimit(evidence, limit: limit, raw: raw) &&
-          (evidence['metrics'] as Map)['estimated_output_tokens'] <= limit;
+      if (evidence['prompt'] != shortPrompt) {
+        return 'Limit request does not match the locked hello prompt';
+      }
+      final problem = _limitProblem(
+        evidence,
+        'Limit reply',
+        limit: limit,
+        raw: raw,
+      );
+      if (problem != null) return problem;
+      final estimate =
+          (evidence['metrics'] as Map)['estimated_output_tokens'] as int;
+      if (estimate > limit) {
+        return 'Limit reply retokenized to $estimate tokens. The budget was $limit';
+      }
+      final text = evidence['content'] as String;
+      final full = hello['content'] as String;
+      if (!full.startsWith(text) ||
+          text == full && _usageCount(hello) > limit) {
+        return 'Limit reply does not match the expected prefix of C04.hello';
+      }
+      return null;
     case 'C08.cancel':
-      final recovery = evidence['recovery'];
-      return _webCancelledEarly(
+      return _cancelProblem(
             evidence,
             evidence['uncancelled_control'],
             prompt: raw ? shortPrompt : cancelPrompt,
             limit: longLimit,
             deadline: deadline,
             raw: raw,
-          ) &&
-          recovery is Map &&
-          recovery['prompt'] == shortPrompt &&
-          recovery['max_tokens'] == profile.maxTokens &&
-          _completedWebReply(recovery);
+          ) ??
+          _matchingReplyProblem(
+            evidence['recovery'],
+            hello,
+            'Recovery reply',
+            'C04.hello',
+          );
     case 'C08.cancel.restart':
     case 'C08.overlap':
-      return _validWebGenerationQueue(
+      return _queueProblem(
         evidence,
+        hello,
         restart: id == 'C08.cancel.restart',
         firstPrompt: cancelPrompt,
-        secondPrompt: shortPrompt,
         longLimit: longLimit,
-        shortLimit: profile.maxTokens,
         deadline: deadline,
         raw: raw,
       );
   }
-  return false;
+  return 'Unknown WebGPU generation check';
 }
 
-bool _completedWebReply(Map evidence) =>
-    _cleanEnd(evidence, requireText: true) &&
-    evidence['cancel_requested'] == false &&
-    evidence['cancel_abort_observed'] == false &&
-    _webCompletionTokens(evidence) != null;
+String? _replyProblem(
+  Map evidence,
+  String label, {
+  int maxEstimateShortfall = 1,
+}) {
+  if (!_cleanEnd(evidence, requireText: true)) {
+    return '$label did not complete with ordered visible text';
+  }
+  if (evidence['cancel_requested'] != false ||
+      evidence['cancel_abort_observed'] != false) {
+    return '$label was cancelled or aborted';
+  }
+  if (evidence['thinking'] != '') {
+    return '$label contains unexpected thinking text';
+  }
+  return _usageProblem(
+    evidence,
+    label,
+    maxEstimateShortfall: maxEstimateShortfall,
+  );
+}
 
-bool _reachedLimit(Map evidence, {required int limit, required bool raw}) =>
-    _completedWebReply(evidence) &&
-    evidence['max_tokens'] == limit &&
-    _webCompletionTokens(evidence) == limit &&
-    _sameFinish(evidence['finish_reasons'], raw ? const [] : const ['length']);
+String? _limitProblem(
+  Map evidence,
+  String label, {
+  required int limit,
+  required bool raw,
+  bool control = false,
+}) {
+  if (evidence['max_tokens'] != limit) {
+    return '$label does not have its locked $limit-token budget';
+  }
+  final problem = _replyProblem(
+    evidence,
+    label,
+    maxEstimateShortfall: control ? 2 : 1,
+  );
+  if (problem != null) return problem;
+  final count = _usageCount(evidence);
+  if (count != limit) {
+    return '$label ended at $count tokens before its $limit-token budget';
+  }
+  if (!_sameFinish(
+    evidence['finish_reasons'],
+    raw ? const [] : const ['length'],
+  )) {
+    return '$label used $count tokens without the expected budget finish';
+  }
+  return null;
+}
 
-bool _webCancelledEarly(
+String? _cancelProblem(
   Map cancelled,
   Object? control, {
   required String prompt,
@@ -229,52 +334,88 @@ bool _webCancelledEarly(
   required num deadline,
   required bool raw,
 }) {
-  final duration = _timestamp(cancelled['cancel_to_done_ms']);
-  final count = _webCompletionTokens(cancelled);
-  if (control is! Map ||
-      control['prompt'] != prompt ||
-      !_reachedLimit(control, limit: limit, raw: raw) ||
-      cancelled['prompt'] != prompt ||
-      cancelled['max_tokens'] != limit ||
-      !_cleanEnd(cancelled, requireText: true) ||
-      cancelled['cancel_requested'] != true ||
-      cancelled['cancel_abort_observed'] != false ||
-      !_sameFinish(
-        cancelled['finish_reasons'],
-        raw ? const [] : const ['stop'],
-      ) ||
-      duration == null ||
-      duration > deadline ||
-      count == null) {
-    return false;
+  if (control is! Map || control['prompt'] != prompt) {
+    return 'Uncancelled control is missing or uses the wrong prompt';
   }
-  final short = cancelled['content'] as String;
+  final controlProblem = _limitProblem(
+    control,
+    'Uncancelled control',
+    limit: limit,
+    raw: raw,
+    control: true,
+  );
+  if (controlProblem != null) return controlProblem;
+  if (cancelled['prompt'] != prompt || cancelled['max_tokens'] != limit) {
+    return 'Cancelled request does not match the control prompt and $limit-token budget';
+  }
+  if (cancelled['cancel_requested'] != true ||
+      cancelled['cancel_abort_observed'] != false ||
+      !_cleanEnd(cancelled)) {
+    return 'Cancelled reply lacks an observed cancel and a clean, ordered end';
+  }
+  if (cancelled['thinking'] != '') {
+    return 'Cancelled reply contains unexpected thinking text';
+  }
+  if (!_sameFinish(
+    cancelled['finish_reasons'],
+    raw ? const [] : const ['stop'],
+  )) {
+    return 'Cancelled reply lacks the expected cancellation finish';
+  }
+  final duration = _timestamp(cancelled['cancel_to_done_ms']);
+  if (duration == null) return 'Cancelled reply lacks cancellation latency';
+  if (duration > deadline) {
+    return 'Cancelled reply took $duration ms to stop; at most $deadline ms allowed';
+  }
+  final original = cancelled['content'] as String;
+  final short = webCancelledVisibleText(original);
   final full = control['content'] as String;
-  final saved = limit - count;
-  // The probe cancels on the first delta, so a near-complete run is inconclusive.
-  return full.length > short.length &&
-      full.startsWith(short) &&
-      saved >= 2 &&
-      saved * 4 >= limit;
+  if (short.trim().isEmpty ||
+      full.length <= short.length ||
+      !full.startsWith(short)) {
+    return 'Cancelled reply is not a non-empty strict prefix of the control reply';
+  }
+  final next = full.codeUnitAt(short.length);
+  final multibyte = next >= 0x80;
+  final removedTail = short.length != original.length;
+  if (removedTail &&
+      original.codeUnitAt(short.length) != 0xfffd &&
+      original.codeUnitAt(short.length) != next) {
+    return 'Cancelled reply has an incomplete character that does not match the control';
+  }
+  final usageProblem = _usageProblem(
+    cancelled,
+    'Cancelled reply',
+    maxEstimateShortfall: removedTail || multibyte ? 2 : 1,
+  );
+  if (usageProblem != null) return usageProblem;
+  final count = _usageCount(cancelled);
+  final maximum = webCancellationMaximum(limit);
+  return count <= maximum
+      ? null
+      : 'Cancelled reply used $count of $limit tokens. At most $maximum allowed';
 }
 
-bool _validWebGenerationQueue(
-  Map evidence, {
+String? _queueProblem(
+  Map evidence,
+  Map hello, {
   required bool restart,
   required String firstPrompt,
-  required String secondPrompt,
   required int longLimit,
-  required int shortLimit,
   required num deadline,
   required bool raw,
 }) {
   final first = evidence['first'];
   final second = evidence['second'];
   final timeline = evidence['timeline_ms'];
-  if (first is! Map || second is! Map || timeline is! Map) return false;
+  if (first is! Map || second is! Map || timeline is! Map) {
+    return 'Queued generation lacks one of its two replies or the queue timeline';
+  }
   final secondTimeline = second['timeline_ms'];
   final firstTimeline = first['timeline_ms'];
-  if (secondTimeline is! Map || firstTimeline is! Map) return false;
+  if (secondTimeline is! Map || firstTimeline is! Map) {
+    return 'Queued replies lack stream timing';
+  }
   final issued = _timestamp(timeline['second_issued']);
   final firstDelta = _timestamp(firstTimeline['first_delta']);
   final firstEnded = _timestamp(timeline['first_ended']);
@@ -284,69 +425,112 @@ bool _validWebGenerationQueue(
       firstDelta == null ||
       firstEnded == null ||
       secondDelta == null ||
-      secondEnded == null ||
-      firstDelta > issued ||
+      secondEnded == null) {
+    return 'Queue timeline lacks dispatch, first-delta or end times';
+  }
+  if (firstDelta > issued ||
       issued >= firstEnded ||
-      firstEnded > secondDelta ||
-      secondDelta > secondEnded ||
       evidence['second_issued'] != true ||
-      evidence['first_ended_before_second_issued'] != false ||
-      evidence['cancel_first'] != restart ||
-      evidence['first_deltas_after_second_ended'] != 0 ||
-      first['prompt'] != firstPrompt ||
-      second['prompt'] != secondPrompt ||
-      first['max_tokens'] != longLimit ||
-      second['max_tokens'] != shortLimit ||
-      !_completedWebReply(second) ||
-      first['cancel_requested'] != restart ||
-      second['cancel_requested'] != false) {
-    return false;
+      evidence['first_ended_before_second_issued'] != false) {
+    return 'Second request was issued at $issued ms. The first stream ran from $firstDelta to $firstEnded ms';
   }
+  if (firstEnded > secondDelta ||
+      secondDelta > secondEnded ||
+      evidence['first_deltas_after_second_ended'] != 0) {
+    return 'Queued streams did not finish in order: first end $firstEnded ms, second first delta $secondDelta ms, second end $secondEnded ms';
+  }
+  if (evidence['cancel_first'] != restart ||
+      first['cancel_requested'] != restart) {
+    return 'First request cancellation does not match the queue scenario';
+  }
+  final secondProblem =
+      _matchingReplyProblem(second, hello, 'Second reply', 'C04.hello') ??
+      _matchingReplyProblem(
+        evidence['second_control'],
+        hello,
+        'Solo second reply',
+        'C04.hello',
+      );
+  if (secondProblem != null) return secondProblem;
   final firstControl = evidence['uncancelled_control'];
-  if (firstControl is! Map ||
-      !_reachedLimit(firstControl, limit: longLimit, raw: raw) ||
-      !_matchesSolo(second, evidence['second_control'])) {
-    return false;
-  }
   if (restart) {
     final cancelled = _timestamp(timeline['first_cancel']);
-    return cancelled != null &&
-        firstDelta <= cancelled &&
-        cancelled <= issued &&
-        evidence['first_cancelled_before_second_issued'] == true &&
-        _webCancelledEarly(
-          first,
-          firstControl,
-          prompt: firstPrompt,
-          limit: longLimit,
-          deadline: deadline,
-          raw: raw,
-        );
+    if (cancelled == null ||
+        cancelled < firstDelta ||
+        cancelled > issued ||
+        evidence['first_cancelled_before_second_issued'] != true) {
+      return 'First cancellation was not recorded between its first delta and the second dispatch';
+    }
+    return _cancelProblem(
+      first,
+      firstControl,
+      prompt: firstPrompt,
+      limit: longLimit,
+      deadline: deadline,
+      raw: raw,
+    );
   }
   final laterDelta = _timestamp(timeline['first_delta_after_second_issue']);
-  return timeline['first_cancel'] == null &&
-      evidence['first_cancelled_before_second_issued'] == false &&
-      laterDelta != null &&
-      issued < laterDelta &&
-      laterDelta <= firstEnded &&
-      firstPrompt != secondPrompt &&
-      first['content'] != second['content'] &&
-      _matchesSolo(first, firstControl);
+  if (laterDelta == null || laterDelta <= issued || laterDelta > firstEnded) {
+    return 'No first-stream delta was observed after second dispatch at $issued ms and by first end at $firstEnded ms';
+  }
+  if (timeline['first_cancel'] != null ||
+      evidence['first_cancelled_before_second_issued'] != false) {
+    return 'Uncancelled overlap recorded a first request cancellation';
+  }
+  if (firstControl is! Map ||
+      firstControl['prompt'] != firstPrompt ||
+      firstPrompt == hello['prompt'] ||
+      first['content'] == second['content']) {
+    return 'Overlap does not contain distinct first and hello replies for the locked prompts';
+  }
+  return _limitProblem(
+        firstControl,
+        'Uncancelled control',
+        limit: longLimit,
+        raw: raw,
+        control: true,
+      ) ??
+      _matchingReplyProblem(
+        first,
+        firstControl,
+        'First queued reply',
+        'its solo control',
+        control: true,
+      );
 }
 
 num? _timestamp(Object? value) =>
     value is num && value.isFinite && value >= 0 ? value : null;
 
-bool _matchesSolo(Map output, Object? control) =>
-    control is Map &&
-    _completedWebReply(control) &&
-    _completedWebReply(output) &&
-    _webCompletionTokens(output) == _webCompletionTokens(control) &&
-    output['prompt'] == control['prompt'] &&
-    output['max_tokens'] == control['max_tokens'] &&
-    output['content'] == control['content'] &&
-    output['thinking'] == control['thinking'] &&
-    _sameFinish(output['finish_reasons'], control['finish_reasons']);
+String? _matchingReplyProblem(
+  Object? reply,
+  Map expected,
+  String label,
+  String baseline, {
+  bool control = false,
+}) {
+  if (reply is! Map) return '$label is missing';
+  final problem = _replyProblem(
+    reply,
+    label,
+    maxEstimateShortfall: control ? 2 : 1,
+  );
+  if (problem != null) return problem;
+  if (reply['prompt'] != expected['prompt'] ||
+      reply['max_tokens'] != expected['max_tokens']) {
+    return '$label request does not match $baseline';
+  }
+  if (reply['content'] != expected['content'] ||
+      !_sameFinish(reply['finish_reasons'], expected['finish_reasons'])) {
+    return '$label does not match the visible output and finish of $baseline';
+  }
+  final count = _usageCount(reply);
+  final expectedCount = _usageCount(expected);
+  return count == expectedCount
+      ? null
+      : '$label used $count tokens. Tokens used by $baseline: $expectedCount';
+}
 
 bool _sameFinish(Object? actual, Object? expected) =>
     actual is List &&

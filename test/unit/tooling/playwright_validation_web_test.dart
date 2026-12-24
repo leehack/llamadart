@@ -39,8 +39,11 @@ void main() {
 const _redaction = r'''
 import base64
 import getpass
+import hashlib
 import json
+import re
 import sys
+from pathlib import Path
 from urllib.parse import quote
 from unittest.mock import patch
 sys.path.insert(0, "tool/testing")
@@ -136,6 +139,59 @@ for data in [
 ]:
     cleaned = encode(redact_json(data))
     assert secret not in cleaned and "example-private" not in cleaned
+
+fixture_source = Path("packages/llamadart_validation/lib/src/case_catalog.dart").read_text().split(
+    "const toolResultMediaFixture =", 1
+)[1]
+images = {
+    color: {"png_base64": png, "sha256": digest}
+    for color, png, digest in re.findall(
+        r"'(red|blue)':\s*\{\s*'png_base64':\s*'([^']+)',\s*'sha256':\s*'([^']+)'",
+        fixture_source,
+    )
+}
+assert set(images) == {"red", "blue"}
+fixture_urls = {name: "data:image/png;base64," + fields["png_base64"] for name, fields in images.items()}
+manifest = {
+    "type": "manifest", "profile": {"id": "qwen3vl-gguf-webgpu"}, "run_id": "app-1",
+    "catalog": {"version": 32, "fixtures": {"tool_result_media": {"images": images}}},
+}
+red = fixture_urls["red"]
+changed = red[:25] + ("A" if red[25] != "A" else "B") + red[26:]
+third = "data:image/png;base64," + base64.b64encode(b"another image").decode()
+for label, case_id, url, version, keep in [
+    ("red fixture", "M01.tool_result_image", red, 32, True),
+    ("blue fixture", "M01.tool_result_image", fixture_urls["blue"], 32, True),
+    ("altered bytes", "M01.tool_result_image", changed, 32, False),
+    ("another image", "M01.tool_result_image", third, 32, False),
+    ("other case", "C01.load", red, 32, False),
+    ("archived catalog", "M01.tool_result_image", red, 31, False),
+]:
+    manifest["catalog"]["version"] = version
+    event = {
+        "type": "case", "case_id": case_id, "sequence": 3, "other_field": red,
+        "trials": [{"messages": [{"content": [
+            {"type": "text", "text": red},
+            {"type": "image_url", "image_url": {"url": url}},
+        ]}]}],
+    }
+    collector = Capture(origin)
+    collector.frame("page", "A1", "log", "/", capture_module.EVENT + encode(manifest))
+    collector.frame("page", "A1", "log", "/", capture_module.EVENT + encode(event))
+    snapshot = {"journal": encode(manifest) + "\n" + encode(event), "runId": "app-1"}
+    _, cleaned = capture_journal(snapshot, "qwen3vl-gguf-webgpu", collector)
+    parts = cleaned["trials"][0]["messages"][0]["content"]
+    assert parts[1]["image_url"]["url"] == (url if keep else "[diagnostic redacted]"), label
+    assert parts[0]["text"] == cleaned["other_field"] == "[diagnostic redacted]", label
+    digest = hashlib.sha256(encode(cleaned).encode("ascii")).hexdigest()
+    assert f"LLAMADART_VALIDATION_EVENT 3 {digest}" in collector.render(), label
+
+manifest["catalog"]["version"] = 32
+manifest["catalog"]["fixtures"]["tool_result_media"]["images"] = {
+    **images, "red": {"png_base64": third.split(",")[1], "sha256": hashlib.sha256(b"another image").hexdigest()},
+}
+assert not capture_module.fixture_image_urls(manifest)
+
 clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": [1, 2],
          "max_tokens": 64, "token_count": 2, "probabilities": {"auth": 0.25},
          "eos_token": "<|end|>", "gemma4_eos_token": "<|end|>",

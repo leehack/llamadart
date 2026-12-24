@@ -419,7 +419,9 @@ class PublicValidationEngine
         final content = output['content'];
         if (metrics is Map && content is String) {
           metrics['estimated_output_tokens'] = await _estimateVisibleTokens(
-            content,
+            output['cancel_requested'] == true
+                ? webCancelledVisibleText(content)
+                : content,
           );
           metrics['token_count_source'] = visibleOutputTokenSource;
         }
@@ -658,7 +660,12 @@ class PublicValidationEngine
     int? estimatedTokens;
     BackendPerfContextData? perf;
     if (collectMetrics) {
-      estimatedTokens = await _estimateVisibleTokens(text.toString());
+      final content = text.toString();
+      estimatedTokens = await _estimateVisibleTokens(
+        webUsage != null && cancelUs != null
+            ? webCancelledVisibleText(content)
+            : content,
+      );
       try {
         perf = await _engine.getPerformanceContext();
       } catch (_) {}
@@ -786,6 +793,7 @@ class ValidationRunner {
   final ValidationEngine engine;
   final ValidationEventSink emit;
   final Duration caseTimeout;
+  Map<String, dynamic>? _webHello;
 
   bool get _webGgufEvidence => profile.usesWebGgufCaseEvidence(
     validationCatalogVersion,
@@ -906,6 +914,7 @@ class ValidationRunner {
     };
     _structuredEnvironment = journalEnvironment;
     _structuredPreparation = Map<String, dynamic>.from(preparation);
+    _webHello = null;
     try {
       await emit({
         'type': 'manifest',
@@ -969,6 +978,9 @@ class ValidationRunner {
           final actual = await pending.timeout(deadline);
           if (id == 'C01.load') usable = true;
           final status = actual.remove('status') as String? ?? 'PASS';
+          if (_webGgufEvidence && id == 'C04.hello') {
+            _webHello = {...actual, 'status': status};
+          }
           await _record(id, status, {
             ...actual,
             'elapsed_ms': watch.elapsedMicroseconds / 1000,
@@ -1611,13 +1623,17 @@ class ValidationRunner {
     Map<String, dynamic> evidence,
     String expected,
   ) {
-    final valid = validWebGgufCaseEvidence(id, evidence, profile: profile);
+    final problem = webGgufCaseProblem(
+      id,
+      evidence,
+      profile: profile,
+      hello: _webHello,
+    );
     return {
       ...evidence,
       'expected': expected,
-      if (!valid)
-        'reason': 'WebGPU generation evidence is missing or inconsistent',
-      'status': valid ? 'PASS' : 'FAIL',
+      'reason': ?problem,
+      'status': problem == null ? 'PASS' : 'FAIL',
     };
   }
 

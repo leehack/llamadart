@@ -227,6 +227,17 @@ class ValidationReport {
         for (final event in events)
           if (event['type'] == 'case_start') event['case_id'],
     };
+    int? firstWebCancel;
+    if (webUsage) {
+      for (final event in events) {
+        final id = event['case_id'];
+        final sequence = event['sequence'];
+        if (id is String && id.startsWith('C08.cancel') && sequence is int) {
+          firstWebCancel = sequence;
+          break;
+        }
+      }
+    }
     for (final event in events.where((e) => e['type'] == 'case')) {
       final id = event['case_id'];
       if (id is! String || !expected.contains(id)) {
@@ -256,21 +267,29 @@ class ValidationReport {
       }
       var gradedEvent = event;
       if (webUsage && webGgufGenerationCases.contains(id)) {
-        final invalid = switch (event['status']) {
-          'PASS' => !validWebGgufCaseEvidence(id, event, profile: profile!),
-          'NOT_RUN' =>
-            startedWebCases.contains(id) ||
-                event.containsKey('metrics') ||
-                event.containsKey('first'),
-          _ => false,
+        final hello = records['C04.hello'];
+        final helloSequence = hello?['sequence'];
+        final problem = switch (event['status']) {
+          'PASS' => webGgufCaseProblem(
+            id,
+            event,
+            profile: profile!,
+            hello:
+                helloSequence is int &&
+                    (firstWebCancel == null || helloSequence < firstWebCancel)
+                ? hello
+                : null,
+          ),
+          'NOT_RUN' || 'UNSUPPORTED'
+              when startedWebCases.contains(id) ||
+                  event.containsKey('metrics') ||
+                  event.containsKey('first') =>
+            'An executed WebGPU generation case must report a result',
+          _ => null,
         };
-        if (invalid) {
+        if (problem != null) {
           problems.add('Invalid in-flight case evidence: $id');
-          gradedEvent = {
-            ...event,
-            'status': 'FAIL',
-            'reason': 'WebGPU generation evidence is missing or inconsistent',
-          };
+          gradedEvent = {...event, 'status': 'FAIL', 'reason': problem};
         }
       } else if (profile != null &&
           knownCatalog != null &&
@@ -881,7 +900,7 @@ class ValidationReport {
                 'npu_participation_cpu_partitions_unknown' => 'NPU participation verified; CPU partition coverage unknown',
                 'gpu_delegate_initialized_per_load_execution_unobserved' => 'GPU delegate initialization verified for every load; '
                     'per-request execution unobserved',
-                _ => 'verified native offload',
+                _ => catalog['version'] is int && (catalog['version'] as int) >= webGgufGenerationCatalogVersion ? 'verified accelerator offload' : 'verified native offload',
               }
             : 'unverified'}.</p>'
         '<p>Qualification gaps: ${_escape(qualificationGaps.isEmpty ? 'none' : qualificationGaps.join(', '))}.</p>'

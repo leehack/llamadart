@@ -914,17 +914,27 @@ performance counters for `C08.cancel` and `C10.limit`, skipped Web restart,
 and expected native overlap rejection. Catalog 32 grades WebGPU cancellation
 and limits with the public `usage.completionTokens` count. It also checks
 that a second generation completes after cancellation or waits behind an
-uncancelled generation with both outputs matching their solo replies.
+uncancelled generation. The recovery reply, both queued hello replies and
+their solo controls must match the passing `C04.hello` reply from before
+the first cancellation.
 For cancellation and restart, the cancelled output must be a non-empty strict
 prefix of a control that reaches its token budget. The request must save at
 least one quarter of the control tokens and at least two tokens. This separates
 an early stop from a request that ended near its limit. Public usage may differ
 from the visible text's retokenized estimate by one token because token
-boundaries can shift. An available native counter must agree with public
-usage, and the visible text in the token-limit case must also fit the limit.
+boundaries can shift. Cancellation ignores one incomplete final character
+at a multibyte boundary and allows one extra generated token at that
+boundary. A control that reaches its budget may retokenize to two fewer
+tokens. A control that ends naturally before the budget is a failed
+control, since it cannot establish the required full-length comparison.
+An available native counter must agree with public usage. The visible
+token-limit output must fit its budget and match the prefix of the hello
+baseline.
 Overlap requires a first-stream delta after the second request is issued and
 before the first stream ends. HTML, CSV and JUnit include verified layer
-counts beside the verdict and label partial offload.
+counts beside the verdict and label partial offload. Chrome capture preserves
+the two locked tool-result PNGs in `M01.tool_result_image`'s image URL fields
+so the importer can verify the inline bytes.
 
 LiteRT-LM reported `LiteRT-LM web gpu` and a browser model-cache miss on
 each load. All six cases passed with thinking off in each run, including

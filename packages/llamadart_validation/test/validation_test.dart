@@ -259,7 +259,14 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
     if (adjusted) _batchingSeen = true;
     if (timeout) return Completer<Map<String, dynamic>>().future;
     final webGguf = isWeb && profile.backend == 'webgpu';
-    final cancelPrompt = prompt == profile.fixtureText('cancel', 'chat_prompt');
+    final cancelText = profile.fixtureText('cancel', 'chat_prompt');
+    final cancelPrompt = prompt == cancelText;
+    final badHello =
+        webGguf &&
+        prompt == profile.fixtureText('hello', 'prompt') &&
+        (overlapFault == 'web_double_wrong' && overlapCalls.isNotEmpty ||
+            cancellationFault == 'web_bad_recovery' &&
+                requests.any((request) => request['prompt'] == cancelText));
     final ignoredWebCancel =
         webGguf && cancelAfterFirst && cancellationFault == 'web_ignored';
     final webCount = cancelPrompt && !cancelAfterFirst
@@ -275,7 +282,9 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
       'tool_choice': featureFault == 'tool_config' ? null : toolChoice?.name,
       'stop_sequences': stopSequences ?? const <String>[],
       if (webGguf) 'max_tokens': maxTokens ?? profile.maxTokens,
-      'content': webGguf && cancelPrompt
+      'content': badHello
+          ? 'xxxx'
+          : webGguf && cancelPrompt
           ? cancelAfterFirst && !ignoredWebCancel
                 ? 'The fox'
                 : 'The fox went home.'
@@ -478,7 +487,9 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
         },
         'second': {
           ...completed(
-            cancelFirst && fault == 'web_restart_mixed'
+            fault == 'web_double_wrong'
+                ? 'xxxx'
+                : cancelFirst && fault == 'web_restart_mixed'
                 ? 'The foxhello'
                 : 'hello',
             4,
@@ -3044,6 +3055,12 @@ void main() {
         for (final (engine, id) in [
           (ggufEngine()..cancellationFault = 'web_ignored', 'C08.cancel'),
           (ggufEngine()..cancellationFault = 'web_long_limit', 'C10.limit'),
+          (ggufEngine()..cancellationFault = 'web_bad_recovery', 'C08.cancel'),
+          (
+            ggufEngine()..overlapFault = 'web_double_wrong',
+            'C08.cancel.restart',
+          ),
+          (ggufEngine()..overlapFault = 'web_double_wrong', 'C08.overlap'),
           (
             ggufEngine()..overlapFault = 'web_ignored_cancel',
             'C08.cancel.restart',
@@ -3092,6 +3109,7 @@ void main() {
           );
         }
         expect(report.toCsv(), contains('qualification,layer_offload'));
+        expect(report.toHtml(), contains('verified accelerator offload'));
         expect(report.toCsv(), contains('B01.1'));
         for (final sample in report.samples) {
           sample.remove('benchmark');
@@ -3108,6 +3126,216 @@ void main() {
           expect(format, contains('29/29 layers'));
           expect(format, isNot(contains('29/29 layers (partial)')));
         }
+        report.placement['verified'] = false;
+        expect(report.toHtml(), isNot(contains('</strong> · 29/29 layers')));
+        expect(report.toCsv(), isNot(contains('layer_offload')));
+        expect(report.toJUnit(), isNot(contains('name="layer_offload"')));
+        report.placement['verified'] = true;
+        report.manifest['catalog']['version'] = 31;
+        expect(report.toHtml(), isNot(contains('</strong> · 29/29 layers')));
+        expect(report.toHtml(), contains('verified native offload'));
+        expect(report.toCsv(), isNot(contains('layer_offload')));
+        expect(report.toJUnit(), isNot(contains('name="layer_offload"')));
+      },
+    );
+
+    test(
+      'early cancellation must save two tokens as well as a quarter of the control',
+      () {
+        expect(webCancellationMaximum(3), 1);
+        expect(webCancellationMaximum(256), 192);
+      },
+    );
+
+    test(
+      'Web grading uses the earlier hello, complete controls and only one incomplete tail',
+      () async {
+        final result = await run(
+          ggufEngine()..isWeb = true,
+          selected: gguf('chat-gguf-webgpu'),
+          environment: {'web': true},
+        );
+        const cancel = 'C08.cancel';
+        const limit = 'C10.limit';
+        const restart = 'C08.cancel.restart';
+        const overlap = 'C08.overlap';
+        const usage = 'public_usage_completion_tokens';
+        const estimate = 'estimated_output_tokens';
+
+        void check(
+          String id,
+          void Function(Map record, List<Map> events) edit, {
+          String? reason,
+        }) {
+          final events = (jsonDecode(jsonEncode(result.events)) as List)
+              .cast<Map>();
+          final event = events.singleWhere(
+            (e) => e['type'] == 'case' && e['case_id'] == id,
+          );
+          edit(event, events);
+          final report = ValidationReport.parse(
+            events.map(jsonEncode).join('\n'),
+          );
+          final checked = report.cases.singleWhere((c) => c['case_id'] == id);
+          expect(
+            checked['status'],
+            reason == null ? 'PASS' : 'FAIL',
+            reason: reason,
+          );
+          if (reason != null) expect(checked['reason'], contains(reason));
+        }
+
+        check(
+          cancel,
+          (e, _) => e['recovery']['content'] = e['content'],
+          reason:
+              'Recovery reply does not match the visible output and finish of C04.hello',
+        );
+        check(
+          cancel,
+          (e, _) => e['recovery']['content'] = 'xxxx',
+          reason: 'Recovery reply does not match',
+        );
+        check(
+          cancel,
+          (e, _) => e['recovery']['content'] = 'went home.',
+          reason: 'Recovery reply does not match',
+        );
+
+        for (final id in [restart, overlap]) {
+          check(id, (e, _) {
+            e['second']['content'] = e['second_control']['content'] =
+                e['first']['content'];
+          }, reason: 'Second reply does not match');
+          check(id, (e, _) {
+            e['second']['content'] = e['second_control']['content'] = 'xxxx';
+          }, reason: 'Second reply does not match');
+          check(
+            id,
+            (e, _) => e['second_control']['content'] = 'xxxx',
+            reason: 'Solo second reply does not match',
+          );
+        }
+        check(overlap, (e, _) {
+          e['second']['content'] = e['second_control']['content'] =
+              'The fox went';
+        }, reason: 'Second reply does not match');
+        check(
+          restart,
+          (e, _) => e['status'] = 'UNSUPPORTED',
+          reason: 'An executed WebGPU generation case must report a result',
+        );
+
+        for (final id in fourCases) {
+          check(id, (_, events) {
+            events.singleWhere(
+              (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
+            )['status'] = 'FAIL';
+          }, reason: 'No passing C04.hello baseline');
+          check(id, (_, events) {
+            events.removeWhere(
+              (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
+            );
+          }, reason: 'No passing C04.hello baseline');
+          check(id, (_, events) {
+            final hello = events.singleWhere(
+              (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
+            );
+            hello['content'] = 'incorrect';
+          }, reason: 'C04.hello baseline does not match');
+        }
+        check(cancel, (_, events) {
+          final hello = events.singleWhere(
+            (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
+          );
+          final cancelStart = events.singleWhere(
+            (e) => e['type'] == 'case_start' && e['case_id'] == cancel,
+          );
+          events.remove(hello);
+          events.insert(events.indexOf(cancelStart) + 1, hello);
+          for (final (index, event) in events.skip(1).indexed) {
+            event['sequence'] = index;
+          }
+        }, reason: 'No passing C04.hello baseline');
+
+        check(
+          cancel,
+          (e, _) => e['thinking'] = 'zzz',
+          reason: 'Cancelled reply contains unexpected thinking text',
+        );
+        check(
+          limit,
+          (e, _) => e['thinking'] = 'zzz',
+          reason: 'Limit reply contains unexpected thinking text',
+        );
+        check(
+          limit,
+          (e, _) => e['content'] = 'Hello! How can I help you today?',
+          reason: 'expected prefix of C04.hello',
+        );
+        check(
+          limit,
+          (e, _) => e['metrics'][estimate] = null,
+          reason: 'lacks a retokenized estimate',
+        );
+        check(cancel, (e, _) {
+          e['metrics'].addAll({
+            'native_decode_tokens': 5,
+            'native_timing_source': nativeTimingSource,
+            'missing_native_metrics_reason': null,
+          });
+        }, reason: '4 public completion tokens but its native count was 5');
+        check(cancel, (e, _) {
+          e['content'] = ' ';
+          e['uncancelled_control']['content'] = ' The fox went home.';
+          e['metrics'][usage] = e['metrics'][estimate] = 1;
+        }, reason: 'not a non-empty strict prefix');
+        check(cancel, (e, _) => e['content'] = '${e['content']}\uFFFD');
+        check(
+          cancel,
+          (e, _) => e['content'] = '${e['content']}\uFFFD\uFFFD',
+          reason: 'not a non-empty strict prefix',
+        );
+        check(cancel, (e, _) {
+          e['uncancelled_control']['content'] = 'The fox🐾 went home.';
+          e['metrics'][usage] = 5;
+        });
+        check(cancel, (e, _) {
+          e['uncancelled_control']['content'] = 'The fox🐾 went home.';
+          e['content'] = 'The fox${String.fromCharCode(0xd83d)}';
+          e['metrics'][usage] = 5;
+        });
+        check(
+          cancel,
+          (e, _) => e['metrics'][usage] = 5,
+          reason:
+              'used 5 public completion tokens but its visible estimate was 3',
+        );
+        check(
+          cancel,
+          (e, _) => e['uncancelled_control']['metrics'][estimate] = 254,
+        );
+        check(
+          cancel,
+          (e, _) => e['uncancelled_control']['metrics'][estimate] = 253,
+          reason:
+              'Uncancelled control used 256 public completion tokens but its visible estimate was 253',
+        );
+        check(
+          cancel,
+          (e, _) {
+            e['uncancelled_control']['metrics'][usage] =
+                e['uncancelled_control']['metrics'][estimate] = 180;
+            e['uncancelled_control']['finish_reasons'] = ['stop'];
+          },
+          reason:
+              'Uncancelled control ended at 180 tokens before its 256-token budget',
+        );
+        check(
+          cancel,
+          (e, _) => e['metrics'][usage] = e['metrics'][estimate] = 230,
+          reason: 'Cancelled reply used 230 of 256 tokens. At most 192 allowed',
+        );
       },
     );
 
