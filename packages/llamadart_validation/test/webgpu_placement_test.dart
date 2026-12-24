@@ -131,10 +131,18 @@ void main() {
           )
           .split(' ')
           .last;
+      // The chat digest frames bind to the original JSONL bytes.
+      final journalLines = profile == 'chat-gguf-webgpu'
+          ? File(
+              'test/fixtures/web_console/$profile.events.jsonl',
+            ).readAsLinesSync()
+          : [
+              for (final line in lines)
+                if (line.contains(prefix)) line.split(prefix).last,
+            ];
       final events = [
-        for (final line in lines)
-          if (line.contains(prefix))
-            jsonDecode(line.split(prefix).last) as Map<String, dynamic>,
+        for (final line in journalLines)
+          jsonDecode(line) as Map<String, dynamic>,
       ];
       final result = inspectPlacement(
         {
@@ -158,6 +166,12 @@ void main() {
             )
             .join('\n'),
         journalEvents: events,
+        journalEventDigests: {
+          for (final (index, event) in events.indexed)
+            event['sequence'] as int: sha256
+                .convert(utf8.encode(journalLines[index]))
+                .toString(),
+        },
       );
       expect(result['verified'], isTrue, reason: '$result');
       expect(
@@ -225,6 +239,89 @@ void main() {
     expect(
       run.grade(run.log)['reason'],
       contains('Missing-model probe produced'),
+    );
+  });
+
+  for (final (marker, reason) in [
+    ('WEB_MALFORMED_PLACEMENT', 'Malformed WebGPU placement'),
+    ('WEB_RUNTIME_FAILURE', 'Web console reported fallback or device failure'),
+  ]) {
+    test('rejects a $marker frame even with complete placement', () {
+      final run = chat();
+      final index = run.lines.indexOf(bridge('B1', _buffer));
+      run.lines.insert(index, bridge('B1', marker));
+      expect(run.grade(run.log)['reason'], contains(reason));
+    });
+  }
+
+  test('rejects journal event digests arriving out of order', () {
+    final run = chat();
+    final events = [
+      {'type': 'cleanup', 'sequence': 99, 'status': 'PASS'},
+      {'type': 'run_end', 'sequence': 100, 'cancelled': false},
+    ];
+    run.events.addAll(events);
+    run.lines.insertAll(run.lines.length - 1, events.reversed.map(eventFrame));
+    expect(
+      run.grade(run.log)['reason'],
+      contains('duplicated or out of order'),
+    );
+  });
+
+  test('rejects overlapping case starts with increasing sequences', () {
+    final run = chat();
+    final reload = run.events.firstWhere(
+      (event) =>
+          event['case_id'] == 'C09.reload' && event['type'] == 'case_start',
+    );
+    final index = run.lines.indexOf(eventFrame(reload));
+    final unclosed = {
+      'type': 'case_start',
+      'case_id': 'C08.cancel',
+      'sequence': 3,
+    };
+    reload['sequence'] = 4;
+    run.events.add(unclosed);
+    run.lines.replaceRange(index, index + 1, [
+      eventFrame(unclosed),
+      eventFrame(reload),
+    ]);
+    expect(run.grade(run.log)['reason'], contains('case windows overlap'));
+  });
+
+  test('rejects a second missing-model probe before the recovery load', () {
+    final run = chat();
+    final phase = run.events.singleWhere(
+      (event) => event['type'] == 'load_start',
+    );
+    final index = run.lines.indexOf(eventFrame(phase));
+    run.lines.insertAll(index, [
+      'WEB_WORKER_OPENED B4 $_bridge',
+      'WEB_WORKER_CLOSED B4 $_bridge',
+      'WEB_WORKER_OPENED B5 $_bridge',
+      'WEB_WORKER_CLOSED B5 $_bridge',
+    ]);
+    expect(
+      run.grade(run.log)['reason'],
+      contains('More than one worker opened for the recovery probe'),
+    );
+  });
+
+  test('rejects a recovery load_start during another case', () {
+    final run = chat();
+    final early = {
+      'type': 'load_start',
+      'case_id': 'C12.recovery',
+      'sequence': 1,
+    };
+    run.events.add(early);
+    run.lines.insert(
+      run.lines.indexOf(eventFrame(run.cases.first)),
+      eventFrame(early),
+    );
+    expect(
+      run.grade(run.log)['reason'],
+      contains('did not finish its missing-model probe'),
     );
   });
 

@@ -841,19 +841,20 @@ selection and settings without a native placement log.
 On 2026-12-24, Google Chrome 159.0.8154.113 on macOS arm64 reported the
 `apple` / `metal-3` adapter with the [pinned bridge](webgpu_bridge.md#pinned-assets)
 and llama.cpp `v1.2.0`.
-The clean decision and chat bundles started with empty Chrome profiles and
-fetched the locked artifacts from Hugging Face. The initial model loads
+The clean bundles were built from
+`24872165bfc6b299c023c03f57cbca11684e6876` and started with empty Chrome
+profiles. Decision fetched its locked artifacts from Hugging Face. Chat
+served its SHA256-verified model over loopback. The initial model loads
 populated the bridge cache and the subsequent loads hit it.
 
 | Profile | One-minute host load before / after | Load case elapsed time | WebGPU placement | Functional result |
 | --- | --- | --- | --- | --- |
-| `decision-gguf-webgpu` | 5.79 / 6.67 | `C01.load` 10.16 s, `D06.reload` 12.43 s | 29/29 layers on both loads, six positive GPU buffers | 8 PASS, qualified |
-| `chat-gguf-webgpu` | 6.46 / 12.02 | `C01.load` 14.23 s, `C09.reload` 9.62 s, `C12.recovery` 10.12 s | 2/25 layers on all three loads, three positive GPU buffers | 16 PASS, 4 NOT_RUN, unqualified |
+| `decision-gguf-webgpu` | 6.26 / 5.13 | `C01.load` 13.58 s, `D06.reload` 14.41 s | 29/29 layers on both loads, six positive GPU buffers | 8 PASS, qualified |
+| `chat-gguf-webgpu` | 5.13 / 14.13 | `C01.load` 10.03 s, `C09.reload` 10.23 s, `C12.recovery` 10.35 s | 2/25 layers on all three loads, three positive GPU buffers | 16 PASS, 4 NOT_RUN, unqualified |
 
 Chat left `C08.cancel`, `C08.cancel.restart`, `C08.overlap` and `C10.limit`
 NOT_RUN. The bridge's positive partial offload met the same layer-count rule
-as native non-embedding GGUF validation. The chat run repeated the same
-placement and functional result with a SHA256-verified loopback model.
+as native non-embedding GGUF validation.
 Varying host load and cold network preparation make the timing observations
 unsuitable for calibrating a load deadline.
 

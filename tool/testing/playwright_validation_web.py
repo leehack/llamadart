@@ -56,7 +56,8 @@ PLACEMENT_LIKE = re.compile(
 JOURNAL_TYPES = {"case_start", "load_start", "case", "cleanup", "run_end"}
 SENSITIVE_KEY = re.compile(
     r"(?:.*token|.*password|.*secret|.*authorization|.*apikey|.*signature|"
-    r"credential|cookie|setcookie|sig|xamz.*|xgoog.*)"
+    r"credentials?|cookies?|setcookie|authorizationheader|privatekey|accesskey|"
+    r"passwd|tokens|auth|sig|xamz.*|xgoog.*)"
 )
 MODEL_TOKEN_KEYS = {"eos_token", "gemma4_eos_token", "qwen3_eos_token", "bias_token"} | {
     f"tokenizer.ggml.{name}_token"
@@ -64,7 +65,8 @@ MODEL_TOKEN_KEYS = {"eos_token", "gemma4_eos_token", "qwen3_eos_token", "bias_to
 }
 SECRET_TEXT = re.compile(
     r"""\b(?:bearer|basic)\s+\S+|\b(?:[\w-]*(?:token|password|secret|authorization|"""
-    r"""api[_-]?key|signature)|sig|x-amz-[\w-]+|x-goog-[\w-]+)["']?\s*[:=]|"""
+    r"""api[_-]?key|signature)|sig|passphrase|auth|x-amz-[\w-]+|x-goog-[\w-]+)["']?\s*[:=]|"""
+    r"""^\s*token\s+\S+\s*$|\btoken\s+(?=[\w.-]*[0-9_-])[\w.-]{12,}\b|"""
     r"""\b(?:hf_|gh[pousr]_|github_pat_)[A-Za-z0-9_]+|"""
     r"""\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\beyJ[\w-]+\.[\w-]+\.[\w-]+|"""
     r"""(?:/(?:Users|home|root|Volumes|(?:private/)?tmp|(?:private/)?var/folders)(?:/|\b)|"""
@@ -77,6 +79,14 @@ AUTH_LABEL = re.compile(r"(?:bearer|basic)\s*:?|authorization\s*[:=]?", re.IGNOR
 LOGIN = getpass.getuser().lower()
 
 
+def contains_login(text):
+    aliases = {LOGIN, *(LOGIN.replace(".", separator) for separator in "-_ ")}
+    return any(
+        re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text, re.IGNORECASE)
+        for alias in aliases if alias
+    )
+
+
 def redact(text):
     decoded = text
     while True:
@@ -84,9 +94,7 @@ def redact(text):
         if expanded == decoded:
             break
         decoded = expanded
-    if SECRET_TEXT.search(decoded) or (
-        LOGIN and (LOGIN in decoded.lower() or LOGIN.replace(".", "-") in decoded.lower())
-    ):
+    if SECRET_TEXT.search(decoded) or contains_login(decoded):
         return "[diagnostic redacted]"
     return text
 
@@ -94,6 +102,17 @@ def redact(text):
 def sensitive_key(key):
     normalized = re.sub(r"[^a-z0-9]", "", key.lower())
     return key not in MODEL_TOKEN_KEYS and SENSITIVE_KEY.fullmatch(normalized) is not None
+
+
+def sensitive_value(key, value):
+    # The journal also uses these names for token IDs/counts and a decision label.
+    if key.lower() == "tokens" and (
+        type(value) is int or isinstance(value, list) and all(type(item) is int for item in value)
+    ):
+        return False
+    if key.lower() == "auth" and type(value) in {int, float}:
+        return False
+    return sensitive_key(key)
 
 
 def redact_json(data):
@@ -107,12 +126,18 @@ def redact_json(data):
             for index, item in enumerate(data)
         ]
     if isinstance(data, dict):
+        sensitive_pair = any(
+            isinstance(label, str) and sensitive_key(label.strip())
+            for label in (data.get("name"), data.get("key"))
+        )
         return {
             redact(key): (
                 "gpu_unavailable:redacted_runtime_note"
                 if key == "llamadart.webgpu.runtime_notes"
                 and isinstance(value, str) and FAILURE.search(value)
-                else "[redacted]" if sensitive_key(key) else redact_json(value)
+                else "[redacted]"
+                if sensitive_value(key, value) or (key == "value" and sensitive_pair)
+                else redact_json(value)
             )
             for key, value in data.items()
         }

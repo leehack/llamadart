@@ -42,7 +42,9 @@ import getpass
 import json
 import sys
 from urllib.parse import quote
+from unittest.mock import patch
 sys.path.insert(0, "tool/testing")
+import playwright_validation_web as capture_module
 from playwright_validation_web import Capture, capture_journal, encode, origin_path, redact_json
 
 origin = "http://127.0.0.1:1234"
@@ -104,6 +106,13 @@ assert "load_tensors: offloaded 2/25 layers to GPU" in log
 assert " | WEB_RUNTIME_FAILURE" in log
 assert log.count(" | WEB_MALFORMED_PLACEMENT") == 2
 assert "vendor: apple | architecture: metal-3" in log
+adapter = (
+    "ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | architecture: metal-3 | "
+    "device_id: 0 | name: SwiftShader | device_desc: "
+)
+assert capture_module.placement_payload(adapter) == "WEB_RUNTIME_FAILURE"
+assert capture_module.placement_payload("x" * 512 + "Device lost") == "WEB_MALFORMED_PLACEMENT"
+assert capture_module.placement_payload("x" * 600) is None
 assert origin_path(origin + path + "?key=x#y", capture.origin) == path
 for url in (origin + fictional, origin + quote(fictional), "blob:" + origin + path,
             "https://external.invalid" + path, origin + "/unknown/script.js",
@@ -117,14 +126,29 @@ for data in [
     {"message": quote(quote(fictional, safe=""), safe="")},
     {"message": "Authorization:\nBearer " + secret},
     {"content": "Read /x?X-Amz-Signature=" + secret},
+    {"headers": [{"name": "Authorization", "value": {"credential": secret}}]},
+    {"key": "token", "value": [secret]},
+    *(dict(nested={key: [secret]}) for key in (
+        "credentials", "cookies", "authorization_header", "private_key", "access_key",
+        "passwd", "tokens",
+    )),
+    *(dict(message=prefix + secret) for prefix in ("passphrase=", "auth=", "token ")),
 ]:
     cleaned = encode(redact_json(data))
     assert secret not in cleaned and "example-private" not in cleaned
-clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": ["Hello", " world"],
+clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": [1, 2],
+         "max_tokens": 64, "token_count": 2, "probabilities": {"auth": 0.25},
          "eos_token": "<|end|>", "gemma4_eos_token": "<|end|>",
          "qwen3_eos_token": "<|end|>", "bias_token": 2296,
          "diagnostics": {"tokenizer.ggml.eos_token": "2296"}}
 assert encode(redact_json(clean)) == encode(clean)
+with patch.object(capture_module, "LOGIN", "max"):
+    assert encode(redact_json(clean)) == encode(clean)
+    assert redact_json({"tokens": 42, "max_tokens": 64, "message": "maximum value"}) == {
+        "tokens": 42, "max_tokens": 64, "message": "maximum value",
+    }
+    for message in ("opened /workspace/max/model", "logged in as max", "max.local"):
+        assert redact_json(message) == "[diagnostic redacted]", message
 note = "llamadart.webgpu.runtime_notes"
 assert redact_json({note: "gpu_unavailable: https://example.test/model?sig=" + secret}) == {
     note: "gpu_unavailable:redacted_runtime_note",
