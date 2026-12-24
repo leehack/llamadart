@@ -59,7 +59,7 @@ The reference CLI SHA-256 was
 | --- | --- | --- |
 | SDXS 512-DS | PASS, 6 exact RGB pairs | PASS, 6 exact RGB pairs |
 | SD Turbo | PASS, 5 exact RGB pairs | PASS, 5 exact RGB pairs |
-| SD 1.5 | NOT_RUN | NOT_RUN |
+| SD 1.5 | PASS, 6 exact RGB pairs | PASS, 6 exact RGB pairs |
 
 SD Turbo refused AYS with `LlamaUnsupportedException` on CPU and MTL0.
 
@@ -97,3 +97,15 @@ result with the Euler/discrete baseline on the same model and backend.
 | SD Turbo | MTL0 | heun / discrete | `3c101edbb68939bb63ef445ad415bd255ac2b4cece7945bec4d4a485d1af8957` | 0.00000 / 0 | 44.27914 | 1729 / 2519384064 | 3029 / 2144010240 |
 | SD Turbo | MTL0 | res_multistep / discrete | `011bbc1f35523a275ab1593a21f90cd56fb301dc8984596afd799294ed8d30c0` | 0.00000 / 0 | 41.57267 | 1310 / 2524119040 | 2612 / 2143830016 |
 | SD Turbo | MTL0 | euler / beta | `e8abfbc3a3a9099d9d59738cd48dfd1c575ef9bd4f8760e81fa9cd9122e70559` | 0.00000 / 0 | 22.54745 | 1313 / 2522611712 | 2584 / 2145976320 |
+| SD 1.5 | CPU | euler / discrete | `755439edf33f93224acffb3ec77422fa1f607d10eb7f1b8b95e099dd716926ac` | 0.00000 / 0 | — | 128911 / 5125685248 | 130102 / 3243327488 |
+| SD 1.5 | CPU | dpm++2m_sde / discrete | `906d8181baa79ed96a641f4837eab19884618ad5674bf62ccfc54c920a366628` | 0.00000 / 0 | 67.70531 | 129400 / 5137809408 | 135826 / 3242868736 |
+| SD 1.5 | CPU | heun / discrete | `76d9f9c96efb205578455556a22b5f7f2853253975d2fcf935a9ae4f5001b1da` | 0.00000 / 0 | 21.90177 | 227214 / 5143887872 | 235477 / 3251552256 |
+| SD 1.5 | CPU | res_multistep / discrete | `607c56b9503712bb34f65155ba4fcd246dc8b3ad008b8b13e86a1e634ad1ca38` | 0.00000 / 0 | 25.56723 | 128060 / 5144969216 | 130884 / 3256254464 |
+| SD 1.5 | CPU | euler / ays | `52fc4c2226bbd2458dff75ee78a58ce6f8e295d71c67e6ed329a00aa1a057a21` | 0.00000 / 0 | 19.50904 | 127429 / 5137825792 | 130092 / 3259072512 |
+| SD 1.5 | CPU | euler / beta | `ea075736d5ff3dbbe66effb98783b2294e51a3cb357f43c1166d5c7ecc3e2953` | 0.00000 / 0 | 8.68782 | 126697 / 5144477696 | 134864 / 3276832768 |
+| SD 1.5 | MTL0 | euler / discrete | `640d7cd5fc1c1addcffc7caf233440f43ea1db7ac8c29a3b4e0231396de6c138` | 0.00000 / 0 | — | 3876 / 3437232128 | 5195 / 3070803968 |
+| SD 1.5 | MTL0 | dpm++2m_sde / discrete | `d8b5ab72868a727d74ac40aac25a39ce392e40619297238bd5e680ab8060329d` | 0.00000 / 0 | 67.69242 | 3816 / 3432448000 | 5165 / 3079356416 |
+| SD 1.5 | MTL0 | heun / discrete | `626dff897f3e72a8f2dd02afd94f8c78f4bda4d484256c2c74b1c2cf81abe88c` | 0.00000 / 0 | 21.86989 | 6596 / 3435134976 | 13732 / 3065774080 |
+| SD 1.5 | MTL0 | res_multistep / discrete | `54a5c1a6529a2c5beeac3890d5c0daeec847515c712917f360f01c4044857304` | 0.00000 / 0 | 25.24959 | 3821 / 3259187200 | 5481 / 3078602752 |
+| SD 1.5 | MTL0 | euler / ays | `77c9ca6887de03dc7caee1b9affebb34916265a6df0a76a71663cf51fef8064e` | 0.00000 / 0 | 19.61423 | 3827 / 3266904064 | 5386 / 3066068992 |
+| SD 1.5 | MTL0 | euler / beta | `d33c63e507312df01fd250e09e2c420b34bdf5ce3c50cd503ee4ccbe02d5c35d` | 0.00000 / 0 | 8.65304 | 3818 / 3271131136 | 5426 / 3068985344 |

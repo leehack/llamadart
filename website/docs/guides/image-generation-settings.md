@@ -82,7 +82,9 @@ so requests for AYS throw `LlamaUnsupportedException`. The same exception
 applies to all five additions on Web, SeFi-Image and unknown model families.
 PiD requires a reference-image recipe outside this API's supported models.
 MiniT2I, MiniMax-H3-Image and SenseNova U1.5 also refuse Beta. Load a new
-engine when changing checkpoint families.
+engine when changing checkpoint families. The selectors use the existing
+`guidanceScale` setting. Model-specific guidance is tracked in
+[#1232](https://github.com/leehack/llamadart/issues/1232).
 
 For example, run the basic image CLI with
 `dart run bin/llamadart_image_example.dart -p "a fox" --sampler heun --scheduler beta`
