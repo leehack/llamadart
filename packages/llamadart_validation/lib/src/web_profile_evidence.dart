@@ -12,8 +12,8 @@ final _liteRtWebRequiredToolRefusalPattern = RegExp(
   r'ToolChoice\.required enforcement nor a parallel tool-call switch\.',
 );
 
-/// The public capability report each catalog 28 Web pack profile's engine
-/// must give after a load.
+/// The public capability report each Web pack profile's engine must give
+/// after a load.
 Map<String, Object?> webPackCapabilities(ValidationProfile profile) =>
     profile.isLiteRtWeb
     ? {

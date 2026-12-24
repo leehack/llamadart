@@ -787,9 +787,9 @@ class ValidationRunner {
 
   /// Deadline applied to [id]. The profile's engine create override, when
   /// declared, applies to [engineReloadCaseIds] and to the [firstUse] case that
-  /// follows `C01.load`, and on a Web pack profile to `C01.load` too: the
-  /// browser runtime fetches the model and projector again inside the public
-  /// load. Its in-flight override applies to the cases that run the uncancelled
+  /// follows `C01.load`. On GGUF WebGPU and LiteRT-LM Web it also applies to
+  /// `C01.load` because the browser runtime fetches the model inside that case.
+  /// Its in-flight override applies to the cases that run the uncancelled
   /// in-flight control; a case in both groups gets the longer bound.
   /// The embedding pack instead locks a deadline for every selected case.
   Duration caseDeadline(String id, {bool firstUse = false}) {

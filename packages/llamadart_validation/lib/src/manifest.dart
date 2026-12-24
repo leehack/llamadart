@@ -1251,6 +1251,7 @@ class ValidationProfile {
     final modelBytes = model['bytes'] as int;
     return LlamaCppModelParams(
       contextSize: contextSize,
+      // Match the WebGPU backend's memory64 threshold and preserve small loads.
       modelBytesHint:
           backend == 'webgpu' && modelBytes >= 2 * 1024 * 1024 * 1024
           ? modelBytes

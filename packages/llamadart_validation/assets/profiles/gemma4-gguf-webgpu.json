@@ -29,5 +29,5 @@
     }
   },
   "enable_thinking": false,
-  "engine_create_case_timeout_ms": 300000
+  "engine_create_case_timeout_ms": 60000
 }

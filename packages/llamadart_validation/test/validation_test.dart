@@ -2609,31 +2609,27 @@ void main() {
   });
 
   test(
-    'Gemma 4 browser load uses its measured deadline and GGUF size hint',
+    'Gemma 4 browser load honors the engine create deadline and GGUF size hint',
     () {
       for (final id in ['gemma4-gguf-webgpu', 'gemma4-litert-web-gpu']) {
+        final data =
+            jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+                as Map<String, dynamic>;
         final profile = ValidationProfile.fromJson(
-          jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
-              as Map<String, dynamic>,
+          data..['engine_create_case_timeout_ms'] = 120000,
         );
         final runner = ValidationRunner(
           profile: profile,
           engine: FakeEngine()..isWeb = true,
           emit: (_) async {},
         );
-        expect(profile.engineCreateCaseTimeout, isNotNull);
-        expect(
-          runner.caseDeadline('C01.load'),
-          profile.engineCreateCaseTimeout,
-        );
-        expect(
-          runner.caseDeadline('C09.reload'),
-          profile.engineCreateCaseTimeout,
-        );
-        expect(
-          runner.caseDeadline('C12.recovery'),
-          profile.engineCreateCaseTimeout,
-        );
+        for (final load in ['C01.load', 'C09.reload', 'C12.recovery']) {
+          expect(
+            runner.caseDeadline(load),
+            const Duration(seconds: 120),
+            reason: '$id $load',
+          );
+        }
         expect(runner.caseDeadline('C06.history'), const Duration(seconds: 60));
         if (id == 'gemma4-gguf-webgpu') {
           expect(profile.loadParams.modelBytesHint, 3043932288);
@@ -2647,8 +2643,7 @@ void main() {
       'qwen35-litert-gpu': Duration(seconds: 300),
       'qwen35-litert-cpu': Duration(seconds: 180),
       'qwen3vl-gguf-webgpu': Duration(seconds: 180),
-      'gemma4-gguf-webgpu': Duration(seconds: 300),
-      'gemma4-litert-web-gpu': Duration(seconds: 300),
+      'gemma4-gguf-webgpu': Duration(seconds: 60),
     };
     const measuredInflight = {
       'chat-litert-cpu': Duration(seconds: 120),

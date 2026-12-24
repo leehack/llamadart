@@ -15,7 +15,11 @@ void main() {
         File('assets/profiles/${row['profile']}.json').readAsStringSync(),
       );
       expect(profile['runtime'], row['runtime']);
-      expect(profile['backend'], row['backend']);
+      final expectedBackend = switch (row) {
+        {'platform': 'web', 'runtime': 'litert', 'backend': 'gpu'} => 'web_gpu',
+        _ => row['backend'],
+      };
+      expect(profile['backend'], expectedBackend);
       expect(
         (profile['model']['filename'] as String).toLowerCase(),
         startsWith(switch (row['model']) {

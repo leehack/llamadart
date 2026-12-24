@@ -208,6 +208,14 @@ these profiles records the engine's public capability report next to its
 diagnostics, and the importer compares both with pinned values. See the
 [Catalog 28 runbook](../../doc/cross_platform_validation.md#catalog-28-web-history-tool-and-tool-result-media-profiles).
 
+Catalog 32 adds Gemma 4 E2B browser profiles. `gemma4-gguf-webgpu` supplies
+the locked GGUF size to select memory64 and checks hardware placement from
+the bridge worker. `gemma4-litert-web-gpu` covers history and tools with
+thinking disabled. Its report leaves placement unverified because the
+LiteRT-LM browser API exposes no native placement log. See the
+[Catalog 32 runbook](../../doc/cross_platform_validation.md#catalog-32-gemma-4-browser-profiles)
+for the locked artifacts and Chrome measurements.
+
 ## LiteRT-LM NPU restart grading
 
 Catalog 29 adds placement grading for the two turns in the existing

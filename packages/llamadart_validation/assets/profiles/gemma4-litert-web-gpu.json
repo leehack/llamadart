@@ -28,6 +28,5 @@
   "focus_features": [
     "history",
     "tools"
-  ],
-  "engine_create_case_timeout_ms": 300000
+  ]
 }
