@@ -313,7 +313,8 @@ const params = LlamaCppModelParams(
   then opt in separately on each generation. LiteRT-LM Web CPU and native
   LiteRT-LM reject this load option.
 - `enableVision` (LiteRT-LM WebGPU): enable the bundle's image encoder
-  with a text-history backend. Defaults to `false`. Set it on
+  with a text-history backend and `@litert-lm/core@0.21.0` or later.
+  Defaults to `false`. Set it on
   `LiteRtLmModelParams`. The optional `maxNumImages` and
   `maxVisionTokensPerImage` require `enableVision: true` and must be
   positive signed 32-bit integers. Web CPU and a simultaneous `loadMtp`

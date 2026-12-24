@@ -3496,7 +3496,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.webSmoke,
       description:
           'Test WebGPU image turns, history and recovery on a local vision '
-          'bundle, or test a load refusal with --expect text-only or old-runtime.',
+          'bundle, or test a load refusal with --expect text-only, old-runtime '
+          'or old-runtime-0.20.0.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -4891,11 +4892,16 @@ Future<LocalE2eResult> runLocalE2e(
       );
     }
     if (parsed.expectProvided &&
-        !const ['text-only', 'old-runtime'].contains(parsed.expect)) {
+        !const [
+          'text-only',
+          'old-runtime',
+          'old-runtime-0.20.0',
+        ].contains(parsed.expect)) {
       return const LocalE2eResult(
         64,
         stderr:
-            '--expect must be text-only or old-runtime for litert-lm-web-media.\n',
+            '--expect must be text-only, old-runtime or old-runtime-0.20.0 '
+            'for litert-lm-web-media.\n',
       );
     }
   }

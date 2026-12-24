@@ -287,8 +287,9 @@ Future<void> printBrowserSetupReport() async {
   `@litert-lm/core@0.21.0` or later and throws `LlamaUnsupportedException`
   if the loaded runtime ignores the config. Legacy LiteRT-LM Web chat also
   throws for `enableThinking: false`. Use a text-history factory to send it.
-  Image input requires WebGPU, a text-history factory and a vision bundle
-  loaded with `LiteRtLmModelParams(enableVision: true)`. Check
+  Image input requires WebGPU, `@litert-lm/core@0.21.0` or later, a
+  text-history factory and a vision bundle loaded with
+  `LiteRtLmModelParams(enableVision: true)`. Check
   `await engine.supportsVision` and send encoded PNG or JPEG bytes as
   `LlamaImageContent(bytes: ...)` in user messages. The optional
   `maxNumImages` and `maxVisionTokensPerImage` need positive values.

@@ -1775,7 +1775,8 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-media --model-path <vision-model.litertlm> --backend gpu',
     useWhen:
         'LiteRT-LM WebGPU image admission or serialization changes. Run the '
-        'load controls with --expect text-only and --expect old-runtime.',
+        'load controls with --expect text-only, --expect old-runtime (0.18.0) '
+        'and --expect old-runtime-0.20.0.',
   ),
   TestMatrixRow(
     id: 'litert-lm-web-speculative',

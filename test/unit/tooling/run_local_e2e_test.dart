@@ -1066,16 +1066,18 @@ Future<void> main(List<String> args) async {
     ]) {
       expect((await runLocalE2e(args, projectRoot: '/repo')).exitCode, 64);
     }
-    final result = await runLocalE2e(
-      [...scenario, ...model, '--backend', 'gpu', '--expect', 'old-runtime'],
-      projectRoot: '/repo',
-      displayShell: LocalE2eDisplayShell.posix,
-    );
-    expect(result.exitCode, 0);
-    expect(
-      result.stdout,
-      contains('--suite media --expect-unsupported old-runtime'),
-    );
+    for (final control in ['old-runtime', 'old-runtime-0.20.0']) {
+      final result = await runLocalE2e(
+        [...scenario, ...model, '--backend', 'gpu', '--expect', control],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        contains('--suite media --expect-unsupported $control'),
+      );
+    }
   });
 
   test('LiteRT Web MTP requires a local bundle and GPU', () async {

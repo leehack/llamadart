@@ -146,8 +146,9 @@ class LiteRtLmBackend
   /// which of the two ended it. `ToolChoice.required`, parallel tool calls,
   /// audio, video, template overrides and thinking budgets throw
   /// [LlamaUnsupportedException]. Load with [LiteRtLmModelParams.enableVision]
-  /// and a compatible WebGPU vision bundle to send encoded image bytes in
-  /// user messages. Chat can pass `enableThinking: false` to
+  /// and a compatible WebGPU vision bundle on `@litert-lm/core@0.21.0` or
+  /// later to send encoded image bytes in user messages. Chat can pass
+  /// `enableThinking: false` to
   /// `@litert-lm/core@0.21.0` when the runtime reads its thinking config.
   /// The bundle template determines the effect. Omitting the option or
   /// passing true preserves the model default. The original constructor's
@@ -1040,17 +1041,14 @@ class LiteRtLmBackend
       settings.setProperty('maxNumTokens'.toJS, contextSize);
     }
     if (!usesFlatConfig) {
-      final executor = JSObject()
-        ..setProperty('maxNumTokens'.toJS, contextSize);
-      if (visionBackend != null) {
-        // Earlier Artisan runtimes need a nonzero media cache reservation.
-        executor.setProperty('maxNumImages'.toJS, (maxNumImages ?? 1).toJS);
-      }
-      settings.setProperty('mainExecutorSettings'.toJS, executor);
+      settings.setProperty(
+        'mainExecutorSettings'.toJS,
+        JSObject()..setProperty('maxNumTokens'.toJS, contextSize),
+      );
     }
     if (visionBackend != null) {
       settings.setProperty('visionBackend'.toJS, visionBackend.toJS);
-      if ((usesFlatConfig || !usesNestedConfig) && maxNumImages != null) {
+      if (maxNumImages != null) {
         settings.setProperty('maxNumImages'.toJS, maxNumImages.toJS);
       }
       if (maxVisionTokensPerImage != null) {
@@ -2103,7 +2101,7 @@ class LiteRtLmBackend
   LlamaUnsupportedException _visionUnavailable() => LlamaUnsupportedException(
     'LiteRT-LM Web could not verify the WebGPU vision encoder and requested '
     'image settings. Use '
-    '@litert-lm/core 0.20.0 or later and a vision-capable WebGPU bundle.',
+    '@litert-lm/core@0.21.0 or later and a vision-capable WebGPU bundle.',
   );
 
   bool _resolvedWebGpuVision(
@@ -2122,12 +2120,9 @@ class LiteRtLmBackend
       if (_readEnumValue(settings, 'visionActivationDataType') == null) {
         return false;
       }
-      final executor = settings.getProperty<JSObject?>(
-        'mainExecutorSettings'.toJS,
-      );
-      final capacity =
-          _readEnumValue(settings, 'maxNumImages') ??
-          (executor == null ? null : _readEnumValue(executor, 'maxNumImages'));
+      // 0.20.0 reports capacity only under mainExecutorSettings and can
+      // silently drop an image decode failure from its streaming result.
+      final capacity = _readEnumValue(settings, 'maxNumImages');
       return capacity != null &&
           capacity > 0 &&
           (params.maxNumImages == null || capacity == params.maxNumImages) &&

@@ -1979,14 +1979,15 @@ class LiteRtLmModelParams extends ModelParams {
   /// Enables an encoded-image input on LiteRT-LM WebGPU with a vision bundle
   /// and a backend created with `withTextHistory()`.
   ///
-  /// Defaults to false. Requires a runtime that reports the resolved WebGPU
-  /// vision encoder. Native LiteRT-LM manages its bundle's encoders.
+  /// Defaults to false. Requires `@litert-lm/core@0.21.0` or later reporting
+  /// the resolved WebGPU vision encoder. Native LiteRT-LM manages its bundle's
+  /// encoders.
   final bool enableVision;
 
   /// Image capacity reserved by the LiteRT-LM WebGPU executor.
   ///
   /// Requires [enableVision] and a positive signed 32-bit value. Uses the
-  /// runtime default when omitted on @litert-lm/core@0.21.0.
+  /// runtime default when omitted.
   final int? maxNumImages;
 
   /// Vision tokens per image requested from a LiteRT-LM WebGPU engine.

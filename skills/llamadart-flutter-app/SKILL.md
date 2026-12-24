@@ -154,8 +154,9 @@ or shipping runtimes the app does not use.
   - Windows: llama.cpp, LiteRT-LM and the opt-in `stable_diffusion` runtime
     bundle their required Visual C++ runtime DLLs.
   - Web needs the WebGPU bridge script in `web/index.html`; the package does
-    not inject it (`dart run llamadart:web_setup` adds it). LiteRT-LM on web is single-turn text only (no
-    `ChatSession`).
+    not inject it (`dart run llamadart:web_setup` adds it). LiteRT-LM Web history
+    uses `LlamaBackend.withTextHistory()`. For WebGPU vision, load a vision bundle
+    with `LiteRtLmModelParams(enableVision: true)` and `@litert-lm/core@0.21.0` or later.
 - Apple SwiftPM linking uses the companion packages:
   `llamadart_llama_cpp_flutter` (llama.cpp XCFrameworks),
   `llamadart_litert_lm_flutter` (LiteRT-LM iOS and macOS XCFrameworks) and

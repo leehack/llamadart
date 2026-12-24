@@ -299,8 +299,9 @@ void main() {
           chunks: [],
           textHistory: true,
           resolvedSettings: (settings) {
-            // The published Engine.create reads all top-level settings by
-            // spreading them, even when Wasm ignores the vision options.
+            // 0.18.0 spreads the input, then rebuilds settings from Wasm.
+            // The echo fake models a less trustworthy preload than any
+            // published runtime.
             final copied = globalContext
                 .getProperty<JSObject>('Object'.toJS)
                 .callMethod<JSObject>('assign'.toJS, JSObject(), settings);
@@ -316,7 +317,12 @@ void main() {
         final backend = LiteRtLmBackend.withTextHistory();
         addTearDown(backend.dispose);
         await expectLater(
-          backend.modelLoad(model, params),
+          backend.modelLoad(
+            model,
+            name == 'disabled media cache'
+                ? params.copyWith(clearMaxNumImages: true)
+                : params,
+          ),
           throwsA(unsupported('WebGPU vision encoder')),
         );
         expect(backend.isReady, isFalse);
@@ -324,36 +330,67 @@ void main() {
       });
     }
 
+    test('refuses the 0.20.0 nested capacity and closes its engine', () async {
+      var closed = 0;
+      _installFakeEngine(
+        chunks: [],
+        textHistory: true,
+        configExport: 'fillWasmEngineSettingsFromEngineSettings',
+        resolvedSettings: (_) =>
+            {
+                  'visionBackend': 3,
+                  'visionActivationDataType': 1,
+                  'maxVisionTokensPerImage': 70,
+                  'mainExecutorSettings': {'maxNumImages': 2},
+                }.jsify()!
+                as JSObject,
+        onEngineDelete: () => closed++,
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      await expectLater(
+        backend.modelLoad(model, params),
+        throwsA(unsupported('WebGPU vision encoder')),
+      );
+      expect(backend.isReady, isFalse);
+      expect(closed, 1);
+    });
+
     test(
-      'routes reservations through nested config on older preloads',
+      'refuses vision without runtime text history and closes its engine',
       () async {
+        var closed = 0;
         _installFakeEngine(
           chunks: [],
-          textHistory: true,
-          configExport: 'fillWasmEngineSettingsFromEngineSettings',
-          resolvedSettings: (_) =>
-              {
-                    'visionBackend': 3,
-                    'visionActivationDataType': 1,
-                    'maxVisionTokensPerImage': 70,
-                    'mainExecutorSettings': {'maxNumImages': 2},
-                  }.jsify()!
-                  as JSObject,
-          onCreate: (settings) {
-            expect(settings.has('maxNumImages'), isFalse);
-            final nested = settings.getProperty<JSObject>(
-              'mainExecutorSettings'.toJS,
-            );
-            expect(
-              nested.getProperty<JSNumber>('maxNumImages'.toJS).toDartInt,
-              2,
-            );
-          },
+          resolvedSettings: (_) => resolvedVision.jsify()! as JSObject,
+          onEngineDelete: () => closed++,
         );
         final backend = LiteRtLmBackend.withTextHistory();
         addTearDown(backend.dispose);
-        await backend.modelLoad(model, params);
-        expect(backend.isReady, isTrue);
+        await expectLater(
+          backend.modelLoad(model, params),
+          throwsA(unsupported('WebGPU vision encoder')),
+        );
+        expect(backend.isReady, isFalse);
+        expect(closed, 1);
+      },
+    );
+
+    test(
+      'maps a vision backend constraint mismatch to a typed refusal',
+      () async {
+        _installFakeEngine(
+          chunks: [],
+          onCreate: (_) =>
+              throw StateError('Vision backend constraint mismatch'),
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, params),
+          throwsA(unsupported('WebGPU vision encoder')),
+        );
+        expect(backend.isReady, isFalse);
       },
     );
 

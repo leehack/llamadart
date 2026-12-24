@@ -179,7 +179,7 @@ and vision with CPU audio.
 ### LiteRT-LM WebGPU images
 
 Load a vision-capable bundle with `LiteRtLmModelParams(enableVision: true)`.
-Use either text-history backend factory and `@litert-lm/core@0.20.0` or later
+Use either text-history backend factory and `@litert-lm/core@0.21.0` or later
 with a runtime that reports the resolved WebGPU vision encoder.
 
 ```dart

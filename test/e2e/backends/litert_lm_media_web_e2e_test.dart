@@ -13,6 +13,8 @@ import 'package:web/web.dart';
 const _currentModule =
     'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.21.0/+esm';
 const _oldModule = 'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.18.0/+esm';
+const _nestedConfigModule =
+    'https://cdn.jsdelivr.net/npm/@litert-lm/core@0.20.0/+esm';
 const _moduleOption = '__llamadartLiteRtLmModuleUrl';
 const _greedy = GenerationParams(maxTokens: 32, temp: 0, topK: 1, seed: 42);
 const _plain = LiteRtLmModelParams(
@@ -40,7 +42,11 @@ void main() {
         .toDart;
     expect(adapter, isNotNull);
     final info = adapter!.getProperty<JSObject>('info'.toJS);
-    final module = control == 'old-runtime' ? _oldModule : _currentModule;
+    final module = switch (control) {
+      'old-runtime' => _oldModule,
+      'old-runtime-0.20.0' => _nestedConfigModule,
+      _ => _currentModule,
+    };
     print(
       jsonEncode({
         ...manifest,
