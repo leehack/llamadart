@@ -92,7 +92,7 @@ speculative strategies before offering them.
     encoded audio (for example WAV), or `samples:` (raw PCM `Float32List`).
     For LFM3-Audio on Web, use encoded WAV bytes with `LlamaAudioContent`
     in a user message. LFM3-Audio-2B Q4_K_M and its Q8_0 projector were
-    checked in desktop Chrome 159 on Apple M4 Max with CPU Wasm
+    checked in headless desktop Chrome 159 on Apple M4 Max with CPU Wasm
     and WebGPU, direct and worker, wasm32 and memory64. Check
     `capabilities.supportsAudio` after loading the projector. Web returns
     chat text and rejects audio tool results with `LlamaUnsupportedException`.

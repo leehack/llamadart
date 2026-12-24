@@ -362,7 +362,11 @@ Future<String> readWav(Uint8List wav, Uri modelUrl, Uri projectorUrl) async {
       ModelSource.path(modelUrl.toString()),
       projector: ModelSource.path(projectorUrl.toString()),
     ),
-    params: const ModelParams(contextSize: 2048),
+    params: const ModelParams(
+      contextSize: 2048,
+      preferMemory64: true,
+      modelBytesHint: 1403437856,
+    ),
   );
   try {
     if (!(await engine.capabilities).supportsAudio) {
@@ -385,11 +389,14 @@ Future<String> readWav(Uint8List wav, Uri modelUrl, Uri projectorUrl) async {
 }
 ```
 
-Qualified in desktop Chrome 159 on an Apple M4 Max with the bridge assets
-identified in the receipt. Direct and worker runtimes matched native CPU output on both wasm32
-and memory64, with CPU Wasm and hardware WebGPU. The fixture was short, mono
-16 kHz PCM WAV. Other browsers, audio formats and model variants are
-unqualified by this run. See [model hashes and test setup](../maintainers/feature-validation#lfm3-audio-web-chat).
+`modelBytesHint` gives Chromium the combined model and projector size so it
+can use JS-backed staging for this memory64 load.
+
+Qualified in headless desktop Chrome 159 on an Apple M4 Max with the bridge
+assets identified in the receipt. Direct and worker runtimes matched native
+CPU output on wasm32 and memory64, with CPU Wasm and hardware WebGPU. The
+fixture was short, mono 16 kHz PCM WAV. Other browsers, audio formats and model
+variants are unqualified by this run. See [model hashes and test setup](../maintainers/feature-validation#lfm3-audio-web-chat).
 
 An audio request without a loaded projector throws
 `LlamaUnsupportedException`. A projector URL that returns 404 throws

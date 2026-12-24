@@ -9,7 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 import 'package:path/path.dart' as p;
 
-import '../../test/support/lfm3_audio_chat_fixture.dart';
+import '../../test/support/lfm3_audio_chat_assets.dart';
 import '../../test/support/speech_to_text_smoke_fixture.dart';
 import 'validation/hexagon.dart' show androidHexagonArchiveName;
 
