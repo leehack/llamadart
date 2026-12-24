@@ -397,6 +397,33 @@ void main() {
       steps: 4,
     );
 
+    for (final (path, family) in [(_sd15, 'SD 1.x'), (_model, 'SD 2.x')]) {
+      for (final device in [
+        ComputeDevice.cpu,
+        ComputeDevice.auto,
+        ComputeDevice.gpu,
+      ]) {
+        test(
+          'edits with default options on ${device.name} for $family',
+          () async {
+            driver.session.modelVersion = family;
+            final engine = await load(
+              ImageGenerationModel(_local(path)),
+              params: ImageModelParams(device: device),
+            );
+            final capabilities = await engine.capabilities;
+            expect(
+              capabilities.backendName,
+              device == ComputeDevice.cpu ? 'CPU' : 'MTL0',
+            );
+            expect(capabilities.supportsImageEditing, isTrue);
+            await engine.generateImage(edit());
+            expect(driver.session.requests.single.strength, 0.5);
+          },
+        );
+      }
+    }
+
     test(
       'owned editing inputs survive resolution and ordinary requests reset',
       () async {
@@ -451,56 +478,94 @@ void main() {
       },
     );
 
-    test(
-      'host runtime decoder device and native family are actual admission gates',
-      () async {
-        for (final kind in [
-          'host',
-          'runtime',
-          'decoder',
-          'device',
-          'family',
-          'flash',
-          'direct',
-        ]) {
-          driver = _FakeDriver();
-          downloads = _FakeDownloads(driver);
-          debugImageGenerationDriverOverride = driver;
-          if (kind == 'host') driver.operatingSystem = 'linux';
-          if (kind == 'runtime') {
-            driver.status = StableDiffusionRuntimeStatus.available(
-              version: 'unknown',
-              commit: 'unknown',
-              devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
-            );
-          }
-          if (kind == 'family') driver.session.modelVersion = 'SDXL';
-          final engine = await load(
-            _sdxs(null, kind == 'decoder' ? _local(_taesd) : null),
-            params: ImageModelParams(
-              device: kind == 'device' ? ComputeDevice.gpu : ComputeDevice.cpu,
-              flashAttention: kind == 'flash',
-              vaeDirectConvolution: kind == 'direct',
-            ),
-          );
-          expect(
-            (await engine.capabilities).supportsImageEditing,
-            isFalse,
-            reason: kind,
-          );
-          await expectLater(
-            engine.generate(edit()),
-            throwsA(isA<LlamaUnsupportedException>()),
-            reason: kind,
-          );
-          expect(driver.session.requests, isEmpty, reason: kind);
-          await engine.generateImage(
-            const ImageGenerationRequest(prompt: 'plain'),
-          );
-          await engine.dispose();
+    for (final kind in [
+      'linux',
+      'ios',
+      'android',
+      'windows',
+      'runtime',
+      'taesd',
+      'embedded tiny',
+      'external vae',
+      'vulkan',
+      'SDXL',
+      'SD3.x',
+      'Flux',
+      'Z-Image',
+      'Qwen Image',
+      'SD 1.x Inpaint',
+      'Instruct-Pix2Pix',
+    ]) {
+      test('editing refuses $kind before starting a task', () async {
+        if (['linux', 'ios', 'android', 'windows'].contains(kind)) {
+          driver.operatingSystem = kind;
         }
-      },
-    );
+        if (kind == 'runtime') {
+          driver.status = StableDiffusionRuntimeStatus.available(
+            version: 'unknown',
+            commit: 'unknown',
+            devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
+          );
+        }
+        if (kind == 'vulkan') {
+          driver.status = _available('Vulkan0\tRTX\nCPU\tCPU\n');
+        }
+        if (kind == 'embedded tiny') {
+          driver.headers[_model] = ggufHeader(
+            tensors: [
+              ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
+              ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),
+              ('cond_stage_model.model.token_embedding.weight', [1024, 49408]),
+              ('first_stage_model.decoder.conv_in.weight', [3, 3, 4, 512]),
+              ('first_stage_model.decoder.layers.0.weight', [3, 3, 4, 64]),
+            ],
+          );
+        }
+        const vae = '/models/extra-vae.safetensors';
+        if (kind == 'external vae') {
+          driver.sizes[vae] = 300 << 20;
+          driver.headers[vae] = ImageModelHeaders.sdxlVae;
+        }
+        if ([
+          'SDXL',
+          'SD3.x',
+          'Flux',
+          'Z-Image',
+          'Qwen Image',
+          'SD 1.x Inpaint',
+          'Instruct-Pix2Pix',
+        ].contains(kind)) {
+          driver.session.modelVersion = kind;
+        }
+        final engine = await load(
+          ImageGenerationModel(
+            _local(_model),
+            components: [
+              if (kind == 'taesd') ImageModelComponent.auto(_local(_taesd)),
+              if (kind == 'external vae') ImageModelComponent.auto(_local(vae)),
+            ],
+          ),
+          params: ImageModelParams(
+            device: kind == 'vulkan' ? ComputeDevice.gpu : ComputeDevice.cpu,
+          ),
+        );
+        expect((await engine.capabilities).supportsImageEditing, isFalse);
+        await expectLater(
+          engine.generate(edit()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'detected family',
+              contains(driver.session.modelVersion),
+            ),
+          ),
+        );
+        expect(driver.session.requests, isEmpty);
+        await engine.generateImage(
+          const ImageGenerationRequest(prompt: 'plain'),
+        );
+      });
+    }
 
     test(
       'invalid strength and mask fail before native work and allow reuse',

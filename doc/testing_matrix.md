@@ -1909,11 +1909,10 @@ new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 
 ### Bounded image editing
 
-`image-editing` runs the maintained local-only SD-Turbo full-VAE macOS CPU
-recipe: owned RGB inputs, binary-mask polarity, strength, ordinary defaults
-reset, cancellation/reuse and reload, with optional exact direct-C references.
-See [the fixture, gates and provenance](image_editing.md). No GPU/device or
-other SD 2.x model qualification is inferred.
+`image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
+CPU and Metal. It checks RGB inputs, binary masks, strength, cancellation,
+reuse and reload. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
+pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### Bounded ControlNet
 

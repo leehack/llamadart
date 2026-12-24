@@ -1,105 +1,80 @@
 # Bounded image editing qualification
 
-`ImageEditingRequest` adds copied decoded RGB input, optional binary mask and
-strength while preserving `ImageGenerationRequest`. The supported recipe is
-native-detected SD 2.x, a header-detected embedded full VAE in a single
-checkpoint, macOS CPU, pinned stable-diffusion-native v0.3.0-1, flash attention
-and direct VAE convolution off. No components, tiny decoder, circular axes or
-VAE tiling. Other matching SD 2.x checkpoints are source-compatible but
-unmeasured; measured evidence below is SD-Turbo only. The accepted pixel
-contract is aligned multiples of 64 in 64..2048; only 256 square is measured
-here. This is not an arbitrary prompt-quality or all-resolution guarantee.
+`ImageEditingRequest` accepts decoded RGB pixels, strength in `(0, 1]` and an
+optional binary mask. White edits and black preserves the latent. The full
+VAE round trip can change output pixels even in black regions. Dart copies
+the inputs and keeps them alive through cancellation. The output matches the
+input dimensions, which must be multiples of 64 from 64 through 2048.
 
-## Identity and production path
-
-Requalified on stable-diffusion-native `v0.3.0-1` (2026-10-27): every result below is byte-identical to the `v0.3.0` measurement ([#922](https://github.com/leehack/llamadart/issues/922)).
-
-- Runtime archive: `stable-diffusion-native-runtime-macos-arm64-v0.3.0-1.tar.gz`,
-  SHA-256 `79c3517b363e6509df17af4d20056ed6e47bbbd134681fb9321520702534cb40`.
-  The bundle build-info pins upstream
-  `be486498eadc29dc3cd234d944c2180ed42b1415`; the runtime version string is
-  `unknown`. Archive provenance and the reported version are distinct.
-- Model: `sd_turbo-f16-q8_0.gguf`, SHA-256
-  `d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580`.
-- SDK: Flutter 3.47.1 / Dart 3.13.1; measured on macOS arm64 CPU.
-- The API owns a copy, the isolate transports the owned pixels, and
-  `applyStableDiffusionGenerationParams` allocates RGB/mask bytes in the
-  request arena. That arena outlives the existing guarded
-  `sd_dart_generate_image` call, including cancellation. Ordinary requests
-  start from freshly initialized native parameters.
-- At the pinned revision, `src/pipeline/image.cpp::prepare_image_generation_latents` encodes
-  `init_image`, rounds the mask and defaults an absent mask to ones. It
-  scales the schedule by strength (with step rounding), resizes the mask
-  into latent space and passes it to sampling. `src/pipeline/diffusion_engine.cpp`
-  blends the generated latent with the original using that denoise mask.
-  White means edit, black means preserve the latent. Decode can change
-  pixels and bleed across the mask boundary. No codec, resize, alpha or
-  pixel-compositing operation is added in Dart.
+The recipe is a single SD 1.x or SD 2.x checkpoint with an embedded full VAE
+on macOS CPU or Metal. It accepts the default model parameters. The measured
+checkpoints are SD 1.5 and SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image,
+inpaint/Pix2Pix checkpoints, tiny decoders, split components, other operating
+systems and Web are outside the recipe. The macOS x64 runtime and resolutions
+other than the measured square inputs were unmeasured.
 
 ## Reproduce
 
-Prepare the clean checkout with the pinned SDK first. Supply existing local
-weights and the checksum-verified pinned runtime bundle; no weight download
-is part of this scenario. Extract the bundle into `$bundle`, then run:
+Prepare the workspace with the pinned SDK. Use the `sd-cli` build in
+[Image sampler and scheduler qualification](image_sampling_selectors.md)
+from stable-diffusion-native `v0.5.0-1`, upstream
+`da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
+
+| Checkpoint | SHA-256 |
+| --- | --- |
+| SD-Turbo, `sd_turbo-f16-q8_0.gguf` | `d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580` |
+| SD 1.5, `v1-5-pruned-emaonly.safetensors` | `6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa` |
+
+Run once per checkpoint. Add `--dry-run` to inspect the command.
 
 ```bash
-mkdir -p build/image-editing-native-reference
-clang++ -std=c++17 \
-  example/basic_app/test/fixtures/image_editing_native_reference.cpp \
-  -I"$bundle/include" -L"$bundle/lib" -lstable-diffusion \
-  -Wl,-rpath,"$bundle/lib" \
-  -o build/image-editing-native-reference/reference
-build/image-editing-native-reference/reference "$sd_turbo" \
-  "$PWD/build/image-editing-native-reference/edit"
-dart run tool/testing/run_local_e2e.dart --list
+LLAMADART_IMAGE_EDITING_CLI=/path/to/sd-cli \
 dart run tool/testing/run_local_e2e.dart --scenario image-editing \
-  --model-path "$sd_turbo" --dry-run
-LLAMADART_EDITING_NATIVE_REFERENCES="$PWD/build/image-editing-native-reference" \
-  TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
-  --scenario image-editing --model-path "$sd_turbo"
+  --model-path /path/to/checkpoint
 ```
 
-The maintained C fixture fills upstream structs directly and calls the
-existing guarded runtime wrapper; it shares no Dart mapper. This checks the
-published pinned runtime, not a separately rebuilt upstream CLI. Installed
-native-assets libraries may have rewritten install names and signatures;
-the archive hash identifies the release artifact.
+The scenario uses deterministic checker/gradient RGB, 256 square on CPU and
+512 square on Metal, seed 42, four threads and Euler/discrete. SD-Turbo uses
+four steps and CFG 1, and SD 1.5 uses eight steps and CFG 7. It checks
+default attention/convolution settings and explicit-off settings. The Metal
+diagnostics exercise direct VAE convolution on both checkpoints, CPU
+placement for the VAE or text encoder on SD-Turbo, and samplers/schedulers
+beyond Euler/discrete. Diagnostic rows use the half mask.
 
-Both fixtures use synthetic RGB checker/gradient input, the same house prompt,
-256 square, CPU4, Euler/discrete4steps/CFG1/seed42. Modes are ordinary text,
-unmasked strength1, unmasked .5, all-white, all-black, left-white, ordinary
-text reset. References are optional for local diagnostics; qualification
-requires all seven exact RGB comparisons. Output PNGs and raw-pixel hashes
-are saved to `build/image-editing` for inspection.
+CPU comparisons require exact RGB. Metal requires deterministic replay and
+`sd-cli` differences of at most 1 MAE and 2 per byte. White and omitted masks
+must match. The edit region must differ from an all-black mask more than
+twice as much as the preserve region, excluding 32 pixels on either side of
+the transition. Default rows check ordinary request reset, cancellation while
+sampling at full strength, reuse after cancellation, and disposal/reload.
 
-## Fixed acceptance gates and measured result
+JSON and output PNGs are written under `build/image-editing`, or the location
+set by `LLAMADART_IMAGE_OUTPUT_DIR`. JSON records input and runtime identities,
+output RGB hashes, parity differences, wall times and peak RSS. Dart RSS is
+sampled during generation on the loaded model. CLI RSS includes model load.
+The CLI is optional for local diagnostics and required to claim parity.
 
-The gates were recorded before observing outputs; they were not tuned after
-measurement. MAE uses the 0..255 RGB scale and excludes a 32px band around
-the mask's center boundary.
+## macOS arm64 results
 
-| Check | Required | macOS arm64 CPU result |
-| --- | --- | --- |
-| Public Dart vs independent C | Exact RGB, all seven modes | Passed |
-| White vs absent mask | Exact RGB | Passed |
-| Ordinary request after editing | Exact initial ordinary RGB | Passed |
-| Strength1 vs .5 | MAE > 1 | 63.6444 |
-| Half-mask vs all-black, white region | MAE > 1 and > 2× black-region MAE | 77.8216 vs 18.6730 |
-| Mid-sampling cancellation | Cancelled completion | Passed |
-| Ordinary/edit reuse after cancellation | Exact pre-cancel reference RGB | Passed |
-| Dispose/reload | Capability cleared then restored; exact strength.5 RGB | Passed |
+Measured on Apple M4 Max, macOS 27.2.1 (26B131), with Flutter 3.47.1 and
+Dart 3.13.1. The mapped runtime dylib SHA-256 was
+`9efe0410768a4e0f26f96c0a7a251b08eca5c481e24c8348f2c38c05b59096a2`.
+The independently built reference CLI SHA-256 was
+`bcc6c3d387892498eb221e3ec19de7640353a319331f4c1a4ce2444c9ea3c538`.
 
-Visual inspection showed a house/meadow for strength1, retained checker
-structure at .5, VAE reconstruction for all-black, and a left-side scene with
-right-side checker structure for the half mask. These are wiring and polarity
-observations, not an image-quality score. Black output is visibly changed by
-VAE reconstruction; exact pixel preservation must not be promised.
+Every pair matched byte for byte (MAE 0, maximum difference 0). Mask MAE
+compares the default half-mask output against the all-black-mask output.
+Peak RSS is the maximum observed across the cases in each row.
 
-Unit tests cover immutable byte ownership, invalid sizes/channels/mask values,
-nonfinite/out-of-range strength, recipe/version/device refusal, legacy request
-compatibility, engine forwarding, actual worker transport/held-start lifetime,
-cancellation/disposal and default reset. Parameter mapper and engine/worker
-bypass controls must fail these tests. No native owner source, ABI, pin,
-validation catalog or public backend requirement changes are needed. A
-versioned validation-pack contract remains tracked in
-[#1221](https://github.com/leehack/llamadart/issues/1221).
+| Checkpoint | Backend | Size | Exact RGB pairs | Mask MAE, edit / preserve | Peak RSS, Dart / CLI (GiB) |
+| --- | --- | --- | --- | --- | --- |
+| SD-Turbo | CPU | 256×256 | 12 | 41.25 / 12.57 | 2.78 / 2.20 |
+| SD-Turbo | Metal | 512×512 | 16 | 21.45 / 1.14 | 4.01 / 2.83 |
+| SD 1.5 | CPU | 256×256 | 12 | 35.39 / 3.78 | 3.61 / 3.03 |
+| SD 1.5 | Metal | 512×512 | 14 | 9.12 / 0.78 | 3.36 / 2.87 |
+
+Metal also matched with direct VAE convolution on both models, and with
+either the VAE or text encoder on CPU for SD-Turbo. Half-mask editing matched
+with DPM++ 2M SDE and Beta for SD-Turbo, and with DPM++ 2M SDE and AYS for
+SD 1.5. Default runs cancelled at sampling step 1 of 20. Text-to-image and
+edited pixels matched on reuse, and the edit matched after reload.

@@ -75,7 +75,8 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// This does not imply Diffusers or image-editing support.
   final bool supportsLocalSafetensorsSets;
 
-  /// Whether the loaded model and runtime support [ImageEditingRequest].
+  /// Whether the loaded model and runtime support [ImageEditingRequest] with
+  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal.
   /// False before load and for unqualified model, decoder, host or device
   /// recipes; ordinary text-to-image support is independent.
   final bool supportsImageEditing;
@@ -316,7 +317,7 @@ class ImageGenerationEngine
   final ImageGenerationSession _session;
   final StableDiffusionRuntimeStatus _runtime;
   final String _backendName;
-  final String _previewHost;
+  final String _host;
   final String? _previewSetupRefusal;
   final ImageGenerationSessionConfig _config;
   ImageGenerationTask? _activeTask;
@@ -330,7 +331,7 @@ class ImageGenerationEngine
     this._session,
     this._runtime,
     this._backendName,
-    this._previewHost,
+    this._host,
     this._previewSetupRefusal,
     this._config,
     this._managedLocalSet,
@@ -937,7 +938,7 @@ class ImageGenerationEngine
         controlNetRecipeVerified: controlNetRecipeVerified,
         imageEditingRecipeVerified:
             driver.operatingSystem == 'macos' &&
-            backendName == 'CPU' &&
+            (backendName == 'CPU' || _isMetal(backendName)) &&
             _isQualifiedRuntime(runtime) &&
             assignment.vaeTilingDecoderVerified &&
             !assignment.decodesWithTinyAutoencoder &&
@@ -1067,10 +1068,7 @@ class ImageGenerationEngine
       supportsCancellation: true,
       supportsLocalSafetensorsSets: _managedLocalSet,
       supportsImageEditing:
-          _config.imageEditingRecipeVerified &&
-          !_config.flashAttention &&
-          !_config.vaeDirectConvolution &&
-          _session.modelVersion == 'SD 2.x' &&
+          supportsImageEditingRecipe(_config, _session.modelVersion) &&
           switch (_session) {
             ImageEditingSession editing => editing.supportsImageEditing,
             _ => false,
@@ -1269,7 +1267,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'Sampling previews are unavailable for the detected '
         '${detected.isEmpty ? 'unknown model family' : detected} on '
-        '$_previewHost with $_backendName '
+        '$_host with $_backendName '
         '(runtime ${_runtime.version ?? 'unknown'}). '
         '$reason $imagePreviewRecipe',
       );
@@ -1287,7 +1285,12 @@ class ImageGenerationEngine
       _session.modelVersion,
     );
     validateImageVaeTilingRecipe(resolved, _config, _session.modelVersion);
-    validateImageEditingRecipe(resolved, _config, _session.modelVersion);
+    validateImageEditingRecipe(
+      resolved,
+      _config,
+      _session.modelVersion,
+      location: '$_host with $_backendName',
+    );
     validateImageControlNetRecipe(resolved, _config, _session.modelVersion);
     validateImageHiresFixRecipe(resolved, _config, _session.modelVersion);
     validateImageReferenceEditingRecipe(
@@ -1325,10 +1328,10 @@ class ImageGenerationEngine
           _ => false,
         }) {
       throw LlamaUnsupportedException(
-        'This image-generation backend does not report support for '
-        'owned RGB/mask image editing. Use the pinned stable_diffusion '
-        '$stableDiffusionReleaseTag runtime with the supported macOS CPU SD 2.x '
-        'full-VAE recipe.',
+        'Image editing is unavailable for ${_session.modelVersion} on '
+        '$_host with $_backendName. Use the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
+        'checkpoint with embedded full VAE on macOS CPU or Metal.',
       );
     }
     if (resolved.vaeTiling != null &&

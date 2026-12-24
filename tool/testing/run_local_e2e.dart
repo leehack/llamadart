@@ -1977,7 +1977,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify SD-Turbo embedded full-VAE macOS CPU RGB inputs, binary masks, strength, direct-C parity, cancellation and reset.',
+          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and Metal, with optional sd-cli parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -1989,14 +1989,20 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/image_generation_smoke.yaml',
             '-t',
             'local-only',
+            '-r',
+            'expanded',
             'test/image_editing_e2e_test.dart',
           ],
           environment: {
-            'LLAMADART_SD_TURBO_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_EDITING_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_EDITING_CLI':
+                ?context.environment['LLAMADART_IMAGE_EDITING_CLI'],
             'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
                 '${context.projectRoot}/build/image-editing',
           },
-          description: 'Bounded image-editing CPU qualification',
+          inheritStdio: true,
+          description: 'Bounded image-editing CPU and Metal qualification',
         ),
       ],
     ),
@@ -5260,17 +5266,22 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path <checkpoint> is required for image-sampling-selectors.\n',
     );
   }
+  if (scenario.name == 'image-editing' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <sd15-or-sd-turbo> is required for image-editing.\n',
+    );
+  }
   if ((scenario.name == 'image-generation-smoke' ||
           scenario.name == 'image-sampling-previews' ||
           scenario.name == 'image-seamless-textures' ||
           scenario.name == 'web-image-generation' ||
-          scenario.name == 'chat-app-web-image-generation' ||
-          scenario.name == 'image-editing') &&
+          scenario.name == 'chat-app-web-image-generation') &&
       parsed.modelPath == null) {
     return LocalE2eResult(
       64,
-      stderr:
-          '--model-path <${scenario.name == 'image-editing' ? 'sd-turbo' : 'sdxs'}.gguf> is required for ${scenario.name}.\n',
+      stderr: '--model-path <sdxs.gguf> is required for ${scenario.name}.\n',
     );
   }
   if (scenario.name == 'image-controlnet' &&

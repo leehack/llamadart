@@ -994,9 +994,119 @@ void main() {
       return worker;
     }
 
+    ImageGenerationSessionRequest edit() => ImageGenerationSessionRequest(
+      prompt: 'edit',
+      negativePrompt: '',
+      width: 64,
+      height: 64,
+      steps: 4,
+      guidanceScale: 1,
+      seed: 42,
+      count: 1,
+      sampler: ImageGenerationSampler.euler,
+      scheduler: ImageGenerationScheduler.discrete,
+      initialImage: ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3),
+      ),
+      strength: 0.5,
+    );
+
+    ImageGenerationSessionConfig editingConfig(String backend) =>
+        ImageGenerationSessionConfig(
+          files: const {'model': '/models/checkpoint.gguf'},
+          backend: backend,
+          threads: 1,
+          imageEditingRecipeVerified: true,
+          flashAttention: true,
+          vaeDirectConvolution: backend == 'cpu',
+        );
+
+    for (final family in [
+      'SD 1.x',
+      'SD 2.x',
+      'SDXL',
+      'SD3.x',
+      'Flux',
+      'Z-Image',
+      'Qwen Image',
+      'SD 1.x Inpaint',
+      'Instruct-Pix2Pix',
+    ]) {
+      for (final backend in ['cpu', 'gpu']) {
+        test('editing admission for $family on $backend', () async {
+          runtime.modelVersion = family;
+          final worker = await start(config: editingConfig(backend));
+          final supported = family == 'SD 1.x' || family == 'SD 2.x';
+          expect(worker.supportsImageEditing, supported);
+          await runtime.flush();
+          runtime.clearCalls();
+          if (supported) {
+            expect(await worker.generate(edit(), (_, _) {}), hasLength(1));
+          } else {
+            await expectLater(
+              worker.generate(edit(), (_, _) {}),
+              throwsA(
+                isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'detected family',
+                  contains(family),
+                ),
+              ),
+            );
+            await runtime.flush();
+            expect(runtime.calls('worker'), isEmpty);
+          }
+        });
+      }
+    }
+
+    test(
+      'editing refuses a refreshed family even with legacy selectors',
+      () async {
+        runtime.modelVersion = 'SD 2.x';
+        final worker = await start(
+          config: const ImageGenerationSessionConfig(
+            files: {'model': '/models/checkpoint.gguf'},
+            backend: 'cpu',
+            threads: 1,
+            imageEditingRecipeVerified: true,
+          ),
+        );
+        await runtime.flush();
+        runtime.clearCalls();
+        runtime.modelVersion = 'SDXL';
+        await expectLater(
+          worker.generate(edit(), (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'replacement family and recovery',
+              allOf(
+                contains('SDXL'),
+                contains('Load a new ImageGenerationEngine'),
+              ),
+            ),
+          ),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          containsAllInOrder([
+            'sd_dart_generate_image_v2+held',
+            'sd_get_model_version_name+held',
+            'sd_result_free+held',
+          ]),
+        );
+        expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+      },
+    );
+
     test(
       'owned image inputs survive worker transport, held cancellation and reset',
       () async {
+        runtime.modelVersion = 'SD 1.x';
         final worker = await start(
           config: const ImageGenerationSessionConfig(
             files: {'model': '/models/renamed.gguf'},

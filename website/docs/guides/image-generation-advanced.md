@@ -201,14 +201,15 @@ PNG/JPEG, applies orientation, resizes and composites alpha before submission.
 No such transformations happen implicitly.
 
 Check `(await engine.capabilities).supportsImageEditing` after loading. The
-bounded recipe requires stable-diffusion-native `v0.5.0` (upstream `da52b0f`),
-a native-detected SD 2.x single checkpoint with a header-detected embedded full
-VAE on macOS CPU, `flashAttention: false` and `vaeDirectConvolution: false`.
-Component overrides, tiny decoders, other families, platforms/devices, VAE
-tiling and circular axes throw `LlamaUnsupportedException` before generation.
-SD-Turbo is the measured artifact; other SD 2.x checkpoints matching the recipe
-are source-compatible but unmeasured. This capability does not certify every
-prompt, resolution or checkpoint's output quality.
+bounded recipe uses stable-diffusion-native `v0.5.0-1` (upstream `da52b0f`)
+with a single SD 1.x or SD 2.x checkpoint that has an embedded full VAE.
+Default `ImageModelParams()` work on macOS CPU and Metal. SD 1.5 and SD-Turbo
+are the measured checkpoints.
+
+SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, other families, inpaint and Pix2Pix
+checkpoints, tiny decoders, component overrides, mobile, Linux, Windows and
+Web throw `LlamaUnsupportedException`. Editing also refuses LoRA, VAE tiling,
+circular axes, hires fix, ControlNet, references and previews.
 
 ```dart
 final input = ImageEditingPixels.rgb(width: width, height: height, pixels: rgb);
@@ -236,7 +237,9 @@ model or guarantee exact pixel compositing.
 Inputs copy their supplied bytes and return copies from `pixels`. They remain
 owned through cancellation until the native call ends. Cancellation, concurrent
 generation and disposal use the same rules as text-to-image. Reusing a session
-for ordinary generation resets input/mask fields to native defaults.
+for ordinary generation resets input/mask fields to native defaults. Load
+a new engine when changing the checkpoint file, since editing uses the
+embedded VAE evidence recorded at load.
 Run `example/basic_app/bin/image_editing.dart` with a local full checkpoint;
 it creates a decoded RGB fixture without a codec dependency.
 

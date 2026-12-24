@@ -17,6 +17,7 @@ import '../../../support/image_model_headers.dart';
 const _checkpointUrl = 'https://models.example.com/sdxs.gguf';
 const _taesdUrl = 'https://models.example.com/taesd.safetensors';
 const _turboUrl = 'https://models.example.com/sd-turbo.gguf';
+const _sd15Url = 'https://models.example.com/sd15.safetensors';
 
 void main() {
   late void Function() restore;
@@ -44,6 +45,7 @@ void main() {
       _checkpointUrl: _padded(ImageModelHeaders.sdxsCheckpoint),
       _taesdUrl: _padded(ImageModelHeaders.taesd),
       _turboUrl: _padded(ImageModelHeaders.sdTurboCheckpoint),
+      _sd15Url: _padded(ImageModelHeaders.sd15Checkpoint()),
     },
   );
 
@@ -649,7 +651,32 @@ void main() {
       expect(next.images, hasLength(1));
     });
 
-    test('refuses image editing and hires fix like any unqualified '
+    for (final (url, family) in [(_sd15Url, 'SD 1.x'), (_turboUrl, 'SD 2.x')]) {
+      test('refuses editing a full-VAE $family checkpoint on Web', () async {
+        await useBridge(defaultBridge());
+        final engine = await loadSdxs(
+          model: ImageGenerationModel(ModelSource.url(Uri.parse(url))),
+        );
+        addTearDown(engine.dispose);
+        expect((await engine.capabilities).supportsImageEditing, isFalse);
+        await expectLater(
+          engine.generate(
+            ImageEditingRequest(
+              prompt: 'a lighthouse',
+              initialImage: ImageEditingPixels.rgb(
+                width: 64,
+                height: 64,
+                pixels: Uint8List(64 * 64 * 3),
+              ),
+            ),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(bridge.calls, isNot(contains('generateImage')));
+      });
+    }
+
+    test('refuses hires fix like any unqualified '
         'session', () async {
       final engine = await loaded();
 
