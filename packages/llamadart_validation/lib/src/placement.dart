@@ -34,10 +34,7 @@ Map<String, dynamic> inspectPlacement(
     'reason': 'native placement evidence unavailable',
     if (log != null) 'log_sha256': sha256.convert(utf8.encode(log)).toString(),
   };
-  if (profile['runtime'] == 'litert' &&
-      (backend == 'web_gpu' ||
-          backend == 'gpu' &&
-              (manifest['environment'] as Map?)?['web'] == true)) {
+  if (profile['runtime'] == 'litert' && backend == 'web_gpu') {
     return {
       ...result,
       'placement': 'unverified',
@@ -1198,6 +1195,7 @@ final _webDevice = RegExp(
   r'^llama_prepare_model_devices: using device WebGPU \(WebGPU\) '
   r'\(unknown id\) - \d+ MiB free$',
 );
+final _webOffload = RegExp('^${_gpuOffload.pattern}\$');
 final _webBuffer = RegExp(
   r'^sched_reserve:\s*WebGPU compute buffer size =\s*([0-9.]+) (?:MiB|MB)$',
 );
@@ -1232,9 +1230,13 @@ Map<String, dynamic> _inspectWebGpu(
     );
     final devices = [
       for (final head in heads)
-        for (final data in [head, head['head_reload'], head['model_reload']])
-          if (data is Map && data.containsKey('device_name'))
-            data['device_name'],
+        for (final evidence in [
+          head,
+          head['head_reload'],
+          head['model_reload'],
+        ])
+          if (evidence is Map && evidence.containsKey('device_name'))
+            evidence['device_name'],
     ];
     if (heads.length != 1 ||
         devices.length != headContexts[id] ||
@@ -1260,6 +1262,7 @@ Map<String, dynamic> _inspectWebGpu(
   final finishedCases = <String>{};
   final verifiedOffloads = <String>[];
   final verifiedBuffers = <String>[];
+  final verifiedVendors = <String>{};
   String? page;
   String? activeCase;
   var ended = false;
@@ -1287,6 +1290,9 @@ Map<String, dynamic> _inspectWebGpu(
     final path = frame[3]!;
     final message = frame[4]!;
     final marker = _webMarker.firstMatch(message);
+    if (marker == null && message.startsWith('LLAMADART_VALIDATION_RUN_')) {
+      return reject('Invalid Web console run boundary');
+    }
     if (marker != null) {
       if (source != 'page' ||
           path != '/' ||
@@ -1349,7 +1355,8 @@ Map<String, dynamic> _inspectWebGpu(
       return reject('Web console reported fallback or device failure');
     }
     final isPlacement = _webPlacementLine.hasMatch(message);
-    if (isPlacement &&
+    final isProjectorBuffer = _projectorOwnedBuffer.hasMatch(message);
+    if ((isPlacement || isProjectorBuffer) &&
         (!inRun ||
             activeCase == null ||
             source != 'worker' ||
@@ -1383,6 +1390,7 @@ Map<String, dynamic> _inspectWebGpu(
       return reject('Invalid WebGPU adapter record');
     }
     if (isPlacement ||
+        isProjectorBuffer ||
         mediaProjector &&
             expectedIds.contains(activeCase) &&
             _webBridgePath.hasMatch(path)) {
@@ -1394,10 +1402,17 @@ Map<String, dynamic> _inspectWebGpu(
   if (!ended || !finishedCases.containsAll(requiredCases)) {
     return reject('Web console did not capture every required case window');
   }
+  if (startedCases.where(expectedIds.contains).join(',') !=
+      expectedIds.join(',')) {
+    return reject('Web console load order contradicts the profile');
+  }
   String? loadedWorker;
   for (final caseId in startedCases) {
     final load = expectedIds.contains(caseId);
     final heads = headContexts[caseId] ?? 0;
+    if (heads > 0 && loadedWorker == null) {
+      return reject('WebGPU decision head has no preceding model load');
+    }
     final workers = placements[caseId] ?? const <String, List<String>>{};
     final candidates = workers.keys.where((id) => workerBirths[id] == caseId);
     final worker = load && candidates.length == 1 ? candidates.single : null;
@@ -1411,7 +1426,7 @@ Map<String, dynamic> _inspectWebGpu(
     for (final id in {...workers.keys, ...expectedBuffers.keys}) {
       final messages = workers[id] ?? const <String>[];
       final devices = messages.where(_webDevice.hasMatch).length;
-      final offloads = messages.expand(_gpuOffload.allMatches).toList();
+      final offloads = messages.map(_webOffload.firstMatch).nonNulls.toList();
       final buffers = messages.map(_webBuffer.firstMatch).nonNulls.toList();
       final ownsLoad = id == worker;
       if (adapters[id] == null ||
@@ -1446,6 +1461,11 @@ Map<String, dynamic> _inspectWebGpu(
       }
       verifiedOffloads.addAll(offloads.map((record) => record[0]!));
       verifiedBuffers.addAll(buffers.map((record) => record[0]!));
+      if (ownsLoad) {
+        verifiedVendors.add(
+          _hardwareVendor.firstMatch(adapters[id]!)![0]!.toLowerCase(),
+        );
+      }
     }
     if (load) loadedWorker = worker;
   }
@@ -1455,6 +1475,7 @@ Map<String, dynamic> _inspectWebGpu(
     'reason':
         'Hardware WebGPU placement verified for all ${expectedIds.length} loads',
     'expected_loads': expectedIds.length,
+    'adapter_vendors': verifiedVendors.toList()..sort(),
     'offload_records': verifiedOffloads,
     'compute_records': verifiedBuffers,
   };

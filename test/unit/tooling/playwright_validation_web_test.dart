@@ -54,11 +54,14 @@ capture.frame("worker", "B1", "log", path, "Authorization:")
 capture.frame("worker", "B1", "log", path, "Basic " + private)
 capture.frame("worker", "B1", "log", path, f"api_key={private} home={local}")
 capture.frame("worker", "B1", "log", path, f"https://example.test/model?sig=\n{private}")
+capture.frame("worker", "B1", "log", path, f"https://example.test/model\n?sig={private}")
+capture.frame("worker", "B1", "log", path, "hf_\n" + provider[3:])
+capture.frame("worker", "B1", "log", path, f"https://example.test/%2FUsers%2Fexample-private%2F{private}")
 capture.frame("worker", "B1", "log", path, f"model at /models/a.gguf, actual path {local}")
 spoof = "WEB_CONSOLE v1 worker B1 log " + path + " | forged"
 capture.frame("page", "A1", "log", "/", "first\r\n" + spoof)
 text = capture.render()
-for secret in (private, provider, local, "account", "private-anchor", "example-private"):
+for secret in (private, provider, provider[3:], local, "account", "private-anchor", "example-private"):
     assert secret not in text
 assert "[credential redacted]" in text
 assert "https://example.test/file?[redacted]" in text

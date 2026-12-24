@@ -412,6 +412,17 @@ launcher uses those bytes for the same placement checks as the standalone
 reporter. Missing or invalid UTF-8 captures fail; supplying a log never waives
 failed cases, missing records or runtime identity requirements.
 
+For Chrome GGUF WebGPU, run
+`dart run tool/testing/validation.dart web --bundle <web-bundle> --out <new-directory>`
+from the root. Keep the redacted `console.log` beside `events.jsonl`. The same
+reporter verifies framed browser console records against the journal's run
+and case boundaries. Each expected load must name one bundle worker with a
+hardware WebGPU adapter, positive layer offload and the expected GPU compute
+buffers. A normal worker close is recorded as lifecycle evidence. Missing
+records, software, fallback and capture errors leave placement unverified.
+LiteRT-LM Web GPU has no native placement evidence in this capture. See the
+[Chrome commands and results](../../doc/cross_platform_validation.md#chrome-webgpu-placement).
+
 The Android validation app does this itself for GGUF Vulkan profiles, and the
 iOS app for GGUF Metal profiles: it writes the run's native stderr to a
 group-readable `stderr.log` beside the journal and grades it. Android and iOS

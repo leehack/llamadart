@@ -793,16 +793,61 @@ headers, for example:
 dart tool/testing/serve_static_with_headers.dart --directory .dart_tool/validation/bundles/web --port 7367
 ```
 
-The Web host hashes each model and decision file as it streams, so a file
-larger than one browser buffer (about 2 GiB) verifies. A status other than
-200, more or fewer bytes than locked, a SHA256 mismatch or an interrupted
-stream fails preparation. The bridge then downloads the URL again itself.
-`chat-gguf-webgpu` loads every layer on WebGPU and, like
-`decision-gguf-webgpu`, runs only on the Web host and in Web bundles; other
-bundles, Firebase and GCE reject it before any build, download or
-submission. The Web host does not capture the bridge's native log, which
-goes to the browser console, so its reports cannot verify placement and do
-not qualify.
+The Web host hashes each locked model and decision file as it streams. A
+status other than 200, a size or SHA256 mismatch, or an interrupted stream
+fails preparation. The bridge can fetch the URL again. Both
+`chat-gguf-webgpu` and `decision-gguf-webgpu` run in Web bundles. Other
+bundle targets, Firebase and GCE reject them before build or submission.
+
+### Chrome WebGPU placement
+
+Use a local Google Chrome installation and Playwright with public worker
+console attribution (verified with Playwright 1.66.1). From the root:
+
+```sh
+python3 -m venv .dart_tool/playwright-python
+.dart_tool/playwright-python/bin/pip install playwright
+dart run tool/testing/validation.dart build --target web --profile decision-gguf-webgpu --out .dart_tool/validation/bundles/web-decision
+dart run tool/testing/validation.dart web --bundle .dart_tool/validation/bundles/web-decision --out .dart_tool/validation/runs/web-decision
+```
+
+The driver serves the verified bundle over loopback with isolation headers
+and uses a fresh persistent Chrome profile. `--headed` displays that browser,
+`--profile` selects a profile present in the bundle, and `--port` fixes the
+loopback port. By default the command uses the bundle's compiled profile and
+a free port. `--local-model <file>` serves bytes over loopback after comparing
+their size and SHA256 to the profile's immutable model lock. Companion
+artifacts still use their locked URLs.
+
+Keep `events.jsonl` and the redacted `console.log` together. The reporter binds
+the browser run and case windows to the journal and checks hardware adapter,
+device, positive tensor offload and compute allocation on the bundle's
+bridge worker for every required load. It records the offloaded and total
+layer counts. Decision runs also require four GPU decision-head reservations
+and matching head diagnostics. A normal worker close can occur between
+loads. Missing records, capture errors, truncation, software adapters and CPU
+fallback leave placement unverified. An interactive **Export JSONL** download
+contains the journal. The host-side console capture supplies WebGPU evidence.
+LiteRT-LM Web GPU remains unverified because its browser API exposes backend
+selection and settings without a native placement log.
+
+On 2026-12-24, Google Chrome 159.0.8154.113 on macOS arm64 reported the
+`apple` / `metal-3` adapter with bridge `v0.1.116` and llama.cpp `v1.2.0`.
+The clean decision and chat bundles started with empty Chrome profiles and
+fetched the locked artifacts from Hugging Face. The initial model loads
+populated the bridge cache and the subsequent loads hit it.
+
+| Profile | One-minute host load before / after | Load case elapsed time | WebGPU placement | Functional result |
+| --- | --- | --- | --- | --- |
+| `decision-gguf-webgpu` | 5.79 / 6.67 | `C01.load` 10.16 s, `D06.reload` 12.43 s | 29/29 layers on both loads, six positive GPU buffers | 8 PASS, qualified |
+| `chat-gguf-webgpu` | 6.46 / 12.02 | `C01.load` 14.23 s, `C09.reload` 9.62 s, `C12.recovery` 10.12 s | 2/25 layers on all three loads, three positive GPU buffers | 16 PASS, 4 NOT_RUN, unqualified |
+
+Chat left `C08.cancel`, `C08.cancel.restart`, `C08.overlap` and `C10.limit`
+NOT_RUN. The bridge's positive partial offload met the same layer-count rule
+as native non-embedding GGUF validation. The chat run repeated the same
+placement and functional result with a SHA256-verified loopback model.
+Varying host load and cold network preparation make the timing observations
+unsuitable for calibrating a load deadline.
 
 Observed on an Apple Silicon Mac in headless Chromium with WebGPU on Metal and
 the pinned bridge assets, at load averages of 7 to 57, with catalog 4 and
@@ -3614,8 +3659,8 @@ native token counters, so the profile omits `C02.unicode`
 limit and benchmark cases (`outside_litert_web_history_tools_scope`).
 `qwen3vl-gguf-webgpu` sets `engine_create_case_timeout_ms` to 180000: the
 bridge fetches both files again inside `C01.load`, which took about 70 s from
-a warm browser cache. The Web host keeps no native log, so
-`qwen3vl-gguf-webgpu` cannot verify WebGPU placement or qualify.
+a warm browser cache. A `qwen3vl-gguf-webgpu` interactive run has no worker
+console capture and leaves WebGPU placement unverified.
 `chat-litert-web-cpu` needs no placement proof, like the native CPU profiles; a
 clean bundle run that passes every case qualifies that profile in that browser
 only.
@@ -3627,9 +3672,9 @@ dart tool/testing/serve_static_with_headers.dart --directory <bundle> --port 736
 ```
 
 Open the served page in Chrome, select the profile, run the tests and use
-Export JSON. The page re-verifies the journal when the run ends. The console
-log carries `LLAMADART_VALIDATION` records up to 32 KiB, which excludes the
-manifest; the exported report carries the manifest and every case record.
+**Export JSON** or **Export JSONL**. The page re-verifies the journal when
+the run ends. The exported journal carries the manifest even when the
+manifest exceeds the 32 KiB limit for its console copy.
 Safari, Firefox, LiteRT-LM WebGPU, Web tool-result audio and other models
 require separate qualification.
 

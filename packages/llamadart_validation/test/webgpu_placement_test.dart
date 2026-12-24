@@ -100,17 +100,96 @@ Scenario decision() => Scenario('decision-gguf-webgpu', [
 ]);
 
 void main() {
+  for (final (profile, loads, layers) in [
+    ('chat-gguf-webgpu', 3, '2/25'),
+    ('decision-gguf-webgpu', 2, '29/29'),
+  ]) {
+    test('verifies the Chrome placement excerpt for $profile', () {
+      final log = File(
+        'test/fixtures/web_console/$profile.txt',
+      ).readAsStringSync();
+      const prefix = ' | LLAMADART_VALIDATION ';
+      final lines = const LineSplitter().convert(log);
+      final runId = lines
+          .singleWhere(
+            (line) => line.contains('LLAMADART_VALIDATION_RUN_START '),
+          )
+          .split(' ')
+          .last;
+      final events = [
+        for (final line in lines)
+          if (line.contains(prefix))
+            jsonDecode(line.split(prefix).last) as Map<String, dynamic>,
+      ];
+      final result = inspectPlacement(
+        {
+          'schema_version': 3,
+          'run_id': runId,
+          'environment': {'web': true},
+          'profile': jsonDecode(
+            File('assets/profiles/$profile.json').readAsStringSync(),
+          ),
+          'catalog': {'version': 31},
+        },
+        events.where((event) => event['type'] == 'case').toList(),
+        log,
+        journalEvents: events,
+      );
+      expect(result['verified'], isTrue, reason: '$result');
+      expect(
+        result['offload_records'],
+        List.filled(loads, 'load_tensors: offloaded $layers layers to GPU'),
+      );
+    });
+  }
+
   test('chat proves three WebGPU loads and reports partial offload', () {
     final run = chat();
     final placement = run.grade(run.log);
     expect(placement['verified'], isTrue, reason: '$placement');
     expect(placement['offload_records'], List.filled(3, _offload));
+    expect(placement['adapter_vendors'], ['apple']);
   });
 
   test('decision proves both model loads and four head reservations', () {
     final run = decision();
     final placement = run.grade(run.log);
     expect(placement['verified'], isTrue, reason: '$placement');
+  });
+
+  test('projector placement requires separate model and projector buffers', () {
+    final run = Scenario('qwen3vl-gguf-webgpu', [
+      'C01.load',
+      'C09.reload',
+      'C12.recovery',
+    ]);
+    final log = run.log.replaceAllMapped(
+      RegExp(
+        r'(WEB_CONSOLE v1 worker B[123] log \S+ \| )sched_reserve:.*$',
+        multiLine: true,
+      ),
+      (frame) => [
+        'llama_context: constructing llama_context',
+        'sched_reserve: reserving ...',
+        _buffer,
+        'sched_reserve: reserve took 1.00 ms',
+        'load_hparams: projector: qwen3vl_merger',
+        'mtmd_backends: using WebGPU: WebGPU backend',
+        'mtmd_context: WebGPU compute buffer size = 8.00 MiB',
+        'mtmd_context: CPU compute buffer size = 4.00 MiB',
+      ].map((line) => '${frame[1]}$line').join('\n'),
+    );
+    final placement = run.grade(log);
+    expect(placement['verified'], isTrue, reason: '$placement');
+    expect(
+      run.grade(
+        log.replaceFirst(
+          'mtmd_backends: using WebGPU: WebGPU',
+          'mtmd_backends: using CPU',
+        ),
+      )['verified'],
+      isFalse,
+    );
   });
   final controls = <String, String Function(String)>{
     'empty log': (_) => '',

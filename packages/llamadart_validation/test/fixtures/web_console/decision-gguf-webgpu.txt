@@ -1,0 +1,42 @@
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION_RUN_START app-1798120058716000
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case_start","case_id":"C01.load","sequence":0}
+WEB_WORKER_OPENED B1 /webgpu_bridge/llama_webgpu_bridge_worker.js
+WEB_WORKER_OPENED B2 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B3 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B4 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B5 /webgpu_bridge/llama_webgpu_core.js
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | architecture: metal-3 | device_id: 0 | name:  | device_desc:
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | llama_prepare_model_devices: using device WebGPU (WebGPU) (unknown id) - 4095 MiB free
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | load_tensors: offloaded 29/29 layers to GPU
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case","case_id":"C01.load","status":"PASS","sequence":1,"diagnostics":{"backend_name":"WebGPU, CPU","model_metadata":{"llamadart.webgpu.runtime_notes":"worker_start:direct;core_wasm32_active;core_pthreads:1;pthread_start:direct;thread_pool_size:4;threads_batch:4;n_batch:512;n_ubatch:512;n_seq_max:1;model_network_stream;model_response_stream;model_cache_stored;model_load_cancel_armed;model_file_released"}}}
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case_start","case_id":"D01.head","sequence":2}
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case","case_id":"D01.head","status":"PASS","sequence":3,"device_name":"WebGPU: WebGPU"}
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case_start","case_id":"D03.logits","sequence":6}
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case","case_id":"D03.logits","status":"PASS","sequence":7,"device_name":"WebGPU: WebGPU"}
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case_start","case_id":"D06.reload","sequence":12}
+WEB_CONSOLE v1 worker B1 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_WORKER_CLOSED B2 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED B3 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED B4 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED B5 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B6 /webgpu_bridge/llama_webgpu_bridge_worker.js
+WEB_WORKER_CLOSED B1 /webgpu_bridge/llama_webgpu_bridge_worker.js
+WEB_WORKER_OPENED B7 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B8 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED B9 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_OPENED BA /webgpu_bridge/llama_webgpu_core.js
+WEB_CONSOLE v1 worker B6 log /webgpu_bridge/llama_webgpu_bridge_worker.js | ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | architecture: metal-3 | device_id: 0 | name:  | device_desc:
+WEB_CONSOLE v1 worker B6 log /webgpu_bridge/llama_webgpu_bridge_worker.js | llama_prepare_model_devices: using device WebGPU (WebGPU) (unknown id) - 4095 MiB free
+WEB_CONSOLE v1 worker B6 log /webgpu_bridge/llama_webgpu_bridge_worker.js | load_tensors: offloaded 29/29 layers to GPU
+WEB_CONSOLE v1 worker B6 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_CONSOLE v1 worker B6 log /webgpu_bridge/llama_webgpu_bridge_worker.js | sched_reserve:     WebGPU compute buffer size =    24.38 MiB
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION {"type":"case","case_id":"D06.reload","status":"PASS","sequence":13,"head_reload":{"device_name":"WebGPU: WebGPU"},"model_reload":{"device_name":"WebGPU: WebGPU"},"diagnostics":{"backend_name":"WebGPU, CPU","model_metadata":{"llamadart.webgpu.runtime_notes":"worker_start:direct;core_wasm32_active;core_pthreads:1;pthread_start:direct;thread_pool_size:4;threads_batch:4;n_batch:512;n_ubatch:512;n_seq_max:1;model_cache_hit;model_cache_stream;model_response_stream;model_load_cancel_armed;model_file_released"}}}
+WEB_WORKER_CLOSED B8 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED B7 /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED BA /webgpu_bridge/llama_webgpu_core.js
+WEB_WORKER_CLOSED B9 /webgpu_bridge/llama_webgpu_core.js
+WEB_CONSOLE v1 page A1 log / | LLAMADART_VALIDATION_RUN_END app-1798120058716000
+WEB_WORKER_CLOSED B6 /webgpu_bridge/llama_webgpu_bridge_worker.js

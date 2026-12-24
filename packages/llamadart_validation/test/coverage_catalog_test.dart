@@ -174,6 +174,9 @@ void main() {
     File(
       '../../tool/testing/validation.dart',
     ).copySync('${isolated.path}/tool/testing/validation.dart');
+    File(
+      '../../tool/testing/serve_static_with_headers.dart',
+    ).copySync('${isolated.path}/tool/testing/serve_static_with_headers.dart');
     Directory('${isolated.path}/tool/testing/validation').createSync();
     for (final source in Directory(
       '../../tool/testing/validation',

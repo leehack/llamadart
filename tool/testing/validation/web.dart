@@ -83,12 +83,15 @@ Future<int> runWebValidation(
   }
   final server = await bindCoiServer(
     port: port,
-    handler: (request) =>
-        localModel != null &&
-            request.uri.path ==
-                '/_validation_model/${lockedUrl!.pathSegments.last}'
-        ? serveStaticFile(request, localModel)
-        : serveDirectory(request, bundle),
+    handler: (request) {
+      if (localModel != null &&
+          request.uri.path ==
+              '/_validation_model/${lockedUrl!.pathSegments.last}') {
+        request.response.headers.set('Access-Control-Allow-Origin', '*');
+        return serveStaticFile(request, localModel);
+      }
+      return serveDirectory(request, bundle);
+    },
   );
   try {
     out.createSync(recursive: true);
@@ -108,6 +111,12 @@ Future<int> runWebValidation(
       stderr.writeln(
         'Chrome capture failed. Inspect the redacted console.log.',
       );
+    }
+    final browserVersion = capture.stdout.toString().trim();
+    if (RegExp(
+      r'^(?:Chrome|HeadlessChrome)/[0-9.]+$',
+    ).hasMatch(browserVersion)) {
+      stdout.writeln(browserVersion);
     }
     if (!File(p.join(out.path, 'events.jsonl')).existsSync()) return 1;
     final report = await Process.run(Platform.resolvedExecutable, [

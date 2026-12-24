@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 LIMIT = 8 * 1024 * 1024
 EVENT = "LLAMADART_VALIDATION "
@@ -19,7 +19,7 @@ CREDENTIAL = re.compile(
     r"""["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s"'<>;,]+)""",
     re.IGNORECASE,
 )
-TOKEN = re.compile(r"\b(?:hf_[A-Za-z0-9]{10,}|gh[pousr]_[A-Za-z0-9_]{10,})")
+TOKEN = re.compile(r"\b(?:hf_\s*[A-Za-z0-9]{10,}|gh[pousr]_\s*[A-Za-z0-9_]{10,})")
 HOST_PATH = re.compile(
     r"""(?:/(?:Users|home|(?:private/)?tmp|(?:private/)?var/folders)/|"""
     r"""[a-z]:[\\/]Users[\\/])[^\s"'<>)]*""",
@@ -27,10 +27,15 @@ HOST_PATH = re.compile(
 )
 SPLIT_SECRET = re.compile(
     r"""(?:\b(?:Bearer|Basic)|\b(?:api[_-]?key|access[_-]?token|token|"""
-    r"""password|secret|authorization)\s*[:=]|https?://\S*[?#&=])\s*$""",
+    r"""password|secret|authorization)\s*[:=]|https?://\S*[?#&=]|"""
+    r"""hf_|gh[pousr]_)\s*$""",
     re.IGNORECASE,
 )
-SIGNED_CONTINUATION = re.compile(r"(https?://[^\s<>\x22\x27]*[?#][^\r\n]*)(?:\r\n?|\n).+", re.DOTALL)
+SIGNED_CONTINUATION = re.compile(
+    r"(https?://[^\s<>\x22\x27]+)[ \t]*[\r\n]+[ \t]*[?#].*|"
+    r"(https?://[^\s<>\x22\x27]*[?#][^\r\n]*)[\r\n]+.+",
+    re.DOTALL,
+)
 LOGIN = re.compile(
     r"(?<![\w.])" + re.escape(getpass.getuser()) + r"(?![\w.])",
     re.IGNORECASE,
@@ -42,13 +47,21 @@ def redact(text):
         try:
             uri = urlsplit(match[0])
             host = uri.netloc.rsplit("@", 1)[-1]
-            return f"{uri.scheme}://{host}{uri.path}" + (
+            decoded_path = unquote(uri.path)
+            path = (
+                "/[path redacted]"
+                if any(rule.search(decoded_path) for rule in (HOST_PATH, TOKEN, LOGIN))
+                else uri.path
+            )
+            return f"{uri.scheme}://{host}{path}" + (
                 "?[redacted]" if "?" in match[0].split("#", 1)[0] else ""
             )
         except ValueError:
             return "[URL redacted]"
 
-    text = SIGNED_CONTINUATION.sub(r"\1 [continuation redacted]", text)
+    text = SIGNED_CONTINUATION.sub(
+        lambda match: (match[1] or match[2]) + " [continuation redacted]", text
+    )
     text = URL.sub(safe_url, text)
     text = FILE_URL.sub("[file URL redacted]", text)
     text = AUTH_SCHEME.sub("[credential redacted]", text)
@@ -197,6 +210,7 @@ def run(args, capture):
         ) as context:
             page = context.pages[0]
             capture.attach(context, page)
+            phase = "setup"
             try:
                 if args.model_url:
                     uri = urlsplit(args.url)
@@ -209,13 +223,16 @@ def run(args, capture):
                             "access-control-allow-origin": origin,
                         }),
                     )
+                phase = "navigation"
                 page.goto(args.url, wait_until="domcontentloaded")
                 enable_flutter_semantics(page)
+                phase = "run"
                 page.get_by_role("button", name="Run tests", exact=True).click()
                 page.wait_for_function(
                     "window.__llamadartValidationLastRun?.finished === true",
                     timeout=900_000,
                 )
+                phase = "journal"
                 snapshot = page.evaluate("window.__llamadartValidationLastRun")
                 events = journal_events(snapshot["journal"])
                 if not events or events[0].get("type") != "manifest":
@@ -230,12 +247,13 @@ def run(args, capture):
                     "".join(f"{encode(event)}\n" for event in events), encoding="utf-8",
                 )
                 # A round trip lets Playwright deliver queued worker and page events.
+                phase = "flush"
                 version = context.new_cdp_session(page).send("Browser.getVersion")
                 product = version.get("product", "")
                 if re.fullmatch(r"(?:Chrome|HeadlessChrome)/[0-9.]+", product):
                     print(product)
             except Exception:
-                capture.error("browser_capture_failed")
+                capture.error(f"browser_capture_failed_{phase}")
             finally:
                 capture.finished = True
 
