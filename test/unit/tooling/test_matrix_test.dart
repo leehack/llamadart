@@ -1184,6 +1184,26 @@ with TemporaryDirectory() as directory:
     },
   );
 
+  test(
+    'custom sigma matrix identifies the upstream CPU and Metal parity run',
+    () {
+      final row = testMatrixRows.singleWhere(
+        (r) => r.id == 'image-custom-sigmas',
+      );
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(row.covers, contains('macOS arm64 CPU and Metal'));
+      expect(row.covers, contains('sd-cli'));
+      expect(row.command, contains('--scenario image-custom-sigmas'));
+      expect(
+        buildLocalE2eScenarios()
+            .singleWhere((s) => s.name == row.id)
+            .requiresDevice,
+        isFalse,
+      );
+    },
+  );
+
   test('LiteRT Web truncation matrix selects its local scenario', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'litert-lm-web-truncation',

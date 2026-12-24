@@ -90,6 +90,42 @@ For example, run the basic image CLI with
 `dart run bin/llamadart_image_example.dart -p "a fox" --sampler heun --scheduler beta`
 from `example/basic_app`.
 
+## Custom sigma schedules
+
+After loading a native model, check
+`(await engine.capabilities).supportsCustomSigmas`. Use
+`CustomSigmaImageGenerationRequest` to supply the exact sequence of noise
+levels. The list has 2 to 151 finite values in `[0, 100000]` and must decrease
+strictly to zero at float32 precision. Sampling takes one step per transition.
+Choose levels appropriate to the checkpoint's noise parameterization.
+Values far above the model's own range are accepted and can yield a blank or
+unusable image, as with `sd-cli`.
+
+```dart
+final request = CustomSigmaImageGenerationRequest(
+  prompt: 'a fox in winter',
+  sampler: ImageGenerationSampler.euler,
+  guidanceScale: 1,
+  sigmas: [12.0, 5.0, 1.0, 0.0],
+);
+final result = await engine.generateImage(request);
+```
+
+The example runs three steps. The basic image CLI accepts the same list as
+`--sigmas 12,5,1,0`. Qwen Image 2.1 Turbo's upstream eight-step example is
+`[1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]`.
+Qualification of that checkpoint is tracked in
+[#1070](https://github.com/leehack/llamadart/issues/1070).
+
+Custom schedules are for text-to-image generation with one sampling pass.
+The request takes no `steps`, `scheduler`, `flowShift`, editing, hires fix,
+tiling, seamless textures, previews, ControlNet, LoRA, or reference options.
+Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and other
+families outside the native allowlist throw `LlamaUnsupportedException`.
+If a checkpoint refresh switches to an excluded
+family during generation, the task fails with the same exception and the
+worker discards the images. Load a new engine when changing families.
+
 ## Attention and VAE settings
 
 Two runtime settings in `ImageModelParams` change speed and memory.

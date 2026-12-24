@@ -35,6 +35,18 @@ Map exemptionFor(String surface) {
 }
 
 void main() {
+  test('tracks custom image sigmas under #1070 and records local parity', () {
+    final exemption = exemptionFor(
+      'capability:ImageGenerationCapabilities.supportsCustomSigmas',
+    );
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1070',
+    );
+    expect(exemption['id'], 'image-custom-sigmas');
+    expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
+  });
+
   test('tracks image sampling selector capabilities under #1232', () {
     for (final name in ['supportedSamplers', 'supportedSchedulers']) {
       expect(

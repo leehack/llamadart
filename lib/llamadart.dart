@@ -108,6 +108,7 @@ export 'src/core/image/image_reference_editing_request.dart'
     show ImageReferenceEditingRecipe, ReferenceImageEditingRequest;
 export 'src/core/image/image_generation_request.dart'
     show
+        CustomSigmaImageGenerationRequest,
         ImageGenerationRequest,
         SeamlessImageGenerationRequest,
         TiledImageGenerationRequest,

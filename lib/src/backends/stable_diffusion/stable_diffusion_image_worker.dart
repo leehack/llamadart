@@ -66,6 +66,7 @@ final class StableDiffusionImageWorker
         ImageLoraSession,
         ImagePreviewSession,
         ImageSamplingSelectorsSession,
+        ImageCustomSigmasSession,
         ImageRequestCheckSession {
   /// How often a running [generate] reads the recorded progress. A cancel
   /// that arrived before the runtime started generating is applied again at
@@ -109,6 +110,11 @@ final class StableDiffusionImageWorker
   @override
   Set<ImageGenerationSampler> get supportedSamplers =>
       supportedImageSamplersForModel(modelVersion);
+
+  @override
+  bool get supportsCustomSigmas =>
+      _calls.setFloats != null &&
+      supportsImageCustomSigmasForModel(modelVersion);
 
   @override
   Set<ImageGenerationScheduler> get supportedSchedulers =>
@@ -205,6 +211,7 @@ final class StableDiffusionImageWorker
     StableDiffusionCallsResolver resolveCalls = StableDiffusionCalls.tryResolve,
     StableDiffusionProgressTimer progressTimer = Timer.periodic,
     Allocator previewAllocator = calloc,
+    Allocator generationAllocator = calloc,
     LlamaLogLevel logLevel = LlamaLogLevel.none,
   }) async {
     final calls = resolveCalls();
@@ -264,7 +271,14 @@ final class StableDiffusionImageWorker
     try {
       isolate = await Isolate.spawn(
         _workerMain,
-        (replies.sendPort, config, resolveCalls, logLevel, _logPosition),
+        (
+          replies.sendPort,
+          config,
+          resolveCalls,
+          logLevel,
+          _logPosition,
+          generationAllocator,
+        ),
         debugName: 'llamadart-image-generation',
         onExit: replies.sendPort,
         onError: replies.sendPort,
@@ -363,6 +377,13 @@ final class StableDiffusionImageWorker
     void Function(ImageGenerationPreview)? onPreview,
     void Function(void Function()?)? setPreviewPoll,
   }) async {
+    validateImageCustomSigmasCombination(request);
+    validateImageCustomSigmas(
+      request,
+      supported: supportsCustomSigmas,
+      modelVersion: modelVersion,
+      backend: 'stable_diffusion',
+    );
     validateImageSamplingSelectors(
       request,
       samplers: supportedSamplers,
@@ -951,10 +972,18 @@ void _workerMain(
     StableDiffusionCallsResolver,
     LlamaLogLevel,
     StableDiffusionLogPosition,
+    Allocator,
   )
   arguments,
 ) {
-  final (replies, config, resolveCalls, logLevel, logPosition) = arguments;
+  final (
+    replies,
+    config,
+    resolveCalls,
+    logLevel,
+    logPosition,
+    generationAllocator,
+  ) = arguments;
   final StableDiffusionCalls? resolvedCalls;
   try {
     resolvedCalls = resolveCalls();
@@ -1045,7 +1074,14 @@ void _workerMain(
       ):
         final Object reply;
         try {
-          reply = _generate(calls, context, request, log, previewRequestId);
+          reply = _generate(
+            calls,
+            context,
+            request,
+            log,
+            previewRequestId,
+            generationAllocator,
+          );
         } on LlamaException catch (error) {
           log.forward(logPosition);
           replies.send(_RequestFailure(error));
@@ -1115,6 +1151,7 @@ _Generated _generate(
   ImageGenerationSessionRequest request,
   _WorkerLog log,
   int? previewRequestId,
+  Allocator allocator,
 ) {
   return using((arena) {
     final options = calls.imageOptionsCreate();
@@ -1193,7 +1230,8 @@ _Generated _generate(
           (request.scheduler != null &&
               !imageLegacySchedulers.contains(request.scheduler));
       final isEdit = request.initialImage != null;
-      if (isEdit || checksSelectors) {
+      final hasCustomSigmas = request.sigmas != null;
+      if (isEdit || checksSelectors || hasCustomSigmas) {
         final version = _modelVersion(calls, context);
         if (isEdit && !imageEditingModelVersions.contains(version)) {
           return _Generated(
@@ -1205,6 +1243,14 @@ _Generated _generate(
           );
         }
         try {
+          if (hasCustomSigmas) {
+            validateImageCustomSigmas(
+              request,
+              supported: supportsImageCustomSigmasForModel(version),
+              modelVersion: version,
+              backend: 'stable_diffusion',
+            );
+          }
           if (checksSelectors) {
             validateImageSamplingSelectors(
               request,
@@ -1238,7 +1284,7 @@ _Generated _generate(
       if (resultOut.value != nullptr) calls.resultFree(resultOut.value);
       calls.optionsFree(options);
     }
-  });
+  }, allocator);
 }
 
 String _modelVersion(StableDiffusionCalls calls, Pointer<sd.sd_ctx_t> context) {

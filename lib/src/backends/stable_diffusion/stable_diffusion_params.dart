@@ -21,6 +21,9 @@ abstract interface class StableDiffusionOptionSink {
   /// Applies a floating-point option.
   void setFloat(String key, double value);
 
+  /// Applies an array of floating-point values.
+  void setFloats(String key, List<double> values);
+
   /// Applies a string option.
   void setString(String key, String value);
 
@@ -132,9 +135,14 @@ void applyStableDiffusionGenerationParams(
     ..setInt('seed', request.seed)
     ..setInt('batch_count', request.count)
     ..setBool('circular_x', request.circularX)
-    ..setBool('circular_y', request.circularY)
-    ..setInt('sample.steps', request.steps)
-    ..setFloat('sample.guidance.txt_cfg', request.guidanceScale);
+    ..setBool('circular_y', request.circularY);
+  final sigmas = request.sigmas;
+  if (sigmas == null) {
+    options.setInt('sample.steps', request.steps);
+  } else {
+    options.setFloats('sample.sigmas', sigmas);
+  }
+  options.setFloat('sample.guidance.txt_cfg', request.guidanceScale);
   if (request.initialImage case final image?) {
     options
       ..setImage('init_image', image)
@@ -154,11 +162,13 @@ void applyStableDiffusionGenerationParams(
   if (stableDiffusionSampleMethod(request.sampler) case final method?) {
     options.setString('sample.method', method);
   }
-  if (stableDiffusionScheduler(request.scheduler) case final scheduler?) {
-    options.setString('sample.scheduler', scheduler);
-  }
-  if (request.flowShift case final shift?) {
-    options.setFloat('sample.flow_shift', shift);
+  if (sigmas == null) {
+    if (stableDiffusionScheduler(request.scheduler) case final scheduler?) {
+      options.setString('sample.scheduler', scheduler);
+    }
+    if (request.flowShift case final shift?) {
+      options.setFloat('sample.flow_shift', shift);
+    }
   }
   if (request.hiresFix case final hires?) {
     options
@@ -272,6 +282,19 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
   @override
   void setFloat(String key, double value) =>
       _check(key, _calls.setFloat(_options, _text(key), value));
+
+  @override
+  void setFloats(String key, List<double> values) {
+    final set = _calls.setFloats;
+    if (set == null) {
+      throw LlamaUnsupportedException(
+        'The stable_diffusion runtime cannot set $key without sd_opt_set_floats.',
+      );
+    }
+    final buffer = _arena<Float>(values.length);
+    buffer.asTypedList(values.length).setAll(0, values);
+    _check(key, set(_options, _text(key), buffer, values.length));
+  }
 
   @override
   void setString(String key, String value) =>

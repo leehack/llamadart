@@ -10,6 +10,8 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:test/test.dart';
 
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
+    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_image_worker.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
@@ -41,6 +43,8 @@ ImageGenerationSessionRequest _request({
   int count = 1,
   ImageGenerationSampler? sampler,
   ImageGenerationScheduler? scheduler,
+  double? flowShift,
+  List<double>? sigmas,
   ImagePreviewOptions? preview,
   ImageVaeTiling? vaeTiling,
   bool circularX = false,
@@ -61,6 +65,8 @@ ImageGenerationSessionRequest _request({
   count: count,
   sampler: sampler,
   scheduler: scheduler,
+  flowShift: flowShift,
+  sigmas: sigmas,
   preview: preview,
   vaeTiling: vaeTiling,
   circularX: circularX,
@@ -220,6 +226,290 @@ void main() {
       }
     }
   });
+
+  test('worker advertises and enforces custom sigma families', () async {
+    for (final (family, supported) in [
+      ('SD 1.x', true),
+      ('SD 2.x', true),
+      ('SDXS (512-DS)', true),
+      ('P-H3-Image', true),
+      ('Qwen Image 2.1', true),
+      ('MiniT2I', false),
+      ('SenseNova U1.5', false),
+      ('MiniMax-H3-Image', false),
+      ('SeFi-Image', false),
+      ('PiD', false),
+      ('', false),
+    ]) {
+      final runtime = FakeStableDiffusionRuntime()..modelVersion = family;
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(worker.supportsCustomSigmas, supported, reason: family);
+      final generation = worker.generate(
+        _request(sigmas: [2, 0.1, 0]),
+        (_, _) {},
+      );
+      if (supported) {
+        expect(await generation, hasLength(1));
+      } else {
+        await expectLater(
+          generation,
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      await runtime.flush();
+      final calls = runtime.calls('worker');
+      expect(calls.contains('sd_dart_generate_image_v2+held'), supported);
+      expect(
+        calls.where((call) => call.startsWith('sd_opt_set_floats')),
+        supported
+            ? ['sd_opt_set_floats:sample.sigmas:[2.0, 0.10000000149011612, 0.0]']
+            : isEmpty,
+      );
+    }
+  });
+
+  test(
+    'worker reports no custom sigma capability without the setter',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..modelVersion = 'SD 1.x'
+        ..hideSigmaSetter();
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(worker.supportsCustomSigmas, isFalse);
+      expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+    },
+  );
+
+  test(
+    'worker refuses custom sigmas before generation without the setter',
+    () async {
+      for (final workerOnly in [false, true]) {
+        final runtime = FakeStableDiffusionRuntime()
+          ..modelVersion = 'SD 1.x'
+          ..hideSigmaSetter(workerOnly: workerOnly);
+        addTearDown(runtime.close);
+        final worker = await StableDiffusionImageWorker.start(
+          _config,
+          resolveCalls: runtime.resolver,
+        );
+        addTearDown(worker.dispose);
+        await expectLater(
+          worker.generate(_request(sigmas: [2, 0.75, 0]), (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(workerOnly ? 'sd_opt_set_floats' : 'Custom sigmas'),
+            ),
+          ),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains('sd_dart_generate_image_v2+held')),
+        );
+      }
+    },
+  );
+
+  test('worker discards output after a custom sigma family changes', () async {
+    final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SD 1.x';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    final request = _request(sigmas: [2, 0.75, 0]);
+    runtime.modelVersion = 'SD 2.x';
+    expect(await worker.generate(request, (_, _) {}), hasLength(1));
+    await runtime.flush();
+    for (final family in [
+      'SeFi-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+      'MiniMax-H3-Image',
+    ]) {
+      runtime.clearCalls();
+      runtime.modelVersion = family;
+      await expectLater(
+        worker.generate(request, (_, _) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('Custom sigmas'), contains(family)),
+          ),
+        ),
+      );
+      await runtime.flush();
+      expect(
+        runtime.calls('worker'),
+        containsAllInOrder([
+          'sd_dart_generate_image_v2+held',
+          'sd_get_model_version_name+held',
+          'sd_result_free+held',
+        ]),
+        reason: family,
+      );
+    }
+    expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+  });
+
+  test(
+    'worker refuses combinations with custom sigmas before native writes',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SD 1.x';
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      final rgb = ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3),
+      );
+      const sigmas = [2.0, 0.75, 0.0];
+      for (final (request, field) in [
+        (
+          _request(
+            sigmas: sigmas,
+            scheduler: ImageGenerationScheduler.discrete,
+          ),
+          'scheduler',
+        ),
+        (_request(sigmas: sigmas, flowShift: 2), 'flowShift'),
+        (_request(sigmas: sigmas, initialImage: rgb), 'image editing'),
+        (
+          _request(
+            sigmas: sigmas,
+            hiresFix: const ImageGenerationSessionHiresFix(
+              width: 16,
+              height: 16,
+              steps: 2,
+              denoisingStrength: 0.5,
+              upscaler: ImageHiresUpscaler.latent,
+            ),
+          ),
+          'hires fix',
+        ),
+        (
+          _request(sigmas: sigmas, vaeTiling: const ImageVaeTiling()),
+          'VAE tiling',
+        ),
+        (_request(sigmas: sigmas, circularX: true), 'seamless textures'),
+        (
+          _request(sigmas: sigmas, preview: const ImagePreviewOptions()),
+          'preview',
+        ),
+        (_request(sigmas: sigmas, controlImage: rgb), 'ControlNet'),
+        (
+          _request(
+            sigmas: sigmas,
+            loras: const [
+              ImageGenerationSessionLora(
+                id: 'style',
+                path: '/m/lora',
+                scale: 1,
+              ),
+            ],
+          ),
+          'LoRA',
+        ),
+        (_request(sigmas: sigmas, references: [rgb]), 'reference editing'),
+      ]) {
+        await expectLater(
+          worker.generate(request, (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains(field),
+            ),
+          ),
+        );
+      }
+      await expectLater(
+        worker.generate(_request(sigmas: sigmas, steps: 1), (_, _) {}),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+      await runtime.flush();
+      expect(
+        runtime.calls('worker'),
+        isNot(contains('sd_img_gen_opt_create+held')),
+      );
+    },
+  );
+
+  test(
+    'custom sigma setter status is typed and the worker can be reused',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SD 1.x';
+      addTearDown(runtime.close);
+      final allocations = calloc<Int32>(2);
+      addTearDown(() => calloc.free(allocations));
+      const sigmas = [6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0];
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+        generationAllocator: _CountingGenerationAllocator(
+          allocations.address,
+          sizeOf<Float>() * sigmas.length,
+        ),
+      );
+      addTearDown(worker.dispose);
+      final request = _request(steps: sigmas.length - 1, sigmas: sigmas);
+      for (final (status, error) in [
+        (
+          sd.sd_status_t.SD_STATUS_UNKNOWN_KEY,
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          sd.sd_status_t.SD_STATUS_UNSUPPORTED,
+          isA<LlamaUnsupportedException>(),
+        ),
+        (
+          sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT,
+          isA<LlamaInferenceException>(),
+        ),
+      ]) {
+        runtime.rejectSigmasOption = status;
+        await expectLater(worker.generate(request, (_, _) {}), throwsA(error));
+        expect(allocations[0], 0, reason: 'arena released after $status');
+      }
+      expect(allocations[1], 3);
+      runtime.rejectSigmasOption = sd.sd_status_t.SD_STATUS_OK;
+      runtime.pauseAfter = 1;
+      final generation = worker.generate(request, (_, _) {});
+      await runtime.pausedIn(generation);
+      expect(allocations[0], greaterThan(0));
+      worker.cancel();
+      runtime.resume();
+      expect(await generation, isNull);
+      expect(allocations[0], 0, reason: 'arena released after cancellation');
+      runtime.pauseAfter = -1;
+      expect(await worker.generate(request, (_, _) {}), hasLength(1));
+      expect(allocations[0], 0, reason: 'arena released after success');
+      expect(allocations[1], 5);
+      await runtime.flush();
+      expect(
+        runtime.calls('worker').where((call) => call.startsWith('sd_opt_free')),
+        hasLength(6),
+      );
+    },
+  );
 
   for (final (sampler, scheduler, refreshedFamily) in [
     (ImageGenerationSampler.dpmpp2mSde, null, 'Flux'),
@@ -3271,5 +3561,35 @@ final class _CountingPreviewAllocator implements Allocator {
   void free(Pointer<NativeType> pointer) {
     expect(live.remove(pointer.address), isTrue);
     calloc.free(pointer);
+  }
+}
+
+final class _CountingGenerationAllocator implements Allocator {
+  _CountingGenerationAllocator(this.counterAddress, this.sigmaBufferBytes);
+
+  final int counterAddress;
+  final int sigmaBufferBytes;
+  final live = <int>{};
+
+  Pointer<Int32> get counters => Pointer.fromAddress(counterAddress);
+
+  @override
+  Pointer<T> allocate<T extends NativeType>(int byteCount, {int? alignment}) {
+    final pointer = calloc.allocate<T>(byteCount, alignment: alignment);
+    live.add(pointer.address);
+    counters[0] = live.length;
+    if (byteCount == sigmaBufferBytes) {
+      counters[1]++;
+    }
+    return pointer;
+  }
+
+  @override
+  void free(Pointer<NativeType> pointer) {
+    if (!live.remove(pointer.address)) {
+      throw StateError('The arena freed an unowned pointer.');
+    }
+    calloc.free(pointer);
+    counters[0] = live.length;
   }
 }

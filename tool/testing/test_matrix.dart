@@ -934,6 +934,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     useWhen: 'Image samplers, schedulers or their native admission changes.',
   ),
   TestMatrixRow(
+    id: 'image-custom-sigmas',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Pinned SDXS, SD Turbo and SD 1.5 RGB parity against sd-cli on '
+        'macOS arm64 CPU and Metal, same-step default comparison, progress, '
+        'cancellation and reuse',
+    command:
+        'LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI=<sd-cli> '
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'image-custom-sigmas --model-path <checkpoint>',
+    useWhen:
+        'Custom sigma validation, model admission or native mapping changes.',
+  ),
+  TestMatrixRow(
     id: 'image-sampling-previews',
     tier: 'targeted',
     mode: 'local-only',

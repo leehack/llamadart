@@ -185,6 +185,7 @@ Pick targeted rows based on the touched surface:
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
 | Image upscaling API, ESRGAN admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
+| Custom sigma validation, admission or native transport | `image-custom-sigmas` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
 | Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
@@ -2526,6 +2527,13 @@ Run `image-sampling-selectors` with one pinned checkpoint at a time and
 The macOS arm64 row checks CPU and Metal RGB parity, selector effect and
 SD Turbo AYS refusal followed by a valid generation. See the
 [checkpoint hashes and commands](image_sampling_selectors.md).
+
+### Custom sigma schedules
+
+Run `image-custom-sigmas` with one pinned checkpoint at a time and
+`LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI` pointing to the patched upstream `sd-cli`.
+The macOS arm64 run checks CPU and Metal RGB parity, schedule effect,
+progress, cancellation and reuse. See [qualification](image_custom_sigmas.md).
 
 ### Sampling previews
 

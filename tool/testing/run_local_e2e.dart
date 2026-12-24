@@ -1824,6 +1824,35 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-custom-sigmas',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare native custom sigma schedules with the pinned sd-cli.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-j',
+            '1',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_custom_sigmas_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_IMAGE_CUSTOM_SIGMAS_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI':
+                ?context.environment['LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI'],
+          },
+          description: 'Image custom sigma RGB parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-sampling-previews',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5430,6 +5459,13 @@ Future<LocalE2eResult> runLocalE2e(
       64,
       stderr:
           '--model-path <checkpoint> is required for image-sampling-selectors.\n',
+    );
+  }
+  if (scenario.name == 'image-custom-sigmas' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <checkpoint> is required for image-custom-sigmas.\n',
     );
   }
   if (scenario.name == 'image-editing' && parsed.modelPath == null) {

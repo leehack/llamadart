@@ -754,10 +754,10 @@ stand-in:
 - The worker reads result tensors before freeing their result; the options own
   references to any input tensors set on them. The ControlNet registry and
   model-family queries run during the post-load settle period. After a
-  successful generation using a new sampler or scheduler, the worker reads
-  the cached family again before copying the result. A failed refresh can
-  invalidate the cache and make the getter reopen the checkpoint, so the
-  worker skips that query on failure.
+  successful generation using a new sampler, scheduler or custom sigmas,
+  the worker reads the cached family again before copying the result. A
+  failed refresh can invalidate the cache and make the getter reopen the
+  checkpoint, so the worker skips that query on failure.
 
 `StableDiffusionCalls.tryResolve` admits the published v0.5.0 library (upstream
 `da52b0f`) using its commit and the v2 wrapper exports. Context, image,

@@ -172,6 +172,7 @@ final class StableDiffusionCalls {
     required this.setBool,
     required this.setInt,
     required this.setFloat,
+    this.setFloats,
     required this.setString,
     required this.setTensor,
     required this.setTensors,
@@ -348,6 +349,9 @@ final class StableDiffusionCalls {
     'sd_dart_exit_free' => Native.addressOf<NativeFunction<_ExitFreeNative>>(
       sd.sd_dart_exit_free,
     ),
+    'sd_opt_set_floats' => Native.addressOf<NativeFunction<_SetFloatsNative>>(
+      _setFloats,
+    ),
     'sd_dart_log_enable' => Native.addressOf<NativeFunction<_LogEnableNative>>(
       sd.sd_dart_log_enable,
     ),
@@ -477,6 +481,9 @@ final class StableDiffusionCalls {
       setBool: _setBool,
       setInt: _setInt,
       setFloat: _setFloat,
+      setFloats: optional(
+        () => function<_SetFloatsNative>('sd_opt_set_floats').asFunction(),
+      ),
       setString: _setString,
       setTensor: _setTensor,
       setTensors: _setTensors,
@@ -632,6 +639,10 @@ final class StableDiffusionCalls {
 
   /// Sets a double-precision option.
   final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, double) setFloat;
+
+  /// Sets an option by copying a float32 array, when the runtime exports it.
+  final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Pointer<Float>, int)?
+  setFloats;
 
   /// Sets a string option by copying its value.
   final int Function(Pointer<sd.sd_opt_t>, Pointer<Char>, Pointer<Char>)
@@ -983,6 +994,25 @@ external int _setFloat(
   Pointer<sd.sd_opt_t> options,
   Pointer<Char> key,
   double value,
+);
+
+typedef _SetFloatsNative =
+    UnsignedInt Function(
+      Pointer<sd.sd_opt_t>,
+      Pointer<Char>,
+      Pointer<Float>,
+      Size,
+    );
+
+@Native<_SetFloatsNative>(
+  symbol: 'sd_opt_set_floats',
+  assetId: _stableDiffusionAsset,
+)
+external int _setFloats(
+  Pointer<sd.sd_opt_t> options,
+  Pointer<Char> key,
+  Pointer<Float> values,
+  int count,
 );
 
 @Native<

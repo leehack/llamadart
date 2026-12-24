@@ -194,6 +194,12 @@ final class _WebImageSession
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
+    if (request.sigmas != null) {
+      throw LlamaUnsupportedException(
+        'Custom sigmas are unavailable on Web: the WebGPU image bridge '
+        'takes no custom schedule.',
+      );
+    }
     validateImageSamplingSelectors(
       request,
       samplers: imageLegacySamplers,

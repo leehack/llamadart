@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../exceptions.dart';
 import 'image_generation_driver.dart';
 import 'image_generation_model.dart';
@@ -96,6 +98,46 @@ class ImageGenerationRequest {
     this.flowShift,
   });
 }
+
+/// Text-to-image generation with an explicit noise schedule on native.
+///
+/// Check `ImageGenerationCapabilities.supportsCustomSigmas` after load.
+/// Supply noise levels for the loaded model’s parameterization. The list
+/// must be strictly decreasing at float32 precision and end in zero.
+/// Sampling takes [sigmas] length minus one steps.
+///
+/// Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and
+/// unrecognized families throw [LlamaUnsupportedException].
+final class CustomSigmaImageGenerationRequest extends ImageGenerationRequest {
+  /// Fewest noise levels, for one sampling step.
+  static const int minLength = 2;
+
+  /// Most noise levels, including the terminal zero.
+  static const int maxLength = ImageGenerationRequest.maxSteps + 1;
+
+  /// Upper bound of a noise level accepted by the runtime.
+  static const double maxSigma = 100000;
+
+  /// An immutable copy of the requested schedule.
+  final List<double> sigmas;
+
+  /// Creates a text-to-image request with a caller-supplied schedule.
+  CustomSigmaImageGenerationRequest({
+    required super.prompt,
+    required List<double> sigmas,
+    super.negativePrompt,
+    super.width,
+    super.height,
+    super.guidanceScale,
+    super.seed,
+    super.count,
+    super.sampler,
+  }) : sigmas = List<double>.unmodifiable(sigmas);
+}
+
+/// An explicit schedule only for the opt-in request type.
+List<double>? imageRequestCustomSigmas(ImageGenerationRequest request) =>
+    request is CustomSigmaImageGenerationRequest ? request.sigmas : null;
 
 /// A request that opts into spatial VAE decode tiling.
 ///
@@ -232,8 +274,8 @@ final class SeamlessImageGenerationRequest extends ImageGenerationRequest {
 }
 
 /// Throws [LlamaImageGenerationException] naming the first invalid field of
-/// [request].
-void validateImageGenerationRequest(ImageGenerationRequest request) {
+/// [request]. Returns its custom schedule normalized to native precision.
+List<double>? validateImageGenerationRequest(ImageGenerationRequest request) {
   Never reject(String message, Object? value) =>
       throw LlamaImageGenerationException(message, value);
 
@@ -321,6 +363,51 @@ void validateImageGenerationRequest(ImageGenerationRequest request) {
       );
     }
   }
+  final sigmas = imageRequestCustomSigmas(request);
+  if (sigmas == null) return null;
+  if (steps != null || request.scheduler != null || flowShift != null) {
+    reject(
+      'Custom sigmas cannot be combined with steps, scheduler or flowShift.',
+      null,
+    );
+  }
+  return List<double>.unmodifiable(_validatedImageSigmas(sigmas));
+}
+
+Float32List _validatedImageSigmas(List<double> sigmas) {
+  const min = CustomSigmaImageGenerationRequest.minLength;
+  const max = CustomSigmaImageGenerationRequest.maxLength;
+  const maxSigma = CustomSigmaImageGenerationRequest.maxSigma;
+  if (sigmas.length < min || sigmas.length > max) {
+    throw LlamaImageGenerationException(
+      'sigmas must contain from $min to $max noise levels.',
+      sigmas.length,
+    );
+  }
+  for (final sigma in sigmas) {
+    if (!sigma.isFinite || sigma < 0 || sigma > maxSigma) {
+      throw LlamaImageGenerationException(
+        'Each sigma must be finite and from 0 to $maxSigma.',
+        sigma,
+      );
+    }
+  }
+  final rounded = Float32List.fromList(sigmas);
+  for (var index = 1; index < rounded.length; index++) {
+    if (rounded[index] >= rounded[index - 1]) {
+      throw LlamaImageGenerationException(
+        'sigmas must strictly decrease at float32 precision.',
+        index,
+      );
+    }
+  }
+  if (rounded.last != 0) {
+    throw LlamaImageGenerationException(
+      'sigmas must end in zero at float32 precision.',
+      sigmas.last,
+    );
+  }
+  return rounded;
 }
 
 /// Rejects circular generation outside the measured SDXS decoder recipe.
@@ -463,6 +550,116 @@ const _genericSamplingModelVersions = {
   'Z-Image',
   'Z-Image L2P',
 };
+
+// A family must use the supplied schedule for initializing noise and for
+// conditioning the model throughout sampling. Sampler support alone is
+// insufficient. See doc/image_custom_sigmas.md for the pinned source trace.
+const _customSigmaModelVersions = {
+  'Anima',
+  'Boogu Image',
+  'Chroma',
+  'Chroma Radiance',
+  'Ernie Image',
+  'Fibo-2.0',
+  'Flex.2',
+  'Flux',
+  'Flux Control',
+  'Flux Fill',
+  'Flux.2',
+  'Flux.2 klein',
+  'Flux.3 Image Klein',
+  'HiDream O1',
+  'Ideogram 4',
+  'Ideogram 4.6',
+  'Instruct-Pix2Pix',
+  'Iris-3B',
+  'Krea2',
+  'LLaDA-Image',
+  'Lens',
+  'Longcat-Image',
+  'MOSS-Image',
+  'Mage Flow',
+  'Ming-Image',
+  'Nucleus-Image',
+  'Ovis Image',
+  'P-H3-Image',
+  'PixArt',
+  'Qwen Image',
+  'Qwen Image 2.1',
+  'Qwen Image Layered',
+  'SD 1.x',
+  'SD 1.x Inpaint',
+  'SD 1.x Tiny UNet',
+  'SD 2.x',
+  'SD 2.x Inpaint',
+  'SD 2.x Tiny UNet',
+  'SD3.x',
+  'SDXL',
+  'SDXL (SSD1B)',
+  'SDXL (Vega)',
+  'SDXL Inpaint',
+  'SDXL Instruct-Pix2Pix',
+  'SDXS (09)',
+  'SDXS (512-DS)',
+  'Z-Image',
+  'Z-Image L2P',
+};
+
+/// Whether the pinned model applies custom sigmas to noise and sampling.
+bool supportsImageCustomSigmasForModel(String version) =>
+    _customSigmaModelVersions.contains(version);
+
+/// Refuses a custom schedule on a session that cannot honor it.
+void validateImageCustomSigmas(
+  ImageGenerationSessionRequest request, {
+  required bool supported,
+  required String modelVersion,
+  required String backend,
+}) {
+  if (request.sigmas == null || supported) return;
+  final family = modelVersion.isEmpty ? 'unknown model family' : modelVersion;
+  throw LlamaUnsupportedException(
+    'Custom sigmas are unavailable for $family on $backend.',
+  );
+}
+
+/// Checks the resolved request before native options are written.
+void validateImageCustomSigmasCombination(
+  ImageGenerationSessionRequest request,
+) {
+  final sigmas = request.sigmas;
+  if (sigmas == null) return;
+  final incompatible = switch (request) {
+    ImageGenerationSessionRequest(scheduler: _?) => 'scheduler',
+    ImageGenerationSessionRequest(flowShift: _?) => 'flowShift',
+    ImageGenerationSessionRequest(initialImage: _?) ||
+    ImageGenerationSessionRequest(mask: _?) ||
+    ImageGenerationSessionRequest(strength: _?) => 'image editing',
+    ImageGenerationSessionRequest(hiresFix: _?) => 'hires fix',
+    ImageGenerationSessionRequest(vaeTiling: _?) => 'VAE tiling',
+    ImageGenerationSessionRequest(circularX: true) ||
+    ImageGenerationSessionRequest(circularY: true) => 'seamless textures',
+    ImageGenerationSessionRequest(preview: _?) => 'sampling previews',
+    ImageGenerationSessionRequest(controlImage: _?) ||
+    ImageGenerationSessionRequest(controlStrength: _?) => 'ControlNet',
+    ImageGenerationSessionRequest(loras: [_, ...]) => 'LoRA',
+    ImageGenerationSessionRequest(references: _?) ||
+    ImageGenerationSessionRequest(referenceRecipe: _?) => 'reference editing',
+    _ => null,
+  };
+  if (incompatible != null) {
+    throw LlamaUnsupportedException(
+      'Custom sigmas cannot be combined with $incompatible.',
+    );
+  }
+  _validatedImageSigmas(sigmas);
+  if (request.steps != sigmas.length - 1) {
+    throw LlamaImageGenerationException(
+      'Custom sigmas determine the number of sampling steps.',
+      request.steps,
+    );
+  }
+}
 
 /// Selectors the pinned native runtime honors for the reported model name.
 Set<ImageGenerationSampler> supportedImageSamplersForModel(String version) {

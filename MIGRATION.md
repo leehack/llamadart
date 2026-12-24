@@ -4,6 +4,9 @@ This document covers the major breaking upgrade paths.
 
 ## Unreleased: Image sampling selectors
 
+- Fakes that implement `ImageGenerationCapabilities` must provide
+  `supportsCustomSigmas`. Return `false` unless the test covers a session
+  that supports custom schedules.
 - Add `dpmpp2mSde`, `heun`, and `resMultistep` arms to exhaustive switches on
   `ImageGenerationSampler`. Add `ays` and `beta` arms to exhaustive switches
   on `ImageGenerationScheduler`.
