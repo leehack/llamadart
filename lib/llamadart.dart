@@ -114,6 +114,12 @@ export 'src/core/image/image_generation_request.dart'
         TiledImageGenerationRequest,
         ImageVaeTiling;
 
+export 'src/core/image/image_upscale_events.dart';
+export 'src/core/image/image_upscale_request.dart'
+    show ImageUpscalePixels, ImageUpscaleRequest;
+export 'src/core/image/image_upscaler_engine.dart';
+export 'src/core/image/image_upscaler_model.dart';
+
 // Decision models
 export 'src/core/decision/decision_engine.dart'
     show

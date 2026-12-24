@@ -504,6 +504,78 @@ external int sd_dart_progress_read(
 );
 
 @ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_upscaler_t>,
+    ffi.Pointer<sd_upscale_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_dart_upscale_v1')
+external int _sd_dart_upscale_v1(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  ffi.Pointer<sd_upscale_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+);
+
+sd_status_t sd_dart_upscale_v1(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  ffi.Pointer<sd_upscale_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_upscale_v1(upscaler, options, result_out),
+  );
+}
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<sd_upscaler_t>)>()
+external void sd_dart_upscaler_cancel_v1(ffi.Pointer<sd_upscaler_t> upscaler);
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_upscaler_opt_t>,
+    ffi.Pointer<ffi.Pointer<sd_upscaler_t>>,
+  )
+>(symbol: 'sd_dart_upscaler_create_v1')
+external int _sd_dart_upscaler_create_v1(
+  ffi.Pointer<sd_upscaler_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_upscaler_t>> upscaler_out,
+);
+
+sd_status_t sd_dart_upscaler_create_v1(
+  ffi.Pointer<sd_upscaler_opt_t> options,
+  ffi.Pointer<ffi.Pointer<sd_upscaler_t>> upscaler_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_upscaler_create_v1(options, upscaler_out),
+  );
+}
+
+@ffi.Native<
+  ffi.Bool Function(
+    ffi.Pointer<sd_upscaler_t>,
+    ffi.Pointer<sd_dart_upscaler_info_t>,
+  )
+>()
+external bool sd_dart_upscaler_info_v1(
+  ffi.Pointer<sd_upscaler_t> upscaler,
+  ffi.Pointer<sd_dart_upscaler_info_t> out,
+);
+
+@ffi.Native<
+  ffi.Size Function(
+    ffi.Uint64,
+    ffi.Pointer<sd_dart_upscaler_progress_t>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint64>,
+  )
+>(isLeaf: true)
+external int sd_dart_upscaler_progress_read_v1(
+  int after,
+  ffi.Pointer<sd_dart_upscaler_progress_t> reports,
+  int capacity,
+  ffi.Pointer<ffi.Uint64> latest,
+);
+
+@ffi.Native<
   ffi.Bool Function(
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Size>,
@@ -1780,6 +1852,43 @@ final class sd_dart_progress_t extends ffi.Struct {
     ..ref.step = step
     ..ref.steps = steps
     ..ref.time = time;
+}
+
+final class sd_dart_upscaler_info_t extends ffi.Struct {
+  @ffi.Uint64()
+  external int id;
+
+  @ffi.Int32()
+  external int scale;
+
+  @ffi.Array.multi([32])
+  external ffi.Array<ffi.Char> architecture;
+}
+
+final class sd_dart_upscaler_progress_t extends ffi.Struct {
+  @ffi.Uint64()
+  external int sequence;
+
+  @ffi.Uint64()
+  external int upscaler_id;
+
+  @ffi.Int32()
+  external int completed;
+
+  @ffi.Int32()
+  external int total;
+
+  static ffi.Pointer<sd_dart_upscaler_progress_t> $allocate(
+    ffi.Allocator $allocator, {
+    required int sequence,
+    required int upscaler_id,
+    required int completed,
+    required int total,
+  }) => $allocator<sd_dart_upscaler_progress_t>()
+    ..ref.sequence = sequence
+    ..ref.upscaler_id = upscaler_id
+    ..ref.completed = completed
+    ..ref.total = total;
 }
 
 final class sd_dgl_ctx_t extends ffi.Opaque {}

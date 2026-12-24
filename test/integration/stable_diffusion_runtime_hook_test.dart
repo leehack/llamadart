@@ -28,6 +28,7 @@ void main() {
       isA<String>().having((v) => v, 'version', isNotEmpty),
     );
     expect(status['commit'], 'da52b0f');
+    expect(status['supportsUpscalerV1'], isTrue);
     expect(status['abi'], {
       'steps': 0,
       'flowShift': 4,
@@ -60,6 +61,7 @@ void main() {
       final status = await _probeConsumer(runtimes: runtimes);
 
       expect(status['available'], isFalse, reason: '$runtimes');
+      expect(status['supportsUpscalerV1'], isFalse, reason: '$runtimes');
       expect(
         status['reason'],
         contains('stable_diffusion runtime is not bundled'),
@@ -111,6 +113,7 @@ void main() {
     'available': status.isAvailable,
     'version': status.version,
     'commit': status.commit,
+    'supportsUpscalerV1': status.supportsUpscalerV1,
     'devices': [for (final d in status.devices) '${d.name}\t${d.description}'],
     'reason': status.unavailableReason?.message,
     'abi': status.isAvailable

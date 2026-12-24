@@ -297,6 +297,39 @@ void main() {
       );
     });
 
+    test('only upscaler opts in to hiding absolute paths and URLs', () {
+      final upscalerRedact = stableDiffusionPathRedactor({
+        'upscaler': 'weight/weight-file.pth',
+      }, hideAbsolutePaths: true);
+      for (final line in [
+        'MTL0: available weight/compute budget',
+        'INT8 tensorwise/convrot is not supported',
+        'loading weights/another-model.pth',
+        'refused another-model.pth',
+      ]) {
+        expect(redact(line), line);
+        expect(upscalerRedact(line), line);
+      }
+      expect(
+        upscalerRedact('loading weight/weight-file.pth'),
+        'loading <upscaler file>',
+      );
+      for (final path in [
+        '/elsewhere/another model.pth',
+        '~/weights/another.safetensors',
+        '~guest/another.safetensors',
+        r'\\share\another.safetensors',
+        r'C:\models\another model.gguf',
+        'https://example.test/model.pth?token=value',
+      ]) {
+        expect(redact("reading '$path'"), "reading '$path'");
+        expect(
+          upscalerRedact("reading '$path'"),
+          '<native diagnostic with an unrecognized path>',
+        );
+      }
+    });
+
     test('leaves a text without those paths alone', () {
       expect(
         redact("get sd version from file failed: ''"),

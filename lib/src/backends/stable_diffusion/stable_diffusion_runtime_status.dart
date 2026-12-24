@@ -1,5 +1,15 @@
 import '../../core/exceptions.dart';
 
+/// The first owner release with the guarded upscaler API.
+const stableDiffusionUpscalerRelease = 'v0.5.0-2';
+
+/// Refusal when the runtime lacks the complete upscaler API.
+LlamaUnsupportedException
+stableDiffusionUpscalerUnsupported() => LlamaUnsupportedException(
+  'Image upscaling requires stable-diffusion-native '
+  '$stableDiffusionUpscalerRelease or later with all five v1 upscaler exports.',
+);
+
 /// A ggml backend device reported by the stable_diffusion runtime.
 final class StableDiffusionDevice {
   /// Device name, as accepted by stable-diffusion.cpp backend assignment.
@@ -55,6 +65,9 @@ final class StableDiffusionRuntimeStatus {
   /// The runtime guards AYS against unsupported model families.
   final bool supportsAysSchedulerGuardV1;
 
+  /// Whether the runtime meets the guarded upscaler release and ABI floor.
+  final bool supportsUpscalerV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -67,6 +80,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsFullVaeDecodeOnWeb = false,
     this.supportsSamplingPreviewsV1 = false,
     this.supportsAysSchedulerGuardV1 = false,
+    this.supportsUpscalerV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -82,7 +96,8 @@ final class StableDiffusionRuntimeStatus {
       supportsRequiredLorasV1 = false,
       supportsFullVaeDecodeOnWeb = false,
       supportsSamplingPreviewsV1 = false,
-      supportsAysSchedulerGuardV1 = false;
+      supportsAysSchedulerGuardV1 = false,
+      supportsUpscalerV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

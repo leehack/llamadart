@@ -31,6 +31,7 @@
         "guides/speech-to-text",
         "guides/text-to-speech",
         "guides/image-generation",
+        "guides/image-upscaling",
         "guides/image-generation-settings",
         "guides/image-generation-memory-and-limits",
         "guides/image-generation-advanced",

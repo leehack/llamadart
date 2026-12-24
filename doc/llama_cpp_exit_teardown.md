@@ -776,6 +776,23 @@ bindings (`ffigen_stable_diffusion.yaml`): none is safe from an isolate that
 can be killed. `sd_dart_exit_set_wait_ms` is bound and not called; the
 runtime's default waits apply.
 
+The upscaler worker owns a separate context created by
+`sd_dart_upscaler_create_v1`. It holds `sd_dart_exit_free` in
+`IsolateShutdownReleases` and removes the caller's cancel pointer before
+asking the worker to free it and exit. `sd_dart_upscale_v1` participates in
+the 15-second work wait. Cancellation uses `sd_dart_upscaler_cancel_v1`
+every 50 ms until the reply, since a cancellation before the native call
+starts can be ignored. Tiles and repeat boundaries are cancellation points.
+The progress ring is separate from generation and filtered by upscaler ID.
+After each successful upscale, the worker verifies the model family and
+scale through the registry-only `sd_dart_upscaler_info_v1` before copying
+the result.
+
+Metal failure detection covers the whole native library. A failure during
+one upscale can invalidate overlapping image generation, and a generation
+failure can invalidate an overlapping upscale. Dispose and reload a session
+when it reports a backend failure.
+
 ### What teardown waits for
 
 - With no call in flight it frees the tracked contexts at once.
@@ -921,7 +938,8 @@ reads them:
   increase since the last read is logged as one warning.
 - Texts are decoded leniently and file paths are replaced by roles
   (`stableDiffusionPathRedactor`), in forwarded records and in the reason of
-  a failed load.
+  a failed load. The upscaler also suppresses records with unrecognized
+  absolute paths, home paths or URLs from the shared recorder.
 
 A C `exit()` while an isolate executes Dart code, rather than waiting in its
 event loop or inside a native call, aborts in the Dart VM
