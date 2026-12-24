@@ -341,6 +341,15 @@ abstract interface class ImageLoraSession {
   bool get supportsLoras;
 }
 
+/// Sampling selectors recognized for the loaded model and runtime.
+abstract interface class ImageSamplingSelectorsSession {
+  /// Sampling methods recognized for the current model.
+  Set<ImageGenerationSampler> get supportedSamplers;
+
+  /// Noise schedules recognized for the current model.
+  Set<ImageGenerationScheduler> get supportedSchedulers;
+}
+
 /// Optional capability of a loaded session for sampling previews.
 abstract interface class ImagePreviewSession {
   /// Whether the model and runtime support the sampling preview recipe.

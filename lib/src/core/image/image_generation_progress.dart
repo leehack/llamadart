@@ -37,6 +37,8 @@ final class ImageGenerationProgressTracker {
   /// Sampling passes per image: 2 with a hires fix, otherwise 1.
   final int passCount;
 
+  final bool _allowShortenedSchedule;
+  int? _firstPassSteps;
   int _completedImages = 0;
   int _pass = 0;
   int? _refineSteps;
@@ -46,7 +48,8 @@ final class ImageGenerationProgressTracker {
     required this.steps,
     required this.imageCount,
     this.passCount = 1,
-  });
+    bool allowShortenedSchedule = false,
+  }) : _allowShortenedSchedule = allowShortenedSchedule;
 
   /// The event emitted when generation starts.
   ImageGenerationProgressEvent start() =>
@@ -55,7 +58,19 @@ final class ImageGenerationProgressTracker {
   /// The events one native `(step, total)` callback maps to.
   List<ImageGenerationProgressEvent> onNativeProgress(int step, int total) {
     final allSampled = _pass == passCount - 1 && _completedImages >= imageCount;
-    final steps = _pass == 0 ? this.steps : _refineSteps ??= total;
+    // Beta can round two timesteps to the same value at 139–150 steps.
+    if (_pass == 0 &&
+        _firstPassSteps == null &&
+        step == 0 &&
+        (total == this.steps ||
+            (_allowShortenedSchedule &&
+                this.steps >= 139 &&
+                total == this.steps - 1))) {
+      _firstPassSteps = total;
+    }
+    final steps = _pass == 0
+        ? _firstPassSteps ?? this.steps
+        : _refineSteps ??= total;
     if (total != steps || step < 0 || step > steps || allSampled) {
       return [
         _event(

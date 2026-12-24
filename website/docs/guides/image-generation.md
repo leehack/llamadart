@@ -91,6 +91,9 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   throw `LlamaUnsupportedException`.
 - `ImageGenerationRequest.flowShift` throws `LlamaUnsupportedException` from
   `generate`, before the task starts: the bridge takes no flow shift.
+- The bridge supports the four original samplers and four original schedulers.
+  Requests for `dpmpp2mSde`, `heun`, `resMultistep`, `ays`, or `beta` throw
+  `LlamaUnsupportedException` before starting the task.
 - One bridge serves the page, so a second `ImageGenerationEngine` load while
   another model is loaded throws `LlamaStateException`. `dispose` terminates
   the worker.

@@ -2275,6 +2275,116 @@ void main() {
     expect(records.where((r) => r.level == LlamaLogLevel.warn), isEmpty);
   });
 
+  test(
+    'legacy sessions retain selectors and refuse new ones before dispatch',
+    () async {
+      final runtime = await ImageGenerationEngine.checkRuntime();
+      expect(runtime.supportedSamplers, isEmpty);
+      expect(runtime.supportedSchedulers, isEmpty);
+      driver.sessionOverride = _LegacySession(driver.session);
+      final engine = await load(_sdxs());
+      final capabilities = await engine.capabilities;
+      expect(capabilities.supportedSamplers, {
+        ImageGenerationSampler.euler,
+        ImageGenerationSampler.eulerAncestral,
+        ImageGenerationSampler.dpmpp2m,
+        ImageGenerationSampler.lcm,
+      });
+      expect(capabilities.supportedSchedulers, {
+        ImageGenerationScheduler.discrete,
+        ImageGenerationScheduler.karras,
+        ImageGenerationScheduler.sgmUniform,
+        ImageGenerationScheduler.simple,
+      });
+      await expectLater(
+        engine.generate(
+          const ImageGenerationRequest(
+            prompt: 'p',
+            sampler: ImageGenerationSampler.dpmpp2mSde,
+          ),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(driver.session.requests, isEmpty);
+      await engine.dispose();
+      expect((await engine.capabilities).supportedSamplers, isEmpty);
+      expect((await engine.capabilities).supportedSchedulers, isEmpty);
+    },
+  );
+
+  for (final (scheduler, expectedPhase) in [
+    (ImageGenerationScheduler.beta, ImageGenerationPhase.sampling),
+    (ImageGenerationScheduler.discrete, ImageGenerationPhase.loading),
+  ]) {
+    test('classifies shortened progress with ${scheduler.name}', () async {
+      driver.session
+        ..supportedSchedulers = {ImageGenerationScheduler.beta}
+        ..reportedSamplingSteps = 139;
+      final engine = await load(_sdxs());
+      final task = await engine.generate(
+        ImageGenerationRequest(prompt: 'p', steps: 140, scheduler: scheduler),
+      );
+      final progress = (await task.events.toList())
+          .whereType<ImageGenerationProgressEvent>()
+          .where((event) => event.steps == 139);
+      expect(progress, hasLength(140));
+      expect(progress.map((event) => event.phase).toSet(), {expectedPhase});
+      expect((await task.result).images, hasLength(1));
+    });
+  }
+
+  test(
+    'loaded selector reports require the AYS guard and model family',
+    () async {
+      for (final (family, guard, supportsAys) in [
+        ('SD 1.x', true, true),
+        ('SD 1.x', false, false),
+        ('SD 2.x', true, false),
+      ]) {
+        driver.status = StableDiffusionRuntimeStatus.available(
+          commit: 'da52b0f',
+          version: '0.5.0',
+          devices: const [
+            StableDiffusionDevice(name: 'CPU', description: 'CPU'),
+          ],
+          supportsAysSchedulerGuardV1: guard,
+        );
+        driver.session = _FakeSession()
+          ..modelVersion = family
+          ..supportedSamplers = {ImageGenerationSampler.heun}
+          ..supportedSchedulers = {ImageGenerationScheduler.ays};
+        final engine = await load(_sdxs());
+        final caps = await engine.capabilities;
+        expect(caps.supportedSamplers, {ImageGenerationSampler.heun});
+        expect(
+          caps.supportedSchedulers,
+          supportsAys ? {ImageGenerationScheduler.ays} : isEmpty,
+        );
+        expect(() => caps.supportedSamplers.clear(), throwsUnsupportedError);
+        const request = ImageGenerationRequest(
+          prompt: 'p',
+          steps: 1,
+          sampler: ImageGenerationSampler.heun,
+          scheduler: ImageGenerationScheduler.ays,
+        );
+        if (supportsAys) {
+          await engine.generateImage(request);
+          expect(
+            driver.session.requests.single.scheduler,
+            ImageGenerationScheduler.ays,
+          );
+        } else {
+          await expectLater(
+            engine.generate(request),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.session.requests, isEmpty);
+        }
+        await engine.dispose();
+      }
+    },
+  );
+
   group('checkRuntime', () {
     test('reports the devices and the device auto would pick, probing in '
         'the background', () async {
@@ -5977,7 +6087,13 @@ final class _FakeSession
         ImageHiresFixSession,
         ImageReferenceEditingSession,
         ImageLoraSession,
+        ImageSamplingSelectorsSession,
         ImagePreviewSession {
+  @override
+  Set<ImageGenerationSampler> supportedSamplers = const {};
+  @override
+  Set<ImageGenerationScheduler> supportedSchedulers = const {};
+
   @override
   bool supportsSamplingPreviews = true;
   void Function()? pollPreview;
@@ -6046,6 +6162,7 @@ final class _FakeSession
   bool _generating = false;
   int cancelCalls = 0;
   int stepsRun = 0;
+  int? reportedSamplingSteps;
   int disposeCalls = 0;
   bool disposed = false;
   bool disposedAfterGenerate = false;
@@ -6072,7 +6189,10 @@ final class _FakeSession
         throw failure;
       }
       final hires = ignoreHires ? null : request.hiresFix;
-      for (final steps in [request.steps, ?hires?.steps]) {
+      for (final steps in [
+        reportedSamplingSteps ?? request.steps,
+        ?hires?.steps,
+      ]) {
         for (var image = 0; image < request.count; image++) {
           onProgress(0, steps);
           for (var step = 1; step <= steps; step++) {
