@@ -6,6 +6,41 @@ ImageCliOptions _parse(List<String> arguments) =>
     parseImageCliOptions(createImageArgParser().parse(arguments));
 
 void main() {
+  test('custom sigmas replace the preset schedule but retain its sampler', () {
+    final request =
+        _parse([
+              '-p',
+              'a fox',
+              '--preset',
+              'sdxl-lightning',
+              '--sigmas',
+              '2, 0.75, 0',
+            ]).request
+            as CustomSigmaImageGenerationRequest;
+    expect(request.sigmas, [2.0, 0.75, 0.0]);
+    expect(request.sampler, ImageGenerationSampler.euler);
+    expect(
+      (request.steps, request.scheduler, request.flowShift),
+      (null, null, null),
+    );
+  });
+
+  test('refuses malformed sigmas and conflicting flags', () {
+    for (final arguments in [
+      ['--sigmas', 'one,0'],
+      ['--sigmas', '1,0', '--steps', '1'],
+      ['--sigmas', '1,0', '--scheduler', 'discrete'],
+      ['--sigmas', '1,0', '--flow-shift', '1'],
+      ['--sigmas', '1,0', '--vae-tile', '256'],
+      ['--sigmas', '1,0', '--vae-tile-overlap', '0.25'],
+    ]) {
+      expect(
+        () => _parse(['-p', 'a fox', ...arguments]),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('overrides sampling selectors by their Dart names', () {
     final request = _parse([
       '-p',

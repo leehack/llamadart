@@ -106,6 +106,7 @@ const _appNames = <String>{
   'ImageGenerationPreview',
   'ImageGenerationProgressEvent',
   'ImageGenerationRequest',
+  'CustomSigmaImageGenerationRequest',
   'PreviewImageGenerationRequest',
   'SeamlessImageGenerationRequest',
   'ImageGenerationResult',

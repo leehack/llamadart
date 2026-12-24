@@ -140,6 +140,9 @@ final class ImageGenerationSessionRequest {
   /// Flow shift, or `null` for the runtime default.
   final double? flowShift;
 
+  /// Custom noise levels, or `null` to generate a schedule.
+  final List<double>? sigmas;
+
   /// VAE decode tiling, or `null` to decode the whole image at once.
   final ImageVaeTiling? vaeTiling;
 
@@ -194,6 +197,7 @@ final class ImageGenerationSessionRequest {
     this.sampler,
     this.scheduler,
     this.flowShift,
+    this.sigmas,
     this.preview,
     this.vaeTiling,
     this.circularX = false,
@@ -298,6 +302,12 @@ enum ImageGenerationComputeDevice {
 abstract interface class ImageVaeTilingSession {
   /// Whether this session can honor tiling for its loaded recipe and runtime.
   bool get supportsVaeTiling;
+}
+
+/// Optional support for a caller-supplied sigma schedule.
+abstract interface class ImageCustomSigmasSession {
+  /// Whether the loaded model and runtime honor custom sigmas.
+  bool get supportsCustomSigmas;
 }
 
 /// Optional active-session capability for the bounded image-editing recipe.

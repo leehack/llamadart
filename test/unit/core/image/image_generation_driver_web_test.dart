@@ -466,6 +466,27 @@ void main() {
       },
     );
 
+    test('refuses custom sigmas before calling the bridge', () async {
+      const request = ImageGenerationSessionRequest(
+        prompt: 'p',
+        negativePrompt: '',
+        width: 8,
+        height: 8,
+        steps: 1,
+        guidanceScale: 1,
+        seed: 1,
+        count: 1,
+        sigmas: [1, 0],
+      );
+      final unsupported = throwsA(isA<LlamaUnsupportedException>());
+      expect(
+        () => (session as ImageRequestCheckSession).checkRequest(request),
+        unsupported,
+      );
+      await expectLater(session.generate(request, (_, _) {}), unsupported);
+      expect(bridge.calls, isNot(contains('generateImage')));
+    });
+
     test('refuses a preview request before calling the bridge', () {
       expect(
         () => (session as ImageRequestCheckSession).checkRequest(

@@ -76,6 +76,10 @@ void main() {
       'Future family',
       '',
     };
+    expect(
+      {...families, 'SVD', 'ESRGAN'}.where(supportsImageCustomSigmasForModel),
+      unorderedEquals(genericSamplers),
+    );
     for (final (sampler, expected) in [
       (ImageGenerationSampler.dpmpp2mSde, sde),
       (ImageGenerationSampler.heun, genericSamplers),
@@ -181,6 +185,55 @@ void main() {
       }
     },
   );
+
+  test('custom sigmas are immutable and leave other schedules unset', () {
+    final supplied = [2.0, 0.75, 0.0];
+    final request = CustomSigmaImageGenerationRequest(
+      prompt: 'a fox',
+      sigmas: supplied,
+    );
+    supplied[0] = 3;
+    expect(request.sigmas, [2.0, 0.75, 0.0]);
+    expect(() => request.sigmas[0] = 3, throwsUnsupportedError);
+    expect(
+      (request.steps, request.scheduler, request.flowShift),
+      (null, null, null),
+    );
+    validateImageGenerationRequest(request);
+  });
+
+  test('custom sigma limits apply before and after rounding to float32', () {
+    for (final invalid in [
+      <double>[],
+      [0.0],
+      List<double>.generate(152, (index) => 151.0 - index),
+      [1.0, 0.1],
+      [1.0, -1e-46, 0.0],
+      [double.nan, 0.0],
+      [double.infinity, 0.0],
+      [100000.00001, 0.0],
+      [1.0, 1.0, 0.0],
+      [0.5, 1.0, 0.0],
+      [1.0, 0.99999999, 0.0],
+      [1.0, 1e-46, 0.0],
+    ]) {
+      expect(
+        () => validateImageGenerationRequest(
+          CustomSigmaImageGenerationRequest(prompt: 'a fox', sigmas: invalid),
+        ),
+        throwsA(isA<LlamaImageGenerationException>()),
+        reason: '$invalid',
+      );
+    }
+    for (final valid in [
+      [100000.0, 0.0],
+      List<double>.generate(151, (index) => 150.0 - index),
+    ]) {
+      validateImageGenerationRequest(
+        CustomSigmaImageGenerationRequest(prompt: 'a fox', sigmas: valid),
+      );
+    }
+  });
 
   test('dedicated circular request preserves ordinary defaults', () {
     const request = SeamlessImageGenerationRequest(prompt: 'stone');

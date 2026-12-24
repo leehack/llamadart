@@ -99,6 +99,7 @@ void main() {
       final engine = await loadSdxs();
       addTearDown(engine.dispose);
       final caps = await engine.capabilities;
+      expect(caps.supportsCustomSigmas, isFalse);
       expect(caps.supportedSamplers, {
         ImageGenerationSampler.euler,
         ImageGenerationSampler.eulerAncestral,
@@ -119,6 +120,19 @@ void main() {
           ),
         ),
         throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(bridge.calls, isNot(contains('generateImage')));
+      await expectLater(
+        engine.generate(
+          CustomSigmaImageGenerationRequest(prompt: 'p', sigmas: [1, 0]),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('WebGPU image bridge'),
+          ),
+        ),
       );
       expect(bridge.calls, isNot(contains('generateImage')));
     },

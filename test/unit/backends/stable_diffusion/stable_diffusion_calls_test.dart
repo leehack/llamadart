@@ -128,6 +128,7 @@ void main() {
         ..._previewSymbols,
         'sd_dart_ctx_create_intrinsic_tiny_v2',
         'sd_dart_generate_image_required_loras_v2',
+        'sd_opt_set_floats',
       ]),
     );
     expect(StableDiffusionCalls.wrapperSymbols, unorderedEquals(_symbols));
@@ -142,6 +143,19 @@ void main() {
         isNull,
         reason: missing,
       );
+    }
+  });
+
+  test('custom sigmas depend on the optional float-array setter', () {
+    for (final available in [true, false]) {
+      final calls = resolveFakeStableDiffusionExports((name) {
+        if (name == 'sd_opt_set_floats' && !available) {
+          throw ArgumentError.value(name);
+        }
+        return Pointer.fromAddress(0x1000);
+      });
+      expect(calls, isNotNull);
+      expect(calls!.setFloats != null, available);
     }
   });
 

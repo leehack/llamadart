@@ -93,6 +93,12 @@ with `LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the pinned
 `sd-cli` on macOS arm64 CPU and Metal. SD Turbo refused AYS. Further model
 and platform qualification is tracked in [#1232](https://github.com/leehack/llamadart/issues/1232).
 
+[Custom sigma schedules](../guides/image-generation-settings#custom-sigma-schedules)
+are available for native text-to-image on eligible model families. Check
+`supportsCustomSigmas` after load. Web, SeFi-Image, PiD, and unknown families
+throw `LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the
+pinned `sd-cli` on macOS arm64 CPU and Metal.
+
 [Sampling previews](../guides/image-generation-advanced#sampling-previews)
 require SD Turbo or SDXS on macOS arm64 CPU or Metal, or Linux x64 CPU or
 Vulkan, and stable-diffusion-native v0.5.0-1 or later. SD Turbo can use a
