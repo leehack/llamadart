@@ -136,7 +136,8 @@ def fixture_image_urls(manifest):
             if (hashlib.sha256(png).hexdigest() != digest or
                     base64.b64encode(png).decode("ascii") != encoded):
                 return frozenset()
-            urls.add("data:image/png;base64," + encoded)
+            # LlamaImageContent.toJson labels byte-backed images as JPEG.
+            urls.add("data:image/jpeg;base64," + encoded)
         return frozenset(urls)
     except (KeyError, TypeError, ValueError):
         return frozenset()

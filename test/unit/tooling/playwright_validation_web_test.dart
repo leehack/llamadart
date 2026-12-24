@@ -151,17 +151,19 @@ images = {
     )
 }
 assert set(images) == {"red", "blue"}
-fixture_urls = {name: "data:image/png;base64," + fields["png_base64"] for name, fields in images.items()}
+fixture_urls = {name: "data:image/jpeg;base64," + fields["png_base64"] for name, fields in images.items()}
 manifest = {
     "type": "manifest", "profile": {"id": "qwen3vl-gguf-webgpu"}, "run_id": "app-1",
     "catalog": {"version": 32, "fixtures": {"tool_result_media": {"images": images}}},
 }
 red = fixture_urls["red"]
-changed = red[:25] + ("A" if red[25] != "A" else "B") + red[26:]
-third = "data:image/png;base64," + base64.b64encode(b"another image").decode()
+prefix, encoded = red.split(",", 1)
+changed = prefix + "," + ("A" if encoded[0] != "A" else "B") + encoded[1:]
+third = prefix + "," + base64.b64encode(b"another image").decode()
 for label, case_id, url, version, keep in [
     ("red fixture", "M01.tool_result_image", red, 32, True),
     ("blue fixture", "M01.tool_result_image", fixture_urls["blue"], 32, True),
+    ("different MIME label", "M01.tool_result_image", "data:image/png;base64," + encoded, 32, False),
     ("altered bytes", "M01.tool_result_image", changed, 32, False),
     ("another image", "M01.tool_result_image", third, 32, False),
     ("other case", "C01.load", red, 32, False),
