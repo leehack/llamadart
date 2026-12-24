@@ -324,12 +324,17 @@ class PublicValidationEngine
     int? secondAfterMs,
   }) async {
     final clock = Stopwatch()..start();
+    final webEvidence = profile.usesWebGgufCaseEvidence(
+      validationCatalogVersion,
+      web: isWeb,
+    );
     double? ms(int? us) => us == null ? null : us / 1000;
     Future<Map<String, dynamic>>? secondRun;
     int? secondIssuedUs;
     int? secondEndedUs;
     int? firstCancelUs;
     int? firstEndedUs;
+    int? firstDeltaAfterSecondIssueUs;
     Timer? secondTimer;
     bool? firstEndedAtSecondIssue;
     var firstDeltasAfterSecondEnded = 0;
@@ -375,6 +380,7 @@ class PublicValidationEngine
         return;
       }
       final now = clock.elapsedMicroseconds;
+      firstDeltaAfterSecondIssueUs ??= now;
       if (secondEndedUs == null) return;
       firstDeltasAfterSecondEnded++;
       if (!cancelFirst && firstCancelUs == null) {
@@ -406,6 +412,19 @@ class PublicValidationEngine
       () => firstEndedUs ??= clock.elapsedMicroseconds,
     );
     final secondOutput = await secondRun;
+    if (webEvidence) {
+      // Tokenization must wait until the two requests release the engine.
+      for (final output in [firstOutput, ?secondOutput]) {
+        final metrics = output['metrics'];
+        final content = output['content'];
+        if (metrics is Map && content is String) {
+          metrics['estimated_output_tokens'] = await _estimateVisibleTokens(
+            content,
+          );
+          metrics['token_count_source'] = visibleOutputTokenSource;
+        }
+      }
+    }
     return {
       'first': firstOutput,
       'second': ?secondOutput,
@@ -423,8 +442,18 @@ class PublicValidationEngine
         'second_issued': ms(secondIssuedUs),
         'second_ended': ms(secondEndedUs),
         'first_ended': ms(firstEndedUs),
+        if (webEvidence)
+          'first_delta_after_second_issue': ms(firstDeltaAfterSecondIssueUs),
       },
     };
+  }
+
+  Future<int?> _estimateVisibleTokens(String text) async {
+    try {
+      return (await tokenize(text)).length;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> _generate(
@@ -629,9 +658,7 @@ class PublicValidationEngine
     int? estimatedTokens;
     BackendPerfContextData? perf;
     if (collectMetrics) {
-      try {
-        estimatedTokens = (await tokenize(text.toString())).length;
-      } catch (_) {}
+      estimatedTokens = await _estimateVisibleTokens(text.toString());
       try {
         perf = await _engine.getPerformanceContext();
       } catch (_) {}
@@ -707,9 +734,7 @@ class PublicValidationEngine
             ? null
             : 'per-request backend generation usage',
         'estimated_output_tokens': estimatedTokens,
-        'token_count_source': collectMetrics
-            ? 'retokenized visible output; not stream chunks'
-            : null,
+        'token_count_source': collectMetrics ? visibleOutputTokenSource : null,
         'estimated_wall_tps': wallMs > 0 && estimatedTokens != null
             ? estimatedTokens * 1000 / wallMs
             : null,
@@ -726,9 +751,7 @@ class PublicValidationEngine
                 nativeTokens > 0
             ? nativeTokens * 1000 / nativeMs
             : null,
-        'native_timing_source': perf == null
-            ? null
-            : 'getPerformanceContext per-request counters',
+        'native_timing_source': perf == null ? null : nativeTimingSource,
         'native_prompt_tokens': perf?.promptEvalTokens,
         'native_prompt_ms': perf?.promptEvalMs,
         'missing_native_metrics_reason': perf == null
@@ -1477,7 +1500,7 @@ class ValidationRunner {
         ? profile.fixtureText('cancel', 'chat_prompt')
         : profile.fixtureText('raw', 'prompt');
     Map<String, dynamic>? control;
-    if (!restart) {
+    if (!restart || _webGgufEvidence) {
       _operationPhase = 'overlap_control';
       control = await _checked(
         () => engine.generate(
@@ -1507,25 +1530,17 @@ class ValidationRunner {
       _operationPhase = 'overlap_second_control';
       final evidence = {
         ...pair,
-        if (!restart) 'uncancelled_control': control,
-        if (!restart) 'second_control': await _short(),
+        'uncancelled_control': control,
+        'second_control': await _short(),
       };
-      return {
-        ...evidence,
-        'expected': restart
-            ? 'The second request completes after the cancelled stream ends'
+      return _webGenerationResult(
+        restart ? 'C08.cancel.restart' : 'C08.overlap',
+        evidence,
+        restart
+            ? 'The first request stops early and the second completes with its solo output'
             : 'The second request queues behind the first and both streams '
                   'complete in order with their solo outputs',
-        'status':
-            validWebGenerationQueue(
-              evidence,
-              restart: restart,
-              firstPrompt: prompt,
-              secondPrompt: _shortPrompt,
-            )
-            ? 'PASS'
-            : 'FAIL',
-      };
+      );
     }
     final first = pair['first'] as Map<String, dynamic>;
     final second = pair['second'] as Map<String, dynamic>?;
@@ -1588,6 +1603,21 @@ class ValidationRunner {
       if (!precondition)
         'reason':
             'The timed request did not settle before the first stream ended',
+    };
+  }
+
+  Map<String, dynamic> _webGenerationResult(
+    String id,
+    Map<String, dynamic> evidence,
+    String expected,
+  ) {
+    final valid = validWebGgufCaseEvidence(id, evidence, profile: profile);
+    return {
+      ...evidence,
+      'expected': expected,
+      if (!valid)
+        'reason': 'WebGPU generation evidence is missing or inconsistent',
+      'status': valid ? 'PASS' : 'FAIL',
     };
   }
 
@@ -1951,10 +1981,17 @@ class ValidationRunner {
           'recovery': recovery,
           'uncancelled_control': control,
         };
+        if (_webGgufEvidence) {
+          return _webGenerationResult(
+            id,
+            evidence,
+            'Cancellation returns a strict prefix and saves at least a quarter '
+            'of the control completion tokens within the deadline',
+          );
+        }
         final interrupted = cancellationObserved(
           evidence,
-          allowAbort: engine.isWeb && !_webGgufEvidence,
-          useWebUsage: _webGgufEvidence,
+          allowAbort: engine.isWeb,
         );
         return {
           ...evidence,
@@ -1964,18 +2001,15 @@ class ValidationRunner {
               : validInflightEvidence(
                   'C08.cancel',
                   evidence,
-                  allowAbort: engine.isWeb && !_webGgufEvidence,
-                  useWebUsage: _webGgufEvidence,
+                  allowAbort: engine.isWeb,
                   deadlineMs:
                       (profile.fixtures['cancel'] as Map)['deadline_ms'] as num,
                 )
               ? 'PASS'
               : 'FAIL',
-          'reason': _webGgufEvidence
-              ? 'requires fewer public completion tokens than the uncancelled '
-                    'control, matching prefix, ordered completion, recovery and bounded cancellation latency'
-              : 'requires fewer native decoded tokens or an explicit cancellation abort, '
-                    'matching control prefix, ordered completion, recovery and bounded cancellation latency',
+          'reason':
+              'requires fewer native decoded tokens or an explicit cancellation abort, '
+              'matching control prefix, ordered completion, recovery and bounded cancellation latency',
         };
       case 'C09.reload':
       case 'C09.reload.second':
@@ -1994,18 +2028,11 @@ class ValidationRunner {
           ),
         );
         if (_webGgufEvidence) {
-          return {
-            ...output,
-            'expected': 'the public completion-token count matches the limit',
-            'status':
-                validWebTokenLimit(
-                  output,
-                  maxTokens: maxTokens,
-                  raw: !profile.isChat,
-                )
-                ? 'PASS'
-                : 'FAIL',
-          };
+          return _webGenerationResult(
+            id,
+            output,
+            'Public completion usage reaches the limit and the visible text fits it',
+          );
         }
         final count =
             (output['metrics'] as Map)['native_decode_tokens'] as num?;

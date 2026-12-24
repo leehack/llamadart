@@ -850,11 +850,13 @@ populated the bridge cache and the subsequent loads hit it.
 | Profile | One-minute host load before / after | Load case elapsed time | WebGPU placement | Functional result |
 | --- | --- | --- | --- | --- |
 | `decision-gguf-webgpu` | 6.26 / 5.13 | `C01.load` 13.58 s, `D06.reload` 14.41 s | 29/29 layers on both loads, six positive GPU buffers | 8 PASS, qualified |
-| `chat-gguf-webgpu` | 5.13 / 14.13 | `C01.load` 10.03 s, `C09.reload` 10.23 s, `C12.recovery` 10.35 s | 2/25 layers on all three loads, three positive GPU buffers | 16 PASS, 4 NOT_RUN, unqualified |
+| `chat-gguf-webgpu` | 5.13 / 14.13 | `C01.load` 10.03 s, `C09.reload` 10.23 s, `C12.recovery` 10.35 s | 2/25 layers on all three loads, three positive GPU buffers | Catalog 31, 2026-12-24. 16 PASS, 4 NOT_RUN, unqualified |
 
 Chat left `C08.cancel`, `C08.cancel.restart`, `C08.overlap` and `C10.limit`
 NOT_RUN. The bridge's positive partial offload met the same layer-count rule
 as native non-embedding GGUF validation.
+On 2026-12-24 a catalog 32 Qwen run at `8ce1d8df9` qualified with 20 PASS
+and verified partial WebGPU placement at 2/25 layers on every load.
 Varying host load and cold network preparation make the timing observations
 unsuitable for calibrating a load deadline.
 
@@ -912,7 +914,17 @@ performance counters for `C08.cancel` and `C10.limit`, skipped Web restart,
 and expected native overlap rejection. Catalog 32 grades WebGPU cancellation
 and limits with the public `usage.completionTokens` count. It also checks
 that a second generation completes after cancellation or waits behind an
-uncancelled generation with both outputs intact and in order.
+uncancelled generation with both outputs matching their solo replies.
+For cancellation and restart, the cancelled output must be a non-empty strict
+prefix of a control that reaches its token budget. The request must save at
+least one quarter of the control tokens and at least two tokens. This separates
+an early stop from a request that ended near its limit. Public usage may differ
+from the visible text's retokenized estimate by one token because token
+boundaries can shift. An available native counter must agree with public
+usage, and the visible text in the token-limit case must also fit the limit.
+Overlap requires a first-stream delta after the second request is issued and
+before the first stream ends. HTML, CSV and JUnit include verified layer
+counts beside the verdict and label partial offload.
 
 LiteRT-LM reported `LiteRT-LM web gpu` and a browser model-cache miss on
 each load. All six cases passed with thinking off in each run, including

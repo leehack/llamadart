@@ -1,10 +1,8 @@
+import 'manifest.dart';
+
 /// Evidence predicates shared by execution and catalog-6 journal import.
 /// Timer delivery alone never proves that native decoding was interrupted.
-bool cancellationObserved(
-  Map evidence, {
-  bool allowAbort = false,
-  bool useWebUsage = false,
-}) {
+bool cancellationObserved(Map evidence, {bool allowAbort = false}) {
   final control = evidence['uncancelled_control'];
   if (control is! Map) return false;
   final content = evidence['content'];
@@ -13,16 +11,6 @@ bool cancellationObserved(
       fullContent is! String ||
       !fullContent.startsWith(content)) {
     return false;
-  }
-  if (useWebUsage) {
-    final full = _webCompletionTokens(control);
-    final cancelled = _webCompletionTokens(evidence);
-    return full != null &&
-        cancelled != null &&
-        evidence['prompt'] is String &&
-        evidence['prompt'] == control['prompt'] &&
-        evidence['max_tokens'] == control['max_tokens'] &&
-        cancelled < full;
   }
   final controlMetrics = control['metrics'];
   final metrics = evidence['metrics'];
@@ -82,7 +70,6 @@ bool validInflightEvidence(
   Map evidence, {
   required num deadlineMs,
   bool allowAbort = false,
-  bool useWebUsage = false,
 }) {
   final recovery = evidence['recovery'];
   if (!_cleanEnd(recovery, requireText: true) ||
@@ -92,11 +79,7 @@ bool validInflightEvidence(
   if (id == 'C08.cancel') {
     final duration = evidence['cancel_to_done_ms'];
     return evidence['cancel_requested'] == true &&
-        cancellationObserved(
-          evidence,
-          allowAbort: allowAbort,
-          useWebUsage: useWebUsage,
-        ) &&
+        cancellationObserved(evidence, allowAbort: allowAbort) &&
         _cleanEnd(evidence['uncancelled_control'], requireText: true) &&
         (evidence['uncancelled_control'] as Map)['cancel_requested'] == false &&
         (_cleanEnd(evidence) ||
@@ -123,6 +106,16 @@ bool validInflightEvidence(
 }
 
 const webUsageTokenSource = 'public usage.completionTokens';
+const visibleOutputTokenSource =
+    'retokenized visible output; not stream chunks';
+const nativeTimingSource = 'getPerformanceContext per-request counters';
+
+const webGgufGenerationCases = {
+  'C08.cancel',
+  'C08.cancel.restart',
+  'C08.overlap',
+  'C10.limit',
+};
 
 /// Collects a count only when the stream ends with consistent public usage.
 class WebCompletionUsage {
@@ -148,25 +141,132 @@ int? _webCompletionTokens(Map evidence) {
     return null;
   }
   final count = metrics['public_usage_completion_tokens'];
-  return count is int && max is int && count > 0 && count <= max ? count : null;
+  final estimate = metrics['estimated_output_tokens'];
+  final native = metrics['native_decode_tokens'];
+  // Retokenizing visible text can shift a boundary by one token.
+  return count is int &&
+          max is int &&
+          count > 0 &&
+          count <= max &&
+          estimate is int &&
+          estimate > 0 &&
+          (estimate - count).abs() <= 1 &&
+          metrics['token_count_source'] == visibleOutputTokenSource &&
+          (native == null ||
+              native is int &&
+                  native == count &&
+                  metrics['native_timing_source'] == nativeTimingSource &&
+                  metrics['missing_native_metrics_reason'] == null)
+      ? count
+      : null;
 }
 
-bool validWebTokenLimit(
+/// Grades the catalog 32 browser controls identically during execution and import.
+bool validWebGgufCaseEvidence(
+  String id,
   Map evidence, {
-  required int maxTokens,
-  required bool raw,
-}) =>
-    evidence['max_tokens'] == maxTokens &&
-    _webCompletionTokens(evidence) == maxTokens &&
+  required ValidationProfile profile,
+}) {
+  final raw = !profile.isChat;
+  final shortPrompt = profile.fixtureText(raw ? 'raw' : 'hello', 'prompt');
+  final cancelPrompt = profile.fixtureText('cancel', 'chat_prompt');
+  final cancel = profile.fixtures['cancel'] as Map;
+  final longLimit = cancel['max_tokens'] as int;
+  final deadline = cancel['deadline_ms'] as num;
+  switch (id) {
+    case 'C10.limit':
+      final limit = (profile.fixtures['limit'] as Map)['max_tokens'] as int;
+      return evidence['prompt'] == shortPrompt &&
+          _reachedLimit(evidence, limit: limit, raw: raw) &&
+          (evidence['metrics'] as Map)['estimated_output_tokens'] <= limit;
+    case 'C08.cancel':
+      final recovery = evidence['recovery'];
+      return _webCancelledEarly(
+            evidence,
+            evidence['uncancelled_control'],
+            prompt: raw ? shortPrompt : cancelPrompt,
+            limit: longLimit,
+            deadline: deadline,
+            raw: raw,
+          ) &&
+          recovery is Map &&
+          recovery['prompt'] == shortPrompt &&
+          recovery['max_tokens'] == profile.maxTokens &&
+          _completedWebReply(recovery);
+    case 'C08.cancel.restart':
+    case 'C08.overlap':
+      return _validWebGenerationQueue(
+        evidence,
+        restart: id == 'C08.cancel.restart',
+        firstPrompt: cancelPrompt,
+        secondPrompt: shortPrompt,
+        longLimit: longLimit,
+        shortLimit: profile.maxTokens,
+        deadline: deadline,
+        raw: raw,
+      );
+  }
+  return false;
+}
+
+bool _completedWebReply(Map evidence) =>
     _cleanEnd(evidence, requireText: true) &&
     evidence['cancel_requested'] == false &&
+    evidence['cancel_abort_observed'] == false &&
+    _webCompletionTokens(evidence) != null;
+
+bool _reachedLimit(Map evidence, {required int limit, required bool raw}) =>
+    _completedWebReply(evidence) &&
+    evidence['max_tokens'] == limit &&
+    _webCompletionTokens(evidence) == limit &&
     _sameFinish(evidence['finish_reasons'], raw ? const [] : const ['length']);
 
-bool validWebGenerationQueue(
+bool _webCancelledEarly(
+  Map cancelled,
+  Object? control, {
+  required String prompt,
+  required int limit,
+  required num deadline,
+  required bool raw,
+}) {
+  final duration = _timestamp(cancelled['cancel_to_done_ms']);
+  final count = _webCompletionTokens(cancelled);
+  if (control is! Map ||
+      control['prompt'] != prompt ||
+      !_reachedLimit(control, limit: limit, raw: raw) ||
+      cancelled['prompt'] != prompt ||
+      cancelled['max_tokens'] != limit ||
+      !_cleanEnd(cancelled, requireText: true) ||
+      cancelled['cancel_requested'] != true ||
+      cancelled['cancel_abort_observed'] != false ||
+      !_sameFinish(
+        cancelled['finish_reasons'],
+        raw ? const [] : const ['stop'],
+      ) ||
+      duration == null ||
+      duration > deadline ||
+      count == null) {
+    return false;
+  }
+  final short = cancelled['content'] as String;
+  final full = control['content'] as String;
+  final saved = limit - count;
+  // The probe cancels on the first delta, so a near-complete run is inconclusive.
+  return full.length > short.length &&
+      full.startsWith(short) &&
+      saved >= 2 &&
+      saved * 4 >= limit;
+}
+
+bool _validWebGenerationQueue(
   Map evidence, {
   required bool restart,
   required String firstPrompt,
   required String secondPrompt,
+  required int longLimit,
+  required int shortLimit,
+  required num deadline,
+  required bool raw,
 }) {
   final first = evidence['first'];
   final second = evidence['second'];
@@ -195,10 +295,17 @@ bool validWebGenerationQueue(
       evidence['first_deltas_after_second_ended'] != 0 ||
       first['prompt'] != firstPrompt ||
       second['prompt'] != secondPrompt ||
-      !_cleanEnd(first, requireText: true) ||
-      !_cleanEnd(second, requireText: true) ||
+      first['max_tokens'] != longLimit ||
+      second['max_tokens'] != shortLimit ||
+      !_completedWebReply(second) ||
       first['cancel_requested'] != restart ||
       second['cancel_requested'] != false) {
+    return false;
+  }
+  final firstControl = evidence['uncancelled_control'];
+  if (firstControl is! Map ||
+      !_reachedLimit(firstControl, limit: longLimit, raw: raw) ||
+      !_matchesSolo(second, evidence['second_control'])) {
     return false;
   }
   if (restart) {
@@ -206,14 +313,25 @@ bool validWebGenerationQueue(
     return cancelled != null &&
         firstDelta <= cancelled &&
         cancelled <= issued &&
-        evidence['first_cancelled_before_second_issued'] == true;
+        evidence['first_cancelled_before_second_issued'] == true &&
+        _webCancelledEarly(
+          first,
+          firstControl,
+          prompt: firstPrompt,
+          limit: longLimit,
+          deadline: deadline,
+          raw: raw,
+        );
   }
+  final laterDelta = _timestamp(timeline['first_delta_after_second_issue']);
   return timeline['first_cancel'] == null &&
       evidence['first_cancelled_before_second_issued'] == false &&
+      laterDelta != null &&
+      issued < laterDelta &&
+      laterDelta <= firstEnded &&
       firstPrompt != secondPrompt &&
       first['content'] != second['content'] &&
-      _matchesSolo(first, evidence['uncancelled_control']) &&
-      _matchesSolo(second, evidence['second_control']);
+      _matchesSolo(first, firstControl);
 }
 
 num? _timestamp(Object? value) =>
@@ -221,8 +339,9 @@ num? _timestamp(Object? value) =>
 
 bool _matchesSolo(Map output, Object? control) =>
     control is Map &&
-    _cleanEnd(control, requireText: true) &&
-    control['cancel_requested'] == false &&
+    _completedWebReply(control) &&
+    _completedWebReply(output) &&
+    _webCompletionTokens(output) == _webCompletionTokens(control) &&
     output['prompt'] == control['prompt'] &&
     output['max_tokens'] == control['max_tokens'] &&
     output['content'] == control['content'] &&

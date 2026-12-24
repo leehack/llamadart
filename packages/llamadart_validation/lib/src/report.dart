@@ -218,6 +218,15 @@ class ValidationReport {
       problems.add('Invalid mandatory case inventory');
     }
     final records = <String, Map<String, dynamic>>{};
+    final web = (manifest['environment'] as Map?)?['web'] == true;
+    final webUsage =
+        knownCatalog != null &&
+        profile?.usesWebGgufCaseEvidence(knownCatalog, web: web) == true;
+    final startedWebCases = {
+      if (webUsage)
+        for (final event in events)
+          if (event['type'] == 'case_start') event['case_id'],
+    };
     for (final event in events.where((e) => e['type'] == 'case')) {
       final id = event['case_id'];
       if (id is! String || !expected.contains(id)) {
@@ -245,41 +254,37 @@ class ValidationReport {
           'Unimplemented catalog case cannot claim an executed result: $id',
         );
       }
-      if (profile != null &&
+      var gradedEvent = event;
+      if (webUsage && webGgufGenerationCases.contains(id)) {
+        final invalid = switch (event['status']) {
+          'PASS' => !validWebGgufCaseEvidence(id, event, profile: profile!),
+          'NOT_RUN' =>
+            startedWebCases.contains(id) ||
+                event.containsKey('metrics') ||
+                event.containsKey('first'),
+          _ => false,
+        };
+        if (invalid) {
+          problems.add('Invalid in-flight case evidence: $id');
+          gradedEvent = {
+            ...event,
+            'status': 'FAIL',
+            'reason': 'WebGPU generation evidence is missing or inconsistent',
+          };
+        }
+      } else if (profile != null &&
           knownCatalog != null &&
           knownCatalog >= 6 &&
-          event['status'] == 'PASS') {
-        final web = (manifest['environment'] as Map?)?['web'] == true;
-        final webUsage = profile.usesWebGgufCaseEvidence(
-          knownCatalog,
-          web: web,
-        );
-        final valid = switch (id) {
-          'C08.overlap' ||
-          'C08.cancel.restart' when webUsage => validWebGenerationQueue(
-            event,
-            restart: id == 'C08.cancel.restart',
-            firstPrompt: profile.fixtureText('cancel', 'chat_prompt'),
-            secondPrompt: profile.isChat
-                ? profile.fixtureText('hello', 'prompt')
-                : profile.fixtureText('raw', 'prompt'),
-          ),
-          'C10.limit' when webUsage => validWebTokenLimit(
-            event,
-            maxTokens: (profile.fixtures['limit'] as Map)['max_tokens'] as int,
-            raw: !profile.isChat,
-          ),
-          'C08.cancel' || 'C08.overlap' => validInflightEvidence(
+          const ['C08.cancel', 'C08.overlap'].contains(id) &&
+          event['status'] == 'PASS' &&
+          !validInflightEvidence(
             id,
             event,
-            allowAbort: web && !webUsage,
-            useWebUsage: webUsage,
+            allowAbort: web,
             deadlineMs:
                 (profile.fixtures['cancel'] as Map)['deadline_ms'] as num,
-          ),
-          _ => true,
-        };
-        if (!valid) problems.add('Invalid in-flight case evidence: $id');
+          )) {
+        problems.add('Invalid in-flight case evidence: $id');
       }
       if (profile != null &&
           id.startsWith('S') &&
@@ -497,7 +502,7 @@ class ValidationReport {
       ].contains(event['status'])) {
         problems.add('Invalid terminal status: $id');
       }
-      records.putIfAbsent(id, () => event);
+      records.putIfAbsent(id, () => gradedEvent);
     }
     for (final id in expected) {
       if (!records.containsKey(id)) {
@@ -697,6 +702,13 @@ class ValidationReport {
     final xml = StringBuffer(
       '<testsuite name="llamadart-validation" tests="${cases.length + (qualified ? 0 : 1)}" failures="${cases.where((c) => c['status'] == 'FAIL').length}" errors="$errors">',
     );
+    final offload = _layerOffload;
+    if (offload != null) {
+      xml.write(
+        '<properties><property name="qualification" value="$_runVerdict"/>'
+        '<property name="layer_offload" value="${_escape(offload)}"/></properties>',
+      );
+    }
     for (final record in cases) {
       xml.write(
         '<testcase name="${_escape(record['case_id'])}" time="${((record['elapsed_ms'] as num? ?? 0) / 1000)}">',
@@ -728,6 +740,36 @@ class ValidationReport {
       .where((c) => c['benchmark'] == true && c['warmup'] == false)
       .toList();
 
+  String get _runVerdict => qualified ? 'QUALIFIED' : 'INCOMPLETE / FAILED';
+
+  String? get _layerOffload {
+    final catalog = manifest['catalog'];
+    final version = catalog is Map ? catalog['version'] : null;
+    final records = placement['offload_records'];
+    if (version is! int ||
+        version < 32 ||
+        !acceleratorVerified ||
+        records is! List) {
+      return null;
+    }
+    final pattern = RegExp(r'\boffloaded (\d+)/(\d+) layers to GPU\b');
+    final labels = <String>{};
+    for (final record in records.whereType<String>()) {
+      final match = pattern.firstMatch(record);
+      final offloaded = int.tryParse(match?.group(1) ?? '');
+      final total = int.tryParse(match?.group(2) ?? '');
+      if (offloaded != null &&
+          total != null &&
+          total > 0 &&
+          offloaded <= total) {
+        labels.add(
+          '$offloaded/$total layers${offloaded < total ? ' (partial)' : ''}',
+        );
+      }
+    }
+    return labels.isEmpty ? null : labels.join(', ');
+  }
+
   String toCsv() {
     const metrics = [
       'wall_ms',
@@ -737,21 +779,40 @@ class ValidationReport {
     ];
     String cell(Object? value) =>
         '"${(value ?? '').toString().replaceAll('"', '""')}"';
+    final offload = _layerOffload;
+    final measured = samples;
     return [
-      ['run_id', 'case_id', 'status', ...metrics].join(','),
-      for (final sample in samples)
+      [
+        'run_id',
+        'case_id',
+        'status',
+        ...metrics,
+        if (offload != null) ...['qualification', 'layer_offload'],
+      ].join(','),
+      if (offload != null && measured.isEmpty)
+        [
+          manifest['run_id'],
+          'run-summary',
+          null,
+          for (final _ in metrics) null,
+          _runVerdict,
+          offload,
+        ].map(cell).join(','),
+      for (final sample in measured)
         [
           manifest['run_id'],
           sample['case_id'],
           sample['status'],
           for (final metric in metrics)
             (sample['metrics'] as Map? ?? {})[metric],
+          if (offload != null) ...[_runVerdict, offload],
         ].map(cell).join(','),
     ].join('\n');
   }
 
   /// Standalone escaped HTML with separate native and estimated throughput plots.
   String toHtml() {
+    final offload = _layerOffload;
     final profile = manifest['profile'] is Map
         ? manifest['profile'] as Map
         : const {};
@@ -807,7 +868,7 @@ class ValidationReport {
         'section,details{background:white;padding:20px;margin:20px 0;border-radius:8px}'
         'pre{white-space:pre-wrap;overflow-wrap:anywhere} .bar{height:8px;background:#247a87}.sample{margin:12px 0}'
         '</style><h1>llamadart validation</h1>'
-        '<p><strong>${qualified ? 'QUALIFIED' : 'INCOMPLETE / FAILED'}</strong> · ${_escape(manifest['run_id'])}</p>'
+        '<p><strong>$_runVerdict</strong>${offload == null ? '' : ' · ${_escape(offload)}'} · ${_escape(manifest['run_id'])}</p>'
         '<p>Execution path: ${nativeReference ? 'direct native C API control (does not qualify the public Dart path)' : 'llamadart public API'}.</p>'
         '<p>Selection: ${_escape(profile['selection'] ?? 'quick')}; '
         'focused features: ${_escape(profile['focus_features'] ?? 'none')}; '
