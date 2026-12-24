@@ -199,9 +199,6 @@ final class StableDiffusionCalls {
   /// The owner release that introduced the opaque v2 image API.
   static const String runtimeAbiRelease = 'v0.5.0';
 
-  // The owner pin verifies the archive separately from this upstream SHA.
-  static const _runtimeAbiCommit = 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
-
   /// The `sd_dart_` functions [tryResolve] needs the runtime to export.
   static const List<String> wrapperSymbols = [
     'sd_dart_progress_enable',
@@ -291,7 +288,8 @@ final class StableDiffusionCalls {
       final commit = commitPointer == nullptr
           ? ''
           : commitPointer.cast<Utf8>().toDartString();
-      if (commit.length < 7 || !_runtimeAbiCommit.startsWith(commit)) {
+      if (commit.length < 7 ||
+          !stableDiffusionRuntimeCommit.startsWith(commit)) {
         throw stableDiffusionAbiUnsupported();
       }
       return StableDiffusionCalls._fromSymbols(lookup, releaseTag);
