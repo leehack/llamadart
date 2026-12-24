@@ -1790,6 +1790,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LiteRT-LM Web generation-limit reporting, the token-count load probe, automatic tool loops or a @litert-lm/core pin change. Repeat with the affected model/backend.',
   ),
   TestMatrixRow(
+    id: 'litert-lm-web-media',
+    tier: 'targeted',
+    mode: 'local-only; headed Chrome WebGPU',
+    covers:
+        'Encoded image, audio and mixed turns, media history, cancellation, '
+        'decode-error reuse, disposal and typed load refusals',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-media --model-path <vision-model.litertlm> --backend gpu',
+    useWhen:
+        'LiteRT-LM WebGPU media admission or serialization changes. For audio, '
+        'pass --audio-path with a WAV saying "The secret word is pineapple" '
+        'and matching .mp3 and .flac siblings. Run --expect controls for '
+        'text-only bundles, 0.18.0, 0.20.0 and CPU-only audio.',
+  ),
+  TestMatrixRow(
     id: 'litert-lm-web-speculative',
     tier: 'targeted',
     mode: 'local-only; headed Chrome WebGPU',

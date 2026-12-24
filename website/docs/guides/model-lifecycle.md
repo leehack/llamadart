@@ -241,7 +241,12 @@ loading, set `window.__llamadartLiteRtLmModuleUrl` to an `@litert-lm/core`
 ESM URL, or preload the module and set `window.LiteRtLmEngine = module.Engine`
 and `window.LiteRtLmBackendEnum = module.Backend` from the same import. CPU loads
 throw `LlamaUnsupportedException` when the runtime's CPU backend ID is missing.
-See [Choosing llama.cpp or LiteRT-LM](./backend-selection).
+`LiteRtLmModelParams(enableVision: true)` requires a compatible WebGPU vision
+bundle and a text-history backend. An explicit opt-in throws
+`LlamaUnsupportedException` if the load cannot verify the WebGPU vision encoder.
+`LiteRtLmModelParams(enableAudio: true)` similarly requires a verified WebGPU
+audio encoder. See the [image](./multimodal#litert-lm-webgpu-images) and
+[audio](./multimodal#litert-lm-webgpu-audio) setup examples.
 
 ## Load from Hugging Face or a URL
 

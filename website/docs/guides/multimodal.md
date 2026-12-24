@@ -176,6 +176,70 @@ NPU is selected). If that fails, it retries on CPU and keeps CPU audio for the
 loaded model; with the GPU backend, the Gemma 4 E2B bundle resolves to GPU text
 and vision with CPU audio.
 
+### LiteRT-LM WebGPU images
+
+Load a vision-capable bundle with `LiteRtLmModelParams(enableVision: true)`.
+Use either text-history backend factory and `@litert-lm/core@0.21.0` or later
+with a runtime that reports the resolved WebGPU vision encoder.
+
+```dart
+final engine = await LlamaEngine.load(
+  LlamaModel(ModelSource.parse(modelUrl)),
+  backend: LlamaBackend.withTextHistory(),
+  params: const LiteRtLmModelParams(
+    device: ComputeDevice.gpu,
+    enableVision: true,
+  ),
+);
+final session = ChatSession(engine);
+await for (final chunk in session.create([
+  LlamaImageContent(bytes: pngBytes),
+  const LlamaTextContent('What color is the square?'),
+])) {
+  print(chunk.text);
+}
+```
+
+Use encoded image bytes in user messages. PNG and JPEG were exercised on
+headed Chrome 159 on macOS arm64, with Apple Metal WebGPU,
+`@litert-lm/core@0.21.0` and `gemma-4-E2B-it-gpu.litertlm` from bundle
+revision `c6a1202a829d`. The decoder also accepts BMP, GIF, TGA and Netpbm
+(PNM). WebP decode fails. Video, image paths, URLs, raw RGB, tool-result
+images and images passed to low-level `generate` throw
+`LlamaUnsupportedException`.
+
+Vision adds encoder memory and compiles WebGPU shaders at load.
+`maxNumImages` reserves executor capacity. `maxVisionTokensPerImage`
+requests the per-image token budget. Keep individual images and history
+small: `ChatSession` estimates the text transcript without counting encoded
+image tokens. The runtime enforces the context limit.
+
+### LiteRT-LM WebGPU audio
+
+Use either text-history backend factory and load an audio-capable WebGPU
+bundle with `LiteRtLmModelParams(enableAudio: true)` on `@litert-lm/core@0.21.0`
+or later. Check `await engine.supportsAudio` after loading. Send encoded WAV,
+MP3 or FLAC bytes as `LlamaAudioContent(bytes: audioBytes)` in a user message.
+Set `enableVision: true` as well to include images and audio in the same turn
+or chat history. The GPU Gemma 4 E2B bundle supports both encoders.
+
+Headed Chrome 159 on macOS arm64 with `@litert-lm/core@0.21.0` answered WAV,
+MP3, FLAC and mixed turns on GPU Gemma 4 E2B revision `c6a1202a829d`. The
+Wasm heap measured 1.53 GiB after audio-only requests and 1.77 GiB after a
+mixed request with a 70-token image budget, below the 4 GiB wasm32 limit.
+
+An explicit audio load throws `LlamaUnsupportedException` if the runtime
+cannot verify GPU audio or the bundle constrains the audio encoder to CPU.
+Web CPU, legacy backends and a simultaneous `loadMtp` request also throw.
+Audio paths, raw PCM samples, tool-result media and audio sent to low-level
+`generate` are unsupported. `SpeechToTextEngine` does not use LiteRT-LM Web.
+
+The runtime counts audio tokens toward the context limit. The `ChatSession`
+history estimate excludes audio and image tokens. An audio decode failure
+throws `LlamaInferenceException` and rolls back that `ChatSession` turn.
+Check clip length before sending, since near-empty or truncated clips can
+produce a reply as if no audio was sent, without raising an error.
+
 ## Build multimodal message
 
 Send image/audio input in a user message. Tool-result images and audio go in
@@ -255,11 +319,10 @@ from a launcher can inherit a different PATH than an interactive shell.
 The built-in backends on Android, iOS and Web, LiteRT-LM and older native
 libraries throw `LlamaUnsupportedException` for video requests.
 
-For LiteRT-LM on native platforms, extract still frames and send them as
-`LlamaImageContent` in a user message with a vision-capable bundle. In the
-browser, use the [llama.cpp WebGPU bridge](../platforms/webgpu-bridge) with a
-vision projector to send the extracted frames. LiteRT-LM Web accepts only
-text in user messages.
+For LiteRT-LM, extract still frames and send them as `LlamaImageContent` in
+a user message with a vision-capable bundle. The browser supports this with
+[LiteRT-LM WebGPU images](#litert-lm-webgpu-images) or the
+[llama.cpp WebGPU bridge](../platforms/webgpu-bridge) with a vision projector.
 
 ```dart
 if (await engine.supportsVideo) {
@@ -342,7 +405,8 @@ context limit in the backend using the projected media tokens.
   `llama.cpp` throws `LlamaUnsupportedException` for it, so download the image
   and pass its bytes. On the web, a relative URL resolves against the document
   in both bridge runtimes.
-- LiteRT-LM web through `@litert-lm/core` remains text-only in `llamadart`.
+- LiteRT-LM WebGPU uses encoded user [images](#litert-lm-webgpu-images) and
+  [audio](#litert-lm-webgpu-audio).
 
 ## Tuning notes
 

@@ -108,9 +108,8 @@ speculative strategies before offering them.
   `LlamaInferenceException`. Built-in backends on Android, iOS and Web,
   and LiteRT-LM throw `LlamaUnsupportedException` for video.
 - To use extracted frames, send them as `LlamaImageContent` in a user
-  message with a vision-capable native LiteRT-LM bundle, or use the llama.cpp
-  WebGPU bridge with a vision projector in the browser. LiteRT-LM Web user
-  messages accept only text.
+  message. Use a vision-capable LiteRT-LM bundle on native or with the WebGPU
+  image opt-in below. The llama.cpp WebGPU bridge uses a vision projector.
 - On desktop llama.cpp, cancelling a `ChatSession.create` subscription stops
   that turn's video token count or generation. Use `engine.cancelGeneration()`
   or disposal to stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
@@ -161,7 +160,11 @@ speculative strategies before offering them.
     `cancelToken`, `resume: false`, custom `maxRetries`) throw
     `LlamaUnsupportedException`.
   - Media file paths are native-only; on web pass browser file bytes or URLs.
-  - LiteRT-LM on web is text-only.
+  - LiteRT-LM WebGPU accepts encoded user images and WAV, MP3 or FLAC audio
+    with `LiteRtLmModelParams(enableVision: true, enableAudio: true)` for
+    the corresponding encoders, a compatible bundle, `@litert-lm/core@0.21.0`
+    or later and either text-history factory. Check `supportsVision` and
+    `supportsAudio` after load. CPU-only audio bundles refuse the opt-in.
 - `LlamaAudioContent` is generic audio routed through generation, not a
   transcript API. For transcription use `SpeechToTextEngine.load` or
   `SpeechToTextEngine.attach` with a model adapter, such as

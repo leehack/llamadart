@@ -96,6 +96,45 @@ void main() {
     },
   );
 
+  test('media driver serves the WAV and both encoded siblings', () async {
+    final base = '${model.parent.path}/speech';
+    for (final format in ['wav', 'mp3', 'flac']) {
+      await File('$base.$format').writeAsString(format);
+    }
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    late Map<String, dynamic> manifest;
+    expect(
+      await runLiteRtWebSuite(
+        model: model,
+        backend: 'gpu',
+        browser: 'chrome',
+        suite: 'media',
+        audioPath: '$base.wav',
+        port: 0,
+        report: (line) {
+          manifest =
+              jsonDecode(line.substring(line.indexOf(' ') + 1))
+                  as Map<String, dynamic>;
+        },
+        runChild: (_) async {
+          final audio = manifest['audio'] as Map<String, dynamic>;
+          expect(audio.keys, ['wav', 'mp3', 'flac']);
+          for (final entry in audio.entries) {
+            final request = await client.getUrl(
+              Uri.parse(entry.value as String),
+            );
+            final response = await request.close();
+            expect(response.statusCode, 200);
+            expect(await utf8.decoder.bind(response).join(), entry.key);
+          }
+          return 0;
+        },
+      ),
+      0,
+    );
+  });
+
   for (final (suite, browser, platform, file, marker) in [
     (
       'text-history',
@@ -132,13 +171,14 @@ void main() {
       'speculative',
       'LITERT_SPECULATIVE_INPUT',
     ),
+    ('media', 'chrome', 'chrome-webgpu-headed', 'media', 'LITERT_MEDIA_INPUT'),
   ]) {
     test('Web LiteRT driver routes $suite via $platform', () async {
       String? reported;
       expect(
         await runLiteRtWebSuite(
           model: model,
-          backend: 'cpu',
+          backend: suite == 'media' ? 'gpu' : 'cpu',
           browser: browser,
           suite: suite,
           port: 0,
@@ -148,7 +188,10 @@ void main() {
               'test',
               '-p',
               platform,
-              if (suite == 'thinking') ...['-r', 'expanded'],
+              if (suite == 'thinking' || suite == 'media') ...[
+                '-r',
+                'expanded',
+              ],
               '--run-skipped',
               '-t',
               'local-only',

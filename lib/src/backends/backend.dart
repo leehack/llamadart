@@ -44,8 +44,11 @@ abstract class LlamaBackend {
   /// they throw. On Web, chat can pass `enableThinking: false` to
   /// `@litert-lm/core@0.21.0` or later when the runtime reads its thinking
   /// config. The bundle template determines the effect. Omitted or true uses
-  /// the model default. Thinking budgets, media and template overrides throw
-  /// explicitly on Web LiteRT-LM.
+  /// the model default. With [LiteRtLmModelParams.enableVision] or
+  /// [LiteRtLmModelParams.enableAudio], a compatible WebGPU bundle and
+  /// `@litert-lm/core@0.21.0` or later, user messages can carry encoded media.
+  /// Thinking budgets, video and template overrides throw on Web
+  /// LiteRT-LM.
   /// Native selection and behavior are the same as [LlamaBackend.new].
   /// The original default factory retains its existing Web behavior.
   factory LlamaBackend.withTextHistory() => createTextHistoryBackend();
