@@ -79,6 +79,11 @@ with DPM++ 2M SDE and Beta for SD-Turbo, and with DPM++ 2M SDE and AYS for
 SD 1.5. Default runs verified cancellation, exact text-to-image and edit
 reuse, and exact edit output after reload.
 
+`maxGpuMemoryGiB` and `autoFit: false` also apply to editing, with identical
+pixels observed for `autoFit: false` and changes under a 1 GiB budget for
+both editing and ordinary generation (MAE 9.0 and 9.8, respectively, with
+the budgeted edit matching `sd-cli` at the same limit).
+
 A follow-up SD-Turbo Metal run at strength 0.5 reported sampling steps 0
 through 3 of a four-step request, then decoding. A 20-step request at the
 same strength cancelled at step 1 of 11, and reuse and reload matched.

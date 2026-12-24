@@ -994,7 +994,9 @@ void main() {
       return worker;
     }
 
-    ImageGenerationSessionRequest edit() => ImageGenerationSessionRequest(
+    ImageGenerationSessionRequest edit({
+      ImageGenerationScheduler scheduler = ImageGenerationScheduler.discrete,
+    }) => ImageGenerationSessionRequest(
       prompt: 'edit',
       negativePrompt: '',
       width: 64,
@@ -1004,7 +1006,7 @@ void main() {
       seed: 42,
       count: 1,
       sampler: ImageGenerationSampler.euler,
-      scheduler: ImageGenerationScheduler.discrete,
+      scheduler: scheduler,
       initialImage: ImageEditingPixels.rgb(
         width: 64,
         height: 64,
@@ -1102,6 +1104,42 @@ void main() {
         expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
       },
     );
+
+    test('editing refuses AYS after a refresh from SD 1.x to SD 2.x', () async {
+      runtime
+        ..modelVersion = 'SD 1.x'
+        ..previewEnabled = true;
+      final worker = await start(config: editingConfig('cpu'));
+      final request = edit(scheduler: ImageGenerationScheduler.ays);
+      expect(await worker.generate(request, (_, _) {}), hasLength(1));
+
+      await runtime.flush();
+      runtime.clearCalls();
+      runtime.modelVersion = 'SD 2.x';
+      await expectLater(
+        worker.generate(request, (_, _) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'scheduler, refreshed family and recovery',
+            allOf(
+              contains('ays'),
+              contains('SD 2.x'),
+              contains('Load a new ImageGenerationEngine'),
+            ),
+          ),
+        ),
+      );
+      await runtime.flush();
+      expect(
+        runtime.calls('worker'),
+        containsAllInOrder([
+          'sd_dart_generate_image_v2+held',
+          'sd_get_model_version_name+held',
+          'sd_result_free+held',
+        ]),
+      );
+    });
 
     test(
       'owned image inputs survive worker transport, held cancellation and reset',
