@@ -83,6 +83,9 @@ models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
+[Image editing](../guides/image-generation-advanced#image-editing) supports
+single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
+Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
 stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors

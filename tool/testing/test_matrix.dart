@@ -1012,9 +1012,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD-Turbo embedded full-VAE macOS CPU RGB/mask ownership and polarity, strength, direct-C reference parity, cancellation/reuse, ordinary defaults reset and reload; other recipes unmeasured or refused',
+        'SD 1.5 and SD-Turbo embedded full-VAE macOS CPU and Metal image editing, sd-cli parity, mask polarity, cancellation, reuse and reload',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd-turbo.gguf>',
+        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd15-or-sd-turbo>',
     useWhen:
         'ImageEditingRequest, image-editing capability, worker transport or init/mask/strength native mapping changes.',
   ),

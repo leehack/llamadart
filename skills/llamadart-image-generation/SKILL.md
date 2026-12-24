@@ -18,7 +18,7 @@ description: >-
   experimental and may change. It is separate from `LlamaEngine`. It runs
   stable-diffusion.cpp through the opt-in `stable_diffusion` native runtime.
   Bounded image-to-image and binary-mask editing use `ImageEditingRequest`
-  on macOS CPU with an SD 2.x checkpoint and embedded full VAE. A bounded
+  on macOS CPU or Metal with an SD 1.x or SD 2.x checkpoint and embedded full VAE. A bounded
   SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on macOS CPU.
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
@@ -77,11 +77,10 @@ description: >-
   Measured qualification is macOS arm64 CPU and Metal. See the image guide's
   seamless-textures recipe and `doc/image_seamless_textures.md` for evidence.
 - For image editing, check `(await engine.capabilities).supportsImageEditing`.
-  Load a single SD 2.x checkpoint with its embedded full VAE on macOS CPU,
-  `flashAttention: false`, `vaeDirectConvolution: false`; no component
-  overrides, tiling or circular axes. SD-Turbo is measured; other compatible
-  SD 2.x checkpoints are unmeasured. Unsupported recipes throw
-  `LlamaUnsupportedException` before generation.
+  Load a single SD 1.x or SD 2.x checkpoint with an embedded full VAE on
+  macOS CPU or Metal with default model parameters. SD 1.5 and SD-Turbo are
+  measured. Other families, tiny decoders, component overrides, tiling and
+  circular axes throw `LlamaUnsupportedException`.
   Construct `ImageEditingPixels.rgb` from decoded row-major RGB bytes (no
   alpha) and pass it to `ImageEditingRequest(initialImage: ..., strength: 0.75,
   prompt: ...)`. Dimensions are aligned multiples of 64 in 64..2048. Optional
