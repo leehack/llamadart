@@ -284,24 +284,11 @@ void main() {
           await load('model');
           final baseline = await generate();
           final tokens = await engine.tokenize('Once upon a time');
-          final jsBridge = bridge as JSObject;
-
-          final saved = await jsBridge
-              .callMethod<JSPromise<JSUint8Array>>(
-                'stateSaveBytes'.toJS,
-                tokens.map((token) => token.toJS).toList().toJS,
-              )
-              .toDart;
-          final snapshot = saved.toDart;
+          final snapshot = await engine.stateSaveBytes(tokens: tokens);
           expect(snapshot.length, greaterThan(64));
 
-          Future<void> loadBytes(Uint8List bytes) => jsBridge
-              .callMethod<JSPromise<JSAny?>>(
-                'stateLoadBytes'.toJS,
-                bytes.toJS,
-                512.toJS,
-              )
-              .toDart;
+          Future<StateLoadResult> loadBytes(Uint8List bytes) =>
+              engine.stateLoadBytes(bytes, tokenCapacity: 512);
 
           for (final length in [
             12,
@@ -310,7 +297,7 @@ void main() {
           ]) {
             await expectLater(
               loadBytes(Uint8List.sublistView(snapshot, 0, length)),
-              throwsA(anything),
+              throwsA(isA<LlamaStateException>()),
               reason: 'A snapshot cut to $length bytes must reject.',
             );
             expectRuntime('truncated state at $length bytes');

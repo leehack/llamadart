@@ -147,6 +147,15 @@ extension type LlamaWebGpuBridge._(JSObject _) implements JSObject {
   /// Loads KV-cache/session state from a bridge WASMFS path.
   external JSPromise<JSAny?>? stateLoadFile(String path, int tokenCapacity);
 
+  /// Exports a llama.cpp snapshot as a typed byte array.
+  external JSPromise<JSAny?>? stateSaveBytes(JSArray tokens);
+
+  /// Restores a llama.cpp snapshot from a typed byte array.
+  external JSPromise<JSAny?>? stateLoadBytes(
+    JSUint8Array bytes,
+    int tokenCapacity,
+  );
+
   /// Reads the loaded context's state identity from the core (assets
   /// `v0.1.103+`); resolves `null` for a core without the export.
   external JSPromise<JSAny?>? getStateIdentity();

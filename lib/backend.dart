@@ -82,6 +82,7 @@ export 'src/backends/backend.dart'
         BackendRuntimeDiagnostics,
         BackendRuntimeIdentity,
         BackendStateIdentity,
+        BackendStateBytesPersistence,
         BackendStatePersistence,
         BackendStatePersistenceSupport,
         BackendStreamingSpeechToText,

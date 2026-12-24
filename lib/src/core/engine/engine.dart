@@ -273,6 +273,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final nextTokenScoring = supportsNextTokenScoring;
     final tokenPromptScoring = supportsTokenPromptScoring;
     final literalTokenization = supportsLiteralTokenization;
+    final stateBytesPersistence = supportsStateBytesPersistence;
     final chatScope = candidate is BackendChatScope
         ? candidate as BackendChatScope
         : null;
@@ -349,6 +350,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       supportsNextTokenScoring: nextTokenScoring,
       supportsTokenPromptScoring: tokenPromptScoring,
       supportsLiteralTokenization: literalTokenization,
+      supportsStateBytesPersistence: stateBytesPersistence,
       supportsMultiTurnChat: multiTurnChat,
       supportsToolCalling: toolCalling,
       supportsConstrainedToolCalling: constrainedToolCalling,
@@ -4345,6 +4347,140 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     } on UnsupportedError catch (error) {
       throw _unsupportedBackendOperation('State persistence', error);
     }
+  }
+
+  /// Whether the active backend provides [stateSaveBytes] and [stateLoadBytes].
+  ///
+  /// Supported by native llama.cpp and Web bridges with both byte methods
+  /// (assets v0.1.15+). Web support is reported after a model loads. Use
+  /// assets v0.1.69+ for truncation checks and v0.1.103+ for [stateIdentity].
+  bool get supportsStateBytesPersistence {
+    final candidate = backend;
+    return candidate is BackendStateBytesPersistence &&
+        (candidate as BackendStateBytesPersistence)
+            .supportsStateBytesPersistence;
+  }
+
+  /// Exports the loaded model's KV cache as opaque llama.cpp session bytes.
+  /// The format matches [stateSaveFile].
+  ///
+  /// A call during text generation waits and saves the resulting state. A call
+  /// made before the first token can run ahead of that generation, so normally
+  /// call when idle. [tokens] must be exactly the evaluated token
+  /// sequence represented by the cache. Mismatched metadata can produce wrong
+  /// output on resume without a runtime error.
+  ///
+  /// These bytes contain the conversation and are unencrypted. Persist them
+  /// only with opt-in. Native uses private temporary storage. An interrupted
+  /// process can leave the file behind. Use [stateSaveFile] to choose its path.
+  ///
+  /// Throws [LlamaUnsupportedException] if the runtime lacks byte support,
+  /// [LlamaContextException] if no model is loaded, or [LlamaStateException]
+  /// if the engine is disposed or cannot save the state.
+  Future<Uint8List> stateSaveBytes({required List<int> tokens}) async {
+    _ensureReady();
+    final persistence = _stateBytesPersistence;
+    if (persistence == null) throw await _stateBytesUnsupported();
+    final epoch = _modelEpoch;
+    final context = _contextHandle!;
+    try {
+      final result = await persistence.stateSaveBytes(context, List.of(tokens));
+      _checkStateBytesContext(epoch, context);
+      return result;
+    } on UnsupportedError catch (error) {
+      throw _unsupportedBackendOperation('State byte persistence', error);
+    }
+  }
+
+  /// Restores the KV cache from a previous [stateSaveBytes] or [stateSaveFile].
+  ///
+  /// A call during text generation waits, then replaces the resulting state. A
+  /// call made before the first token can run ahead of that generation, so
+  /// normally call when idle.
+  ///
+  /// [tokenCapacity] defaults to the live context size. Empty [bytes] or
+  /// capacity outside 1..context size throws [LlamaArgumentException].
+  /// The caller keeps ownership of [bytes].
+  ///
+  /// Before loading a stored snapshot, compare its [stateIdentity] and a
+  /// digest of the model, adapters and projector with the active ones.
+  /// llama.cpp does not detect corrupted bytes inside the payload. Verify
+  /// the snapshot's integrity in the application before loading it.
+  ///
+  /// Restore [ChatSession] messages separately. The bytes do not restore
+  /// logits or sampler state. Backend and context errors match
+  /// [stateSaveBytes]. If restoration fails, evaluate the prompt again.
+  Future<StateLoadResult> stateLoadBytes(
+    Uint8List bytes, {
+    int? tokenCapacity,
+  }) async {
+    _ensureReady();
+    if (bytes.isEmpty) {
+      throw LlamaArgumentException(
+        'State bytes must not be empty.',
+        name: 'bytes',
+      );
+    }
+    if (tokenCapacity != null && tokenCapacity <= 0) {
+      throw LlamaArgumentException(
+        'tokenCapacity must be positive.',
+        name: 'tokenCapacity',
+        invalidValue: tokenCapacity,
+      );
+    }
+    final persistence = _stateBytesPersistence;
+    if (persistence == null) throw await _stateBytesUnsupported();
+    final epoch = _modelEpoch;
+    final context = _contextHandle!;
+    try {
+      final result = await persistence.stateLoadBytes(
+        context,
+        bytes,
+        tokenCapacity,
+      );
+      _checkStateBytesContext(epoch, context);
+      return result;
+    } on UnsupportedError catch (error) {
+      throw _unsupportedBackendOperation('State byte persistence', error);
+    }
+  }
+
+  BackendStateBytesPersistence? get _stateBytesPersistence =>
+      supportsStateBytesPersistence
+      ? backend as BackendStateBytesPersistence
+      : null;
+
+  void _checkStateBytesContext(int epoch, int context) {
+    _throwIfDisposed();
+    if (_modelEpoch != epoch || _contextHandle != context) {
+      throw LlamaStateException(
+        'Model changed while state persistence was in progress.',
+      );
+    }
+  }
+
+  Future<LlamaUnsupportedException> _stateBytesUnsupported() async {
+    final loadedRuntime = runtime;
+    final webBridge =
+        const bool.fromEnvironment('dart.library.js_interop') &&
+        loadedRuntime == LlamaRuntime.llamaCpp;
+    var name = '';
+    try {
+      name = (await backend.getBackendName()).toLowerCase();
+    } catch (_) {}
+    final guidance = switch (name) {
+      _
+          when loadedRuntime == LlamaRuntime.liteRtLm ||
+              name.contains('litert-lm') =>
+        ' LiteRT-LM does not expose KV-cache save/load.',
+      _ when webBridge || name.contains('webgpu') || name.contains('web gpu') =>
+        ' WebGPU needs stateSaveBytes/stateLoadBytes (bridge assets v0.1.15+). '
+            'Run dart run llamadart:web_setup.',
+      _ => '',
+    };
+    return LlamaUnsupportedException(
+      'State byte persistence is not supported by the active backend.$guidance',
+    );
   }
 
   /// The identity of the state [stateSaveFile] writes and [stateLoadFile]

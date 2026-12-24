@@ -73,6 +73,7 @@ class NativeAutoBackend
         BackendReranking,
         BackendNextTokenScoring,
         BackendNextTokenScoringSupport,
+        BackendStateBytesPersistence,
         BackendStatePersistence,
         BackendStatePersistenceSupport,
         BackendStateIdentity,
@@ -1373,6 +1374,40 @@ class NativeAutoBackend
     throw UnsupportedError(
       'The selected native backend does not support next-token scoring.',
     );
+  }
+
+  BackendStateBytesPersistence? get _stateBytesDelegate {
+    final delegate = _delegate;
+    return delegate is BackendStateBytesPersistence &&
+            (delegate as BackendStateBytesPersistence)
+                .supportsStateBytesPersistence
+        ? delegate as BackendStateBytesPersistence
+        : null;
+  }
+
+  @override
+  bool get supportsStateBytesPersistence => _stateBytesDelegate != null;
+
+  @override
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens) async {
+    final delegate = _stateBytesDelegate;
+    if (delegate == null) {
+      throw LlamaUnsupportedException('State byte persistence is unavailable.');
+    }
+    return delegate.stateSaveBytes(contextHandle, tokens);
+  }
+
+  @override
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) async {
+    final delegate = _stateBytesDelegate;
+    if (delegate == null) {
+      throw LlamaUnsupportedException('State byte persistence is unavailable.');
+    }
+    return delegate.stateLoadBytes(contextHandle, bytes, tokenCapacity);
   }
 
   @override
