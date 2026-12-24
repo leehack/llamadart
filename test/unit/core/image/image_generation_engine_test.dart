@@ -6,6 +6,7 @@ import 'package:test/test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 
 import '../../../support/legacy_image_model_params.dart';
 import '../../../support/legacy_image_generation_request.dart';
@@ -4110,7 +4111,7 @@ void main() {
         ('macos', ComputeDevice.gpu, 'gpu'),
       ]) {
         test(
-          'lets the runtime fit SD-Turbo on $os with ${device.name}',
+          'lets $stableDiffusionReleaseTag fit SD-Turbo on $os with ${device.name}',
           () async {
             driver.operatingSystem = os;
             final records = <LlamaLogRecord>[];

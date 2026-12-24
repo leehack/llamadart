@@ -2038,6 +2038,46 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-upscaling',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify macOS arm64 ESRGAN upscaling on CPU and Metal against sd-cli.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            '-r',
+            'expanded',
+            'test/image_upscaling_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_UPSCALE_MODEL': context.modelPath!,
+            'LLAMADART_UPSCALE_BACKEND': context.backend,
+            'LLAMADART_UPSCALE_CLI':
+                ?context.environment['LLAMADART_UPSCALE_CLI'],
+            'LLAMADART_UPSCALE_MOSR':
+                ?context.environment['LLAMADART_UPSCALE_MOSR'],
+            'LLAMADART_UPSCALE_TRUNCATED':
+                ?context.environment['LLAMADART_UPSCALE_TRUNCATED'],
+            'LLAMADART_UPSCALE_CRC_ERROR':
+                ?context.environment['LLAMADART_UPSCALE_CRC_ERROR'],
+            'LLAMADART_UPSCALE_OUTPUT':
+                context.environment['LLAMADART_UPSCALE_OUTPUT'] ??
+                '${context.projectRoot}/build/image-upscaling',
+          },
+          inheritStdio: true,
+          description: 'ESRGAN CPU and Metal parity, cancellation and exit',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-controlnet',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5445,6 +5485,20 @@ Future<LocalE2eResult> runLocalE2e(
       64,
       stderr: '--model-path <sdxs.gguf> is required for ${scenario.name}.\n',
     );
+  }
+  if (scenario.name == 'image-upscaling') {
+    if (parsed.modelPath == null) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--model-path <esrgan.pth> is required for image-upscaling.\n',
+      );
+    }
+    if (!const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--backend must be auto, cpu or metal for image-upscaling.\n',
+      );
+    }
   }
   if (scenario.name == 'image-controlnet' &&
       (parsed.modelPath == null ||
