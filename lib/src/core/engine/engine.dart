@@ -4683,7 +4683,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     if (runtime == LlamaRuntime.liteRtLm) {
       throw LlamaUnsupportedException(
         const bool.fromEnvironment('dart.library.js_interop')
-            ? 'LiteRT-LM Web chat supports text only for user input. '
+            ? 'LiteRT-LM Web does not accept video parts. '
                   'For video, use desktop llama.cpp with a vision projector '
                   'and FFmpeg. To stay on Web, use the llama.cpp WebGPU bridge '
                   'with a vision projector and send extracted image frames.'

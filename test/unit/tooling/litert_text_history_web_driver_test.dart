@@ -132,13 +132,14 @@ void main() {
       'speculative',
       'LITERT_SPECULATIVE_INPUT',
     ),
+    ('media', 'chrome', 'chrome-webgpu-headed', 'media', 'LITERT_MEDIA_INPUT'),
   ]) {
     test('Web LiteRT driver routes $suite via $platform', () async {
       String? reported;
       expect(
         await runLiteRtWebSuite(
           model: model,
-          backend: 'cpu',
+          backend: suite == 'media' ? 'gpu' : 'cpu',
           browser: browser,
           suite: suite,
           port: 0,
@@ -148,7 +149,10 @@ void main() {
               'test',
               '-p',
               platform,
-              if (suite == 'thinking') ...['-r', 'expanded'],
+              if (suite == 'thinking' || suite == 'media') ...[
+                '-r',
+                'expanded',
+              ],
               '--run-skipped',
               '-t',
               'local-only',

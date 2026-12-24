@@ -12,6 +12,42 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('LiteRT-LM Web vision options copy, clear and validate', () {
+    const params = LiteRtLmModelParams(
+      enableVision: true,
+      maxNumImages: 2,
+      maxVisionTokensPerImage: 70,
+    );
+    params.validate();
+    final copy = params.copyWith(contextSize: 512);
+    expect(copy.enableVision, isTrue);
+    expect(copy.maxNumImages, 2);
+    expect(copy.maxVisionTokensPerImage, 70);
+    final cleared = copy.copyWith(
+      enableVision: false,
+      clearMaxNumImages: true,
+      clearMaxVisionTokensPerImage: true,
+    );
+    expect(cleared.enableVision, isFalse);
+    expect(cleared.maxNumImages, isNull);
+    expect(cleared.maxVisionTokensPerImage, isNull);
+    cleared.validate();
+    for (final value in [0, -1, 0x80000000]) {
+      expect(
+        () => params.copyWith(maxNumImages: value).validate(),
+        throwsA(isA<LlamaArgumentException>()),
+      );
+      expect(
+        () => params.copyWith(maxVisionTokensPerImage: value).validate(),
+        throwsA(isA<LlamaArgumentException>()),
+      );
+    }
+    expect(
+      () => params.copyWith(enableVision: false).validate(),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+  });
+
   test(
     'RPC params allow explicit placement and require a GPU device choice',
     () {

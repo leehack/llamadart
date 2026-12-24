@@ -296,7 +296,19 @@ Future<void> printBrowserSetupReport() async {
   `@litert-lm/core@0.21.0` or later and throws `LlamaUnsupportedException`
   if the loaded runtime ignores the config. Legacy LiteRT-LM Web chat also
   throws for `enableThinking: false`. Use a text-history factory to send it.
-  It rejects media parts, grammar, `penalty`, `minP`, `presencePenalty`,
+  Image input requires WebGPU, `@litert-lm/core@0.21.0` or later, a
+  text-history factory and a vision bundle loaded with
+  `LiteRtLmModelParams(enableVision: true)`. Check
+  `await engine.supportsVision` and send encoded PNG or JPEG bytes as
+  `LlamaImageContent(bytes: ...)` in user messages. The optional
+  `maxNumImages` and `maxVisionTokensPerImage` need positive values.
+  `ChatSession` estimates text tokens and leaves image tokens to the runtime
+  limit. CPU, `loadMtp`, old runtimes without resolved vision settings, and
+  text-only bundles refuse the opt-in. Headed Chrome 159 on macOS arm64
+  with `@litert-lm/core@0.21.0` was exercised on GPU Gemma 4 E2B.
+  Audio, video, image paths/URLs/raw pixels, and media in raw generation
+  or tool results are unsupported.
+  LiteRT-LM Web rejects grammar, `penalty`, `minP`, `presencePenalty`,
   `thinkingBudget` and `ignoreEos`. The Web runtime exposes no bundle
   channel markers to admit a thinking budget. Ordinary generation honors
   `maxTokens`, `temp`, `topK`, `topP`, `seed` and `stopSequences`. It has no

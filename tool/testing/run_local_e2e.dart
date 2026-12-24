@@ -3574,6 +3574,36 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'litert-lm-web-media',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Test WebGPU image turns, history and recovery on a local vision '
+          'bundle, or test a load refusal with --expect text-only, old-runtime '
+          'or old-runtime-0.20.0.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/litert_text_history_web_e2e.dart',
+            '--model-path',
+            context.modelPath!,
+            '--backend',
+            'gpu',
+            '--suite',
+            'media',
+            if (context.expectProvided) ...[
+              '--expect-unsupported',
+              context.expect,
+            ],
+          ],
+          description:
+              'LiteRT-LM image input in headed Chrome (local port 5198)',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'litert-lm-web-speculative',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -4936,6 +4966,27 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: '--backend cpu or gpu is required for ${scenario.name}.\n',
     );
   }
+  if (scenario.name == 'litert-lm-web-media') {
+    if (parsed.backend != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr: '--backend gpu is required for litert-lm-web-media.\n',
+      );
+    }
+    if (parsed.expectProvided &&
+        !const [
+          'text-only',
+          'old-runtime',
+          'old-runtime-0.20.0',
+        ].contains(parsed.expect)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--expect must be text-only, old-runtime or old-runtime-0.20.0 '
+            'for litert-lm-web-media.\n',
+      );
+    }
+  }
   if (scenario.name == 'litert-lm-web-speculative' && parsed.backend != 'gpu') {
     return const LocalE2eResult(
       64,
@@ -5435,6 +5486,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-web-tool-calling' ||
           scenario.name == 'litert-lm-web-truncation' ||
           scenario.name == 'litert-lm-web-speculative' ||
+          scenario.name == 'litert-lm-web-media' ||
           scenario.name == 'litert-lm-chat-features-smoke' ||
           scenario.name == 'qwen3-litert-cpu-unicode' ||
           scenario.name == 'qwen3-litert-gpu-unicode' ||

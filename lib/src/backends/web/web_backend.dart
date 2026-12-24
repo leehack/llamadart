@@ -50,6 +50,7 @@ class WebAutoBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendDirectMediaInput,
         BackendToolResultMedia,
         BackendChatMessageValidation,
         BackendChatScope,
@@ -201,6 +202,14 @@ class WebAutoBackend
       throw LlamaUnsupportedException('State byte persistence is unavailable.');
     }
     return delegate.stateLoadBytes(contextHandle, bytes, tokenCapacity);
+  }
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async {
+    final delegate = _delegate;
+    return delegate is BackendDirectMediaInput
+        ? (delegate as BackendDirectMediaInput).directMediaInput()
+        : (vision: false, audio: false);
   }
 
   @override
