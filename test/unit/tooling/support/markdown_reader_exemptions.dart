@@ -416,7 +416,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: 'Asserts a private temp directory is empty.',
     evidence: {
       'test/unit/platform/io/native_diagnostics_test.dart':
-          'listSync @2e311af3',
+          'listSync @a24391dc',
     },
     gate: null,
   ),

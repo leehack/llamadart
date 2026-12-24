@@ -56,7 +56,7 @@ Future<void> main() async {
     }
     phase.writeAsStringSync('declaration', flush: true);
     var source = 'local_manifest_declaration';
-    Map<String, Object> observeDeclaration() {
+    Map<String, Object?> observeDeclaration() {
       final type = FileSystemEntity.typeSync(manifest.path, followLinks: false);
       if (type == FileSystemEntityType.notFound) {
         return nativeDiagnosticObservation(
@@ -97,6 +97,7 @@ Future<void> main() async {
       return probeNativeDiagnostic(
         request['runtime'] as String,
         target,
+        manifestPath: manifest.path,
         onPhase: (value) => phase.writeAsStringSync(value, flush: true),
       );
     }
@@ -110,6 +111,21 @@ Future<void> main() async {
         'phase': observation['phase'],
         'marker': observation['abi_marker'],
         'source': source,
+        'details': {
+          for (final key in [
+            'emitted_assets',
+            'identity',
+            'missing_dependency',
+            'os_error',
+            'required_version',
+          ])
+            if (observation[key] != null)
+              key: key == 'identity'
+                  ? (Map<String, Object?>.from(observation[key] as Map)
+                      ..remove('abi_marker')
+                      ..remove('loaded_release'))
+                  : observation[key],
+        },
       }),
       flush: true,
     );

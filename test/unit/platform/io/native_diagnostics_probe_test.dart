@@ -3,6 +3,9 @@ library;
 
 import 'dart:convert';
 
+import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
+import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics_probe.dart';
 import 'package:test/test.dart';
@@ -13,6 +16,25 @@ class FakeLibrary implements NativeDiagnosticLibrary {
   int tts = 1;
   int callback = 2;
   int finish = 1;
+  String llamaCommit = admittedLlamaCppCommit;
+  String sdCommit = stableDiffusionRuntimeCommit;
+  ({int major, int minor, int patch})? version = (major: 1, minor: 2, patch: 0);
+  bool invalidVersion = false;
+
+  @override
+  ({int major, int minor, int patch})? liteRtLmVersion() {
+    if (invalidVersion) throw LlamaUnsupportedException('private-user');
+    return version;
+  }
+
+  @override
+  String? identityString(String name) => switch (name) {
+    'llama_dart_build_identity' =>
+      'llamadart-native-build/1;llama.cpp=$llamaCommit;backends=metal,cpu,private-user;',
+    'sd_commit' => sdCommit,
+    'sd_version' => '0.5.0',
+    _ => null,
+  };
   @override
   bool hasSymbol(String name) {
     calls.add('symbol:$name');
@@ -26,6 +48,7 @@ class FakeLibrary implements NativeDiagnosticLibrary {
       'llama_dart_tts_api_version' => tts,
       'stream_proxy_callback_abi_version' => callback,
       'stream_proxy_finish_reason_abi_version' => finish,
+      'litert_lm_native_in_process_litert_abi_version' => 1,
       _ => throw StateError('Unexpected native call: $name'),
     };
   }
@@ -44,6 +67,7 @@ void main() {
           runtime,
           target,
           exists: (_) => true,
+          cpuSupported: () => true,
           open: (file) {
             opened.add(file);
             return library;
@@ -60,6 +84,7 @@ void main() {
             'litert_lm' => [
               'marker:stream_proxy_callback_abi_version',
               'marker:stream_proxy_finish_reason_abi_version',
+              'marker:litert_lm_native_in_process_litert_abi_version',
             ],
             _ => <String>[],
           },
@@ -91,6 +116,7 @@ void main() {
           'llama_cpp',
           target,
           exists: (_) => true,
+          cpuSupported: () => true,
           open: (_) => library,
         )['code'],
         'SYMBOL_MISSING',
@@ -134,6 +160,7 @@ void main() {
           runtime,
           target,
           exists: (_) => true,
+          cpuSupported: () => true,
           open: (_) => library,
         );
         expect(report['code'], 'ABI_UNKNOWN');
@@ -147,7 +174,7 @@ void main() {
     () {
       for (final (error, code) in [
         (
-          'Library not loaded: /Users/private-user/PRIVATE_TOKEN.dylib',
+          'Library not loaded: /Users/private-user/PRIVATE_TOKEN.dylib\n  Referenced from: /primary',
           'DEPENDENCY_UNAVAILABLE',
         ),
         ('wrong ELF class: PRIVATE_TOKEN', 'BINARY_INCOMPATIBLE'),
@@ -158,7 +185,9 @@ void main() {
           'llama_cpp',
           target,
           exists: (_) => true,
+          cpuSupported: () => true,
           open: (_) => throw ArgumentError(error),
+          operatingSystem: error.startsWith('Library') ? 'macos' : 'linux',
         );
         expect(result['code'], code);
         expect(jsonEncode(result), isNot(contains('PRIVATE_TOKEN')));
@@ -166,6 +195,53 @@ void main() {
       }
     },
   );
+  test('reports only safe identity fields and applies admission', () {
+    for (final (runtime, library, admitted) in [
+      ('llama_cpp', FakeLibrary(), true),
+      ('llama_cpp', FakeLibrary()..llamaCommit = '0' * 40, false),
+      ('litert_lm', FakeLibrary(), true),
+      ('litert_lm', FakeLibrary()..version = null, true),
+      ('litert_lm', FakeLibrary()..invalidVersion = true, false),
+      (
+        'stable_diffusion',
+        FakeLibrary()..sdCommit = stableDiffusionRuntimeCommit.substring(0, 7),
+        true,
+      ),
+      ('stable_diffusion', FakeLibrary()..sdCommit = '0' * 40, false),
+    ]) {
+      final report = probeNativeDiagnostic(
+        runtime,
+        target,
+        exists: (_) => true,
+        open: (_) => library,
+        cpuSupported: () => true,
+      );
+      expect(
+        report['code'],
+        admitted ? 'SURFACE_OBSERVED' : 'IDENTITY_NOT_ADMITTED',
+      );
+      expect(report['identity'], containsPair('admitted', admitted));
+      expect(jsonEncode(report), isNot(contains('private-user')));
+      if (runtime == 'stable_diffusion' && admitted) {
+        expect(report['identity'], isNot(contains('upstream_commit')));
+      }
+    }
+  });
+
+  test(
+    'image CPU preflight refuses the runtime before opening any library',
+    () {
+      final result = probeNativeDiagnostic(
+        'stable_diffusion',
+        target,
+        exists: (_) => true,
+        open: (_) => fail('opened library'),
+        cpuSupported: () => false,
+      );
+      expect(result['code'], 'CPU_ISA_UNSUPPORTED');
+    },
+  );
+
   test('phase IPC failure is not mislabeled as a native loader failure', () {
     expect(
       () => probeNativeDiagnostic(

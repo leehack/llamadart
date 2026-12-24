@@ -14,6 +14,9 @@ Future<void> main(List<String> arguments) async {
     'phase': 'complete',
     'marker': 'tts_v1',
     'source': 'local_manifest_declaration',
+    'details': {
+      'identity': {'admitted': true},
+    },
   };
   const secret =
       'PRIVATE_DIAGNOSTIC_TOKEN /Users/private-user/key https://private.invalid/?token=SECRET \u001b[31m';
@@ -58,6 +61,14 @@ Future<void> main(List<String> arguments) async {
       return;
     case 'extra':
       payload['secret'] = secret;
+    case 'unsafe-dependency':
+      payload['details'] = {'missing_dependency': 'libusername_canary.so'};
+    case 'unsafe-identity':
+      payload['details'] = {
+        'identity': {
+          'compiled_backends': ['private-user'],
+        },
+      };
     case 'wrong-nonce':
       payload['nonce'] = secret;
     case 'wrong-runtime':
@@ -85,6 +96,8 @@ Future<void> main(List<String> arguments) async {
       if (request['runtime'] == 'litert_lm') {
         payload['marker'] = 'callback_v2_finish_v1';
       }
+    case 'stable-diffusion-success':
+      payload['marker'] = 'not_available';
     case 'success':
       break;
   }

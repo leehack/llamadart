@@ -7,6 +7,7 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 import 'package:test/test.dart';
@@ -27,7 +28,7 @@ void main() {
   });
   tearDown(() => scratch.delete(recursive: true));
 
-  Future<Map<String, Object>> probe(
+  Future<Map<String, Object?>> probe(
     String runtime,
     NativeDiagnosticTarget target, {
     Duration timeout = const Duration(seconds: 20),
@@ -65,6 +66,7 @@ void main() {
     ('', 'SURFACE_OBSERVED'),
     ('PROBE_MISSING_SYMBOL', 'SYMBOL_MISSING'),
     ('PROBE_ABI=999', 'ABI_UNKNOWN'),
+    ('PROBE_WRONG_COMMIT', 'IDENTITY_NOT_ADMITTED'),
     ('PROBE_ABORT', 'CHILD_FAILED'),
     ('PROBE_HANG', 'PROBE_TIMEOUT'),
   ]) {
@@ -74,6 +76,7 @@ void main() {
         Platform.isMacOS ? '-dynamiclib' : '-shared',
         '-fPIC',
         if (define.isNotEmpty) '-D$define',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
         'test/fixtures/native_diagnostics_runtime.c',
         '-o',
         file,
@@ -181,6 +184,48 @@ void main() {
       expect(report['native_probe']['code'], 'SURFACE_OBSERVED');
       expect(report['native_probe']['loaded_release'], 'unknown');
     },
+  );
+
+  test('doctor --check reports an admitted declared Mac artifact', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'run',
+      'llamadart:doctor',
+      '--check',
+      '--runtime',
+      'llama_cpp',
+      '--json',
+    ]);
+    expect(result.exitCode, 0);
+    final report = jsonDecode(result.stdout as String) as Map;
+    expect(report['scope'], 'desktop_native_check');
+    expect(report['observations']['emitted_libraries'], 'checked');
+    final check = (report['native_checks'] as List).single as Map;
+    expect(check['code'], 'SURFACE_OBSERVED');
+    expect(check['identity'], containsPair('admitted', true));
+  }, skip: !Platform.isMacOS);
+
+  test(
+    'doctor reports a real dyld failure without disclosing its path',
+    () async {
+      final private = Directory("${scratch.path}/quin ü's private-user")
+        ..createSync();
+      final file = File('${private.path}/quarantine_PRIVATE_TOKEN.dylib')
+        ..writeAsStringSync('invalid binary');
+      final result = await probe(
+        'llama_cpp',
+        NativeDiagnosticTarget(file.path, file.path, const []),
+      );
+      expect(result['code'], 'LOADER_FAILED');
+      for (final render in [
+        jsonEncode(result),
+        nativeDiagnosticTextReport(result, overridesSet: false),
+      ]) {
+        expect(render, isNot(contains('PRIVATE_TOKEN')));
+        expect(render, isNot(contains('private-user')));
+        expect(render, isNot(contains('quarantine')));
+      }
+    },
+    skip: !Platform.isMacOS,
   );
 
   final liteRtRelative = switch (Abi.current()) {

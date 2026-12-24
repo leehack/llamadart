@@ -1,7 +1,17 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
+import 'package:path/path.dart' as path;
+
+import '../../backends/litert_lm/litert_lm_c_api_version.dart';
+import '../../backends/llama_cpp/runtime_admission.dart';
+import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import '../../backends/windows_runtime_libraries.dart';
+import '../../core/exceptions.dart';
+import '../../hook/native_release_pins.dart';
 import 'native_diagnostics.dart';
+import 'native_diagnostics_loader_errors.dart';
 
 /// The only native operations of the isolated diagnostic child.
 abstract interface class NativeDiagnosticLibrary {
@@ -10,6 +20,12 @@ abstract interface class NativeDiagnosticLibrary {
 
   /// Calls one fixed no-argument, compile-time ABI marker.
   int marker(String name);
+
+  /// Reads a fixed string identity export, if present.
+  String? identityString(String name);
+
+  /// Reads the LiteRT-LM C API version, or null for the legacy ABI.
+  ({int major, int minor, int patch})? liteRtLmVersion();
 }
 
 final class _DynamicDiagnosticLibrary implements NativeDiagnosticLibrary {
@@ -21,35 +37,63 @@ final class _DynamicDiagnosticLibrary implements NativeDiagnosticLibrary {
   int marker(String name) => name == 'llama_dart_tts_api_version'
       ? library.lookupFunction<Uint32 Function(), int Function()>(name)()
       : library.lookupFunction<Int32 Function(), int Function()>(name)();
-}
 
-/// Classifies loader failures without retaining any loader-controlled string.
-String nativeDiagnosticLoaderCode(Object error) {
-  final value = error.toString().toLowerCase();
-  if (RegExp(
-    r'incompatible architecture|wrong elf class|invalid elf header|not a valid win32 application|error code:? 193\b',
-  ).hasMatch(value)) {
-    return 'BINARY_INCOMPATIBLE';
+  @override
+  String? identityString(String name) {
+    if (!hasSymbol(name)) return null;
+    final value = library
+        .lookupFunction<Pointer<Char> Function(), Pointer<Char> Function()>(
+          name,
+        )();
+    if (value == nullptr) return null;
+    final chars = value.cast<Uint8>();
+    for (var i = 0; i < 1024; i++) {
+      if (chars[i] == 0) return value.cast<Utf8>().toDartString(length: i);
+      if (chars[i] < 32 || chars[i] > 126) return null;
+    }
+    return null;
   }
-  if (RegExp(
-    r'library not loaded|cannot open shared object|error code:? 126\b',
-  ).hasMatch(value)) {
-    return 'DEPENDENCY_UNAVAILABLE';
-  }
-  return 'LOADER_FAILED';
+
+  @override
+  ({int major, int minor, int patch})? liteRtLmVersion() =>
+      readLiteRtLmCApiVersion(library);
 }
 
 /// Checks explicit declared files and fixed symbols, without engine creation.
-Map<String, Object> probeNativeDiagnostic(
+Map<String, Object?> probeNativeDiagnostic(
   String runtime,
   NativeDiagnosticTarget target, {
   NativeDiagnosticLibrary Function(String)? open,
   bool Function(String)? exists,
   void Function(String)? onPhase,
+  bool Function()? cpuSupported,
+  String? manifestPath,
+  String? operatingSystem,
 }) {
+  final os = operatingSystem ?? Platform.operatingSystem;
   var phase = 'open';
-  Map<String, Object> result(String code, [String marker = 'not_checked']) =>
-      nativeDiagnosticObservation(runtime, code, phase: phase, marker: marker);
+  final missingFiles = <String>[];
+  final identity = <String, Object?>{};
+  NativeLoaderFailure? loader;
+  Map<String, Object?> result(String code, [String marker = 'not_checked']) =>
+      nativeDiagnosticObservation(
+        runtime,
+        code,
+        phase: phase,
+        marker: marker,
+        details: {
+          'emitted_assets': {
+            'core': target.files.keys.toList()..sort(),
+            'backends': target.backends,
+            'missing_files': missingFiles,
+          },
+          'identity': identity,
+          if (loader?.dependency != null)
+            'missing_dependency': loader!.dependency,
+          if (loader?.version != null) 'required_version': loader!.version,
+          if (loader?.osError != null) 'os_error': loader!.osError,
+        },
+      );
   void at(String value) {
     phase = value;
     try {
@@ -61,22 +105,74 @@ Map<String, Object> probeNativeDiagnostic(
 
   final handles = <NativeDiagnosticLibrary>[];
   try {
+    if (target.linkedInProcess) {
+      at('declaration');
+      return result('LINKED_IN_PROCESS');
+    }
     at('open');
-    for (final file in {...target.companions, target.primary, target.wrapper}) {
-      if (!(exists?.call(file) ?? File(file).existsSync())) {
-        return result('ARTIFACT_MISSING');
+    final onDisk = exists ?? (file) => File(file).existsSync();
+    for (final entry in target.files.entries) {
+      if (!onDisk(entry.value)) missingFiles.add(entry.key);
+    }
+    if (missingFiles.isNotEmpty ||
+        !{...target.companions, target.primary, target.wrapper}.every(onDisk)) {
+      return result('ARTIFACT_MISSING');
+    }
+    if (runtime == 'stable_diffusion' &&
+        !(cpuSupported ?? _currentStableDiffusionCpuSupported)()) {
+      return result('CPU_ISA_UNSUPPORTED');
+    }
+    NativeDiagnosticLibrary? load(String file) {
+      try {
+        final library = (open ?? _DynamicDiagnosticLibrary.new)(file);
+        handles.add(library);
+        return library;
+      } catch (error) {
+        final names = [
+          for (final key in [
+            'HOME',
+            'USERPROFILE',
+            'USER',
+            'USERNAME',
+            'LOGNAME',
+          ])
+            if (Platform.environment[key] case final String value) value,
+          Directory.systemTemp.path,
+          ?manifestPath,
+          for (final file in {
+            ...target.companions,
+            target.primary,
+            target.wrapper,
+          }) ...[file, path.dirname(file), path.basename(file)],
+        ];
+        loader = classifyNativeLoaderFailure(
+          error,
+          os: os,
+          artifact: file,
+          privateNames: names,
+          missingWindowsLibraries: os == 'windows'
+              ? findMissingWindowsLibraries
+              : null,
+          windowsDependencies: [
+            for (final stem in nativeDiagnosticVcLibraries)
+              if (target.files.keys.any((name) => name.endsWith(stem)))
+                '$stem.dll',
+            if (runtime == 'litert_lm') ...['dxcompiler.dll', 'dxil.dll'],
+          ],
+        );
+        return null;
       }
     }
-    final load = open ?? _DynamicDiagnosticLibrary.new;
+
     for (final companion in target.companions) {
-      handles.add(load(companion));
+      if (load(companion) == null) return result(loader!.code);
     }
     final primary = load(target.primary);
-    handles.add(primary);
+    if (primary == null) return result(loader!.code);
     final wrapper = target.wrapper == target.primary
         ? primary
         : load(target.wrapper);
-    handles.add(wrapper);
+    if (wrapper == null) return result(loader!.code);
     at('symbols');
     final coreSymbols = switch (runtime) {
       'llama_cpp' => [
@@ -112,6 +208,7 @@ Map<String, Object> probeNativeDiagnostic(
           'llama_dart_init_from_model',
           'llama_dart_sampler_sample',
           'llama_dart_tts_api_version',
+          'llama_dart_exit_free',
         ].every(wrapper.hasSymbol)) {
       return result('SYMBOL_MISSING');
     }
@@ -129,13 +226,18 @@ Map<String, Object> probeNativeDiagnostic(
       _ => 'not_available',
     };
     if (marker == 'unknown') return result('ABI_UNKNOWN', marker);
+    final admitted = switch (runtime) {
+      'llama_cpp' => _recordLlamaIdentity(wrapper, identity),
+      'litert_lm' => _recordLiteRtLmIdentity(primary, identity),
+      _ => _recordStableDiffusionIdentity(primary, identity),
+    };
+    identity['admitted'] = admitted;
+    if (!admitted) return result('IDENTITY_NOT_ADMITTED', marker);
     at('complete');
     return result('SURFACE_OBSERVED', marker);
   } catch (error) {
     if (error is _PhaseWriteFailure) rethrow;
-    return result(
-      phase == 'open' ? nativeDiagnosticLoaderCode(error) : 'LOADER_FAILED',
-    );
+    return result('LOADER_FAILED');
   } finally {
     // Keep all dependency handles alive through the last symbol/marker read.
     _keepAlive(handles);
@@ -146,4 +248,90 @@ void _keepAlive(Object value) {}
 
 final class _PhaseWriteFailure implements Exception {
   const _PhaseWriteFailure();
+}
+
+bool _recordLlamaIdentity(
+  NativeDiagnosticLibrary library,
+  Map<String, Object?> identity,
+) {
+  final raw = library.identityString('llama_dart_build_identity');
+  if (raw == null) return false;
+  for (final field in raw.split(';')) {
+    final divider = field.indexOf('=');
+    if (divider == -1) continue;
+    final value = field.substring(divider + 1);
+    switch (field.substring(0, divider)) {
+      case 'owner' when isNativeDiagnosticCommit(value):
+        identity['owner_commit'] = value;
+      case 'llama.cpp' when isNativeDiagnosticCommit(value):
+        identity['upstream_commit'] = value;
+      case 'backends':
+        final names = value.split(',').toSet();
+        identity['compiled_backends'] =
+            names.where(nativeDiagnosticBackends.contains).toList()..sort();
+    }
+  }
+  return admitsRuntimeBuildIdentity(raw);
+}
+
+bool _recordLiteRtLmIdentity(
+  NativeDiagnosticLibrary library,
+  Map<String, Object?> identity,
+) {
+  try {
+    final version = library.liteRtLmVersion();
+    if (version == null) {
+      identity['c_api_version'] = 'legacy';
+    } else {
+      final number = '${version.major}.${version.minor}.${version.patch}';
+      if (isNativeDiagnosticVersion(number)) identity['c_api_version'] = number;
+    }
+    const marker = 'litert_lm_native_in_process_litert_abi_version';
+    if (library.hasSymbol(marker)) {
+      final value = library.marker(marker);
+      if (value >= 0 && value <= 65535) {
+        identity['in_process_litert_abi'] = value;
+      }
+    }
+    return true;
+  } on LlamaUnsupportedException {
+    return false;
+  }
+}
+
+bool _recordStableDiffusionIdentity(
+  NativeDiagnosticLibrary library,
+  Map<String, Object?> identity,
+) {
+  final commit = library.identityString('sd_commit');
+  final version = library.identityString('sd_version');
+  if (isNativeDiagnosticCommit(commit)) identity['upstream_commit'] = commit;
+  if (isNativeDiagnosticVersion(version)) {
+    identity['upstream_version'] = version;
+  }
+  return commit != null &&
+      commit.length >= 7 &&
+      stableDiffusionRuntimeCommit.startsWith(commit);
+}
+
+bool _currentStableDiffusionCpuSupported() {
+  try {
+    return switch (Abi.current()) {
+      Abi.linuxX64 => cpuInfoReportsRequiredX86Features(
+        File('/proc/cpuinfo').readAsStringSync(),
+      ),
+      Abi.windowsX64 =>
+        DynamicLibrary.open(
+              'kernel32.dll',
+            ).lookupFunction<Int32 Function(Uint32), int Function(int)>(
+              'IsProcessorFeaturePresent',
+            )(40) !=
+            0,
+      _ => true,
+    };
+  } on FileSystemException {
+    return false;
+  } on ArgumentError {
+    return false;
+  }
 }

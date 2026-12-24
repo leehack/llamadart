@@ -202,6 +202,9 @@ const liteRtLmBundleSpecs = <LiteRtLmBundleSpec>[
 /// stable-diffusion.cpp runtime.
 const stableDiffusionReleaseTag = 'v0.5.0-1';
 
+/// stable-diffusion.cpp source commit whose wrapper ABI this package expects.
+const stableDiffusionRuntimeCommit = 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
+
 /// First Apple companion release containing [stableDiffusionReleaseTag], when known.
 const String? stableDiffusionAppleCompanionVersion = null;
 

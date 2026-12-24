@@ -215,6 +215,26 @@ void main() {
   });
 
   test(
+    'check writes a structured failure and exits 2 for an ineligible host',
+    () async {
+      final result = await runDoctor([
+        '--runtime',
+        'llama_cpp',
+        '--json',
+        '--check',
+      ]);
+      expect(result.exitCode, 2);
+      expect(result.stderr, isEmpty);
+      final report = jsonDecode(result.stdout as String) as Map;
+      expect(report['scope'], 'desktop_native_check');
+      expect(
+        (report['native_checks'] as List).single,
+        containsPair('code', 'PROBE_HOST_UNAVAILABLE'),
+      );
+    },
+  );
+
+  test(
     'real CLI human output states runtime verification is unchecked',
     () async {
       final human = await runDoctor([]);
