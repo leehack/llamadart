@@ -1,10 +1,116 @@
 import 'package:test/test.dart';
 
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/image/image_generation_model.dart';
 import 'package:llamadart/src/core/image/image_generation_request.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 
 void main() {
+  test('pins the native model allowlists for every new selector', () {
+    const ays = {
+      'SD 1.x',
+      'SD 1.x Inpaint',
+      'Instruct-Pix2Pix',
+      'SD 1.x Tiny UNet',
+      'SDXS (512-DS)',
+      'SDXL',
+      'SDXL Inpaint',
+      'SDXL Instruct-Pix2Pix',
+      'SDXL (Vega)',
+      'SDXL (SSD1B)',
+    };
+    const sde = {
+      ...ays,
+      'SD 2.x',
+      'SD 2.x Inpaint',
+      'SD 2.x Tiny UNet',
+      'SDXS (09)',
+    };
+    const beta = {
+      ...sde,
+      'Anima',
+      'Boogu Image',
+      'Chroma',
+      'Chroma Radiance',
+      'Ernie Image',
+      'Fibo-2.0',
+      'Flex.2',
+      'Flux',
+      'Flux Control',
+      'Flux Fill',
+      'Flux.2',
+      'Flux.2 klein',
+      'Flux.3 Image Klein',
+      'HiDream O1',
+      'Ideogram 4',
+      'Ideogram 4.6',
+      'Iris-3B',
+      'Krea2',
+      'Lens',
+      'LLaDA-Image',
+      'Longcat-Image',
+      'Mage Flow',
+      'Ming-Image',
+      'MOSS-Image',
+      'Nucleus-Image',
+      'Ovis Image',
+      'P-H3-Image',
+      'PixArt',
+      'Qwen Image',
+      'Qwen Image 2.1',
+      'Qwen Image Layered',
+      'SD3.x',
+      'Z-Image',
+      'Z-Image L2P',
+    };
+    const genericSamplers = {
+      ...beta,
+      'MiniMax-H3-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+    };
+    const families = {
+      ...genericSamplers,
+      'SeFi-Image',
+      'PiD',
+      'Future family',
+      '',
+    };
+    for (final (sampler, expected) in [
+      (ImageGenerationSampler.dpmpp2mSde, sde),
+      (ImageGenerationSampler.heun, genericSamplers),
+      (ImageGenerationSampler.resMultistep, genericSamplers),
+    ]) {
+      expect(
+        families
+            .where(
+              (family) =>
+                  supportedImageSamplersForModel(family).contains(sampler),
+            )
+            .toSet(),
+        expected,
+        reason: sampler.name,
+      );
+    }
+    for (final (scheduler, expected) in [
+      (ImageGenerationScheduler.ays, ays),
+      (ImageGenerationScheduler.beta, beta),
+    ]) {
+      expect(
+        families
+            .where(
+              (family) => supportedImageSchedulersForModel(
+                family,
+                guardsAys: true,
+              ).contains(scheduler),
+            )
+            .toSet(),
+        expected,
+        reason: scheduler.name,
+      );
+    }
+  });
+
   test(
     'circular recipe requires native family, decoder and runtime evidence',
     () {

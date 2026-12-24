@@ -921,6 +921,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'probe or hook changes.',
   ),
   TestMatrixRow(
+    id: 'image-sampling-selectors',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Pinned SDXS, SD Turbo and SD 1.5 RGB parity against sd-cli on '
+        'macOS arm64 CPU and Metal, AYS refusal and worker reuse',
+    command:
+        'LLAMADART_IMAGE_SELECTOR_CLI=<sd-cli> '
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'image-sampling-selectors --model-path <checkpoint>',
+    useWhen: 'Image samplers, schedulers or their native admission changes.',
+  ),
+  TestMatrixRow(
     id: 'image-sampling-previews',
     tier: 'targeted',
     mode: 'local-only',
@@ -1195,6 +1208,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     useWhen:
         'Caller-file capability, bridge wire routing or bridge pin changes. '
         'Stage build/web_caller_model_source/config.json as doc/testing_matrix.md describes.',
+  ),
+  TestMatrixRow(
+    id: 'web-state-bytes-reload',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'GGUF state through real reload with IndexedDB and OPFS, matching '
+        'continuation and reused tokens on direct and worker CPU Wasm.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-state-bytes-reload --model-path <stories15M.gguf>',
+    useWhen: 'Web GGUF state persistence or bridge compatibility changes.',
   ),
   TestMatrixRow(
     id: 'web-single-thread-core',

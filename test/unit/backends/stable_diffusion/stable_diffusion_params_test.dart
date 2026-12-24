@@ -208,12 +208,17 @@ void main() {
       'euler_a',
       'dpm++2m',
       'lcm',
+      'dpm++2m_sde',
+      'heun',
+      'res_multistep',
     ]);
     expect(ImageGenerationScheduler.values.map(stableDiffusionScheduler), [
       'discrete',
       'karras',
       'sgm_uniform',
       'simple',
+      'ays',
+      'beta',
     ]);
     expect(
       stableDiffusionFlashAttentionMode(all: true, diffusion: false),

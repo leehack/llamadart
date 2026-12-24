@@ -319,6 +319,16 @@ ArgParser createImageArgParser() {
     ..addOption('width', help: 'Width in pixels (default: the model size).')
     ..addOption('height', help: 'Height in pixels (default: the model size).')
     ..addOption('steps', help: 'Sampling steps (default: the preset).')
+    ..addOption(
+      'sampler',
+      allowed: ImageGenerationSampler.values.map((value) => value.name),
+      help: 'Sampling method (default: the preset). Example: --sampler heun.',
+    )
+    ..addOption(
+      'scheduler',
+      allowed: ImageGenerationScheduler.values.map((value) => value.name),
+      help: 'Noise schedule (default: the preset). Example: --scheduler beta.',
+    )
     ..addOption('guidance', help: 'Guidance scale (default: the preset).')
     ..addOption('seed', help: 'Seed (default: random).')
     ..addOption('count', help: 'Number of images.', defaultsTo: '1')
@@ -400,6 +410,14 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
       );
     }
   }
+  final sampler = switch (results['sampler'] as String?) {
+    final name? => ImageGenerationSampler.values.byName(name),
+    null => preset.sampler,
+  };
+  final scheduler = switch (results['scheduler'] as String?) {
+    final name? => ImageGenerationScheduler.values.byName(name),
+    null => preset.scheduler,
+  };
   final tileSize = _int(results, 'vae-tile');
   final tileOverlap = _double(results, 'vae-tile-overlap');
   if (tileOverlap != null && tileSize == null) {
@@ -431,8 +449,8 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
             height: _int(results, 'height') ?? preset.size,
             steps: _int(results, 'steps') ?? preset.steps,
             guidanceScale: _double(results, 'guidance') ?? 1,
-            sampler: preset.sampler,
-            scheduler: preset.scheduler,
+            sampler: sampler,
+            scheduler: scheduler,
             seed: _int(results, 'seed'),
             count: _int(results, 'count')!,
           )
@@ -443,8 +461,8 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
             height: _int(results, 'height') ?? preset.size,
             steps: _int(results, 'steps') ?? preset.steps,
             guidanceScale: _double(results, 'guidance') ?? 1,
-            sampler: preset.sampler,
-            scheduler: preset.scheduler,
+            sampler: sampler,
+            scheduler: scheduler,
             seed: _int(results, 'seed'),
             count: _int(results, 'count')!,
             vaeTiling: ImageVaeTiling(

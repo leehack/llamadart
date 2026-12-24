@@ -705,6 +705,19 @@ app's bootstrap knobs and hosting headers for Hugging Face Spaces are in
 Which repository owns bridge changes:
 [Runtime ownership](../maintainers/runtime-ownership).
 
+### State across reloads
+
+WASMFS paths are lost on reload. Use [app-managed byte storage](../guides/model-lifecycle#persist-state-across-browser-reloads)
+to keep prompt state across reloads. The bytes contain unencrypted
+conversation data. Call the byte methods when idle. During text generation,
+a save waits and captures the resulting state, and a load waits and replaces
+it. Pass the exact evaluated token sequence to save. A mismatch can produce
+wrong output without an error. The bridge stages snapshots in WasmFS and can allocate
+extra transfer and rollback buffers during restore. The configured Wasm
+linear memory maxima are 4 GiB for wasm32 and 12 GiB for memory64. Browser
+memory and storage limits still apply. The `web-state-bytes-reload` smoke
+checks Chromium direct and worker restores.
+
 ## Older bridge assets
 
 Use this table to check which assets introduced each behavior.
@@ -713,7 +726,7 @@ Where a feature has a capability probe, `llamadart` checks the probe.
 | Assets | Behavior from this tag | Older assets |
 | --- | --- | --- |
 | `v0.1.7` | Text embedding APIs | Embedding calls can fail with a missing-API error |
-| `v0.1.15` | State save and load on WASMFS paths | State persistence reports unsupported |
+| `v0.1.15` | State save and load on WASMFS paths, plus byte export and import | State persistence reports unsupported |
 | `v0.1.30` | Qwen3-ASR whole-file transcription (`LlamaCppLiveAsrAdapter` and `Qwen3WindowedAsrAdapter` live PCM remain native-only and unsupported on Web) | No speech-to-text on Web |
 | `v0.1.33` | Qwen3-TTS (memory64 only) | No text-to-speech on Web |
 | `v0.1.34` | A failed worker WebGPU synthesis retries once on the main thread | No retry |

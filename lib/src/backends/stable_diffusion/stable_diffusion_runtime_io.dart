@@ -48,6 +48,9 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether this runtime exports the complete v1 preview API.
   bool supportsSamplingPreviewsV1();
+
+  /// Whether this native runtime guards AYS against unsupported model families.
+  bool supportsAysSchedulerGuardV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -200,6 +203,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsIntrinsicTinyDecoderV1: api.supportsIntrinsicTinyDecoderV1(),
       supportsRequiredLorasV1: api.supportsRequiredLorasV1(),
       supportsSamplingPreviewsV1: api.supportsSamplingPreviewsV1(),
+      supportsAysSchedulerGuardV1: api.supportsAysSchedulerGuardV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -432,6 +436,10 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsSamplingPreviewsV1() => resolveCalls()?.preview != null;
+
+  @override
+  bool supportsAysSchedulerGuardV1() =>
+      resolveCalls()?.guardsAysModelFamily ?? false;
 
   @override
   bool supportsRequiredLorasV1() {

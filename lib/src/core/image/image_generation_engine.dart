@@ -106,6 +106,16 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// False before load, after disposal, and on Web.
   final bool supportsSamplingPreviews;
 
+  /// Explicit samplers the loaded model and runtime honor. Empty before
+  /// load and after disposal. Legacy requests still pass through regardless
+  /// of whether the model reports those samplers here.
+  final Set<ImageGenerationSampler> supportedSamplers;
+
+  /// Explicit schedulers the loaded model and runtime honor. Empty before
+  /// load and after disposal. Legacy requests still pass through regardless
+  /// of whether the model reports those schedules here.
+  final Set<ImageGenerationScheduler> supportedSchedulers;
+
   /// Maximum concurrent generations: one per process.
   final int maxConcurrentTasks;
 
@@ -125,6 +135,8 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
     this.supportsSamplingPreviews = false,
+    this.supportedSamplers = const {},
+    this.supportedSchedulers = const {},
     this.maxConcurrentTasks = 0,
   });
 }
@@ -1080,9 +1092,32 @@ class ImageGenerationEngine
           _session.modelVersion == 'SD 1.x' &&
           _supportsLoras(_session),
       supportsSamplingPreviews: _supportsSamplingPreviews,
+      supportedSamplers: _supportedSamplers,
+      supportedSchedulers: _supportedSchedulers,
       maxConcurrentTasks: 1,
     );
   }
+
+  Set<ImageGenerationSampler> get _supportedSamplers => switch (_session) {
+    ImageSamplingSelectorsSession session => Set.unmodifiable(
+      session.supportedSamplers.intersection(
+        supportedImageSamplersForModel(_session.modelVersion),
+      ),
+    ),
+    _ => imageLegacySamplers,
+  };
+
+  Set<ImageGenerationScheduler> get _supportedSchedulers => switch (_session) {
+    ImageSamplingSelectorsSession session => Set.unmodifiable(
+      session.supportedSchedulers.intersection(
+        supportedImageSchedulersForModel(
+          _session.modelVersion,
+          guardsAys: _runtime.supportsAysSchedulerGuardV1,
+        ),
+      ),
+    ),
+    _ => imageLegacySchedulers,
+  };
 
   bool get _supportsSamplingPreviews =>
       _config.previewRecipeVerified &&
@@ -1126,6 +1161,11 @@ class ImageGenerationEngine
   ///
   /// A [HiresFixImageGenerationRequest] reports both sampling passes, with
   /// [ImageGenerationProgressEvent.pass] 0 and then 1, before decoding.
+  ///
+  /// Check [capabilities] for additional sampling selectors. A new selector
+  /// unsupported by the loaded model throws [LlamaUnsupportedException]
+  /// before sampling. If a native checkpoint refresh makes a requested new
+  /// selector unsupported during sampling, the task fails with that exception.
   ///
   /// Throws [LlamaImageGenerationException] for an invalid request, including
   /// a [ControlNetImageGenerationRequest] whose control image is not RGB at
@@ -1210,6 +1250,13 @@ class ImageGenerationEngine
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
     }
+    validateImageSamplingSelectors(
+      resolved,
+      samplers: _supportedSamplers,
+      schedulers: _supportedSchedulers,
+      modelVersion: _session.modelVersion,
+      backend: _backendName,
+    );
     if (preview != null && !_supportsSamplingPreviews) {
       final detected = _session.modelVersion;
       final reason =
@@ -1460,6 +1507,8 @@ class ImageGenerationEngine
         steps: request.steps,
         imageCount: request.count,
         passCount: hiresFix == null ? 1 : 2,
+        allowShortenedSchedule:
+            request.scheduler == ImageGenerationScheduler.beta,
       );
       task._add(tracker.start());
       final stopwatch = Stopwatch()..start();

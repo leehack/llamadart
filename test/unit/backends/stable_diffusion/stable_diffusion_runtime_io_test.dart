@@ -154,9 +154,39 @@ void main() {
           api: _FakeApi(supportsPreviews: supportsPreviews),
         );
         expect(status.supportsSamplingPreviewsV1, supportsPreviews);
+        expect(status.supportsAysSchedulerGuardV1, supportsPreviews);
       }
       final absent = BundledStableDiffusionApi(resolveCalls: () => null);
       expect(absent.supportsSamplingPreviewsV1(), isFalse);
+    });
+
+    test('bundled AYS probe needs the release floor and complete exports', () {
+      for (final (tag, missing, expected) in [
+        ('v0.5.0-1', null, true),
+        ('v0.5.0', null, false),
+        for (final symbol in StableDiffusionCalls.previewSymbols)
+          ('v0.5.0-1', symbol, false),
+      ]) {
+        final api = BundledStableDiffusionApi(
+          resolveCalls: () => resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          ),
+        );
+        expect(
+          api.supportsAysSchedulerGuardV1(),
+          expected,
+          reason: '$tag / $missing',
+        );
+      }
+      expect(
+        BundledStableDiffusionApi(
+          resolveCalls: () => null,
+        ).supportsAysSchedulerGuardV1(),
+        isFalse,
+      );
     });
 
     test('reports whether the runtime splits graphs on Metal', () {
@@ -894,4 +924,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsSamplingPreviewsV1() => _call(supportsPreviews);
+
+  @override
+  bool supportsAysSchedulerGuardV1() => _call(supportsPreviews);
 }

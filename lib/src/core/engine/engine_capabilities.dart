@@ -84,6 +84,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Whether `LlamaEngine.tokenize` accepts `parseSpecial: false`.
   final bool supportsLiteralTokenization;
 
+  /// Whether the loaded runtime exports and restores GGUF state bytes.
+  final bool supportsStateBytesPersistence;
+
   /// Whether the model sees the whole conversation passed to
   /// `LlamaEngine.create`.
   ///
@@ -264,6 +267,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsNextTokenScoring = false,
     this.supportsTokenPromptScoring = false,
     this.supportsLiteralTokenization = false,
+    this.supportsStateBytesPersistence = false,
     this.supportsMultiTurnChat = false,
     this.supportsToolCalling = false,
     this.supportsConstrainedToolCalling = false,

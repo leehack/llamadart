@@ -1798,6 +1798,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-sampling-selectors',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Compare native image selectors with the pinned sd-cli.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-j',
+            '1',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_sampling_selectors_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_IMAGE_SELECTOR_MODEL': context.modelPath!},
+          description: 'Image sampler and scheduler RGB parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-sampling-previews',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -2431,6 +2455,64 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/caller_model_source_e2e_test.dart',
           ],
           description: 'Caller-held model files through the public engine',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-state-bytes-reload',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Restore a GGUF prompt across a Chromium page reload using IndexedDB '
+          'and OPFS in both direct and worker CPU Wasm.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'bash',
+          arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+          environment: {
+            'WEBGPU_BRIDGE_OUT_DIR':
+                '${context.projectRoot}/build/web_state_bytes_reload/bridge',
+          },
+          description: 'Fetch pinned WebGPU bridge assets',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'compile',
+            'js',
+            'test/e2e/webgpu/fixtures/state_bytes_reload.dart',
+            '-o',
+            'build/web_state_bytes_reload/state_bytes_reload.js',
+          ],
+          description: 'Compile the Dart state bytes fixture',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/serve_static_with_headers.dart',
+            '--port',
+            '${context.port}',
+            '--directory',
+            context.projectRoot,
+            '--coep',
+            'require-corp',
+          ],
+          description: 'Serve the fixture and bridge assets',
+          background: true,
+          waitForPort: context.port,
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: context.python,
+          arguments: [
+            'tool/testing/playwright_web_state_bytes_reload.py',
+            'http://127.0.0.1:${context.port}',
+            if (context.modelPath case final path?) ...['--model-path', path],
+          ],
+          description: 'Verify persistent bytes and continuation across reload',
         ),
       ],
     ),
@@ -5220,6 +5302,13 @@ Future<LocalE2eResult> runLocalE2e(
       stderr:
           '--model-url <tool-capable.gguf> is required for '
           'chat-app-web-tool-penalty-smoke.\n',
+    );
+  }
+  if (scenario.name == 'image-sampling-selectors' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <checkpoint> is required for image-sampling-selectors.\n',
     );
   }
   if ((scenario.name == 'image-generation-smoke' ||
