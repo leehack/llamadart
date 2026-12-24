@@ -29,7 +29,9 @@ const _systemDependencies = {
   'llama.dll',
   'ggml.dll',
   'ggml-base.dll',
+  'llama-common.dll',
   'mtmd.dll',
+  'vcomp140.dll',
   'libllamadart.so',
   'libllama.so',
   'libggml.so',
@@ -211,7 +213,9 @@ NativeLoaderFailure classifyNativeLoaderFailure(
     if (code == 126) {
       final dependencies = windowsDependencies.where(_dependencies.contains);
       bool vcRuntime(String name) =>
-          name.startsWith('vcruntime') || name.startsWith('msvcp');
+          name.startsWith('vcruntime') ||
+          name.startsWith('msvcp') ||
+          name == 'vcomp140.dll';
       final vc = dependencies.where(vcRuntime).toList();
       final other = dependencies.where((name) => !vcRuntime(name)).toList();
       for (final group in [vc, other]) {

@@ -134,6 +134,11 @@ List<String> _runtimeLines(
       : null;
   final version = check['required_version'];
   final osError = check['os_error'];
+  final missingVcomp =
+      windows &&
+      ((check['emitted_assets'] as Map)['missing_files'] as List).contains(
+        'vcomp140',
+      );
   final expected = setup.runtimes
       .firstWhere((policy) => policy.name == runtime)
       .expectedReleaseTag;
@@ -168,7 +173,9 @@ List<String> _runtimeLines(
       'Remove stale Dart build output for your app and rebuild with the current Dart SDK.',
     ),
     'ARTIFACT_MISSING' => (
-      'A declared $library for $platform is missing.',
+      missingVcomp
+          ? 'The bundled vcomp140.dll declared for this build is missing.'
+          : 'A declared $library for $platform is missing.',
       'Rebuild the app to restore its bundled native libraries.',
     ),
     'BINARY_INCOMPATIBLE' => (

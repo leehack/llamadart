@@ -74,11 +74,13 @@ Future<void> main(List<String> arguments) async {
     case 'unsafe-version':
       payload['details'] = {'required_version': secret};
     case 'unsafe-core':
+    case 'unsafe-backends':
+    case 'unsafe-missing-files':
       payload['details'] = {
         'emitted_assets': {
-          'core': [secret],
-          'backends': [],
-          'missing_files': [],
+          'core': [if (mode == 'unsafe-core') secret],
+          'backends': [if (mode == 'unsafe-backends') secret],
+          'missing_files': [if (mode == 'unsafe-missing-files') secret],
         },
       };
     case 'non-admitted':

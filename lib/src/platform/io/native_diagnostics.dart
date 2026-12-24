@@ -224,6 +224,7 @@ final class NativeDiagnosticTarget {
     this.primary,
     this.wrapper,
     this.companions, {
+    this.wrapperCompanions = const [],
     this.linkedInProcess = false,
     this.files = const {},
     this.backends = const [],
@@ -246,6 +247,9 @@ final class NativeDiagnosticTarget {
 
   /// Declared dependency files opened before the primary.
   final List<String> companions;
+
+  /// App-local libraries that import the primary and are needed by the wrapper.
+  final List<String> wrapperCompanions;
 }
 
 /// Reads a small regular file without leaving asynchronous filesystem work.
@@ -339,17 +343,22 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
   }
 
   final companions = <String>[];
+  final wrapperCompanions = <String>[];
   final files = {
     primaryAsset: primary,
     if (splitWrapper) 'llamadart_wrapper': wrapper,
   };
-  void include(String name, List<String> prefixes) {
+  void include(
+    String name,
+    List<String> prefixes, {
+    List<String>? beforeWrapper,
+  }) {
     for (final prefix in prefixes) {
       final candidate = file('package:llamadart/$prefix$name');
       if (candidate != null) {
         files['$prefix$name'] = candidate;
         if (candidate != primary && candidate != wrapper) {
-          companions.add(candidate);
+          (beforeWrapper ?? companions).add(candidate);
         }
         return;
       }
@@ -362,19 +371,30 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
       'stable_diffusion' => const ['stable_diffusion_', '', 'litert_lm_'],
       _ => const [''],
     };
-    for (final name in nativeDiagnosticVcLibraries) {
+    for (final name in _nativeDiagnosticVcLibraries) {
       include(name, scopes);
     }
   }
-  if (runtime == 'llama_cpp' && (windows || abi.startsWith('linux_'))) {
-    for (final name in const [
-      'ggml-base',
-      'ggml',
-      'llama',
-      'llama-common',
-      'mtmd',
-    ]) {
-      include(name, const ['']);
+  if (runtime == 'llama_cpp') {
+    if (windows) {
+      include('vcomp140', const ['']);
+      for (final name in const ['ggml-base', 'ggml']) {
+        include(name, const ['']);
+      }
+      // Both import llama.dll, which is the primary asset in split bundles.
+      for (final name in const ['llama-common', 'mtmd']) {
+        include(name, const [''], beforeWrapper: wrapperCompanions);
+      }
+    } else if (abi.startsWith('linux_')) {
+      for (final name in const [
+        'ggml-base',
+        'ggml',
+        'llama',
+        'llama-common',
+        'mtmd',
+      ]) {
+        include(name, const ['']);
+      }
     }
   }
   if (runtime == 'litert_lm') {
@@ -398,6 +418,7 @@ NativeDiagnosticTarget? parseNativeDiagnosticManifest(
     wrapper,
     companions,
     files: files,
+    wrapperCompanions: wrapperCompanions,
     backends: backends.toList()..sort(),
   );
 }
@@ -753,7 +774,7 @@ final class NativeDiagnosticInterrupted implements Exception {
 }
 
 /// C++ runtime asset stems in dependency order.
-const nativeDiagnosticVcLibraries = [
+const _nativeDiagnosticVcLibraries = [
   'vcruntime140',
   'vcruntime140_1',
   'vcruntime140_threads',
@@ -807,11 +828,12 @@ final _assetNames = {
   'ggml',
   'ggml-base',
   'mtmd',
+  'vcomp140',
   'stable_diffusion',
   'litert_lm_LiteRtLm',
   'litert_lm_libLiteRtLm',
-  ...nativeDiagnosticVcLibraries,
-  for (final name in nativeDiagnosticVcLibraries) ...{
+  ..._nativeDiagnosticVcLibraries,
+  for (final name in _nativeDiagnosticVcLibraries) ...{
     'litert_lm_$name',
     'stable_diffusion_$name',
   },

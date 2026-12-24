@@ -118,8 +118,13 @@ Map<String, Object?> probeNativeDiagnostic(
     for (final entry in target.files.entries) {
       if (!onDisk(entry.value)) missingFiles.add(entry.key);
     }
-    if (missingFiles.isNotEmpty ||
-        !{...target.companions, target.primary, target.wrapper}.every(onDisk)) {
+    final files = {
+      ...target.companions,
+      target.primary,
+      ...target.wrapperCompanions,
+      target.wrapper,
+    };
+    if (missingFiles.isNotEmpty || !files.every(onDisk)) {
       return result('ARTIFACT_MISSING');
     }
     if (runtime == 'stable_diffusion' &&
@@ -148,11 +153,11 @@ Map<String, Object?> probeNativeDiagnostic(
             if (Platform.environment[key] case final String value) value,
           Directory.systemTemp.path,
           ?manifestPath,
-          for (final file in {
-            ...target.companions,
-            target.primary,
-            target.wrapper,
-          }) ...[file, path.dirname(file), path.basename(file)],
+          for (final file in files) ...[
+            file,
+            path.dirname(file),
+            path.basename(file),
+          ],
         ];
         loader = classifyNativeLoaderFailure(
           error,
@@ -162,18 +167,9 @@ Map<String, Object?> probeNativeDiagnostic(
           missingWindowsLibraries: os == 'windows'
               ? (missingWindowsLibraries ?? findMissingWindowsLibraries)
               : null,
-          windowsDependencies: [
-            for (final stem in nativeDiagnosticVcLibraries)
-              if (target.files.keys.any((name) => name.endsWith(stem)) ||
-                  (runtime == 'stable_diffusion' &&
-                      stem != 'vcruntime140_threads'))
-                '$stem.dll',
-            if (runtime == 'litert_lm') ...['dxcompiler.dll', 'dxil.dll'],
-            // The image hook uses the same asset name for both build variants.
-            if (runtime == 'stable_diffusion' ||
-                target.backends.contains('vulkan'))
-              'vulkan-1.dll',
-          ],
+          windowsDependencies: os == 'windows'
+              ? _windowsImports(runtime, file, abi ?? Abi.current())
+              : const [],
         );
         return null;
       }
@@ -184,6 +180,9 @@ Map<String, Object?> probeNativeDiagnostic(
     }
     final primary = load(target.primary);
     if (primary == null) return result(loader!.code);
+    for (final companion in target.wrapperCompanions) {
+      if (load(companion) == null) return result(loader!.code);
+    }
     final wrapper = target.wrapper == target.primary
         ? primary
         : load(target.wrapper);
@@ -257,6 +256,53 @@ Map<String, Object?> probeNativeDiagnostic(
     // Keep all dependency handles alive through the last symbol/marker read.
     _keepAlive(handles);
   }
+}
+
+// The direct non-system imports of the files in the pinned Windows bundles.
+List<String> _windowsImports(String runtime, String file, Abi abi) {
+  final name = path.windows.basename(file).toLowerCase();
+  final x64 = abi == Abi.windowsX64;
+  final vc = [
+    'msvcp140.dll',
+    'vcruntime140.dll',
+    if (x64) 'vcruntime140_1.dll',
+  ];
+  return switch ((runtime, name)) {
+    (_, 'msvcp140.dll') => ['vcruntime140.dll', if (x64) 'vcruntime140_1.dll'],
+    (
+      _,
+      'msvcp140_codecvt_ids.dll' ||
+          'vcruntime140_1.dll' ||
+          'vcruntime140_threads.dll',
+    ) =>
+      ['vcruntime140.dll'],
+    ('llama_cpp', 'ggml-base.dll') => [...vc, if (x64) 'vcomp140.dll'],
+    ('llama_cpp', 'ggml.dll') => [...vc, 'ggml-base.dll'],
+    ('llama_cpp', 'llama.dll') => [...vc, 'ggml-base.dll', 'ggml.dll'],
+    ('llama_cpp', 'llama-common.dll' || 'mtmd.dll') => [
+      ...vc,
+      'ggml-base.dll',
+      'ggml.dll',
+      'llama.dll',
+    ],
+    ('llama_cpp', 'llamadart.dll') => [
+      ...vc,
+      'ggml-base.dll',
+      'ggml.dll',
+      'llama.dll',
+      'llama-common.dll',
+      'mtmd.dll',
+    ],
+    ('litert_lm', 'litertlm.dll') => [...vc, 'vcruntime140_threads.dll'],
+    // The image hook uses the same name for CPU and Vulkan variants. Only the
+    // image library itself may need the Vulkan loader, so its advice is conditional.
+    ('stable_diffusion', 'stable-diffusion.dll') => [
+      ...vc,
+      'msvcp140_codecvt_ids.dll',
+      'vulkan-1.dll',
+    ],
+    _ => const [],
+  };
 }
 
 void _keepAlive(Object value) {}

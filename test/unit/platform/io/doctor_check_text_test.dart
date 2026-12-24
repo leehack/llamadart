@@ -204,6 +204,22 @@ $_caveat''',
     expect(report, contains('/platforms/linux-prerequisites'));
   });
 
+  test('Windows names a declared but missing bundled vcomp140.dll', () {
+    final report = doctorCheckTextReport(_setup(os: 'windows'), [
+      _result('llama_cpp', 'ARTIFACT_MISSING', {
+        'emitted_assets': {
+          'core': ['vcomp140'],
+          'backends': [],
+          'missing_files': ['vcomp140'],
+        },
+      }),
+    ], explicitRuntime: true);
+    expect(
+      report,
+      contains('The bundled vcomp140.dll declared for this build is missing.'),
+    );
+  });
+
   test('an unexplained published runtime omission remains a failure', () {
     final setup = _setup();
     final checks = [_result('litert_lm', 'ASSET_NOT_DECLARED')];

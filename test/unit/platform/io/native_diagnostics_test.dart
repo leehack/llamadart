@@ -265,14 +265,17 @@ void main() {
     () {
       const prefix = 'package:llamadart/';
       const vc = ['vcruntime140', 'vcruntime140_1', 'msvcp140'];
-      const core = ['ggml-base', 'ggml', 'mtmd'];
+      const core = ['ggml-base', 'ggml'];
+      const postPrimary = ['llama-common', 'mtmd'];
       for (final abi in ['windows_x64', 'linux_x64']) {
         final windows = abi.startsWith('windows');
         final names = [
           'llamadart',
           if (windows) 'llamadart_wrapper',
           if (windows) ...vc,
+          if (windows) 'vcomp140',
           ...core,
+          ...postPrimary,
           'ggml-cpu',
           'ggml-vulkan',
         ];
@@ -286,9 +289,30 @@ void main() {
         )!;
         expect(
           target.companions.map((file) => File(file).uri.pathSegments.last),
-          [if (windows) ...vc, ...core],
+          [
+            if (windows) ...vc,
+            if (windows) 'vcomp140',
+            ...core,
+            if (!windows) ...postPrimary,
+          ],
+        );
+        expect(
+          target.wrapperCompanions.map(
+            (file) => File(file).uri.pathSegments.last,
+          ),
+          windows ? postPrimary : isEmpty,
         );
         expect(target.backends, ['cpu', 'vulkan']);
+        expect(
+          isNativeDiagnosticDetails({
+            'emitted_assets': {
+              'core': target.files.keys.toList(),
+              'backends': target.backends,
+              'missing_files': [if (windows) 'vcomp140'],
+            },
+          }),
+          isTrue,
+        );
       }
 
       final liteRt = parseNativeDiagnosticManifest(
@@ -459,6 +483,8 @@ void main() {
       'unsafe-os-error',
       'unsafe-version',
       'unsafe-core',
+      'unsafe-backends',
+      'unsafe-missing-files',
       'non-admitted',
       'wrong-nonce',
       'wrong-runtime',

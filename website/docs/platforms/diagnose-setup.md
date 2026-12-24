@@ -215,11 +215,17 @@ replacement. This is not a sandbox for malicious native code.
 `OK` in text and `SURFACE_OBSERVED` in the check JSON mean the declared files opened and the selected symbols/ABI
 markers were observed in that child. It does not prove all bindings, production
 loader resolution, a loaded owner release, usable hardware or model execution.
-Windows direct file loading can differ from production's sibling-DLL search;
-its failure is not proof the backend is unavailable. `production_loader`,
-`emitted_app_libraries`, GPU, model and inference remain unchecked, and
-`loaded_release` remains unknown. Native Windows/Linux execution is not
-qualified by the macOS artifact checks.
+On Windows the child preloads declared app-local dependencies in import
+order. For llama.cpp this includes the x64 OpenMP DLL (`vcomp140.dll`) before
+`ggml-base.dll`, and `llama.dll` before the wrapper's `llama-common.dll` and
+`mtmd.dll` dependencies. The check inventories ggml backend modules without
+opening them, so a llama.cpp core failure does not implicate the Vulkan loader.
+The image runtime checks for the Vulkan loader if opening
+`stable-diffusion.dll` returns Windows error 126. Its advice is conditional
+because the CPU and Vulkan builds share that filename.
+
+`production_loader`, `emitted_app_libraries`, GPU, model and inference remain
+unchecked, and `loaded_release` remains unknown.
 
 `ASSET_NOT_DECLARED` means the local descriptor and applicable hook cache have
 no target. The report distinguishes configuration and file failures, loader

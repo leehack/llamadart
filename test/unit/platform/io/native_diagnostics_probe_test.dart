@@ -95,46 +95,227 @@ void main() {
     },
   );
 
-  test('Windows probes known imports after VC++ passes', () {
-    for (final (runtime, dependency, code) in [
-      ('stable_diffusion', 'vulkan-1.dll', 'VULKAN_LOADER_MISSING'),
-      ('litert_lm', 'dxcompiler.dll', 'DEPENDENCY_UNAVAILABLE'),
-      ('litert_lm', 'dxil.dll', 'DEPENDENCY_UNAVAILABLE'),
-    ]) {
-      final calls = <List<String>>[];
+  test('Windows probes Vulkan only after an image DLL and its VC++ checks', () {
+    final calls = <List<String>>[];
+    const image = r'C:\bundle\stable-diffusion.dll';
+    final result = probeNativeDiagnostic(
+      'stable_diffusion',
+      const NativeDiagnosticTarget(image, image, []),
+      abi: Abi.windowsX64,
+      operatingSystem: 'windows',
+      exists: (_) => true,
+      open: (_) => throw ArgumentError('error code 126'),
+      cpuSupported: () => true,
+      missingWindowsLibraries: (names) {
+        calls.add(names);
+        return names.where((name) => name == 'vulkan-1.dll').toList();
+      },
+    );
+    expect(calls, [
+      [
+        'msvcp140.dll',
+        'vcruntime140.dll',
+        'vcruntime140_1.dll',
+        'msvcp140_codecvt_ids.dll',
+      ],
+      ['vulkan-1.dll'],
+    ]);
+    expect(result['code'], 'VULKAN_LOADER_MISSING');
+    expect(result['missing_dependency'], 'vulkan-1.dll');
+  });
+
+  test(
+    'Windows image companions never probe a Vulkan import they do not use',
+    () {
+      const image = r'C:\bundle\stable-diffusion.dll';
+      const vc = r'C:\bundle\msvcp140.dll';
       final result = probeNativeDiagnostic(
-        runtime,
+        'stable_diffusion',
+        const NativeDiagnosticTarget(image, image, [vc]),
+        abi: Abi.windowsX64,
+        operatingSystem: 'windows',
+        exists: (_) => true,
+        cpuSupported: () => true,
+        open: (file) {
+          expect(file, vc);
+          throw ArgumentError('error code 126');
+        },
+        missingWindowsLibraries: (names) {
+          expect(names, ['vcruntime140.dll', 'vcruntime140_1.dll']);
+          return [];
+        },
+      );
+      expect(result['code'], 'DEPENDENCY_UNAVAILABLE');
+      expect(result['missing_dependency'], isNull);
+    },
+  );
+
+  test('Windows llama.cpp core never blames an unopened Vulkan module', () {
+    const base = r'C:\bundle\ggml-base.dll';
+    const ggml = r'C:\bundle\ggml.dll';
+    const llama = r'C:\bundle\llama.dll';
+    const wrapper = r'C:\bundle\llamadart.dll';
+    for (final file in [base, ggml, llama, wrapper]) {
+      final calls = <String>[];
+      final result = probeNativeDiagnostic(
+        'llama_cpp',
         const NativeDiagnosticTarget(
-          r'C:\probe.dll',
-          r'C:\probe.dll',
-          [],
-          files: {'vcruntime140': r'C:\vcruntime140.dll'},
+          llama,
+          wrapper,
+          [base, ggml],
+          backends: ['vulkan'],
         ),
+        abi: Abi.windowsX64,
+        operatingSystem: 'windows',
+        exists: (_) => true,
+        open: (candidate) => candidate == file
+            ? throw ArgumentError('error code 126')
+            : FakeLibrary(),
+        missingWindowsLibraries: (names) {
+          calls.addAll(names);
+          return names.where((name) => name == 'vulkan-1.dll').toList();
+        },
+      );
+      expect(calls, isNot(contains('vulkan-1.dll')), reason: file);
+      expect(result['code'], 'DEPENDENCY_UNAVAILABLE', reason: file);
+      expect(result['missing_dependency'], isNull, reason: file);
+    }
+  });
+
+  test('Windows x64 names an absent app-local VCOMP from ggml-base', () {
+    const base = r'C:\bundle\ggml-base.dll';
+    const llama = r'C:\bundle\llama.dll';
+    const wrapper = r'C:\bundle\llamadart.dll';
+    for (final abi in [Abi.windowsX64, Abi.windowsArm64]) {
+      final result = probeNativeDiagnostic(
+        'llama_cpp',
+        const NativeDiagnosticTarget(llama, wrapper, [base]),
+        abi: abi,
         operatingSystem: 'windows',
         exists: (_) => true,
         open: (_) => throw ArgumentError('error code 126'),
-        cpuSupported: () => true,
-        missingWindowsLibraries: (names) {
-          calls.add(names);
-          return names.where((name) => name == dependency).toList();
-        },
+        missingWindowsLibraries: (names) =>
+            names.where((name) => name == 'vcomp140.dll').toList(),
       );
-      expect(calls, [
-        runtime == 'stable_diffusion'
-            ? [
-                'vcruntime140.dll',
-                'vcruntime140_1.dll',
-                'msvcp140.dll',
-                'msvcp140_codecvt_ids.dll',
-              ]
-            : ['vcruntime140.dll'],
-        runtime == 'stable_diffusion'
-            ? ['vulkan-1.dll']
-            : ['dxcompiler.dll', 'dxil.dll'],
-      ]);
-      expect(result['code'], code);
-      expect(result['missing_dependency'], dependency);
+      expect(
+        result['code'],
+        abi == Abi.windowsX64 ? 'VCRUNTIME_MISSING' : 'DEPENDENCY_UNAVAILABLE',
+      );
+      expect(
+        result['missing_dependency'],
+        abi == Abi.windowsX64 ? 'vcomp140.dll' : null,
+      );
     }
+  });
+
+  test(
+    'Windows LiteRT-LM loader evidence names only imports of the failed DLL',
+    () {
+      const liteRt = r'C:\bundle\LiteRtLm.dll';
+      const dxil = r'C:\bundle\dxil.dll';
+      for (final (failed, missingVc) in [
+        (liteRt, true),
+        (liteRt, false),
+        (dxil, false),
+      ]) {
+        final calls = <String>[];
+        final result = probeNativeDiagnostic(
+          'litert_lm',
+          const NativeDiagnosticTarget(liteRt, liteRt, [dxil]),
+          abi: Abi.windowsX64,
+          operatingSystem: 'windows',
+          exists: (_) => true,
+          open: (file) => file == failed
+              ? throw ArgumentError('error code 126')
+              : FakeLibrary(),
+          missingWindowsLibraries: (names) {
+            calls.addAll(names);
+            return names
+                .where(
+                  (name) =>
+                      name == 'dxil.dll' ||
+                      (missingVc && name == 'vcruntime140_threads.dll'),
+                )
+                .toList();
+          },
+        );
+        expect(
+          calls,
+          failed == liteRt
+              ? [
+                  'msvcp140.dll',
+                  'vcruntime140.dll',
+                  'vcruntime140_1.dll',
+                  'vcruntime140_threads.dll',
+                ]
+              : isEmpty,
+        );
+        expect(
+          result['missing_dependency'],
+          missingVc ? 'vcruntime140_threads.dll' : null,
+        );
+      }
+    },
+  );
+
+  test('Windows llama.cpp opens app-local DLLs in their import order', () {
+    const paths = {
+      'llamadart': r'C:\bundle\llama.dll',
+      'llamadart_wrapper': r'C:\bundle\llamadart.dll',
+      'ggml-base': r'C:\bundle\ggml-base.dll',
+      'ggml': r'C:\bundle\ggml.dll',
+      'llama-common': r'C:\bundle\llama-common.dll',
+      'mtmd': r'C:\bundle\mtmd.dll',
+      'vcruntime140': r'C:\bundle\vcruntime140.dll',
+      'vcruntime140_1': r'C:\bundle\vcruntime140_1.dll',
+      'msvcp140': r'C:\bundle\msvcp140.dll',
+      'vcomp140': r'C:\bundle\vcomp140.dll',
+    };
+    final target = parseNativeDiagnosticManifest(
+      jsonEncode({
+        'format-version': [1, 0, 0],
+        'native-assets': {
+          'windows_x64': {
+            for (final item in paths.entries)
+              'package:llamadart/${item.key}': ['absolute', item.value],
+          },
+        },
+      }),
+      'windows_x64',
+      'llama_cpp',
+    )!;
+    final opened = <String>[];
+    final result = probeNativeDiagnostic(
+      'llama_cpp',
+      target,
+      operatingSystem: 'windows',
+      abi: Abi.windowsX64,
+      exists: (_) => true,
+      open: (file) {
+        opened.add(file);
+        return FakeLibrary();
+      },
+    );
+    expect(result['code'], 'SURFACE_OBSERVED');
+    expect(
+      result['emitted_assets'],
+      containsPair('core', contains('vcomp140')),
+    );
+    expect(opened, [
+      for (final name in [
+        'vcruntime140',
+        'vcruntime140_1',
+        'msvcp140',
+        'vcomp140',
+        'ggml-base',
+        'ggml',
+        'llamadart',
+        'llama-common',
+        'mtmd',
+        'llamadart_wrapper',
+      ])
+        paths[name],
+    ]);
   });
 
   const target = NativeDiagnosticTarget('/primary', '/wrapper', ['/companion']);
