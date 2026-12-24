@@ -118,7 +118,7 @@ identified by all 1,323 tensor names, dtypes and shapes. The fingerprint is a
 versioned recipe boundary, not a generic architecture-completeness detector or
 weight authenticity check. Its measured source is the complete local checkpoint
 derived for the format qualification; other matching weights are unmeasured.
-Only macOS CPU with pinned SD v0.5.0-1/upstream `da52b0f`, explicit
+Only macOS CPU with the pinned runtime (upstream `da52b0f`), explicit
 `flashAttention: false` and `vaeDirectConvolution: false` is admitted. A loaded
 engine reports `supportsLocalSafetensorsSets`; it is false before load/after
 disposal. Editing, VAE tiling and seamless opt-ins remain refused for this path.
@@ -201,7 +201,7 @@ PNG/JPEG, applies orientation, resizes and composites alpha before submission.
 No such transformations happen implicitly.
 
 Check `(await engine.capabilities).supportsImageEditing` after loading. The
-bounded recipe uses stable-diffusion-native `v0.5.0-1` (upstream `da52b0f`)
+bounded recipe uses the pinned runtime (upstream `da52b0f`)
 with a single SD 1.x or SD 2.x checkpoint that has an embedded full VAE.
 Default `ImageModelParams()` work on macOS CPU and Metal. SD 1.5 and SD-Turbo
 are the measured checkpoints.

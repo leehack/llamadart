@@ -8,8 +8,8 @@ remain outside the qualified scope.
 
 ## Runtime and model
 
-- Wrapper commit `e032324cd393ca07c8f29f85d12223600ba7d2a3` from
-  [stable-diffusion-native PR #87](https://github.com/leehack/stable-diffusion-native/pull/87).
+- [stable-diffusion-native v0.5.0-2](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2),
+  owner commit `464f97bd5970f5cc7dd9ad10bdf82bbc7edc8b36`.
 - Upstream stable-diffusion.cpp
   `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
 - [RealESRGAN_x4plus_anime_6B.pth](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth),
@@ -68,10 +68,19 @@ crc_model.write_bytes(data)
 PY
 ```
 
-From the llamadart checkout, set `upscale_model` to the verified model path
-and run the matrix scenario with the runtime bundled in the basic example.
+From the llamadart checkout, let the hook download and verify the published
+runtime. Put the reference executable next to the same extracted dylib so
+its `@rpath` resolves to the published library. Set `upscale_model` to the
+verified model path.
 
 ```bash
+TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
+  test/integration/stable_diffusion_runtime_hook_test.dart
+upscale_reference="$(mktemp -d)"
+cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-2/macos-arm64/libstable-diffusion.dylib \
+  "$upscale_reference/"
+export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
   --scenario image-upscaling --model-path "$upscale_model" --dry-run
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
@@ -98,23 +107,22 @@ receipts under `build/image-upscaling`. The single-device selections
 
 ## Measurements
 
-Provisional runtime under test is a local build of `e032324cd`.
-Qualification of the published v0.5.0-2 archive is pending.
-
-Measured on an Apple M4 Max running macOS 27.2.1. The local runtime dylib
-SHA-256 was `5a4b394a4cdd6c6aa49353eb4577e0b1bb493d92dc7018292b75e6fc7efec1ef`,
-the local runtime archive SHA-256 was
-`1bce6201246b69fefcbadc39fcd77f8d02f1e9a4c10492544a79e9077b18c3b5`,
-and the `sd-cli` executable SHA-256 was
+Measured on an Apple M4 Max running macOS 27.2.1 using the published
+macOS arm64 archive downloaded by the hook. The archive SHA-256 was
+`e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
+The extracted dylib SHA-256 was
+`421b3b53f5d73027d395dbdcef7606eb8841cbe8c5fb980073e679b39d011819`.
+The reference `sd-cli` executable SHA-256 was
 `9a5fc9612dcdca5476caabc1e0f76dfac0cd8257150ff12c059ba8c1ab84c671`.
+It was built from the same source and loaded the published dylib.
 
 | Check | CPU | Metal (MTL0) |
 | --- | ---: | ---: |
-| Maximum supported 128×128 tile, cold / warm, one thread | 5.957 s / 5.918 s | 0.114 s / 0.061 s |
+| Maximum supported 128×128 tile, cold / warm, one thread | 6.052 s / 6.008 s | 0.176 s / 0.064 s |
 | Same-device CLI mean absolute RGB error, untiled and tiled | 0 / 0 | 0 / 0 |
 | Tiled vs untiled reference, mean / maximum RGB channel error | 0.23643 / 20 | 0.23658 / 20 |
 | Largest measured seam-to-interior gradient ratio | 1.074× | 1.099× |
-| C exit during active upscale, from the active-tile marker | 0.756 s | 0.222 s |
+| C exit during active upscale, from the active-tile marker | 0.777 s | 0.209 s |
 
 The 64×64 and 160×120 inputs produced 256×256 and 640×480 RGB output.
 Metal vs CPU had mean absolute RGB channel error of 0.01318 untiled
@@ -158,8 +166,9 @@ float32 RGB buffers, to allow for native accumulation, staging and result
 transfer. Metal on unified memory uses the lower of host RAM and the
 device's recommended working-set size.
 
-Each row ran in a fresh, AOT-compiled Dart process with memory checks
-enabled, one native thread, tile size 128, and a zero-filled RGB input.
+Each row ran in a fresh, AOT-compiled Dart process with a provisional local
+build of `e032324cd`, memory checks enabled, one native thread, tile size
+128, and a zero-filled RGB input.
 The observed peak is the larger of peak RSS and peak memory footprint
 from macOS `/usr/bin/time -l`. These measurements cover the listed
 checkpoints and shapes.
