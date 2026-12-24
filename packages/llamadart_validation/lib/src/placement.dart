@@ -1274,8 +1274,9 @@ Map<String, dynamic> _inspectWebGpu(
       final id = lifecycle[2]!;
       final path = lifecycle[3]!;
       if (lifecycle[1] == 'OPENED') {
-        if (workerBirths.containsKey(id))
+        if (workerBirths.containsKey(id)) {
           return reject('Duplicate Web worker identity');
+        }
         workerBirths[id] = activeCase;
         activeWorkers[id] = path;
       } else if (activeWorkers.remove(id) != path) {
@@ -1421,7 +1422,7 @@ Map<String, dynamic> _inspectWebGpu(
     }
     final expectedBuffers = <String, int>{
       if (heads > 0 && loadedWorker != null) loadedWorker: load ? 1 : heads,
-      if (worker != null) worker: 1 + (heads == 0 ? 0 : heads - 1),
+      ?worker: heads == 0 ? 1 : heads,
     };
     for (final id in {...workers.keys, ...expectedBuffers.keys}) {
       final messages = workers[id] ?? const <String>[];
