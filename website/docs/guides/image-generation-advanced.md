@@ -238,18 +238,34 @@ preflight and checks the loaded model family.
 Root or required component symlinks, shard indexes, `.bin`-only or
 `.fp16.safetensors`-only layouts, LCM, inpainting, SD 2.x, SDXS-09, BK-SDM,
 SDXL, transformer pipelines, and v-prediction are refused before native
-model load.
+model load. The CLIP token table must have 49,408 rows. Textual-inversion
+exports with added tokens are unsupported.
 Remote directories, Web, other native platforms, external components and
 LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
-and sampling previews are outside this text-to-image recipe. The runtime uses
-its own tokenizer and sampler settings. Dart checks the training schedule
+and sampling previews are outside this text-to-image recipe.
+
+The following scheduler classes are accepted when their training fields
+match the native schedule:
+
+- `DDIMScheduler`, `DDPMScheduler`, `DEISMultistepScheduler`
+- `DPMSolverMultistepScheduler`, `DPMSolverSDEScheduler`, `DPMSolverSinglestepScheduler`
+- `EulerAncestralDiscreteScheduler`, `EulerDiscreteScheduler`, `HeunDiscreteScheduler`
+- `KDPM2AncestralDiscreteScheduler`, `KDPM2DiscreteScheduler`, `LMSDiscreteScheduler`
+- `PNDMScheduler`, `UniPCMultistepScheduler`
+
+The class controls admission. `ImageGenerationRequest.sampler` selects the
+sampler. Dart checks the training schedule
 from `scheduler_config.json` against epsilon prediction and the native
 1,000-step scaled-linear beta schedule (0.00085 to 0.012, without a custom
 beta array or zero-terminal-SNR rescaling). An omitted field takes the
-Diffusers default. The scheduler config accepts Python's bare `NaN`,
+default for the declared class. The scheduler config accepts Python's bare `NaN`,
 `Infinity`, and `-Infinity` values in ignored inference settings. Training
-fields still have to match the native schedule. Tokenizer and safety checker
-files are ignored.
+fields still have to match the native schedule.
+
+The runtime uses its built-in tokenizer and ignores the directory's tokenizer,
+safety checker and `text_encoder/config.json`. For an export whose text
+encoder config sets `num_hidden_layers` to 11, the runtime runs all 12 layers
+and generates a different image from Diffusers.
 
 Read `supportsLocalDiffusersDirectories` on the loaded engine. A runnable
 consumer is `example/basic_app/bin/local_diffusers.dart`.

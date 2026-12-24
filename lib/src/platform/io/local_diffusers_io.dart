@@ -328,16 +328,18 @@ Future<Map<String, dynamic>> _readConfig(
 
 Future<void> _checkScheduler(String root, int size) async {
   final config = await _readConfig(root, diffusersSchedulerPath, size);
-  if (!_schedulerClasses.contains(config['_class_name'])) {
-    throw LlamaUnsupportedException('Unsupported Diffusers scheduler class.');
+  final defaults = _schedulerClasses[config['_class_name']];
+  if (defaults == null) {
+    throw LlamaUnsupportedException(
+      'Unsupported Diffusers scheduler class in _class_name.',
+    );
   }
 
-  // The native SD 1.x/SDXS directory route computes one CompVis epsilon
-  // schedule. These admitted Diffusers classes share their training defaults.
-  const trainingSchedule = {
+  // The native SD 1.x/SDXS directory route computes one CompVis epsilon schedule.
+  final trainingSchedule = {
     'prediction_type': (fallback: 'epsilon', native: 'epsilon'),
-    'beta_start': (fallback: 0.0001, native: 0.00085),
-    'beta_end': (fallback: 0.02, native: 0.012),
+    'beta_start': (fallback: defaults.betaStart, native: 0.00085),
+    'beta_end': (fallback: defaults.betaEnd, native: 0.012),
     'beta_schedule': (fallback: 'linear', native: 'scaled_linear'),
     'num_train_timesteps': (fallback: 1000, native: 1000),
     'trained_betas': (fallback: null, native: null),
@@ -356,12 +358,25 @@ Future<void> _checkScheduler(String root, int size) async {
   }
 }
 
+const _standardBetaEndpoints = (betaStart: 0.0001, betaEnd: 0.02);
+const _sdBetaEndpoints = (betaStart: 0.00085, betaEnd: 0.012);
+
+// Diffusers v0.36.0 constructor defaults. Both endpoint pairs default to linear.
 const _schedulerClasses = {
-  'PNDMScheduler',
-  'DDIMScheduler',
-  'EulerDiscreteScheduler',
-  'DEISMultistepScheduler',
-  'DPMSolverMultistepScheduler',
+  'DDIMScheduler': _standardBetaEndpoints,
+  'DDPMScheduler': _standardBetaEndpoints,
+  'DEISMultistepScheduler': _standardBetaEndpoints,
+  'DPMSolverMultistepScheduler': _standardBetaEndpoints,
+  'DPMSolverSDEScheduler': _sdBetaEndpoints,
+  'DPMSolverSinglestepScheduler': _standardBetaEndpoints,
+  'EulerAncestralDiscreteScheduler': _standardBetaEndpoints,
+  'EulerDiscreteScheduler': _standardBetaEndpoints,
+  'HeunDiscreteScheduler': _sdBetaEndpoints,
+  'KDPM2AncestralDiscreteScheduler': _sdBetaEndpoints,
+  'KDPM2DiscreteScheduler': _sdBetaEndpoints,
+  'LMSDiscreteScheduler': _standardBetaEndpoints,
+  'PNDMScheduler': _standardBetaEndpoints,
+  'UniPCMultistepScheduler': _standardBetaEndpoints,
 };
 
 Future<bool> _readIndex(String root, int size) async {
@@ -573,6 +588,12 @@ bool _checkRecipe(
           ))) {
     throw LlamaUnsupportedException(
       'Diffusers supports only SD 1.x and SDXS 512-DS.',
+    );
+  }
+  if (tokenEmbedding[0] != 49408) {
+    throw LlamaUnsupportedException(
+      'Diffusers CLIP token table must have 49,408 rows. '
+      'Textual-inversion exports with added tokens are unsupported.',
     );
   }
   if (!tiny) {

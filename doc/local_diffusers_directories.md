@@ -20,8 +20,14 @@ describe epsilon prediction and the native scaled-linear beta schedule
 or zero-terminal-SNR rescaling). Missing fields take the Diffusers defaults
 for the declared scheduler class. The scheduler reader accepts the Python
 JSON tokens `NaN`, `Infinity`, and `-Infinity` as values. Training fields
-still have to match the native schedule. Inference sampler settings,
-tokenizer, safety checker, and component config files are ignored.
+still have to match the native schedule. The accepted scheduler class only
+controls admission. The request supplies the sampler. The runtime ignores
+component configs, tokenizer and safety checker files. With
+`num_hidden_layers: 11` in `text_encoder/config.json`, the runtime still
+runs all 12 layers and produces a different image from Diffusers.
+The CLIP token embedding table must have 49,408 rows. Textual-inversion
+exports with added tokens fail native metadata validation and are refused
+before native load.
 Synthetic fixtures against the published binary showed that a variant-only or
 sharded VAE is silently skipped during metadata probing, a second encoder
 changes family detection to SDXL, and a 1024-wide SDXS-09 layout is reported as
@@ -71,6 +77,10 @@ SDXS. The runtime reported 2,788.45 MiB and 1,324.83 MiB, respectively. The
 single-file SD 1.5 control estimated 2,784.65 MiB against 2,784.45 MiB in
 the runtime log. These values count resident weights, with the engine's
 working-memory allowance added separately.
+
+In separate F16 directory controls, the resident-weight estimates were
+1.17 MiB below the native measurement for SD 1.5 and 0.64 MiB below it for
+SDXS.
 
 ## Reproduce
 

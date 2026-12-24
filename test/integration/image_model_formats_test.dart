@@ -379,13 +379,32 @@ void main() {
       expect(driver.starts, 0);
     });
 
+    test('refuses added CLIP tokens before the image worker starts', () async {
+      await writeDiffusersFixture(directory, textRows: 49409);
+      await expectLater(
+        load(model),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('Textual-inversion'),
+              isNot(contains(directory.path)),
+            ),
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+    });
+
     test(
       'counts FP8 expansion and refuses FP8 on an incapable Metal runtime',
       () async {
+        const tokenRows = 49408;
         await writeDiffusersFixture(directory);
         await writeDiffusersWeights(directory, diffusersText, {
           'text_model.embeddings.token_embedding.weight': (
-            shape: [2, 768],
+            shape: [tokenRows, 768],
             dtype: 'F8_E4M3',
           ),
           'text_model.encoder.layers.0.layer_norm1.weight': (
@@ -407,7 +426,7 @@ void main() {
             isA<LlamaImageMemoryException>().having(
               (error) => error.weightBytes,
               'expanded lookup weights',
-              diskBytes + 2 * 768 * 3,
+              diskBytes + tokenRows * 768 * 3,
             ),
           ),
         );

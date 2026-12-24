@@ -136,7 +136,8 @@ class ImageGenerationModel {
   /// paths above, using 64 hexadecimal digits per SHA-256 digest. Without it,
   /// headers are checked but a mix of same-layout weights may be undetectable.
   /// The scheduler config must describe the runtime's epsilon training
-  /// schedule. Sampling settings and the tokenizer come from the runtime.
+  /// schedule. The request selects the sampler. The runtime uses its built-in
+  /// tokenizer and requires a CLIP token table with 49,408 rows.
   ///
   /// The directory is used in place. Keep its contents and layout immutable
   /// from the start of loading until the engine is disposed. Construction

@@ -173,6 +173,8 @@ description: >-
   the loaded engine and see `doc/local_image_sets.md` for stability rules.
 - `ImageGenerationModel.localDiffusersDirectory(path, sha256: hashes)` loads
   compatible SD 1.x or SDXS 512-DS text-to-image on macOS arm64 CPU and Metal.
+  The scheduler must match the native epsilon training schedule. The request
+  supplies the sampler. The CLIP token table must have 49,408 rows.
   Keep the directory immutable through disposal. See [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
 - `ImageGenerationModel(mainSource, components: [...])` takes files from
   `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.

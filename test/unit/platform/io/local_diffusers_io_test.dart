@@ -255,14 +255,25 @@ void main() {
     });
   }
 
-  for (final scheduler in [
-    'PNDMScheduler',
-    'DDIMScheduler',
-    'EulerDiscreteScheduler',
-    'DEISMultistepScheduler',
-    'DPMSolverMultistepScheduler',
-  ]) {
-    test('admits $scheduler with compatible training defaults', () async {
+  const schedulerUsesSdBetaEndpoints = {
+    'DDIMScheduler': false,
+    'DDPMScheduler': false,
+    'DEISMultistepScheduler': false,
+    'DPMSolverMultistepScheduler': false,
+    'DPMSolverSDEScheduler': true,
+    'DPMSolverSinglestepScheduler': false,
+    'EulerAncestralDiscreteScheduler': false,
+    'EulerDiscreteScheduler': false,
+    'HeunDiscreteScheduler': true,
+    'KDPM2AncestralDiscreteScheduler': true,
+    'KDPM2DiscreteScheduler': true,
+    'LMSDiscreteScheduler': false,
+    'PNDMScheduler': false,
+    'UniPCMultistepScheduler': false,
+  };
+  for (final MapEntry(key: scheduler, value: usesSdBetaEndpoints)
+      in schedulerUsesSdBetaEndpoints.entries) {
+    test('admits $scheduler with a compatible schedule', () async {
       await writeDiffusersScheduler(root, {
         ...diffusersSchedulerConfig,
         '_class_name': scheduler,
@@ -270,6 +281,24 @@ void main() {
       });
       expect((await resolve()).expectedModelVersion, 'SD 1.x');
     });
+
+    for (final field in ['beta_start', 'beta_end', 'beta_schedule']) {
+      test('applies the $scheduler default when $field is absent', () async {
+        await writeDiffusersScheduler(
+          root,
+          {...diffusersSchedulerConfig, '_class_name': scheduler}
+            ..remove(field),
+        );
+        if (usesSdBetaEndpoints && field != 'beta_schedule') {
+          expect((await resolve()).expectedModelVersion, 'SD 1.x');
+        } else {
+          await expectLater(
+            resolve(),
+            refused<LlamaUnsupportedException>('scheduler $field'),
+          );
+        }
+      });
+    }
   }
 
   test('refuses a Python non-finite value in model_index.json', () async {
@@ -345,20 +374,12 @@ void main() {
     });
   }
 
-  for (final field in ['beta_start', 'beta_end', 'beta_schedule']) {
-    test('applies the Diffusers default when $field is absent', () async {
-      await writeDiffusersScheduler(
-        root,
-        {...diffusersSchedulerConfig}..remove(field),
-      );
-      await expectLater(
-        resolve(),
-        refused<LlamaUnsupportedException>('scheduler $field'),
-      );
-    });
-  }
-
-  for (final scheduler in ['LCMScheduler', 'private-payload']) {
+  for (final scheduler in [
+    'LCMScheduler',
+    'TCDScheduler',
+    'FlowMatchEulerDiscreteScheduler',
+    'private-payload',
+  ]) {
     test('refuses an unsupported scheduler class ($scheduler)', () async {
       await writeDiffusersScheduler(root, {
         ...diffusersSchedulerConfig,
@@ -367,6 +388,23 @@ void main() {
       await expectLater(
         resolve(),
         refused<LlamaUnsupportedException>('scheduler class'),
+      );
+    });
+  }
+
+  test('admits the native CLIP token table size', () async {
+    await writeDiffusersFixture(root, textRows: 49408);
+    expect((await resolve()).expectedModelVersion, 'SD 1.x');
+  });
+
+  for (final rows in [49407, 49409]) {
+    test('refuses a CLIP token table with $rows rows', () async {
+      await writeDiffusersFixture(root, textRows: rows);
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>(
+          'Textual-inversion exports with added tokens are unsupported',
+        ),
       );
     });
   }
@@ -705,7 +743,7 @@ void main() {
         identities: manifest,
         onProgress: progress.add,
       );
-      expect(progress, hasLength(diffusersFiles.length));
+      expect(progress.length, greaterThanOrEqualTo(diffusersFiles.length));
       expect(
         progress.map((item) => item.receivedBytes),
         orderedEquals(

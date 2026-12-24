@@ -22,6 +22,7 @@ File diffusersFile(Directory root, String relative) =>
 Future<void> writeDiffusersFixture(
   Directory root, {
   bool tiny = false,
+  int textRows = 49408,
   int textWidth = 768,
   int unetWidth = 768,
   int unetChannels = 4,
@@ -76,7 +77,7 @@ Future<void> writeDiffusersFixture(
   });
   await writeDiffusersWeights(root, diffusersText, {
     'text_model.embeddings.token_embedding.weight': (
-      shape: [1, textWidth],
+      shape: [textRows, textWidth],
       dtype: 'F32',
     ),
     'text_model.encoder.layers.0.layer_norm1.weight': (

@@ -82,7 +82,8 @@ placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
 [Local Diffusers directories](../guides/image-generation-advanced#local-diffusers-directories)
 support SD 1.x and SDXS 512-DS text-to-image on macOS arm64 CPU and Metal
-with canonical unsharded Safetensors weights.
+with canonical unsharded Safetensors weights, a compatible epsilon training
+schedule and a 49,408-row CLIP token table.
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
 Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.
