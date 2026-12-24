@@ -456,6 +456,10 @@ void main() {
       'extra',
       'unsafe-dependency',
       'unsafe-identity',
+      'unsafe-os-error',
+      'unsafe-version',
+      'unsafe-core',
+      'non-admitted',
       'wrong-nonce',
       'wrong-runtime',
       'inconsistent',
@@ -466,7 +470,7 @@ void main() {
         final result = await run(mode);
         expect(
           result['code'],
-          const {'extra', 'unsafe-dependency', 'unsafe-identity'}.contains(mode)
+          (mode == 'extra' || mode.startsWith('unsafe-'))
               ? 'CHILD_FAILED'
               : 'CHILD_PROTOCOL_INVALID',
         );
@@ -475,6 +479,31 @@ void main() {
         expect(jsonEncode(result), isNot(contains('private-user')));
       });
     }
+    test(
+      'reports an unavailable temp root separately from an invalid CLI host',
+      () async {
+        final result = await IOOverrides.runZoned(
+          () => run('success'),
+          getSystemTempDirectory: () =>
+              Directory('${dir.path}/private-missing'),
+        );
+        expect(result['code'], 'PROBE_TEMP_UNAVAILABLE');
+        expect(jsonEncode(result), isNot(contains('private-missing')));
+      },
+    );
+    test('an already cancelled check never starts a child', () async {
+      final cancellation = Completer<void>()..complete();
+      await expectLater(
+        runNativeDiagnostic(
+          'llama_cpp',
+          packageConfig: config,
+          childScript: childScript,
+          cancellation: cancellation,
+          start: (_, _) => fail('Started a child after cancellation'),
+        ),
+        throwsA(isA<NativeDiagnosticInterrupted>()),
+      );
+    });
     test('reports child failure with only the last fixed phase', () async {
       expect((await run('fail'))['phase'], 'declaration');
       final result = await run('phase-fail');

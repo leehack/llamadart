@@ -188,6 +188,37 @@ $_caveat''',
     expect(report, isNot(contains('llamadart_native_backends')));
   });
 
+  test('Linux names the package for a missing libgomp', () {
+    final report = doctorCheckTextReport(_setup(os: 'linux'), [
+      _result('llama_cpp', 'DEPENDENCY_UNAVAILABLE', {
+        'missing_dependency': 'libgomp.so.1',
+      }),
+    ], explicitRuntime: true);
+    expect(report, contains('Install libgomp1 on Debian or Ubuntu'));
+    expect(
+      _result('llama_cpp', 'DEPENDENCY_UNAVAILABLE', {
+        'missing_dependency': 'libgomp.so.1',
+      })['remediation'],
+      contains('/platforms/linux-prerequisites'),
+    );
+    expect(report, contains('/platforms/linux-prerequisites'));
+  });
+
+  test('an unexplained published runtime omission remains a failure', () {
+    final setup = _setup();
+    final checks = [_result('litert_lm', 'ASSET_NOT_DECLARED')];
+    expect(
+      doctorCheckHasFailures(setup, checks, explicitRuntime: false),
+      isTrue,
+    );
+    expect(
+      doctorCheckTextReport(setup, checks, explicitRuntime: false),
+      contains(
+        'cannot distinguish a configured omission from an incomplete build',
+      ),
+    );
+  });
+
   test('each failure code has a problem and fix on every applicable host', () {
     for (final code in nativeDiagnosticCodes.difference({
       'SURFACE_OBSERVED',

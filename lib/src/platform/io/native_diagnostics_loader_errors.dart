@@ -53,6 +53,10 @@ final _version = RegExp(
 bool isNativeDiagnosticVersionToken(Object? value) =>
     value is String && _version.firstMatch(value)?.end == value.length;
 
+/// Recovery advice for a missing Linux OpenMP runtime.
+const nativeDiagnosticLibgompHint =
+    'Install libgomp1 on Debian or Ubuntu, or libgomp on Fedora (see https://llamadart.leehack.com/docs/next/platforms/linux-prerequisites).';
+
 /// Accepts only fixed dependency names and the unknown-name sentinel.
 bool isNativeDiagnosticDependency(Object? value) =>
     value == 'other' || _dependencies.contains(value);
@@ -119,7 +123,10 @@ NativeLoaderFailure classifyNativeLoaderFailure(
           ..sort((a, b) => b.length.compareTo(a.length));
     for (final name in names) {
       value = value.replaceAll(
-        RegExp(RegExp.escape(name), caseSensitive: !windows),
+        RegExp(
+          '(?<![a-zA-Z0-9_])${RegExp.escape(name)}(?![a-zA-Z0-9_])',
+          caseSensitive: !windows,
+        ),
         ' ',
       );
     }
@@ -128,14 +135,14 @@ NativeLoaderFailure classifyNativeLoaderFailure(
 
   String? reasonCode(String reason) {
     if (RegExp(
-      r'^(?:(?:mach-o file, but )?incompatible architecture|wrong elf class|invalid elf header|unexpected e_machine|has bad elf magic|not a valid win32 application|cannot execute binary)',
+      r'^(?:(?:mach-o file, but (?:is an )?)?incompatible architecture|wrong elf class|invalid elf header|unexpected e_machine|has bad elf magic|(?:%1 is )?not a valid win32 application|cannot execute binary)',
       caseSensitive: false,
     ).hasMatch(reason)) {
       return 'BINARY_INCOMPATIBLE';
     }
     if (os == 'macos' &&
         RegExp(
-          r'^(?:code signature .*?(?:invalid|not valid)|library load disallowed by system policy|not valid for use in process)',
+          r'^(?:missing code signature in\b|code signature .*?(?:invalid|not valid|different team ids)|library load disallowed by system policy|not valid for use in process)',
           caseSensitive: false,
         ).hasMatch(reason)) {
       return 'MACOS_CODESIGN_OR_QUARANTINE';
@@ -149,46 +156,50 @@ NativeLoaderFailure classifyNativeLoaderFailure(
     return null;
   }
 
+  // Remove only wrappers naming the file actually passed to the loader.
+  final wrapper = "Failed to load dynamic library '$artifact': ";
+  final detail = raw.startsWith(wrapper) ? raw.substring(wrapper.length) : raw;
   if (os == 'macos') {
-    final tried = raw.indexOf('tried: ');
-    if (tried != -1) {
-      // Split only at the dyld delimiter. The requested path can contain quotes
-      // and parentheses, so match it literally before examining the reason.
-      final attempts = raw.substring(tried + 'tried: '.length);
+    final dlopen = RegExp(
+      '^dlopen\\(${RegExp.escape(artifact)}, 0x[a-fA-F0-9]+\\): ',
+    ).firstMatch(detail);
+    final message = dlopen == null ? detail : detail.substring(dlopen.end);
+    if (message.startsWith('tried: ')) {
+      final attempts = message.substring('tried: '.length).trimRight();
       final recognized = <String>{};
+      // Only the parenthesised reason for the exact requested path is used.
       final attempt = RegExp(
         "(?:^|(?<=\\), ))'${RegExp.escape(artifact)}' \\((.*?)\\)(?=, '|\$)",
         dotAll: true,
       );
       for (final match in attempt.allMatches(attempts)) {
-        final code = reasonCode(stripNames(match[1]!).trim());
+        final reason = match[1]!;
+        final code =
+            RegExp(r'^open\(\) failed with errno=(?:1|13)$').hasMatch(reason)
+            ? 'PATH_BLOCKED_OR_PERMISSION_DENIED'
+            : reasonCode(stripNames(reason).trim());
         if (code != null) recognized.add(code);
       }
       if (recognized.length == 1) return failure(recognized.single);
-      if (recognized.length > 1) return failure('LOADER_FAILED');
+      return failure('LOADER_FAILED');
     }
     final dependency = RegExp(
-      r'(?:^|\n)\s*Library not loaded: ([^\r\n]+)',
-    ).firstMatch(raw)?[1]?.trim();
-    if (dependency != null && raw.contains('\n  Referenced from: ')) {
+      r'^Library not loaded: ([^\r\n]+)(?:\r?\n[ \t]*Referenced from: |$)',
+    ).firstMatch(message)?[1]?.trim();
+    if (dependency != null) {
       return failure(
         'DEPENDENCY_UNAVAILABLE',
         dependency: safeDependency(dependency),
       );
     }
-    return failure('LOADER_FAILED');
+    return failure(reasonCode(stripNames(message).trim()) ?? 'LOADER_FAILED');
   }
 
-  // Remove the Dart wrapper before classifying the loader's own reason.
-  var detail = raw;
-  final wrapper = "Failed to load dynamic library '$artifact': ";
-  final wrapperStart = raw.indexOf(wrapper);
-  if (wrapperStart != -1) detail = raw.substring(wrapperStart + wrapper.length);
   if (os == 'windows') {
     final codeMatch = RegExp(
       r'(?:^error code:? |\(error code: )([0-9]{1,5})\)?\s*$',
       caseSensitive: false,
-    ).firstMatch(stripNames(detail).trim());
+    ).firstMatch(detail.trim());
     final parsed = int.tryParse(codeMatch?[1] ?? '');
     final code = parsed != null && parsed >= 1 && parsed <= 65535
         ? parsed
@@ -198,15 +209,23 @@ NativeLoaderFailure classifyNativeLoaderFailure(
       return failure('PATH_BLOCKED_OR_PERMISSION_DENIED', osError: code);
     }
     if (code == 126) {
-      final missing = missingWindowsLibraries?.call(windowsDependencies) ?? [];
-      for (final name in windowsDependencies) {
-        if (!missing.contains(name) || !_dependencies.contains(name)) continue;
-        final kind = name.startsWith('vcruntime') || name.startsWith('msvcp')
-            ? 'VCRUNTIME_MISSING'
-            : name == 'vulkan-1.dll'
-            ? 'VULKAN_LOADER_MISSING'
-            : 'DEPENDENCY_UNAVAILABLE';
-        return failure(kind, osError: code, dependency: name);
+      final dependencies = windowsDependencies.where(_dependencies.contains);
+      bool vcRuntime(String name) =>
+          name.startsWith('vcruntime') || name.startsWith('msvcp');
+      final vc = dependencies.where(vcRuntime).toList();
+      final other = dependencies.where((name) => !vcRuntime(name)).toList();
+      for (final group in [vc, other]) {
+        if (group.isEmpty) continue;
+        final missing = missingWindowsLibraries?.call(group) ?? [];
+        for (final name in group) {
+          if (!missing.contains(name)) continue;
+          final kind = vcRuntime(name)
+              ? 'VCRUNTIME_MISSING'
+              : name == 'vulkan-1.dll'
+              ? 'VULKAN_LOADER_MISSING'
+              : 'DEPENDENCY_UNAVAILABLE';
+          return failure(kind, osError: code, dependency: name);
+        }
       }
       return failure('DEPENDENCY_UNAVAILABLE', osError: code);
     }
@@ -227,9 +246,10 @@ NativeLoaderFailure classifyNativeLoaderFailure(
     return failure('PATH_BLOCKED_OR_PERMISSION_DENIED');
   }
   if (reason != null &&
-      reason[2]!.startsWith('cannot open shared object file') &&
-      reason[1] != artifact &&
-      reason[1] != path.posix.basename(artifact)) {
+      reason[2]!.startsWith('cannot open shared object file')) {
+    if (reason[1] == artifact || reason[1] == path.posix.basename(artifact)) {
+      return failure('DEPENDENCY_UNAVAILABLE');
+    }
     final name = safeDependency(reason[1]!);
     final kind = switch (name) {
       'libvulkan.so' || 'libvulkan.so.1' => 'VULKAN_LOADER_MISSING',

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -54,10 +55,28 @@ Future<void> main(List<String> arguments) async {
     invalid();
     return;
   }
+  final interrupt = Completer<void>();
+  final signals = <StreamSubscription<ProcessSignal>>[];
+  ProcessSignal? interruptedBy;
+  if (check && (Platform.isMacOS || Platform.isLinux)) {
+    for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+      signals.add(
+        signal.watch().listen((signal) {
+          if (interrupt.isCompleted) return;
+          interruptedBy = signal;
+          interrupt.complete();
+        }),
+      );
+    }
+  }
   try {
     final report = await collectLlamaRuntimeSetupReport();
     if (check) {
-      final checks = await runAllNativeDiagnostics(runtime: runtime);
+      final checks = await runAllNativeDiagnostics(
+        runtime: runtime,
+        cancellation: signals.isEmpty ? null : interrupt,
+      );
+      if (interruptedBy != null) throw const NativeDiagnosticInterrupted();
       stdout.writeln(
         json
             ? jsonEncode(doctorCheckJsonReport(report, checks))
@@ -78,6 +97,9 @@ Future<void> main(List<String> arguments) async {
     } else {
       stdout.writeln(json ? jsonEncode(report.toJson()) : report.toText());
     }
+  } on NativeDiagnosticInterrupted {
+    stderr.writeln('doctor: check interrupted.');
+    exitCode = interruptedBy == ProcessSignal.sigint ? 130 : 143;
   } on LlamaUnsupportedException {
     stderr.writeln(
       'doctor: report unavailable. Run on macOS, Linux or Windows desktop; '
@@ -88,5 +110,9 @@ Future<void> main(List<String> arguments) async {
     // Raw failures can contain local paths or environment values.
     stderr.writeln('doctor: report unavailable. Retry on a supported desktop.');
     exitCode = 1;
+  } finally {
+    for (final signal in signals) {
+      await signal.cancel();
+    }
   }
 }

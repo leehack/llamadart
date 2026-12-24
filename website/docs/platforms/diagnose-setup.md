@@ -133,7 +133,9 @@ By default the command checks `llama_cpp`, `litert_lm` and `stable_diffusion`
 in that order. Use `--runtime` to check one. An undeclared optional image
 runtime or an undeclared runtime that publication policy marks unavailable
 is informational in the all-runtime check. Requesting either explicitly makes
-its absence a failed check. Text reports linked SwiftPM runtimes as `IN APP`
+its absence a failed check. A missing declaration for another published
+runtime remains a failure. The asset list cannot distinguish an intentionally
+excluded runtime from an incomplete build. Text reports linked SwiftPM runtimes as `IN APP`
 and absent runtimes as `NOT INCLUDED`. A failure includes its code and a fix.
 
 ```text
@@ -196,7 +198,10 @@ inference. It runs no shell command, hook or network request. The outer
 `dart run` can still prepare assets before the check starts.
 
 `doctor --check` gives each runtime 15 seconds, plus a three-second termination
-and cleanup reserve. `doctor_native` gives its one runtime 30 seconds with
+and cleanup reserve. On macOS and Linux, Ctrl-C or SIGTERM delivered to the
+doctor process stops the active child and removes its private diagnostic
+files. Windows uses the per-runtime timeout for cleanup. `doctor_native` gives
+its one runtime 30 seconds with
 the same reserve. A crashed or timed-out process is reported separately
 from the other runtimes.
 Manifest content is read inside the timed child, so a concurrent replacement
@@ -219,12 +224,12 @@ qualified by the macOS artifact checks.
 `ASSET_NOT_DECLARED` means the local descriptor and applicable hook cache have
 no target. The report distinguishes configuration and file failures, loader
 failures, missing symbols, rejected identities, child failures and timeouts.
-Recognised loader reasons may identify a missing dependency, incompatible
+Recognised loader reasons may identify a missing dependency (see [Linux prerequisites](./linux-prerequisites) for libgomp), incompatible
 binary, C/C++ library version, permissions, or macOS signing policy.
 `LOADER_FAILED` indicates an unrecognised reason. The report omits loader
 messages, child output and paths, and exposes only fixed loader facts such
 as an OS error number or an allowlisted dependency name. Full app loader
-errors can contain private paths.
+errors can contain private paths. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
 
 The default `doctor` report and `collectLlamaRuntimeSetupReport()` remain
 metadata-only. Broader diagnostics remain in

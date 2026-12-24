@@ -2,6 +2,7 @@
 @Tags(['local-only'])
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -92,6 +93,87 @@ void main() {
       expect(jsonEncode(result), isNot(contains('private-user')));
       expect(result['loaded_release'], 'unknown');
       if (define == 'PROBE_ABORT') expect(result['phase'], 'open');
+    });
+  }
+
+  for (final (signal, expectedExit) in [
+    (ProcessSignal.sigint, 130),
+    (ProcessSignal.sigterm, 143),
+  ]) {
+    test('doctor --check cancels its native child on ${signal.name}', () async {
+      final library = File(
+        '${scratch.path}/hung${Platform.isMacOS ? '.dylib' : '.so'}',
+      );
+      final compiler = await Process.run('cc', [
+        Platform.isMacOS ? '-dynamiclib' : '-shared',
+        '-fPIC',
+        '-DPROBE_HANG',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+        'test/fixtures/native_diagnostics_runtime.c',
+        '-o',
+        library.path,
+      ]);
+      expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+      final activeConfig = (await Isolate.packageConfig)!;
+      final mapping =
+          jsonDecode(await File.fromUri(activeConfig).readAsString()) as Map;
+      for (final item in mapping['packages'] as List) {
+        item['rootUri'] = activeConfig
+            .resolve(item['rootUri'] as String)
+            .toString();
+      }
+      await File.fromUri(config).writeAsString(jsonEncode(mapping));
+      await File('${scratch.path}/native_assets.yaml').writeAsString(
+        jsonEncode({
+          'format-version': [1, 0, 0],
+          'native-assets': {
+            Abi.current().toString(): {
+              'package:llamadart/llamadart': ['absolute', library.path],
+            },
+          },
+        }),
+      );
+      final temp = Directory('${scratch.path}/private-tmp')..createSync();
+      final marker = File('${scratch.path}/child-pid');
+      final doctor = await Process.start(
+        Platform.resolvedExecutable,
+        [
+          '--disable-dart-dev',
+          '--packages=${config.toFilePath()}',
+          File('bin/doctor.dart').absolute.path,
+          '--check',
+          '--runtime',
+          'llama_cpp',
+        ],
+        environment: {'TMPDIR': temp.path, 'PROBE_SIGNAL_MARKER': marker.path},
+      );
+      final exited = doctor.exitCode;
+      var done = false;
+      unawaited(exited.then((_) => done = true));
+      addTearDown(() async {
+        if (!done) doctor.kill(ProcessSignal.sigterm);
+        await exited.timeout(const Duration(seconds: 8));
+      });
+      final stdout = doctor.stdout.transform(utf8.decoder).join();
+      final stderr = doctor.stderr.transform(utf8.decoder).join();
+      final elapsed = Stopwatch()..start();
+      while ((!marker.existsSync() || marker.lengthSync() == 0) &&
+          elapsed.elapsed < const Duration(seconds: 10)) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(
+        marker.existsSync(),
+        isTrue,
+        reason: 'The fixture must be inside dlopen before signalling.',
+      );
+      final pid = await marker.readAsString();
+      expect(pid, matches(RegExp(r'^[0-9]+$')));
+      expect(doctor.kill(signal), isTrue);
+      expect(await exited.timeout(const Duration(seconds: 8)), expectedExit);
+      expect(await stdout, isEmpty);
+      expect(await stderr, 'doctor: check interrupted.\n');
+      expect((await Process.run('kill', ['-0', pid])).exitCode, isNot(0));
+      expect(temp.listSync(), isEmpty);
     });
   }
 

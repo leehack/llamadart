@@ -67,8 +67,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   by code. The check stops at native loading and omits raw loader output.
   Exit 0 means checks passed, 2 means a report with a failed check, 1 means no
   report, and 64 means invalid arguments. The all-runtime check treats
-  undeclared optional image assets as informational. The older
-  `doctor_native --runtime <name>` exits 0 for any produced report.
+  undeclared optional image assets as informational. On macOS/Linux,
+  Ctrl-C and SIGTERM stop the active check. `doctor_native` exits 0 for a report.
   The default doctor and public collector remain metadata-only.
 
 - In custom backends and fakes, declare URL-load callbacks as

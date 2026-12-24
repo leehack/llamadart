@@ -158,26 +158,187 @@ void main() {
     }
   });
 
-  test('real dyld leaves an invalid quarantine-named library unclassified', () {
-    final dir = Directory.systemTemp.createTempSync('loader_reason_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    for (final name in ['control.dylib', "quarantine ü's.dylib"]) {
-      final file = File('${dir.path}/$name')
-        ..writeAsStringSync('invalid binary');
-      try {
-        DynamicLibrary.open(file.path);
-        fail('invalid fixture did not reach dyld');
-      } on ArgumentError catch (error) {
-        expect(error.toString(), contains('is not valid mach-o file'));
-        expect(
-          classifyNativeLoaderFailure(
-            error,
-            os: 'macos',
-            artifact: file.path,
-          ).code,
-          'LOADER_FAILED',
-        );
-      }
+  test('Windows numeric errors are independent of private names', () {
+    for (final name in ['e', 'error', '126']) {
+      final result = classifyNativeLoaderFailure(
+        "Failed to load dynamic library 'probe.dll': The specified module could not be found. (error code: 126)",
+        os: 'windows',
+        artifact: 'probe.dll',
+        privateNames: [name],
+      );
+      expect(result.code, 'DEPENDENCY_UNAVAILABLE');
+      expect(result.osError, 126);
     }
-  }, skip: !Platform.isMacOS);
+  });
+
+  for (final code in [225, 1260]) {
+    test('Windows policy error $code is distinguished from unknown errors', () {
+      expect(
+        classifyNativeLoaderFailure(
+          'error code $code',
+          os: 'windows',
+          artifact: 'probe.dll',
+        ).code,
+        'PATH_BLOCKED_OR_PERMISSION_DENIED',
+      );
+    });
+  }
+
+  test('macOS maps the signing reason about different Team IDs', () {
+    const artifact = '/tmp/probe.dylib';
+    final result = classifyNativeLoaderFailure(
+      "dlopen($artifact, 0x0001): tried: '$artifact' "
+      "(code signature in <UUID> '$artifact' rejected: "
+      'mapping process and mapped file have different Team IDs)',
+      os: 'macos',
+      artifact: artifact,
+    );
+    expect(result.code, 'MACOS_CODESIGN_OR_QUARANTINE');
+  });
+
+  test('private fragments cannot manufacture a loader reason', () {
+    const artifact = '/tmp/probe.dylib';
+    for (final (reason, privateNames) in [
+      ('permission denied is a private display name', ['permission denied']),
+      ('"permission denied" is a quoted filename', <String>[]),
+      ('code signature in /tmp/not valid (fixture name)', <String>[]),
+      ('/tmp/permission denied', <String>[]),
+    ]) {
+      expect(
+        classifyNativeLoaderFailure(
+          "dlopen($artifact, 0x0001): tried: '$artifact' ($reason)",
+          os: 'macos',
+          artifact: artifact,
+          privateNames: privateNames,
+        ).code,
+        'LOADER_FAILED',
+      );
+    }
+  });
+
+  for (final (kind, mainCode, expected) in [
+    ('architecture', 'BINARY_INCOMPATIBLE', 'BINARY_INCOMPATIBLE'),
+    ('dependency', 'DEPENDENCY_UNAVAILABLE', 'DEPENDENCY_UNAVAILABLE'),
+    ('unreadable', 'LOADER_FAILED', 'PATH_BLOCKED_OR_PERMISSION_DENIED'),
+    ('unsigned', 'LOADER_FAILED', 'MACOS_CODESIGN_OR_QUARANTINE'),
+    ('truncated', 'LOADER_FAILED', 'LOADER_FAILED'),
+  ]) {
+    test('real dyld diagnoses a $kind library', () async {
+      ProcessResult compiler;
+      try {
+        compiler = await Process.run('cc', ['--version']);
+      } on ProcessException {
+        markTestSkipped('Clang is unavailable on this macOS host.');
+        return;
+      }
+      if (compiler.exitCode != 0) {
+        markTestSkipped('The macOS command-line compiler is unavailable.');
+        return;
+      }
+      final dir = Directory.systemTemp.createTempSync('loader_reason_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final c = File('${dir.path}/probe.c')
+        ..writeAsStringSync('int probe(void) { return 17; }');
+      final artifact = "${dir.path}/quarantine ü's.dylib";
+      Future<void> command(String executable, List<String> arguments) async {
+        final result = await Process.run(executable, arguments);
+        expect(result.exitCode, 0, reason: '$executable: ${result.stderr}');
+      }
+
+      if (kind == 'architecture') {
+        final other = Abi.current() == Abi.macosArm64 ? 'x86_64' : 'arm64';
+        await command('cc', [
+          '-arch',
+          other,
+          '-dynamiclib',
+          c.path,
+          '-o',
+          artifact,
+        ]);
+      } else if (kind == 'dependency') {
+        final dependency = '${dir.path}/libdiagnostic_missing.dylib';
+        await command('cc', [
+          '-dynamiclib',
+          '-install_name',
+          '@rpath/libdiagnostic_missing.dylib',
+          c.path,
+          '-o',
+          dependency,
+        ]);
+        c.writeAsStringSync(
+          'extern int probe(void); int outer(void) { return probe(); }',
+        );
+        await command('cc', [
+          '-dynamiclib',
+          c.path,
+          dependency,
+          '-Wl,-rpath,@loader_path',
+          '-o',
+          artifact,
+        ]);
+        File(dependency).deleteSync();
+      } else {
+        await command('cc', ['-dynamiclib', c.path, '-o', artifact]);
+        switch (kind) {
+          case 'unreadable':
+            await command('chmod', ['000', artifact]);
+          case 'unsigned':
+            try {
+              final tool = await Process.run('codesign', [
+                '--remove-signature',
+                artifact,
+              ]);
+              if (tool.exitCode != 0) {
+                markTestSkipped(
+                  'codesign could not remove the fixture signature.',
+                );
+                return;
+              }
+            } on ProcessException {
+              markTestSkipped('codesign is unavailable on this macOS host.');
+              return;
+            }
+          case 'truncated':
+            final file = File(artifact);
+            file.writeAsBytesSync(file.readAsBytesSync().take(64).toList());
+        }
+      }
+
+      try {
+        DynamicLibrary.open(artifact);
+        if (kind == 'unsigned' || kind == 'unreadable') {
+          markTestSkipped('This macOS process permits the $kind fixture.');
+          return;
+        }
+        fail('Fixture did not reach the expected dyld error path.');
+      } on ArgumentError catch (error) {
+        final result = classifyNativeLoaderFailure(
+          error,
+          os: 'macos',
+          artifact: artifact,
+        );
+        // This is main's loader classifier on the same live error, with paths
+        // used only inside the test's fixtures.
+        final raw = error.toString().toLowerCase();
+        final baseline =
+            RegExp(
+              r'incompatible architecture|wrong elf class|invalid elf header|not a valid win32 application|error code:? 193\b',
+            ).hasMatch(raw)
+            ? 'BINARY_INCOMPATIBLE'
+            : RegExp(
+                r'library not loaded|cannot open shared object|error code:? 126\b',
+              ).hasMatch(raw)
+            ? 'DEPENDENCY_UNAVAILABLE'
+            : 'LOADER_FAILED';
+        if (Platform.environment.containsKey('DOCTOR_DYLD_EVIDENCE')) {
+          print(
+            '$kind: $baseline -> ${result.code}: ${error.message.toString().replaceAll(artifact, '<artifact>').replaceAll(dir.path, '<fixture-dir>')}',
+          );
+        }
+        expect(baseline, mainCode);
+        expect(result.code, expected);
+        if (kind == 'dependency') expect(result.dependency, 'other');
+      }
+    }, skip: !Platform.isMacOS ? 'Requires the macOS dyld loader.' : false);
+  }
 }

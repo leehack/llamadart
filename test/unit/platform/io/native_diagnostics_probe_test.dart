@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi';
 
 import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -55,6 +56,87 @@ class FakeLibrary implements NativeDiagnosticLibrary {
 }
 
 void main() {
+  test('Linux and Windows x64 wire the preflight before opening files', () {
+    for (final abi in [Abi.linuxX64, Abi.windowsX64]) {
+      final calls = <Object>[];
+      final result = probeNativeDiagnostic(
+        'stable_diffusion',
+        const NativeDiagnosticTarget('/probe', '/probe', []),
+        abi: abi,
+        exists: (_) => true,
+        open: (_) => fail('opened with unsupported processor'),
+        readCpuInfo: () {
+          calls.add('cpuinfo');
+          return 'flags : avx2 fma f16c';
+        },
+        windowsCpuFeature: (feature) {
+          calls.add(feature);
+          return false;
+        },
+      );
+      expect(result['code'], 'CPU_ISA_UNSUPPORTED');
+      expect(calls, abi == Abi.linuxX64 ? ['cpuinfo'] : [40]);
+    }
+  });
+
+  test(
+    'six hexadecimal digits are insufficient to admit the image runtime',
+    () {
+      final result = probeNativeDiagnostic(
+        'stable_diffusion',
+        const NativeDiagnosticTarget('/probe', '/probe', []),
+        exists: (_) => true,
+        open: (_) =>
+            FakeLibrary()
+              ..sdCommit = stableDiffusionRuntimeCommit.substring(0, 6),
+        cpuSupported: () => true,
+      );
+      expect(result['code'], 'IDENTITY_NOT_ADMITTED');
+    },
+  );
+
+  test('Windows probes known imports after VC++ passes', () {
+    for (final (runtime, dependency, code) in [
+      ('stable_diffusion', 'vulkan-1.dll', 'VULKAN_LOADER_MISSING'),
+      ('litert_lm', 'dxcompiler.dll', 'DEPENDENCY_UNAVAILABLE'),
+      ('litert_lm', 'dxil.dll', 'DEPENDENCY_UNAVAILABLE'),
+    ]) {
+      final calls = <List<String>>[];
+      final result = probeNativeDiagnostic(
+        runtime,
+        const NativeDiagnosticTarget(
+          r'C:\probe.dll',
+          r'C:\probe.dll',
+          [],
+          files: {'vcruntime140': r'C:\vcruntime140.dll'},
+        ),
+        operatingSystem: 'windows',
+        exists: (_) => true,
+        open: (_) => throw ArgumentError('error code 126'),
+        cpuSupported: () => true,
+        missingWindowsLibraries: (names) {
+          calls.add(names);
+          return names.where((name) => name == dependency).toList();
+        },
+      );
+      expect(calls, [
+        runtime == 'stable_diffusion'
+            ? [
+                'vcruntime140.dll',
+                'vcruntime140_1.dll',
+                'msvcp140.dll',
+                'msvcp140_codecvt_ids.dll',
+              ]
+            : ['vcruntime140.dll'],
+        runtime == 'stable_diffusion'
+            ? ['vulkan-1.dll']
+            : ['dxcompiler.dll', 'dxil.dll'],
+      ]);
+      expect(result['code'], code);
+      expect(result['missing_dependency'], dependency);
+    }
+  });
+
   const target = NativeDiagnosticTarget('/primary', '/wrapper', ['/companion']);
   test(
     'opens only declared files in order and calls only static ABI markers',

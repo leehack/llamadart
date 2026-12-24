@@ -69,6 +69,22 @@ Future<void> main(List<String> arguments) async {
           'compiled_backends': ['private-user'],
         },
       };
+    case 'unsafe-os-error':
+      payload['details'] = {'os_error': secret};
+    case 'unsafe-version':
+      payload['details'] = {'required_version': secret};
+    case 'unsafe-core':
+      payload['details'] = {
+        'emitted_assets': {
+          'core': [secret],
+          'backends': [],
+          'missing_files': [],
+        },
+      };
+    case 'non-admitted':
+      payload['details'] = {
+        'identity': {'admitted': false},
+      };
     case 'wrong-nonce':
       payload['nonce'] = secret;
     case 'wrong-runtime':

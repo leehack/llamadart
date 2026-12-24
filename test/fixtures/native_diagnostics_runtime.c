@@ -15,6 +15,14 @@ __attribute__((constructor)) static void startup(void) {
 #if defined(PROBE_ABORT)
   abort();
 #elif defined(PROBE_HANG)
+  const char *marker = getenv("PROBE_SIGNAL_MARKER");
+  if (marker) {
+    FILE *file = fopen(marker, "w");
+    if (file) {
+      fprintf(file, "%d", getpid());
+      fclose(file);
+    }
+  }
   sleep(60);
 #endif
 }

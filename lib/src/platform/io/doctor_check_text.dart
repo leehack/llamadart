@@ -101,7 +101,7 @@ List<String> _runtimeLines(
         '    The optional image runtime is absent from this build.',
         '    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.',
       ] else ...[
-        '    This runtime is absent from this build.',
+        '    The asset list cannot distinguish a configured omission from an incomplete build.',
         '    To add it, include $runtime in llamadart_native_runtimes and rebuild.',
       ],
     ];
@@ -149,6 +149,12 @@ List<String> _runtimeLines(
       ? ' or remove cuda from llamadart_native_backends and rebuild'
       : '';
   final (problem, fix) = switch (check['code']) {
+    'PROBE_TEMP_UNAVAILABLE' => (
+      'The native check could not create a private temporary directory.',
+      windows
+          ? 'Set TEMP to a writable local directory and retry.'
+          : 'Set TMPDIR to a writable local directory and retry.',
+    ),
     'PROBE_HOST_UNAVAILABLE' => (
       'The $platform Dart process could not start the native check.',
       'Use the Dart SDK to run dart run llamadart:doctor --check from your app package.',
@@ -177,6 +183,8 @@ List<String> _runtimeLines(
           : 'The $platform loader could not load the required $namedDependency dependency.',
       windows
           ? 'Restore the bundled DLLs and check that their required Windows runtimes are installed.'
+          : namedDependency == 'libgomp.so.1' && !macos
+          ? nativeDiagnosticLibgompHint
           : 'Restore the bundled libraries and install their documented $platform dependencies.',
     ),
     'LOADER_FAILED' => (
@@ -192,11 +200,11 @@ List<String> _runtimeLines(
       'Restore the bundled VC++ DLLs or install the current Microsoft Visual C++ v14 Redistributable for ${setup.architecture}.',
     ),
     'VULKAN_LOADER_MISSING' => (
-      namedDependency == null
-          ? 'The Vulkan loader could not be found.'
-          : 'The Vulkan loader ($namedDependency) could not be found.',
+      'The Vulkan loader${namedDependency == null ? '' : ' ($namedDependency)'} could not be ${windows ? 'loaded' : 'found'}.',
       windows
-          ? 'Install a Vulkan-capable Windows GPU driver$cpuBuildHint.'
+          ? (backendKey == null
+                ? 'Install a Vulkan-capable Windows GPU driver if this build uses Vulkan.'
+                : 'If this build uses Vulkan, install a Vulkan-capable Windows GPU driver$cpuBuildHint.')
           : 'Install a Vulkan GPU driver or the libvulkan1 package on Debian or Ubuntu$cpuBuildHint.',
     ),
     'CUDA_RUNTIME_MISSING' => (
@@ -247,7 +255,9 @@ List<String> _runtimeLines(
     ),
     'PROBE_TIMEOUT' => (
       'The $platform runtime check exceeded its time limit.',
-      'Move the Dart package and native assets to a responsive local disk and retry the check.',
+      macos
+          ? nativeDiagnosticGatekeeperHint
+          : 'Move the Dart package and native assets to a responsive local disk and retry the check.',
     ),
     'TERMINATION_UNCONFIRMED' => (
       'The $platform runtime check could not confirm that its helper stopped.',

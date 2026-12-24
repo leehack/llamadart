@@ -69,6 +69,10 @@ Map<String, Object?> probeNativeDiagnostic(
   bool Function()? cpuSupported,
   String? manifestPath,
   String? operatingSystem,
+  Abi? abi,
+  String Function()? readCpuInfo,
+  bool Function(int)? windowsCpuFeature,
+  List<String> Function(List<String>)? missingWindowsLibraries,
 }) {
   final os = operatingSystem ?? Platform.operatingSystem;
   var phase = 'open';
@@ -119,7 +123,12 @@ Map<String, Object?> probeNativeDiagnostic(
       return result('ARTIFACT_MISSING');
     }
     if (runtime == 'stable_diffusion' &&
-        !(cpuSupported ?? _currentStableDiffusionCpuSupported)()) {
+        !(cpuSupported?.call() ??
+            _currentStableDiffusionCpuSupported(
+              abi ?? Abi.current(),
+              readCpuInfo,
+              windowsCpuFeature,
+            ))) {
       return result('CPU_ISA_UNSUPPORTED');
     }
     NativeDiagnosticLibrary? load(String file) {
@@ -151,13 +160,19 @@ Map<String, Object?> probeNativeDiagnostic(
           artifact: file,
           privateNames: names,
           missingWindowsLibraries: os == 'windows'
-              ? findMissingWindowsLibraries
+              ? (missingWindowsLibraries ?? findMissingWindowsLibraries)
               : null,
           windowsDependencies: [
             for (final stem in nativeDiagnosticVcLibraries)
-              if (target.files.keys.any((name) => name.endsWith(stem)))
+              if (target.files.keys.any((name) => name.endsWith(stem)) ||
+                  (runtime == 'stable_diffusion' &&
+                      stem != 'vcruntime140_threads'))
                 '$stem.dll',
             if (runtime == 'litert_lm') ...['dxcompiler.dll', 'dxil.dll'],
+            // The image hook uses the same asset name for both build variants.
+            if (runtime == 'stable_diffusion' ||
+                target.backends.contains('vulkan'))
+              'vulkan-1.dll',
           ],
         );
         return null;
@@ -314,19 +329,17 @@ bool _recordStableDiffusionIdentity(
       stableDiffusionRuntimeCommit.startsWith(commit);
 }
 
-bool _currentStableDiffusionCpuSupported() {
+bool _currentStableDiffusionCpuSupported(
+  Abi abi,
+  String Function()? readCpuInfo,
+  bool Function(int)? windowsCpuFeature,
+) {
   try {
-    return switch (Abi.current()) {
+    return switch (abi) {
       Abi.linuxX64 => cpuInfoReportsRequiredX86Features(
-        File('/proc/cpuinfo').readAsStringSync(),
+        readCpuInfo?.call() ?? File('/proc/cpuinfo').readAsStringSync(),
       ),
-      Abi.windowsX64 =>
-        DynamicLibrary.open(
-              'kernel32.dll',
-            ).lookupFunction<Int32 Function(Uint32), int Function(int)>(
-              'IsProcessorFeaturePresent',
-            )(40) !=
-            0,
+      Abi.windowsX64 => (windowsCpuFeature ?? _windowsCpuFeature)(40),
       _ => true,
     };
   } on FileSystemException {
@@ -335,3 +348,11 @@ bool _currentStableDiffusionCpuSupported() {
     return false;
   }
 }
+
+bool _windowsCpuFeature(int feature) =>
+    DynamicLibrary.open(
+      'kernel32.dll',
+    ).lookupFunction<Int32 Function(Uint32), int Function(int)>(
+      'IsProcessorFeaturePresent',
+    )(feature) !=
+    0;

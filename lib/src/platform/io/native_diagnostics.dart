@@ -18,6 +18,7 @@ const nativeDiagnosticRuntimes = {'llama_cpp', 'litert_lm', 'stable_diffusion'};
 const nativeDiagnosticCodes = {
   'SURFACE_OBSERVED',
   'PROBE_HOST_UNAVAILABLE',
+  'PROBE_TEMP_UNAVAILABLE',
   'ASSET_DECLARATION_UNAVAILABLE',
   'ASSET_DECLARATION_INVALID',
   'ASSET_NOT_DECLARED',
@@ -49,6 +50,10 @@ const _markers = {
   'callback_v2_finish_v1',
   'unknown',
 };
+
+/// macOS timeout advice that keeps Gatekeeper enabled.
+const nativeDiagnosticGatekeeperHint =
+    'If Gatekeeper is checking a quarantined library, let it finish or replace the library with a trusted signed copy and retry.';
 
 /// Constructs only fixed, privacy-safe observation fields.
 Map<String, Object?> nativeDiagnosticObservation(
@@ -109,6 +114,9 @@ Map<String, Object?> nativeDiagnosticObservation(
         'A declared file is unavailable. Regenerate the intended build assets; do not infer runtime publication from this observation.',
       'BINARY_INCOMPATIBLE' =>
         'Check that the declared artifact matches the process OS and ABI, and verify custom overrides.',
+      'DEPENDENCY_UNAVAILABLE'
+          when details['missing_dependency'] == 'libgomp.so.1' =>
+        nativeDiagnosticLibgompHint,
       'DEPENDENCY_UNAVAILABLE' =>
         'A dependency or loader search path may be unavailable. Check the runtime packaging and documented OS dependencies.',
       'LINKED_IN_PROCESS' =>
@@ -131,6 +139,9 @@ Map<String, Object?> nativeDiagnosticObservation(
         'The checked interface is missing or unrecognized. Use the package-compatible runtime and verify custom overrides.',
       'LOADER_FAILED' =>
         'Unrecognised loader error. The full message appears when the app loads the runtime and may contain private paths.',
+      'PROBE_TEMP_UNAVAILABLE' =>
+        'Choose a writable local temporary directory, then retry the check.',
+      'PROBE_TIMEOUT' when Platform.isMacOS => nativeDiagnosticGatekeeperHint,
       'PROBE_TIMEOUT' || 'TERMINATION_UNCONFIRMED' =>
         'The isolated check did not terminate normally. Validate the runtime separately before retrying.',
       'CHILD_FAILED' || 'CHILD_PROTOCOL_INVALID' =>
@@ -421,12 +432,16 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   String? abi,
   NativeDiagnosticProcessStarter? start,
   Duration timeout = const Duration(seconds: 30),
+  Completer<void>? cancellation,
 }) async {
   final elapsed = Stopwatch()..start();
   if (!nativeDiagnosticRuntimes.contains(runtime)) {
     throw ArgumentError('Unknown runtime');
   }
   Duration remaining() {
+    if (cancellation?.isCompleted == true) {
+      throw const NativeDiagnosticInterrupted();
+    }
     final left = timeout - elapsed.elapsed;
     if (left <= Duration.zero) throw TimeoutException('Diagnostic deadline');
     return left;
@@ -440,8 +455,20 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   File? phaseFile;
   var terminated = true;
   var launchExpired = false;
+  Future<void>? lateCleanup;
   StreamSubscription<List<int>>? stdoutSubscription;
   StreamSubscription<List<int>>? stderrSubscription;
+
+  Future<T> waitFor<T>(Future<T> work) =>
+      (cancellation == null
+              ? work
+              : Future.any<T>([
+                  work,
+                  cancellation.future.then<T>(
+                    (_) => throw const NativeDiagnosticInterrupted(),
+                  ),
+                ]))
+          .timeout(remaining());
 
   Future<Map<String, Object?>> work() async {
     remaining();
@@ -492,9 +519,13 @@ Future<Map<String, Object?>> runNativeDiagnostic(
 
     // Only the child opens manifest content: replacing a checked regular file
     // with a pipe can block that child, but cannot strand a parent file open.
-    directory = Directory.systemTemp.createTempSync(
-      'llamadart_native_diagnostic_',
-    );
+    try {
+      directory = Directory.systemTemp.createTempSync(
+        'llamadart_native_diagnostic_',
+      );
+    } on FileSystemException {
+      return result('PROBE_TEMP_UNAVAILABLE');
+    }
     remaining();
     final output = File('${directory!.path}/result.json');
     phaseFile = File('${directory!.path}/phase');
@@ -515,22 +546,21 @@ Future<Map<String, Object?>> runNativeDiagnostic(
           '--packages=${config.toFilePath()}',
           script.toFilePath(),
         ]);
-    unawaited(
-      launch.then<void>((lateChild) async {
-        if (launchExpired) {
-          lateChild.kill(ProcessSignal.sigkill);
-          unawaited(lateChild.stdout.drain<void>().catchError((Object _) {}));
-          unawaited(lateChild.stderr.drain<void>().catchError((Object _) {}));
-          unawaited(lateChild.stdin.close().catchError((Object _) {}));
-          try {
-            await lateChild.exitCode.timeout(const Duration(seconds: 3));
-          } catch (_) {
-            /* A late launch contributes no runtime evidence. */
-          }
+    lateCleanup = launch.then<void>((lateChild) async {
+      if (launchExpired) {
+        lateChild.kill(ProcessSignal.sigkill);
+        unawaited(lateChild.stdout.drain<void>().catchError((Object _) {}));
+        unawaited(lateChild.stderr.drain<void>().catchError((Object _) {}));
+        unawaited(lateChild.stdin.close().catchError((Object _) {}));
+        try {
+          await lateChild.exitCode.timeout(const Duration(seconds: 3));
+        } catch (_) {
+          /* A late launch contributes no runtime evidence. */
         }
-      }, onError: (Object _) {}),
-    );
-    child = await launch.timeout(remaining());
+      }
+    }, onError: (Object _) {});
+    unawaited(lateCleanup);
+    child = await waitFor(launch);
     terminated = false;
     final stdoutDone = Completer<void>();
     final stderrDone = Completer<void>();
@@ -557,20 +587,19 @@ Future<Map<String, Object?>> runNativeDiagnostic(
       'manifest': manifest.path,
       'abi': abi ?? Abi.current().toString(),
     });
-    final code = await (() async {
-      child!.stdin.writeln(request);
-      try {
-        await child!.stdin.close();
-      } catch (_) {
-        /* A failed child can close first. */
-      }
-      return child!.exitCode;
-    })().timeout(remaining());
+    final code = await waitFor(
+      (() async {
+        child!.stdin.writeln(request);
+        try {
+          await child!.stdin.close();
+        } catch (_) {
+          /* A failed child can close first. */
+        }
+        return child!.exitCode;
+      })(),
+    );
     terminated = true;
-    await Future.wait([
-      stdoutDone.future,
-      stderrDone.future,
-    ]).timeout(remaining());
+    await waitFor(Future.wait([stdoutDone.future, stderrDone.future]));
 
     // No child writer remains. Parent reads only its own small private IPC
     // files, synchronously, with type checks and deadline checks on both sides.
@@ -649,8 +678,13 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   }
 
   Map<String, Object?> observation;
+  var interrupted = false;
   try {
     observation = await work();
+  } on NativeDiagnosticInterrupted {
+    interrupted = true;
+    launchExpired = true;
+    observation = result('CHILD_FAILED');
   } on TimeoutException {
     launchExpired = true;
     observation = result('PROBE_TIMEOUT');
@@ -669,6 +703,13 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     return left;
   }
 
+  if (interrupted && child == null && lateCleanup != null) {
+    try {
+      await lateCleanup!.timeout(reserve());
+    } catch (_) {
+      /* The late launch handler still owns the process if it arrives. */
+    }
+  }
   if (!terminated && child != null) {
     child!.kill(ProcessSignal.sigkill);
     try {
@@ -699,9 +740,16 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   } catch (_) {
     return result('CHILD_FAILED');
   }
+  if (interrupted) throw const NativeDiagnosticInterrupted();
   if (!terminated) return result('TERMINATION_UNCONFIRMED');
   if (elapsed.elapsed >= timeout) return result('PROBE_TIMEOUT');
   return observation;
+}
+
+/// Signals that the caller cancelled its active native check.
+final class NativeDiagnosticInterrupted implements Exception {
+  /// The coordinator is stopping its child and cleaning up private files.
+  const NativeDiagnosticInterrupted();
 }
 
 /// C++ runtime asset stems in dependency order.
@@ -830,11 +878,16 @@ bool isNativeDiagnosticDetails(Object? input) {
 /// Checks each runtime in its own process, in report order.
 Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
   String? runtime,
+  Completer<void>? cancellation,
   Future<Map<String, Object?>> Function(String)? check,
 }) async => [
   for (final name in runtime == null ? nativeDiagnosticRuntimes : [runtime])
     await (check?.call(name) ??
-        runNativeDiagnostic(name, timeout: const Duration(seconds: 15))),
+        runNativeDiagnostic(
+          name,
+          timeout: const Duration(seconds: 15),
+          cancellation: cancellation,
+        )),
 ];
 
 /// Applies the all-runtime and explicit-runtime CLI exit policies.
