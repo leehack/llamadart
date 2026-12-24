@@ -1,10 +1,12 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/backend.dart';
@@ -311,6 +313,80 @@ void main() {
         );
       },
     );
+
+    test(
+      'byte snapshots refuse token metadata after a context shift',
+      () async {
+        await shift();
+        expect(
+          () => service.stateSaveBytes(context, _referencePrompt),
+          throwsA(
+            isA<LlamaStateException>().having(
+              (e) => e.message,
+              'message',
+              contains('context shift'),
+            ),
+          ),
+        );
+        final bytes = service.stateSaveBytes(context, []);
+        expect(service.stateLoadBytes(context, bytes, null), isEmpty);
+      },
+    );
+
+    for (final save in [true, false]) {
+      test(
+        'byte staging preserves the ${save ? 'result' : 'load error'} when deletion fails',
+        () async {
+          await saveUnshifted('${states.path}/before.bin');
+          final staged = states.createTempSync('private-conversation-');
+          final logger = LlamaLogger.instance;
+          final level = logger.level;
+          final messages = <String>[];
+          logger.setLevel(LlamaLogLevel.warn);
+          try {
+            runZoned(
+              () => IOOverrides.runZoned(() {
+                if (save) {
+                  expect(
+                    service.stateSaveBytes(context, _referencePrompt),
+                    isNotEmpty,
+                  );
+                } else {
+                  expect(
+                    () => service.stateLoadBytes(
+                      context,
+                      Uint8List.fromList([1]),
+                      null,
+                    ),
+                    throwsA(
+                      isA<LlamaStateException>().having(
+                        (error) => error.message,
+                        'message',
+                        allOf(
+                          contains('llama_state_load_file'),
+                          isNot(contains(staged.path)),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              }, getSystemTempDirectory: () => _UndeletableStage(staged.path)),
+              zoneSpecification: ZoneSpecification(
+                print: (_, _, _, message) => messages.add(message),
+              ),
+            );
+          } finally {
+            logger.setLevel(level);
+          }
+          expect(File('${staged.path}/state.bin').lengthSync(), 0);
+          expect(
+            messages,
+            contains(contains('remove temporary state storage')),
+          );
+          expect(messages.join(), isNot(contains(staged.path)));
+        },
+      );
+    }
 
     test(
       'allows prompt tokens again after the next full prompt decode',
@@ -690,4 +766,22 @@ double _referenceLogprob(
     sum += math.exp(logit - maximum);
   }
   return logits[generated[pending + 1]] - maximum - math.log(sum);
+}
+
+final class _UndeletableStage implements Directory {
+  _UndeletableStage(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Directory createTempSync([String? prefix]) => this;
+
+  @override
+  void deleteSync({bool recursive = false}) {
+    throw FileSystemException('private cleanup failure', path);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

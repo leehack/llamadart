@@ -1109,6 +1109,47 @@ class StateLoadFileRequest extends WorkerRequest {
   );
 }
 
+/// Saves state and token metadata to transferable session bytes.
+class StateSaveBytesRequest extends WorkerRequest {
+  /// The context to snapshot.
+  final int contextHandle;
+
+  /// Tokens that produced the context state.
+  final List<int> tokens;
+
+  /// Creates a byte save request.
+  StateSaveBytesRequest(this.contextHandle, this.tokens, super.sendPort);
+}
+
+/// Restores a session snapshot from transferable bytes.
+class StateLoadBytesRequest extends WorkerRequest {
+  /// The context to restore.
+  final int contextHandle;
+
+  /// A copy of the caller's snapshot bytes.
+  final TransferableTypedData bytes;
+
+  /// The token limit, or null to use the live context size.
+  final int? tokenCapacity;
+
+  /// Creates a byte load request.
+  StateLoadBytesRequest(
+    this.contextHandle,
+    this.bytes,
+    this.tokenCapacity,
+    super.sendPort,
+  );
+}
+
+/// The exported session snapshot.
+class StateSaveBytesResponse {
+  /// The snapshot bytes.
+  final TransferableTypedData bytes;
+
+  /// Creates a byte save response.
+  StateSaveBytesResponse(this.bytes);
+}
+
 /// Request for the identity of the state [contextHandle] saves and loads.
 class StateIdentityRequest extends WorkerRequest {
   @override

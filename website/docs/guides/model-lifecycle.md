@@ -475,8 +475,7 @@ Important caveats:
   `LlamaStateException` naming both versions; catch it, evaluate the prompt
   again and save a new file. Web paths refer to
   the bridge WASMFS virtual filesystem and are not durable across page reloads.
-  Durable browser storage currently requires app-level export/import outside the
-  Dart `stateSaveFile` / `stateLoadFile` helpers.
+  Use the byte API for [browser storage](#persist-state-across-browser-reloads).
 - `stateLoadFile(...)` restores native KV-cache state only. It does not rebuild
   `ChatSession` message history; persist and reconstruct chat messages
   separately when using the high-level chat API.
@@ -502,6 +501,209 @@ Important caveats:
   llama.cpp context, capacity outside 1..context size throws
   `LlamaArgumentException` without invalidating the context; retry within those
   bounds.
+
+### Persist state across browser reloads
+
+Use `supportsStateBytesPersistence`, `stateSaveBytes` and `stateLoadBytes`
+with app-owned storage such as OPFS or IndexedDB. The bytes contain the
+conversation, including prompt token IDs and KV activations, and are not
+encrypted. Make storage opt-in, offer a clear control for both the snapshot
+and its chat record, and avoid saving shared or private sessions without
+consent. Use application encryption for sensitive conversations. Keep
+credentials and signed model URLs out of the record.
+
+Call the byte methods when the engine is idle. During text generation, a save
+waits and captures the resulting state. A load waits and replaces that state.
+Pass exactly the tokens evaluated into the cache. Incorrect token metadata
+can produce wrong output on resume without an error.
+
+llama.cpp does not detect corruption inside the snapshot payload. The recipe
+uses SHA-256 to detect accidental corruption. For untrusted storage, use
+authenticated encryption and verify its tag before restoring. The model
+digest should cover the exact model, adapters and projector in use.
+
+This Web example needs `package:web` and `package:crypto`. It stores one
+conversation in the origin private file system (OPFS) with a single commit.
+Pass the already evaluated prompt's tokens and your JSON chat history to
+`savePromptState`. When it returns false, inference can continue and the UI
+can say that the current snapshot was skipped. Pass your normal model setup
+as `reloadModel` so the fallback can also recover from a retired Wasm core.
+
+```dart
+import 'dart:convert';
+import 'dart:js_interop';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:web/web.dart' as web;
+
+const snapshotName = 'prompt-state.bin';
+
+bool storageError(Object error, String name) {
+  try {
+    final value = error as JSAny;
+    return value.isA<web.DOMException>() &&
+        (value as web.DOMException).name == name;
+  } on TypeError {
+    return false;
+  }
+}
+
+Future<bool> savePromptState(
+  LlamaEngine engine, {
+  required bool optIn,
+  required List<int> tokens,
+  required String modelDigest,
+  required List<Map<String, dynamic>> chatMessages,
+}) async {
+  if (!optIn || !engine.supportsStateBytesPersistence) return false;
+
+  try {
+    final identity = await engine.stateIdentity();
+    final bytes = await engine.stateSaveBytes(tokens: tokens);
+    final metadata = utf8.encode(jsonEncode({
+      'runtimeBuild': identity.runtimeBuild,
+      'sessionFormatVersion': identity.sessionFormatVersion,
+      'contextSize': identity.contextSize,
+      'contextConfigDigest': identity.contextConfigDigest,
+      'modelDigest': modelDigest,
+      'chatMessages': chatMessages,
+      'snapshotDigest': sha256.convert(bytes).toString(),
+    }));
+    final header = ByteData(4)..setUint32(0, metadata.length);
+    final root = await web.window.navigator.storage.getDirectory().toDart;
+    final file = await root.getFileHandle(
+      snapshotName,
+      web.FileSystemGetFileOptions(create: true),
+    ).toDart;
+    final writer = await file.createWritable().toDart;
+    try {
+      await writer.write(web.Blob([
+        header.buffer.asUint8List().toJS,
+        Uint8List.fromList(metadata).toJS,
+        bytes.toJS,
+      ].toJS)).toDart;
+      await writer.close().toDart;
+    } catch (_) {
+      try {
+        await writer.abort().toDart;
+      } catch (_) {
+        // A failed write can already have closed the stream.
+      }
+      rethrow;
+    }
+    return true;
+  } on LlamaException {
+    return false;
+  } catch (error) {
+    if (storageError(error, 'QuotaExceededError')) return false;
+    rethrow;
+  }
+}
+
+Future<void> clearPromptState() async {
+  final root = await web.window.navigator.storage.getDirectory().toDart;
+  try {
+    await root.removeEntry(snapshotName).toDart;
+  } catch (error) {
+    if (!storageError(error, 'NotFoundError')) rethrow;
+  }
+}
+
+Future<List<Map<String, dynamic>>?> tryRestorePromptState(
+  LlamaEngine engine,
+  String modelDigest,
+) async {
+  if (!engine.supportsStateBytesPersistence) return null;
+  final root = await web.window.navigator.storage.getDirectory().toDart;
+  final handle = await root.getFileHandle(snapshotName).toDart;
+  final file = await handle.getFile().toDart;
+  final data = (await file.arrayBuffer().toDart).toDart.asUint8List();
+  if (data.length < 4) return null;
+  final end = 4 + ByteData.sublistView(data).getUint32(0);
+  if (end >= data.length) return null;
+  final metadata = jsonDecode(utf8.decode(
+    Uint8List.sublistView(data, 4, end),
+  )) as Map<String, dynamic>;
+  final identity = LlamaStateIdentity(
+    runtimeBuild: metadata['runtimeBuild'] as String,
+    sessionFormatVersion: metadata['sessionFormatVersion'] as int,
+    contextSize: metadata['contextSize'] as int,
+    contextConfigDigest: metadata['contextConfigDigest'] as String,
+  );
+  final bytes = Uint8List.sublistView(data, end);
+  if (metadata['modelDigest'] != modelDigest ||
+      !identity.matches(await engine.stateIdentity()) ||
+      sha256.convert(bytes).toString() != metadata['snapshotDigest']) {
+    return null;
+  }
+  final messages = (metadata['chatMessages'] as List)
+      .cast<Map<String, dynamic>>().toList();
+  await engine.stateLoadBytes(bytes);
+  return messages;
+}
+
+Future<({String text, List<Map<String, dynamic>>? chatMessages})> resumePrompt(
+  LlamaEngine engine, {
+  required String modelDigest,
+  required String fullPrompt,
+  required bool optIn,
+  required Future<void> Function() reloadModel,
+}) async {
+  List<Map<String, dynamic>>? messages;
+  if (optIn) {
+    try {
+      messages = await tryRestorePromptState(engine, modelDigest);
+    } on LlamaModelUnloadedException {
+      await reloadModel();
+    } catch (_) {
+      // Missing, incompatible or unreadable cache: evaluate the prompt again.
+    }
+  }
+
+  final text = await engine.generate(
+    fullPrompt,
+    params: GenerationParams(reusePromptPrefix: messages != null),
+  ).join();
+  return (text: text, chatMessages: messages);
+}
+```
+
+Keep authoritative chat history separately if you need it after an eviction.
+Use it to rebuild `fullPrompt`. When resuming a `ChatSession`, rebuild its
+message objects from your chat record. Call `clearPromptState` when the user
+clears the conversation or discards stale snapshots.
+
+A nine-token Stories15M prompt produced a 69,465-byte snapshot on the
+pinned bridge in Chromium, in both direct and worker CPU Wasm.
+
+Snapshot size grows with populated KV cells. These are computed KV tensor
+sizes in MiB, excluding token and cell metadata, assuming the model can
+hold the given token count. For F16, multiply the layer count, key/value
+head count, head width and token count by four bytes. Q8_0 uses 34 bytes
+per block of 32 values for each tensor.
+
+| Model | F16 at 2,048 / 8,192 tokens | Q8_0 at 2,048 / 8,192 tokens |
+| --- | --- | --- |
+| Stories15M | 13.5 / 54 | 7.2 / 28.7 |
+| Qwen2.5-0.5B | 24 / 96 | 12.75 / 51 |
+| Llama 3.2 1B | 64 / 256 | 34 / 136 |
+| Qwen3-0.6B | 224 / 896 | 119 / 476 |
+
+The bridge's computed copy cost on save is about twice the snapshot size
+for WasmFS and the JS byte array. A worker restore can hold four copies of
+the snapshot, including the caller's buffer, plus a rollback copy of the
+previous state if the heap has room. These estimates exclude the live model,
+context and Dart interop copies. The [Web bridge memory limits](../platforms/webgpu-bridge#state-across-reloads)
+also apply. Consider `preferMemory64: true` and `KvCacheType.q8_0` for both
+cache types where supported. Release the snapshot buffer after writing it and
+use `navigator.storage.estimate()` to inform storage limits.
+
+Native byte calls stage a file in a private system temporary directory.
+A process exit during staging can leave the file behind. If removal fails
+during normal cleanup, the runtime tries to truncate the file and logs a
+warning. Use `stateSaveFile` to control the file location.
 
 ### Check a state file from another process
 

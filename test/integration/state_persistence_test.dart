@@ -79,6 +79,111 @@ void main() async {
     expect(result.tokens, equals(tokens));
   });
 
+  test('bytes round trip across native contexts and the file API', () async {
+    Set<String> stagingDirectories() => Directory.systemTemp
+        .listSync()
+        .whereType<Directory>()
+        .map((entry) => entry.path)
+        .where(
+          (path) => path
+              .split(Platform.pathSeparator)
+              .last
+              .startsWith('llamadart_state_bytes_'),
+        )
+        .toSet();
+
+    final stagingBefore = stagingDirectories();
+    const prompt = 'Once upon a time in a quiet land';
+    const continuation = '$prompt there lived';
+    const params = GenerationParams(maxTokens: 8, temp: 0, topK: 1, seed: 7);
+    final tokens = await engine.tokenize(prompt);
+    final baseline = await engine
+        .generate(continuation, params: params)
+        .toList();
+    expect(baseline, isNotEmpty);
+    await engine.scoreNextToken(prompt, topK: 1, reusePromptPrefix: false);
+    final identity = await engine.stateIdentity();
+    expect(engine.supportsStateBytesPersistence, isTrue);
+    final snapshot = await engine.stateSaveBytes(tokens: tokens);
+    expect(snapshot.length, greaterThan(tokens.length * 8));
+    expect(stagingDirectories(), stagingBefore);
+
+    final path = '${tmpDir.path}/from-bytes.bin';
+    File(path).writeAsBytesSync(snapshot);
+    expect(
+      (await engine.stateLoadFile(path, tokenCapacity: 256)).tokens,
+      tokens,
+    );
+    expect(await engine.stateSaveFile(path, tokens: tokens), isTrue);
+
+    final fresh = LlamaEngine(LlamaBackend());
+    addTearDown(fresh.dispose);
+    await fresh.loadModel(
+      modelFile.path,
+      modelParams: const ModelParams(
+        numberOfThreads: 2,
+        numberOfThreadsBatch: 2,
+        contextSize: 256,
+      ),
+    );
+    expect(identity.matches(await fresh.stateIdentity()), isTrue);
+    final fromFile = File(path).readAsBytesSync();
+    await expectLater(
+      fresh.stateLoadBytes(fromFile, tokenCapacity: 257),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+    final corrupt = Uint8List.sublistView(fromFile, 0, 5);
+    await expectLater(
+      fresh.stateLoadBytes(corrupt),
+      throwsA(
+        isA<LlamaStateException>().having(
+          (e) => e.toString(),
+          'diagnostic',
+          isNot(contains('llamadart_state_bytes_')),
+        ),
+      ),
+    );
+    expect(stagingDirectories(), stagingBefore);
+
+    final padded = Uint8List(fromFile.length + 2)
+      ..setRange(1, fromFile.length + 1, fromFile);
+    final view = Uint8List.sublistView(padded, 1, fromFile.length + 1);
+    expect((await fresh.stateLoadBytes(view)).tokens, tokens);
+    expect(view, fromFile);
+    expect(stagingDirectories(), stagingBefore);
+    final resumed = fresh.generate(continuation, params: params);
+    expect(await resumed.toList(), baseline);
+    expect(rawGenerationUsage(resumed)?.cachedPromptTokens, tokens.length);
+  });
+
+  test('state bytes wait for an in-flight Stories15M generation', () async {
+    const prompt = 'Once upon a time there was a';
+    final tokens = await engine.tokenize(prompt);
+    await engine.scoreNextToken(prompt, topK: 1, reusePromptPrefix: false);
+    final restore = await engine.stateSaveBytes(tokens: tokens);
+    final generated = <String>[];
+    Future<Uint8List>? saved;
+    Future<StateLoadResult>? loaded;
+    await for (final chunk in engine.generate(
+      '$prompt little girl who',
+      params: const GenerationParams(
+        maxTokens: 32,
+        temp: 0,
+        seed: 7,
+        ignoreEos: true,
+        streamBatchTokenThreshold: 1,
+      ),
+    )) {
+      generated.add(chunk);
+      saved ??= engine.stateSaveBytes(tokens: []);
+      loaded ??= engine.stateLoadBytes(restore);
+    }
+    expect(generated, hasLength(greaterThan(1)));
+    final completedSnapshot = await saved!;
+    expect(completedSnapshot.length, greaterThan(restore.length));
+    expect((await loaded!).tokens, tokens);
+  });
+
   test('rejects non-existent state files', () async {
     final missingPath = '${tmpDir.path}/does-not-exist.bin';
     expect(
