@@ -1,7 +1,7 @@
 ---
 title: Image generation advanced requests (Preview)
 sidebar_label: Advanced requests (Preview)
-description: Seamless textures, local checkpoint sets, image editing, ControlNet, LoRA adapters, hires fix and reference image editing with ImageGenerationEngine.
+description: Seamless textures, local checkpoint sets, Diffusers directories, image editing, ControlNet, LoRA adapters, hires fix and reference image editing with ImageGenerationEngine.
 ---
 
 Part of the [on-device image generation guide](./image-generation) (Preview). Each recipe is bounded to the models and platforms named in its section.
@@ -190,6 +190,85 @@ pattern rather than a recognizable fox. Native single-file, index, directory
 and public paths are byte-identical, so this qualifies container/cache-path
 equivalence only. It is not evidence of prompt fidelity or a recommended
 image-generation preset; no cause for that baseline output is asserted here.
+
+## Local Diffusers directories
+
+Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x or SDXS 512-DS
+text-to-image pipelines on macOS arm64 CPU or Metal. The qualified
+`stable-diffusion-native v0.5.0-2` runtime reads three unsharded Safetensors
+components in place:
+
+- `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
+  CLIP text encoder, and compatible VAE.
+- `scheduler/scheduler_config.json` declares a supported scheduler class and
+  the native epsilon training schedule.
+- `unet/diffusion_pytorch_model.safetensors`
+- `vae/diffusion_pytorch_model.safetensors`
+- `text_encoder/model.safetensors`
+
+Hugging Face cache snapshots normally contain symlinks and are refused. Use
+`hf download <repo> --local-dir <directory>` to place regular files in a
+local directory.
+
+```dart
+final engine = await ImageGenerationEngine.load(
+  ImageGenerationModel.localDiffusersDirectory('/models/my-diffusers-export'),
+  params: const ImageModelParams(device: ComputeDevice.cpu, threads: 2),
+);
+try {
+  final result = await engine.generateImage(
+    const ImageGenerationRequest(prompt: 'A red fox in autumn leaves'),
+  );
+  print(result.seed);
+} finally {
+  await engine.dispose();
+}
+```
+
+Keep the directory and its contents unchanged from load through disposal.
+A small window remains between the final file recheck and native load.
+Supply the optional `sha256` map with all five canonical paths as keys and
+trusted per-file digests as values. Header checks detect incompatible
+component layouts. With digests, the loader can also detect unintended files
+that share those layouts. `onProgress` reports verified bytes during hashing
+or reports one completion after header checks. Only `cancelToken` applies
+from `ModelLoadOptions`. The engine totals the three weight files for memory
+preflight and checks the loaded model family.
+
+Root or required component symlinks, shard indexes, `.bin`-only or
+`.fp16.safetensors`-only layouts, LCM, inpainting, SD 2.x, SDXS-09, BK-SDM,
+SDXL, transformer pipelines, and v-prediction are refused before native
+model load. The CLIP token table must have 49,408 rows. Textual-inversion
+exports with added tokens are unsupported.
+Remote directories, Web, other native platforms, external components and
+LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
+and sampling previews are outside this text-to-image recipe.
+
+The following scheduler classes are accepted when their training fields
+match the native schedule:
+
+- `DDIMScheduler`, `DDPMScheduler`, `DEISMultistepScheduler`
+- `DPMSolverMultistepScheduler`, `DPMSolverSDEScheduler`, `DPMSolverSinglestepScheduler`
+- `EulerAncestralDiscreteScheduler`, `EulerDiscreteScheduler`, `HeunDiscreteScheduler`
+- `KDPM2AncestralDiscreteScheduler`, `KDPM2DiscreteScheduler`, `LMSDiscreteScheduler`
+- `PNDMScheduler`, `UniPCMultistepScheduler`
+
+The class controls admission. `ImageGenerationRequest.sampler` selects the
+sampler. Dart checks the training schedule
+from `scheduler_config.json` against epsilon prediction and the native
+1,000-step scaled-linear beta schedule (0.00085 to 0.012, without a custom
+beta array or zero-terminal-SNR rescaling). An omitted field takes the
+default for the declared class. The scheduler config accepts Python's bare `NaN`,
+`Infinity`, and `-Infinity` values in ignored inference settings. Training
+fields still have to match the native schedule.
+
+The runtime uses its built-in tokenizer and ignores the directory's tokenizer,
+safety checker and `text_encoder/config.json`. For an export whose text
+encoder config sets `num_hidden_layers` to 11, the runtime runs all 12 layers
+and generates a different image from Diffusers.
+
+Read `supportsLocalDiffusersDirectories` on the loaded engine. A runnable
+consumer is `example/basic_app/bin/local_diffusers.dart`.
 
 ## Image editing
 

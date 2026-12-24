@@ -115,6 +115,15 @@ void main() {
       );
     });
 
+    test('refuses Diffusers directories with a dedicated diagnostic', () {
+      expect(
+        () => check(
+          model: ImageGenerationModel.localDiffusersDirectory('/private'),
+        ),
+        _refusal('Diffusers directories'),
+      );
+    });
+
     test('refuses download options the bridge cannot honour', () {
       for (final (options, text) in [
         (ModelLoadOptions(bearerToken: 'secret'), 'Authenticated'),
