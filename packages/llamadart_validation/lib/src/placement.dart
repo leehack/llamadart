@@ -16,8 +16,10 @@ import 'npu_profile_policy.dart';
 Map<String, dynamic> inspectPlacement(
   Map<String, dynamic> manifest,
   List<Map<String, dynamic>> cases,
-  String? log,
-) {
+  String? log, {
+  List<Map<String, dynamic>> journalEvents = const [],
+  Map<int, String> journalEventDigests = const {},
+}) {
   final profile = manifest['profile'] is Map
       ? manifest['profile'] as Map
       : const {};
@@ -33,6 +35,15 @@ Map<String, dynamic> inspectPlacement(
     'reason': 'native placement evidence unavailable',
     if (log != null) 'log_sha256': sha256.convert(utf8.encode(log)).toString(),
   };
+  if (profile['runtime'] == 'litert' && backend == 'web_gpu') {
+    return {
+      ...result,
+      'placement': 'unverified',
+      'reason':
+          'LiteRT-LM Web exposes no native WebGPU placement log. '
+          'Selector and engine settings do not prove hardware GPU execution.',
+    };
+  }
   // Derive obligations from the executable profile, never from a producer's
   // case inventory or the evidence records that happen to be present.
   final List<String> selected;
@@ -97,6 +108,19 @@ Map<String, dynamic> inspectPlacement(
     return log == null
         ? result
         : _inspectLiteRtGpu(manifest, cases, expectedIds, log, result);
+  }
+  if (profile['runtime'] == 'gguf' && backend == 'webgpu' && log != null) {
+    return _inspectWebGpu(
+      manifest,
+      cases,
+      journalEvents,
+      journalEventDigests,
+      expectedIds,
+      headContexts,
+      mediaProjector,
+      log,
+      result,
+    );
   }
   if (profile['runtime'] != 'gguf' ||
       log == null ||
@@ -256,6 +280,7 @@ final _projectorOwnedBuffer = RegExp(
 bool _mtmdLoads(
   String log, {
   required String device,
+  String? backendDevice,
   required List<String> projectors,
   required bool repeatedReservations,
 }) {
@@ -263,7 +288,9 @@ bool _mtmdLoads(
   final buffer = RegExp(
     r'(\w+):\s*(\S+) compute buffer size =\s*([0-9.]+) (?:MiB|MB)',
   );
-  final backend = RegExp(r'mtmd_backends: using (\S+) backend');
+  final backend = RegExp(
+    'mtmd_backends: using (${backendDevice == null ? r'\S+' : RegExp.escape(backendDevice)}) backend',
+  );
   final type = RegExp(r'load_hparams: projector:\s*(\S+)');
   // The projector backend and every accelerator buffer must name one device.
   final devices = <String>{};
@@ -348,7 +375,7 @@ bool _mtmdLoads(
       types.add(declares[1]!);
     } else {
       if (types.join(',') != projectors.join(',')) return false;
-      devices.add(selects![1]!);
+      devices.add(backendDevice == null ? selects![1]! : device);
       types = [];
       projectorContexts++;
       owner = 'mtmd_context';
@@ -1137,5 +1164,375 @@ Map<String, dynamic> _inspectNpu(
         : 'unverified',
     'proven_generations': proven,
     'native_reference_only': profile['execution_path'] == 'native_c_api',
+  };
+}
+
+final _webFrame = RegExp(
+  r'^WEB_CONSOLE v1 (page|worker) ([0-9A-Fa-f-]+) '
+  r'(?:log|info|warning|error|debug) (\S+) \| (.*)$',
+);
+final _webWorker = RegExp(
+  r'^WEB_WORKER_(OPENED|CLOSED) ([0-9A-Fa-f-]+) (\S+)$',
+);
+final _webBridgePath = RegExp(
+  r'^/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:_mem64)?(?:_st)?)\.js$',
+);
+final _webEvent = RegExp(
+  r'^LLAMADART_VALIDATION_EVENT ([0-9]{1,6}) ([0-9a-f]{64})$',
+);
+final _webOmitted = RegExp(
+  r'^WEB_CONSOLE_OMITTED (?:page|worker) [0-9A-Fa-f-]+ '
+  r'(?:log|info|warning|error|debug) [1-9]\d*$',
+);
+const _webBridgeWorker = '/webgpu_bridge/llama_webgpu_bridge_worker.js';
+const _webRecovery = 'C12.recovery';
+final _webMarker = RegExp(r'^LLAMADART_VALIDATION_RUN_(START|END) (\S+)$');
+final _webFallback = RegExp(
+  r'WebGPU is unavailable|loading on the WebAssembly CPU runtime|'
+  r'CPU fallback|gpu_unavailable:|generation_recovery_cpu_applied|'
+  r'core abort|Device lost!|Device error!',
+  caseSensitive: false,
+);
+final _webPlacementLine = RegExp(
+  r'ggml_webgpu: adapter_info:|llama_prepare_model_devices: using device WebGPU|'
+  r'load_tensors: offloaded|WebGPU compute buffer size',
+);
+final _webAdapter = RegExp(
+  r'^ggml_webgpu: adapter_info: vendor_id: \d+ \| vendor:\s*(.*?)\s*\| '
+  r'architecture:\s*(.*?)\s*\| device_id: \d+ \| name:\s*(.*?)\s*\| '
+  r'device_desc:\s*(.*?)\s*$',
+);
+final _webDevice = RegExp(
+  r'^llama_prepare_model_devices: using device WebGPU \(WebGPU\) '
+  r'\(unknown id\) - \d+ MiB free$',
+);
+final _webOffload = RegExp('^${_gpuOffload.pattern}\$');
+final _webBuffer = RegExp(
+  r'^sched_reserve:\s*WebGPU compute buffer size =\s*([0-9.]+) (?:MiB|MB)$',
+);
+
+Map<String, dynamic> _inspectWebGpu(
+  Map<String, dynamic> manifest,
+  List<Map<String, dynamic>> cases,
+  List<Map<String, dynamic>> events,
+  Map<int, String> journalEventDigests,
+  List<String> expectedIds,
+  Map<String, int> headContexts,
+  bool mediaProjector,
+  String log,
+  Map<String, dynamic> result,
+) {
+  Map<String, dynamic> reject(String reason) => {...result, 'reason': reason};
+  if ((manifest['environment'] as Map?)?['web'] != true ||
+      !_loadsReport(cases, expectedIds, 'webgpu')) {
+    return reject('Expected WebGPU load diagnostics are incomplete');
+  }
+  for (final record in cases) {
+    final diagnostics = record['diagnostics'] as Map?;
+    final metadata = diagnostics?['model_metadata'] as Map?;
+    if (_webFallback.hasMatch(
+      '${metadata?['llamadart.webgpu.runtime_notes'] ?? ''}',
+    )) {
+      return reject('WebGPU runtime reported fallback or device failure');
+    }
+  }
+  for (final id in headContexts.keys) {
+    final heads = cases.where(
+      (c) => c['case_id'] == id && c['status'] == 'PASS',
+    );
+    final devices = [
+      for (final head in heads)
+        for (final evidence in [
+          head,
+          head['head_reload'],
+          head['model_reload'],
+        ])
+          if (evidence is Map && evidence.containsKey('device_name'))
+            evidence['device_name'],
+    ];
+    if (heads.length != 1 ||
+        devices.length != headContexts[id] ||
+        devices.any((device) => device != 'WebGPU: WebGPU')) {
+      return reject('Decision head WebGPU placement evidence is incomplete');
+    }
+  }
+  if (log.contains('\nWEB_CONSOLE_TRUNCATED ') ||
+      log.startsWith('WEB_CONSOLE_TRUNCATED ') ||
+      log.contains('\nWEB_CONSOLE_ERROR ') ||
+      log.startsWith('WEB_CONSOLE_ERROR ')) {
+    return reject('Web console capture was truncated or failed');
+  }
+  final journal = {
+    for (final event in events)
+      if (event['sequence'] is int) event['sequence'] as int: event,
+  };
+  final activeWorkers = <String, String>{};
+  final openedWorkers = <String>{};
+  final loadWorkers = <String, String>{};
+  String? recoveryProbe;
+  var recoveryStarted = false;
+  final adapters = <String, String>{};
+  final placements = <String, Map<String, List<String>>>{};
+  final startedCases = <String>{};
+  final finishedCases = <String>{};
+  final verifiedOffloads = <String>[];
+  final verifiedBuffers = <String>[];
+  final verifiedVendors = <String>{};
+  String? page;
+  String? activeCase;
+  var ended = false;
+  var sequence = -1;
+  for (final line in const LineSplitter().convert(log)) {
+    if (line.isEmpty || _webOmitted.hasMatch(line)) continue;
+    final lifecycle = _webWorker.firstMatch(line);
+    if (lifecycle != null) {
+      final id = lifecycle[2]!;
+      final path = lifecycle[3]!;
+      if (lifecycle[1] == 'OPENED') {
+        if (!openedWorkers.add(id)) {
+          return reject('Duplicate Web worker identity');
+        }
+        final loadCase = activeCase;
+        if (path == _webBridgeWorker &&
+            loadCase != null &&
+            expectedIds.contains(loadCase)) {
+          if (loadCase == _webRecovery && !recoveryStarted) {
+            if (recoveryProbe != null) {
+              return reject(
+                'More than one worker opened for the recovery probe',
+              );
+            }
+            recoveryProbe = id;
+          } else {
+            if (loadWorkers.containsKey(loadCase)) {
+              return reject(
+                'More than one bridge worker opened during $loadCase',
+              );
+            }
+            loadWorkers[loadCase] = id;
+          }
+        }
+        activeWorkers[id] = path;
+      } else if (activeWorkers.remove(id) != path) {
+        return reject('Unknown Web worker closed');
+      }
+      continue;
+    }
+    final frame = _webFrame.firstMatch(line);
+    if (frame == null) return reject('Invalid Web console frame');
+    final source = frame[1]!;
+    final id = frame[2]!;
+    final path = frame[3]!;
+    final message = frame[4]!;
+    final marker = _webMarker.firstMatch(message);
+    if (marker == null && message.startsWith('LLAMADART_VALIDATION_RUN_')) {
+      return reject('Invalid Web console run boundary');
+    }
+    if (marker != null) {
+      if (source != 'page' ||
+          path != '/' ||
+          marker[2] != manifest['run_id'] ||
+          (marker[1] == 'START'
+              ? page != null
+              : page != id || ended || activeCase != null)) {
+        return reject(
+          'Web console run identity or boundaries do not match the journal',
+        );
+      }
+      page = id;
+      ended = marker[1] == 'END';
+      continue;
+    }
+    final inRun = page != null && !ended;
+    if (message == 'WEB_MALFORMED_PLACEMENT') {
+      return reject('Malformed WebGPU placement or failure record');
+    }
+    if (message.startsWith('LLAMADART_VALIDATION_EVENT')) {
+      if (!inRun || source != 'page' || id != page || path != '/') {
+        return reject('Web console journal event is outside its page and run');
+      }
+      final compact = _webEvent.firstMatch(message);
+      if (compact == null) return reject('Invalid Web console journal event');
+      final eventSequence = int.parse(compact[1]!);
+      final bound = journal[eventSequence];
+      if (bound == null ||
+          compact[2] !=
+              (journalEventDigests[eventSequence] ??
+                  sha256.convert(utf8.encode(jsonEncode(bound))).toString())) {
+        return reject('Web console event contradicts the journal');
+      }
+      if (eventSequence <= sequence) {
+        return reject(
+          'Web console journal events are duplicated or out of order',
+        );
+      }
+      sequence = eventSequence;
+      final caseId = bound['case_id'];
+      switch (bound['type']) {
+        case 'case_start':
+          if (activeCase != null ||
+              caseId is! String ||
+              !startedCases.add(caseId)) {
+            return reject('Web console case windows overlap or repeat');
+          }
+          activeCase = caseId;
+        case 'load_start':
+          if (caseId != _webRecovery ||
+              activeCase != caseId ||
+              recoveryStarted) {
+            return reject(
+              'WebGPU recovery did not finish its missing-model probe',
+            );
+          }
+          recoveryStarted = true;
+        case 'case' when activeCase == caseId && activeCase != null:
+          if (expectedIds.contains(activeCase)) {
+            final worker = loadWorkers[activeCase];
+            if (worker == null || activeWorkers[worker] != _webBridgeWorker) {
+              return reject(
+                'WebGPU load worker was not open at the end of $activeCase',
+              );
+            }
+          }
+          finishedCases.add(activeCase);
+          activeCase = null;
+      }
+      continue;
+    }
+    if (inRun &&
+        (message == 'WEB_RUNTIME_FAILURE' || _webFallback.hasMatch(message))) {
+      return reject('Web console reported fallback or device failure');
+    }
+    final isPlacement = _webPlacementLine.hasMatch(message);
+    final isProjectorBuffer = _projectorOwnedBuffer.hasMatch(message);
+    if ((isPlacement || isProjectorBuffer) &&
+        (!inRun ||
+            activeCase == null ||
+            source != 'worker' ||
+            !_webBridgePath.hasMatch(path) ||
+            activeWorkers[id] != path)) {
+      return reject(
+        'WebGPU placement line is outside its bridge worker and load window',
+      );
+    }
+    if (!inRun || activeCase == null) continue;
+    if (id == recoveryProbe &&
+        (isPlacement || message.contains('CPU compute buffer size')) &&
+        (recoveryStarted ||
+            !message.startsWith('ggml_webgpu: adapter_info:'))) {
+      // Chrome can deliver the probe's detach after the successful load.
+      // The rejected attempt can only report adapter discovery before retry.
+      return reject('Missing-model probe produced WebGPU placement evidence');
+    }
+    final adapter = _webAdapter.firstMatch(message);
+    if (adapter != null) {
+      final identity = [
+        adapter[1]!,
+        adapter[2]!,
+        adapter[3]!,
+        adapter[4]!,
+      ].where((field) => field.isNotEmpty).join(' ');
+      if (!_hardwareVendor.hasMatch(identity) ||
+          _softwareRenderer.hasMatch(identity) ||
+          _softwareDevice.hasMatch(identity) ||
+          adapters.containsKey(id) && adapters[id] != identity) {
+        return reject(
+          'WebGPU adapter is software, contradictory, or unrecognized',
+        );
+      }
+      adapters[id] = identity;
+      continue;
+    }
+    if (message.contains('ggml_webgpu: adapter_info:')) {
+      return reject('Invalid WebGPU adapter record');
+    }
+    if (isPlacement ||
+        isProjectorBuffer ||
+        mediaProjector &&
+            expectedIds.contains(activeCase) &&
+            _webBridgePath.hasMatch(path)) {
+      (placements[activeCase] ??= {})[id] ??= [];
+      placements[activeCase]![id]!.add(message);
+    }
+  }
+  final requiredCases = {...expectedIds, ...headContexts.keys};
+  if (!ended || !finishedCases.containsAll(requiredCases)) {
+    return reject('Web console did not capture every required case window');
+  }
+  if (startedCases.where(expectedIds.contains).join(',') !=
+      expectedIds.join(',')) {
+    return reject('Web console load order contradicts the profile');
+  }
+  String? loadedWorker;
+  for (final caseId in startedCases) {
+    final load = expectedIds.contains(caseId);
+    final heads = headContexts[caseId] ?? 0;
+    if (heads > 0 && loadedWorker == null) {
+      return reject('WebGPU decision head has no preceding model load');
+    }
+    final workers = placements[caseId] ?? const <String, List<String>>{};
+    final worker = loadWorkers[caseId];
+    if (load && worker == null) {
+      return reject('WebGPU load has missing or conflicting worker evidence');
+    }
+    final expectedBuffers = <String, int>{
+      if (heads > 0 && loadedWorker != null) loadedWorker: load ? 1 : heads,
+      ?worker: heads == 0 ? 1 : heads,
+    };
+    for (final id in {...workers.keys, ...expectedBuffers.keys}) {
+      final messages = workers[id] ?? const <String>[];
+      final devices = messages.where(_webDevice.hasMatch).length;
+      final offloads = messages.map(_webOffload.firstMatch).nonNulls.toList();
+      final buffers = messages.map(_webBuffer.firstMatch).nonNulls.toList();
+      final ownsLoad = id == worker;
+      if (adapters[id] == null ||
+          devices != (ownsLoad ? 1 : 0) ||
+          offloads.length != (ownsLoad ? 1 : 0) ||
+          offloads.any((record) {
+            final count = int.tryParse(record[1]!) ?? 0;
+            return count <= 0 || count > (int.tryParse(record[2]!) ?? 0);
+          }) ||
+          buffers.length != (expectedBuffers[id] ?? 0) ||
+          buffers.any((record) {
+            final size = double.tryParse(record[1]!) ?? 0;
+            return !size.isFinite || size <= 0;
+          }) ||
+          messages.where(_webPlacementLine.hasMatch).length !=
+              devices +
+                  offloads.length +
+                  buffers.length +
+                  (mediaProjector && ownsLoad ? 1 : 0) ||
+          (mediaProjector && ownsLoad
+              ? !_mtmdLoads(
+                  messages.join('\n'),
+                  device: 'WebGPU',
+                  backendDevice: 'WebGPU: WebGPU',
+                  projectors: const ['qwen3vl_merger'],
+                  repeatedReservations: false,
+                )
+              : _projectorOwnedBuffer.hasMatch(messages.join('\n')))) {
+        return reject(
+          'WebGPU device, offload or compute records are incomplete or contradictory for $caseId',
+        );
+      }
+      verifiedOffloads.addAll(offloads.map((record) => record[0]!));
+      verifiedBuffers.addAll(buffers.map((record) => record[0]!));
+      if (ownsLoad) {
+        verifiedVendors.add(
+          _hardwareVendor.firstMatch(adapters[id]!)![0]!.toLowerCase(),
+        );
+      }
+    }
+    if (load) loadedWorker = worker;
+  }
+  return {
+    ...result,
+    'verified': true,
+    'reason':
+        'Hardware WebGPU placement verified for all ${expectedIds.length} loads',
+    'expected_loads': expectedIds.length,
+    'adapter_vendors': verifiedVendors.toList()..sort(),
+    'offload_records': verifiedOffloads,
+    'compute_records': verifiedBuffers,
   };
 }
