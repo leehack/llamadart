@@ -768,6 +768,22 @@ with TemporaryDirectory() as directory:
     }
   });
 
+  test('Web LFM3-Audio row reaches the model-backed scenario', () async {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-lfm3-audio-chat',
+    );
+    expect(row.mode, contains('local-only'));
+    final result = await runLocalE2e([
+      ...row.command.split(' ').skip(3),
+      '--dry-run',
+    ], projectRoot: '/repo');
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains('test/e2e/webgpu/lfm3_audio_chat_e2e_test.dart'),
+    );
+  });
+
   test('Web tool-result image is a documented local-only matrix row', () async {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'web-tool-result-image',
@@ -1152,18 +1168,21 @@ with TemporaryDirectory() as directory:
       ['LLAMADART_LORA_DEVICE=cpu'],
     );
   });
-  test('image editing matrix identifies its bounded CPU qualification', () {
-    final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
-    expect(row.tier, 'targeted');
-    expect(row.mode, 'local-only');
-    expect(row.covers, contains('macOS CPU'));
-    expect(row.covers, contains('direct-C'));
-    final scenario = buildLocalE2eScenarios().singleWhere(
-      (s) => s.name == row.id,
-    );
-    expect(scenario.requiresDevice, isFalse);
-    expect(row.command, contains('--scenario image-editing'));
-  });
+  test(
+    'image editing matrix identifies its bounded CPU and Metal qualification',
+    () {
+      final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(row.covers, contains('macOS CPU and Metal'));
+      expect(row.covers, contains('sd-cli'));
+      final scenario = buildLocalE2eScenarios().singleWhere(
+        (s) => s.name == row.id,
+      );
+      expect(scenario.requiresDevice, isFalse);
+      expect(row.command, contains('--scenario image-editing'));
+    },
+  );
 
   test('LiteRT Web truncation matrix selects its local scenario', () {
     final row = testMatrixRows.singleWhere(

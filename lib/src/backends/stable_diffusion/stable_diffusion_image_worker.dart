@@ -123,10 +123,7 @@ final class StableDiffusionImageWorker
 
   @override
   bool get supportsImageEditing =>
-      _config.imageEditingRecipeVerified &&
-      !_config.flashAttention &&
-      !_config.vaeDirectConvolution &&
-      modelVersion == 'SD 2.x';
+      supportsImageEditingRecipe(_config, modelVersion);
 
   /// Whether the load named a ControlNet and the runtime reports it built
   /// one. Without the runtime's log a ControlNet compute failure would go
@@ -1190,22 +1187,36 @@ _Generated _generate(
       }
       // A refresh can change the family. Only read it after success since
       // the getter can probe the checkpoint again if the refresh failed.
-      if ((request.sampler != null &&
+      final checksSelectors =
+          (request.sampler != null &&
               !imageLegacySamplers.contains(request.sampler)) ||
           (request.scheduler != null &&
-              !imageLegacySchedulers.contains(request.scheduler))) {
+              !imageLegacySchedulers.contains(request.scheduler));
+      final isEdit = request.initialImage != null;
+      if (isEdit || checksSelectors) {
         final version = _modelVersion(calls, context);
-        try {
-          validateImageSamplingSelectors(
-            request,
-            samplers: supportedImageSamplersForModel(version),
-            schedulers: supportedImageSchedulersForModel(
-              version,
-              guardsAys: calls.guardsAysModelFamily,
-            ),
-            modelVersion: version,
-            backend: 'stable_diffusion',
+        if (isEdit && !imageEditingModelVersions.contains(version)) {
+          return _Generated(
+            null,
+            unsupportedReason:
+                'Image editing is unavailable after refreshing to '
+                '${version.isEmpty ? 'no detected family' : version}. '
+                'Load a new ImageGenerationEngine for the model.',
           );
+        }
+        try {
+          if (checksSelectors) {
+            validateImageSamplingSelectors(
+              request,
+              samplers: supportedImageSamplersForModel(version),
+              schedulers: supportedImageSchedulersForModel(
+                version,
+                guardsAys: calls.guardsAysModelFamily,
+              ),
+              modelVersion: version,
+              backend: 'stable_diffusion',
+            );
+          }
         } on LlamaUnsupportedException catch (error) {
           return _Generated(
             null,

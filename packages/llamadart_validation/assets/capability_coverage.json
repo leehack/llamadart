@@ -633,6 +633,16 @@
     },
     {
       "surfaces": [
+        "matrix:LFM3-Audio encoded WAV chat"
+      ],
+      "exemption": {
+        "id": "web-lfm3-audio-chat",
+        "issue": "https://github.com/leehack/llamadart/issues/1672",
+        "reason": "The multimodal_chat pack covers native Gemma 4. The local-only web-lfm3-audio-chat scenario binds a real LFM3-Audio model and projector, compares WAV chat with a native CPU reference, and asserts all eight browser placements separately, along with reuse, cancellation, typed refusals and disposal."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:LFM3 text and still-image chat"
       ],
       "exemption": {
@@ -1068,7 +1078,7 @@
       "exemption": {
         "id": "bounded-image-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1221",
-        "reason": "Owned RGB/binary-mask requests have maintained API validation, engine/worker/ABI refusal and lifetime tests plus the image-editing macOS CPU SD-Turbo full-VAE direct-C qualification scenario. Versioned image-editing pack/profile cases remain open in #1221; inventory presence is not platform/model qualification."
+        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal. A versioned validation-pack profile and other model families and platforms remain open in #1221."
       }
     },
     {

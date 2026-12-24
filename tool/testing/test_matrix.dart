@@ -1012,9 +1012,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD-Turbo embedded full-VAE macOS CPU RGB/mask ownership and polarity, strength, direct-C reference parity, cancellation/reuse, ordinary defaults reset and reload; other recipes unmeasured or refused',
+        'SD 1.5 and SD-Turbo embedded full-VAE macOS CPU and Metal image editing, sd-cli parity, mask polarity, cancellation, reuse and reload',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd-turbo.gguf>',
+        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd15-or-sd-turbo>',
     useWhen:
         'ImageEditingRequest, image-editing capability, worker transport or init/mask/strength native mapping changes.',
   ),
@@ -1367,6 +1367,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'or bridge pin changes. Stage '
         'build/web_tool_choice_grammar/config.json as doc/testing_matrix.md '
         'describes.',
+  ),
+  TestMatrixRow(
+    id: 'web-lfm3-audio-chat',
+    tier: 'platform',
+    mode: 'local-only; desktop Chrome and native CPU',
+    covers:
+        'LFM3-Audio encoded WAV chat matching native CPU through direct and '
+        'worker, wasm32 and memory64, CPU Wasm and hardware WebGPU. Checks '
+        'reuse, cancellation, disposal, text follow-up and typed refusals.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat',
+    useWhen: 'Changing GGUF audio chat, placement or lifecycle on the Web.',
   ),
   TestMatrixRow(
     id: 'web-tool-result-image',

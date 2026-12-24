@@ -20,7 +20,7 @@ void main() {
     final tracker = ImageGenerationProgressTracker(
       steps: 140,
       imageCount: 1,
-      allowShortenedSchedule: true,
+      allowBetaDeduplication: true,
     );
     expect(
       _feed(tracker, [
@@ -34,6 +34,57 @@ void main() {
       ],
     );
   });
+
+  test('editing waits for the start of the retained sampling schedule', () {
+    final tracker = ImageGenerationProgressTracker(
+      steps: 10,
+      imageCount: 1,
+      editingStrength: 0.7,
+    );
+    expect(
+      _feed(tracker, [
+        (1, 7),
+        (7, 7),
+        (0, 6),
+        (6, 6),
+        (0, 10),
+        (10, 10),
+        for (var step = 0; step <= 7; step++) (step, 7),
+      ]),
+      [
+        'loading 1/7 #0/1',
+        'loading 7/7 #0/1',
+        'loading 0/6 #0/1',
+        'loading 6/6 #0/1',
+        'loading 0/10 #0/1',
+        'loading 10/10 #0/1',
+        for (var step = 0; step <= 7; step++) 'sampling $step/7 #0/1',
+        'decoding 0/1 #0/1',
+      ],
+    );
+  });
+
+  for (final steps in [138, 139]) {
+    test(
+      'editing with beta at $steps steps rejects totals outside the retained '
+      'schedule',
+      () {
+        final tracker = ImageGenerationProgressTracker(
+          steps: steps,
+          imageCount: 1,
+          editingStrength: 0.5,
+          allowBetaDeduplication: true,
+        );
+        expect(_feed(tracker, [(0, 69), (69, 69), (0, 70), (70, 70)]), [
+          'loading 0/69 #0/1',
+          'loading 69/69 #0/1',
+          'sampling 0/70 #0/1',
+          'sampling 70/70 #0/1',
+          'decoding 0/1 #0/1',
+        ]);
+      },
+    );
+  }
 
   test('starts in encodingPrompt', () {
     final tracker = ImageGenerationProgressTracker(steps: 4, imageCount: 1);

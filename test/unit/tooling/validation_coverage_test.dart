@@ -1046,6 +1046,16 @@ void main() {
     );
   });
 
+  test('LFM3-Audio Web coverage cites its model-backed scenario', () {
+    final exemption = exemptionFor('matrix:LFM3-Audio encoded WAV chat');
+    expect(exemption['id'], 'web-lfm3-audio-chat');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1672',
+    );
+    expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
+  });
+
   test('tracks image memory estimator and typed refusal', () {
     final exemption = exemptionFor('api:estimateImageGenerationMemoryBytes');
     expect(exemption['id'], 'image-memory-estimation');

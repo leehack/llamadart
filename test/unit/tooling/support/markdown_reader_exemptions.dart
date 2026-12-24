@@ -109,7 +109,7 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/check_released_changelog_sections.dart':
       '.md | CHANGELOG | doc/ | git cat-file | git diff | git ls-tree | git show | website/ @24d275c5',
   'tool/testing/check_webgpu_bridge_tag.dart':
-      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @f2447f7a',
+      '.md | CHANGELOG | README | doc/ | git show | ls-files | website/ @039432db',
   'tool/testing/classify_high_risk_changes.dart':
       '.md | AGENTS | CONTRIBUTING | doc/ | git diff @3cbdb94d',
   'tool/testing/high_risk_readiness.dart':
@@ -118,7 +118,7 @@ const Map<String, String> _ciToolFiles = {
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @abdd1367',
-  'tool/testing/run_local_e2e.dart': '.md @ebe9c976',
+  'tool/testing/run_local_e2e.dart': '.md @3ed36985',
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @1bd85f51',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',

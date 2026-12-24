@@ -39,7 +39,7 @@ is passed as literal text. The engine escapes native image markers, including
 incomplete ones, and respects an existing backslash escape.
 
 Bounded image-to-image and binary-mask editing are available through
-`ImageEditingRequest` on the [CPU recipe](./image-generation-advanced#image-editing), and an
+`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal](./image-generation-advanced#image-editing), and an
 SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 [bounded CPU recipe](./image-generation-advanced#controlnet). The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the

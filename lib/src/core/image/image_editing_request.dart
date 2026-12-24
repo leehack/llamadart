@@ -76,9 +76,9 @@ final class ImageEditingPixels {
 /// Image-to-image generation, optionally restricted by a binary [mask].
 ///
 /// The bounded recipe requires the qualified stable_diffusion runtime,
-/// an SD 2.x checkpoint with its embedded full VAE on macOS CPU, and no
-/// component overrides, circular axes or VAE tiling. SD-Turbo is the measured
-/// model; other SD 2.x checkpoints in this recipe are unmeasured.
+/// an SD 1.x or SD 2.x checkpoint with its embedded full VAE on macOS CPU
+/// or Metal, without component overrides, circular axes or VAE tiling.
+/// SD 1.5 and SD-Turbo are the measured checkpoints.
 /// Other families, decoders, devices and platforms throw
 /// [LlamaUnsupportedException] before starting a generation.
 ///
@@ -113,12 +113,25 @@ final class ImageEditingRequest extends ImageGenerationRequest {
   }) : super(width: initialImage.width, height: initialImage.height);
 }
 
+/// Native model families qualified for image editing.
+const imageEditingModelVersions = {'SD 1.x', 'SD 2.x'};
+
+/// Whether the loaded checkpoint and runtime meet the image-editing recipe.
+bool supportsImageEditingRecipe(
+  ImageGenerationSessionConfig config,
+  String modelVersion,
+) =>
+    config.imageEditingRecipeVerified &&
+    config.loras.isEmpty &&
+    imageEditingModelVersions.contains(modelVersion);
+
 /// Validates image-editing data and the bounded loaded-model recipe.
 void validateImageEditingRecipe(
   ImageGenerationSessionRequest request,
   ImageGenerationSessionConfig config,
-  String modelVersion,
-) {
+  String modelVersion, {
+  String? location,
+}) {
   final image = request.initialImage;
   if (image == null) {
     if (request.mask != null || request.strength != null) {
@@ -147,19 +160,23 @@ void validateImageEditingRecipe(
       'greater than 0 and at most 1.',
     );
   }
-  if (!config.imageEditingRecipeVerified ||
-      modelVersion != 'SD 2.x' ||
+  if (!supportsImageEditingRecipe(config, modelVersion) ||
       request.vaeTiling != null ||
       request.circularX ||
       request.circularY ||
-      config.flashAttention ||
-      config.vaeDirectConvolution) {
+      request.hiresFix != null ||
+      request.controlImage != null ||
+      request.references != null ||
+      request.preview != null ||
+      request.loras.isNotEmpty) {
+    final family = modelVersion.isEmpty ? 'no detected family' : modelVersion;
+    final runtime = location ?? config.backend ?? 'the default device';
     throw LlamaUnsupportedException(
-      'Image editing requires the qualified stable_diffusion runtime on macOS '
-      'CPU with an SD 2.x checkpoint and its embedded full VAE, without component '
-      'overrides, VAE tiling, circular axes, flash attention or direct VAE '
-      'convolution. Other model, decoder, platform and device recipes are '
-      'not qualified.',
+      'Image editing is unavailable for $family on $runtime. Use the '
+      'qualified stable_diffusion runtime on macOS CPU or Metal and an SD 1.x '
+      'or SD 2.x checkpoint with an embedded full VAE. Image editing '
+      'requires a single checkpoint and does not combine with LoRA, '
+      'VAE tiling, circular axes, hires fix, ControlNet, references or previews.',
     );
   }
 }
