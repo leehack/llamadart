@@ -132,7 +132,7 @@ void main() {
     },
   );
 
-  test('Web chat rows bind only the Qwen3.5 WebGPU GGUF profile', () {
+  test('Web chat rows bind only the locked browser profiles', () {
     expect(
       {
         for (final row in validationCoverage().where(
@@ -143,11 +143,11 @@ void main() {
       {
         'gguf/wasm/gemma4-e2b': null,
         'gguf/wasm/qwen35-08b': null,
-        'gguf/webgpu/gemma4-e2b': null,
+        'gguf/webgpu/gemma4-e2b': 'gemma4-gguf-webgpu',
         'gguf/webgpu/qwen35-08b': 'chat-gguf-webgpu',
         'litert/cpu/gemma4-e2b': null,
         'litert/cpu/qwen35-08b': null,
-        'litert/gpu/gemma4-e2b': null,
+        'litert/gpu/gemma4-e2b': 'gemma4-litert-web-gpu',
         'litert/gpu/qwen35-08b': null,
         'litert/npu/gemma4-e2b': null,
         'litert/npu/qwen35-08b': null,

@@ -818,7 +818,8 @@ class ValidationRunner {
     final engineCreate =
         firstUse ||
         engineReloadCaseIds.contains(id) ||
-        (id == 'C01.load' && profile.isWebPackProfile);
+        (id == 'C01.load' &&
+            (profile.isWebPackProfile || profile.backend == 'webgpu'));
     final inflight =
         catalogDeclaresCase(id, validationCatalogVersion) &&
         validationCase(id).fixtures.contains('inflight');
@@ -1215,9 +1216,7 @@ class ValidationRunner {
     _partialCaseEvidence = {'trials': trials};
     var passed = true;
     var webRequiredRejected = false;
-    // LiteRT-LM Web rejects every thinking control, so its tool turns keep the
-    // model default the profile locks.
-    final liteRtWeb = engine.isWeb && profile.backend == 'web_cpu';
+    final liteRtWeb = engine.isWeb && profile.isLiteRtWeb;
     final thinking = liteRtWeb && profile.enableThinking;
     for (final mode in [
       ToolChoice.auto,
@@ -1620,7 +1619,7 @@ class ValidationRunner {
   Future<Map<String, dynamic>> _toolsAutoText() async {
     final tool = _weatherTool();
     final thinking =
-        engine.isWeb && profile.backend == 'web_cpu' && profile.enableThinking;
+        engine.isWeb && profile.isLiteRtWeb && profile.enableThinking;
     final output = await _checked(
       () => engine.generate(
         profile.fixtureText('hello', 'prompt'),

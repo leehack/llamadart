@@ -115,6 +115,42 @@ Map<String, dynamic> _record(List<Map<String, dynamic>> events, String id) =>
     events.singleWhere((e) => e['type'] == 'case' && e['case_id'] == id);
 
 void main() {
+  test('Gemma 4 browser LiteRT GPU needs catalog 32 and stays unverified', () {
+    final profile = _profile('gemma4-litert-web-gpu');
+    expect(profile.isWebPackProfile, isTrue);
+    expect(profile.catalogForVersion(32)['version'], 32);
+    expect(() => profile.catalogForVersion(31), throwsFormatException);
+    expect(profile.caseIds, _profile(_litert).caseIds);
+    expect(profile.enableThinking, isFalse);
+    expect(profile.requiresAcceleratorProof, isTrue);
+    final params = profile.loadParams as LiteRtLmModelParams;
+    expect(params.device, ComputeDevice.gpu);
+    expect(params.preferredBackend, GpuBackend.auto);
+    expect(params.numberOfThreads, 0);
+    expect(profile.effectiveConfig['threads'], 0);
+    expect(
+      () => profile.requireRunnable(web: false),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(() => profile.requireRunnable(web: true), returnsNormally);
+    expect(webPackCapabilities(profile)['backend_name'], 'LiteRT-LM web gpu');
+    expect(webPackDiagnostics(profile)['litert_lm.backend'], 'gpu');
+    final placement = inspectPlacement(
+      {
+        'profile': profile.toJson(),
+        'environment': {'web': true},
+      },
+      [],
+      'ggml_webgpu: adapter_info: vendor: apple',
+    );
+    expect(placement['required'], isTrue);
+    expect(placement['verified'], isFalse);
+    expect(
+      placement['reason'],
+      contains('LiteRT-LM Web exposes no native WebGPU placement log'),
+    );
+  });
+
   test('both Web pack profiles parse and need catalog 28', () {
     expect(webProfileCatalogVersion, 28);
     for (final id in [_litert, _webgpu]) {

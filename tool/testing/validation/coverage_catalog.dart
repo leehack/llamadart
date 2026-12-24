@@ -82,6 +82,8 @@ List<Map<String, Object?>> validationCoverage() {
     for (final backend in ['cpu', 'gpu']) {
       for (final model in ['gemma4-e2b', 'qwen35-08b']) {
         final supported = available && (backend == 'cpu' || gpu);
+        final webGemmaGpu =
+            platform == 'web' && backend == 'gpu' && model == 'gemma4-e2b';
         add(
           platform,
           'litert',
@@ -89,7 +91,10 @@ List<Map<String, Object?>> validationCoverage() {
           model,
           'chat',
           status: supported ? 'NOT_RUN' : 'UNSUPPORTED',
-          reason: supported
+          profile: webGemmaGpu ? 'gemma4-litert-web-gpu' : null,
+          reason: webGemmaGpu
+              ? 'Locked LiteRT-LM Web history/tools profile. Browser runtime exposes no GPU placement log.'
+              : supported
               ? 'Lock compatible artifact; Web needs a separate Web-compatible '
                     'export. Verify actual delegate and memory capacity.'
               : 'No supported pinned artifact/backend for this target.',
@@ -197,7 +202,7 @@ List<Map<String, Object?>> validationCoverage() {
 String? _chatProfile(String runtime, String backend, String model) {
   if (runtime == 'gguf' &&
       ['cpu', 'metal', 'vulkan', 'cuda', 'webgpu'].contains(backend)) {
-    if (model == 'gemma4-e2b' && backend != 'webgpu') {
+    if (model == 'gemma4-e2b') {
       return 'gemma4-gguf-$backend';
     }
     if (model == 'qwen35-08b') return 'chat-gguf-$backend';

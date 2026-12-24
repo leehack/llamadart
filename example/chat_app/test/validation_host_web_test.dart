@@ -127,10 +127,10 @@ void main() {
         ),
         'kind': 'chat',
       },
-      if (backend == 'web_cpu') ...{
+      if (const ['web_cpu', 'web_gpu'].contains(backend)) ...{
         'selection': 'focused',
         'focus_features': ['history', 'tools'],
-        'enable_thinking': true,
+        'enable_thinking': backend == 'web_cpu',
       },
     };
     Map<String, dynamic> vision(String backend, {String? host}) => {
@@ -177,6 +177,7 @@ void main() {
 
     for (final (label, json) in [
       ('LiteRT-LM Web CPU', litert('web_cpu', host: 'https://127.0.0.1:1')),
+      ('LiteRT-LM Web GPU', litert('web_gpu', host: 'https://127.0.0.1:1')),
       ('WebGPU media', vision('webgpu', host: 'https://127.0.0.1:1')),
     ]) {
       test('$label reaches locked-download verification', () async {

@@ -223,6 +223,11 @@ void main() {
         ('android', 'chat-gguf-webgpu', 'only in Web bundles'),
         ('ios', 'chat-gguf-webgpu', 'only in Web bundles'),
         ('ios-inputs', 'chat-gguf-webgpu', 'only in Web bundles'),
+        ('desktop', 'gemma4-gguf-webgpu', 'only in Web bundles'),
+        ('desktop', 'gemma4-litert-web-gpu', 'only in Web bundles'),
+        ('android', 'gemma4-litert-web-gpu', 'only in Web bundles'),
+        ('ios-inputs', 'gemma4-litert-web-gpu', 'only in Web bundles'),
+        ('desktop', 'chat-litert-web-cpu', 'only in Web bundles'),
       ]) {
         File(
           p.join(

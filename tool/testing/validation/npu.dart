@@ -36,7 +36,7 @@ void requireRemoteNpuDelivery(Map profile, String remoteTarget) {
 }
 
 /// Requires locally supplied gated models and verified Android NPU kits, and
-/// keeps `webgpu` profiles to Web bundles and Web decision bundles to WebGPU.
+/// keeps browser profiles to Web bundles and Web decision bundles to WebGPU.
 /// Keep this at both build and upload boundaries: old/custom bundles can bypass
 /// the builder, and spending a Firebase execution cannot repair missing inputs.
 void requireExecutableValidationProfile(
@@ -50,8 +50,9 @@ void requireExecutableValidationProfile(
       'Embedding pack Web artifact/reference adapter is unqualified; keep Web NOT_RUN.',
     );
   }
-  if (profile['backend'] == 'webgpu' && !web) {
-    throw StateError('The webgpu backend runs only in Web bundles.');
+  final backend = profile['backend'];
+  if (const ['webgpu', 'web_cpu', 'web_gpu'].contains(backend) && !web) {
+    throw StateError('The $backend backend runs only in Web bundles.');
   }
   if (web &&
       (profile['model'] as Map?)?['kind'] == 'decision' &&

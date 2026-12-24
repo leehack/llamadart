@@ -38,7 +38,7 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
         // LiteRT-LM Web reads text history and tool declarations only
         // through the text-history backend; LlamaBackend() keeps single-turn
         // text.
-        engineFactory: profile.backend == 'web_cpu'
+        engineFactory: profile.isLiteRtWeb
             ? () => LlamaEngine(LlamaBackend.withTextHistory())
             : null,
       );
@@ -53,9 +53,9 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
   Future<({String path, Map<String, dynamic> evidence})> prepare(
     ValidationProfile profile,
   ) async {
-    if (profile.runtime == 'litert' && profile.backend != 'web_cpu') {
+    if (profile.runtime == 'litert' && !profile.isLiteRtWeb) {
       throw UnsupportedError(
-        'Native LiteRT fixtures are not browser bundles. Supply a separately qualified Web profile.',
+        'Use a LiteRT-LM Web profile with a browser-compatible model lock.',
       );
     }
     profile.requireRunnable(web: true);

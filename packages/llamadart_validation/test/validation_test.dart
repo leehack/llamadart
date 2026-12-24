@@ -2608,11 +2608,47 @@ void main() {
     expect(runner.caseDeadline('C03.raw'), const Duration(seconds: 60));
   });
 
+  test(
+    'Gemma 4 browser load uses its measured deadline and GGUF size hint',
+    () {
+      for (final id in ['gemma4-gguf-webgpu', 'gemma4-litert-web-gpu']) {
+        final profile = ValidationProfile.fromJson(
+          jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+              as Map<String, dynamic>,
+        );
+        final runner = ValidationRunner(
+          profile: profile,
+          engine: FakeEngine()..isWeb = true,
+          emit: (_) async {},
+        );
+        expect(profile.engineCreateCaseTimeout, isNotNull);
+        expect(
+          runner.caseDeadline('C01.load'),
+          profile.engineCreateCaseTimeout,
+        );
+        expect(
+          runner.caseDeadline('C09.reload'),
+          profile.engineCreateCaseTimeout,
+        );
+        expect(
+          runner.caseDeadline('C12.recovery'),
+          profile.engineCreateCaseTimeout,
+        );
+        expect(runner.caseDeadline('C06.history'), const Duration(seconds: 60));
+        if (id == 'gemma4-gguf-webgpu') {
+          expect(profile.loadParams.modelBytesHint, 3043932288);
+        }
+      }
+    },
+  );
+
   test('only measured profiles extend case deadlines', () {
     const measured = {
       'qwen35-litert-gpu': Duration(seconds: 300),
       'qwen35-litert-cpu': Duration(seconds: 180),
       'qwen3vl-gguf-webgpu': Duration(seconds: 180),
+      'gemma4-gguf-webgpu': Duration(seconds: 300),
+      'gemma4-litert-web-gpu': Duration(seconds: 300),
     };
     const measuredInflight = {
       'chat-litert-cpu': Duration(seconds: 120),
@@ -2649,7 +2685,9 @@ void main() {
               ? const Duration(milliseconds: litertRoutingCaseTimeoutMs)
               : extended != null &&
                     (ValidationRunner.engineReloadCaseIds.contains(id) ||
-                        (id == 'C01.load' && selected.isWebPackProfile))
+                        (id == 'C01.load' &&
+                            (selected.isWebPackProfile ||
+                                selected.backend == 'webgpu')))
               ? extended
               : inflight != null &&
                     validationCase(id).fixtures.contains('inflight')
