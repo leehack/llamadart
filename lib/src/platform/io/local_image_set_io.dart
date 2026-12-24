@@ -12,6 +12,7 @@ import '../../core/models/model_load_options.dart';
 import '../../core/models/model_resolver.dart';
 import '../../core/models/model_source.dart';
 import '../../core/image/local_image_set_model.dart';
+import '../../core/image/strict_json_scanner.dart';
 
 const _indexName = 'model.safetensors.index.json';
 const _maxHeaderBytes = 1024 * 1024;
@@ -302,7 +303,7 @@ Future<Uint8List> _readBounded(File file, int limit) async {
 }
 
 Set<String> _indexShards(List<int> bytes) {
-  final index = _strictJson(utf8.decode(bytes));
+  final index = decodeStrictImageJson(utf8.decode(bytes));
   if (index is! Map ||
       index.keys.any((k) => k != 'metadata' && k != 'weight_map') ||
       index['weight_map'] is! Map ||
@@ -358,7 +359,7 @@ Future<({String indexPath, int totalBytes, String layoutSha256})> _verifySet(
       'Local image-set identities and declared shards disagree.',
     );
   }
-  final index = _strictJson(utf8.decode(indexBytes)) as Map;
+  final index = decodeStrictImageJson(utf8.decode(indexBytes)) as Map;
   final mapping = index['weight_map'] as Map;
   final tensors = <String, List<Object>>{};
   var total = 0;
@@ -414,7 +415,7 @@ Future<({String indexPath, int totalBytes, String layoutSha256})> _verifySet(
       if (raw.length != length) {
         throw LlamaModelException('Truncated local Safetensors header.');
       }
-      final header = _strictJson(utf8.decode(raw));
+      final header = decodeStrictImageJson(utf8.decode(raw));
       if (header is! Map) {
         throw LlamaModelException('Invalid local Safetensors header.');
       }
@@ -543,76 +544,4 @@ final class _DigestSink implements Sink<Digest> {
   void add(Digest value) => values.add(value);
   @override
   void close() {}
-}
-
-Object? _strictJson(String text) {
-  final value = jsonDecode(text);
-  var i = 0;
-  void space() {
-    while (i < text.length && ' \t\r\n'.contains(text[i])) {
-      i++;
-    }
-  }
-
-  String string() {
-    final start = i++;
-    while (i < text.length) {
-      if (text[i] == '\\') {
-        i += 2;
-      } else if (text[i++] == '"') {
-        return jsonDecode(text.substring(start, i)) as String;
-      }
-    }
-    throw const FormatException('Unterminated JSON string.');
-  }
-
-  void scan(int depth) {
-    if (depth > 32) {
-      throw const FormatException('JSON nesting exceeds supported depth.');
-    }
-    space();
-    final c = text[i];
-    if (c == '{') {
-      i++;
-      space();
-      final keys = <String>{};
-      if (text[i] == '}') {
-        i++;
-        return;
-      }
-      while (true) {
-        space();
-        final key = string();
-        if (!keys.add(key)) {
-          throw const FormatException('Duplicate JSON object key.');
-        }
-        space();
-        i++;
-        scan(depth + 1);
-        space();
-        if (text[i++] == '}') return;
-      }
-    } else if (c == '[') {
-      i++;
-      space();
-      if (text[i] == ']') {
-        i++;
-        return;
-      }
-      while (true) {
-        scan(depth + 1);
-        space();
-        if (text[i++] == ']') return;
-      }
-    } else if (c == '"') {
-      string();
-    } else {
-      while (i < text.length && !',]} \t\r\n'.contains(text[i])) {
-        i++;
-      }
-    }
-  }
-
-  scan(0);
-  return value;
 }

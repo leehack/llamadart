@@ -56,6 +56,18 @@ void main() {
     }
   });
 
+  test('tracks local Diffusers qualification under #1219', () {
+    final exemption = exemptionFor(
+      'capability:ImageGenerationCapabilities.supportsLocalDiffusersDirectories',
+    );
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1219',
+    );
+    expect(exemption['id'], 'image-local-diffusers');
+    expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
+  });
+
   final root = Directory.current;
 
   test('LoRA and text embedding profiles have executable pack mappings', () {

@@ -1073,6 +1073,16 @@
     },
     {
       "surfaces": [
+        "capability:ImageGenerationCapabilities.supportsLocalDiffusersDirectories"
+      ],
+      "exemption": {
+        "id": "image-local-diffusers",
+        "issue": "https://github.com/leehack/llamadart/issues/1219",
+        "reason": "The local scenario compares SD 1.5 and SDXS 512-DS with independent native and single-file controls on macOS arm64 CPU and Metal. The maintained refusal suite checks path, layout, tensor, backend and capability boundaries. A dedicated versioned validation-pack profile remains open in #1219."
+      }
+    },
+    {
+      "surfaces": [
         "capability:ImageGenerationCapabilities.supportsImageEditing"
       ],
       "exemption": {

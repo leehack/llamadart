@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../exceptions.dart';
+import 'image_generation_model.dart';
 import 'image_model_classifier.dart';
 
 /// Refuses FP8 weights before an image runtime older than
@@ -107,13 +108,20 @@ Future<int> imageModelFp8ExtraBytes(
 }
 
 /// Returns the bytes saved when a UNet checkpoint's F32 convolution weights
-/// load as F16, including those in its embedded autoencoder. Returns zero
-/// without a readable GGUF or Safetensors header, for other layouts, and when
-/// the header's F32 tensors cannot fit in [fileBytes].
+/// load as F16, including those in its embedded autoencoder. With
+/// [diffusersRole], uses the names of that component in a validated Diffusers
+/// directory. Returns zero for unreadable or unrecognized headers and if the
+/// F32 tensors cannot fit in [fileBytes].
 Future<int> imageModelF32ConvolutionSavedBytes(
   ImageModelFileReader read, {
   required int fileBytes,
+  ImageModelRole? diffusersRole,
 }) async {
+  if (diffusersRole != null &&
+      diffusersRole != ImageModelRole.diffusionModel &&
+      diffusersRole != ImageModelRole.vae) {
+    return 0;
+  }
   final ImageModelFileHeader header;
   try {
     header = await readImageModelFileHeader(
@@ -123,9 +131,12 @@ Future<int> imageModelF32ConvolutionSavedBytes(
   } catch (_) {
     return 0;
   }
-  if (!header.tensors.any(
-    (tensor) => tensor.name.startsWith('model.diffusion_model.input_blocks.'),
-  )) {
+  if (diffusersRole != null
+      ? header.isGguf
+      : !header.tensors.any(
+          (tensor) =>
+              tensor.name.startsWith('model.diffusion_model.input_blocks.'),
+        )) {
     return 0;
   }
   var f32Elements = 0;
@@ -142,12 +153,30 @@ Future<int> imageModelF32ConvolutionSavedBytes(
     if (tensor.shape.length == 4 &&
         tensor.shape[header.isGguf ? 3 : 0] > 1 &&
         tensor.name.endsWith('.weight') &&
-        _f16ConvolutionPrefixes.any(tensor.name.startsWith)) {
+        _f16ConvolutionName(tensor.name, diffusersRole)) {
       savedBytes += elements * 2;
     }
   }
   return savedBytes;
 }
+
+bool _f16ConvolutionName(String name, ImageModelRole? diffusersRole) =>
+    switch (diffusersRole) {
+      ImageModelRole.diffusionModel =>
+        name == 'conv_in.weight' ||
+            name == 'conv_out.weight' ||
+            const [
+              'down_blocks.',
+              'mid_block.',
+              'up_blocks.',
+            ].any(name.startsWith),
+      ImageModelRole.vae =>
+        name == 'quant_conv.weight' ||
+            name == 'post_quant_conv.weight' ||
+            const ['encoder.', 'decoder.'].any(name.startsWith),
+      null => _f16ConvolutionPrefixes.any(name.startsWith),
+      _ => false,
+    };
 
 // Modules under these names create every four-dimensional parameter as F16
 // (Conv2d and Conv3d in stable-diffusion.cpp's ggml_block.hpp). Other

@@ -1023,6 +1023,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Local image-set resolution, cache/snapshot lifetime, model-set factory, aggregate accounting or checkpoint-set native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-local-diffusers',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Local SDXS 512-DS and SD 1.5 Diffusers directory loading on macOS arm64 CPU and Metal, with per-file identity verification, direct-C RGB parity and single-file comparisons',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers --model-path <model-pair-root>',
+    useWhen:
+        'Local Diffusers validation, runtime classification, aggregate memory accounting or native directory forwarding changes.',
+  ),
+  TestMatrixRow(
     id: 'image-editing',
     tier: 'targeted',
     mode: 'local-only',

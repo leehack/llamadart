@@ -139,44 +139,43 @@ description: >-
   model's family and device, and unsupported once disposed; it never throws.
   It changes only on `dispose()`, so read it once after `load` and keep it in
   the widget state instead of awaiting it in `build`.
-- Formats: compatible GGUF and Safetensors load directly, including mixed
-  components; do not convert Safetensors merely to satisfy the image API.
-  Detection uses headers, not filename extensions. Compatible PyTorch
-  `.ckpt`/`.pth`/`.pt` tensor-only state dictionaries need explicit roles.
-  Complete byte-equivalent SD-Turbo F16 GGUF/Safetensors and PyTorch
-  ZIP/nested ZIP/legacy inputs have exact direct-C/public output controls on
-  macOS arm64 CPU; other layouts and platforms remain unqualified. An explicit role is not conversion or proof
-  of architecture/dtype support. Leave `ModelSource.format` unset. Generic local
-  directories and Diffusers component layouts are unsupported. Complete
-  checkpoint sets use the separate bounded factory below; resolve other
-  compatible component files individually. The guide's
-  **Weight formats and layouts** section gives the limits.
-- `checkMemory` counts four bytes per FP8 lookup-table element (F32) on
-  native backends. On Metal it counts two bytes per other FP8 element (F16)
-  when the runtime supports FP8 loading. FP8 Safetensors (`F8_E4M3`/`F8_E5M2`)
-  and GGUF types 43/44 load on Metal with runtime `v0.3.0-1` or later. Earlier
-  runtimes reject FP8 weights, uninspectable GGUF/Safetensors headers, and
-  ordinary JSON shard indexes with `LlamaUnsupportedException` before native
-  context creation, including automatic Metal selection. Choose `ComputeDevice.cpu`
-  there ([#1446](https://github.com/leehack/llamadart/issues/1446)). Arbitrary
-  FP8 models remain unqualified.
+- Compatible GGUF and Safetensors load directly, including mixed components.
+  Headers determine roles. PyTorch `.ckpt`/`.pth`/`.pt` tensor-only state
+  dictionaries need explicit roles. Complete byte-equivalent SD-Turbo F16
+  GGUF/Safetensors and PyTorch ZIP, nested ZIP and legacy inputs have exact
+  direct-C/public controls on macOS arm64 CPU. Other layouts and platforms
+  remain unqualified. An explicit role forwards the file and establishes
+  neither conversion nor architecture or dtype support. Leave
+  `ModelSource.format` unset. See the guide's **Weight formats and layouts**.
+- `checkMemory` counts FP8 lookup-table elements as F32 on native backends and
+  other FP8 elements as F16 on Metal with a supporting runtime. FP8
+  Safetensors (`F8_E4M3`/`F8_E5M2`) and GGUF types 43/44 load on Metal with
+  runtime v0.3.0-1 or later. Older runtimes reject FP8, uninspectable GGUF or
+  Safetensors headers, and ordinary JSON shard indexes with
+  `LlamaUnsupportedException` before native context creation, including
+  automatic Metal selection. Choose `ComputeDevice.cpu` there
+  ([#1446](https://github.com/leehack/llamadart/issues/1446)).
+  Arbitrary FP8 models remain unqualified.
 - Complete local checkpoint sets opt in with
   `ImageGenerationModel.localSafetensorsSet(path, sha256: trustedPerFileHashes,
-  cacheDirectory: appPrivateSetCache)`. The path is a directory with
-  `model.safetensors.index.json` or that regular index itself. The map includes
-  that index and the complete contiguous canonical `model-00001-of-000NN.safetensors`
-  basenames (N in 1..16). Arbitrary filename aliases are rejected. The initial supported
-  tensor-layout fingerprint is the documented complete SD-Turbo F16/F32 recipe
-  on macOS CPU, pinned SD v0.3.0-1, explicit flash/direct VAE off. Other families,
-  dtypes/layouts, devices, Diffusers, and editing/tiling/seamless combinations
-  refuse. Use trusted hashes from app configuration. The engine verifies its
-  owned snapshot cache on copy and reuse. Only `cancelToken` applies and
-  cancellation removes partial staging. Supply every shard locally. Credentials,
-  redirect and downloader options, and automatic shard fetching are unsupported.
-  Leave the snapshot cache untouched until all engines using it are disposed.
-  Check `supportsLocalSafetensorsSets`
-  on the loaded engine. See `doc/local_image_sets.md` for cache and source
-  stability requirements.
+  cacheDirectory: appPrivateSetCache)`. Supply all shards locally. Pass the
+  regular `model.safetensors.index.json` file or its directory. The map must
+  include the index and contiguous `model-00001-of-000NN.safetensors` basenames
+  (N in 1..16). Arbitrary filename aliases refuse. The bounded SD-Turbo F16/F32
+  fingerprint needs macOS CPU, the pinned runtime and explicit flash attention
+  and direct VAE convolution off. Diffusers, symlinks, extra shards or indexes,
+  other families, layouts, dtypes, devices and editing, tiling or seamless
+  requests refuse. The engine verifies the owned
+  cache on copy and reuse. Only `cancelToken` applies, and cancellation
+  removes partial staging. Credentials, redirects, downloader options and
+  automatic shard fetching are unsupported. Keep the cache untouched until
+  every engine using it is disposed. Read `supportsLocalSafetensorsSets` on
+  the loaded engine and see `doc/local_image_sets.md` for stability rules.
+- `ImageGenerationModel.localDiffusersDirectory(path, sha256: hashes)` loads
+  compatible SD 1.x or SDXS 512-DS text-to-image on macOS arm64 CPU and Metal.
+  The scheduler must match the native epsilon training schedule. The request
+  supplies the sampler. The CLIP token table must have 49,408 rows.
+  Keep the directory immutable through disposal. See [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
 - `ImageGenerationModel(mainSource, components: [...])` takes files from
   `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.
   Apps supply the files and settings. `load` reads GGUF or safetensors headers

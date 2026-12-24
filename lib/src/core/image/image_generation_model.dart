@@ -1,5 +1,6 @@
 import '../models/model_source.dart';
 import 'image_lora.dart';
+import 'local_diffusers_model.dart';
 import 'local_image_set_model.dart';
 
 /// Runtime role of an image-model file.
@@ -67,8 +68,9 @@ class ImageModelComponent {
 /// forwards it to the native loader, not a conversion or compatibility check.
 /// Real PyTorch checkpoint qualification remains incomplete. Individual local sources
 /// must be regular files. [ImageGenerationModel.localSafetensorsSet] opts into
-/// the separately bounded complete-checkpoint set contract; arbitrary
-/// directories and Diffusers component layouts remain unsupported.
+/// the bounded complete-checkpoint set contract. Use
+/// [ImageGenerationModel.localDiffusersDirectory] for supported Diffusers
+/// layouts.
 /// Leave [ModelSource.format] unset for image files. A recognized container
 /// and role do not establish architecture, dtype or device compatibility.
 ///
@@ -118,6 +120,32 @@ class ImageGenerationModel {
     required Map<String, String> sha256,
     required String cacheDirectory,
   }) = LocalImageSetModel;
+
+  /// A local Diffusers directory for SD 1.x or SDXS 512-DS text to image.
+  ///
+  /// Requires macOS arm64 with CPU or Metal and the qualified native runtime.
+  /// Supply a regular directory with `model_index.json`,
+  /// `scheduler/scheduler_config.json` and unsharded
+  /// Safetensors weights at `unet/diffusion_pytorch_model.safetensors`,
+  /// `vae/diffusion_pytorch_model.safetensors` and
+  /// `text_encoder/model.safetensors`. Symlinks at the root, component
+  /// directories or required files, sharded and variant-only layouts, and
+  /// remote sources are refused.
+  ///
+  /// When supplied, [sha256] identifies all five files by their exact relative
+  /// paths above, using 64 hexadecimal digits per SHA-256 digest. Without it,
+  /// headers are checked but a mix of same-layout weights may be undetectable.
+  /// The scheduler config must describe the runtime's epsilon training
+  /// schedule. The request selects the sampler. The runtime uses its built-in
+  /// tokenizer and requires a CLIP token table with 49,408 rows.
+  ///
+  /// The directory is used in place. Keep its contents and layout immutable
+  /// from the start of loading until the engine is disposed. Construction
+  /// performs no I/O. Only cancellation from `ModelLoadOptions` applies.
+  factory ImageGenerationModel.localDiffusersDirectory(
+    String path, {
+    Map<String, String>? sha256,
+  }) = LocalDiffusersModel;
 
   /// The main file, usually the checkpoint or diffusion model.
   final ModelSource source;

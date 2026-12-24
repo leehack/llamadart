@@ -1909,6 +1909,14 @@ lifetime, cache reuse and cancellation cleanup/recovery. See
 [the fixed recipe and cache contract](local_image_sets.md). No generic Diffusers,
 new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 
+### Local Diffusers directories
+
+`image-local-diffusers` runs SD 1.5 and SDXS 512-DS on macOS arm64 CPU and
+Metal. It checks exact RGB parity with independent direct-C runs for each
+directory and corresponding single-file checkpoint, and verifies all input
+digests. See [local Diffusers directories](local_diffusers_directories.md) for
+the model layout, reference commands, and the SD 1.5 schedule control.
+
 ### Bounded image editing
 
 `image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
