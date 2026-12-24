@@ -867,6 +867,19 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.stateLoadBytes",
+        "api:LlamaEngine.stateSaveBytes",
+        "api:LlamaEngine.supportsStateBytesPersistence",
+        "capability:LlamaEngineCapabilities.supportsStateBytesPersistence"
+      ],
+      "exemption": {
+        "id": "state-bytes-persistence",
+        "reason": "The state persistence pack exercises files. VM and Chrome unit tests cover the byte API and unsupported runtime routing. A native GGUF integration test covers file interoperability and staging cleanup. The web-state-bytes-reload Chromium smoke covers app-owned IndexedDB and OPFS across actual reloads in direct and worker CPU Wasm.",
+        "issue": "https://github.com/leehack/llamadart/issues/1160"
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.stateIdentity",
         "matrix:State identity (stateIdentity)"
       ],

@@ -40,6 +40,38 @@ void main() {
     );
   });
 
+  test(
+    'web state reload dry run forwards the model and orders the fixture steps',
+    () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'web-state-bytes-reload',
+          '--model-path',
+          '/models/stories15M.gguf',
+          '--port',
+          '8654',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        stringContainsInOrder([
+          'scripts/fetch_webgpu_bridge_assets.sh',
+          'test/e2e/webgpu/fixtures/state_bytes_reload.dart',
+          'serve_static_with_headers.dart --port 8654',
+          'python3 tool/testing/playwright_web_state_bytes_reload.py '
+              'http://127.0.0.1:8654 --model-path /models/stories15M.gguf',
+        ]),
+      );
+    },
+  );
+
   group('web-safari-cache-warm-reload URL policy', () {
     const publicUrl = 'https://example.com/model.gguf';
     const hf = 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main';

@@ -56,6 +56,7 @@ class NativeLlamaBackend
         BackendReranking,
         BackendMultimodalEmbeddings,
         BackendNextTokenScoring,
+        BackendStateBytesPersistence,
         BackendStatePersistence,
         BackendStateIdentity,
         BackendStreamingSpeechToText,
@@ -1526,6 +1527,51 @@ class NativeLlamaBackend
     }
     if (res is ErrorResponse) throw _workerError(res);
     throw Exception('State load failed');
+  }
+
+  @override
+  bool get supportsStateBytesPersistence => true;
+
+  @override
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens) async {
+    await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(
+      rp,
+      StateSaveBytesRequest(contextHandle, tokens, rp.sendPort),
+    );
+    final res = await _receiveResponse(rp);
+    if (res is StateSaveBytesResponse) {
+      return res.bytes.materialize().asUint8List();
+    }
+    if (res is ErrorResponse) throw _workerError(res);
+    throw LlamaStateException('State byte save failed.');
+  }
+
+  @override
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) async {
+    final transferable = TransferableTypedData.fromList([bytes]);
+    await _ensureIsolate();
+    final rp = _openResponsePort();
+    _dispatchRequest(
+      rp,
+      StateLoadBytesRequest(
+        contextHandle,
+        transferable,
+        tokenCapacity,
+        rp.sendPort,
+      ),
+    );
+    final res = await _receiveResponse(rp);
+    if (res is StateLoadFileResponse) {
+      return StateLoadResult(tokens: res.tokens);
+    }
+    if (res is ErrorResponse) throw _workerError(res);
+    throw LlamaStateException('State byte load failed.');
   }
 
   @override

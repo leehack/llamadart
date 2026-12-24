@@ -166,6 +166,7 @@ Pick targeted rows based on the touched surface:
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
 | Web bridge bootstrap or interop | `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
+| GGUF state bytes | `web-state-bytes-reload` with Stories15M, IndexedDB and OPFS on direct and worker Chromium |
 | Web model-load cancellation or WasmFS fetch-backed loading | `web-model-load-cancel` |
 | WebGPU multimodal | `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
@@ -2456,6 +2457,17 @@ conflicts with `--allow-any-response`. Run it with Qwen3.5-0.8B.
 This is CPU Wasm on the staged weights: no GPU claim, and no accuracy claim
 beyond the fixed prompts.
 
+### Web state bytes
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario web-state-bytes-reload \
+  --model-path models/stories15M.gguf
+```
+
+The smoke checks the pinned bridge in direct and worker CPU Wasm. It reloads
+the page between save and restore, checks IndexedDB and OPFS separately, and
+requires matching continuation and restored prefix reuse. It also checks
+volatile WASMFS loss, truncated rejection, identity changes and an old facade.
 
 ### Sampling previews
 
