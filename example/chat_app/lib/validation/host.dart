@@ -35,3 +35,9 @@ abstract interface class ValidationHost {
 
 /// Selects native filesystem or browser storage without importing IO on Web.
 ValidationHost createValidationHost() => platform.createHost();
+
+/// Browser hosts can download their journal from memory.
+abstract interface class ValidationJournalExport {
+  bool get hasJournal;
+  Future<void> exportJournal();
+}

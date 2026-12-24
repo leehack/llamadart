@@ -506,9 +506,12 @@ class ValidationReport {
       problems,
       finished,
       cleanup,
-      inspectPlacement(manifest, [
-        for (final id in expected) records[id]!,
-      ], nativeLog),
+      inspectPlacement(
+        manifest,
+        [for (final id in expected) records[id]!],
+        nativeLog,
+        journalEvents: events,
+      ),
     );
   }
 

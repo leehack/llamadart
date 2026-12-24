@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:http/http.dart' as http;
@@ -13,10 +13,22 @@ import 'locked_download.dart';
 /// Creates the browser host, which exports its in-memory result journal.
 ValidationHost createHost() => _WebHost();
 
-class _WebHost implements ValidationHost {
+@JS('__llamadartValidationLastRun')
+external set _lastRun(JSObject value);
+
+extension type _RunSnapshot._(JSObject _) implements JSObject {
+  external factory _RunSnapshot({
+    required String runId,
+    required bool finished,
+    required String journal,
+  });
+}
+
+class _WebHost implements ValidationHost, ValidationJournalExport {
   String? _decisionHead;
   String? _decisionConfig;
   String? _projector;
+  String? _runId;
   @override
   ValidationEngine createEngine(ValidationProfile profile) =>
       PublicValidationEngine(
@@ -93,6 +105,9 @@ class _WebHost implements ValidationHost {
   @override
   Future<void> start(String runId) async {
     _lines.clear();
+    _runId = runId;
+    _lastRun = _RunSnapshot(runId: runId, finished: false, journal: '');
+    web.console.log('LLAMADART_VALIDATION_RUN_START $runId'.toJS);
   }
 
   @override
@@ -105,8 +120,19 @@ class _WebHost implements ValidationHost {
   }
 
   @override
-  Future<ValidationReport> finish() async =>
-      ValidationReport.parse(_lines.join('\n'));
+  Future<ValidationReport> finish() async {
+    final journal = _lines.join('\n');
+    final runId = _runId!;
+    _lastRun = _RunSnapshot(runId: runId, finished: true, journal: journal);
+    web.console.log('LLAMADART_VALIDATION_RUN_END $runId'.toJS);
+    return ValidationReport.parse(journal);
+  }
+
+  @override
+  bool get hasJournal => _lines.isNotEmpty;
+
+  @override
+  Future<void> exportJournal() => export('events.jsonl', _lines.join('\n'));
 
   @override
   Future<void> export(String name, String text) async {

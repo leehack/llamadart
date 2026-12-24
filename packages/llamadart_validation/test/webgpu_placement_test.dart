@@ -1,0 +1,265 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:llamadart_validation/src/placement.dart';
+import 'package:test/test.dart';
+
+const _bridge = '/webgpu_bridge/llama_webgpu_bridge_worker.js';
+const _adapter =
+    'ggml_webgpu: adapter_info: vendor_id: 0 | vendor: apple | '
+    'architecture: metal-3 | device_id: 0 | name: | device_desc:';
+const _device =
+    'llama_prepare_model_devices: using device WebGPU (WebGPU) '
+    '(unknown id) - 0 MiB free';
+const _offload = 'load_tensors: offloaded 2/25 layers to GPU';
+const _buffer = 'sched_reserve:     WebGPU compute buffer size = 4.00 MiB';
+const _head = 'WebGPU: WebGPU';
+
+final class Scenario {
+  Scenario(String profile, List<String> ids)
+    : manifest = {
+        'type': 'manifest',
+        'schema_version': 3,
+        'run_id': 'app-123',
+        'profile': jsonDecode(
+          File('assets/profiles/$profile.json').readAsStringSync(),
+        ),
+        'environment': {'web': true},
+        'catalog': {'version': 31},
+      } {
+    var previousWorker = 'B1';
+    for (final (index, id) in ids.indexed) {
+      final worker = 'B${index + 1}';
+      final start = {
+        'type': 'case_start',
+        'case_id': id,
+        'sequence': 2 * index,
+      };
+      final end = <String, dynamic>{
+        'type': 'case',
+        'case_id': id,
+        'sequence': 2 * index + 1,
+        'status': 'PASS',
+        'diagnostics': {'backend_name': 'WebGPU, CPU'},
+        if (id == 'D01.head' || id == 'D03.logits') 'device_name': _head,
+        if (id == 'D06.reload') ...{
+          'head_reload': {'device_name': _head},
+          'model_reload': {'device_name': _head},
+        },
+      };
+      events.addAll([start, end]);
+      cases.add(end);
+      final load = id.startsWith('C') || id == 'D06.reload';
+      final activeWorker = load ? worker : 'B1';
+      lines.add(page('LLAMADART_VALIDATION ${jsonEncode(start)}'));
+      if (load) {
+        if (index > 0) lines.add('WEB_WORKER_CLOSED $previousWorker $_bridge');
+        previousWorker = worker;
+        lines.add('WEB_WORKER_OPENED $worker $_bridge');
+        for (final message in [_adapter, _device, _offload, _buffer]) {
+          lines.add(bridge(worker, message));
+        }
+      }
+      if (id == 'D06.reload') {
+        // The head reload reserves against the previous model; the model
+        // reload reserves against the new model.
+        lines.insert(
+          lines.indexOf('WEB_WORKER_CLOSED B1 $_bridge'),
+          bridge('B1', _buffer),
+        );
+        lines.add(bridge(worker, _buffer));
+      } else if (!load) {
+        lines.add(bridge(activeWorker, _buffer));
+      }
+      lines.add(page('LLAMADART_VALIDATION ${jsonEncode(end)}'));
+    }
+    lines.add(page('LLAMADART_VALIDATION_RUN_END app-123'));
+  }
+
+  final Map<String, dynamic> manifest;
+  final cases = <Map<String, dynamic>>[];
+  final events = <Map<String, dynamic>>[];
+  final lines = [page('LLAMADART_VALIDATION_RUN_START app-123')];
+  String get log => lines.join('\n');
+
+  Map<String, dynamic> grade(String? log) =>
+      inspectPlacement(manifest, cases, log, journalEvents: events);
+}
+
+String page(String message) => 'WEB_CONSOLE v1 page A1 log / | $message';
+String bridge(String id, String message) =>
+    'WEB_CONSOLE v1 worker $id log $_bridge | $message';
+
+Scenario chat() =>
+    Scenario('chat-gguf-webgpu', ['C01.load', 'C09.reload', 'C12.recovery']);
+Scenario decision() => Scenario('decision-gguf-webgpu', [
+  'C01.load',
+  'D01.head',
+  'D03.logits',
+  'D06.reload',
+]);
+
+void main() {
+  test('chat proves three WebGPU loads and reports partial offload', () {
+    final run = chat();
+    final placement = run.grade(run.log);
+    expect(placement['verified'], isTrue, reason: '$placement');
+    expect(placement['offload_records'], List.filled(3, _offload));
+  });
+
+  test('decision proves both model loads and four head reservations', () {
+    final run = decision();
+    final placement = run.grade(run.log);
+    expect(placement['verified'], isTrue, reason: '$placement');
+  });
+  final controls = <String, String Function(String)>{
+    'empty log': (_) => '',
+    'unframed native log': (_) => '$_adapter\n$_device\n$_offload\n$_buffer',
+    'zero offload': (log) => log.replaceAll('2/25', '0/25'),
+    'excess offload': (log) => log.replaceAll('2/25', '26/25'),
+    'CPU-only buffers': (log) =>
+        log.replaceAll('WebGPU compute', 'CPU compute'),
+    'fallback warning': (log) =>
+        '${page('WebGPU is unavailable; loading on the WebAssembly CPU runtime.')}\n$log'
+            .replaceFirst(
+              _offload,
+              '$_offload\n${page('CPU fallback after WebGPU')}',
+            ),
+    'missing adapter': (log) => log
+        .split('\n')
+        .where((line) => !line.contains('adapter_info'))
+        .join('\n'),
+    'missing run end': (log) => log.substring(0, log.lastIndexOf('\n')),
+    'cross-run capture': (log) => log.replaceAll('app-123', 'app-456'),
+    'two concatenated runs': (log) => '$log\n$log',
+    'out-of-window evidence': (log) => '${bridge('B1', _offload)}\n$log',
+    'page spoof with matching worker URL': (log) =>
+        log.replaceAll('v1 worker', 'v1 page'),
+    'page message attempting newline injection': (log) =>
+        log.replaceFirst(bridge('B1', _offload), page(bridge('B1', _offload))),
+    'other worker': (log) => log.replaceAll(_bridge, '/other_worker.js'),
+    'other origin': (log) => log.replaceAll(_bridge, '[external-origin]'),
+    'zero buffer': (log) => log.replaceAll('4.00 MiB', '0.00 MiB'),
+    'extra offload': (log) => log.replaceFirst(
+      bridge('B1', _offload),
+      '${bridge('B1', _offload)}\n${bridge('B1', _offload)}',
+    ),
+    'extra buffer': (log) => log.replaceFirst(
+      bridge('B1', _buffer),
+      '${bridge('B1', _buffer)}\n${bridge('B1', _buffer)}',
+    ),
+    'truncated case evidence': (log) =>
+        log.replaceFirst(bridge('B3', _buffer), ''),
+    'redistributed case evidence': (log) => log
+        .replaceFirst(bridge('B3', _buffer), '')
+        .replaceFirst(
+          bridge('B1', _buffer),
+          '${bridge('B1', _buffer)}\n${bridge('B1', _buffer)}',
+        ),
+    'contradictory journal event': (log) =>
+        log.replaceFirst('"sequence":0', '"sequence":2'),
+    'lost case start': (log) => log
+        .split('\n')
+        .where(
+          (line) =>
+              !line.contains('"type":"case_start","case_id":"C09.reload"'),
+        )
+        .join('\n'),
+    'worker closes mid-load': (log) => log.replaceFirst(
+      bridge('B3', _buffer),
+      'WEB_WORKER_CLOSED B3 $_bridge',
+    ),
+  };
+  for (final control in controls.entries) {
+    test('rejects ${control.key}', () {
+      final run = chat();
+      expect(run.grade(control.value(run.log))['verified'], isFalse);
+    });
+  }
+
+  for (final sentinel in [
+    'WEB_CONSOLE_TRUNCATED 9000000',
+    'WEB_CONSOLE_ERROR capture_failed',
+  ]) {
+    test('rejects $sentinel', () {
+      final run = chat();
+      final placement = run.grade('${run.log}\n$sentinel');
+      expect(placement['verified'], isFalse);
+      expect(
+        placement['reason'],
+        'Web console capture was truncated or failed',
+      );
+    });
+  }
+
+  for (final software in [
+    'SwiftShader',
+    'llvmpipe',
+    'lavapipe',
+    'Microsoft Basic Render Driver',
+    'software',
+    'virtual',
+    'CPU',
+  ]) {
+    test('rejects a $software adapter even with a known vendor', () {
+      final run = chat();
+      final log = run.log.replaceFirst('metal-3', software);
+      expect(run.grade(log)['verified'], isFalse);
+    });
+  }
+
+  for (final note in [
+    'gpu_unavailable:no_adapter',
+    'generation_recovery_cpu_applied',
+  ]) {
+    test('rejects the runtime note $note', () {
+      final run = chat();
+      run.cases.first['diagnostics']['model_metadata'] = {
+        'llamadart.webgpu.runtime_notes': note,
+      };
+      expect(
+        run.grade(run.log)['reason'],
+        contains('fallback or device failure'),
+      );
+    });
+  }
+
+  test('rejects an absent log, a native environment and CPU diagnostics', () {
+    final run = chat();
+    expect(run.grade(null)['verified'], isFalse);
+    run.manifest['environment'] = {'web': false};
+    expect(run.grade(run.log)['verified'], isFalse);
+    run.manifest['environment'] = {'web': true};
+    run.cases.first['diagnostics']['backend_name'] = 'WASM (Prototype bridge)';
+    expect(run.grade(run.log)['reason'], contains('load diagnostics'));
+  });
+
+  test('rejects missing decision compute or a CPU decision head', () {
+    final run = decision();
+    final modelBuffersOnly = run.log
+        .split('\n')
+        .where((line) => !line.endsWith(_buffer))
+        .join('\n')
+        .replaceFirst(_offload, '$_offload\n${bridge('B1', _buffer)}')
+        .replaceFirst(
+          bridge('B4', _offload),
+          '${bridge('B4', _offload)}\n${bridge('B4', _buffer)}',
+        );
+    expect(run.grade(modelBuffersOnly)['verified'], isFalse);
+    run.cases[1]['device_name'] = 'CPU';
+    expect(run.grade(run.log)['reason'], contains('Decision head'));
+  });
+
+  test('LiteRT-LM Web GPU has no placement proof', () {
+    final run = chat();
+    run.manifest['profile']['runtime'] = 'litert';
+    run.manifest['profile']['backend'] = 'web_gpu';
+    final placement = run.grade(run.log);
+    expect(placement['placement'], 'unverified');
+    expect(placement['verified'], isFalse);
+    expect(
+      placement['reason'],
+      contains('LiteRT-LM Web exposes no native WebGPU placement log'),
+    );
+  });
+}
