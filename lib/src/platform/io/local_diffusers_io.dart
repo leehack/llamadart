@@ -394,7 +394,10 @@ bool _classMatches(Object? value, String library, String name) =>
 
 Map<String, dynamic> _readJsonObject(Uint8List bytes, String name) {
   try {
-    final value = decodeStrictImageJson(utf8.decode(bytes));
+    final text = utf8.decode(bytes);
+    final value = name == diffusersSchedulerPath
+        ? decodeDiffusersSchedulerJson(text)
+        : decodeStrictImageJson(text);
     if (value is Map<String, dynamic>) return value;
   } on FormatException {
     // JSON decoder exceptions may include the supplied text.

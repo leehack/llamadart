@@ -86,49 +86,26 @@ void main() {
   });
 
   test(
-    'rejects the pinned EasyFluff directory and its valid-JSON v-prediction control',
+    'rejects the pinned EasyFluff directory for v-prediction',
     () async {
       const name = 'scheduler/scheduler_config.json';
-      final original = File('$vPrediction/$name');
-      final contents = await original.readAsBytes();
+      final contents = await File('$vPrediction/$name').readAsBytes();
       expect(
         sha256.convert(contents).toString(),
         '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
       );
-      Future<ImageGenerationEngine> load(String path) =>
-          ImageGenerationEngine.load(
-            ImageGenerationModel.localDiffusersDirectory(path),
-            params: const ImageModelParams(device: ComputeDevice.cpu),
-          );
       await expectLater(
-        load(vPrediction!),
-        throwsA(
-          isA<LlamaModelException>().having(
-            (error) => error.message,
-            'message',
-            contains('Invalid or duplicate-key JSON'),
-          ),
+        ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(vPrediction!),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
         ),
-      );
-      final scratch = await Directory.systemTemp.createTemp('diff1219-vpred-');
-      addTearDown(() => scratch.delete(recursive: true));
-      final control = '${scratch.path}/diff1219-easyfluff-json';
-      final clone = await Process.run('cp', ['-cR', vPrediction, control]);
-      expect(clone.exitCode, 0, reason: '${clone.stderr}');
-      final text = utf8.decode(contents);
-      expect('-Infinity'.allMatches(text), hasLength(1));
-      await File(
-        '$control/$name',
-      ).writeAsString(text.replaceFirst('-Infinity', 'null'));
-      await expectLater(
-        load(control),
         throwsA(
           isA<LlamaUnsupportedException>().having(
             (error) => error.message,
             'message',
             allOf(
               contains('scheduler prediction_type'),
-              isNot(contains(control)),
+              isNot(contains(vPrediction)),
             ),
           ),
         ),

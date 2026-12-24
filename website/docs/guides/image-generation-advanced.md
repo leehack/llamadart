@@ -246,8 +246,10 @@ its own tokenizer and sampler settings. Dart checks the training schedule
 from `scheduler_config.json` against epsilon prediction and the native
 1,000-step scaled-linear beta schedule (0.00085 to 0.012, without a custom
 beta array or zero-terminal-SNR rescaling). An omitted field takes the
-Diffusers default. Scheduler inference settings, tokenizer and safety
-checker files are ignored.
+Diffusers default. The scheduler config accepts Python's bare `NaN`,
+`Infinity`, and `-Infinity` values in ignored inference settings. Training
+fields still have to match the native schedule. Tokenizer and safety checker
+files are ignored.
 
 Read `supportsLocalDiffusersDirectories` on the loaded engine. A runnable
 consumer is `example/basic_app/bin/local_diffusers.dart`.

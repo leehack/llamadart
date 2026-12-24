@@ -272,6 +272,57 @@ void main() {
     });
   }
 
+  test('refuses a Python non-finite value in model_index.json', () async {
+    final file = diffusersFile(root, diffusersIndex);
+    final index = await file.readAsString();
+    await file.writeAsString(
+      '${index.substring(0, index.length - 1)},"ignored":-Infinity}',
+    );
+    await expectLater(
+      resolve(),
+      refused<LlamaModelException>('Invalid or duplicate-key JSON'),
+    );
+  });
+
+  test(
+    'admits epsilon DPM-Solver with Python non-finite sampler values',
+    () async {
+      final file = diffusersFile(root, diffusersScheduler);
+      await writeDiffusersScheduler(root, {
+        ...diffusersSchedulerConfig,
+        '_class_name': 'DPMSolverMultistepScheduler',
+        'prediction_type': 'epsilon',
+      });
+      final config = await file.readAsString();
+      await file.writeAsString(
+        '${config.substring(0, config.length - 1)},'
+        '"lambda_min_clipped":-Infinity,"ignored":[NaN,Infinity]}',
+      );
+      expect((await resolve()).expectedModelVersion, 'SD 1.x');
+    },
+  );
+
+  for (final (field, value) in [
+    ('beta_start', 'NaN'),
+    ('beta_start', 'Infinity'),
+    ('beta_start', '-Infinity'),
+    ('beta_end', 'Infinity'),
+    ('num_train_timesteps', '-Infinity'),
+    ('trained_betas', 'NaN'),
+    ('trained_betas', '[0.00085,Infinity]'),
+  ]) {
+    test('refuses non-finite scheduler $field ($value)', () async {
+      final config = jsonEncode({...diffusersSchedulerConfig}..remove(field));
+      await diffusersFile(root, diffusersScheduler).writeAsString(
+        '${config.substring(0, config.length - 1)},"$field":$value}',
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('scheduler $field'),
+      );
+    });
+  }
+
   for (final (field, value) in <(String, Object?)>[
     ('prediction_type', 'v_prediction'),
     ('prediction_type', null),

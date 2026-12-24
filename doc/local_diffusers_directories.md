@@ -18,8 +18,10 @@ Dart checks the JSON index and the required scheduler config. The latter must
 describe epsilon prediction and the native scaled-linear beta schedule
 (1,000 training timesteps, endpoints 0.00085 and 0.012, no trained beta array
 or zero-terminal-SNR rescaling). Missing fields take the Diffusers defaults
-for the declared scheduler class. Inference sampler settings, tokenizer,
-safety checker, and component config files are ignored.
+for the declared scheduler class. The scheduler reader accepts the Python
+JSON tokens `NaN`, `Infinity`, and `-Infinity` as values. Training fields
+still have to match the native schedule. Inference sampler settings,
+tokenizer, safety checker, and component config files are ignored.
 Synthetic fixtures against the published binary showed that a variant-only or
 sharded VAE is silently skipped during metadata probing, a second encoder
 changes family detection to SDXL, and a 1024-wide SDXS-09 layout is reported as
@@ -138,10 +140,8 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers \
 Set `easyfluff` to the local
 [zatochu/EasyFluff revision 44fc3bd8](https://huggingface.co/zatochu/EasyFluff/tree/44fc3bd8c631119ea6f731e624009c62a7f1f99e)
 directory. The scenario compiles the checked-in C fixture and verifies that
-this directory fails strict JSON validation because its config contains
-`-Infinity`. In a scratch clone, the test replaces only that inference
-setting with `null` and verifies that the same model is refused for
-v-prediction before native load.
+the unmodified EasyFluff directory is refused for v-prediction before native
+load. Its `lambda_min_clipped: -Infinity` inference setting is accepted.
 
 The scenario writes RGB, PNG, load and generation timings, and comparison
 receipts under `build/image-local-diffusers`. The receipts include the machine
