@@ -1,8 +1,10 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'validation/controller.dart';
+import 'validation/host.dart';
 
 void main() => runApp(const ValidationApp());
 
@@ -33,9 +35,11 @@ class _ValidationAppState extends State<ValidationApp> {
     if (_compiledProfile.startsWith('npu-')) return;
     bundledValidationProfiles().then((ids) {
       if (!mounted) return;
-      setState(
-        () => _profiles = ids.where((id) => !id.startsWith('npu-')).toList(),
-      );
+      setState(() {
+        _profiles = ids.where((id) => !id.startsWith('npu-')).toList();
+        final selected = kIsWeb ? Uri.base.queryParameters['profile'] : null;
+        if (_profiles.contains(selected)) _profile = selected!;
+      });
     });
   }
 
@@ -74,6 +78,7 @@ class _ValidationAppState extends State<ValidationApp> {
                       : 'llamadart public API',
                 ),
                 DropdownButtonFormField<String>(
+                  key: ValueKey(_profile),
                   initialValue: _profile,
                   decoration: const InputDecoration(
                     labelText: 'Model / backend profile',
@@ -121,6 +126,13 @@ class _ValidationAppState extends State<ValidationApp> {
                             ),
                       child: const Text('Export JSON'),
                     ),
+                    if (_controller.host case ValidationJournalExport journal)
+                      OutlinedButton(
+                        onPressed: !_controller.running && journal.hasJournal
+                            ? journal.exportJournal
+                            : null,
+                        child: const Text('Export JSONL'),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 20),

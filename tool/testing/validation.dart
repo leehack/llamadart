@@ -15,6 +15,7 @@ import 'validation/npu.dart';
 import 'validation/process.dart';
 import 'validation/remote.dart';
 import 'validation/speech.dart';
+import 'validation/web.dart';
 
 /// Builds portable bundles and explicitly dispatches/reconciles remote runs.
 Future<void> main(List<String> arguments) async {
@@ -32,6 +33,7 @@ Future<void> main(List<String> arguments) async {
         '    DDP iOS LiteRT or GGUF (cpu, metal) chat staging: --model <private-local-file>\n'
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
+        '  web --bundle <directory> --out <new-directory> [--profile <id>] [--local-model <path>] [--headed] [--port <port>]\n'
         '  report --out <run-directory>\n'
         '  npu-preflight --profile npu-qualcomm-sm8650|npu-tensor-g5|$tensorG6NpuProfile|npu-mediatek-mt6989 [--model <file>] [--kit <directory>] [--out <new-json>]\n'
         '  plan --target firebase-android|firebase-ios|ddp-android|ddp-ios|gce-linux-cuda|gce-windows-cuda|gce-linux-arm64-cpu --config <local-json> --bundle <directory> --out <plan.json>\n'
@@ -53,6 +55,7 @@ Future<void> main(List<String> arguments) async {
       voice: command == 'voice',
       dryRun: command == 'build' || command == 'run',
       consumer: command == 'admit-android-consumer',
+      web: command == 'web',
     );
     if (options.containsKey('internal-diagnostic-run-id') &&
         command != 'build') {
@@ -202,6 +205,8 @@ Future<void> main(List<String> arguments) async {
             ? 'Dry run: desktop bundle for $profile on ${Platform.operatingSystem} to ${bundle.path}'
             : 'Bundle: ${bundle.path}',
       );
+    } else if (command == 'web') {
+      exitCode = await runWebValidation(root, package, options);
     } else if (command == 'local' || command == 'report') {
       final localOutput = p.absolute(
         options['out'] ??
@@ -403,6 +408,7 @@ Map<String, String> _options(
   bool voice = false,
   bool dryRun = false,
   bool consumer = false,
+  bool web = false,
 }) {
   final allowed = coverage || aggregate
       ? {
@@ -415,6 +421,8 @@ Map<String, String> _options(
       ? {'pack', 'backend', 'out', 'model', 'projector', 'tokenizer', 'cache'}
       : voice
       ? {'out', 'cache', 'chat-model', 'chat-profile'}
+      : web
+      ? {'bundle', 'out', 'profile', 'local-model', 'port'}
       : consumer
       ? {
           'profile',
@@ -445,6 +453,10 @@ Map<String, String> _options(
         };
   final options = <String, String>{};
   for (var i = 0; i < args.length; i++) {
+    if (web && args[i] == '--headed' && !options.containsKey('headed')) {
+      options['headed'] = 'true';
+      continue;
+    }
     if (dryRun && args[i] == '--dry-run') {
       if (options.containsKey('dry-run')) {
         throw const FormatException('Unknown/duplicate option: dry-run');

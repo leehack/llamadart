@@ -590,6 +590,38 @@ Future<({ValidationReport report, List<Map<String, dynamic>> events})> run(
 
 void main() {
   test(
+    'the runner marks only WebGPU recovery loads after the missing-model probe',
+    () async {
+      final webgpu = ValidationProfile.fromJson(
+        jsonDecode(
+              File('assets/profiles/chat-gguf-webgpu.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>,
+      );
+      final browser = await run(
+        FakeEngine()..isWeb = true,
+        selected: webgpu,
+        environment: {'web': true},
+      );
+      final recovery = browser.events.where(
+        (event) => event['case_id'] == 'C12.recovery',
+      );
+      expect(recovery.map((event) => event['type']), [
+        'case_start',
+        'load_start',
+        'case',
+      ]);
+      expect(recovery.last['rejected_error_type'], 'LlamaModelException');
+
+      final native = await run(FakeEngine());
+      expect(
+        native.events.where((event) => event['type'] == 'load_start'),
+        isEmpty,
+      );
+    },
+  );
+
+  test(
     'new journals record nullable device counters and still import v2',
     () async {
       final result = await run(FakeEngine()..isWeb = true);
