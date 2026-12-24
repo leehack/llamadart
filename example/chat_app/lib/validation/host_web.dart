@@ -38,7 +38,7 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
         // LiteRT-LM Web reads text history and tool declarations only
         // through the text-history backend; LlamaBackend() keeps single-turn
         // text.
-        engineFactory: profile.backend == 'web_cpu'
+        engineFactory: profile.isLiteRtWeb
             ? () => LlamaEngine(LlamaBackend.withTextHistory())
             : null,
       );
@@ -53,9 +53,9 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
   Future<({String path, Map<String, dynamic> evidence})> prepare(
     ValidationProfile profile,
   ) async {
-    if (profile.runtime == 'litert' && profile.backend != 'web_cpu') {
+    if (profile.runtime == 'litert' && !profile.isLiteRtWeb) {
       throw UnsupportedError(
-        'Native LiteRT fixtures are not browser bundles. Supply a separately qualified Web profile.',
+        'Use a LiteRT-LM Web profile with a browser-compatible model lock.',
       );
     }
     profile.requireRunnable(web: true);
@@ -112,11 +112,29 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
 
   @override
   Future<void> emit(Map<String, dynamic> event) async {
-    final line = jsonEncode(event);
+    var line = jsonEncode(event);
     _lines.add(line);
-    if (event['type'] != 'manifest' || line.length <= 32768) {
-      web.console.log('LLAMADART_VALIDATION $line'.toJS);
+    if (event['type'] == 'manifest' && line.length > 32768) {
+      // Console event digests and the journal need the same fixture redaction.
+      if (event['catalog'] case {
+        'version': final int version,
+        'fixtures': {
+          'tool_result_media': {'images': final Map<String, dynamic> images},
+        },
+      } when version >= webGgufGenerationCatalogVersion) {
+        line = jsonEncode({
+          'type': 'manifest',
+          'catalog': {
+            'version': version,
+            'fixtures': {
+              'tool_result_media': {'images': images},
+            },
+          },
+        });
+      }
+      if (line.length > 32768) return;
     }
+    web.console.log('LLAMADART_VALIDATION $line'.toJS);
   }
 
   @override

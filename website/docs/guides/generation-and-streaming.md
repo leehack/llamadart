@@ -897,6 +897,10 @@ final replies = await Future.wait([
 ]);
 ```
 
+Web llama.cpp queues another generation on the same engine until the current
+stream ends, while native llama.cpp rejects it when every generation slot is
+occupied.
+
 There is no new engine method: start concurrent `generate`, `create` or
 `ChatSession` calls. Each result carries its own `usage`, and cancelling one
 stream's subscription stops only that generation and frees its slot at once.

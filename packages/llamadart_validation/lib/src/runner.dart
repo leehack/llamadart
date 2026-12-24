@@ -324,12 +324,17 @@ class PublicValidationEngine
     int? secondAfterMs,
   }) async {
     final clock = Stopwatch()..start();
+    final webEvidence = profile.usesWebGgufCaseEvidence(
+      validationCatalogVersion,
+      web: isWeb,
+    );
     double? ms(int? us) => us == null ? null : us / 1000;
     Future<Map<String, dynamic>>? secondRun;
     int? secondIssuedUs;
     int? secondEndedUs;
     int? firstCancelUs;
     int? firstEndedUs;
+    int? firstDeltaAfterSecondIssueUs;
     Timer? secondTimer;
     bool? firstEndedAtSecondIssue;
     var firstDeltasAfterSecondEnded = 0;
@@ -375,6 +380,7 @@ class PublicValidationEngine
         return;
       }
       final now = clock.elapsedMicroseconds;
+      firstDeltaAfterSecondIssueUs ??= now;
       if (secondEndedUs == null) return;
       firstDeltasAfterSecondEnded++;
       if (!cancelFirst && firstCancelUs == null) {
@@ -406,6 +412,21 @@ class PublicValidationEngine
       () => firstEndedUs ??= clock.elapsedMicroseconds,
     );
     final secondOutput = await secondRun;
+    if (webEvidence) {
+      // Tokenization must wait until the two requests release the engine.
+      for (final output in [firstOutput, ?secondOutput]) {
+        final metrics = output['metrics'];
+        final content = output['content'];
+        if (metrics is Map && content is String) {
+          metrics['estimated_output_tokens'] = await _estimateVisibleTokens(
+            output['cancel_requested'] == true
+                ? webCancelledVisibleText(content)
+                : content,
+          );
+          metrics['token_count_source'] = visibleOutputTokenSource;
+        }
+      }
+    }
     return {
       'first': firstOutput,
       'second': ?secondOutput,
@@ -423,8 +444,18 @@ class PublicValidationEngine
         'second_issued': ms(secondIssuedUs),
         'second_ended': ms(secondEndedUs),
         'first_ended': ms(firstEndedUs),
+        if (webEvidence)
+          'first_delta_after_second_issue': ms(firstDeltaAfterSecondIssueUs),
       },
     };
+  }
+
+  Future<int?> _estimateVisibleTokens(String text) async {
+    try {
+      return (await tokenize(text)).length;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> _generate(
@@ -460,6 +491,10 @@ class PublicValidationEngine
     int? firstUs;
     int? firstThinkingUs;
     Duration? backendTtft;
+    final webUsage =
+        profile.usesWebGgufCaseEvidence(validationCatalogVersion, web: isWeb)
+        ? WebCompletionUsage()
+        : null;
     int? cancelUs;
     int? chunksBeforeCancel;
     int? firstDeltaClockUs;
@@ -543,7 +578,9 @@ class PublicValidationEngine
           chunks++;
           append(piece);
         }
-        backendTtft = rawGenerationUsage(stream)?.timeToFirstToken;
+        final usage = rawGenerationUsage(stream);
+        backendTtft = usage?.timeToFirstToken;
+        webUsage?.add(usage?.completionTokens);
       } else {
         final stream = _engine.create(
           history ??
@@ -562,6 +599,7 @@ class PublicValidationEngine
         await for (final chunk in listened(stream)) {
           chunks++;
           backendTtft ??= chunk.usage?.timeToFirstToken;
+          webUsage?.add(chunk.usage?.completionTokens);
           for (final choice in chunk.choices) {
             if (choice.index != 0 || finish.isNotEmpty) ordered = false;
             for (final tool
@@ -622,9 +660,12 @@ class PublicValidationEngine
     int? estimatedTokens;
     BackendPerfContextData? perf;
     if (collectMetrics) {
-      try {
-        estimatedTokens = (await tokenize(text.toString())).length;
-      } catch (_) {}
+      final content = text.toString();
+      estimatedTokens = await _estimateVisibleTokens(
+        webUsage != null && cancelUs != null
+            ? webCancelledVisibleText(content)
+            : content,
+      );
       try {
         perf = await _engine.getPerformanceContext();
       } catch (_) {}
@@ -700,13 +741,15 @@ class PublicValidationEngine
             ? null
             : 'per-request backend generation usage',
         'estimated_output_tokens': estimatedTokens,
-        'token_count_source': collectMetrics
-            ? 'retokenized visible output; not stream chunks'
-            : null,
+        'token_count_source': collectMetrics ? visibleOutputTokenSource : null,
         'estimated_wall_tps': wallMs > 0 && estimatedTokens != null
             ? estimatedTokens * 1000 / wallMs
             : null,
         'native_decode_tokens': nativeTokens,
+        if (webUsage?.count case final webCompletionTokens?) ...{
+          'public_usage_completion_tokens': webCompletionTokens,
+          'public_usage_token_source': webUsageTokenSource,
+        },
         'native_decode_ms': nativeMs,
         'native_decode_tps':
             nativeMs != null &&
@@ -715,9 +758,7 @@ class PublicValidationEngine
                 nativeTokens > 0
             ? nativeTokens * 1000 / nativeMs
             : null,
-        'native_timing_source': perf == null
-            ? null
-            : 'getPerformanceContext per-request counters',
+        'native_timing_source': perf == null ? null : nativeTimingSource,
         'native_prompt_tokens': perf?.promptEvalTokens,
         'native_prompt_ms': perf?.promptEvalMs,
         'missing_native_metrics_reason': perf == null
@@ -752,6 +793,12 @@ class ValidationRunner {
   final ValidationEngine engine;
   final ValidationEventSink emit;
   final Duration caseTimeout;
+  Map<String, dynamic>? _webHello;
+
+  bool get _webGgufEvidence => profile.usesWebGgufCaseEvidence(
+    validationCatalogVersion,
+    web: engine.isWeb,
+  );
 
   /// Host storage is optional; its absence leaves storage cases incomplete.
   final Future<StateValidationWorkspace> Function()? stateWorkspaceFactory;
@@ -787,9 +834,9 @@ class ValidationRunner {
 
   /// Deadline applied to [id]. The profile's engine create override, when
   /// declared, applies to [engineReloadCaseIds] and to the [firstUse] case that
-  /// follows `C01.load`, and on a Web pack profile to `C01.load` too: the
-  /// browser runtime fetches the model and projector again inside the public
-  /// load. Its in-flight override applies to the cases that run the uncancelled
+  /// follows `C01.load`. On GGUF WebGPU and LiteRT-LM Web it also applies to
+  /// `C01.load` because the browser runtime fetches the model inside that case.
+  /// Its in-flight override applies to the cases that run the uncancelled
   /// in-flight control; a case in both groups gets the longer bound.
   /// The embedding pack instead locks a deadline for every selected case.
   Duration caseDeadline(String id, {bool firstUse = false}) {
@@ -818,7 +865,8 @@ class ValidationRunner {
     final engineCreate =
         firstUse ||
         engineReloadCaseIds.contains(id) ||
-        (id == 'C01.load' && profile.isWebPackProfile);
+        (id == 'C01.load' &&
+            (profile.isWebPackProfile || profile.backend == 'webgpu'));
     final inflight =
         catalogDeclaresCase(id, validationCatalogVersion) &&
         validationCase(id).fixtures.contains('inflight');
@@ -866,6 +914,7 @@ class ValidationRunner {
     };
     _structuredEnvironment = journalEnvironment;
     _structuredPreparation = Map<String, dynamic>.from(preparation);
+    _webHello = null;
     try {
       await emit({
         'type': 'manifest',
@@ -929,6 +978,9 @@ class ValidationRunner {
           final actual = await pending.timeout(deadline);
           if (id == 'C01.load') usable = true;
           final status = actual.remove('status') as String? ?? 'PASS';
+          if (_webGgufEvidence && id == 'C04.hello') {
+            _webHello = {...actual, 'status': status};
+          }
           await _record(id, status, {
             ...actual,
             'elapsed_ms': watch.elapsedMicroseconds / 1000,
@@ -1215,9 +1267,7 @@ class ValidationRunner {
     _partialCaseEvidence = {'trials': trials};
     var passed = true;
     var webRequiredRejected = false;
-    // LiteRT-LM Web rejects every thinking control, so its tool turns keep the
-    // model default the profile locks.
-    final liteRtWeb = engine.isWeb && profile.backend == 'web_cpu';
+    final liteRtWeb = engine.isWeb && profile.isLiteRtWeb;
     final thinking = liteRtWeb && profile.enableThinking;
     for (final mode in [
       ToolChoice.auto,
@@ -1449,7 +1499,7 @@ class ValidationRunner {
   }
 
   Future<Map<String, dynamic>> _overlapping({required bool restart}) async {
-    if (engine.isWeb && profile.runtime == 'gguf') {
+    if (engine.isWeb && profile.runtime == 'gguf' && !_webGgufEvidence) {
       return {
         'status': 'NOT_RUN',
         'reason':
@@ -1458,11 +1508,11 @@ class ValidationRunner {
       };
     }
     final cancel = profile.fixtures['cancel'] as Map;
-    final prompt = profile.isChat
+    final prompt = profile.isChat || _webGgufEvidence
         ? profile.fixtureText('cancel', 'chat_prompt')
         : profile.fixtureText('raw', 'prompt');
     Map<String, dynamic>? control;
-    if (!restart) {
+    if (!restart || _webGgufEvidence) {
       _operationPhase = 'overlap_control';
       control = await _checked(
         () => engine.generate(
@@ -1482,9 +1532,28 @@ class ValidationRunner {
         raw: !profile.isChat,
         firstMaxTokens: cancel['max_tokens'] as int,
         cancelFirst: restart,
-        secondAfterMs: restart ? null : _inflightDelay(control!),
+        secondAfterMs: restart || _webGgufEvidence
+            ? null
+            : _inflightDelay(control!),
       ),
     );
+    if (_webGgufEvidence) {
+      _partialCaseEvidence = pair;
+      _operationPhase = 'overlap_second_control';
+      final evidence = {
+        ...pair,
+        'uncancelled_control': control,
+        'second_control': await _short(),
+      };
+      return _webGenerationResult(
+        restart ? 'C08.cancel.restart' : 'C08.overlap',
+        evidence,
+        restart
+            ? 'The first request stops early and the second completes with its solo output'
+            : 'The second request queues behind the first and both streams '
+                  'complete in order with their solo outputs',
+      );
+    }
     final first = pair['first'] as Map<String, dynamic>;
     final second = pair['second'] as Map<String, dynamic>?;
     final timeline = pair['timeline_ms'] as Map;
@@ -1546,6 +1615,25 @@ class ValidationRunner {
       if (!precondition)
         'reason':
             'The timed request did not settle before the first stream ended',
+    };
+  }
+
+  Map<String, dynamic> _webGenerationResult(
+    String id,
+    Map<String, dynamic> evidence,
+    String expected,
+  ) {
+    final problem = webGgufCaseProblem(
+      id,
+      evidence,
+      profile: profile,
+      hello: _webHello,
+    );
+    return {
+      ...evidence,
+      'expected': expected,
+      'reason': ?problem,
+      'status': problem == null ? 'PASS' : 'FAIL',
     };
   }
 
@@ -1620,7 +1708,7 @@ class ValidationRunner {
   Future<Map<String, dynamic>> _toolsAutoText() async {
     final tool = _weatherTool();
     final thinking =
-        engine.isWeb && profile.backend == 'web_cpu' && profile.enableThinking;
+        engine.isWeb && profile.isLiteRtWeb && profile.enableThinking;
     final output = await _checked(
       () => engine.generate(
         profile.fixtureText('hello', 'prompt'),
@@ -1909,6 +1997,14 @@ class ValidationRunner {
           'recovery': recovery,
           'uncancelled_control': control,
         };
+        if (_webGgufEvidence) {
+          return _webGenerationResult(
+            id,
+            evidence,
+            'Cancellation returns a strict prefix and saves at least a quarter '
+            'of the control completion tokens within the deadline',
+          );
+        }
         final interrupted = cancellationObserved(
           evidence,
           allowAbort: engine.isWeb,
@@ -1937,14 +2033,23 @@ class ValidationRunner {
         await _checked(() => engine.load(location, profile));
         return _withDiagnostics(_nonempty(await _short()));
       case 'C10.limit':
+        final maxTokens =
+            (profile.fixtures['limit'] as Map)['max_tokens'] as int;
         final output = await _checked(
           () => engine.generate(
             _shortPrompt,
             profile,
             raw: !profile.isChat,
-            maxTokens: (profile.fixtures['limit'] as Map)['max_tokens'] as int,
+            maxTokens: maxTokens,
           ),
         );
+        if (_webGgufEvidence) {
+          return _webGenerationResult(
+            id,
+            output,
+            'Public completion usage reaches the limit and the visible text fits it',
+          );
+        }
         final count =
             (output['metrics'] as Map)['native_decode_tokens'] as num?;
         return {

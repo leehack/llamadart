@@ -16,33 +16,34 @@ Map<String, dynamic> _json(String id) =>
 ValidationProfile _profile(String id) => ValidationProfile.fromJson(_json(id));
 
 const _litert = 'chat-litert-web-cpu';
+const _gemmaLitert = 'gemma4-litert-web-gpu';
 const _webgpu = 'qwen3vl-gguf-webgpu';
 
 /// A browser engine that reports what LiteRT-LM Web through
 /// `LlamaBackend.withTextHistory()` reports, and refuses what it refuses.
 class _LiteRtWebEngine extends harness.FakeEngine
     implements CapabilityReceiptValidationEngine {
-  _LiteRtWebEngine() {
+  _LiteRtWebEngine({String profileId = _litert})
+    : selected = _profile(profileId) {
     isWeb = true;
-    backendName = 'LiteRT-LM web cpu';
+    backendName = webPackDiagnostics(selected)['backend_name'] as String;
   }
 
+  final ValidationProfile selected;
   String? refusal;
   Map<String, dynamic>? receipt;
   final thinkingRequests = <bool?>[];
 
   @override
   Future<Map<String, dynamic>> capabilityReceipt() async =>
-      receipt ?? {...webPackCapabilities(_profile(_litert))};
+      receipt ?? {...webPackCapabilities(selected)};
 
   @override
   Future<Map<String, dynamic>> diagnostics() async => {
     'backend_name': backendName,
     'context_size': 1024,
     'model_metadata': {
-      for (final MapEntry(:key, :value) in webPackDiagnostics(
-        _profile(_litert),
-      ).entries)
+      for (final MapEntry(:key, :value) in webPackDiagnostics(selected).entries)
         if (key != 'backend_name' && key != 'context_size') key: value,
     },
   };
@@ -74,7 +75,7 @@ class _LiteRtWebEngine extends harness.FakeEngine
                 'as llama.cpp.',
       );
     }
-    if (enableThinking == false) {
+    if (selected.backend == 'web_cpu' && enableThinking == false) {
       throw LlamaUnsupportedException(
         'LiteRT-LM Web @litert-lm/core@0.21.0 chat does not expose thinking, '
         'template kwargs, language or template-clock controls. Use the model '
@@ -115,6 +116,43 @@ Map<String, dynamic> _record(List<Map<String, dynamic>> events, String id) =>
     events.singleWhere((e) => e['type'] == 'case' && e['case_id'] == id);
 
 void main() {
+  test('Gemma 4 browser LiteRT GPU needs catalog 32 and stays unverified', () {
+    final profile = _profile(_gemmaLitert);
+    expect(profile.isWebPackProfile, isTrue);
+    expect(profile.catalogForVersion(32)['version'], 32);
+    expect(() => profile.catalogForVersion(31), throwsFormatException);
+    expect(profile.caseIds, _profile(_litert).caseIds);
+    expect(profile.enableThinking, isFalse);
+    expect(profile.requiresAcceleratorProof, isTrue);
+    final params = profile.loadParams as LiteRtLmModelParams;
+    expect(params.device, ComputeDevice.gpu);
+    expect(params.preferredBackend, GpuBackend.auto);
+    expect(params.numberOfThreads, 0);
+    expect(profile.effectiveConfig['threads'], 0);
+    expect(
+      () => profile.requireRunnable(web: false),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(() => profile.requireRunnable(web: true), returnsNormally);
+    expect(webPackCapabilities(profile)['backend_name'], 'LiteRT-LM web gpu');
+    expect(webPackDiagnostics(profile)['litert_lm.backend'], 'gpu');
+    final placement = inspectPlacement(
+      {
+        'profile': profile.toJson(),
+        'environment': {'web': true},
+      },
+      [],
+      'ggml_webgpu: adapter_info: vendor: apple',
+    );
+    expect(placement['required'], isTrue);
+    expect(placement['verified'], isFalse);
+    expect(placement['placement'], 'unverified');
+    expect(
+      placement['reason'],
+      contains('LiteRT-LM Web exposes no native WebGPU placement log'),
+    );
+  });
+
   test('both Web pack profiles parse and need catalog 28', () {
     expect(webProfileCatalogVersion, 28);
     for (final id in [_litert, _webgpu]) {
@@ -177,7 +215,7 @@ void main() {
     expect(config['enable_thinking'], isTrue);
   });
 
-  test('only the WebGPU profile needs accelerator placement proof', () {
+  test('only WebGPU needs placement proof among catalog 28 profiles', () {
     Map<String, dynamic> placement(String id) => inspectPlacement(
       {
         'schema_version': 2,
@@ -250,8 +288,8 @@ void main() {
         },
       ),
       (
-        'create timeout without projector',
-        _json('chat-gguf-webgpu')..['engine_create_case_timeout_ms'] = 90000,
+        'create timeout on GGUF CPU',
+        _json('chat-gguf-cpu')..['engine_create_case_timeout_ms'] = 90000,
       ),
     ]) {
       expect(
@@ -272,6 +310,33 @@ void main() {
     expect(engine.thinkingRequests, isNot(contains(false)));
     expect(result.report.problems, isEmpty);
   });
+
+  test(
+    'Gemma 4 browser LiteRT GPU passes scoped cases with thinking off',
+    () async {
+      final engine = _LiteRtWebEngine(profileId: _gemmaLitert);
+      final profile = engine.selected;
+      final result = await _run(engine, selected: profile);
+      for (final id in profile.caseIds) {
+        expect(_record(result.events, id)['status'], 'PASS', reason: id);
+      }
+      expect(
+        _record(
+          result.events,
+          'C07.tools',
+        )['required_documented_web_rejection'],
+        isTrue,
+      );
+      expect(engine.thinkingRequests, contains(false));
+      expect(engine.thinkingRequests, isNot(contains(true)));
+      expect(result.report.problems, isEmpty);
+      expect(result.report.qualified, isFalse);
+      expect(
+        result.report.qualificationGaps,
+        contains('accelerator_evidence_missing'),
+      );
+    },
+  );
 
   test('only the LiteRT-LM Web refusal passes a LiteRT-LM Web required '
       'trial', () async {

@@ -1,6 +1,7 @@
 """Capture a validation journal and its browser-attributed placement evidence."""
 
 import argparse
+import base64
 import hashlib
 import getpass
 import json
@@ -54,6 +55,11 @@ PLACEMENT_LIKE = re.compile(
     re.IGNORECASE,
 )
 JOURNAL_TYPES = {"case_start", "load_start", "case", "cleanup", "run_end"}
+FIXTURE_PNG_HASHES = {
+    "red": "67a3791b2963b67d0d449feabd9bd556ab8fa7cbe4f5640246df264f89d8de0d",
+    "blue": "1599912d72d73c6e4d3cc0e70b265bfb045513ac8e2bde155e22553d3f4d3b32",
+}
+FIXTURE_IMAGE_PATH = ("trials", None, "messages", None, "content", None, "image_url", "url")
 SENSITIVE_KEY = re.compile(
     r"(?:.*token|.*password|.*secret|.*authorization|.*apikey|.*signature|"
     r"credentials?|cookies?|setcookie|authorizationheader|privatekey|accesskey|"
@@ -115,14 +121,45 @@ def sensitive_value(key, value):
     return sensitive_key(key)
 
 
-def redact_json(data):
+def fixture_image_urls(manifest):
+    try:
+        catalog = manifest["catalog"]
+        if type(catalog["version"]) is not int or catalog["version"] < 32:
+            return frozenset()
+        images = catalog["fixtures"]["tool_result_media"]["images"]
+        urls = set()
+        for color, digest in FIXTURE_PNG_HASHES.items():
+            encoded = images[color]["png_base64"]
+            if not isinstance(encoded, str) or len(encoded) > 1024:
+                return frozenset()
+            png = base64.b64decode(encoded, validate=True)
+            if (hashlib.sha256(png).hexdigest() != digest or
+                    base64.b64encode(png).decode("ascii") != encoded):
+                return frozenset()
+            # LlamaImageContent.toJson labels byte-backed images as JPEG.
+            urls.add("data:image/jpeg;base64," + encoded)
+        return frozenset(urls)
+    except (KeyError, TypeError, ValueError):
+        return frozenset()
+
+
+def redact_event(event, image_urls):
+    if (isinstance(event, dict) and event.get("case_id") == "M01.tool_result_image"
+            and event.get("type") == "case"):
+        return redact_json(event, image_urls)
+    return redact_json(event)
+
+
+def redact_json(data, image_urls=frozenset(), path=()):
     if isinstance(data, str):
+        if path == FIXTURE_IMAGE_PATH and data in image_urls:
+            return data
         return redact(data)
     if isinstance(data, list):
         return [
             "[redacted]" if index and isinstance(data[index - 1], str) and (
                 AUTH_LABEL.fullmatch(data[index - 1]) or sensitive_key(data[index - 1])
-            ) else redact_json(item)
+            ) else redact_json(item, image_urls, (*path, None))
             for index, item in enumerate(data)
         ]
     if isinstance(data, dict):
@@ -137,7 +174,7 @@ def redact_json(data):
                 and isinstance(value, str) and FAILURE.search(value)
                 else "[redacted]"
                 if sensitive_value(key, value) or (key == "value" and sensitive_pair)
-                else redact_json(value)
+                else redact_json(value, image_urls, (*path, key))
             )
             for key, value in data.items()
         }
@@ -149,7 +186,10 @@ def encode(data):
 
 
 def journal_events(journal):
-    return [redact_json(json.loads(line)) for line in journal.splitlines() if line]
+    events = [json.loads(line) for line in journal.splitlines() if line]
+    manifest = events[0] if events and isinstance(events[0], dict) else {}
+    images = fixture_image_urls(manifest) if manifest.get("type") == "manifest" else frozenset()
+    return [redact_event(event, images) for event in events]
 
 
 def origin_path(url, origin):
@@ -220,6 +260,7 @@ class Capture:
         self.lines = []
         self.truncated = False
         self.errors = set()
+        self.fixture_images = frozenset()
         self.omitted = None
         self.workers = {}
         self.closed = set()
@@ -253,11 +294,15 @@ class Capture:
         path = path if path == "/" or BRIDGE_PATH.fullmatch(path) else "[external-origin]"
         if source == "page" and message.startswith(EVENT):
             try:
-                event = redact_json(json.loads(message[len(EVENT):]))
+                event = json.loads(message[len(EVENT):])
                 if not isinstance(event, dict):
                     raise ValueError()
-                if event.get("type") in {"manifest", "preparation_error"}:
+                if event.get("type") == "manifest":
+                    self.fixture_images = fixture_image_urls(event)
                     return
+                if event.get("type") == "preparation_error":
+                    return
+                event = redact_event(event, self.fixture_images)
                 sequence = event.get("sequence")
                 if event.get("type") not in JOURNAL_TYPES or type(sequence) is not int or not 0 <= sequence < 1_000_000:
                     raise ValueError()

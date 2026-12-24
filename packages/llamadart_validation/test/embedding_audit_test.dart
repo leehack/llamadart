@@ -185,7 +185,8 @@ void main() {
             jsonHash(profile.effectiveConfig),
             'ac23acfcd1bf0dd301b7332e2aadb75dfe7fda177f7b19959efd98c51dc89409',
           );
-        } else if (profile.isWebPackProfile) {
+        } else if (profile.isWebPackProfile ||
+            profile.id == 'gemma4-gguf-webgpu') {
           final create =
               profile.engineCreateCaseTimeout ?? const Duration(seconds: 60);
           for (final id in profile.caseIds) {
@@ -201,6 +202,9 @@ void main() {
           }
         } else {
           oldCount++;
+          if (profile.backend == 'webgpu') {
+            expect(profile.loadParams.modelBytesHint, isNull);
+          }
           expect(
             jsonHash(profile.effectiveConfig),
             oldHashes[file.uri.pathSegments.last],

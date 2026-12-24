@@ -88,10 +88,76 @@ class _Run {
   final done = Completer<void>();
 }
 
+class _UsageOnlyEngine extends ScriptedEngine {
+  @override
+  Stream<LlamaCompletionChunk> create(
+    List<LlamaChatMessage> messages, {
+    GenerationParams? params,
+    List<ToolDefinition>? tools,
+    ToolChoice? toolChoice,
+    bool parallelToolCalls = false,
+    bool enableThinking = true,
+    Map<String, dynamic>? responseFormat,
+    String? sourceLangCode,
+    String? targetLangCode,
+    Map<String, dynamic>? chatTemplateKwargs,
+    DateTime? templateNow,
+  }) => Stream.value(
+    LlamaCompletionChunk(
+      id: 'usage-control',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'fixture',
+      choices: [
+        LlamaCompletionChunkChoice(
+          index: 0,
+          delta: LlamaCompletionChunkDelta(content: 'Hello'),
+          finishReason: 'length',
+        ),
+      ],
+      usage: const LlamaGenerationUsage(promptTokens: 5, completionTokens: 1),
+    ),
+  );
+
+  @override
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = true,
+    bool parseSpecial = true,
+  }) async => [42];
+}
+
+class _BrowserAdapter extends PublicValidationEngine {
+  _BrowserAdapter(LlamaEngine engine) : super(engineFactory: () => engine);
+
+  @override
+  bool get isWeb => true;
+}
+
 void main() {
   final profile = ValidationProfile.fromJson(
     jsonDecode(File('assets/profiles/chat-gguf-cpu.json').readAsStringSync())
         as Map<String, dynamic>,
+  );
+
+  test(
+    'public WebGPU usage never fills the native performance field',
+    () async {
+      final profile = ValidationProfile.fromJson(
+        jsonDecode(
+              File('assets/profiles/chat-gguf-webgpu.json').readAsStringSync(),
+            )
+            as Map<String, dynamic>,
+      );
+      final request = await _BrowserAdapter(
+        _UsageOnlyEngine(),
+      ).generate(profile.fixtureText('hello', 'prompt'), profile, maxTokens: 1);
+      final metrics = request['metrics'] as Map;
+      expect(metrics['public_usage_completion_tokens'], 1);
+      expect(metrics['estimated_output_tokens'], 1);
+      expect(metrics['native_decode_tokens'], isNull);
+      expect(metrics['native_timing_source'], isNull);
+    },
   );
 
   test(

@@ -417,6 +417,51 @@ void main() {
     }
   });
 
+  test('browser GPU profiles accept bounded load deadlines', () {
+    for (final name in [
+      'gemma4-gguf-webgpu.json',
+      'gemma4-litert-web-gpu.json',
+    ]) {
+      for (final timeout in [59999, 60000, 300000, 300001]) {
+        final profile = patched(name, {
+          'engine_create_case_timeout_ms': timeout,
+        });
+        final valid = timeout >= 60000 && timeout <= 300000;
+        expect(
+          _violations(profile, schema).isEmpty,
+          valid,
+          reason: '$name $timeout',
+        );
+        expect(
+          () => ValidationProfile.fromJson(profile),
+          valid ? returnsNormally : throwsFormatException,
+        );
+      }
+    }
+  });
+
+  test('LiteRT Web GPU requires explicit thinking and history/tools only', () {
+    const name = 'gemma4-litert-web-gpu.json';
+    for (final thinking in [true, false]) {
+      final profile = patched(name, {'enable_thinking': thinking});
+      expect(_violations(profile, schema), isEmpty);
+      expect(ValidationProfile.fromJson(profile).enableThinking, thinking);
+    }
+    for (final profile in [
+      patched(name, {'threads': 2}),
+      patched(name, {'history_controls': true}),
+      patched(name, {
+        'focus_features': ['history'],
+      }),
+      patched(name, {'selection': 'quick'})..remove('focus_features'),
+      patched(name, {'execution_path': 'native_c_api'}),
+      patched(name, {})..remove('enable_thinking'),
+    ]) {
+      expect(_violations(profile, schema), isNotEmpty);
+      expect(() => ValidationProfile.fromJson(profile), throwsFormatException);
+    }
+  });
+
   test('cleanup timeout is accepted on LiteRT GPU', () {
     for (final timeout in [10000, 30000, 60000]) {
       final profile = patched('qwen35-litert-gpu.json', {
