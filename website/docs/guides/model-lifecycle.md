@@ -244,8 +244,9 @@ throw `LlamaUnsupportedException` when the runtime's CPU backend ID is missing.
 `LiteRtLmModelParams(enableVision: true)` requires a compatible WebGPU vision
 bundle and a text-history backend. An explicit opt-in throws
 `LlamaUnsupportedException` if the load cannot verify the WebGPU vision encoder.
-See [LiteRT-LM WebGPU images](./multimodal#litert-lm-webgpu-images) and
-[Choosing llama.cpp or LiteRT-LM](./backend-selection).
+`LiteRtLmModelParams(enableAudio: true)` similarly requires a verified WebGPU
+audio encoder. See the [image](./multimodal#litert-lm-webgpu-images) and
+[audio](./multimodal#litert-lm-webgpu-audio) setup examples.
 
 ## Load from Hugging Face or a URL
 

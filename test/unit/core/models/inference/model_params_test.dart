@@ -12,6 +12,19 @@ import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'LiteRT-LM Web audio is an independent opt-in preserved by copyWith',
+    () {
+      const params = LiteRtLmModelParams();
+      expect(params.enableAudio, isFalse);
+      final audio = params.copyWith(enableAudio: true);
+      expect(audio.enableAudio, isTrue);
+      expect(audio.enableVision, isFalse);
+      expect(audio.copyWith(contextSize: 512).enableAudio, isTrue);
+      expect(audio.copyWith(enableAudio: false).enableAudio, isFalse);
+    },
+  );
+
   test('LiteRT-LM Web vision options copy, clear and validate', () {
     const params = LiteRtLmModelParams(
       enableVision: true,

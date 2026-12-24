@@ -598,7 +598,8 @@ await prefs.setInt('preferred_backend', backendIndex);
   loaded successfully. The current projector reports both `vision=true` and
   `audio=true` on the pinned native runtime.
 - Native Gemma 4 LiteRT-LM consumes audio directly from its `.litertlm` bundle
-  and does not need an `mmproj`. LiteRT-LM Web chat does not accept audio.
+  and does not need an `mmproj`. The Web chat app presets leave LiteRT-LM
+  audio off.
 - Audio input is experimental in `llama.cpp`. Prefer mono 16 kHz WAV input and
   keep initial clips under 30 seconds.
 

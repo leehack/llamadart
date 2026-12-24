@@ -61,6 +61,7 @@ List<String> modelParamsUnsupportedBy(
     if (params.useMlock) 'useMlock',
     if (!web && params is LiteRtLmModelParams) ...[
       if (params.enableVision) 'enableVision',
+      if (params.enableAudio) 'enableAudio',
       if (params.maxNumImages != null) 'maxNumImages',
       if (params.maxVisionTokensPerImage != null) 'maxVisionTokensPerImage',
     ],
@@ -183,19 +184,20 @@ String unsupportedModelParamsMessage(
           'load options are contextSize, chatTemplate, device or the '
           'deprecated liteRtLmBackend for CPU/GPU selection, '
           'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp or '
-          'enableVision with optional maxNumImages and maxVisionTokensPerImage '
-          'on WebGPU.',
+          'WebGPU media (enableVision, enableAudio, maxNumImages and '
+          'maxVisionTokensPerImage).',
   };
   if (runtime == LlamaRuntime.liteRtLm &&
       !web &&
       unsupported.any(
         const {
           'enableVision',
+          'enableAudio',
           'maxNumImages',
           'maxVisionTokensPerImage',
         }.contains,
       )) {
-    return '$message The vision load options are WebGPU-only. Native '
+    return '$message The media load options are WebGPU-only. Native '
         'LiteRT-LM manages the bundle encoders automatically.';
   }
   return unsupported.contains(_rpcPreferenceField)

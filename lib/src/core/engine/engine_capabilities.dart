@@ -64,7 +64,8 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   final bool supportsVision;
 
   /// Whether chat requests can include audio parts from a loaded llama.cpp
-  /// projector or native LiteRT-LM bundle. False on LiteRT-LM Web.
+  /// projector or native LiteRT-LM bundle. LiteRT-LM WebGPU requires a
+  /// text-history backend and a successful [LiteRtLmModelParams.enableAudio] load.
   final bool supportsAudio;
 
   /// Whether `LlamaEngine.embed` and `embedBatch` are available.
@@ -94,9 +95,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// LiteRT-LM system/user/assistant text only when their loaded
   /// runtime consumes a conversation preface and exposes a working history API.
   /// It requires a final user or tool result message. On LiteRT-LM Web,
-  /// [supportsVision] permits images in user turns. User/system thinking
-  /// parts are rejected. Stored assistant reasoning is replayed only with an
-  /// assistant tool call, as native LiteRT-LM does.
+  /// [supportsVision] and [supportsAudio] permit media in user turns.
+  /// User/system thinking parts are rejected. Stored assistant reasoning is
+  /// replayed only with an assistant tool call, as native LiteRT-LM does.
   /// The probe does not qualify a particular model's behavior.
   final bool supportsMultiTurnChat;
 
