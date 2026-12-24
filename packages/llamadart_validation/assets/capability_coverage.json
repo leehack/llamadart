@@ -444,7 +444,7 @@
       ],
       "exemption": {
         "id": "desktop-setup-report",
-        "reason": "This pre-load desktop report has no model/backend probe and cannot qualify native loading or inference. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#514).",
+        "reason": "The desktop setup report is metadata-only. The opt-in doctor --check CLI adds isolated artifact loading and identity checks without qualifying production loading, hardware or inference. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#514).",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },

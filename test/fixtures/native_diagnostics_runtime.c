@@ -15,6 +15,14 @@ __attribute__((constructor)) static void startup(void) {
 #if defined(PROBE_ABORT)
   abort();
 #elif defined(PROBE_HANG)
+  const char *marker = getenv("PROBE_SIGNAL_MARKER");
+  if (marker) {
+    FILE *file = fopen(marker, "w");
+    if (file) {
+      fprintf(file, "%d", getpid());
+      fclose(file);
+    }
+  }
   sleep(60);
 #endif
 }
@@ -27,4 +35,13 @@ void llama_decode(void) {}
 void llama_dart_model_load_from_file(void) {}
 void llama_dart_init_from_model(void) {}
 void llama_dart_sampler_sample(void) {}
+void llama_dart_exit_free(void) {}
 int32_t llama_dart_tts_api_version(void) { return PROBE_ABI; }
+
+const char *llama_dart_build_identity(void) {
+#if defined(PROBE_WRONG_COMMIT)
+  return "llamadart-native-build/1;llama.cpp=0000000000000000000000000000000000000000;";
+#else
+  return "llamadart-native-build/1;llama.cpp=" PROBE_ADMITTED_COMMIT ";backends=cpu;";
+#endif
+}

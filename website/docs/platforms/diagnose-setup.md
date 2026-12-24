@@ -1,14 +1,14 @@
 ---
 title: Diagnose setup
-description: Collect model-free desktop and browser setup reports, or probe one native runtime with llamadart:doctor_native.
+description: Collect model-free desktop and browser setup reports, or verify local native runtime loading with llamadart:doctor --check.
 ---
 
-Two model-free desktop commands report what a llamadart setup looks like before
-a model loads. Both run on macOS, Linux and Windows.
+These model-free desktop commands run on macOS, Linux and Windows.
 
 | Command | Reports | Exit codes |
 | --- | --- | --- |
 | `dart run llamadart:doctor` | [Setup snapshot](#desktop-setup-report) | `0` report produced (or `--help`), `1` no report could be produced, `64` invalid arguments |
+| `dart run llamadart:doctor --check` | [Setup snapshot plus isolated runtime checks](#isolated-native-check) | `0` checks passed, `2` report produced with a failed check, `1` no report, `64` invalid arguments |
 | `dart run llamadart:doctor_native` | [Setup snapshot plus one runtime probe](#isolated-native-check) | `0` report produced (or `--help`), including a failed check; `1` no report; `64` invalid arguments |
 
 ## Desktop setup report
@@ -122,22 +122,59 @@ test the target model separately. The Web collector throws
 
 ## Isolated native check
 
-Opt into a separate model-free Dart desktop command for one runtime:
+Check local desktop runtime loading from the consuming Dart package:
 
 ```bash
-dart run llamadart:doctor_native --runtime llama_cpp --json
-dart run llamadart:doctor_native --runtime litert_lm
-dart run llamadart:doctor_native --runtime stable_diffusion
+dart run llamadart:doctor --check
+dart run llamadart:doctor --check --runtime llama_cpp --json
 ```
 
-The command preserves the setup snapshot under `setup` and reports a separate
-`native_probe`. It reads only the current ABI's supported absolute-file entries
+By default the command checks `llama_cpp`, `litert_lm` and `stable_diffusion`
+in that order. Use `--runtime` to check one. An undeclared optional image
+runtime or an undeclared runtime that publication policy marks unavailable
+is informational in the all-runtime check. Requesting either explicitly makes
+its absence a failed check. A missing declaration for another published
+runtime remains a failure. The asset list cannot distinguish an intentionally
+excluded runtime from an incomplete build. Text reports linked SwiftPM runtimes as `IN APP`
+and absent runtimes as `NOT INCLUDED`. A failure includes its code and a fix.
+
+```text
+llamadart 0.36.0 native check: Linux 6.14.0 x64, Dart 3.13.1
+Result: 1 of 3 runtimes failed to load.
+
+llama.cpp         OK      v1.2.0-3 expected; backends: cpu, vulkan
+
+LiteRT-LM         OK      v0.21.0-3 expected; C API 1.2.0
+
+stable-diffusion  FAILED  VULKAN_LOADER_MISSING
+    The Vulkan loader (libvulkan.so.1) could not be found.
+    Fix: Install a Vulkan GPU driver or the libvulkan1 package on Debian or Ubuntu, or set llamadart_stable_diffusion_backends to [cpu] and rebuild.
+
+This checks that the native libraries load. It does not test a GPU, a model or your app.
+```
+
+JSON keeps schema version 1 and the setup fields, with scope
+`desktop_native_check` and a `native_checks` array. Each check includes its
+code, phase, source, local asset inventory, available identity fields and a
+hint. `publication_policy[].native_loading` is `checked` for runtimes with
+a check result, including failures. The top-level remediation list has one
+entry per code. `loaded_release` remains `unknown` because the runtime exports its
+upstream identity or C ABI instead of the owner's exact release tag.
+`observations.emitted_libraries` describes the local manifest. GPU, backend,
+model and inference observations remain unchecked.
+
+The existing `dart run llamadart:doctor_native --runtime llama_cpp --json`
+command checks one runtime and preserves the setup snapshot under `setup`
+with its result under `native_probe`. It exits 0 when it writes a report,
+including when the check fails.
+
+It reads only the current ABI's supported absolute-file entries
 from the local native-assets descriptor next to the active package config.
 Those are local declarations, which can be stale; they do not prove the assets
 compiled into a consuming app. It never guesses a release from file paths,
 hashes or expected publication policy, or searches neighboring caches after a
-declared target fails. Overrides are reported only as set/unset and can differ
-from the checked declaration.
+declared target fails. Check text lists overrides only when set. JSON records
+presence as `set` or `unset`. The checked declaration can differ from an override.
 
 On macOS the build hook does not declare LiteRT-LM as code assets: it keeps the
 runtime in its own cache under the `llamadart` package root, and the runtime
@@ -153,19 +190,20 @@ time. The cache can also outlive the runtime selection: after `litert_lm` is
 deselected, an earlier cache still reports `SURFACE_OBSERVED`, and the runtime
 would load it too.
 
-Each invocation starts one bounded child process, opens declared files, resolves
-a small fixed symbol group, and reads compile-time llama.cpp/LiteRT ABI markers.
-Stable Diffusion checks symbols only. No engine, model, device enumeration, GPU
-probe or inference is started; native constructors can still run when a library
-opens. Raw child output and loader errors are discarded. Only fixed result codes
-and remediation text reach either renderer. The child runs no hook, network or
-shell command; the outer `dart run` build hook can still prepare assets before
-main. The source helper ships with the package; compiled executables, Flutter
-SPM/in-process assets and app/device/browser validation are outside this check.
+Each runtime opens in its own bounded process. The process checks selected
+symbols, compile-time identities and ABI markers, and runs the applicable
+x64 CPU preflight before opening the image runtime. Native constructors can
+run at load time. The check starts no engine, GPU/device probe, model or
+inference. It runs no shell command, hook or network request. The outer
+`dart run` can still prepare assets before the check starts.
 
-The coordinator starts one 30-second budget at entry, covering metadata,
-manifest processing, child startup/work, pipe drains and IPC results. Forced
-termination, reaping and cleanup have one additional three-second reserve.
+`doctor --check` gives each runtime 15 seconds, plus a three-second termination
+and cleanup reserve. On macOS and Linux, Ctrl-C or SIGTERM delivered to the
+doctor process stops the active child and removes its private diagnostic
+files. Windows uses the per-runtime timeout for cleanup. `doctor_native` gives
+its one runtime 30 seconds with
+the same reserve. A crashed or timed-out process is reported separately
+from the other runtimes.
 Manifest content is read inside the timed child, so a concurrent replacement
 cannot strand a parent file open. Non-regular files and manifest/IPC symlinks
 are refused before opening. Parent IPC reads happen only after confirmed child
@@ -174,22 +212,31 @@ local filesystem operations; it does not promise interruption of arbitrary
 kernel/network-filesystem stalls or protection against hostile same-user path
 replacement. This is not a sandbox for malicious native code.
 
-`SURFACE_OBSERVED` means the declared files opened and the selected symbols/ABI
+`OK` in text and `SURFACE_OBSERVED` in the check JSON mean the declared files opened and the selected symbols/ABI
 markers were observed in that child. It does not prove all bindings, production
 loader resolution, a loaded owner release, usable hardware or model execution.
-Windows direct file loading can differ from production's sibling-DLL search;
-its failure is not proof the backend is unavailable. `production_loader`,
-`emitted_app_libraries`, GPU, model and inference remain unchecked, and
-`loaded_release` remains unknown. Native Windows/Linux execution is not
-qualified by the macOS artifact checks.
+On Windows the child preloads declared app-local dependencies in import
+order. For llama.cpp this includes the x64 OpenMP DLL (`vcomp140.dll`) before
+`ggml-base.dll`, and `llama.dll` before the wrapper's `llama-common.dll` and
+`mtmd.dll` dependencies. The check inventories ggml backend modules without
+opening them, so a llama.cpp core failure does not implicate the Vulkan loader.
+The image runtime checks for the Vulkan loader if opening
+`stable-diffusion.dll` returns Windows error 126. Its advice is conditional
+because the CPU and Vulkan builds share that filename.
 
-`ASSET_NOT_DECLARED` means this local descriptor has no selected runtime and,
-for macOS LiteRT-LM, the build hook cache holds no complete runtime either; check
-the intended build selection. Missing/invalid descriptors, missing files,
-loader failures, missing symbols, unknown ABI markers, child failures and
-timeouts have separate fixed codes. A timeout or child failure has no hardware
-diagnosis. Exit 0 means a report was produced, including a failed check; exit 1
-means no report and exit 64 means invalid arguments. Use the codes for automation.
-The default `doctor` and `collectLlamaRuntimeSetupReport()` continue to load no
-native library and spawn no process. Broader diagnostics remain in
+`production_loader`, `emitted_app_libraries`, GPU, model and inference remain
+unchecked, and `loaded_release` remains unknown.
+
+`ASSET_NOT_DECLARED` means the local descriptor and applicable hook cache have
+no target. The report distinguishes configuration and file failures, loader
+failures, missing symbols, rejected identities, child failures and timeouts.
+Recognised loader reasons may identify a missing dependency (see [Linux prerequisites](./linux-prerequisites) for libgomp), incompatible
+binary, C/C++ library version, permissions, or macOS signing policy.
+`LOADER_FAILED` indicates an unrecognised reason. The report omits loader
+messages, child output and paths, and exposes only fixed loader facts such
+as an OS error number or an allowlisted dependency name. Full app loader
+errors can contain private paths. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
+
+The default `doctor` report and `collectLlamaRuntimeSetupReport()` remain
+metadata-only. Broader diagnostics remain in
 [#124](https://github.com/leehack/llamadart/issues/124).

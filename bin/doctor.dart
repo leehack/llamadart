@@ -1,37 +1,105 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/src/core/diagnostics/runtime_setup_report.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/platform/io/doctor_check_text.dart';
+import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 
 const String _usage = '''
 Usage: dart run llamadart:doctor [--json]
+       dart run llamadart:doctor --check [--runtime <llama_cpp|litert_lm|stable_diffusion>] [--json]
        dart run llamadart:doctor --help
 
 Produces a model-free desktop setup report (macOS, Linux, Windows).
-Exit 0 means a report was produced, not that a native runtime was verified.
-The collector initializes no native libraries and uses no network or commands.
+The default report initializes no native libraries and starts no commands.
+With --check, each runtime is loaded in a separate process without GPU,
+device, model or inference probes.
 Before main, dart run's build hook can prepare/download assets or fail.
 Web/mobile and Flutter app/device/browser validation are outside this scope.
-Exit codes: 0 report/help, 1 report unavailable, 64 invalid arguments.''';
+Exit codes: 0 report/help, 1 report unavailable, 2 check failed, 64 invalid arguments.''';
 
 Future<void> main(List<String> arguments) async {
-  if (arguments.length > 1 ||
-      (arguments.isNotEmpty &&
-          !const {'--json', '--help', '-h'}.contains(arguments.single))) {
-    stderr.writeln('doctor: invalid arguments. Use --help.');
-    exitCode = 64;
-    return;
-  }
-  if (arguments.isNotEmpty && arguments.single != '--json') {
+  if (arguments.length == 1 &&
+      const {'--help', '-h'}.contains(arguments.single)) {
     stdout.writeln(_usage);
     return;
   }
+  void invalid() {
+    stderr.writeln('doctor: invalid arguments. Use --help.');
+    exitCode = 64;
+  }
+
+  final flags = <String>{};
+  String? runtime;
+  for (var i = 0; i < arguments.length; i++) {
+    final flag = arguments[i];
+    if (!const {'--json', '--check', '--runtime'}.contains(flag) ||
+        !flags.add(flag)) {
+      invalid();
+      return;
+    }
+    if (flag == '--runtime') {
+      if (++i == arguments.length ||
+          !nativeDiagnosticRuntimes.contains(arguments[i])) {
+        invalid();
+        return;
+      }
+      runtime = arguments[i];
+    }
+  }
+  final check = flags.contains('--check');
+  final json = flags.contains('--json');
+  if (runtime != null && !check) {
+    invalid();
+    return;
+  }
+  final interrupt = Completer<void>();
+  final signals = <StreamSubscription<ProcessSignal>>[];
+  ProcessSignal? interruptedBy;
+  if (check && (Platform.isMacOS || Platform.isLinux)) {
+    for (final signal in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+      signals.add(
+        signal.watch().listen((signal) {
+          if (interrupt.isCompleted) return;
+          interruptedBy = signal;
+          interrupt.complete();
+        }),
+      );
+    }
+  }
   try {
     final report = await collectLlamaRuntimeSetupReport();
-    stdout.writeln(
-      arguments.isNotEmpty ? jsonEncode(report.toJson()) : report.toText(),
-    );
+    if (check) {
+      final checks = await runAllNativeDiagnostics(
+        runtime: runtime,
+        cancellation: signals.isEmpty ? null : interrupt,
+      );
+      if (interruptedBy != null) throw const NativeDiagnosticInterrupted();
+      stdout.writeln(
+        json
+            ? jsonEncode(doctorCheckJsonReport(report, checks))
+            : doctorCheckTextReport(
+                report,
+                checks,
+                explicitRuntime: runtime != null,
+              ),
+      );
+      exitCode =
+          doctorCheckHasFailures(
+            report,
+            checks,
+            explicitRuntime: runtime != null,
+          )
+          ? 2
+          : 0;
+    } else {
+      stdout.writeln(json ? jsonEncode(report.toJson()) : report.toText());
+    }
+  } on NativeDiagnosticInterrupted {
+    stderr.writeln('doctor: check interrupted.');
+    exitCode = interruptedBy == ProcessSignal.sigint ? 130 : 143;
   } on LlamaUnsupportedException {
     stderr.writeln(
       'doctor: report unavailable. Run on macOS, Linux or Windows desktop; '
@@ -42,5 +110,9 @@ Future<void> main(List<String> arguments) async {
     // Raw failures can contain local paths or environment values.
     stderr.writeln('doctor: report unavailable. Retry on a supported desktop.');
     exitCode = 1;
+  } finally {
+    for (final signal in signals) {
+      await signal.cancel();
+    }
   }
 }

@@ -49,10 +49,10 @@ metadata. The draft GGUF has incompatible metadata; see
 
 ## Native library won't load
 
-For a model-free check of a locally declared artifact, run
-`dart run llamadart:doctor_native --runtime llama_cpp --json` (or select
-`litert_lm` / `stable_diffusion`). The isolated child reports fixed loader,
-symbol and ABI-marker outcomes without exposing native output or local paths.
+Run `dart run llamadart:doctor --check` for a model-free native load check.
+Use `--runtime llama_cpp`, `--runtime litert_lm` or `--runtime stable_diffusion`
+to check just one runtime. The isolated check reports fixed loader, symbol and
+ABI outcomes without exposing native output or local paths.
 It does not validate the production loader, GPU or inference. A failed direct
 file open can differ from an app's dependency resolution; follow the fixed hint
 and check the [scope](../platforms/diagnose-setup#isolated-native-check)

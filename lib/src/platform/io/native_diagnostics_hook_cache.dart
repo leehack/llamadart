@@ -41,11 +41,16 @@ NativeDiagnosticTarget? nativeDiagnosticLiteRtLmHookCacheTarget(
   final primary = liteRtLmPrimaryLibraryForAbi(Abi.macosArm64)!;
   String file(String name) =>
       path.normalize(path.join(directory.absolute.path, name));
-  return NativeDiagnosticTarget(file(primary), file(primary), [
+  final files = {
     for (final library in liteRtLmMacOsRequiredLibrariesForAbi(
       Abi.macosArm64,
       cApiV1: true,
     ))
-      if (library != primary) file(library),
-  ]);
+      'litert_lm_${path.basenameWithoutExtension(library)}': file(library),
+  };
+  final primaryFile = file(primary);
+  return NativeDiagnosticTarget(primaryFile, primaryFile, [
+    for (final candidate in files.values)
+      if (candidate != primaryFile) candidate,
+  ], files: files);
 }

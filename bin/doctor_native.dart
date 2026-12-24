@@ -10,7 +10,7 @@ Usage: dart run llamadart:doctor_native --runtime <llama_cpp|litert_lm|stable_di
 
 Opt-in desktop Dart source check of one locally declared native artifact, or,
 for undeclared macOS LiteRT-LM, the runtime the build hook keeps in its cache.
-Loads files in an isolated process; checks selected symbols/static ABI markers.
+Loads files in an isolated process; checks selected symbols and build identity.
 No engine, model, GPU/device probe or inference is started. Native constructors
 can run when libraries open. Production app loading and loaded release identity
 remain unchecked. The default doctor and public setup collector do not load runtimes.

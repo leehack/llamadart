@@ -274,9 +274,10 @@ const Map<String, Exemption> suiteExemptions = {
     gate: null,
   ),
   'test/integration/native_diagnostics_test.dart': (
-    reason: 'Copies lib and bin, which hold no Markdown, into a temp package.',
+    reason:
+        'Copies lib and bin and checks that private temporary IPC is removed.',
     evidence: {
-      'test/integration/native_diagnostics_test.dart': 'listSync @3bb4098a',
+      'test/integration/native_diagnostics_test.dart': 'listSync @a55683c6',
     },
     gate: 'local-only',
   ),
@@ -416,7 +417,7 @@ const Map<String, Exemption> suiteExemptions = {
     reason: 'Asserts a private temp directory is empty.',
     evidence: {
       'test/unit/platform/io/native_diagnostics_test.dart':
-          'listSync @2e311af3',
+          'listSync @a24391dc',
     },
     gate: null,
   ),
