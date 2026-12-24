@@ -58,6 +58,10 @@ SENSITIVE_KEY = re.compile(
     r"(?:.*token|.*password|.*secret|.*authorization|.*apikey|.*signature|"
     r"credential|cookie|setcookie|sig|xamz.*|xgoog.*)"
 )
+MODEL_TOKEN_KEYS = {"eos_token", "gemma4_eos_token", "qwen3_eos_token", "bias_token"} | {
+    f"tokenizer.ggml.{name}_token"
+    for name in ("add_bos", "add_eos", "add_sep", "bos", "eos")
+}
 SECRET_TEXT = re.compile(
     r"""\b(?:bearer|basic)\s+\S+|\b(?:[\w-]*(?:token|password|secret|authorization|"""
     r"""api[_-]?key|signature)|sig|x-amz-[\w-]+|x-goog-[\w-]+)["']?\s*[:=]|"""
@@ -88,7 +92,8 @@ def redact(text):
 
 
 def sensitive_key(key):
-    return SENSITIVE_KEY.fullmatch(re.sub(r"[^a-z0-9]", "", key.lower())) is not None
+    normalized = re.sub(r"[^a-z0-9]", "", key.lower())
+    return key not in MODEL_TOKEN_KEYS and SENSITIVE_KEY.fullmatch(normalized) is not None
 
 
 def redact_json(data):
@@ -103,7 +108,12 @@ def redact_json(data):
         ]
     if isinstance(data, dict):
         return {
-            redact(key): "[redacted]" if sensitive_key(key) else redact_json(value)
+            redact(key): (
+                "gpu_unavailable:redacted_runtime_note"
+                if key == "llamadart.webgpu.runtime_notes"
+                and isinstance(value, str) and FAILURE.search(value)
+                else "[redacted]" if sensitive_key(key) else redact_json(value)
+            )
             for key, value in data.items()
         }
     return data

@@ -209,6 +209,25 @@ void main() {
     );
   });
 
+  test('a late probe detach cannot contribute to the recovery load', () {
+    final run = chat();
+    final phase = run.events.singleWhere(
+      (event) => event['type'] == 'load_start',
+    );
+    final index = run.lines.indexOf(eventFrame(phase));
+    run.lines.insertAll(index, [
+      'WEB_WORKER_OPENED B4 $_bridge',
+      bridge('B4', _adapter),
+    ]);
+    run.lines.add('WEB_WORKER_CLOSED B4 $_bridge');
+    expect(run.grade(run.log)['verified'], isTrue);
+    run.lines.insert(index + 3, bridge('B4', _buffer));
+    expect(
+      run.grade(run.log)['reason'],
+      contains('Missing-model probe produced'),
+    );
+  });
+
   test('rejects a case digest that contradicts the journal', () {
     final run = decision();
     final log = run.log;

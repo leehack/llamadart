@@ -2032,7 +2032,7 @@ class ValidationRunner {
           errorType = error.runtimeType.toString();
         }
         await _checked(() => engine.unload());
-        if (engine.isWeb && profile.backend == 'webgpu') {
+        if (engine.isWeb && profile.backend == 'webgpu' && errorType != null) {
           await emit({
             'type': 'load_start',
             'case_id': id,

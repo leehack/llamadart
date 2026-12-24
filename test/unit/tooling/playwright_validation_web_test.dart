@@ -120,8 +120,15 @@ for data in [
 ]:
     cleaned = encode(redact_json(data))
     assert secret not in cleaned and "example-private" not in cleaned
-clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": ["Hello", " world"]}
+clean = {"case_id": "C01.load", "elapsed_ms": 123.5, "tokens": ["Hello", " world"],
+         "eos_token": "<|end|>", "gemma4_eos_token": "<|end|>",
+         "qwen3_eos_token": "<|end|>", "bias_token": 2296,
+         "diagnostics": {"tokenizer.ggml.eos_token": "2296"}}
 assert encode(redact_json(clean)) == encode(clean)
+note = "llamadart.webgpu.runtime_notes"
+assert redact_json({note: "gpu_unavailable: https://example.test/model?sig=" + secret}) == {
+    note: "gpu_unavailable:redacted_runtime_note",
+}
 
 bounded = Capture(origin, 80)
 bounded.frame("worker", "B1", "log", path, "load_tensors: offloaded 2/25 layers to GPU")

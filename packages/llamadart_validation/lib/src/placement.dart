@@ -1379,8 +1379,7 @@ Map<String, dynamic> _inspectWebGpu(
         case 'load_start':
           if (caseId != _webRecovery ||
               activeCase != caseId ||
-              recoveryStarted ||
-              activeWorkers.containsKey(recoveryProbe)) {
+              recoveryStarted) {
             return reject(
               'WebGPU recovery did not finish its missing-model probe',
             );
@@ -1418,8 +1417,11 @@ Map<String, dynamic> _inspectWebGpu(
     }
     if (!inRun || activeCase == null) continue;
     if (id == recoveryProbe &&
-        isPlacement &&
-        !message.startsWith('ggml_webgpu: adapter_info:')) {
+        (isPlacement || message.contains('CPU compute buffer size')) &&
+        (recoveryStarted ||
+            !message.startsWith('ggml_webgpu: adapter_info:'))) {
+      // Chrome can deliver the probe's detach after the successful load.
+      // The rejected attempt can only report adapter discovery before retry.
       return reject('Missing-model probe produced WebGPU placement evidence');
     }
     final adapter = _webAdapter.firstMatch(message);

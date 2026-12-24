@@ -826,9 +826,12 @@ the browser run and case windows to the journal and checks hardware adapter,
 device, positive tensor offload and compute allocation on the bundle's
 bridge worker for every required load. It records the offloaded and total
 layer counts. Decision runs also require four GPU decision-head reservations
-and matching head diagnostics. A normal worker close can occur between
-loads. Missing records, capture errors, truncation, software adapters and CPU
-fallback leave placement unverified. An interactive **Export JSONL** download
+and matching head diagnostics. Each successful load has one bridge worker
+that stays open through its case end. The recovery case marks the successful
+load separately from the preceding missing-model probe, which may report
+adapter discovery before the retry. Missing records, capture errors,
+truncation, software adapters and CPU fallback leave placement unverified.
+An interactive **Export JSONL** download
 contains the journal. The host-side console capture supplies WebGPU evidence.
 It records only parsed placement fields and journal event digests and counts
 other messages without retaining their text.
