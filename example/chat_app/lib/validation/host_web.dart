@@ -114,7 +114,7 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
   Future<void> emit(Map<String, dynamic> event) async {
     final line = jsonEncode(event);
     _lines.add(line);
-    if (line.length <= 32768) {
+    if (event['type'] != 'manifest' || line.length <= 32768) {
       web.console.log('LLAMADART_VALIDATION $line'.toJS);
     }
   }

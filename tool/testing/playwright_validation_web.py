@@ -13,8 +13,8 @@ LIMIT = 8 * 1024 * 1024
 EVENT = "LLAMADART_VALIDATION "
 URL = re.compile(r"""https?://[^\s<>"'\x60]+""", re.IGNORECASE)
 FILE_URL = re.compile(r"""file://[^\s<>"'\x60]+""", re.IGNORECASE)
+AUTH_SCHEME = re.compile(r"""\b(?:bearer|basic)\s+[^\s"'<>;,]+""", re.IGNORECASE)
 CREDENTIAL = re.compile(
-    r"""\b(?:bearer|basic)\s+[^\s"'<>;,]+|"""
     r"""\b(?:api[_-]?key|access[_-]?token|token|password|secret|authorization)"""
     r"""["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s"'<>;,]+)""",
     re.IGNORECASE,
@@ -51,6 +51,7 @@ def redact(text):
     text = SIGNED_CONTINUATION.sub(r"\1 [continuation redacted]", text)
     text = URL.sub(safe_url, text)
     text = FILE_URL.sub("[file URL redacted]", text)
+    text = AUTH_SCHEME.sub("[credential redacted]", text)
     text = CREDENTIAL.sub("[credential redacted]", text)
     text = TOKEN.sub("[token redacted]", text)
     text = HOST_PATH.sub("[path redacted]", text)

@@ -1,12 +1,51 @@
 @TestOn('browser')
 library;
 
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_chat_example/validation/host.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 
 void main() {
+  test('publishes run boundaries and a complete journal snapshot', () async {
+    final console = globalContext.getProperty<JSObject>('console'.toJS);
+    final log = console.getProperty<JSFunction>('log'.toJS);
+    final messages = <String>[];
+    console.setProperty(
+      'log'.toJS,
+      ((JSString value) {
+        messages.add(value.toDart);
+      }).toJS,
+    );
+    addTearDown(() => console.setProperty('log'.toJS, log));
+    final host = createValidationHost();
+    final journal = host as ValidationJournalExport;
+    Object? snapshot() => globalContext
+        .getProperty<JSObject>('__llamadartValidationLastRun'.toJS)
+        .dartify();
+
+    await host.start('app-123');
+    expect(journal.hasJournal, isFalse);
+    expect(snapshot(), {'runId': 'app-123', 'finished': false, 'journal': ''});
+    await host.emit({'type': 'run_end', 'sequence': 0, 'cancelled': false});
+    await host.finish();
+    const event = '{"type":"run_end","sequence":0,"cancelled":false}';
+    expect(journal.hasJournal, isTrue);
+    expect(snapshot(), {
+      'runId': 'app-123',
+      'finished': true,
+      'journal': event,
+    });
+    expect(messages, [
+      'LLAMADART_VALIDATION_RUN_START app-123',
+      'LLAMADART_VALIDATION $event',
+      'LLAMADART_VALIDATION_RUN_END app-123',
+    ]);
+  });
+
   test('the Web host rejects decision profiles off WebGPU before any '
       'download', () async {
     for (final backend in ['cpu', 'metal']) {

@@ -40,7 +40,7 @@ final class Scenario {
         'case_id': id,
         'sequence': 2 * index + 1,
         'status': 'PASS',
-        'diagnostics': {'backend_name': 'WebGPU, CPU'},
+        'diagnostics': <String, dynamic>{'backend_name': 'WebGPU, CPU'},
         if (id == 'D01.head' || id == 'D03.logits') 'device_name': _head,
         if (id == 'D06.reload') ...{
           'head_reload': {'device_name': _head},
