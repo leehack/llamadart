@@ -1794,14 +1794,15 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only; headed Chrome WebGPU',
     covers:
-        'Encoded images, image history, cancellation and decode-error reuse, '
-        'and typed refusals for text-only bundles and old runtimes',
+        'Encoded image, audio and mixed turns, media history, cancellation, '
+        'decode-error reuse, disposal and typed load refusals',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-media --model-path <vision-model.litertlm> --backend gpu',
     useWhen:
-        'LiteRT-LM WebGPU image admission or serialization changes. Run the '
-        'load controls with --expect text-only, --expect old-runtime (0.18.0) '
-        'and --expect old-runtime-0.20.0.',
+        'LiteRT-LM WebGPU media admission or serialization changes. For audio, '
+        'pass --audio-path with a WAV saying "The secret word is pineapple" '
+        'and matching .mp3 and .flac siblings. Run --expect controls for '
+        'text-only bundles, 0.18.0, 0.20.0 and CPU-only audio.',
   ),
   TestMatrixRow(
     id: 'litert-lm-web-speculative',

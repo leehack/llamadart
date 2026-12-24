@@ -1956,6 +1956,7 @@ class LiteRtLmModelParams extends ModelParams {
     int? maxProgramCacheBytes,
     this.retryUnfinishedNpuAttempt = false,
     this.enableVision = false,
+    this.enableAudio = false,
     this.maxNumImages,
     this.maxVisionTokensPerImage,
   }) : super(
@@ -1972,6 +1973,7 @@ class LiteRtLmModelParams extends ModelParams {
     super.other,
     this.retryUnfinishedNpuAttempt,
     this.enableVision,
+    this.enableAudio,
     this.maxNumImages,
     this.maxVisionTokensPerImage,
   ) : super._copy();
@@ -1983,6 +1985,13 @@ class LiteRtLmModelParams extends ModelParams {
   /// the resolved WebGPU vision encoder. Native LiteRT-LM manages its bundle's
   /// encoders.
   final bool enableVision;
+
+  /// Enables encoded user audio input on LiteRT-LM WebGPU with a compatible
+  /// bundle, `@litert-lm/core@0.21.0` or later and `withTextHistory()`.
+  ///
+  /// Defaults to false. The loaded runtime must resolve a WebGPU audio
+  /// encoder. Native LiteRT-LM manages its bundle's encoders.
+  final bool enableAudio;
 
   /// Image capacity reserved by the LiteRT-LM WebGPU executor.
   ///
@@ -2061,6 +2070,7 @@ class LiteRtLmModelParams extends ModelParams {
   LiteRtLmModelParams copyWith({
     bool? retryUnfinishedNpuAttempt,
     bool? enableVision,
+    bool? enableAudio,
     int? maxNumImages,
     bool clearMaxNumImages = false,
     int? maxVisionTokensPerImage,
@@ -2299,6 +2309,7 @@ class LiteRtLmModelParams extends ModelParams {
       ),
       retryUnfinishedNpuAttempt ?? this.retryUnfinishedNpuAttempt,
       enableVision ?? this.enableVision,
+      enableAudio ?? this.enableAudio,
       clearMaxNumImages ? null : maxNumImages ?? this.maxNumImages,
       clearMaxVisionTokensPerImage
           ? null

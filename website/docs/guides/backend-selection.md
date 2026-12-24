@@ -434,7 +434,8 @@ of thumb:
 
 - Pick the runtime by model format first: GGUF runs on llama.cpp, `.litertlm`
   bundles on LiteRT-LM. Only llama.cpp offers GBNF grammars, LoRA adapters, and
-  state persistence. LiteRT-LM WebGPU supports [opt-in user images](./multimodal#litert-lm-webgpu-images).
+  state persistence. LiteRT-LM WebGPU supports opt-in user
+  [images](./multimodal#litert-lm-webgpu-images) and [audio](./multimodal#litert-lm-webgpu-audio).
 - Tokenization APIs work on llama.cpp and native LiteRT-LM, not on LiteRT-LM
   web.
 - On the web, GGUF URLs use the llama.cpp WebGPU/CPU bridge and web-compatible
@@ -521,9 +522,11 @@ With either text-history factory, set `LiteRtLmModelParams(enableVision: true)`
 to send encoded user images on WebGPU. This needs `@litert-lm/core@0.21.0`
 or later and a bundle with a WebGPU vision encoder. See
 [LiteRT-LM WebGPU images](./multimodal#litert-lm-webgpu-images).
+Set `LiteRtLmModelParams(enableAudio: true)` to opt into
+[WebGPU audio](./multimodal#litert-lm-webgpu-audio) with an audio-capable bundle.
 
 LiteRT-LM Web rejects `ToolChoice.required`, `parallelToolCalls`, tool-result
-`content`, audio, video and user/system thinking parts, a final
+`content`, video and user/system thinking parts, a final
 assistant/system message, custom templates (including an empty override),
 template kwargs, explicit template clocks and native-only `liteRtLm*` controls.
 The text-history factories support [turning off thinking](./generation-and-streaming#turn-off-thinking-on-litert-lm-web)

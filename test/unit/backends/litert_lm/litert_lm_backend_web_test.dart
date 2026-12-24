@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:typed_data';
+import 'dart:typed_data' as typed_data;
 
 import 'package:llamadart/llamadart.dart' as api;
 import 'package:llamadart/backend.dart' as spi;
@@ -182,7 +182,9 @@ void main() {
       'maxNumImages': 2,
       'maxVisionTokensPerImage': 70,
     };
-    final image = LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3]));
+    final image = LlamaImageContent(
+      bytes: typed_data.Uint8List.fromList([1, 2, 3]),
+    );
     final turn = LlamaChatMessage.withContent(
       role: LlamaChatRole.user,
       content: [const LlamaTextContent('Which color?'), image],
@@ -467,7 +469,7 @@ void main() {
         engine.create([
           LlamaChatMessage.withContent(
             role: LlamaChatRole.user,
-            content: [LlamaImageContent(bytes: Uint8List(0))],
+            content: [LlamaImageContent(bytes: typed_data.Uint8List(0))],
           ),
         ]),
         emitsError(isA<LlamaArgumentException>()),
@@ -583,6 +585,318 @@ void main() {
         );
       },
     );
+  });
+
+  group('Web audio', () {
+    const model = 'model.litertlm';
+    const audioParams = LiteRtLmModelParams(enableAudio: true);
+    final audio = LlamaAudioContent(
+      bytes: typed_data.Uint8List.fromList([1, 2, 3]),
+    );
+    final image = LlamaImageContent(
+      bytes: typed_data.Uint8List.fromList([4, 5]),
+    );
+    const audioSettings = {'backend': 1, 'audioBackend': 3, 'maxNumImages': 4};
+    Matcher unsupported(String text) => isA<LlamaUnsupportedException>().having(
+      (error) => error.message,
+      'message',
+      contains(text),
+    );
+
+    setUp(() {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.adapter));
+      globalContext.setProperty('LiteRtLmBackendEnum'.toJS, {'GPU': 3}.jsify());
+    });
+
+    for (final mixed in [false, true]) {
+      test(
+        'reports and serializes audio turns and history (mixed=$mixed)',
+        () async {
+          final sent = <JSAny>[];
+          final prefaces = <String>[];
+          _installFakeEngine(
+            chunks: [_messageChunk('Pineapple')],
+            textHistory: true,
+            configExport: 'fillWasmEngineSettingsFromEngineConfig',
+            resolvedSettings: (_) =>
+                {
+                      ...audioSettings,
+                      if (mixed) ...{
+                        'visionBackend': 3,
+                        'visionActivationDataType': 1,
+                      },
+                    }.jsify()!
+                    as JSObject,
+            onCreate: (settings) {
+              expect(
+                settings.getProperty<JSNumber>('audioBackend'.toJS).toDartInt,
+                3,
+              );
+              expect(settings.has('visionBackend'), mixed);
+              expect(settings.has('maxNumImages'), isFalse);
+            },
+            onMessage: sent.add,
+            onCreateConversation: (config) {
+              final preface = config.getProperty<JSAny?>('preface'.toJS);
+              if (preface != null) {
+                prefaces.add(
+                  globalContext
+                      .getProperty<JSObject>('JSON'.toJS)
+                      .callMethod<JSString>('stringify'.toJS, preface)
+                      .toDart,
+                );
+              }
+            },
+          );
+          final engine = LlamaEngine(
+            mixed
+                ? spi.LlamaBackend.withTextHistory()
+                : LiteRtLmBackend.withTextHistory(),
+          );
+          addTearDown(engine.dispose);
+          await engine.loadModel(
+            model,
+            modelParams: audioParams.copyWith(enableVision: mixed),
+          );
+          expect(await engine.supportsVision, mixed);
+          expect(await engine.supportsAudio, isTrue);
+          expect((await engine.capabilities).supportsAudio, isTrue);
+          expect(
+            await engine.getMetadata(),
+            containsPair('llamadart.litert_lm_web.audio', 'true'),
+          );
+          final session = api.ChatSession(engine);
+          await session.create([
+            audio,
+            const LlamaTextContent('What words did you hear?'),
+            if (mixed) image,
+          ]).drain<void>();
+          final sentParts = (sent.single as JSObject)
+              .getProperty<JSArray<JSObject>>('content'.toJS)
+              .toDart;
+          expect(
+            sentParts.map(
+              (part) => part.getProperty<JSString>('type'.toJS).toDart,
+            ),
+            ['audio', 'text', if (mixed) 'image'],
+          );
+          final bytes = sentParts.first.getProperty<JSAny>('data'.toJS);
+          expect(bytes.isA<JSUint8Array>(), isTrue);
+          expect((bytes as JSUint8Array).toDart, [1, 2, 3]);
+          await session.create(const [
+            LlamaTextContent('Say it again.'),
+          ]).drain<void>();
+          final preface = jsonDecode(prefaces.single) as Map<String, dynamic>;
+          expect(preface['messages'][0], {
+            'role': 'user',
+            'content': [
+              {'type': 'audio', 'blob': 'AQID'},
+              {'type': 'text', 'text': 'What words did you hear?'},
+              if (mixed) {'type': 'image', 'blob': 'BAU='},
+            ],
+          });
+          await engine.unloadModel();
+          expect(await engine.supportsAudio, isFalse);
+        },
+      );
+    }
+
+    for (final (name, settings) in <(String, Map<String, Object?>?)>[
+      ('0.18.0 engine', {'backend': 1}),
+      (
+        '0.20.0 nested executor',
+        {
+          'audioBackend': 3,
+          'mainExecutorSettings': {'maxNumImages': 4},
+        },
+      ),
+      ('preload that echoes the audio option', null),
+      ('text-only bundle', {'maxNumImages': 4}),
+      ('CPU encoder', {...audioSettings, 'audioBackend': 2}),
+    ]) {
+      test('refuses $name and closes its engine', () async {
+        var closed = 0;
+        _installFakeEngine(
+          chunks: [],
+          textHistory: true,
+          resolvedSettings: (config) => settings == null
+              ? globalContext
+                    .getProperty<JSObject>('Object'.toJS)
+                    .callMethod<JSObject>('assign'.toJS, JSObject(), config)
+              : settings.jsify()! as JSObject,
+          onEngineDelete: () => closed++,
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, audioParams),
+          throwsA(unsupported('WebGPU audio encoder')),
+        );
+        expect(backend.isReady, isFalse);
+        expect(closed, 1);
+      });
+    }
+
+    test(
+      'refuses audio without runtime text history and closes its engine',
+      () async {
+        var closed = 0;
+        _installFakeEngine(
+          chunks: [],
+          resolvedSettings: (_) => audioSettings.jsify()! as JSObject,
+          onEngineDelete: () => closed++,
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, audioParams),
+          throwsA(unsupported('WebGPU audio encoder')),
+        );
+        expect(backend.isReady, isFalse);
+        expect(closed, 1);
+      },
+    );
+
+    test('maps an old audio streaming error to a typed refusal', () async {
+      _installFakeEngine(
+        chunks: [],
+        onCreate: (_) => throw StateError(
+          'Streaming kTfLiteAudioEncoderHw models is not supported yet.',
+        ),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      await expectLater(
+        backend.modelLoad(model, audioParams),
+        throwsA(unsupported('WebGPU audio encoder')),
+      );
+      expect(backend.isReady, isFalse);
+    });
+
+    test('maps a CPU-only audio constraint into a typed refusal', () async {
+      _installFakeEngine(
+        chunks: [],
+        onCreate: (_) => throw StateError(
+          'Audio backend constraint mismatch. Model requires one of [cpu] but Audio backend is GPU',
+        ),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      await expectLater(
+        backend.modelLoad(model, audioParams),
+        throwsA(unsupported('WebGPU audio encoder')),
+      );
+      expect(backend.isReady, isFalse);
+    });
+
+    test(
+      'refuses CPU, legacy and MTP before creating an audio engine',
+      () async {
+        var created = 0;
+        _installFakeEngine(chunks: [], onCreate: (_) => created++);
+        final backend = LiteRtLmBackend.withTextHistory();
+        final legacy = LiteRtLmBackend();
+        addTearDown(backend.dispose);
+        addTearDown(legacy.dispose);
+        await expectLater(
+          backend.modelLoad(
+            model,
+            audioParams.copyWith(device: ComputeDevice.cpu),
+          ),
+          throwsA(unsupported('Web CPU')),
+        );
+        await expectLater(
+          backend.modelLoad(model, audioParams.copyWith(loadMtp: true)),
+          throwsA(unsupported('loadMtp')),
+        );
+        await expectLater(
+          legacy.modelLoad(model, audioParams),
+          throwsA(unsupported('withTextHistory')),
+        );
+        final restoreGpu = fakeNavigatorGpu(FakeWebGpu.noAdapter);
+        try {
+          await expectLater(
+            backend.modelLoad(model, audioParams),
+            throwsA(unsupported('adapter')),
+          );
+        } finally {
+          restoreGpu();
+        }
+        addTearDown(fakeNavigatorGpu(FakeWebGpu.adapter));
+        globalContext.delete('LiteRtLmBackendEnum'.toJS);
+        await expectLater(
+          backend.modelLoad(model, audioParams),
+          throwsA(unsupported('LiteRtLmBackendEnum')),
+        );
+        expect(created, 0);
+      },
+    );
+
+    test('checks audio inputs and rolls back a failed audio turn', () async {
+      var failNext = false;
+      var deleted = 0;
+      _installFakeEngine(
+        chunks: [_messageChunk('Pineapple')],
+        textHistory: true,
+        resolvedSettings: (_) => audioSettings.jsify()! as JSObject,
+        onMessage: (_) {
+          if (failNext) {
+            failNext = false;
+            throw StateError('Failed to decode audio');
+          }
+        },
+        onConversationDelete: () => deleted++,
+      );
+      final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+      addTearDown(engine.dispose);
+      await engine.loadModel(model, modelParams: audioParams);
+      final session = api.ChatSession(engine);
+      for (final part in [
+        const LlamaAudioContent(path: 'speech.wav'),
+        LlamaAudioContent(samples: typed_data.Float32List.fromList([0])),
+        image,
+      ]) {
+        await expectLater(
+          session.create([part]),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+      }
+      await expectLater(
+        session.create([LlamaAudioContent(bytes: typed_data.Uint8List(0))]),
+        emitsError(isA<LlamaArgumentException>()),
+      );
+      for (final role in [
+        LlamaChatRole.system,
+        LlamaChatRole.assistant,
+        LlamaChatRole.tool,
+      ]) {
+        await expectLater(
+          engine.create([
+            LlamaChatMessage.withContent(role: role, content: [audio]),
+            const LlamaChatMessage.fromText(
+              role: LlamaChatRole.user,
+              text: 'Hi',
+            ),
+          ]),
+          emitsError(isA<LlamaUnsupportedException>()),
+        );
+      }
+      await expectLater(
+        engine.generate('Hi', parts: [audio]),
+        emitsError(isA<LlamaUnsupportedException>()),
+      );
+      final before = deleted;
+      await session.create([audio]).drain<void>();
+      final history = session.history;
+      failNext = true;
+      await expectLater(
+        session.create([audio]),
+        emitsError(isA<LlamaInferenceException>()),
+      );
+      expect(session.history, history);
+      await session.create([audio]).drain<void>();
+      expect(deleted, before + 3);
+    });
   });
 
   group('chat thinking controls', () {

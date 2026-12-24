@@ -160,10 +160,11 @@ speculative strategies before offering them.
     `cancelToken`, `resume: false`, custom `maxRetries`) throw
     `LlamaUnsupportedException`.
   - Media file paths are native-only; on web pass browser file bytes or URLs.
-  - LiteRT-LM WebGPU accepts encoded user image bytes with
-    `LiteRtLmModelParams(enableVision: true)`, a vision-capable bundle,
-    `@litert-lm/core@0.21.0` or later and either text-history factory. Check
-    `await engine.supportsVision` after load.
+  - LiteRT-LM WebGPU accepts encoded user images and WAV, MP3 or FLAC audio
+    with `LiteRtLmModelParams(enableVision: true, enableAudio: true)` for
+    the corresponding encoders, a compatible bundle, `@litert-lm/core@0.21.0`
+    or later and either text-history factory. Check `supportsVision` and
+    `supportsAudio` after load. CPU-only audio bundles refuse the opt-in.
 - `LlamaAudioContent` is generic audio routed through generation, not a
   transcript API. For transcription use `SpeechToTextEngine.load` or
   `SpeechToTextEngine.attach` with a model adapter, such as

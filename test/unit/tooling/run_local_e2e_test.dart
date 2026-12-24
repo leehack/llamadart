@@ -1095,10 +1095,22 @@ Future<void> main(List<String> args) async {
       [...scenario, '--backend', 'gpu'],
       [...scenario, ...model, '--backend', 'cpu'],
       [...scenario, ...model, '--backend', 'gpu', '--expect', 'invalid'],
+      [
+        ...scenario,
+        ...model,
+        '--backend',
+        'gpu',
+        '--audio-path',
+        'speech.flac',
+      ],
     ]) {
       expect((await runLocalE2e(args, projectRoot: '/repo')).exitCode, 64);
     }
-    for (final control in ['old-runtime', 'old-runtime-0.20.0']) {
+    for (final control in [
+      'old-runtime',
+      'old-runtime-0.20.0',
+      'audio-old-runtime-0.20.0',
+    ]) {
       final result = await runLocalE2e(
         [...scenario, ...model, '--backend', 'gpu', '--expect', control],
         projectRoot: '/repo',
@@ -1110,6 +1122,13 @@ Future<void> main(List<String> args) async {
         contains('--suite media --expect-unsupported $control'),
       );
     }
+    final audio = await runLocalE2e(
+      [...scenario, ...model, '--backend', 'gpu', '--audio-path', 'speech.wav'],
+      projectRoot: '/repo',
+      displayShell: LocalE2eDisplayShell.posix,
+    );
+    expect(audio.exitCode, 0);
+    expect(audio.stdout, contains('--suite media --audio-path speech.wav'));
   });
 
   test('LiteRT Web MTP requires a local bundle and GPU', () async {

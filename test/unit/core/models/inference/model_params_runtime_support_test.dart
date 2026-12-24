@@ -3,6 +3,30 @@ import 'package:llamadart/src/core/models/inference/model_params_runtime_support
 import 'package:test/test.dart';
 
 void main() {
+  test('LiteRT-LM audio opt-in applies only on Web', () {
+    const params = LiteRtLmModelParams(enableAudio: true);
+    checkModelParamsSupportedBy(params, LlamaRuntime.liteRtLm, web: true);
+    expect(
+      () => checkModelParamsSupportedBy(
+        params,
+        LlamaRuntime.liteRtLm,
+        web: false,
+      ),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.message,
+          'message',
+          contains('enableAudio'),
+        ),
+      ),
+    );
+    expect(
+      () =>
+          checkModelParamsSupportedBy(params, LlamaRuntime.llamaCpp, web: true),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+
   test('LiteRT-LM vision load options apply only to LiteRT-LM Web', () {
     const params = LiteRtLmModelParams(
       enableVision: true,

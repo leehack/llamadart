@@ -320,6 +320,11 @@ const params = LlamaCppModelParams(
   positive signed 32-bit integers. Web CPU and a simultaneous `loadMtp`
   request throw `LlamaUnsupportedException`. See
   [LiteRT-LM WebGPU images](../guides/multimodal#litert-lm-webgpu-images).
+- `enableAudio` (LiteRT-LM WebGPU): opt into the bundle's WebGPU audio encoder
+  with a text-history backend and `@litert-lm/core@0.21.0` or later. Defaults
+  to `false` and lives on `LiteRtLmModelParams`. CPU-only audio bundles and a
+  simultaneous `loadMtp` request throw `LlamaUnsupportedException`. See
+  [LiteRT-LM WebGPU audio](../guides/multimodal#litert-lm-webgpu-audio).
 - `speculativeRollbackTokenMax` (llama.cpp): native recurrent or hybrid models
   reject a nonzero value with `LlamaUnsupportedException` before context
   creation. The pinned runtime cannot establish a safe rollback graph budget.
