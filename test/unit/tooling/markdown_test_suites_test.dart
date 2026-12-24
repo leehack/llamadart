@@ -109,6 +109,14 @@ void expectMarkdownFreeJob(Map job, Map linuxVm) {
   expect(download['if'], "steps.tiny-gguf-cache.outputs.cache-hit != 'true'");
   expect(download['env'], {'HF_TOKEN': r'${{ secrets.HF_TOKEN }}'});
   expect(
+    download['run'],
+    allOf(
+      startsWith('bash tool/ci/download_hf_model.sh'),
+      contains('/resolve/main/stories15M.gguf'),
+      contains('.dart_tool/test_models/stories15M.gguf'),
+    ),
+  );
+  expect(
     node['if'],
     "contains(steps.shard.outputs.files, 'test/unit/tooling/playwright_chat_app_real_model_smoke_test.dart')",
   );
