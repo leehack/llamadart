@@ -106,7 +106,8 @@ assert log.count(" | WEB_MALFORMED_PLACEMENT") == 2
 assert "vendor: apple | architecture: metal-3" in log
 assert origin_path(origin + path + "?key=x#y", capture.origin) == path
 for url in (origin + fictional, origin + quote(fictional), "blob:" + origin + path,
-            "https://external.invalid" + path, origin + "/unknown/script.js"):
+            "https://external.invalid" + path, origin + "/unknown/script.js",
+            origin + "/webgpu_bridge/llama_webgpu_core." + secret + ".js"):
     assert origin_path(url, capture.origin) == "[external-origin]"
 
 for data in [

@@ -13,8 +13,7 @@ from urllib.parse import unquote, urlsplit
 LIMIT = 8 * 1024 * 1024
 EVENT = "LLAMADART_VALIDATION "
 BRIDGE_PATH = re.compile(
-    r"/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:[._-][\w.-]+)?)\.js",
-    re.ASCII,
+    r"/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:_mem64)?(?:_st)?)\.js",
 )
 LEVELS = {"log", "info", "warning", "error", "debug"}
 RUN = re.compile(r"LLAMADART_VALIDATION_RUN_(START|END) (app-[0-9]{1,20})")
@@ -133,6 +132,10 @@ def origin_path(url, origin):
 
 def placement_payload(line):
     """Rebuild placement records from a closed set of bounded fields."""
+    if len(line) > 512:
+        if FAILURE.search(line) or PLACEMENT_LIKE.search(line):
+            return "WEB_MALFORMED_PLACEMENT"
+        return None
     if match := RUN.fullmatch(line):
         return f"LLAMADART_VALIDATION_RUN_{match[1]} {match[2]}"
     if FAILURE.search(line) or (ADAPTER.fullmatch(line) and SOFTWARE.search(line)):

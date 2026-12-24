@@ -1175,7 +1175,7 @@ final _webWorker = RegExp(
   r'^WEB_WORKER_(OPENED|CLOSED) ([0-9A-Fa-f-]+) (\S+)$',
 );
 final _webBridgePath = RegExp(
-  r'^/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:[._-][\w.-]+)?)\.js$',
+  r'^/webgpu_bridge/llama_webgpu_(?:bridge_worker|core(?:_mem64)?(?:_st)?)\.js$',
 );
 final _webEvent = RegExp(
   r'^LLAMADART_VALIDATION_EVENT ([0-9]{1,6}) ([0-9a-f]{64})$',
