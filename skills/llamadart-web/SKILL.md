@@ -283,6 +283,9 @@ Future<void> printBrowserSetupReport() async {
   `LlamaUnsupportedException`. GPU loads keep the runtime's default backend,
   so `@litert-lm/core@0.21.0` runs `-web.litertlm` bundles and can load
   standard bundles on WebGPU; Gemma 4 bundles do not load on CPU.
+- Use `@litert-lm/core@0.21.0` or later for runtime message errors. If `0.20.0`
+  drops an error before prefill, a zero-token empty turn throws
+  `LlamaInferenceException`.
 - LiteRT-LM web is single-turn text by default: it sends only the last
   message's text, so `ChatSession` history, system prompts and tools are not
   forwarded. `LlamaBackend.withTextHistory()` (or

@@ -49,6 +49,9 @@ import 'litert_lm_templates.dart';
 /// original constructor retains single-user-text dispatch and existing
 /// subclass generation overrides. Image and audio input are opt-in on WebGPU.
 /// Raw [generate] sends one user text.
+/// An empty turn that reports zero processed tokens throws
+/// [LlamaInferenceException]. Use `@litert-lm/core@0.21.0` or later to see
+/// message errors that `0.20.0` can drop.
 class LiteRtLmBackend
     implements
         BackendRuntimeIdentity,
@@ -700,6 +703,22 @@ class LiteRtLmBackend
         }
         yield chunk;
       }
+      if (!_cancelRequested && !run.sawTurnOutput) {
+        final cancelled = run.progressCheckCancelled = Completer<bool>();
+        final zeroProgress = await Future.any([
+          _processedZeroTokens(conversation),
+          cancelled.future,
+        ]);
+        run.progressCheckCancelled = null;
+        if (!_cancelRequested && zeroProgress) {
+          throw LlamaInferenceException(
+            'LiteRT-LM Web ended the turn without processing any tokens. '
+            'Version 0.20.0 of @litert-lm/core can drop message errors. '
+            'If you use that version, upgrade to @litert-lm/core@0.21.0 '
+            'or later to see the runtime error.',
+          );
+        }
+      }
       final contextTokens = _reportedContextTokens;
       if (!_cancelRequested && contextTokens != null) {
         final limit = await _generationLimitOf(
@@ -751,6 +770,10 @@ class LiteRtLmBackend
 
   void _cancelActiveRun() {
     _cancelRequested = true;
+    final progressCheck = _activeRun?.progressCheckCancelled;
+    if (progressCheck != null && !progressCheck.isCompleted) {
+      progressCheck.complete(false);
+    }
     try {
       _activeConversation?.cancel();
     } catch (_) {
@@ -1432,6 +1455,7 @@ class LiteRtLmBackend
   ) async {
     try {
       final info = await conversation.getBenchmarkInfo().toDart;
+      if (_cancelRequested) return null;
       final decoded = _benchmarkCount(info, 'lastDecodeTokenCount');
       final total = _positiveInt(await conversation.getTokenCount().toDart);
       // A turn prefills at least one token before it decodes.
@@ -1441,6 +1465,31 @@ class LiteRtLmBackend
       return null;
     }
   }
+
+  Future<bool> _processedZeroTokens(
+    _LiteRtLmWebConversation conversation,
+  ) async {
+    try {
+      if (_hasMethod(conversation, 'getTokenCount')) {
+        return _isZero(await conversation.getTokenCount().toDart);
+      }
+      if ((_textHistoryEnabled || _speculativeModes != null) &&
+          _hasMethod(conversation, 'getBenchmarkInfo')) {
+        final info = await conversation.getBenchmarkInfo().toDart;
+        if (info != null && info.isA<JSObject>()) {
+          final stats = info as JSObject;
+          return _isZero(stats.getProperty('lastPrefillTokenCount'.toJS)) &&
+              _isZero(stats.getProperty('lastDecodeTokenCount'.toJS));
+        }
+      }
+    } catch (_) {
+      // Unavailable counts cannot establish that the runtime dropped a turn.
+    }
+    return false;
+  }
+
+  static bool _isZero(JSAny? value) =>
+      value.isA<JSNumber>() && (value as JSNumber).toDartDouble == 0;
 
   static int? _benchmarkCount(JSAny? info, String key) =>
       info != null && info.isA<JSObject>()
@@ -1501,6 +1550,7 @@ class LiteRtLmBackend
 
         final text = _extractTextChunk(result.value, run);
         if (text.isNotEmpty) {
+          run.sawTurnOutput = true;
           yield text;
         }
       }
@@ -1611,10 +1661,16 @@ class LiteRtLmBackend
 
     final obj = value as JSObject;
     final finishReason = obj.getProperty<JSAny?>('finish_reason'.toJS);
-    if (finishReason != null &&
-        finishReason.isA<JSString>() &&
-        (finishReason as JSString).toDart == 'max_tokens') {
-      run.reportedContextLimit = true;
+    if (finishReason.isA<JSString>()) {
+      final reason = (finishReason as JSString).toDart;
+      if (reason.isNotEmpty) run.sawTurnOutput = true;
+      if (reason == 'max_tokens') run.reportedContextLimit = true;
+    }
+    final toolCalls = obj.getProperty<JSAny?>('tool_calls'.toJS);
+    final hasToolCalls =
+        toolCalls.isA<JSArray>() && (toolCalls as JSArray).toDart.isNotEmpty;
+    if (!run.sawTurnOutput) {
+      run.sawTurnOutput = hasToolCalls || _hasChannelOutput(obj);
     }
     final directText = obj.getProperty('text'.toJS);
     if (directText != null && directText.isA<JSString>()) {
@@ -1636,10 +1692,7 @@ class LiteRtLmBackend
         }
       }
     }
-    final toolCalls = obj.getProperty<JSAny?>('tool_calls'.toJS);
-    if (toolCalls != null &&
-        toolCalls.isA<JSArray>() &&
-        (toolCalls as JSArray).toDart.isNotEmpty) {
+    if (hasToolCalls) {
       final calls = toolCalls.dartify()! as List<Object?>;
       if (run.reportsToolCalls) {
         for (final call in calls) {
@@ -1650,6 +1703,17 @@ class LiteRtLmBackend
       }
     }
     return buffer.toString();
+  }
+
+  static bool _hasChannelOutput(JSObject chunk) {
+    final channels = chunk.getProperty<JSAny?>('channels'.toJS);
+    if (!channels.isA<JSObject>()) return false;
+    final values = globalContext
+        .getProperty<JSObject>('Object'.toJS)
+        .callMethod<JSArray<JSAny?>>('values'.toJS, channels);
+    return values.toDart.any(
+      (value) => value.isA<JSString>() && (value as JSString).toDart.isNotEmpty,
+    );
   }
 
   /// [call], a runtime `ToolCall`, as the [index]th call of a reply.
@@ -2660,6 +2724,8 @@ final class _LiteRtLmWebRun {
   final List<LlamaCompletionChunkToolCall> toolCalls = [];
 
   bool reportedContextLimit = false;
+  bool sawTurnOutput = false;
+  Completer<bool>? progressCheckCancelled;
 
   /// The budget that ended this run, or null when it finished, was cancelled
   /// or stopped at a stop sequence.

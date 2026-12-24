@@ -482,6 +482,11 @@ reporting multi-turn support false. Custom/GGUF delegate capabilities remain
 unchanged. The portable opt-in preserves native selection and behavior. Existing
 clients, including the Genkit adapter, do not adopt Web history automatically.
 
+`@litert-lm/core@0.20.0` can drop message errors before prompt prefill. When
+the runtime reports zero processed tokens for an empty turn, llamadart throws
+`LlamaInferenceException`. Use `@litert-lm/core@0.21.0` or later to see the
+underlying runtime error.
+
 Check `supportsMultiTurnChat` after loading. The adapter probes that
 `createConversation` consumes its `preface` option and that `getHistory()` runs
 and returns an array. An older/missing API reports false and rejects history or
