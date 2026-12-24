@@ -6,6 +6,9 @@ const int validationCatalogVersion = 32;
 /// First catalog that admits the LiteRT-LM Web GPU profile.
 const webLiteRtGpuCatalogVersion = 32;
 
+/// First catalog that grades generation with the WebGPU public API.
+const webGgufGenerationCatalogVersion = 32;
+
 /// First catalog with the desktop video pack.
 const desktopVideoCatalogVersion = 31;
 

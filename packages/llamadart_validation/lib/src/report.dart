@@ -248,16 +248,38 @@ class ValidationReport {
       if (profile != null &&
           knownCatalog != null &&
           knownCatalog >= 6 &&
-          const ['C08.cancel', 'C08.overlap'].contains(id) &&
-          event['status'] == 'PASS' &&
-          !validInflightEvidence(
+          event['status'] == 'PASS') {
+        final web = (manifest['environment'] as Map?)?['web'] == true;
+        final webUsage = profile.usesWebGgufCaseEvidence(
+          knownCatalog,
+          web: web,
+        );
+        final valid = switch (id) {
+          'C08.overlap' ||
+          'C08.cancel.restart' when webUsage => validWebGenerationQueue(
+            event,
+            restart: id == 'C08.cancel.restart',
+            firstPrompt: profile.fixtureText('cancel', 'chat_prompt'),
+            secondPrompt: profile.isChat
+                ? profile.fixtureText('hello', 'prompt')
+                : profile.fixtureText('raw', 'prompt'),
+          ),
+          'C10.limit' when webUsage => validWebTokenLimit(
+            event,
+            maxTokens: (profile.fixtures['limit'] as Map)['max_tokens'] as int,
+            raw: !profile.isChat,
+          ),
+          'C08.cancel' || 'C08.overlap' => validInflightEvidence(
             id,
             event,
-            allowAbort: (manifest['environment'] as Map?)?['web'] == true,
+            allowAbort: web && !webUsage,
+            useWebUsage: webUsage,
             deadlineMs:
                 (profile.fixtures['cancel'] as Map)['deadline_ms'] as num,
-          )) {
-        problems.add('Invalid in-flight case evidence: $id');
+          ),
+          _ => true,
+        };
+        if (!valid) problems.add('Invalid in-flight case evidence: $id');
       }
       if (profile != null &&
           id.startsWith('S') &&

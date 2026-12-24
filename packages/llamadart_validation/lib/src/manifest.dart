@@ -462,6 +462,13 @@ class ValidationProfile {
   /// Whether this profile selects the browser LiteRT-LM text-history adapter.
   bool get isLiteRtWeb => backend == 'web_cpu' || backend == 'web_gpu';
 
+  /// Whether this journal uses the WebGPU generation contracts.
+  bool usesWebGgufCaseEvidence(int version, {required bool web}) =>
+      web &&
+      runtime == 'gguf' &&
+      backend == 'webgpu' &&
+      version >= webGgufGenerationCatalogVersion;
+
   /// Whether load cases record the Web pack capability receipt.
   bool get isWebPackProfile =>
       isLiteRtWeb || (backend == 'webgpu' && chatProjector != null);
@@ -766,6 +773,12 @@ class ValidationProfile {
     if (version < webLiteRtGpuCatalogVersion && backend == 'web_gpu') {
       throw const ValidationProfileException(
         'LiteRT-LM Web GPU requires catalog $webLiteRtGpuCatalogVersion or newer',
+      );
+    }
+    if (version < webGgufGenerationCatalogVersion &&
+        id == 'gemma4-gguf-webgpu') {
+      throw const ValidationProfileException(
+        'Gemma 4 GGUF WebGPU requires catalog $webGgufGenerationCatalogVersion or newer',
       );
     }
     if (version < webProfileCatalogVersion && isWebPackProfile) {

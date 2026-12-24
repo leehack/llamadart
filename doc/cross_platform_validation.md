@@ -875,7 +875,7 @@ bridge reported `model_cache_store_failed`.
 the memory64 core before loading. `gemma4-litert-web-gpu` uses
 `LlamaBackend.withTextHistory()` to request the Web GPU backend and exercises
 loads, history and tools with thinking disabled. Catalogs 1–31 keep their
-original cases and reject the LiteRT-LM Web GPU selector.
+original grading and reject both Gemma 4 browser profiles.
 
 | Profile | Locked artifact | Bytes | SHA256 |
 | --- | --- | ---: | --- |
@@ -907,9 +907,12 @@ staging in its diagnostics, with no wasm32 retry recorded. The first load
 stored the model in OPFS and both later loads reported cache hits. All three
 runs verified the `apple` / `metal-3` adapter, 36/36 layers offloaded and a
 545.53 MiB WebGPU compute buffer on each load. The full reports were
-unqualified (16 PASS, 4 NOT_RUN each). The bridge lacked native evidence
-required by `C08.cancel` and `C10.limit` and does not define the native
-restart and overlap cases `C08.cancel.restart` and `C08.overlap`.
+unqualified (16 PASS, 4 NOT_RUN each). The harness looked only at native
+performance counters for `C08.cancel` and `C10.limit`, skipped Web restart,
+and expected native overlap rejection. Catalog 32 grades WebGPU cancellation
+and limits with the public `usage.completionTokens` count. It also checks
+that a second generation completes after cancellation or waits behind an
+uncancelled generation with both outputs intact and in order.
 
 LiteRT-LM reported `LiteRT-LM web gpu` and a browser model-cache miss on
 each load. All six cases passed with thinking off in each run, including
@@ -919,7 +922,8 @@ LiteRT-LM exposes no native WebGPU placement log.
 The load bound is twice the slowest measured case or 60 s, whichever is
 larger, rounded up to a multiple of 30 s. The GGUF maximum of 4,226 ms
 sets a 60 s bound for load, reload and recovery. The LiteRT-LM maximum
-of 2,761 ms fits the default 60 s bound.
+of 2,761 ms fits the default 60 s bound. A separate run with the selected
+bound took 6,521 ms for its initial load, still within the default.
 
 ## Developer Device Platform setup, submission and collection
 
