@@ -1,0 +1,181 @@
+# ESRGAN image upscaling qualification
+
+The Preview API admits ESRGAN on macOS arm64 CPU and Metal. It requires
+the five guarded upscaler exports and a bundled stable-diffusion-native
+release of v0.5.0-2 or later. Linux x64 CPU requires an equivalent local
+run on that platform. MoSR, Web, mobile, Windows and other accelerators
+remain outside the qualified scope.
+
+## Runtime and model
+
+- [stable-diffusion-native v0.5.0-2](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2),
+  owner commit `464f97bd5970f5cc7dd9ad10bdf82bbc7edc8b36`.
+- Upstream stable-diffusion.cpp
+  `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
+- [RealESRGAN_x4plus_anime_6B.pth](https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth),
+  17,938,799 bytes, SHA-256
+  `f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da`.
+  The [Real-ESRGAN project](https://github.com/xinntao/Real-ESRGAN/blob/master/LICENSE)
+  is BSD-3-Clause.
+- The owner PR's fixture helpers generate the 2× PixelShuffle MoSR replacement
+  and ESRGAN PyTorch fixtures with a short payload or a failed CRC.
+
+## Reproduce
+
+Run these commands from a sibling `stable-diffusion-native` checkout at
+the wrapper commit above. The examples target provides the independent
+`sd-cli -M upscale` reference.
+
+```bash
+python3 tools/build.py build --target macos-arm64 --jobs 1
+python3 tools/validate_artifacts.py macos-arm64
+cmake -S . -B build/macos-arm64 -DSD_BUILD_EXAMPLES=ON
+cmake --build build/macos-arm64 --target sd-cli --config Release -j 1
+export LLAMADART_UPSCALE_CLI="$(find "$PWD/build/macos-arm64" -name sd-cli -type f -print -quit)"
+upscale_fixtures="$(mktemp -d)"
+export LLAMADART_UPSCALE_MOSR="$upscale_fixtures/mosr.safetensors"
+export LLAMADART_UPSCALE_TRUNCATED="$upscale_fixtures/truncated.pth"
+export LLAMADART_UPSCALE_CRC_ERROR="$upscale_fixtures/crc-error.pth"
+PYTHONPATH=tests python3 - <<'PY'
+import os
+import struct
+import zipfile
+from pathlib import Path
+from test_upscaler_wrapper import esrgan_shapes, mosr_shapes, write_pth, write_safetensors
+
+mosr = Path(os.environ["LLAMADART_UPSCALE_MOSR"])
+write_safetensors(mosr, mosr_shapes())
+gps = mosr_shapes()
+gps["upsampler.weight"] = gps.pop("upsampler.0.weight")
+gps["upsampler.bias"] = gps.pop("upsampler.0.bias")
+write_safetensors(mosr.parent / "mosr-gps.safetensors", gps)
+write_safetensors(
+    mosr.parent / "diffusion.safetensors",
+    {"model.diffusion_model.input_blocks.0.0.weight": (8, 4, 3, 3)},
+)
+short = mosr.parent / "truncated.safetensors"
+write_safetensors(short, esrgan_shapes())
+short.write_bytes(short.read_bytes()[:-32])
+write_pth(Path(os.environ["LLAMADART_UPSCALE_TRUNCATED"]), esrgan_shapes(), truncated=True)
+crc_model = Path(os.environ["LLAMADART_UPSCALE_CRC_ERROR"])
+write_pth(crc_model, esrgan_shapes(), truncated=False)
+with zipfile.ZipFile(crc_model) as archive:
+    entry = archive.getinfo("archive/data/0")
+data = bytearray(crc_model.read_bytes())
+name, extra = struct.unpack_from("<HH", data, entry.header_offset + 26)
+data[entry.header_offset + 30 + name + extra] ^= 1
+crc_model.write_bytes(data)
+PY
+```
+
+From the llamadart checkout, let the hook download and verify the published
+runtime. Put the reference executable next to the same extracted dylib so
+its `@rpath` resolves to the published library. Set `upscale_model` to the
+verified model path.
+
+```bash
+TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
+  test/integration/stable_diffusion_runtime_hook_test.dart
+upscale_reference="$(mktemp -d)"
+cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-2/macos-arm64/libstable-diffusion.dylib \
+  "$upscale_reference/"
+export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-upscaling --model-path "$upscale_model" --dry-run
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-upscaling --model-path "$upscale_model"
+```
+
+The default runs both backends sequentially and saves RGB PNGs and JSON
+receipts under `build/image-upscaling`. The single-device selections
+`--backend cpu` and `--backend metal` omit the cross-device comparison.
+
+## Acceptance criteria
+
+| Check | Required result |
+| --- | --- |
+| 64×64 untiled and 160×120 tiled input, 4× ESRGAN | RGB bytes match same-device CLI output exactly |
+| Metal against CPU | RGB mean absolute error ≤ 1.0 |
+| Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
+| Largest supported 128×128 tile, 6-block checkpoint, one thread | Cold and warm untiled runs each under 10 seconds |
+| 160×120 at tile size 64 | Monotonic 0/6 through 6/6 |
+| Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
+| Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
+| Replacement and corruption | Swapped MoSR output refused, malformed model and lazy payload failures typed |
+| Active process exit | Exit code 0 in under 15 seconds from the active-tile marker, no ggml assertion |
+
+## Measurements
+
+Measured on an Apple M4 Max running macOS 27.2.1 using the published
+macOS arm64 archive downloaded by the hook. The archive SHA-256 was
+`e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
+The extracted dylib SHA-256 was
+`421b3b53f5d73027d395dbdcef7606eb8841cbe8c5fb980073e679b39d011819`.
+The reference `sd-cli` executable SHA-256 was
+`9a5fc9612dcdca5476caabc1e0f76dfac0cd8257150ff12c059ba8c1ab84c671`.
+It was built from the same source and loaded the published dylib.
+
+| Check | CPU | Metal (MTL0) |
+| --- | ---: | ---: |
+| Maximum supported 128×128 tile, cold / warm, one thread | 6.052 s / 6.008 s | 0.176 s / 0.064 s |
+| Same-device CLI mean absolute RGB error, untiled and tiled | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.23643 / 20 | 0.23658 / 20 |
+| Largest measured seam-to-interior gradient ratio | 1.074× | 1.099× |
+| C exit during active upscale, from the active-tile marker | 0.777 s | 0.209 s |
+
+The 64×64 and 160×120 inputs produced 256×256 and 640×480 RGB output.
+Metal vs CPU had mean absolute RGB channel error of 0.01318 untiled
+and 0.01285 tiled, with maximum channel error 1 in both cases. Visual
+inspection showed no abrupt steps at the tile overlaps in either backend's
+output.
+
+Both backends reported every progress value from 0/6 through 6/6, cancelled
+during the tiled run, reused the same model, and reproduced identical pixels
+after reload. Both refused swapped MoSR output and direct PixelShuffle MoSR
+loads. Short PyTorch and Safetensors payloads, a PyTorch CRC error, random
+bytes, and synthetic diffusion and MoSR gps weights all produced typed
+failures. The tracked handle count returned to its initial value after
+disposal. Both active-upscale subprocesses exited with code 0.
+
+### Cancellation latency
+
+A tile already in progress cannot be interrupted. An independent local
+audit measured the 23-block `RealESRGAN_x4plus.pth` at 18.6 s on one CPU
+thread, 9.8 s on two threads, 5.1 s on four threads, and 2.5 s with the
+runtime default for one 128×128 tile. Cancellation and disposal can wait
+for that tile. Use a smaller tile with large models on few CPU threads when
+latency matters. The active C-exit measurements above use the 6-block
+checkpoint. A 23-block tile on one thread can outlast the native 15-second
+exit wait.
+
+The 23-block checkpoint is from the
+[Real-ESRGAN v0.1.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.1.0).
+Its SHA-256 is
+`4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1`.
+
+### Memory preflight
+
+The optional memory check reserves 256 MiB for runtime and allocator
+overhead, three times the largest observed file size for mapped weights,
+copies and transient residency, and 32 KiB per input tile pixel for
+intermediates. The tile term reserves 512 MiB at the 128×128 limit. It
+rounds up the working-set needs observed in the one-tile CPU runs. The
+request check adds 24 bytes per final output pixel, equivalent to two
+float32 RGB buffers, to allow for native accumulation, staging and result
+transfer. Metal on unified memory uses the lower of host RAM and the
+device's recommended working-set size.
+
+Each row ran in a fresh, AOT-compiled Dart process with a provisional local
+build of `e032324cd`, memory checks enabled, one native thread, tile size
+128, and a zero-filled RGB input.
+The observed peak is the larger of peak RSS and peak memory footprint
+from macOS `/usr/bin/time -l`. These measurements cover the listed
+checkpoints and shapes.
+
+| Checkpoint | Backend | Input → output, passes | Time | Observed peak | Request estimate |
+| --- | --- | --- | ---: | ---: | ---: |
+| 6-block | CPU | 128² → 512², 1 | 5.878 s | 499 MiB | 825 MiB |
+| 23-block | CPU | 128² → 512², 1 | 18.241 s | 542 MiB | 966 MiB |
+| 6-block | Metal | 512² → 8192², 2 | 23.151 s | 1,509 MiB | 2,355 MiB |
+| 23-block | Metal | 512² → 8192², 2 | 76.157 s | 1,539 MiB | 2,496 MiB |

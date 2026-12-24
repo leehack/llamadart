@@ -1034,6 +1034,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'ImageEditingRequest, image-editing capability, worker transport or init/mask/strength native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-upscaling',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'ESRGAN on macOS arm64 CPU and Metal: sd-cli pixel parity, tiling, cancellation, reuse, model replacement, reload and active process exit',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <esrgan.pth>',
+    useWhen:
+        'ImageUpscalerEngine, guarded upscaler ABI, supported upscaler family or lifecycle changes.',
+  ),
+  TestMatrixRow(
     id: 'image-controlnet',
     tier: 'targeted',
     mode: 'local-only',

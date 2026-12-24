@@ -1,0 +1,435 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import 'package:llamadart/src/core/image/image_upscaler_driver.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late _Driver driver;
+  final model = ImageUpscalerModel(ModelSource.path('upscaler.weights'));
+  final unsupported = isA<LlamaUnsupportedException>();
+  setUp(() {
+    driver = _Driver();
+    debugImageUpscalerDriverOverride = driver;
+  });
+  tearDown(() => debugImageUpscalerDriverOverride = null);
+
+  test(
+    'older or incomplete native runtime refuses before file resolution',
+    () async {
+      driver.supportsV1 = false;
+      final caps = await ImageUpscalerEngine.checkRuntime();
+      expect(caps.isSupported, isFalse);
+      expect(caps.unsupportedReason, contains('v0.5.0-2'));
+      expect(caps.supportsCancellation, isFalse);
+      await expectLater(ImageUpscalerEngine.load(model), throwsA(unsupported));
+      expect(driver.resolves, 0);
+    },
+  );
+
+  test(
+    'admits only macOS arm64 CPU or Metal and enforces explicit GPU',
+    () async {
+      expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'MTL0');
+      expect(
+        (await ImageUpscalerEngine.checkRuntime(
+          device: ComputeDevice.cpu,
+        )).backendName,
+        'cpu',
+      );
+      driver.devices = ['CPU', 'Vulkan0'];
+      expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'cpu');
+      for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
+        await expectLater(
+          ImageUpscalerEngine.load(
+            model,
+            params: ImageUpscalerParams(device: device),
+          ),
+          throwsA(unsupported),
+        );
+      }
+      for (final target in [
+        'linux-x64',
+        'macos-x64',
+        'android-arm64',
+        'ios-arm64',
+        'windows-x64',
+      ]) {
+        driver.target = target;
+        await expectLater(
+          ImageUpscalerEngine.load(model),
+          throwsA(unsupported),
+        );
+      }
+      expect(driver.resolves, 0);
+    },
+  );
+
+  test(
+    'refuses invalid params, explicit format and direct convolution',
+    () async {
+      for (final params in [
+        const ImageUpscalerParams(threads: -1),
+        const ImageUpscalerParams(threads: 4097),
+        const ImageUpscalerParams(tileSize: 15),
+        const ImageUpscalerParams(tileSize: 129),
+      ]) {
+        await expectLater(
+          ImageUpscalerEngine.load(model, params: params),
+          throwsA(isA<LlamaImageGenerationException>()),
+        );
+      }
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: const ImageUpscalerParams(directConvolution: true),
+        ),
+        throwsA(unsupported),
+      );
+      await expectLater(
+        ImageUpscalerEngine.load(
+          ImageUpscalerModel(
+            ModelSource.path('model.gguf', format: ModelFormat.gguf),
+          ),
+        ),
+        throwsA(unsupported),
+      );
+      expect(driver.resolves, 0);
+    },
+  );
+
+  test('accepts explicit thread bounds and the native default', () async {
+    for (final threads in [0, 1, 4096]) {
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(threads: threads),
+      );
+      await engine.dispose();
+    }
+    expect(driver.resolves, 3);
+  });
+
+  test('refuses JSON tensor indexes before resolving or downloading', () async {
+    for (final source in [
+      ModelSource.path('weights.JSON'),
+      ModelSource.url(
+        Uri.parse('https://example.test/index.json?signature=private'),
+      ),
+      ModelSource.url(
+        Uri.parse('https://example.test/index%2EJSON'),
+        fileName: 'alias.pth',
+      ),
+      ModelSource.url(
+        Uri.parse('https://example.test/opaque'),
+        fileName: 'index.json',
+      ),
+      ModelSource.huggingFace(
+        repoId: 'example/weights',
+        filePath: 'index.json',
+        fileName: 'alias.pth',
+      ),
+    ]) {
+      await expectLater(
+        ImageUpscalerEngine.load(ImageUpscalerModel(source)),
+        throwsA(unsupported),
+      );
+      expect(driver.resolves, 0);
+    }
+  });
+
+  test('also refuses a resolved JSON tensor index', () async {
+    driver.resolvedPath = 'resolved.JSON';
+    await expectLater(ImageUpscalerEngine.load(model), throwsA(unsupported));
+    expect(driver.resolves, 1);
+    expect(driver.starts, 0);
+  });
+
+  test(
+    'dispose waits for an active task that cannot stop immediately',
+    () async {
+      final engine = await ImageUpscalerEngine.load(model);
+      driver.session.finishOnCancel = false;
+      final task = engine.startUpscale(_request(4, 4));
+      final disposal = engine.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(driver.session.cancels, 1);
+      expect(driver.session.disposals, 0);
+      final events = task.events.toList();
+      driver.session.complete();
+      await disposal;
+      expect((await task.done).state, ImageUpscaleCompletionState.cancelled);
+      expect(await events, isEmpty);
+      expect(driver.session.disposals, 1);
+    },
+  );
+
+  test(
+    'refreshes capabilities and rechecks output bounds with the new scale',
+    () async {
+      driver.session.info = (architecture: 'esrgan', scale: 2);
+      final engine = await ImageUpscalerEngine.load(model);
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).scale, 2);
+      final task = engine.startUpscale(_request(4, 4));
+      driver.session.info = (architecture: 'esrgan', scale: 4);
+      driver.session.complete();
+      expect((await task.result).scale, 4);
+      expect((await engine.capabilities).scale, 4);
+      expect(
+        () => engine.startUpscale(_request(65, 1, repeats: 4)),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+      driver.bytes = 830 * 1024 * 1024;
+      expect(
+        () => engine.startUpscale(_request(128, 128, repeats: 2)),
+        throwsA(isA<LlamaImageMemoryException>()),
+      );
+      expect(driver.session.runs, 1);
+    },
+  );
+
+  test(
+    'closes the native session when the loaded family is unqualified',
+    () async {
+      driver.session.info = (architecture: 'mosr', scale: 4);
+      await expectLater(
+        ImageUpscalerEngine.load(model),
+        throwsA(
+          unsupported.having((e) => e.message, 'message', contains('mosr')),
+        ),
+      );
+      expect(driver.session.disposals, 1);
+    },
+  );
+
+  test(
+    'accounts for a larger replacement weight file before dispatch',
+    () async {
+      driver.bytes = 830 * 1024 * 1024;
+      final engine = await ImageUpscalerEngine.load(model);
+      addTearDown(engine.dispose);
+      driver.weightBytes = 64 * 1024 * 1024;
+      expect(
+        () => engine.startUpscale(_request(4, 4)),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.weightBytes,
+            'weightBytes',
+            driver.weightBytes,
+          ),
+        ),
+      );
+      expect(driver.session.runs, 0);
+    },
+  );
+
+  test('checks the output limits before dispatching to the driver', () async {
+    final engine = await ImageUpscalerEngine.load(model);
+    addTearDown(engine.dispose);
+    for (final (width, height) in [(65, 1), (33, 32)]) {
+      expect(
+        () => engine.startUpscale(_request(width, height, repeats: 4)),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+    }
+    expect(driver.session.runs, 0);
+  });
+
+  test('memory checks account for tile size and output pixels', () async {
+    driver.bytes = 512 * 1024 * 1024;
+    await expectLater(
+      ImageUpscalerEngine.load(model),
+      throwsA(
+        isA<LlamaImageMemoryException>().having(
+          (e) => e.requiredBytes,
+          'requiredBytes',
+          greaterThan(driver.bytes),
+        ),
+      ),
+    );
+    final engine = await ImageUpscalerEngine.load(
+      model,
+      params: const ImageUpscalerParams(tileSize: 16),
+    );
+    addTearDown(engine.dispose);
+    expect(
+      () => engine.startUpscale(_request(256, 256, repeats: 2)),
+      throwsA(isA<LlamaImageMemoryException>()),
+    );
+    expect(driver.session.runs, 0);
+  });
+
+  test('memory checks use the budget of the loaded backend', () async {
+    for (final (device, limitMetal) in [
+      (ComputeDevice.gpu, true),
+      (ComputeDevice.cpu, false),
+    ]) {
+      driver
+        ..bytes = 1 << 30
+        ..metalBytes = 1 << 30;
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(device: device),
+      );
+      addTearDown(engine.dispose);
+      limitMetal ? driver.metalBytes = 1 : driver.bytes = 1;
+      expect(
+        () => engine.startUpscale(_request(4, 4)),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (e) => e.source,
+            'source',
+            limitMetal ? 'test Metal' : 'test host',
+          ),
+        ),
+      );
+    }
+  });
+
+  test('single flight, cancellation, reuse and idempotent disposal', () async {
+    final engine = await ImageUpscalerEngine.load(model);
+    expect((await engine.capabilities).architecture, 'esrgan');
+    expect((await engine.capabilities).scale, 4);
+    final request = _request(4, 4);
+    final cancelled = engine.startUpscale(request);
+    expect(
+      () => engine.startUpscale(request),
+      throwsA(isA<LlamaStateException>()),
+    );
+    cancelled.cancel();
+    expect((await cancelled.done).state, ImageUpscaleCompletionState.cancelled);
+    expect(await cancelled.events.toList(), isEmpty);
+    final task = engine.startUpscale(request);
+    final events = task.events.toList();
+    driver.session.complete();
+    expect((await task.result).scale, 4);
+    expect(await events, [
+      isA<ImageUpscaleProgressEvent>(),
+      isA<ImageUpscaleFinalEvent>(),
+    ]);
+    final pending = engine.startUpscale(request);
+    final disposal = engine.dispose();
+    expect(engine.dispose(), same(disposal));
+    await disposal;
+    expect(engine.isDisposed, isTrue);
+    expect((await engine.capabilities).isSupported, isFalse);
+    expect((await pending.done).state, ImageUpscaleCompletionState.cancelled);
+    expect(driver.session.disposals, 1);
+  });
+}
+
+ImageUpscaleRequest _request(int width, int height, {int repeats = 1}) =>
+    ImageUpscaleRequest(
+      image: ImageUpscalePixels.rgb(
+        width: width,
+        height: height,
+        pixels: Uint8List(width * height * 3),
+      ),
+      repeats: repeats,
+    );
+
+final class _Driver implements ImageUpscalerDriver {
+  bool supportsV1 = true;
+  List<String> devices = ['CPU', 'MTL0'];
+  int resolves = 0;
+  int starts = 0;
+  String resolvedPath = 'weights';
+  int bytes = 1 << 30;
+  int? metalBytes;
+  int weightBytes = 1024;
+  final session = _Session();
+
+  @override
+  String target = 'macos-arm64';
+
+  @override
+  Future<StableDiffusionRuntimeStatus> probe() async =>
+      StableDiffusionRuntimeStatus.available(
+        version: 'test',
+        commit: 'test',
+        supportsUpscalerV1: supportsV1,
+        devices: [
+          for (final name in devices)
+            StableDiffusionDevice(name: name, description: name),
+        ],
+      );
+
+  @override
+  Future<String> resolveFile(
+    ModelSource source,
+    ModelFileStore store,
+    ModelLoadOptions download,
+    ModelDownloadProgressCallback? onProgress,
+  ) async {
+    resolves++;
+    return resolvedPath;
+  }
+
+  @override
+  int? fileSize(String path) => weightBytes;
+
+  @override
+  ImageUpscalerMemoryBudget? budget({required bool metal}) => metal
+      ? (bytes: metalBytes ?? bytes, source: 'test Metal')
+      : (bytes: bytes, source: 'test host');
+
+  @override
+  Future<ImageUpscalerSession> start(
+    String path,
+    String backend,
+    ImageUpscalerParams params,
+  ) async {
+    starts++;
+    return session;
+  }
+}
+
+final class _Session implements ImageUpscalerSession {
+  int disposals = 0;
+  int runs = 0;
+  int cancels = 0;
+  bool finishOnCancel = true;
+  late Completer<ImageUpscaleResult?> _pending;
+  late void Function(ImageUpscaleProgressEvent) _report;
+
+  @override
+  ImageUpscalerInfo info = (architecture: 'esrgan', scale: 4);
+
+  @override
+  Future<ImageUpscaleResult?> upscale(
+    ImageUpscaleRequest request,
+    void Function(ImageUpscaleProgressEvent) onProgress,
+  ) {
+    runs++;
+    _report = onProgress;
+    _pending = Completer<ImageUpscaleResult?>();
+    return _pending.future;
+  }
+
+  @override
+  void cancel() {
+    cancels++;
+    if (finishOnCancel) _pending.complete();
+  }
+
+  @override
+  Future<void> dispose() async => disposals++;
+
+  void complete() {
+    _report(const ImageUpscaleProgressEvent(0, 6));
+    _pending.complete(
+      ImageUpscaleResult(
+        image: GeneratedImage(
+          width: 16,
+          height: 16,
+          channels: 3,
+          pixels: Uint8List(768),
+        ),
+        scale: 4,
+        elapsed: Duration.zero,
+      ),
+    );
+  }
+}

@@ -4,6 +4,8 @@ sidebar_label: Image generation (Preview)
 description: Generate images from text prompts on device with the Preview ImageGenerationEngine and the opt-in stable-diffusion.cpp runtime.
 ---
 
+To enlarge existing RGB images with ESRGAN, see [Image upscaling](./image-upscaling).
+
 :::warning Preview
 Image generation is a Preview.
 
@@ -237,7 +239,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0-1` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-2` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure

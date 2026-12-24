@@ -53,7 +53,7 @@ description: >-
   opts the app into the runtime (about 64 MB per Apple architecture).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
 - Upgrade core and the Apple companion together. The core requires the
-  matching `v0.5.0-1` checksum. Apple builds have shipped precompiled Metal
+  matching `v0.5.0-2` checksum. Apple builds have shipped precompiled Metal
   shaders for macOS 14+ and iOS 17+ since stable-diffusion-native `v0.4.0-4`.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
@@ -264,7 +264,7 @@ description: >-
   exceeds the budget. Read `requiredBytes`, `availableBytes`, `weightBytes`
   and the display label `source`. Before downloading, use
   `estimateImageGenerationMemoryBytes` with combined file sizes. UNet F32
-  convolutions count at F16 runtime size during load. With the pinned v0.5.0-1
+  convolutions count at F16 runtime size during load. With the pinned v0.5.0-2
   runtime, auto-fit and all modules on Metal, iOS and macOS check working
   memory for refusal and warn when the resident estimate exceeds the budget.
   The native planner decides which weights can stream from disk.
@@ -284,7 +284,7 @@ description: >-
   true` on iOS Metal throws `LlamaUnsupportedException` at load: every decode
   tripped the GPU watchdog and returned a corrupt image
   ([#1044](https://github.com/leehack/llamadart/issues/1044)). Full-VAE Metal
-  decoding on iOS is refused only without the graph split (pinned `v0.5.0-1`
+  decoding on iOS is refused only without the graph split (pinned `v0.5.0-2`
   has it, #1047); only SD-Turbo's embedded VAE at 512x512 is qualified, and a
   Metal command-buffer failure is an error. An older runtime needs an SDXS
   intrinsic decoder, `vaeOnCpu: true` or CPU. iOS 26: fixed in runtime `v0.3.0-5` (measured on iPhone 17 Pro; iPhone 16 Pro retained memory above baseline, #2004).

@@ -24,6 +24,7 @@ functions:
     # reports, so the calling isolate polls it without leaving Dart.
     include:
       - 'sd_dart_progress_read'
+      - 'sd_dart_upscaler_progress_read_v1'
 # Incomplete `extern const char* x[]` arrays; ffigen would read the first element
 # as a pointer to the array. Use the *_name functions instead.
 globals:

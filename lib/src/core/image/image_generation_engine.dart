@@ -896,14 +896,17 @@ class ImageGenerationEngine
               params.device == ComputeDevice.auto && placement.autoFit,
           gpus: gpus,
         ),
-        // The v0.5.0-1 RunPlan carry can stream automatic GPU components on
-        // Apple. CPU-assigned weights cannot use that fallback, and a single
+        // The RunPlan carry can stream automatic GPU components on Apple.
+        // CPU-assigned weights cannot use that fallback, and a single
         // checkpoint can contain both CPU and GPU components.
         mayStreamWeightsFromDisk:
             memoryDevice == ImageGenerationComputeDevice.metal &&
             (driver.operatingSystem == 'ios' ||
                 driver.operatingSystem == 'macos') &&
-            stableDiffusionReleaseTag == 'v0.5.0-1' &&
+            const {
+              'v0.5.0-1',
+              'v0.5.0-2',
+            }.contains(stableDiffusionReleaseTag) &&
             _isV2RuntimeSource(runtime) &&
             placement.autoFit &&
             !placement.textEncoderOnCpu &&

@@ -851,6 +851,9 @@ StableDiffusionCalls _callsWith(StableDiffusionGraphSplitCalls? graphSplit) =>
     );
 
 final class _FakeApi implements StableDiffusionNativeApi {
+  @override
+  bool supportsUpscalerV1() => false;
+
   _FakeApi({
     this.devices = 'CPU\tHost CPU\n',
     this.error,

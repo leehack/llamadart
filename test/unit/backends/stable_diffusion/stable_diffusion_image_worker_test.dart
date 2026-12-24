@@ -3297,6 +3297,30 @@ void main() {
         );
       });
 
+      test(
+        'image generation forwards unrelated native path and slash diagnostics',
+        () async {
+          final worker = await loaded(logLevel: LlamaLogLevel.info);
+          final logged = records();
+          for (final message in [
+            'MTL0: available weight/compute budget',
+            'INT8 tensorwise/convrot is not supported',
+            'backend diagnostic at /unrelated/runtime.dat',
+          ]) {
+            runtime.log(2, message.codeUnits);
+          }
+          await worker.generate(_request(), (_, _) {});
+          expect(
+            logged.map((record) => record.$2),
+            containsAll([
+              'stable_diffusion: MTL0: available weight/compute budget',
+              'stable_diffusion: INT8 tensorwise/convrot is not supported',
+              'stable_diffusion: backend diagnostic at /unrelated/runtime.dat',
+            ]),
+          );
+        },
+      );
+
       test('a failed load forwards what the runtime logged before it '
           'fails', () async {
         runtime.rejectLoad = true;

@@ -51,10 +51,16 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether this native runtime guards AYS against unsupported model families.
   bool supportsAysSchedulerGuardV1();
+
+  /// Whether the runtime exposes guarded image upscaling.
+  bool supportsUpscalerV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
 String stableDiffusionHostOperatingSystem() => Platform.operatingSystem;
+
+/// The host target as the native bundles name it.
+String stableDiffusionHostTarget() => _abiLabel(Abi.current());
 
 /// Whether this is a macOS x86_64 process, Rosetta included.
 bool stableDiffusionHostIsMacosX64() => Abi.current() == Abi.macosX64;
@@ -204,6 +210,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsRequiredLorasV1: api.supportsRequiredLorasV1(),
       supportsSamplingPreviewsV1: api.supportsSamplingPreviewsV1(),
       supportsAysSchedulerGuardV1: api.supportsAysSchedulerGuardV1(),
+      supportsUpscalerV1: api.supportsUpscalerV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -440,6 +447,9 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsAysSchedulerGuardV1() =>
       resolveCalls()?.guardsAysModelFamily ?? false;
+
+  @override
+  bool supportsUpscalerV1() => resolveCalls()?.upscaler != null;
 
   @override
   bool supportsRequiredLorasV1() {
