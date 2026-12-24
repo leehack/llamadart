@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'image_generation_events.dart';
 
 /// Labels stable-diffusion.cpp progress callbacks with a phase.
@@ -9,8 +12,10 @@ import 'image_generation_events.dart';
 ///
 /// - Generation starts in [ImageGenerationPhase.encodingPrompt]; the runtime
 ///   reports nothing while it encodes the prompt.
-/// - A callback whose total equals the resolved sampling step count is a
-///   sampling step. Each image's pass reports `0/steps` when its first step
+/// - A callback whose total equals the expected sampling step count is a
+///   sampling step. An edit uses the total retained by its strength and waits
+///   for the `0/steps` callback before recognizing sampling. Each image's
+///   pass reports `0/steps` when its first step
 ///   starts and `k/steps` after step `k`.
 /// - When the last image's pass reports `steps/steps`, a
 ///   [ImageGenerationPhase.decoding] event follows with `0/imageCount`; the
@@ -37,7 +42,9 @@ final class ImageGenerationProgressTracker {
   /// Sampling passes per image: 2 with a hires fix, otherwise 1.
   final int passCount;
 
-  final bool _allowShortenedSchedule;
+  final bool _isEdit;
+  late final int _expectedSteps;
+  late final int? _betaDeduplicatedSteps;
   int? _firstPassSteps;
   int _completedImages = 0;
   int _pass = 0;
@@ -48,8 +55,23 @@ final class ImageGenerationProgressTracker {
     required this.steps,
     required this.imageCount,
     this.passCount = 1,
-    bool allowShortenedSchedule = false,
-  }) : _allowShortenedSchedule = allowShortenedSchedule;
+    double? editingStrength,
+    bool allowBetaDeduplication = false,
+  }) : _isEdit = editingStrength != null {
+    // The native options store strength as float32. DGL promotes it to
+    // double for the schedule slice, after the scheduler builds its sigmas.
+    final strength = editingStrength == null
+        ? 1.0
+        : Float32List.fromList([editingStrength]).first;
+    _expectedSteps = _retainedSteps(steps, strength);
+    // Beta can round two timesteps to the same value at 139–150 steps.
+    _betaDeduplicatedSteps = allowBetaDeduplication && steps >= 139
+        ? _retainedSteps(steps - 1, strength)
+        : null;
+  }
+
+  static int _retainedSteps(int steps, double strength) =>
+      min((steps * strength).floor() + 1, steps);
 
   /// The event emitted when generation starts.
   ImageGenerationProgressEvent start() =>
@@ -58,20 +80,20 @@ final class ImageGenerationProgressTracker {
   /// The events one native `(step, total)` callback maps to.
   List<ImageGenerationProgressEvent> onNativeProgress(int step, int total) {
     final allSampled = _pass == passCount - 1 && _completedImages >= imageCount;
-    // Beta can round two timesteps to the same value at 139–150 steps.
     if (_pass == 0 &&
         _firstPassSteps == null &&
         step == 0 &&
-        (total == this.steps ||
-            (_allowShortenedSchedule &&
-                this.steps >= 139 &&
-                total == this.steps - 1))) {
+        (total == _expectedSteps || total == _betaDeduplicatedSteps)) {
       _firstPassSteps = total;
     }
     final steps = _pass == 0
-        ? _firstPassSteps ?? this.steps
+        ? _firstPassSteps ?? _expectedSteps
         : _refineSteps ??= total;
-    if (total != steps || step < 0 || step > steps || allSampled) {
+    if (total != steps ||
+        step < 0 ||
+        step > steps ||
+        allSampled ||
+        (_isEdit && _pass == 0 && _firstPassSteps == null)) {
       return [
         _event(
           allSampled

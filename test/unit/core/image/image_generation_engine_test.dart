@@ -385,6 +385,8 @@ void main() {
     ImageEditingRequest edit({
       double strength = 0.5,
       ImageEditingPixels? mask,
+      int steps = 4,
+      ImageGenerationScheduler? scheduler,
     }) => ImageEditingRequest(
       prompt: 'paint',
       initialImage: ImageEditingPixels.rgb(
@@ -394,8 +396,69 @@ void main() {
       ),
       mask: mask,
       strength: strength,
-      steps: 4,
+      steps: steps,
+      scheduler: scheduler,
     );
+
+    for (final (steps, strength, scheduler, sampled) in [
+      (10, 0.1, null, 2),
+      (10, 0.3, null, 4),
+      (10, 0.7, null, 7),
+      (10, 0.9, null, 9),
+      (20, 0.7, null, 14),
+      (20, 0.9, null, 18),
+      (10, 1.0, null, 10),
+      (1, 0.3, null, 1),
+      (139, 0.7, ImageGenerationScheduler.beta, 97),
+      (140, 0.5, ImageGenerationScheduler.beta, 70),
+    ]) {
+      test('labels $sampled sampling steps at strength $strength of $steps '
+          '(${scheduler?.name ?? 'default scheduler'})', () async {
+        driver.session
+          ..supportedSchedulers = {ImageGenerationScheduler.beta}
+          ..reportedSamplingSteps = sampled;
+        final engine = await load(_sdxs(), params: params);
+        final task = await engine.generate(
+          edit(strength: strength, steps: steps, scheduler: scheduler),
+        );
+        final events = await task.events.toList();
+        expect(
+          events.whereType<ImageGenerationProgressEvent>().map(
+            (event) => (event.phase, event.step, event.steps),
+          ),
+          [
+            (ImageGenerationPhase.encodingPrompt, 0, steps),
+            for (var step = 0; step <= sampled; step++)
+              (ImageGenerationPhase.sampling, step, sampled),
+            (ImageGenerationPhase.decoding, 0, 1),
+          ],
+        );
+        expect(events.last, isA<ImageGenerationFinalEvent>());
+        expect(
+          (await task.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+      });
+    }
+
+    test('keeps legacy editing progress classification', () async {
+      driver.status = StableDiffusionRuntimeStatus.available(
+        commit: 'be48649',
+        version: 'unknown',
+        devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
+      );
+      driver.session.reportedSamplingSteps = 4;
+      final engine = await load(_sdxs(), params: params);
+      final task = await engine.generate(edit(steps: 10, strength: 0.3));
+      final progress = (await task.events.toList())
+          .whereType<ImageGenerationProgressEvent>();
+      expect(progress.first.phase, ImageGenerationPhase.encodingPrompt);
+      expect(
+        progress.skip(1).map((event) => event.phase),
+        everyElement(ImageGenerationPhase.loading),
+      );
+      expect((await task.done).state, ImageGenerationCompletionState.completed);
+    });
 
     for (final (path, family) in [(_sd15, 'SD 1.x'), (_model, 'SD 2.x')]) {
       for (final device in [

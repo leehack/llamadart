@@ -1510,7 +1510,8 @@ class ImageGenerationEngine
         steps: request.steps,
         imageCount: request.count,
         passCount: hiresFix == null ? 1 : 2,
-        allowShortenedSchedule:
+        editingStrength: _isV2RuntimeSource(_runtime) ? request.strength : null,
+        allowBetaDeduplication:
             request.scheduler == ImageGenerationScheduler.beta,
       );
       task._add(tracker.start());

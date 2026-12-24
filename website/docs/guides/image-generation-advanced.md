@@ -230,7 +230,8 @@ values are rejected; no implicit threshold is applied. Black output regions
 need not equal the input bytes because full-VAE encode/decode is lossy and
 convolutions cross mask boundaries. An omitted mask edits the whole image.
 `strength` must be finite and in `(0, 1]`; higher values allow larger changes,
-but step rounding can map nearby strengths to the same schedule. At 1 the
+but step rounding can map nearby strengths to the same schedule. Sampling
+progress reports the number of steps retained for the edit. At 1 the
 runtime still encodes the input. This API does not load an inpainting-specific
 model or guarantee exact pixel compositing.
 

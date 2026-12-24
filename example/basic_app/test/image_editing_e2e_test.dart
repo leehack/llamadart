@@ -190,11 +190,7 @@ void main() {
               : Directory('$output/$name/${device.name}/${options.name}');
           destination?.createSync(recursive: true);
 
-          ImageGenerationRequest request(
-            _Edit edit, {
-            int? stepCount,
-            double? strength,
-          }) {
+          ImageGenerationRequest request(_Edit edit, {int? stepCount}) {
             if (edit == _Edit.plain) {
               return ImageGenerationRequest(
                 prompt: _prompt,
@@ -228,7 +224,7 @@ void main() {
             return ImageEditingRequest(
               prompt: _prompt,
               initialImage: initial,
-              strength: strength ?? edit.strength,
+              strength: edit.strength,
               mask: mask,
               steps: stepCount ?? steps,
               guidanceScale: cfg,
@@ -476,7 +472,7 @@ void main() {
             });
           }
           if (options == _Load.defaults) {
-            final (step, steps) = await _checkLifecycle(
+            final (step, steps, partialSteps) = await _checkLifecycle(
               engine,
               load,
               request,
@@ -486,6 +482,7 @@ void main() {
               'lifecycle': 'PASS',
               'cancelledAtStep': step,
               'cancellationSteps': steps,
+              'partialEditSamplingSteps': partialSteps,
             });
           }
           print('EDITING_METRICS ${jsonEncode(metrics)}');
@@ -506,11 +503,10 @@ void main() {
   }
 }
 
-Future<(int, int)> _checkLifecycle(
+Future<(int, int, int)> _checkLifecycle(
   ImageGenerationEngine engine,
   Future<ImageGenerationEngine> Function() load,
-  ImageGenerationRequest Function(_Edit, {int? stepCount, double? strength})
-  request,
+  ImageGenerationRequest Function(_Edit, {int? stepCount}) request,
   Map<_Edit, GeneratedImage> images,
 ) async {
   final plain = request(_Edit.plain);
@@ -519,10 +515,7 @@ Future<(int, int)> _checkLifecycle(
     (await engine.generateImage(plain)).images.single.pixels,
     images[_Edit.plain]!.pixels,
   );
-  // Full strength keeps the native sampling total equal to the requested steps.
-  final task = await engine.generate(
-    request(_Edit.half, stepCount: 20, strength: 1),
-  );
+  final task = await engine.generate(request(_Edit.half, stepCount: 20));
   (int, int)? cancellation;
   await for (final event in task.events) {
     if (event case ImageGenerationProgressEvent(
@@ -535,13 +528,26 @@ Future<(int, int)> _checkLifecycle(
     }
   }
   expect(cancellation, isNotNull, reason: 'cancelled before sampling finished');
+  expect(cancellation!.$2, 11);
   expect((await task.done).state, ImageGenerationCompletionState.cancelled);
   expect(
     (await engine.generateImage(plain)).images.single.pixels,
     images[_Edit.plain]!.pixels,
   );
+  final partialTask = await engine.generate(edit);
+  final events = await partialTask.events.toList();
+  final progress = events.whereType<ImageGenerationProgressEvent>().toList();
+  final retainedSteps = edit.steps! ~/ 2 + 1;
   expect(
-    (await engine.generateImage(edit)).images.single.pixels,
+    progress
+        .where((event) => event.phase == ImageGenerationPhase.sampling)
+        .map((event) => (event.step, event.steps)),
+    [for (var step = 0; step <= retainedSteps; step++) (step, retainedSteps)],
+  );
+  expect(progress.last.phase, ImageGenerationPhase.decoding);
+  expect(events.last, isA<ImageGenerationFinalEvent>());
+  expect(
+    (await partialTask.result).images.single.pixels,
     images[_Edit.half]!.pixels,
   );
   await engine.dispose();
@@ -556,7 +562,7 @@ Future<(int, int)> _checkLifecycle(
   } finally {
     await reloaded.dispose();
   }
-  return cancellation!;
+  return (cancellation.$1, cancellation.$2, retainedSteps);
 }
 
 (double, int) _difference(

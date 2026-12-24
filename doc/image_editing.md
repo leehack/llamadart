@@ -46,7 +46,7 @@ CPU comparisons require exact RGB. Metal requires deterministic replay and
 must match. The edit region must differ from an all-black mask more than
 twice as much as the preserve region, excluding 32 pixels on either side of
 the transition. Default rows check ordinary request reset, cancellation while
-sampling at full strength, reuse after cancellation, and disposal/reload.
+sampling at partial strength, reuse after cancellation, and disposal/reload.
 
 JSON and output PNGs are written under `build/image-editing`, or the location
 set by `LLAMADART_IMAGE_OUTPUT_DIR`. JSON records input and runtime identities,
@@ -76,5 +76,13 @@ Peak RSS is the maximum observed across the cases in each row.
 Metal also matched with direct VAE convolution on both models, and with
 either the VAE or text encoder on CPU for SD-Turbo. Half-mask editing matched
 with DPM++ 2M SDE and Beta for SD-Turbo, and with DPM++ 2M SDE and AYS for
-SD 1.5. Default runs cancelled at sampling step 1 of 20. Text-to-image and
-edited pixels matched on reuse, and the edit matched after reload.
+SD 1.5. Default runs verified cancellation, exact text-to-image and edit
+reuse, and exact edit output after reload.
+
+A follow-up SD-Turbo Metal run at strength 0.5 reported sampling steps 0
+through 3 of a four-step request, then decoding. A 20-step request at the
+same strength cancelled at step 1 of 11, and reuse and reload matched.
+
+With 10 steps requested, the pinned CLI reported 2, 4, 7 and 9 sampling steps
+at strengths 0.1, 0.3, 0.7 and 0.9. Beta reported 97 steps for 139 at
+strength 0.7 and 70 steps for 140 at strength 0.5.
