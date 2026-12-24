@@ -228,6 +228,18 @@ void main() {
       final report = jsonDecode(result.stdout as String) as Map;
       expect(report['scope'], 'desktop_native_check');
       expect(
+        (report['publication_policy'] as List).map(
+          (policy) => policy['native_loading'],
+        ),
+        ['checked', 'not_checked', 'not_checked'],
+      );
+      final human = await runDoctor(['--check', '--runtime', 'llama_cpp']);
+      expect(human.exitCode, 2);
+      expect(human.stderr, isEmpty);
+      expect(human.stdout, contains('FAILED  PROBE_HOST_UNAVAILABLE'));
+      expect(human.stdout, isNot(contains('not_started')));
+
+      expect(
         (report['native_checks'] as List).single,
         containsPair('code', 'PROBE_HOST_UNAVAILABLE'),
       );

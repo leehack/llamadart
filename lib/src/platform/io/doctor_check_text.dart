@@ -1,0 +1,261 @@
+import '../../core/diagnostics/runtime_setup_report.dart';
+import 'native_diagnostics.dart';
+import 'native_diagnostics_loader_errors.dart';
+
+const _runtimeLabels = {
+  'llama_cpp': 'llama.cpp',
+  'litert_lm': 'LiteRT-LM',
+  'stable_diffusion': 'stable-diffusion',
+};
+
+/// Renders the check using only facts already admitted to the report.
+String doctorCheckTextReport(
+  LlamaRuntimeSetupReport setup,
+  List<Map<String, Object?>> checks, {
+  required bool explicitRuntime,
+}) {
+  final failed = [
+    for (final check in checks)
+      if (doctorCheckHasFailures(setup, [
+        check,
+      ], explicitRuntime: explicitRuntime))
+        check,
+  ];
+  final loaded = checks
+      .where((check) => check['code'] == 'SURFACE_OBSERVED')
+      .length;
+  final os = switch (setup.operatingSystem) {
+    'macos' => 'macOS',
+    'windows' => 'Windows',
+    'linux' => 'Linux',
+    _ => 'Unknown OS',
+  };
+  final runtimeNoun = checks.length == 1 ? 'runtime' : 'runtimes';
+  final summary = switch (failed.length) {
+    0 when loaded == checks.length && checks.length == 1 => '1 runtime loaded.',
+    0 when loaded == checks.length => 'all $loaded runtimes loaded.',
+    0 => '$loaded of ${checks.length} $runtimeNoun loaded.',
+    _
+        when failed.every(
+          (check) => nativeDiagnosticLoaderFailureCodes.contains(check['code']),
+        ) =>
+      '${failed.length} of ${checks.length} $runtimeNoun failed to load.',
+    _ =>
+      '${failed.length} of ${checks.length} runtime ${checks.length == 1 ? 'check' : 'checks'} failed.',
+  };
+  final overrides = setup.overrides.entries
+      .where((entry) => entry.value)
+      .map((entry) => entry.key);
+  return [
+    'llamadart ${setup.packageVersion} native check: $os ${setup.operatingSystemVersion} ${setup.architecture}, Dart ${setup.dartVersion}',
+    'Result: $summary',
+    for (final check in checks) ...[
+      '',
+      ..._runtimeLines(setup, check, failed: failed.contains(check)),
+    ],
+    '',
+    'This checks that the native libraries load. It does not test a GPU, a model or your app.',
+    if (overrides.isNotEmpty) 'Native overrides set: ${overrides.join(', ')}.',
+  ].join('\n');
+}
+
+List<String> _runtimeLines(
+  LlamaRuntimeSetupReport setup,
+  Map<String, Object?> check, {
+  required bool failed,
+}) {
+  final runtime = check['runtime'] as String;
+  final code = check['code'] as String;
+  final policy = setup.runtimes.firstWhere((policy) => policy.name == runtime);
+  final label = _runtimeLabels[runtime]!.padRight(18);
+  if (code == 'SURFACE_OBSERVED') {
+    final identity = check['identity'] as Map;
+    final emitted = check['emitted_assets'] as Map;
+    final backends =
+        identity['compiled_backends'] as List? ?? emitted['backends'] as List;
+    final cApiVersion = identity['c_api_version'];
+    final facts = [
+      '${policy.expectedReleaseTag} expected',
+      if (backends.isNotEmpty) 'backends: ${backends.join(', ')}',
+      if (cApiVersion == 'legacy')
+        'legacy C API'
+      else if (cApiVersion != null)
+        'C API $cApiVersion',
+    ];
+    return ['${label}OK      ${facts.join('; ')}'];
+  }
+  if (code == 'LINKED_IN_PROCESS') {
+    return [
+      '${label}IN APP',
+      '    This runtime is linked into your app and can only be checked there.',
+    ];
+  }
+  if (code == 'ASSET_NOT_DECLARED') {
+    return [
+      '${label}NOT INCLUDED${failed ? '  $code' : ''}',
+      if (policy.publication == 'unavailable') ...[
+        '    This runtime is unpublished for this platform and architecture.',
+        if (failed)
+          '    Fix: Run the check on a platform where this runtime is published.',
+      ] else if (runtime == 'stable_diffusion') ...[
+        '    The optional image runtime is absent from this build.',
+        '    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.',
+      ] else ...[
+        '    This runtime is absent from this build.',
+        '    To add it, include $runtime in llamadart_native_runtimes and rebuild.',
+      ],
+    ];
+  }
+  final advice = _failureAdvice(setup, check);
+  return [
+    '${label}FAILED  $code',
+    '    ${advice.problem}',
+    '    Fix: ${advice.fix}',
+  ];
+}
+
+({String problem, String fix}) _failureAdvice(
+  LlamaRuntimeSetupReport setup,
+  Map<String, Object?> check,
+) {
+  final windows = setup.operatingSystem == 'windows';
+  final macos = setup.operatingSystem == 'macos';
+  final platform = windows
+      ? 'Windows'
+      : macos
+      ? 'macOS'
+      : 'Linux';
+  final library = windows ? 'DLL' : 'shared library';
+  final runtime = check['runtime'];
+  final dependency = check['missing_dependency'];
+  final namedDependency =
+      isNativeDiagnosticDependency(dependency) && dependency != 'other'
+      ? dependency
+      : null;
+  final version = check['required_version'];
+  final osError = check['os_error'];
+  final expected = setup.runtimes
+      .firstWhere((policy) => policy.name == runtime)
+      .expectedReleaseTag;
+  final backendKey = switch (runtime) {
+    'stable_diffusion' => 'llamadart_stable_diffusion_backends',
+    'llama_cpp' => 'llamadart_native_backends',
+    _ => null,
+  };
+  final cpuBuildHint = backendKey == null
+      ? ''
+      : '${windows ? '' : ','} or set $backendKey to [cpu] and rebuild';
+  final cudaBuildHint = runtime == 'llama_cpp'
+      ? ' or remove cuda from llamadart_native_backends and rebuild'
+      : '';
+  final (problem, fix) = switch (check['code']) {
+    'PROBE_HOST_UNAVAILABLE' => (
+      'The $platform Dart process could not start the native check.',
+      'Use the Dart SDK to run dart run llamadart:doctor --check from your app package.',
+    ),
+    'ASSET_DECLARATION_UNAVAILABLE' => (
+      'Dart could not find the native asset list for $platform.',
+      'Run dart pub get in your app package and rerun the doctor command so the build hook can prepare the native assets.',
+    ),
+    'ASSET_DECLARATION_INVALID' => (
+      'Dart could not read a valid native asset list for $platform.',
+      'Remove stale Dart build output for your app and rebuild with the current Dart SDK.',
+    ),
+    'ARTIFACT_MISSING' => (
+      'A declared $library for $platform is missing.',
+      'Rebuild the app to restore its bundled native libraries.',
+    ),
+    'BINARY_INCOMPATIBLE' => (
+      'The $library is incompatible with this $platform Dart process (${setup.architecture}).',
+      macos
+          ? 'Use libraries for the Dart process architecture and check whether Rosetta is running an x64 SDK.'
+          : 'Rebuild the app for ${setup.architecture} and check that custom libraries target $platform.',
+    ),
+    'DEPENDENCY_UNAVAILABLE' => (
+      namedDependency == null
+          ? 'The $platform loader could not find or load a required dependency.'
+          : 'The $platform loader could not load the required $namedDependency dependency.',
+      windows
+          ? 'Restore the bundled DLLs and check that their required Windows runtimes are installed.'
+          : 'Restore the bundled libraries and install their documented $platform dependencies.',
+    ),
+    'LOADER_FAILED' => (
+      osError is int && osError >= 1 && osError <= 65535
+          ? 'The $platform loader returned an unrecognised error (OS error $osError).'
+          : 'The $platform loader returned an unrecognised error.',
+      'Check the full loader message from your app locally because it may contain private paths.',
+    ),
+    'VCRUNTIME_MISSING' => (
+      namedDependency == null
+          ? 'A Microsoft Visual C++ runtime DLL could not load.'
+          : 'The Microsoft Visual C++ runtime DLL $namedDependency could not load.',
+      'Restore the bundled VC++ DLLs or install the current Microsoft Visual C++ v14 Redistributable for ${setup.architecture}.',
+    ),
+    'VULKAN_LOADER_MISSING' => (
+      namedDependency == null
+          ? 'The Vulkan loader could not be found.'
+          : 'The Vulkan loader ($namedDependency) could not be found.',
+      windows
+          ? 'Install a Vulkan-capable Windows GPU driver$cpuBuildHint.'
+          : 'Install a Vulkan GPU driver or the libvulkan1 package on Debian or Ubuntu$cpuBuildHint.',
+    ),
+    'CUDA_RUNTIME_MISSING' => (
+      namedDependency == null
+          ? 'A CUDA runtime library is missing on $platform.'
+          : 'A CUDA runtime library ($namedDependency) is missing on $platform.',
+      'Install the NVIDIA driver and matching CUDA runtime for $platform$cudaBuildHint.',
+    ),
+    'GLIBC_VERSION_MISMATCH' => (
+      isNativeDiagnosticVersionToken(version)
+          ? 'The Linux C/C++ libraries do not provide $version.'
+          : 'The Linux C/C++ libraries lack a version required by this build.',
+      'Use a Linux distribution that provides the required library version or rebuild the runtime on the target distribution.',
+    ),
+    'MACOS_CODESIGN_OR_QUARANTINE' => (
+      'macOS blocked the shared library under its code-signing or security policy.',
+      'Verify the bundle came from a trusted source and sign it with the identity required by your app.',
+    ),
+    'PATH_BLOCKED_OR_PERMISSION_DENIED' => (
+      '$platform blocked the loader from opening or mapping the $library.',
+      windows
+          ? 'Check file permissions and Windows execution policy for the bundled DLL.'
+          : 'Check file permissions and mount options for the bundled shared library.',
+    ),
+    'CPU_ISA_UNSUPPORTED' => (
+      'The $platform check could not confirm the CPU instructions required by the image runtime.',
+      'Run the image runtime on a $platform x64 host with AVX2, FMA, F16C and BMI2.',
+    ),
+    'IDENTITY_NOT_ADMITTED' => (
+      'The library loaded, but its build does not match what llamadart expects on $platform.',
+      'Rebuild with the bundled runtime ($expected expected) and check any native overrides.',
+    ),
+    'SYMBOL_MISSING' => (
+      'The library loaded, but a function required by llamadart is missing on $platform.',
+      'Rebuild with the bundled runtime ($expected expected) and check any native overrides.',
+    ),
+    'ABI_UNKNOWN' => (
+      'The library loaded, but llamadart could not recognise its native interface on $platform.',
+      'Rebuild with the bundled runtime ($expected expected) and check any native overrides.',
+    ),
+    'CHILD_FAILED' => (
+      'The $platform runtime check stopped before completing.',
+      'Rebuild with the bundled runtime and retry the check before investigating the app.',
+    ),
+    'CHILD_PROTOCOL_INVALID' => (
+      'The $platform runtime check did not return a valid result.',
+      'Refresh the Dart package and rerun the check from the app package.',
+    ),
+    'PROBE_TIMEOUT' => (
+      'The $platform runtime check exceeded its time limit.',
+      'Move the Dart package and native assets to a responsive local disk and retry the check.',
+    ),
+    'TERMINATION_UNCONFIRMED' => (
+      'The $platform runtime check could not confirm that its helper stopped.',
+      windows
+          ? 'Check Task Manager for the Dart helper before retrying.'
+          : 'Check running Dart processes before retrying.',
+    ),
+    _ => throw const FormatException('Unrecognised native check failure code'),
+  };
+  return (problem: problem, fix: fix);
+}

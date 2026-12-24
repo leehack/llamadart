@@ -14,7 +14,8 @@ import 'native_diagnostics_loader_errors.dart';
 /// Internal CLI runtime identifiers; this is not an engine capability API.
 const nativeDiagnosticRuntimes = {'llama_cpp', 'litert_lm', 'stable_diffusion'};
 
-const _codes = {
+/// Diagnostic codes shared by the child protocol and report renderers.
+const nativeDiagnosticCodes = {
   'SURFACE_OBSERVED',
   'PROBE_HOST_UNAVAILABLE',
   'ASSET_DECLARATION_UNAVAILABLE',
@@ -59,7 +60,7 @@ Map<String, Object?> nativeDiagnosticObservation(
   Map<String, Object?> details = const {},
 }) {
   if (!nativeDiagnosticRuntimes.contains(runtime) ||
-      !_codes.contains(code) ||
+      !nativeDiagnosticCodes.contains(code) ||
       !_phases.contains(phase) ||
       !_markers.contains(marker) ||
       !_sources.contains(source)) {
@@ -591,7 +592,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     if (payload is! Map ||
         payload['runtime'] != runtime ||
         payload['nonce'] != nonce ||
-        !_codes.contains(payload['code']) ||
+        !nativeDiagnosticCodes.contains(payload['code']) ||
         !_phases.contains(payload['phase']) ||
         !_markers.contains(payload['marker']) ||
         !_sources.contains(payload['source']) ||
@@ -859,9 +860,18 @@ Map<String, Object?> doctorCheckJsonReport(
   List<Map<String, Object?>> checks,
 ) {
   final json = setup.toJson();
+  final checked = {for (final check in checks) check['runtime']};
+  final seen = <Object?>{};
   return {
     ...json,
     'scope': 'desktop_native_check',
+    'publication_policy': [
+      for (final runtime in setup.runtimes)
+        {
+          ...runtime.toJson(),
+          if (checked.contains(runtime.name)) 'native_loading': 'checked',
+        },
+    ],
     'observations': {
       ...json['observations'] as Map,
       if (checks.any(
@@ -878,18 +888,9 @@ Map<String, Object?> doctorCheckJsonReport(
     'remediation': [
       for (final message in json['remediation'] as List) message,
       for (final check in checks)
-        {'code': check['code'], 'hint': check['remediation']},
+        if (seen.add(check['code']))
+          {'code': check['code'], 'hint': check['remediation']},
     ],
     'native_checks': checks,
   };
 }
-
-/// Renders the setup snapshot and each isolated observation.
-String doctorCheckTextReport(
-  LlamaRuntimeSetupReport setup,
-  List<Map<String, Object?>> checks,
-) => [
-  setup.toText(),
-  for (final check in checks)
-    nativeDiagnosticTextReport(check, overridesSet: false),
-].join('\n\n');

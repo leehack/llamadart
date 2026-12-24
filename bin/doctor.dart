@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:llamadart/src/core/diagnostics/runtime_setup_report.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/platform/io/doctor_check_text.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 
 const String _usage = '''
@@ -60,7 +61,11 @@ Future<void> main(List<String> arguments) async {
       stdout.writeln(
         json
             ? jsonEncode(doctorCheckJsonReport(report, checks))
-            : doctorCheckTextReport(report, checks),
+            : doctorCheckTextReport(
+                report,
+                checks,
+                explicitRuntime: runtime != null,
+              ),
       );
       exitCode =
           doctorCheckHasFailures(

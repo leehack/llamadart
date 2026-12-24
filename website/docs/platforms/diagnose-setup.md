@@ -133,13 +133,30 @@ By default the command checks `llama_cpp`, `litert_lm` and `stable_diffusion`
 in that order. Use `--runtime` to check one. An undeclared optional image
 runtime or an undeclared runtime that publication policy marks unavailable
 is informational in the all-runtime check. Requesting either explicitly makes
-its absence a failed check. `LINKED_IN_PROCESS` identifies a SwiftPM declaration
-that must be checked in the Flutter app.
+its absence a failed check. Text reports linked SwiftPM runtimes as `IN APP`
+and absent runtimes as `NOT INCLUDED`. A failure includes its code and a fix.
+
+```text
+llamadart 0.36.0 native check: Linux 6.14.0 x64, Dart 3.13.1
+Result: 1 of 3 runtimes failed to load.
+
+llama.cpp         OK      v1.2.0-3 expected; backends: cpu, vulkan
+
+LiteRT-LM         OK      v0.21.0-3 expected; C API 1.2.0
+
+stable-diffusion  FAILED  VULKAN_LOADER_MISSING
+    The Vulkan loader (libvulkan.so.1) could not be found.
+    Fix: Install a Vulkan GPU driver or the libvulkan1 package on Debian or Ubuntu, or set llamadart_stable_diffusion_backends to [cpu] and rebuild.
+
+This checks that the native libraries load. It does not test a GPU, a model or your app.
+```
 
 JSON keeps schema version 1 and the setup fields, with scope
 `desktop_native_check` and a `native_checks` array. Each check includes its
 code, phase, source, local asset inventory, available identity fields and a
-hint. `loaded_release` remains `unknown` because the runtime exports its
+hint. `publication_policy[].native_loading` is `checked` for runtimes with
+a check result, including failures. The top-level remediation list has one
+entry per code. `loaded_release` remains `unknown` because the runtime exports its
 upstream identity or C ABI instead of the owner's exact release tag.
 `observations.emitted_libraries` describes the local manifest. GPU, backend,
 model and inference observations remain unchecked.
@@ -154,8 +171,8 @@ from the local native-assets descriptor next to the active package config.
 Those are local declarations, which can be stale; they do not prove the assets
 compiled into a consuming app. It never guesses a release from file paths,
 hashes or expected publication policy, or searches neighboring caches after a
-declared target fails. Overrides are reported only as set/unset and can differ
-from the checked declaration.
+declared target fails. Check text lists overrides only when set. JSON records
+presence as `set` or `unset`. The checked declaration can differ from an override.
 
 On macOS the build hook does not declare LiteRT-LM as code assets: it keeps the
 runtime in its own cache under the `llamadart` package root, and the runtime
@@ -190,7 +207,7 @@ local filesystem operations; it does not promise interruption of arbitrary
 kernel/network-filesystem stalls or protection against hostile same-user path
 replacement. This is not a sandbox for malicious native code.
 
-`SURFACE_OBSERVED` means the declared files opened and the selected symbols/ABI
+`OK` in text and `SURFACE_OBSERVED` in the check JSON mean the declared files opened and the selected symbols/ABI
 markers were observed in that child. It does not prove all bindings, production
 loader resolution, a loaded owner release, usable hardware or model execution.
 Windows direct file loading can differ from production's sibling-DLL search;
