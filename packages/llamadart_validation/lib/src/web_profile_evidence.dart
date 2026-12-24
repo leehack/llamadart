@@ -12,13 +12,14 @@ final _liteRtWebRequiredToolRefusalPattern = RegExp(
   r'ToolChoice\.required enforcement nor a parallel tool-call switch\.',
 );
 
-/// The public capability report each catalog 28 Web pack profile's engine
-/// must give after a load.
+/// The public capability report each Web pack profile's engine must give
+/// after a load.
 Map<String, Object?> webPackCapabilities(ValidationProfile profile) =>
-    profile.backend == 'web_cpu'
+    profile.isLiteRtWeb
     ? {
         'runtime': 'liteRtLm',
-        'backend_name': 'LiteRT-LM web cpu',
+        'backend_name':
+            'LiteRT-LM web ${profile.backend == 'web_gpu' ? 'gpu' : 'cpu'}',
         'supports_multi_turn_chat': true,
         'supports_tool_calling': true,
         'supports_vision': false,
@@ -36,12 +37,13 @@ Map<String, Object?> webPackCapabilities(ValidationProfile profile) =>
 /// Load diagnostics that identify the route each Web pack profile's engine
 /// took: the backend and the metadata the loaded runtime reports.
 Map<String, Object?> webPackDiagnostics(ValidationProfile profile) =>
-    profile.backend == 'web_cpu'
+    profile.isLiteRtWeb
     ? {
-        'backend_name': 'LiteRT-LM web cpu',
+        'backend_name':
+            'LiteRT-LM web ${profile.backend == 'web_gpu' ? 'gpu' : 'cpu'}',
         'context_size': profile.contextSize,
         'llamadart.backend': 'LiteRT-LM web',
-        'litert_lm.backend': 'cpu',
+        'litert_lm.backend': profile.backend == 'web_gpu' ? 'gpu' : 'cpu',
         'llamadart.litert_lm_web.chat_scope':
             'system-user-assistant-text-and-tools',
         'llamadart.litert_lm_web.structured_chat': 'true',

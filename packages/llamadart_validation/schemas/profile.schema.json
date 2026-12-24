@@ -817,15 +817,13 @@
             "backend": {
               "enum": [
                 "cpu",
-                "gpu"
+                "gpu",
+                "web_gpu"
               ]
             }
           }
         },
         "else": {
-          "required": [
-            "projector"
-          ],
           "properties": {
             "backend": {
               "const": "webgpu"
@@ -1233,7 +1231,10 @@
       "if": {
         "properties": {
           "backend": {
-            "const": "web_cpu"
+            "enum": [
+              "web_cpu",
+              "web_gpu"
+            ]
           }
         }
       },
@@ -1249,9 +1250,6 @@
           },
           "selection": {
             "const": "focused"
-          },
-          "enable_thinking": {
-            "const": true
           },
           "history_controls": {
             "const": false
@@ -1290,6 +1288,22 @@
               "properties": {
                 "execution_path": {
                   "const": "native_c_api"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "backend": {
+                  "const": "web_cpu"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "enable_thinking": {
+                  "const": true
                 }
               }
             }

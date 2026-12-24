@@ -850,11 +850,13 @@ populated the bridge cache and the subsequent loads hit it.
 | Profile | One-minute host load before / after | Load case elapsed time | WebGPU placement | Functional result |
 | --- | --- | --- | --- | --- |
 | `decision-gguf-webgpu` | 6.26 / 5.13 | `C01.load` 13.58 s, `D06.reload` 14.41 s | 29/29 layers on both loads, six positive GPU buffers | 8 PASS, qualified |
-| `chat-gguf-webgpu` | 5.13 / 14.13 | `C01.load` 10.03 s, `C09.reload` 10.23 s, `C12.recovery` 10.35 s | 2/25 layers on all three loads, three positive GPU buffers | 16 PASS, 4 NOT_RUN, unqualified |
+| `chat-gguf-webgpu` | 5.13 / 14.13 | `C01.load` 10.03 s, `C09.reload` 10.23 s, `C12.recovery` 10.35 s | 2/25 layers on all three loads, three positive GPU buffers | Catalog 31, 2026-12-24. 16 PASS, 4 NOT_RUN, unqualified |
 
 Chat left `C08.cancel`, `C08.cancel.restart`, `C08.overlap` and `C10.limit`
 NOT_RUN. The bridge's positive partial offload met the same layer-count rule
 as native non-embedding GGUF validation.
+On 2026-12-24 a catalog 32 Qwen run at `8ce1d8df9` qualified with 20 PASS
+and verified partial WebGPU placement at 2/25 layers on every load.
 Varying host load and cold network preparation make the timing observations
 unsuitable for calibrating a load deadline.
 
@@ -867,8 +869,83 @@ A `gemma4-gguf-webgpu` draft (those settings with the Gemma 4 GGUF) verified
 its 3,043,932,288-byte model in 70 to 71 s, but `C01.load` hit the 60 s case
 timeout. A dirty build with a 10-minute case timeout passed 13 cases with
 36/36 layers on WebGPU; its three loads took 218 to 264 s each, and the
-bridge reported `model_cache_store_failed`. There is no Gemma 4 WebGPU
-profile until its loads fit a case bound.
+bridge reported `model_cache_store_failed`.
+
+### Catalog 32 Gemma 4 browser profiles
+
+`gemma4-gguf-webgpu` passes the locked model size to the bridge to select
+the memory64 core before loading. `gemma4-litert-web-gpu` uses
+`LlamaBackend.withTextHistory()` to request the Web GPU backend and exercises
+loads, history and tools with thinking disabled. Catalogs 1–31 keep their
+original grading and reject both Gemma 4 browser profiles.
+
+| Profile | Locked artifact | Bytes | SHA256 |
+| --- | --- | ---: | --- |
+| `gemma4-gguf-webgpu` | [Gemma 4 E2B IT Q4_K_S GGUF](https://huggingface.co/api/models/unsloth/gemma-4-E2B-it-GGUF/tree/90f9618340396838ee7ff5b0ba2da27da62953d3) | 3,043,932,288 | `0a2fac16f388b4839f075dedb681357aec3e73a96bd66b413e462b6853550c99` |
+| `gemma4-litert-web-gpu` | [Gemma 4 E2B IT Web LiteRT-LM](https://huggingface.co/api/models/litert-community/gemma-4-E2B-it-litert-lm/tree/6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94) | 2,008,432,640 | `3a08e8d94e23b814ae5414469c370c503813949acb8ceaa17e4ebf8a35af35b5` |
+
+On 2026-12-24, Chrome 159.0.8154.113 on macOS arm64 ran both profiles
+from clean release bundles at `a17a0622a90b7c6661c6ed2d443b88b3e7b2ff2d`
+with provisional 300 s load bounds. Every run started with an empty Chrome
+profile and used `validation.dart web --local-model` with SHA256-verified
+bytes served over loopback. Preparation covers the first read and hash.
+The case clocks include the engine loads. The cached GGUF needed no WAN
+download. The initial LiteRT-LM download wrote the cache file over about
+50 s, measured from file creation to last write.
+
+| Profile / run | 1/5/15-minute host load before → after | Preparation (ms) | C01.load (ms) | C09.reload (ms) | C12.recovery (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| GGUF 1 | 6.33/5.86/5.68 → 7.10/6.60/6.03¹ | 13,738 | 4,226 | 1,582 | 2,025 |
+| GGUF 2 | 7.81/6.81/6.12 → 9.49/7.52/6.43 | 13,747 | 3,368 | 1,462 | 1,738 |
+| GGUF 3 | 7.92/8.75/7.29 → 7.52/8.40/7.25 | 13,630 | 3,077 | 1,299 | 1,617 |
+| LiteRT-LM 1 | 7.52/8.40/7.25 → 7.47/8.24/7.25 | 8,920 | 2,639 | 2,007 | 1,949 |
+| LiteRT-LM 2 | 7.47/8.24/7.25 → 6.44/7.85/7.15 | 9,011 | 2,761 | 2,040 | 2,025 |
+| LiteRT-LM 3 | 6.44/7.85/7.15 → 7.46/8.00/7.24 | 8,917 | 2,606 | 2,055 | 2,008 |
+
+¹ Sampled after collecting the first report.
+
+Every GGUF load reported `core_variant=wasm64`, direct startup and JS-backed
+staging in its diagnostics, with no wasm32 retry recorded. The first load
+stored the model in OPFS and both later loads reported cache hits. All three
+runs verified the `apple` / `metal-3` adapter, 36/36 layers offloaded and a
+545.53 MiB WebGPU compute buffer on each load. The full reports were
+unqualified (16 PASS, 4 NOT_RUN each). The harness looked only at native
+performance counters for `C08.cancel` and `C10.limit`, skipped Web restart,
+and expected native overlap rejection. Catalog 32 grades WebGPU cancellation
+and limits with the public `usage.completionTokens` count. It also checks
+that a second generation completes after cancellation or waits behind an
+uncancelled generation. The recovery reply, both queued hello replies and
+their solo controls must match the passing `C04.hello` reply from before
+the first cancellation.
+For cancellation and restart, the cancelled output must be a non-empty strict
+prefix of a control that reaches its token budget. The request must save at
+least one quarter of the control tokens and at least two tokens. This separates
+an early stop from a request that ended near its limit. Public usage may differ
+from the visible text's retokenized estimate by one token because token
+boundaries can shift. Cancellation ignores one incomplete final character
+at a multibyte boundary and allows one extra generated token at that
+boundary. A control that reaches its budget may retokenize to two fewer
+tokens. A control that ends naturally before the budget is a failed
+control, since it cannot establish the required full-length comparison.
+An available native counter must agree with public usage. The visible
+token-limit output must fit its budget and match the prefix of the hello
+baseline.
+Overlap requires a first-stream delta after the second request is issued and
+before the first stream ends. HTML, CSV and JUnit include verified layer
+counts beside the verdict and label partial offload. Chrome capture preserves
+the two locked tool-result PNGs in `M01.tool_result_image`'s image URL fields
+so the importer can verify the inline bytes.
+
+LiteRT-LM reported `LiteRT-LM web gpu` and a browser model-cache miss on
+each load. All six cases passed with thinking off in each run, including
+history and all tool trials. The reports stayed unqualified because
+LiteRT-LM exposes no native WebGPU placement log.
+
+The load bound is twice the slowest measured case or 60 s, whichever is
+larger, rounded up to a multiple of 30 s. The GGUF maximum of 4,226 ms
+sets a 60 s bound for load, reload and recovery. The LiteRT-LM maximum
+of 2,761 ms fits the default 60 s bound. A separate run with the selected
+bound took 6,521 ms for its initial load, still within the default.
 
 ## Developer Device Platform setup, submission and collection
 
@@ -3658,8 +3735,8 @@ tool and media capabilities.
 | `chat-litert-web-cpu` | `C01.load`, `C06.history`, `C07.tools`, `C07.tools.auto_text`, `C09.reload`, `C12.recovery` | Qwen3-0.6B LiteRT-LM on the Web CPU runtime (`@litert-lm/core@0.20.1`) loaded through `LlamaBackend.withTextHistory()`: backend `LiteRT-LM web cpu`, chat scope `system-user-assistant-text-and-tools`, structured chat, and `supportsMultiTurnChat` and `supportsToolCalling` true. `C06.history` recalls `cedar17` from the ordered system, user and assistant messages. `C07.tools` returns a parsed `get_weather` call for `auto`, answers `17` from its tool result, answers in text for `none`, and gets the typed refusal `LiteRT-LM Web @litert-lm/core@0.20.1 exposes neither ToolChoice.required enforcement nor a parallel tool-call switch.` for `required`. |
 | `qwen3vl-gguf-webgpu` | GGUF quick core and `M01.tool_result_image` | Qwen3-VL-2B Q8_0 with its Q8_0 projector on the pinned WebGPU bridge: backend `WebGPU, CPU`, `n_gpu_layers` 999, the locked model size, a loaded projector and vision, and `toolResultMedia` `image`. The Web host verifies the projector's SHA-256 and size and forwards its URL. `M01.tool_result_image` names the red and blue tool-result images. |
 
-LiteRT-LM Web rejects every thinking control and hides the reasoning it
-generates, so `chat-litert-web-cpu` keeps the model default
+The LiteRT-LM Web 0.20.1 route rejects thinking controls and hides generated
+reasoning, so `chat-litert-web-cpu` keeps the model default
 (`enable_thinking: true`) and its `hello`, `history` and `tools` prompts end
 with Qwen3's `/no_think` switch; without it, the 32-token budget ends inside
 hidden reasoning with no visible answer. The runtime exposes no tokenizer or

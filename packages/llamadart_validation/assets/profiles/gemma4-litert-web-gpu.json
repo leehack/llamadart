@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "gemma4-litert-web-gpu",
+  "runtime": "litert",
+  "backend": "web_gpu",
+  "model": {
+    "kind": "chat",
+    "filename": "gemma-4-E2B-it-web.litertlm",
+    "revision": "6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94",
+    "url": "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/6b78abd019e61a1ca4cbe3b212d2c9ce8ff38a94/gemma-4-E2B-it-web.litertlm",
+    "sha256": "3a08e8d94e23b814ae5414469c370c503813949acb8ceaa17e4ebf8a35af35b5",
+    "bytes": 2008432640
+  },
+  "selection": "focused",
+  "context_size": 1024,
+  "max_tokens": 32,
+  "fixtures": {
+    "hello": {
+      "prompt": "Reply with one short sentence saying hello.",
+      "regex": "\\bhello\\b"
+    },
+    "arithmetic": {
+      "prompt": "What is 2 + 2? Reply with only the number.",
+      "regex": "^4[.!]?$"
+    }
+  },
+  "enable_thinking": false,
+  "focus_features": [
+    "history",
+    "tools"
+  ]
+}
