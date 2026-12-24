@@ -210,6 +210,20 @@ void main() {
     },
   );
 
+  test('hides absolute paths the caller did not pass', () async {
+    runtime.generationErrors = "cannot open '/Users/someone/other.gguf'";
+    await expectLater(
+      worker.upscale(request, (_) {}),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (error) => '$error ${error.details}',
+          'text',
+          allOf(contains('unrecognized path'), isNot(contains('someone'))),
+        ),
+      ),
+    );
+  });
+
   test('backend failure is typed and prevents later native requests', () async {
     runtime.generationErrors = 'Metal backend failed; discard the image result';
     await expectLater(

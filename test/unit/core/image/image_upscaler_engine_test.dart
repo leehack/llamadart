@@ -261,6 +261,33 @@ void main() {
     expect(driver.session.runs, 0);
   });
 
+  test('memory checks use the budget of the loaded backend', () async {
+    for (final (device, limitMetal) in [
+      (ComputeDevice.gpu, true),
+      (ComputeDevice.cpu, false),
+    ]) {
+      driver
+        ..bytes = 1 << 30
+        ..metalBytes = 1 << 30;
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(device: device),
+      );
+      addTearDown(engine.dispose);
+      limitMetal ? driver.metalBytes = 1 : driver.bytes = 1;
+      expect(
+        () => engine.startUpscale(_request(4, 4)),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (e) => e.source,
+            'source',
+            limitMetal ? 'test Metal' : 'test host',
+          ),
+        ),
+      );
+    }
+  });
+
   test('single flight, cancellation, reuse and idempotent disposal', () async {
     final engine = await ImageUpscalerEngine.load(model);
     expect((await engine.capabilities).architecture, 'esrgan');
@@ -310,6 +337,7 @@ final class _Driver implements ImageUpscalerDriver {
   int starts = 0;
   String resolvedPath = 'weights';
   int bytes = 1 << 30;
+  int? metalBytes;
   int weightBytes = 1024;
   final session = _Session();
 
@@ -343,8 +371,9 @@ final class _Driver implements ImageUpscalerDriver {
   int? fileSize(String path) => weightBytes;
 
   @override
-  ImageUpscalerMemoryBudget? budget({required bool metal}) =>
-      (bytes: bytes, source: metal ? 'test Metal' : 'test host');
+  ImageUpscalerMemoryBudget? budget({required bool metal}) => metal
+      ? (bytes: metalBytes ?? bytes, source: 'test Metal')
+      : (bytes: bytes, source: 'test host');
 
   @override
   Future<ImageUpscalerSession> start(
