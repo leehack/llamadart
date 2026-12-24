@@ -118,7 +118,7 @@ void main() {
   final env = Platform.environment;
   final model = env['LLAMADART_IMAGE_SELECTOR_MODEL'];
   final cli = env['LLAMADART_IMAGE_SELECTOR_CLI'];
-  final host = Platform.isMacOS && Platform.version.contains('macos_arm64');
+  final host = Abi.current() == Abi.macosArm64;
   for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
     test('pinned checkpoint matches upstream sd-cli on ${device.name}', () async {
       expect(

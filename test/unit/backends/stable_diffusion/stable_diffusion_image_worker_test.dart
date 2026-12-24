@@ -151,6 +151,7 @@ void main() {
       ('Z-Image', true, false, true, true, false),
       ('SD3.x', true, false, true, true, false),
       ('SeFi-Image', true, false, false, false, false),
+      ('PiD', true, false, false, false, false),
       ('MiniT2I', true, false, true, false, false),
       ('MiniMax-H3-Image', true, false, true, false, false),
       ('SenseNova U1.5', true, false, true, false, false),
@@ -251,6 +252,35 @@ void main() {
       );
       expect(runtime.calls('worker'), contains('sd_result_free+held'));
       expect(await worker.generate(_request(), (_, _) {}), isNotEmpty);
+    },
+  );
+
+  test(
+    'worker avoids the model-family getter after failed DPM++ SDE',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..modelVersion = 'SD 1.x'
+        ..generationErrors = 'model refresh failed';
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(
+        await worker.generate(
+          _request(sampler: ImageGenerationSampler.dpmpp2mSde),
+          (_, _) {},
+        ),
+        isNull,
+      );
+      await runtime.flush();
+      expect(
+        runtime
+            .calls('worker')
+            .where((name) => name.startsWith('sd_get_model_version_name')),
+        hasLength(1),
+      );
     },
   );
 

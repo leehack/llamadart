@@ -421,7 +421,8 @@ const imageUnetModelVersions = {
 };
 
 // Model definitions in da52b0f2 whose image templates route the selected
-// method through the generic solver instead of the dedicated SeFi sampler.
+// method through the generic solver. PiD also needs reference-image input,
+// which the Dart reference-editing recipe does not expose for that family.
 const _genericSamplingModelVersions = {
   ...imageUnetModelVersions,
   'Anima',
@@ -453,7 +454,6 @@ const _genericSamplingModelVersions = {
   'Nucleus-Image',
   'Ovis Image',
   'P-H3-Image',
-  'PiD',
   'PixArt',
   'Qwen Image',
   'Qwen Image 2.1',

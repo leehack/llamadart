@@ -58,6 +58,7 @@ final class ImageGenerationProgressTracker {
   /// The events one native `(step, total)` callback maps to.
   List<ImageGenerationProgressEvent> onNativeProgress(int step, int total) {
     final allSampled = _pass == passCount - 1 && _completedImages >= imageCount;
+    // Beta can round two timesteps to the same value at 139–150 steps.
     if (_pass == 0 &&
         _firstPassSteps == null &&
         step == 0 &&

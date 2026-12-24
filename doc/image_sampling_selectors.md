@@ -7,8 +7,12 @@ with its carry patches and upstream commit
 from the release tag with the recursive submodule initialized.
 
 ```bash
-cmake -S . -B /path/to/reference-build -DCMAKE_BUILD_TYPE=Release \
-  -DSD_BUILD_EXAMPLES=ON -DSD_METAL=ON
+cmake -S . -B /path/to/reference-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DSD_BUILD_EXAMPLES=ON -DSD_METAL=ON -DSD_BUILD_SHARED_LIBS=ON \
+  -DSD_OPENSSL=OFF -DSD_BUILD_BORINGSSL=OFF -DSD_WEBP=OFF -DSD_WEBM=OFF \
+  -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_METAL_EMBED_LIBRARY=ON \
+  -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_OSX_SYSROOT=macosx \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
 cmake --build /path/to/reference-build --target sd-cli -j2
 ```
 

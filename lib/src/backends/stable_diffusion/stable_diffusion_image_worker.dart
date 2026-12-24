@@ -1161,20 +1161,6 @@ _Generated _generate(
       }
       final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
       final backendFailed = stableDiffusionBackendInErrorState(errors);
-      // Native generation can refresh the model after the Dart preflight.
-      if (!backendFailed &&
-          request.sampler == ImageGenerationSampler.dpmpp2mSde) {
-        final version = _modelVersion(calls, context);
-        if (!imageUnetModelVersions.contains(version)) {
-          return _Generated(
-            null,
-            unsupportedReason:
-                'DPM++ 2M SDE requires a UNet model. The runtime '
-                'now reports ${version.isEmpty ? 'an unknown model family' : version}. '
-                'Load a new ImageGenerationEngine for the model.',
-          );
-        }
-      }
       if (!ok || backendFailed || resultOut.value == nullptr) {
         final controlNetFailed =
             !ok &&
@@ -1201,6 +1187,20 @@ _Generated _generate(
                     'The stable_diffusion runtime does not support this generation request.'
               : null,
         );
+      }
+      // A refresh can change the family. Only read it after success since
+      // the getter can probe the checkpoint again if the refresh failed.
+      if (request.sampler == ImageGenerationSampler.dpmpp2mSde) {
+        final version = _modelVersion(calls, context);
+        if (!imageUnetModelVersions.contains(version)) {
+          return _Generated(
+            null,
+            unsupportedReason:
+                'DPM++ 2M SDE requires a UNet model. The runtime '
+                'now reports ${version.isEmpty ? 'an unknown model family' : version}. '
+                'Load a new ImageGenerationEngine for the model.',
+          );
+        }
       }
       final result = resultOut.value;
       final images = <_ImagePayload>[];

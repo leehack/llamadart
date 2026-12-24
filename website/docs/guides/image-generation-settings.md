@@ -80,6 +80,7 @@ Leaving a selector unset keeps the runtime default.
 AYS is tuned for multiple steps on SD 1.x and SDXL. SD Turbo is SD 2.x,
 so requests for AYS throw `LlamaUnsupportedException`. The same exception
 applies to all five additions on Web, SeFi-Image and unknown model families.
+PiD requires a reference-image recipe outside this API's supported models.
 MiniT2I, MiniMax-H3-Image and SenseNova U1.5 also refuse Beta. Load a new
 engine when changing checkpoint families.
 
