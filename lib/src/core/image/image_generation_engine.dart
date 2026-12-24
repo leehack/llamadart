@@ -107,6 +107,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// False before load, after disposal, and on Web.
   final bool supportsSamplingPreviews;
 
+  /// Whether [CustomSigmaImageGenerationRequest] is supported by the loaded
+  /// model and runtime. False before load, after disposal and on Web.
+  final bool supportsCustomSigmas;
+
   /// Explicit samplers the loaded model and runtime honor. Empty before
   /// load and after disposal. Legacy requests still pass through regardless
   /// of whether the model reports those samplers here.
@@ -136,6 +140,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
     this.supportsSamplingPreviews = false,
+    this.supportsCustomSigmas = false,
     this.supportedSamplers = const {},
     this.supportedSchedulers = const {},
     this.maxConcurrentTasks = 0,
@@ -1090,6 +1095,7 @@ class ImageGenerationEngine
           _session.modelVersion == 'SD 1.x' &&
           _supportsLoras(_session),
       supportsSamplingPreviews: _supportsSamplingPreviews,
+      supportsCustomSigmas: _supportsCustomSigmas,
       supportedSamplers: _supportedSamplers,
       supportedSchedulers: _supportedSchedulers,
       maxConcurrentTasks: 1,
@@ -1103,6 +1109,13 @@ class ImageGenerationEngine
       ),
     ),
     _ => imageLegacySamplers,
+  };
+
+  bool get _supportsCustomSigmas => switch (_session) {
+    ImageCustomSigmasSession session =>
+      session.supportsCustomSigmas &&
+          supportsImageCustomSigmasForModel(_session.modelVersion),
+    _ => false,
   };
 
   Set<ImageGenerationScheduler> get _supportedSchedulers => switch (_session) {
@@ -1164,6 +1177,8 @@ class ImageGenerationEngine
   /// unsupported by the loaded model throws [LlamaUnsupportedException]
   /// before sampling. If a native checkpoint refresh makes a requested new
   /// selector unsupported during sampling, the task fails with that exception.
+  /// Custom sigmas likewise require a supporting native model and are
+  /// rechecked if the checkpoint changes during native generation.
   ///
   /// Throws [LlamaImageGenerationException] for an invalid request, including
   /// a [ControlNetImageGenerationRequest] whose control image is not RGB at
@@ -1195,7 +1210,7 @@ class ImageGenerationEngine
   /// [LlamaInferenceException] and the engine is unusable until the model is
   /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
-    final effective = _resolve(request);
+    final (effective, sigmas) = _resolve(request);
     final preview = request is PreviewImageGenerationRequest
         ? request.preview
         : null;
@@ -1221,6 +1236,7 @@ class ImageGenerationEngine
       sampler: effective.sampler,
       scheduler: effective.scheduler,
       flowShift: effective.flowShift,
+      sigmas: sigmas,
       preview: preview,
       vaeTiling: imageRequestVaeTiling(request),
       circularX: request is SeamlessImageGenerationRequest && request.circularX,
@@ -1252,6 +1268,12 @@ class ImageGenerationEngine
       resolved,
       samplers: _supportedSamplers,
       schedulers: _supportedSchedulers,
+      modelVersion: _session.modelVersion,
+      backend: _backendName,
+    );
+    validateImageCustomSigmas(
+      resolved,
+      supported: _supportsCustomSigmas,
       modelVersion: _session.modelVersion,
       backend: _backendName,
     );
@@ -1473,16 +1495,23 @@ class ImageGenerationEngine
   }
 
   /// [request] with the fallbacks applied, after checking that it can run.
-  ImageGenerationRequest _resolve(ImageGenerationRequest request) {
+  (ImageGenerationRequest, List<double>?) _resolve(
+    ImageGenerationRequest request,
+  ) {
     if (_disposal != null) {
       throw LlamaStateException('The ImageGenerationEngine is disposed.');
     }
+    final sigmas = request is CustomSigmaImageGenerationRequest
+        ? validateImageGenerationRequest(request)
+        : null;
     final effective = ImageGenerationRequest(
       prompt: request.prompt,
       negativePrompt: request.negativePrompt,
       width: request.width ?? ImageGenerationRequest.defaultDimension,
       height: request.height ?? ImageGenerationRequest.defaultDimension,
-      steps: request.steps ?? ImageGenerationRequest.defaultSteps,
+      steps: sigmas == null
+          ? request.steps ?? ImageGenerationRequest.defaultSteps
+          : sigmas.length - 1,
       guidanceScale:
           request.guidanceScale ?? ImageGenerationRequest.defaultGuidanceScale,
       seed: request.seed,
@@ -1495,7 +1524,7 @@ class ImageGenerationEngine
       validateImageGenerationRequest(request);
     }
     validateImageGenerationRequest(effective);
-    return effective;
+    return (effective, sigmas);
   }
 
   Future<void> _run(

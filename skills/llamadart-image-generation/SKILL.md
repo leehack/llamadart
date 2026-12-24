@@ -229,11 +229,10 @@ description: >-
   local files count as received, and `totalBytes` is `null` until every
   file size is known. A cancelled load throws `LlamaStateException`
   (during the native load, once it returns, freeing the model); a
-  failed download throws what the download manager throws (usually
-  `LlamaModelException`). The runtime check, `params` checks and local-file
-  checks run before anything downloads, so unsupported devices and web
-  requests the bridge cannot honour download nothing. Loads are atomic: on failure nothing stays loaded. The
-  default download manager caches where `LlamaEngine`'s does (on Android and
+  failed download propagates the manager's error (usually `LlamaModelException`).
+  Runtime, parameter and local-file checks precede downloads, so unsupported
+  devices and Web requests download nothing. Failed loads leave nothing loaded.
+  The default download manager caches where `LlamaEngine`'s does (on Android and
   iOS, `llamadart/models` in the app's cache directory, or
   `DefaultModelDownloadManager.globalCacheDirectory`); pass `store:
   ModelFileStore(downloadManager: DefaultModelDownloadManager.appPrivate(
@@ -248,6 +247,9 @@ description: >-
   SDXL-Lightning uses `euler` and `sgmUniform`. Check the loaded engine's `supportedSamplers` and `supportedSchedulers` for
   `dpmpp2mSde`, `heun`, `resMultistep`, `ays` and `beta`. DPM++ 2M SDE requires a native SD 1.x, SD 2.x, SDXS or SDXL UNet.
   AYS requires SD 1.x (including SDXS 512-DS) or SDXL and native v0.5.0-1 or later. Web refuses all five with `LlamaUnsupportedException`.
+- Check the loaded engine's `supportsCustomSigmas` before using `CustomSigmaImageGenerationRequest` for native text-to-image.
+  Supply 2–151 finite levels in [0, 100000] decreasing to 0 at float32 precision. The list gives `length - 1` steps and cannot be combined with a scheduler, flow shift, editing, hires fix, tiling, seamless axes, previews, ControlNet, LoRA or references.
+  Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and unrecognized families refuse custom sigmas with `LlamaUnsupportedException`.
 - `TiledImageGenerationRequest(vaeTiling: ImageVaeTiling(), prompt: ...)` decodes in overlapping tiles (output
   pixels, multiples of 64 from 64 to 2048, default 256; `overlap` 0 to 0.5,
   default 0.5) to cut the decoder's peak memory for large images or full
@@ -341,8 +343,7 @@ description: >-
 - `task.cancel()` stops before the next sampling step. `done` reports
   `cancelled`, `result` throws `LlamaStateException`, and the stream closes
   without a final event. `dispose()` cancels, waits, then frees the model.
-- Progress arrives in order and before the final event, up to 50 ms
-  after each runtime report.
+- Progress arrives in order before the final event, up to 50 ms after each runtime report.
 - Previews are off by default. Check `(await engine.capabilities).supportsSamplingPreviews` after load.
   `PreviewImageGenerationRequest` offers best-effort RGB on `task.previews`; `ImagePreviewOptions(interval: 2)` samples every second step.
   Use SD Turbo or SDXS (512-DS) with native v0.5.0-1 or later on macOS arm64 CPU or Metal, or Linux x64 CPU or Vulkan.

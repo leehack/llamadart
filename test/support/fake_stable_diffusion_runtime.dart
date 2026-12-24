@@ -25,6 +25,8 @@ final class RecordingStableDiffusionOptions
   @override
   void setFloat(String key, double value) => values[key] = value;
   @override
+  void setFloats(String key, List<double> value) => values[key] = value;
+  @override
   void setString(String key, String value) => values[key] = value;
   @override
   void setImage(String key, ImageEditingPixels image) => values[key] = image;
@@ -162,7 +164,9 @@ const _previewFrame = _previewAfter + 4;
 const _ordinaryGenerationBusy = _previewFrame + 7 * 4;
 const _generationUnsupported = _ordinaryGenerationBusy + 1;
 const _rejectSamplingOption = _generationUnsupported + 1;
-const _stateBytes = _rejectSamplingOption + 1;
+const _rejectSigmasOption = _rejectSamplingOption + 1;
+const _missingSigmaSetter = _rejectSigmasOption + 1;
+const _stateBytes = _missingSigmaSetter + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -226,6 +230,13 @@ final class FakeStableDiffusionRuntime {
   /// Makes the v2 string option setter refuse sampler and scheduler names.
   set rejectSamplingOption(bool value) =>
       _state[_rejectSamplingOption] = value ? 1 : 0;
+
+  set rejectSigmasOption(sd.sd_status_t status) =>
+      _state[_rejectSigmasOption] = status.value;
+
+  /// Omits the float-array export, optionally only in the worker's lookup.
+  void hideSigmaSetter({bool workerOnly = false}) =>
+      _state[_missingSigmaSetter] = workerOnly ? 2 : 1;
 
   set ordinaryGenerationBusy(bool value) =>
       _state[_ordinaryGenerationBusy] = value ? 1 : 0;
@@ -846,6 +857,30 @@ final class _FakeCalls {
     _latestSequence.value = sequence;
   }
 
+  int _setFloats(
+    Pointer<sd.sd_opt_t> options,
+    Pointer<Char> key,
+    Pointer<Float> values,
+    int count,
+  ) {
+    final sigmas = values.asTypedList(count).toList();
+    _record('sd_opt_set_floats:${key.cast<Utf8>().toDartString()}:$sigmas');
+    final status = _state[_rejectSigmasOption];
+    if (status != 0) return status;
+    if (sigmas.isNotEmpty &&
+        (sigmas.length < 2 ||
+            sigmas.last != 0 ||
+            sigmas.indexed.any(
+              (entry) =>
+                  !entry.$2.isFinite ||
+                  entry.$2 < 0 ||
+                  (entry.$1 > 0 && entry.$2 >= sigmas[entry.$1 - 1]),
+            ))) {
+      return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
+    }
+    return _set(options, key, sigmas);
+  }
+
   StableDiffusionCalls? resolve() {
     if (_inWorker && _state[_wrongAbiInWorker] != 0) {
       throw stableDiffusionAbiUnsupported();
@@ -965,6 +1000,11 @@ final class _FakeCalls {
       setBool: _set,
       setInt: _set,
       setFloat: _set,
+      setFloats:
+          _state[_missingSigmaSetter] == 1 ||
+              (_inWorker && _state[_missingSigmaSetter] == 2)
+          ? null
+          : _setFloats,
       setString: (options, key, value) =>
           _set(options, key, value.cast<Utf8>().toDartString()),
       setTensor: (options, key, value) =>
@@ -1180,7 +1220,8 @@ final class _FakeCalls {
       }
       if (_state[_returnImagesDespiteError] == 0) return 8;
     }
-    final steps = integer('sample.steps');
+    final sigmas = values['sample.sigmas'] as List<double>?;
+    final steps = sigmas == null ? integer('sample.steps') : sigmas.length - 1;
     final images = integer('batch_count');
     final pauseAfter = _ints[_pauseAfter ~/ 4];
     var reported = 0;

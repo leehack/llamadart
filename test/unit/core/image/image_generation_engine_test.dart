@@ -2409,9 +2409,11 @@ void main() {
       final runtime = await ImageGenerationEngine.checkRuntime();
       expect(runtime.supportedSamplers, isEmpty);
       expect(runtime.supportedSchedulers, isEmpty);
+      expect(runtime.supportsCustomSigmas, isFalse);
       driver.sessionOverride = _LegacySession(driver.session);
       final engine = await load(_sdxs());
       final capabilities = await engine.capabilities;
+      expect(capabilities.supportsCustomSigmas, isFalse);
       expect(capabilities.supportedSamplers, {
         ImageGenerationSampler.euler,
         ImageGenerationSampler.eulerAncestral,
@@ -2424,6 +2426,12 @@ void main() {
         ImageGenerationScheduler.sgmUniform,
         ImageGenerationScheduler.simple,
       });
+      await expectLater(
+        engine.generate(
+          CustomSigmaImageGenerationRequest(prompt: 'p', sigmas: [1, 0]),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
       await expectLater(
         engine.generate(
           const ImageGenerationRequest(
@@ -2439,6 +2447,32 @@ void main() {
       expect((await engine.capabilities).supportedSchedulers, isEmpty);
     },
   );
+
+  test('uses the float32 schedule and its step count for progress', () async {
+    driver.session.supportsCustomSigmas = true;
+    final engine = await load(_sdxs());
+    expect((await engine.capabilities).supportsCustomSigmas, isTrue);
+    final task = await engine.generate(
+      CustomSigmaImageGenerationRequest(prompt: 'p', sigmas: [2, 0.1, 0]),
+    );
+    final request = driver.session.requests.single;
+    expect(request.steps, 2);
+    expect(request.sigmas, [2.0, 0.10000000149011612, 0.0]);
+    expect(() => request.sigmas![0] = 1, throwsUnsupportedError);
+    final events = (await task.events.toList())
+        .whereType<ImageGenerationProgressEvent>()
+        .map((event) => (event.phase, event.step, event.steps));
+    expect(events, [
+      (ImageGenerationPhase.encodingPrompt, 0, 2),
+      (ImageGenerationPhase.sampling, 0, 2),
+      (ImageGenerationPhase.sampling, 1, 2),
+      (ImageGenerationPhase.sampling, 2, 2),
+      (ImageGenerationPhase.decoding, 0, 1),
+    ]);
+    expect((await task.result).images, hasLength(1));
+    await engine.dispose();
+    expect((await engine.capabilities).supportsCustomSigmas, isFalse);
+  });
 
   for (final (scheduler, expectedPhase) in [
     (ImageGenerationScheduler.beta, ImageGenerationPhase.sampling),
@@ -6216,7 +6250,11 @@ final class _FakeSession
         ImageReferenceEditingSession,
         ImageLoraSession,
         ImageSamplingSelectorsSession,
+        ImageCustomSigmasSession,
         ImagePreviewSession {
+  @override
+  bool supportsCustomSigmas = false;
+
   @override
   Set<ImageGenerationSampler> supportedSamplers = const {};
   @override

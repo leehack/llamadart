@@ -4580,6 +4580,44 @@ dev_dependencies:
       },
     );
 
+    test(
+      'custom sigma parity requires a checkpoint and forwards the CLI',
+      () async {
+        const args = ['--scenario', 'image-custom-sigmas', '--dry-run'];
+        const environment = {
+          'LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI': '/reference/sd-cli',
+        };
+        final missing = await runLocalE2e(
+          args,
+          projectRoot: '/repo',
+          environment: environment,
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(missing.exitCode, 64);
+        expect(missing.stderr, contains('--model-path <checkpoint>'));
+        final ready = await runLocalE2e(
+          [...args, '--model-path', '/model.gguf'],
+          projectRoot: '/repo',
+          environment: environment,
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(ready.exitCode, 0);
+        expect(
+          ready.stdout,
+          contains('test/image_custom_sigmas_e2e_test.dart'),
+        );
+        expect(
+          ready.stdout,
+          contains('LLAMADART_IMAGE_CUSTOM_SIGMAS_MODEL=/model.gguf'),
+        );
+        expect(
+          ready.stdout,
+          contains('LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI=/reference/sd-cli'),
+        );
+        expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
+      },
+    );
+
     test('passes the GGUF stop-sequence backend only when given', () async {
       Future<String> dryRun(List<String> backend) async {
         final result = await runLocalE2e(
