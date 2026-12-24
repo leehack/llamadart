@@ -48,6 +48,16 @@ final _lite = _result('litert_lm', 'SURFACE_OBSERVED', {
 });
 
 void main() {
+  test('a startup timeout suggests retrying a busy computer', () {
+    final check = nativeDiagnosticObservation('llama_cpp', 'PROBE_TIMEOUT');
+    final report = doctorCheckTextReport(_setup(), [
+      check,
+    ], explicitRuntime: true);
+    expect(report, contains('The check process did not start in time.'));
+    expect(report, contains('This computer may be busy. Try again.'));
+    expect(report, isNot(contains('Gatekeeper')));
+  });
+
   test('golden for all three runtimes loading', () {
     expect(
       doctorCheckTextReport(_setup(), [

@@ -10,6 +10,8 @@ import 'native_diagnostics_probe.dart';
 /// Private source entry point. Native stdout/stderr are discarded by its owner.
 Future<void> main() async {
   try {
+    stdout.add(ascii.encode(nativeDiagnosticStartSignal));
+    await stdout.flush();
     final bytes = <int>[];
     await for (final chunk in stdin) {
       if (bytes.length + chunk.length > 32 * 1024) {
