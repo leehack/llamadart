@@ -370,9 +370,11 @@ feature. For which runtime supports which feature, see the
 The llama.cpp RPC module is caller-supplied and must match both the installed
 native core and the worker version. A dropped worker aborts the whole app
 during RPC. A stalled worker can block cancellation, disposal and exit
-indefinitely. Android `auto` keeps its existing CPU default. Testing covered
-only macOS arm64 and Linux arm64 with same-machine CPU workers. Windows,
-iOS, Android and GPU workers are untested. See
+indefinitely. Android `auto` keeps its existing CPU default. Our tests covered
+only macOS arm64 and Linux arm64 with same-machine CPU workers; a user ran it
+on Android with one Metal worker
+([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)).
+Windows, iOS and other GPU workers are untested. See
 [remote RPC setup and diagnostics](../guides/backend-selection#experimental-remote-rpc-offload).
 
 ## Vulkan and the web
