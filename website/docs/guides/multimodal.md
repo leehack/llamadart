@@ -237,6 +237,8 @@ Audio paths, raw PCM samples, tool-result media and audio sent to low-level
 The runtime counts audio tokens toward the context limit. The `ChatSession`
 history estimate excludes audio and image tokens. An audio decode failure
 throws `LlamaInferenceException` and rolls back that `ChatSession` turn.
+Check clip length before sending, since near-empty or truncated clips can
+produce a reply as if no audio was sent, without raising an error.
 
 ## Build multimodal message
 

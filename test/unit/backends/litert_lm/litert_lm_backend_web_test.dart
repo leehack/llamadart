@@ -737,6 +737,42 @@ void main() {
       });
     }
 
+    test(
+      'refuses audio without runtime text history and closes its engine',
+      () async {
+        var closed = 0;
+        _installFakeEngine(
+          chunks: [],
+          resolvedSettings: (_) => audioSettings.jsify()! as JSObject,
+          onEngineDelete: () => closed++,
+        );
+        final backend = LiteRtLmBackend.withTextHistory();
+        addTearDown(backend.dispose);
+        await expectLater(
+          backend.modelLoad(model, audioParams),
+          throwsA(unsupported('WebGPU audio encoder')),
+        );
+        expect(backend.isReady, isFalse);
+        expect(closed, 1);
+      },
+    );
+
+    test('maps an old audio streaming error to a typed refusal', () async {
+      _installFakeEngine(
+        chunks: [],
+        onCreate: (_) => throw StateError(
+          'Streaming kTfLiteAudioEncoderHw models is not supported yet.',
+        ),
+      );
+      final backend = LiteRtLmBackend.withTextHistory();
+      addTearDown(backend.dispose);
+      await expectLater(
+        backend.modelLoad(model, audioParams),
+        throwsA(unsupported('WebGPU audio encoder')),
+      );
+      expect(backend.isReady, isFalse);
+    });
+
     test('maps a CPU-only audio constraint into a typed refusal', () async {
       _installFakeEngine(
         chunks: [],
