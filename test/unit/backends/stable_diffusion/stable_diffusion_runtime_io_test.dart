@@ -160,6 +160,35 @@ void main() {
       expect(absent.supportsSamplingPreviewsV1(), isFalse);
     });
 
+    test('bundled AYS probe needs the release floor and complete exports', () {
+      for (final (tag, missing, expected) in [
+        ('v0.5.0-1', null, true),
+        ('v0.5.0', null, false),
+        for (final symbol in StableDiffusionCalls.previewSymbols)
+          ('v0.5.0-1', symbol, false),
+      ]) {
+        final api = BundledStableDiffusionApi(
+          resolveCalls: () => resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          ),
+        );
+        expect(
+          api.supportsAysSchedulerGuardV1(),
+          expected,
+          reason: '$tag / $missing',
+        );
+      }
+      expect(
+        BundledStableDiffusionApi(
+          resolveCalls: () => null,
+        ).supportsAysSchedulerGuardV1(),
+        isFalse,
+      );
+    });
+
     test('reports whether the runtime splits graphs on Metal', () {
       for (final splits in [false, true]) {
         final status = probeStableDiffusionRuntime(

@@ -2312,6 +2312,27 @@ void main() {
     },
   );
 
+  for (final (scheduler, expectedPhase) in [
+    (ImageGenerationScheduler.beta, ImageGenerationPhase.sampling),
+    (ImageGenerationScheduler.discrete, ImageGenerationPhase.loading),
+  ]) {
+    test('classifies shortened progress with ${scheduler.name}', () async {
+      driver.session
+        ..supportedSchedulers = {ImageGenerationScheduler.beta}
+        ..reportedSamplingSteps = 139;
+      final engine = await load(_sdxs());
+      final task = await engine.generate(
+        ImageGenerationRequest(prompt: 'p', steps: 140, scheduler: scheduler),
+      );
+      final progress = (await task.events.toList())
+          .whereType<ImageGenerationProgressEvent>()
+          .where((event) => event.steps == 139);
+      expect(progress, hasLength(140));
+      expect(progress.map((event) => event.phase).toSet(), {expectedPhase});
+      expect((await task.result).images, hasLength(1));
+    });
+  }
+
   test(
     'loaded selector reports require the AYS guard and model family',
     () async {
@@ -6141,6 +6162,7 @@ final class _FakeSession
   bool _generating = false;
   int cancelCalls = 0;
   int stepsRun = 0;
+  int? reportedSamplingSteps;
   int disposeCalls = 0;
   bool disposed = false;
   bool disposedAfterGenerate = false;
@@ -6167,7 +6189,10 @@ final class _FakeSession
         throw failure;
       }
       final hires = ignoreHires ? null : request.hiresFix;
-      for (final steps in [request.steps, ?hires?.steps]) {
+      for (final steps in [
+        reportedSamplingSteps ?? request.steps,
+        ?hires?.steps,
+      ]) {
         for (var image = 0; image < request.count; image++) {
           onProgress(0, steps);
           for (var step = 1; step <= steps; step++) {

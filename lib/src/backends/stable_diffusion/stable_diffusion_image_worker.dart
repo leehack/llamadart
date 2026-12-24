@@ -1190,15 +1190,27 @@ _Generated _generate(
       }
       // A refresh can change the family. Only read it after success since
       // the getter can probe the checkpoint again if the refresh failed.
-      if (request.sampler == ImageGenerationSampler.dpmpp2mSde) {
+      if ((request.sampler != null &&
+              !imageLegacySamplers.contains(request.sampler)) ||
+          (request.scheduler != null &&
+              !imageLegacySchedulers.contains(request.scheduler))) {
         final version = _modelVersion(calls, context);
-        if (!imageUnetModelVersions.contains(version)) {
+        try {
+          validateImageSamplingSelectors(
+            request,
+            samplers: supportedImageSamplersForModel(version),
+            schedulers: supportedImageSchedulersForModel(
+              version,
+              guardsAys: calls.guardsAysModelFamily,
+            ),
+            modelVersion: version,
+            backend: 'stable_diffusion',
+          );
+        } on LlamaUnsupportedException catch (error) {
           return _Generated(
             null,
             unsupportedReason:
-                'DPM++ 2M SDE requires a UNet model. The runtime '
-                'now reports ${version.isEmpty ? 'an unknown model family' : version}. '
-                'Load a new ImageGenerationEngine for the model.',
+                '${error.message} Load a new ImageGenerationEngine for the model.',
           );
         }
       }

@@ -1162,6 +1162,11 @@ class ImageGenerationEngine
   /// A [HiresFixImageGenerationRequest] reports both sampling passes, with
   /// [ImageGenerationProgressEvent.pass] 0 and then 1, before decoding.
   ///
+  /// Check [capabilities] for additional sampling selectors. A new selector
+  /// unsupported by the loaded model throws [LlamaUnsupportedException]
+  /// before sampling. If a native checkpoint refresh makes a requested new
+  /// selector unsupported during sampling, the task fails with that exception.
+  ///
   /// Throws [LlamaImageGenerationException] for an invalid request, including
   /// a [ControlNetImageGenerationRequest] whose control image is not RGB at
   /// the output size or whose strength is outside 0 through 2, and a
@@ -1169,9 +1174,6 @@ class ImageGenerationEngine
   /// break the [ImageHiresFix] limits, and a [ReferenceImageEditingRequest]
   /// whose references are not RGB at the output size within
   /// [ReferenceImageEditingRequest.maxPixels], and
-  /// Check [capabilities] for additional sampling selectors. Unsupported
-  /// new selectors throw [LlamaUnsupportedException] before sampling.
-  ///
   /// [LlamaUnsupportedException] for an [ImageGenerationRequest.flowShift] on
   /// the web, for an unqualified
   /// [SeamlessImageGenerationRequest] recipe, for a

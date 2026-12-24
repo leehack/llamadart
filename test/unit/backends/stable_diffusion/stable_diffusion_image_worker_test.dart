@@ -221,39 +221,73 @@ void main() {
     }
   });
 
-  test(
-    'worker discards DPM++ SDE output after the native family changes',
-    () async {
-      final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SD 1.x';
-      addTearDown(runtime.close);
-      final worker = await StableDiffusionImageWorker.start(
-        _config,
-        resolveCalls: runtime.resolver,
-      );
-      addTearDown(worker.dispose);
-      runtime.modelVersion = 'Flux';
-      await expectLater(
-        worker.generate(
-          _request(sampler: ImageGenerationSampler.dpmpp2mSde),
-          (_, _) {},
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            contains('Flux'),
+  for (final (sampler, scheduler, refreshedFamily) in [
+    (ImageGenerationSampler.dpmpp2mSde, null, 'Flux'),
+    (ImageGenerationSampler.heun, null, 'SeFi-Image'),
+    (ImageGenerationSampler.resMultistep, null, 'SeFi-Image'),
+    (null, ImageGenerationScheduler.ays, 'SD 2.x'),
+    (null, ImageGenerationScheduler.beta, 'MiniT2I'),
+  ]) {
+    final selector = sampler?.name ?? scheduler!.name;
+    test(
+      'worker discards $selector output after a refresh to $refreshedFamily',
+      () async {
+        final runtime = FakeStableDiffusionRuntime()
+          ..modelVersion = 'SD 1.x'
+          ..previewEnabled = true;
+        addTearDown(runtime.close);
+        final worker = await StableDiffusionImageWorker.start(
+          _config,
+          resolveCalls: runtime.resolver,
+        );
+        addTearDown(worker.dispose);
+
+        final request = _request(sampler: sampler, scheduler: scheduler);
+        runtime.modelVersion = 'SDXL';
+        expect(await worker.generate(request, (_, _) {}), isNotEmpty);
+        await runtime.flush();
+        runtime.clearCalls();
+
+        runtime.modelVersion = refreshedFamily;
+        await expectLater(
+          worker.generate(request, (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains(selector), contains(refreshedFamily)),
+            ),
           ),
-        ),
-      );
-      await runtime.flush();
-      expect(
-        runtime.calls('worker'),
-        contains('sd_dart_generate_image_v2+held'),
-      );
-      expect(runtime.calls('worker'), contains('sd_result_free+held'));
-      expect(await worker.generate(_request(), (_, _) {}), isNotEmpty);
-    },
-  );
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          containsAllInOrder([
+            'sd_dart_generate_image_v2+held',
+            'sd_get_model_version_name+held',
+            'sd_result_free+held',
+          ]),
+        );
+
+        runtime.clearCalls();
+        expect(
+          await worker.generate(
+            _request(
+              sampler: ImageGenerationSampler.euler,
+              scheduler: ImageGenerationScheduler.discrete,
+            ),
+            (_, _) {},
+          ),
+          isNotEmpty,
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains('sd_get_model_version_name+held')),
+        );
+      },
+    );
+  }
 
   test(
     'worker avoids the model-family getter after failed DPM++ SDE',
