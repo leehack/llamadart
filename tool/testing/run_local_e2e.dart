@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/web_setup/web_bridge_setup.dart';
 import 'package:path/path.dart' as p;
 
+import '../../test/support/lfm3_audio_chat_assets.dart';
 import '../../test/support/speech_to_text_smoke_fixture.dart';
 import 'validation/hexagon.dart' show androidHexagonArchiveName;
 
@@ -695,6 +696,7 @@ const Set<String> _dartWebE2eScenarios = {
   'web-caller-model-source',
   'web-tool-choice-grammar',
   'web-tool-result-image',
+  'web-lfm3-audio-chat',
   'web-speech-task-cancel',
   'web-model-load-cancel',
   'web-multimodal-embeddings',
@@ -2969,6 +2971,65 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/tool_choice_grammar_e2e_test.dart',
           ],
           description: 'Web ToolChoice grammar enforcement on LFM2.5',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-lfm3-audio-chat',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Compare LFM3-Audio encoded WAV chat to native CPU across direct '
+          'and worker Chrome runtimes, wasm32 and memory64, CPU and WebGPU.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'bash',
+          arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+          environment: {
+            'WEBGPU_BRIDGE_OUT_DIR':
+                '${context.projectRoot}/$lfm3AudioFixtureDirectory/bridge',
+          },
+          description: 'Fetch pinned WebGPU bridge assets',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '-j',
+            '1',
+            '-r',
+            'expanded',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/lfm3_audio_chat_reference_e2e_test.dart',
+          ],
+          isolateSystemTemp: true,
+          inheritStdio: true,
+          description: 'Record the native CPU reference for the same WAV',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'chrome-webgpu',
+            '-j',
+            '1',
+            '-r',
+            'expanded',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/webgpu/lfm3_audio_chat_e2e_test.dart',
+          ],
+          inheritStdio: true,
+          description: 'Verify all eight placements and the request lifecycle',
         ),
       ],
     ),
@@ -5604,6 +5665,42 @@ Future<LocalE2eResult> runLocalE2e(
           'from test/fixtures/bos_eos_prompt_tokens_upstream.json; see '
           'test/e2e/webgpu/bos_eos_prompt_tokens_e2e_test.dart.\n',
     );
+  }
+
+  if (scenario.name == 'web-lfm3-audio-chat' && !parsed.dryRun) {
+    final fixtureDirectory = '$root/$lfm3AudioFixtureDirectory';
+    for (final (name, bytes, digest) in const [
+      (
+        lfm3AudioModelFilename,
+        lfm3AudioModelBytes,
+        '9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2',
+      ),
+      (
+        lfm3AudioProjectorFilename,
+        lfm3AudioProjectorBytes,
+        '2b6648b1fd48af16aa0877b0592b144d15070783673e038a379fdbc51d40e365',
+      ),
+    ]) {
+      final file = File('$fixtureDirectory/$name');
+      if (!file.existsSync() ||
+          file.lengthSync() != bytes ||
+          '${await sha256.bind(file.openRead()).first}' != digest) {
+        return LocalE2eResult(
+          64,
+          stderr:
+              'NOT_RUN: stage the pinned $name under $lfm3AudioFixtureDirectory '
+              '(see doc/testing_matrix.md).\n',
+        );
+      }
+    }
+    if (!File('$fixtureDirectory/fixture.wav').existsSync()) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'NOT_RUN: stage fixture.wav under $lfm3AudioFixtureDirectory '
+            '(see doc/testing_matrix.md).\n',
+      );
+    }
   }
 
   if (scenario.name == 'web-tool-result-image' && !parsed.dryRun) {

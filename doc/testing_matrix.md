@@ -2371,6 +2371,48 @@ Copy the models beside it. Each must be a fixture model whose SHA-256 matches
 (OLMoE and TranslateGemma exceed what the Wasm core loads comfortably). The
 runner fetches the pinned assets into `bridge/` and uses `chrome-webgpu`.
 
+## Web LFM3-Audio chat
+
+The local-only `web-lfm3-audio-chat` scenario first records the native
+llama.cpp CPU reference, then tests each Chrome route with the same encoded
+WAV via `LlamaAudioContent(bytes: ...)`. It tests repeat requests, cancellation
+after partial text and subsequent reuse, malformed WAV, Web audio tool-result
+refusal, a missing projector, a grammar-constrained text-only follow-up,
+and disposal. The runner
+checks the model and projector bytes before starting.
+
+Stage these files in `build/web_lfm3_audio/` from [Liquid AI revision
+`02355c1a`](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/tree/02355c1a141e464a064f2ab2c276638dbcb7f38a),
+under the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/blob/02355c1a141e464a064f2ab2c276638dbcb7f38a/LICENSE).
+The model contains the LFM3 chat template and GPT-2 BPE tokenizer with the
+`lfm2` pre-tokenizer. Its template supplies `<|startoftext|>` because the
+vocabulary does not add a BOS automatically.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LFM3-Audio-2B-Q4_K_M.gguf` | 1,099,626,016 | `9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2` |
+| `mmproj-LFM3-Audio-2B-Q8_0.gguf` | 303,811,840 | `2b6648b1fd48af16aa0877b0592b144d15070783673e038a379fdbc51d40e365` |
+
+Generate `fixture.wav` with the words below, or record the same sentence.
+The macOS receipt used the locally generated Samantha voice at 155 words per
+minute. The file was 2.264 seconds of mono 16 kHz PCM16.
+
+```sh
+say -v Samantha -r 155 -o build/web_lfm3_audio/fixture.aiff \
+  'The red bicycle is beside the blue door.'
+ffmpeg -i build/web_lfm3_audio/fixture.aiff -map_metadata -1 \
+  -ac 1 -ar 16000 -c:a pcm_s16le build/web_lfm3_audio/fixture.wav
+
+dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat
+```
+
+The Chrome lane requests a real WebGPU adapter. It fails if an offload,
+worker or memory64 route falls back, so a passing CPU route cannot qualify GPU.
+Use the pinned Flutter SDK and the local Chrome installation. The
+[qualification receipt](web_lfm3_audio_qualification.md) records the tested
+bridge revision and per-route measurements.
+
 ## Web image tool results
 
 `web-tool-result-image` checks a red and a blue image in existing tool

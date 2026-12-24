@@ -235,6 +235,11 @@ Future<void> printBrowserSetupReport() async {
     encoded; embedding calls ignore width/height. Cancelled content calls discard
     late successful bridge results with `LlamaInferenceException`; await the
     future before reuse because synchronous WASM cancellation is cooperative.
+  - LFM3-Audio-2B Q4_K_M chat with its Q8_0 projector accepts short encoded
+    WAV bytes via `LlamaAudioContent` in a user message. Verified in headless
+    desktop Chrome 159 on Apple M4 Max, direct and worker, wasm32 and memory64,
+    CPU Wasm and WebGPU. Check `engine.capabilities` for
+    `supportsAudio` before sending audio. This uses ordinary chat generation.
   - Qwen3-ASR also needs `window.__llamadartBridgeSpeechToTextSupported =
     true`; `LlamaCppLiveAsrAdapter` and `Qwen3WindowedAsrAdapter` (live PCM)
     are native-only and throw `LlamaUnsupportedException` on Web before any

@@ -1369,6 +1369,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'describes.',
   ),
   TestMatrixRow(
+    id: 'web-lfm3-audio-chat',
+    tier: 'platform',
+    mode: 'local-only; desktop Chrome and native CPU',
+    covers:
+        'LFM3-Audio encoded WAV chat matching native CPU through direct and '
+        'worker, wasm32 and memory64, CPU Wasm and hardware WebGPU. Checks '
+        'reuse, cancellation, disposal, text follow-up and typed refusals.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat',
+    useWhen: 'Changing GGUF audio chat, placement or lifecycle on the Web.',
+  ),
+  TestMatrixRow(
     id: 'web-tool-result-image',
     tier: 'targeted',
     mode: 'local-only',
