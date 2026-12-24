@@ -732,6 +732,17 @@ void main() {
         reason: field,
       );
     }
+    for (final key in inventory.keys.where(
+      (key) =>
+          key.startsWith('capability:ImageUpscalerCapabilities.') ||
+          key.startsWith('api:ImageUpscalerEngine.'),
+    )) {
+      expect(
+        exemptionFor(key)['issue'],
+        'https://github.com/leehack/llamadart/issues/1069',
+        reason: key,
+      );
+    }
     final exemptions = {
       for (final mapping in (data['mappings'] as List).cast<Map>())
         if (mapping['exemption'] case final Map exemption)

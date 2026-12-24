@@ -1144,6 +1144,31 @@
     },
     {
       "surfaces": [
+        "capability:ImageUpscalerCapabilities.architecture",
+        "capability:ImageUpscalerCapabilities.backendName",
+        "capability:ImageUpscalerCapabilities.deviceNames",
+        "capability:ImageUpscalerCapabilities.isSupported",
+        "capability:ImageUpscalerCapabilities.runtimeVersion",
+        "capability:ImageUpscalerCapabilities.scale",
+        "capability:ImageUpscalerCapabilities.supportsCancellation",
+        "capability:ImageUpscalerCapabilities.supportsTileProgress",
+        "capability:ImageUpscalerCapabilities.unsupportedReason",
+        "api:ImageUpscalerEngine.capabilities",
+        "api:ImageUpscalerEngine.checkRuntime",
+        "api:ImageUpscalerEngine.dispose",
+        "api:ImageUpscalerEngine.isDisposed",
+        "api:ImageUpscalerEngine.load",
+        "api:ImageUpscalerEngine.startUpscale",
+        "api:ImageUpscalerEngine.upscale"
+      ],
+      "exemption": {
+        "id": "esrgan-image-upscaling",
+        "issue": "https://github.com/leehack/llamadart/issues/1069",
+        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal. A versioned validation-pack profile is not yet defined."
+      }
+    },
+    {
+      "surfaces": [
         "matrix:MoE expert placement and cache"
       ],
       "exemption": {

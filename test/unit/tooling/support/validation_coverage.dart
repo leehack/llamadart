@@ -34,6 +34,7 @@ Map<String, String> validationSurfaces(Directory root) {
         ? extensionTarget.name.lexeme
         : name;
     final isEngine =
+        owner == 'ImageUpscalerEngine' ||
         owner == 'LlamaEngine' ||
         owner == 'LlamaTextEmbedder' ||
         owner == 'LlamaReranker';

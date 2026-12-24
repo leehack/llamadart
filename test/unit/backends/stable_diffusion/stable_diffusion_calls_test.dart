@@ -56,6 +56,41 @@ const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 // runtime's own export is checked against the real runtime by
 // example/basic_app/test/image_exit_teardown_e2e_test.dart.
 void main() {
+  test(
+    'upscaling requires the release floor and the complete symbol group',
+    () {
+      const symbols = [
+        'sd_dart_upscaler_create_v1',
+        'sd_dart_upscale_v1',
+        'sd_dart_upscaler_cancel_v1',
+        'sd_dart_upscaler_info_v1',
+        'sd_dart_upscaler_progress_read_v1',
+        'sd_upscaler_opt_create',
+        'sd_upscale_opt_create',
+      ];
+      for (final tag in ['v0.5.0-1', 'v0.5.0-2', 'v0.5.1']) {
+        for (final missing in [null, ...symbols]) {
+          final calls = resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          );
+          expect(
+            calls,
+            isNotNull,
+            reason: 'image generation remains available',
+          );
+          expect(
+            calls!.upscaler != null,
+            tag != 'v0.5.0-1' && missing == null,
+            reason: '$tag without $missing',
+          );
+        }
+      }
+    },
+  );
+
   test('AYS needs the owner release floor and every preview export', () {
     for (final tag in ['v0.5.0', 'v0.5.0-1', 'v0.5.0-2', 'invalid']) {
       for (final missing in [null, ..._previewSymbols]) {
@@ -116,7 +151,10 @@ void main() {
       return Pointer.fromAddress(0x1000 + requested.length);
     }
 
-    expect(resolveFakeStableDiffusionExports(exported), isNotNull);
+    expect(
+      resolveFakeStableDiffusionExports(exported, releaseTag: 'v0.5.0-1'),
+      isNotNull,
+    );
     expect(
       requested,
       unorderedEquals([
@@ -378,13 +416,16 @@ void main() {
 
     // sd_dart_log_read and sd_dart_last_error can wait 100 ms for another
     // thread, and the first device query initializes the GPU backend.
-    test('bind only sd_dart_progress_read as a leaf call', () {
+    test('bind only progress readers as leaf calls', () {
       final leaves = RegExp(
         r'isLeaf: true\)\s*external \w[\w<>.]* (\w+)\(',
       ).allMatches(bindings).map((match) => match.group(1));
 
-      expect(leaves, ['sd_dart_progress_read']);
-      expect('isLeaf'.allMatches(bindings), hasLength(1));
+      expect(leaves, [
+        'sd_dart_progress_read',
+        'sd_dart_upscaler_progress_read_v1',
+      ]);
+      expect('isLeaf'.allMatches(bindings), hasLength(2));
     });
   });
 }

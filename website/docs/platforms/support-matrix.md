@@ -261,6 +261,11 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
+[Image upscaling (Preview)](../guides/image-upscaling) is a separate
+ESRGAN engine for macOS arm64 CPU and Metal. It requires
+`stable-diffusion-native` v0.5.0-2 or later. Web, mobile, Windows, Linux,
+other macOS targets and other accelerator backends are unavailable.
+
 ## Features by runtime
 
 | Feature | Native llama.cpp | WebGPU | Native LiteRT-LM | LiteRT-LM Web |

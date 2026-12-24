@@ -434,7 +434,7 @@ reports new targets, which need a `StableDiffusionBundleSpec` and a
 `ffigen_stable_diffusion.yaml`. The bindings resolve the library through the
 `package:llamadart/stable_diffusion` native-asset id that the hook emits.
 That config leaves five `sd_dart_exit_` functions unbound and marks
-`sd_dart_progress_read` as the only leaf call. A new `sd_dart_` function the
+`sd_dart_progress_read` and `sd_dart_upscaler_progress_read_v1` as leaf calls. A new `sd_dart_` function the
 image worker calls also goes into `StableDiffusionCalls`, whose probe decides
 whether the runtime is supported, or, when llamadart also has to run on a
 runtime without it, into one of its optional groups, which is `null` there

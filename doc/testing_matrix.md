@@ -184,6 +184,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
+| Image upscaling API, ESRGAN admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
 | Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
@@ -1913,6 +1914,14 @@ new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 CPU and Metal. It checks RGB inputs, binary masks, strength, cancellation,
 reuse and reload. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
 pinned reference. See [the fixture, gates and provenance](image_editing.md).
+
+### ESRGAN image upscaling
+
+The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal. It
+compares tiled and untiled output with the matching `sd-cli`, checks progress
+and cancellation followed by reuse, refuses a swapped model, and calls C
+exit with an active native upscale. See [Image upscaling](image_upscaling.md)
+for the model, fixture preparation, and measurements.
 
 ### Bounded ControlNet
 

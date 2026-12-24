@@ -297,6 +297,37 @@ void main() {
       );
     });
 
+    test(
+      'drops unrecognized model paths and URLs from the shared recorder',
+      () {
+        final redact = stableDiffusionPathRedactor({
+          'model': '/mine/weights.gguf',
+        }, hideUnrecognizedPaths: true);
+        expect(
+          redact("loading '/mine/weights.gguf'"),
+          "loading '<checkpoint file>'",
+        );
+        expect(redact('Metal backend failed'), 'Metal backend failed');
+        expect(
+          redact('unable to read another-model.pth'),
+          '<native diagnostic with an unrecognized path>',
+        );
+        for (final path in [
+          '/elsewhere/another model.pth',
+          '../weights/another.safetensors',
+          'weights/another.gguf',
+          r'C:\models\another model.gguf',
+          'https://example.test/model.pth?token=value',
+          'another-model.pth',
+        ]) {
+          expect(
+            redact("reading '$path'"),
+            '<native diagnostic with an unrecognized path>',
+          );
+        }
+      },
+    );
+
     test('leaves a text without those paths alone', () {
       expect(
         redact("get sd version from file failed: ''"),

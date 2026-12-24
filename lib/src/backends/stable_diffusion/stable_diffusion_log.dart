@@ -143,9 +143,13 @@ String readStableDiffusionLastError(StableDiffusionLogCalls log) =>
 /// `ImageGenerationSessionConfig.files`, and their directories in a text of
 /// the runtime, so that errors and log records name image model files by
 /// role, as the rest of the image API does, and never by path.
+///
+/// Turn on [hideUnrecognizedPaths] for records from the process-wide
+/// recorder, which can include work from a different engine.
 String Function(String text) stableDiffusionPathRedactor(
-  Map<String, String> files,
-) {
+  Map<String, String> files, {
+  bool hideUnrecognizedPaths = false,
+}) {
   final replacements = <String, String>{};
   final directories = <String>{};
   final separator = RegExp(r'[/\\]');
@@ -185,9 +189,25 @@ String Function(String text) stableDiffusionPathRedactor(
     for (final path in ordered) {
       text = text.replaceAll(path, replacements[path]!);
     }
-    return text;
+    if (!hideUnrecognizedPaths) return text;
+    return text
+        .split('\n')
+        .map((line) {
+          if (_unknownNativePath.hasMatch(line)) {
+            return '<native diagnostic with an unrecognized path>';
+          }
+          return line;
+        })
+        .join('\n');
   };
 }
+
+final RegExp _unknownNativePath = RegExp(
+  r'''(?:^|[\s"'(=>\[])(?:[a-z][a-z0-9+.-]*://|[a-z]:[\\/]|[\\/][^\s]|'''
+  r'''(?:[a-z][a-z0-9_.-]*|\.{1,2})[\\/][^\s])|'''
+  r'''(?:^|[\s"'(=>\[])[^"'<>\r\n]*\.(?:gguf|safetensors|pth|pt|ckpt|json)\b''',
+  caseSensitive: false,
+);
 
 /// The runtime's reason for a failed call as one line an exception message
 /// can carry: [lastError] with [redact] applied, control characters removed

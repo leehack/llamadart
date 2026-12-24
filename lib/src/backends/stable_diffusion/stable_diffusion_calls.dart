@@ -7,6 +7,7 @@ import '../../core/image/image_preview_request.dart';
 import '../../core/image/image_generation_request.dart';
 import '../../hook/native_release_pins.dart';
 import 'stable_diffusion_bindings.dart' as sd;
+import 'stable_diffusion_runtime_status.dart';
 
 const _stableDiffusionAsset = 'package:llamadart/stable_diffusion';
 
@@ -61,6 +62,51 @@ typedef _ReadPreviewNative =
     );
 typedef _CancelGenerationNative =
     Void Function(Pointer<sd.sd_ctx_t>, UnsignedInt);
+typedef _CreateUpscalerNative =
+    UnsignedInt Function(
+      Pointer<sd.sd_upscaler_opt_t>,
+      Pointer<Pointer<sd.sd_upscaler_t>>,
+    );
+typedef _UpscaleNative =
+    UnsignedInt Function(
+      Pointer<sd.sd_upscaler_t>,
+      Pointer<sd.sd_upscale_opt_t>,
+      Pointer<Pointer<sd.sd_result_t>>,
+    );
+typedef _UpscalerCancelNative = Void Function(Pointer<sd.sd_upscaler_t>);
+typedef _UpscalerInfoNative =
+    Bool Function(
+      Pointer<sd.sd_upscaler_t>,
+      Pointer<sd.sd_dart_upscaler_info_t>,
+    );
+typedef _UpscalerProgressNative =
+    Size Function(
+      Uint64,
+      Pointer<sd.sd_dart_upscaler_progress_t>,
+      Size,
+      Pointer<Uint64>,
+    );
+typedef _CreateOptionNative = Pointer<sd.sd_opt_t> Function();
+
+@Native<_CreateUpscalerNative>(
+  symbol: 'sd_dart_upscaler_create_v1',
+  assetId: _stableDiffusionAsset,
+)
+external int _createUpscaler(
+  Pointer<sd.sd_upscaler_opt_t> options,
+  Pointer<Pointer<sd.sd_upscaler_t>> out,
+);
+
+@Native<_UpscaleNative>(
+  symbol: 'sd_dart_upscale_v1',
+  assetId: _stableDiffusionAsset,
+)
+external int _upscale(
+  Pointer<sd.sd_upscaler_t> handle,
+  Pointer<sd.sd_upscale_opt_t> options,
+  Pointer<Pointer<sd.sd_result_t>> out,
+);
+
 typedef _ExitFreeNative = Void Function(Pointer<Void>);
 typedef _GpuDeviceCountNative = Int32 Function();
 typedef _GraphSplitThresholdNative = Uint64 Function();
@@ -142,6 +188,7 @@ final class StableDiffusionCalls {
     this.gpu,
     this.graphSplit,
     this.preview,
+    this.upscaler,
     this.loadsFp8AsF16OnMetal = false,
     this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
@@ -330,6 +377,31 @@ final class StableDiffusionCalls {
       Native.addressOf<NativeFunction<_GraphSplitThresholdNative>>(
         sd.sd_dart_graph_split_threshold,
       ),
+    'sd_dart_upscaler_create_v1' =>
+      Native.addressOf<NativeFunction<_CreateUpscalerNative>>(_createUpscaler),
+    'sd_dart_upscale_v1' => Native.addressOf<NativeFunction<_UpscaleNative>>(
+      _upscale,
+    ),
+    'sd_dart_upscaler_cancel_v1' =>
+      Native.addressOf<NativeFunction<_UpscalerCancelNative>>(
+        sd.sd_dart_upscaler_cancel_v1,
+      ),
+    'sd_dart_upscaler_info_v1' =>
+      Native.addressOf<NativeFunction<_UpscalerInfoNative>>(
+        sd.sd_dart_upscaler_info_v1,
+      ),
+    'sd_dart_upscaler_progress_read_v1' =>
+      Native.addressOf<NativeFunction<_UpscalerProgressNative>>(
+        sd.sd_dart_upscaler_progress_read_v1,
+      ),
+    'sd_upscaler_opt_create' =>
+      Native.addressOf<NativeFunction<_CreateOptionNative>>(
+        sd.sd_upscaler_opt_create,
+      ),
+    'sd_upscale_opt_create' =>
+      Native.addressOf<NativeFunction<_CreateOptionNative>>(
+        sd.sd_upscale_opt_create,
+      ),
     _ => throw ArgumentError.value(name, 'name', 'not bound'),
   };
 
@@ -450,6 +522,33 @@ final class StableDiffusionCalls {
         ),
       ),
       preview: preview,
+      upscaler: _releaseAtLeast(releaseTag, stableDiffusionUpscalerRelease)
+          ? optional(
+              () => StableDiffusionUpscalerCalls(
+                create: function<_CreateUpscalerNative>(
+                  'sd_dart_upscaler_create_v1',
+                ).asFunction(),
+                upscale: function<_UpscaleNative>(
+                  'sd_dart_upscale_v1',
+                ).asFunction(),
+                cancel: function<_UpscalerCancelNative>(
+                  'sd_dart_upscaler_cancel_v1',
+                ).asFunction(),
+                info: function<_UpscalerInfoNative>(
+                  'sd_dart_upscaler_info_v1',
+                ).asFunction(),
+                readProgress: function<_UpscalerProgressNative>(
+                  'sd_dart_upscaler_progress_read_v1',
+                ).asFunction(isLeaf: true),
+                modelOptions: function<_CreateOptionNative>(
+                  'sd_upscaler_opt_create',
+                ).asFunction(),
+                upscaleOptions: function<_CreateOptionNative>(
+                  'sd_upscale_opt_create',
+                ).asFunction(),
+              ),
+            )
+          : null,
       guardsAysModelFamily:
           preview != null && _releaseAtLeast(releaseTag, aysGuardNativeRelease),
       loadsFp8AsF16OnMetal:
@@ -609,6 +708,9 @@ final class StableDiffusionCalls {
 
   /// The runtime's preview API, or null if any of [previewSymbols] is absent.
   final StableDiffusionPreviewCalls? preview;
+
+  /// Guarded upscaling from a release with the complete v1 API.
+  final StableDiffusionUpscalerCalls? upscaler;
 
   /// Whether the runtime loads FP8 weights a Metal backend computes with as
   /// F16, so FP8 weights can reach a Metal context without aborting the
@@ -934,3 +1036,57 @@ external int _setLoras(
   Pointer<sd.sd_lora_t> value,
   int count,
 );
+
+/// The guarded upscaler API and the two upstream option allocators.
+final class StableDiffusionUpscalerCalls {
+  /// Binds the upscaler functions as a group.
+  const StableDiffusionUpscalerCalls({
+    required this.create,
+    required this.upscale,
+    required this.cancel,
+    required this.info,
+    required this.readProgress,
+    required this.modelOptions,
+    required this.upscaleOptions,
+  });
+
+  /// Creates and tracks an upscaler until exit or explicit release.
+  final int Function(
+    Pointer<sd.sd_upscaler_opt_t>,
+    Pointer<Pointer<sd.sd_upscaler_t>>,
+  )
+  create;
+
+  /// Runs one upscale under the runtime's exit guard.
+  final int Function(
+    Pointer<sd.sd_upscaler_t>,
+    Pointer<sd.sd_upscale_opt_t>,
+    Pointer<Pointer<sd.sd_result_t>>,
+  )
+  upscale;
+
+  /// Requests cooperative cancellation from any isolate.
+  final void Function(Pointer<sd.sd_upscaler_t>) cancel;
+
+  /// Reads cached metadata for the tracked handle.
+  final bool Function(
+    Pointer<sd.sd_upscaler_t>,
+    Pointer<sd.sd_dart_upscaler_info_t>,
+  )
+  info;
+
+  /// Copies recorded progress by sequence, including reports for other handles.
+  final int Function(
+    int,
+    Pointer<sd.sd_dart_upscaler_progress_t>,
+    int,
+    Pointer<Uint64>,
+  )
+  readProgress;
+
+  /// Allocates upscaler model options.
+  final Pointer<sd.sd_upscaler_opt_t> Function() modelOptions;
+
+  /// Allocates per-request upscale options.
+  final Pointer<sd.sd_upscale_opt_t> Function() upscaleOptions;
+}

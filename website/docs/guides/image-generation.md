@@ -4,6 +4,8 @@ sidebar_label: Image generation (Preview)
 description: Generate images from text prompts on device with the Preview ImageGenerationEngine and the opt-in stable-diffusion.cpp runtime.
 ---
 
+To enlarge existing RGB images with ESRGAN, see [Image upscaling](./image-upscaling).
+
 :::warning Preview
 Image generation is a Preview.
 

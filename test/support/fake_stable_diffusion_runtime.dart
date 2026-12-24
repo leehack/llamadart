@@ -162,7 +162,10 @@ const _previewFrame = _previewAfter + 4;
 const _ordinaryGenerationBusy = _previewFrame + 7 * 4;
 const _generationUnsupported = _ordinaryGenerationBusy + 1;
 const _rejectSamplingOption = _generationUnsupported + 1;
-const _stateBytes = _rejectSamplingOption + 1;
+const _upscaleStarted = _rejectSamplingOption + 1;
+const _upscaleFamily = _upscaleStarted + 1;
+const _upscaleScale = _upscaleFamily + 1;
+const _stateBytes = _upscaleScale + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -535,6 +538,15 @@ final class FakeStableDiffusionRuntime {
   set freeDelay(Duration delay) =>
       _state.cast<Int32>()[_freeDelay ~/ 4] = delay.inMilliseconds;
 
+  /// Changes the model metadata when an upscale runs.
+  void upscaleModel({required int scale, bool mosr = false}) {
+    _state[_upscaleFamily] = mosr ? 1 : 0;
+    _state[_upscaleScale] = scale;
+  }
+
+  /// Completes once the worker has started a cancellable upscale.
+  Future<void> waitForUpscale() => _next('upscaling');
+
   /// Names of the calls [isolate] (`caller` or `worker`) made so far that
   /// have arrived here; await [flush] first.
   List<String> calls(String isolate) => [
@@ -657,7 +669,10 @@ final class _FakeCalls {
   Pointer<Uint64> get _latestSequence =>
       Pointer.fromAddress(_stateAddress + _latest);
 
-  bool get _inWorker => Isolate.current.debugName == _workerIsolateName;
+  bool get _inWorker => const {
+    _workerIsolateName,
+    'llamadart-image-upscaler',
+  }.contains(Isolate.current.debugName);
 
   void _record(String name) =>
       _log.send((_inWorker ? 'worker' : 'caller', name));
@@ -854,6 +869,49 @@ final class _FakeCalls {
       return null;
     }
     return StableDiffusionCalls(
+      upscaler: StableDiffusionUpscalerCalls(
+        create: (options, out) {
+          _record('sd_dart_upscaler_create_v1');
+          out.value = malloc<Uint8>().cast();
+          return 0;
+        },
+        info: (handle, out) {
+          final scale = _state[_upscaleScale];
+          final family = _state[_upscaleStarted] == 0
+              ? 'esrgan'
+              : _state[_upscaleFamily] != 0
+              ? 'mosr'
+              : 'esrgan';
+          out.ref
+            ..id = 51
+            ..scale = _state[_upscaleStarted] == 0 ? 4 : scale;
+          for (final (index, code) in family.codeUnits.indexed) {
+            out.ref.architecture[index] = code;
+          }
+          return true;
+        },
+        upscale: _upscale,
+        cancel: (_) {
+          _record('sd_dart_upscaler_cancel_v1');
+          _state[_cancelled] = 1;
+        },
+        readProgress: (after, stats, capacity, latest) {
+          latest.value = _latestSequence.value;
+          if (capacity == 0 || after == latest.value) return 0;
+          final count = latest.value - after;
+          for (var i = 0; i < count; i++) {
+            final sequence = after + i + 1;
+            stats[i]
+              ..sequence = sequence
+              ..upscaler_id = sequence.isOdd ? 99 : 51
+              ..completed = sequence.isOdd ? 400 : 0
+              ..total = sequence.isOdd ? 400 : 6;
+          }
+          return count;
+        },
+        modelOptions: () => _optionsCreate('sd_upscaler_opt_create'),
+        upscaleOptions: () => _optionsCreate('sd_upscale_opt_create'),
+      ),
       progressEnable: () {
         _record('sd_dart_progress_enable');
         _state[_enabled] = 1;
@@ -1034,6 +1092,50 @@ final class _FakeCalls {
               deviceMemory: _gpuDeviceMemory,
             ),
     );
+  }
+
+  int _upscale(
+    Pointer<sd.sd_upscaler_t> handle,
+    Pointer<sd.sd_upscale_opt_t> options,
+    Pointer<Pointer<sd.sd_result_t>> out,
+  ) {
+    _record('sd_dart_upscale_v1$_held');
+    _state[_upscaleStarted] = 1;
+    _state[_cancelled] = 0;
+    _log.send(('signal', 'upscaling'));
+    _waitWhile(() => _state[_holdStart] != 0);
+    // Native clears a cancellation sent before the call begins.
+    _state[_cancelled] = 0;
+    _latestSequence.value += 2;
+    _waitWhile(
+      () =>
+          _ints[_pauseAfter ~/ 4] == 0 &&
+          _state[_resume] == 0 &&
+          _state[_cancelled] == 0,
+    );
+    if (_state[_cancelled] != 0) return 10;
+    final errorLength = _ints[_generationErrorLength ~/ 4];
+    if (errorLength >= 0) {
+      _ints[_lastErrorLength ~/ 4] = errorLength;
+      (_state + _lastError)
+          .asTypedList(errorLength)
+          .setAll(0, (_state + _generationError).asTypedList(errorLength));
+      return 8;
+    }
+    final values = _options[options.address]!;
+    final image = values['image']! as _FakeImage;
+    var factor = 1;
+    for (var i = 0; i < (values['repeats']! as int); i++) {
+      factor *= _state[_upscaleScale];
+    }
+    final width = image.width * factor;
+    final height = image.height * factor;
+    final result = malloc<Uint8>().cast<sd.sd_result_t>();
+    _results[result.address] = [
+      _tensor([3, width, height], Uint8List(width * height * 3)),
+    ];
+    out.value = result;
+    return 0;
   }
 
   int _progressRead(
