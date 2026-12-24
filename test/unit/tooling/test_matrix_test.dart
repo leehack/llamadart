@@ -11,6 +11,14 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('state bytes matrix row points at the Chromium reload scenario', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-state-bytes-reload',
+    );
+    expect(row.command, contains('--scenario web-state-bytes-reload'));
+    expect(row.command, contains('--model-path <stories15M.gguf>'));
+  });
+
   test('RPC smoke has a targeted local-only matrix row', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'rpc-offload-smoke',
@@ -1160,18 +1168,21 @@ with TemporaryDirectory() as directory:
       ['LLAMADART_LORA_DEVICE=cpu'],
     );
   });
-  test('image editing matrix identifies its bounded CPU qualification', () {
-    final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
-    expect(row.tier, 'targeted');
-    expect(row.mode, 'local-only');
-    expect(row.covers, contains('macOS CPU'));
-    expect(row.covers, contains('direct-C'));
-    final scenario = buildLocalE2eScenarios().singleWhere(
-      (s) => s.name == row.id,
-    );
-    expect(scenario.requiresDevice, isFalse);
-    expect(row.command, contains('--scenario image-editing'));
-  });
+  test(
+    'image editing matrix identifies its bounded CPU and Metal qualification',
+    () {
+      final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(row.covers, contains('macOS CPU and Metal'));
+      expect(row.covers, contains('sd-cli'));
+      final scenario = buildLocalE2eScenarios().singleWhere(
+        (s) => s.name == row.id,
+      );
+      expect(scenario.requiresDevice, isFalse);
+      expect(row.command, contains('--scenario image-editing'));
+    },
+  );
 
   test('LiteRT Web truncation matrix selects its local scenario', () {
     final row = testMatrixRows.singleWhere(

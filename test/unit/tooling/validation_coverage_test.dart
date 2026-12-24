@@ -35,6 +35,15 @@ Map exemptionFor(String surface) {
 }
 
 void main() {
+  test('tracks image sampling selector capabilities under #1232', () {
+    for (final name in ['supportedSamplers', 'supportedSchedulers']) {
+      expect(
+        exemptionFor('capability:ImageGenerationCapabilities.$name')['issue'],
+        'https://github.com/leehack/llamadart/issues/1232',
+      );
+    }
+  });
+
   final root = Directory.current;
 
   test('LoRA and text embedding profiles have executable pack mappings', () {

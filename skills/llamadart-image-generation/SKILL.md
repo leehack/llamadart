@@ -18,7 +18,7 @@ description: >-
   experimental and may change. It is separate from `LlamaEngine`. It runs
   stable-diffusion.cpp through the opt-in `stable_diffusion` native runtime.
   Bounded image-to-image and binary-mask editing use `ImageEditingRequest`
-  on macOS CPU with an SD 2.x checkpoint and embedded full VAE. A bounded
+  on macOS CPU or Metal with an SD 1.x or SD 2.x checkpoint and embedded full VAE. A bounded
   SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on macOS CPU.
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
@@ -77,11 +77,10 @@ description: >-
   Measured qualification is macOS arm64 CPU and Metal. See the image guide's
   seamless-textures recipe and `doc/image_seamless_textures.md` for evidence.
 - For image editing, check `(await engine.capabilities).supportsImageEditing`.
-  Load a single SD 2.x checkpoint with its embedded full VAE on macOS CPU,
-  `flashAttention: false`, `vaeDirectConvolution: false`; no component
-  overrides, tiling or circular axes. SD-Turbo is measured; other compatible
-  SD 2.x checkpoints are unmeasured. Unsupported recipes throw
-  `LlamaUnsupportedException` before generation.
+  Load a single SD 1.x or SD 2.x checkpoint with an embedded full VAE on
+  macOS CPU or Metal with default model parameters. SD 1.5 and SD-Turbo are
+  measured. Other families, tiny decoders, component overrides, tiling and
+  circular axes throw `LlamaUnsupportedException`.
   Construct `ImageEditingPixels.rgb` from decoded row-major RGB bytes (no
   alpha) and pass it to `ImageEditingRequest(initialImage: ..., strength: 0.75,
   prompt: ...)`. Dimensions are aligned multiples of 64 in 64..2048. Optional
@@ -244,12 +243,11 @@ description: >-
   RAIL++-M for SDXS and SDXL-Lightning, Apache 2.0 for FLUX.1-schnell and
   Z-Image-Turbo). Tell users to check the model card's license before
   shipping a model; the guide's Model licenses table links each one.
-- `ImageGenerationRequest` carries every generation setting: size, steps and
-  guidance fall back to 512x512, 20 and 7 (undistilled SD 1.x/2.x), so always
-  set the model's own. It also takes `sampler` (`ImageGenerationSampler`),
-  `scheduler` (`ImageGenerationScheduler`) and `flowShift` (flow-matching
-  models only, greater than 0, at most 100); `null` keeps the runtime's default
-  for the model. SDXL-Lightning wants `euler` with `sgmUniform`.
+- Set the model's size, steps and guidance on `ImageGenerationRequest`. The defaults are 512x512, 20 steps and CFG 7.
+  Leave `sampler`, `scheduler` or `flowShift` unset to use the runtime defaults. `flowShift` is for flow models and takes values in (0, 100].
+  SDXL-Lightning uses `euler` and `sgmUniform`. Check the loaded engine's `supportedSamplers` and `supportedSchedulers` for
+  `dpmpp2mSde`, `heun`, `resMultistep`, `ays` and `beta`. DPM++ 2M SDE requires a native SD 1.x, SD 2.x, SDXS or SDXL UNet.
+  AYS requires SD 1.x (including SDXS 512-DS) or SDXL and native v0.5.0-1 or later. Web refuses all five with `LlamaUnsupportedException`.
 - `TiledImageGenerationRequest(vaeTiling: ImageVaeTiling(), prompt: ...)` decodes in overlapping tiles (output
   pixels, multiples of 64 from 64 to 2048, default 256; `overlap` 0 to 0.5,
   default 0.5) to cut the decoder's peak memory for large images or full

@@ -34,7 +34,7 @@ and after cancelling a separate request at its first partial text. Each
 returned `four` to the grammar-constrained text-only request after the
 negative audio cases and disposed its engine. Model and projector loads
 are timed independently with JS-backed staging on every route. In a separate
-wasm32 audit run with staging disabled, the model load took 18.9 s. Later
+wasm32 audit run without JS-backed staging, the model load took 18.9 s. Later
 routes can reuse cached files in the shared test session. Peak Chrome RSS is
 the largest sampled sum of browser and helper process RSS during each route.
 It can count shared pages more than once.

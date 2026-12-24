@@ -43,8 +43,8 @@ final class ImageGenerationSessionConfig {
   /// Header-role and device evidence for the bounded SD 2.x tiling recipe.
   final bool vaeTilingRecipeVerified;
 
-  /// Header, runtime and host evidence for the macOS CPU full-VAE SD 2.x
-  /// image-editing recipe.
+  /// Header, runtime and host evidence for image editing with a full-VAE
+  /// SD 1.x or SD 2.x checkpoint on macOS CPU or Metal.
   final bool imageEditingRecipeVerified;
 
   /// Header, runtime and host evidence for the macOS CPU SD 1.x ControlNet
@@ -339,6 +339,15 @@ abstract interface class ImageLoraSession {
   /// Whether this loaded session can apply LoRA adapters and fail a
   /// generation whose adapter applies no tensor.
   bool get supportsLoras;
+}
+
+/// Sampling selectors recognized for the loaded model and runtime.
+abstract interface class ImageSamplingSelectorsSession {
+  /// Sampling methods recognized for the current model.
+  Set<ImageGenerationSampler> get supportedSamplers;
+
+  /// Noise schedules recognized for the current model.
+  Set<ImageGenerationScheduler> get supportedSchedulers;
 }
 
 /// Optional capability of a loaded session for sampling previews.

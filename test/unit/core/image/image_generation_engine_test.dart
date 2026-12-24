@@ -385,6 +385,8 @@ void main() {
     ImageEditingRequest edit({
       double strength = 0.5,
       ImageEditingPixels? mask,
+      int steps = 4,
+      ImageGenerationScheduler? scheduler,
     }) => ImageEditingRequest(
       prompt: 'paint',
       initialImage: ImageEditingPixels.rgb(
@@ -394,8 +396,96 @@ void main() {
       ),
       mask: mask,
       strength: strength,
-      steps: 4,
+      steps: steps,
+      scheduler: scheduler,
     );
+
+    for (final (steps, strength, scheduler, sampled) in [
+      (10, 0.1, null, 2),
+      (10, 0.3, null, 4),
+      (10, 0.7, null, 7),
+      (10, 0.9, null, 9),
+      (20, 0.7, null, 14),
+      (20, 0.9, null, 18),
+      (10, 1.0, null, 10),
+      (1, 0.3, null, 1),
+      (139, 0.7, ImageGenerationScheduler.beta, 97),
+      (140, 0.5, ImageGenerationScheduler.beta, 70),
+    ]) {
+      test('labels $sampled sampling steps at strength $strength of $steps '
+          '(${scheduler?.name ?? 'default scheduler'})', () async {
+        driver.session
+          ..supportedSchedulers = {ImageGenerationScheduler.beta}
+          ..reportedSamplingSteps = sampled;
+        final engine = await load(_sdxs(), params: params);
+        final task = await engine.generate(
+          edit(strength: strength, steps: steps, scheduler: scheduler),
+        );
+        final events = await task.events.toList();
+        expect(
+          events.whereType<ImageGenerationProgressEvent>().map(
+            (event) => (event.phase, event.step, event.steps),
+          ),
+          [
+            (ImageGenerationPhase.encodingPrompt, 0, steps),
+            for (var step = 0; step <= sampled; step++)
+              (ImageGenerationPhase.sampling, step, sampled),
+            (ImageGenerationPhase.decoding, 0, 1),
+          ],
+        );
+        expect(events.last, isA<ImageGenerationFinalEvent>());
+        expect(
+          (await task.done).state,
+          ImageGenerationCompletionState.completed,
+        );
+      });
+    }
+
+    test('keeps legacy editing progress classification', () async {
+      driver.status = StableDiffusionRuntimeStatus.available(
+        commit: 'be48649',
+        version: 'unknown',
+        devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
+      );
+      driver.session.reportedSamplingSteps = 4;
+      final engine = await load(_sdxs(), params: params);
+      final task = await engine.generate(edit(steps: 10, strength: 0.3));
+      final progress = (await task.events.toList())
+          .whereType<ImageGenerationProgressEvent>();
+      expect(progress.first.phase, ImageGenerationPhase.encodingPrompt);
+      expect(
+        progress.skip(1).map((event) => event.phase),
+        everyElement(ImageGenerationPhase.loading),
+      );
+      expect((await task.done).state, ImageGenerationCompletionState.completed);
+    });
+
+    for (final (path, family) in [(_sd15, 'SD 1.x'), (_model, 'SD 2.x')]) {
+      for (final device in [
+        ComputeDevice.cpu,
+        ComputeDevice.auto,
+        ComputeDevice.gpu,
+      ]) {
+        test(
+          'edits with default options on ${device.name} for $family',
+          () async {
+            driver.session.modelVersion = family;
+            final engine = await load(
+              ImageGenerationModel(_local(path)),
+              params: ImageModelParams(device: device),
+            );
+            final capabilities = await engine.capabilities;
+            expect(
+              capabilities.backendName,
+              device == ComputeDevice.cpu ? 'CPU' : 'MTL0',
+            );
+            expect(capabilities.supportsImageEditing, isTrue);
+            await engine.generateImage(edit());
+            expect(driver.session.requests.single.strength, 0.5);
+          },
+        );
+      }
+    }
 
     test(
       'owned editing inputs survive resolution and ordinary requests reset',
@@ -451,56 +541,94 @@ void main() {
       },
     );
 
-    test(
-      'host runtime decoder device and native family are actual admission gates',
-      () async {
-        for (final kind in [
-          'host',
-          'runtime',
-          'decoder',
-          'device',
-          'family',
-          'flash',
-          'direct',
-        ]) {
-          driver = _FakeDriver();
-          downloads = _FakeDownloads(driver);
-          debugImageGenerationDriverOverride = driver;
-          if (kind == 'host') driver.operatingSystem = 'linux';
-          if (kind == 'runtime') {
-            driver.status = StableDiffusionRuntimeStatus.available(
-              version: 'unknown',
-              commit: 'unknown',
-              devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
-            );
-          }
-          if (kind == 'family') driver.session.modelVersion = 'SDXL';
-          final engine = await load(
-            _sdxs(null, kind == 'decoder' ? _local(_taesd) : null),
-            params: ImageModelParams(
-              device: kind == 'device' ? ComputeDevice.gpu : ComputeDevice.cpu,
-              flashAttention: kind == 'flash',
-              vaeDirectConvolution: kind == 'direct',
-            ),
-          );
-          expect(
-            (await engine.capabilities).supportsImageEditing,
-            isFalse,
-            reason: kind,
-          );
-          await expectLater(
-            engine.generate(edit()),
-            throwsA(isA<LlamaUnsupportedException>()),
-            reason: kind,
-          );
-          expect(driver.session.requests, isEmpty, reason: kind);
-          await engine.generateImage(
-            const ImageGenerationRequest(prompt: 'plain'),
-          );
-          await engine.dispose();
+    for (final kind in [
+      'linux',
+      'ios',
+      'android',
+      'windows',
+      'runtime',
+      'taesd',
+      'embedded tiny',
+      'external vae',
+      'vulkan',
+      'SDXL',
+      'SD3.x',
+      'Flux',
+      'Z-Image',
+      'Qwen Image',
+      'SD 1.x Inpaint',
+      'Instruct-Pix2Pix',
+    ]) {
+      test('editing refuses $kind before starting a task', () async {
+        if (['linux', 'ios', 'android', 'windows'].contains(kind)) {
+          driver.operatingSystem = kind;
         }
-      },
-    );
+        if (kind == 'runtime') {
+          driver.status = StableDiffusionRuntimeStatus.available(
+            version: 'unknown',
+            commit: 'unknown',
+            devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
+          );
+        }
+        if (kind == 'vulkan') {
+          driver.status = _available('Vulkan0\tRTX\nCPU\tCPU\n');
+        }
+        if (kind == 'embedded tiny') {
+          driver.headers[_model] = ggufHeader(
+            tensors: [
+              ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
+              ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),
+              ('cond_stage_model.model.token_embedding.weight', [1024, 49408]),
+              ('first_stage_model.decoder.conv_in.weight', [3, 3, 4, 512]),
+              ('first_stage_model.decoder.layers.0.weight', [3, 3, 4, 64]),
+            ],
+          );
+        }
+        const vae = '/models/extra-vae.safetensors';
+        if (kind == 'external vae') {
+          driver.sizes[vae] = 300 << 20;
+          driver.headers[vae] = ImageModelHeaders.sdxlVae;
+        }
+        if ([
+          'SDXL',
+          'SD3.x',
+          'Flux',
+          'Z-Image',
+          'Qwen Image',
+          'SD 1.x Inpaint',
+          'Instruct-Pix2Pix',
+        ].contains(kind)) {
+          driver.session.modelVersion = kind;
+        }
+        final engine = await load(
+          ImageGenerationModel(
+            _local(_model),
+            components: [
+              if (kind == 'taesd') ImageModelComponent.auto(_local(_taesd)),
+              if (kind == 'external vae') ImageModelComponent.auto(_local(vae)),
+            ],
+          ),
+          params: ImageModelParams(
+            device: kind == 'vulkan' ? ComputeDevice.gpu : ComputeDevice.cpu,
+          ),
+        );
+        expect((await engine.capabilities).supportsImageEditing, isFalse);
+        await expectLater(
+          engine.generate(edit()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'detected family',
+              contains(driver.session.modelVersion),
+            ),
+          ),
+        );
+        expect(driver.session.requests, isEmpty);
+        await engine.generateImage(
+          const ImageGenerationRequest(prompt: 'plain'),
+        );
+      });
+    }
 
     test(
       'invalid strength and mask fail before native work and allow reuse',
@@ -2274,6 +2402,116 @@ void main() {
     expect(driver.started.single.backend, 'gpu');
     expect(records.where((r) => r.level == LlamaLogLevel.warn), isEmpty);
   });
+
+  test(
+    'legacy sessions retain selectors and refuse new ones before dispatch',
+    () async {
+      final runtime = await ImageGenerationEngine.checkRuntime();
+      expect(runtime.supportedSamplers, isEmpty);
+      expect(runtime.supportedSchedulers, isEmpty);
+      driver.sessionOverride = _LegacySession(driver.session);
+      final engine = await load(_sdxs());
+      final capabilities = await engine.capabilities;
+      expect(capabilities.supportedSamplers, {
+        ImageGenerationSampler.euler,
+        ImageGenerationSampler.eulerAncestral,
+        ImageGenerationSampler.dpmpp2m,
+        ImageGenerationSampler.lcm,
+      });
+      expect(capabilities.supportedSchedulers, {
+        ImageGenerationScheduler.discrete,
+        ImageGenerationScheduler.karras,
+        ImageGenerationScheduler.sgmUniform,
+        ImageGenerationScheduler.simple,
+      });
+      await expectLater(
+        engine.generate(
+          const ImageGenerationRequest(
+            prompt: 'p',
+            sampler: ImageGenerationSampler.dpmpp2mSde,
+          ),
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(driver.session.requests, isEmpty);
+      await engine.dispose();
+      expect((await engine.capabilities).supportedSamplers, isEmpty);
+      expect((await engine.capabilities).supportedSchedulers, isEmpty);
+    },
+  );
+
+  for (final (scheduler, expectedPhase) in [
+    (ImageGenerationScheduler.beta, ImageGenerationPhase.sampling),
+    (ImageGenerationScheduler.discrete, ImageGenerationPhase.loading),
+  ]) {
+    test('classifies shortened progress with ${scheduler.name}', () async {
+      driver.session
+        ..supportedSchedulers = {ImageGenerationScheduler.beta}
+        ..reportedSamplingSteps = 139;
+      final engine = await load(_sdxs());
+      final task = await engine.generate(
+        ImageGenerationRequest(prompt: 'p', steps: 140, scheduler: scheduler),
+      );
+      final progress = (await task.events.toList())
+          .whereType<ImageGenerationProgressEvent>()
+          .where((event) => event.steps == 139);
+      expect(progress, hasLength(140));
+      expect(progress.map((event) => event.phase).toSet(), {expectedPhase});
+      expect((await task.result).images, hasLength(1));
+    });
+  }
+
+  test(
+    'loaded selector reports require the AYS guard and model family',
+    () async {
+      for (final (family, guard, supportsAys) in [
+        ('SD 1.x', true, true),
+        ('SD 1.x', false, false),
+        ('SD 2.x', true, false),
+      ]) {
+        driver.status = StableDiffusionRuntimeStatus.available(
+          commit: 'da52b0f',
+          version: '0.5.0',
+          devices: const [
+            StableDiffusionDevice(name: 'CPU', description: 'CPU'),
+          ],
+          supportsAysSchedulerGuardV1: guard,
+        );
+        driver.session = _FakeSession()
+          ..modelVersion = family
+          ..supportedSamplers = {ImageGenerationSampler.heun}
+          ..supportedSchedulers = {ImageGenerationScheduler.ays};
+        final engine = await load(_sdxs());
+        final caps = await engine.capabilities;
+        expect(caps.supportedSamplers, {ImageGenerationSampler.heun});
+        expect(
+          caps.supportedSchedulers,
+          supportsAys ? {ImageGenerationScheduler.ays} : isEmpty,
+        );
+        expect(() => caps.supportedSamplers.clear(), throwsUnsupportedError);
+        const request = ImageGenerationRequest(
+          prompt: 'p',
+          steps: 1,
+          sampler: ImageGenerationSampler.heun,
+          scheduler: ImageGenerationScheduler.ays,
+        );
+        if (supportsAys) {
+          await engine.generateImage(request);
+          expect(
+            driver.session.requests.single.scheduler,
+            ImageGenerationScheduler.ays,
+          );
+        } else {
+          await expectLater(
+            engine.generate(request),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.session.requests, isEmpty);
+        }
+        await engine.dispose();
+      }
+    },
+  );
 
   group('checkRuntime', () {
     test('reports the devices and the device auto would pick, probing in '
@@ -5977,7 +6215,13 @@ final class _FakeSession
         ImageHiresFixSession,
         ImageReferenceEditingSession,
         ImageLoraSession,
+        ImageSamplingSelectorsSession,
         ImagePreviewSession {
+  @override
+  Set<ImageGenerationSampler> supportedSamplers = const {};
+  @override
+  Set<ImageGenerationScheduler> supportedSchedulers = const {};
+
   @override
   bool supportsSamplingPreviews = true;
   void Function()? pollPreview;
@@ -6046,6 +6290,7 @@ final class _FakeSession
   bool _generating = false;
   int cancelCalls = 0;
   int stepsRun = 0;
+  int? reportedSamplingSteps;
   int disposeCalls = 0;
   bool disposed = false;
   bool disposedAfterGenerate = false;
@@ -6072,7 +6317,10 @@ final class _FakeSession
         throw failure;
       }
       final hires = ignoreHires ? null : request.hiresFix;
-      for (final steps in [request.steps, ?hires?.steps]) {
+      for (final steps in [
+        reportedSamplingSteps ?? request.steps,
+        ?hires?.steps,
+      ]) {
         for (var image = 0; image < request.count; image++) {
           onProgress(0, steps);
           for (var step = 1; step <= steps; step++) {

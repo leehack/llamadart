@@ -1800,6 +1800,30 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-sampling-selectors',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description: 'Compare native image selectors with the pinned sd-cli.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-j',
+            '1',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_sampling_selectors_e2e_test.dart',
+          ],
+          environment: {'LLAMADART_IMAGE_SELECTOR_MODEL': context.modelPath!},
+          description: 'Image sampler and scheduler RGB parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-sampling-previews',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -1955,7 +1979,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify SD-Turbo embedded full-VAE macOS CPU RGB inputs, binary masks, strength, direct-C parity, cancellation and reset.',
+          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and Metal, with optional sd-cli parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -1967,14 +1991,20 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/image_generation_smoke.yaml',
             '-t',
             'local-only',
+            '-r',
+            'expanded',
             'test/image_editing_e2e_test.dart',
           ],
           environment: {
-            'LLAMADART_SD_TURBO_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_EDITING_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_EDITING_CLI':
+                ?context.environment['LLAMADART_IMAGE_EDITING_CLI'],
             'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
                 '${context.projectRoot}/build/image-editing',
           },
-          description: 'Bounded image-editing CPU qualification',
+          inheritStdio: true,
+          description: 'Bounded image-editing CPU and Metal qualification',
         ),
       ],
     ),
@@ -2433,6 +2463,64 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test/e2e/webgpu/caller_model_source_e2e_test.dart',
           ],
           description: 'Caller-held model files through the public engine',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'web-state-bytes-reload',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Restore a GGUF prompt across a Chromium page reload using IndexedDB '
+          'and OPFS in both direct and worker CPU Wasm.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'bash',
+          arguments: const ['scripts/fetch_webgpu_bridge_assets.sh'],
+          environment: {
+            'WEBGPU_BRIDGE_OUT_DIR':
+                '${context.projectRoot}/build/web_state_bytes_reload/bridge',
+          },
+          description: 'Fetch pinned WebGPU bridge assets',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'compile',
+            'js',
+            'test/e2e/webgpu/fixtures/state_bytes_reload.dart',
+            '-o',
+            'build/web_state_bytes_reload/state_bytes_reload.js',
+          ],
+          description: 'Compile the Dart state bytes fixture',
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/serve_static_with_headers.dart',
+            '--port',
+            '${context.port}',
+            '--directory',
+            context.projectRoot,
+            '--coep',
+            'require-corp',
+          ],
+          description: 'Serve the fixture and bridge assets',
+          background: true,
+          waitForPort: context.port,
+        ),
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: context.python,
+          arguments: [
+            'tool/testing/playwright_web_state_bytes_reload.py',
+            'http://127.0.0.1:${context.port}',
+            if (context.modelPath case final path?) ...['--model-path', path],
+          ],
+          description: 'Verify persistent bytes and continuation across reload',
         ),
       ],
     ),
@@ -3549,6 +3637,36 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           description:
               'LiteRT Web maxTokens boundary, context fill and automatic tool loops against direct-runtime token counts (local port 5198)',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'litert-lm-web-media',
+      group: LocalE2eScenarioGroup.webSmoke,
+      description:
+          'Test WebGPU media turns, history and recovery on a local bundle. '
+          'Pass --audio-path for WAV, MP3, FLAC and mixed turns.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'tool/testing/litert_text_history_web_e2e.dart',
+            '--model-path',
+            context.modelPath!,
+            '--backend',
+            'gpu',
+            '--suite',
+            'media',
+            if (context.audioPath case final audio?) ...['--audio-path', audio],
+            if (context.expectProvided) ...[
+              '--expect-unsupported',
+              context.expect,
+            ],
+          ],
+          description:
+              'LiteRT-LM media input in headed Chrome (local port 5198)',
         ),
       ],
     ),
@@ -4915,6 +5033,40 @@ Future<LocalE2eResult> runLocalE2e(
       stderr: '--backend cpu or gpu is required for ${scenario.name}.\n',
     );
   }
+  if (scenario.name == 'litert-lm-web-media') {
+    if (parsed.backend != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr: '--backend gpu is required for litert-lm-web-media.\n',
+      );
+    }
+    if (parsed.expectProvided &&
+        !const [
+          'text-only',
+          'old-runtime',
+          'old-runtime-0.20.0',
+          'audio-text-only',
+          'audio-old-runtime',
+          'audio-old-runtime-0.20.0',
+          'audio-cpu-only',
+        ].contains(parsed.expect)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--expect must be text-only, old-runtime, old-runtime-0.20.0, '
+            'audio-text-only, audio-old-runtime, audio-old-runtime-0.20.0 '
+            'or audio-cpu-only for litert-lm-web-media.\n',
+      );
+    }
+    if (parsed.audioPath case final audio?
+        when !audio.endsWith('.wav') || parsed.expectProvided) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'litert-lm-web-media needs a WAV --audio-path without --expect.\n',
+      );
+    }
+  }
   if (scenario.name == 'litert-lm-web-speculative' && parsed.backend != 'gpu') {
     return const LocalE2eResult(
       64,
@@ -5130,6 +5282,7 @@ Future<LocalE2eResult> runLocalE2e(
     'litert-lm-asr-smoke',
     'litert-lm-asr-preservation',
     'litert-lm-chat-features-smoke',
+    'litert-lm-web-media',
     ..._webSpeechToTextScenarios,
     'chat-app-web-text-to-speech-smoke',
   };
@@ -5232,17 +5385,29 @@ Future<LocalE2eResult> runLocalE2e(
           'chat-app-web-tool-penalty-smoke.\n',
     );
   }
+  if (scenario.name == 'image-sampling-selectors' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <checkpoint> is required for image-sampling-selectors.\n',
+    );
+  }
+  if (scenario.name == 'image-editing' && parsed.modelPath == null) {
+    return const LocalE2eResult(
+      64,
+      stderr:
+          '--model-path <sd15-or-sd-turbo> is required for image-editing.\n',
+    );
+  }
   if ((scenario.name == 'image-generation-smoke' ||
           scenario.name == 'image-sampling-previews' ||
           scenario.name == 'image-seamless-textures' ||
           scenario.name == 'web-image-generation' ||
-          scenario.name == 'chat-app-web-image-generation' ||
-          scenario.name == 'image-editing') &&
+          scenario.name == 'chat-app-web-image-generation') &&
       parsed.modelPath == null) {
     return LocalE2eResult(
       64,
-      stderr:
-          '--model-path <${scenario.name == 'image-editing' ? 'sd-turbo' : 'sdxs'}.gguf> is required for ${scenario.name}.\n',
+      stderr: '--model-path <sdxs.gguf> is required for ${scenario.name}.\n',
     );
   }
   if (scenario.name == 'image-controlnet' &&
@@ -5407,6 +5572,7 @@ Future<LocalE2eResult> runLocalE2e(
           scenario.name == 'litert-lm-web-tool-calling' ||
           scenario.name == 'litert-lm-web-truncation' ||
           scenario.name == 'litert-lm-web-speculative' ||
+          scenario.name == 'litert-lm-web-media' ||
           scenario.name == 'litert-lm-chat-features-smoke' ||
           scenario.name == 'qwen3-litert-cpu-unicode' ||
           scenario.name == 'qwen3-litert-gpu-unicode' ||

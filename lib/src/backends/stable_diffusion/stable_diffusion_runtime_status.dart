@@ -52,6 +52,9 @@ final class StableDiffusionRuntimeStatus {
   /// Whether this native runtime exports all four v1 preview functions.
   final bool supportsSamplingPreviewsV1;
 
+  /// The runtime guards AYS against unsupported model families.
+  final bool supportsAysSchedulerGuardV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -63,6 +66,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsRequiredLorasV1 = false,
     this.supportsFullVaeDecodeOnWeb = false,
     this.supportsSamplingPreviewsV1 = false,
+    this.supportsAysSchedulerGuardV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -77,7 +81,8 @@ final class StableDiffusionRuntimeStatus {
       supportsIntrinsicTinyDecoderV1 = false,
       supportsRequiredLorasV1 = false,
       supportsFullVaeDecodeOnWeb = false,
-      supportsSamplingPreviewsV1 = false;
+      supportsSamplingPreviewsV1 = false,
+      supportsAysSchedulerGuardV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

@@ -617,7 +617,19 @@
         "capability:LlamaEngineCapabilities.supportsVision",
         "matrix:Multimodal"
       ],
-      "pack": "multimodal_chat"
+      "pack": "multimodal_chat",
+      "notes": "LiteRT-LM WebGPU image, audio and mixed turns are exercised separately by litert-lm-web-media (#1789)."
+    },
+    {
+      "surfaces": [
+        "matrix:LiteRT-LM WebGPU image input",
+        "matrix:LiteRT-LM WebGPU audio input"
+      ],
+      "exemption": {
+        "id": "litert-lm-web-media",
+        "issue": "https://github.com/leehack/llamadart/issues/1789",
+        "reason": "The multimodal pack covers native Gemma 4 CPU. The local-only litert-lm-web-media scenario covers headed Chrome WebGPU image, audio and mixed turns, history, cancellation, decode-error reuse, disposal and typed load refusals. Chrome interop tests cover serialization and version skew."
+      }
     },
     {
       "surfaces": [
@@ -866,6 +878,19 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.stateLoadBytes",
+        "api:LlamaEngine.stateSaveBytes",
+        "api:LlamaEngine.supportsStateBytesPersistence",
+        "capability:LlamaEngineCapabilities.supportsStateBytesPersistence"
+      ],
+      "exemption": {
+        "id": "state-bytes-persistence",
+        "reason": "The state persistence pack exercises files. VM and Chrome unit tests cover the byte API and unsupported runtime routing. A native GGUF integration test covers file interoperability and staging cleanup. The web-state-bytes-reload Chromium smoke covers app-owned IndexedDB and OPFS across actual reloads in direct and worker CPU Wasm.",
+        "issue": "https://github.com/leehack/llamadart/issues/1160"
+      }
+    },
+    {
+      "surfaces": [
         "api:LlamaEngine.stateIdentity",
         "matrix:State identity (stateIdentity)"
       ],
@@ -1053,7 +1078,7 @@
       "exemption": {
         "id": "bounded-image-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1221",
-        "reason": "Owned RGB/binary-mask requests have maintained API validation, engine/worker/ABI refusal and lifetime tests plus the image-editing macOS CPU SD-Turbo full-VAE direct-C qualification scenario. Versioned image-editing pack/profile cases remain open in #1221; inventory presence is not platform/model qualification."
+        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal. A versioned validation-pack profile and other model families and platforms remain open in #1221."
       }
     },
     {
@@ -1074,6 +1099,17 @@
         "id": "bounded-image-lora",
         "issue": "https://github.com/leehack/llamadart/issues/1223",
         "reason": "Load-time SD 1.x LoRA admission, adapter header checks, request validation and ordering, the worker's required-LoRA call and refusal parsing, and sd_lora_t mapping have maintained unit tests plus the local-only image-lora Linux x64 CPU scenario on SD 1.5 with LCM-LoRA (doc/image_lora.md). Unit tests cover the Vulkan refusal on v0.5.0. A versioned validation-pack profile is not yet defined."
+      }
+    },
+    {
+      "surfaces": [
+        "capability:ImageGenerationCapabilities.supportedSamplers",
+        "capability:ImageGenerationCapabilities.supportedSchedulers"
+      ],
+      "exemption": {
+        "id": "image-sampling-selectors",
+        "issue": "https://github.com/leehack/llamadart/issues/1232",
+        "reason": "Worker and Web tests cover selector admission and refusals. Closest-family upstream parity runs in the image-sampling-selectors local scenario."
       }
     },
     {

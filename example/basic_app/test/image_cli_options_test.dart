@@ -6,6 +6,19 @@ ImageCliOptions _parse(List<String> arguments) =>
     parseImageCliOptions(createImageArgParser().parse(arguments));
 
 void main() {
+  test('overrides sampling selectors by their Dart names', () {
+    final request = _parse([
+      '-p',
+      'a fox',
+      '--sampler',
+      'resMultistep',
+      '--scheduler',
+      'beta',
+    ]).request;
+    expect(request.sampler, ImageGenerationSampler.resMultistep);
+    expect(request.scheduler, ImageGenerationScheduler.beta);
+  });
+
   test('defaults to the pinned SDXS checkpoint and a random seed', () {
     final options = _parse(const ['-p', 'a fox']);
 

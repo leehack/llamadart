@@ -56,6 +56,24 @@ const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 // runtime's own export is checked against the real runtime by
 // example/basic_app/test/image_exit_teardown_e2e_test.dart.
 void main() {
+  test('AYS needs the owner release floor and every preview export', () {
+    for (final tag in ['v0.5.0', 'v0.5.0-1', 'v0.5.0-2', 'invalid']) {
+      for (final missing in [null, ..._previewSymbols]) {
+        final calls = resolveFakeStableDiffusionExports(
+          (name) => name == missing
+              ? throw ArgumentError.value(name)
+              : Pointer.fromAddress(0x1000),
+          releaseTag: tag,
+        )!;
+        expect(
+          calls.guardsAysModelFamily,
+          missing == null && (tag == 'v0.5.0-1' || tag == 'v0.5.0-2'),
+          reason: '$tag without $missing',
+        );
+      }
+    }
+  });
+
   test('rejects old, unknown and missing native source identities before '
       'resolving any initializer or generation symbol', () {
     final error = isA<LlamaUnsupportedException>().having(

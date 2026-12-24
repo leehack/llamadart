@@ -27,8 +27,8 @@ need no network once the model is downloaded. Web support is experimental.
 | Browser-held GGUF files | Load a model, ordered shards, a projector or a speculative draft from browser files and OPFS handles | [Load browser files](https://llamadart.leehack.com/docs/guides/model-lifecycle#load-from-browser-files) |
 | Structured output | JSON constrained to a schema | [Structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) |
 | Tool calling | Function calls driven by the model's chat template | [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling) |
-| Vision, audio and video input | Video on desktop llama.cpp with FFmpeg | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
-| LFM3 GGUF | 1.7B text, VL-2B OCR (Mac arm64 CPU), LFM3-Audio WAV (headless desktop Chrome) | [Support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix#features-by-runtime) |
+| Vision, audio and video input | LiteRT-LM WebGPU media, desktop FFmpeg video | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
+| LFM3 GGUF | 1.7B text, VL-2B OCR (Mac arm64 CPU), LFM3-Audio WAV (headless Chrome) | [Support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix#features-by-runtime) |
 | Inkling 2 Mini GGUF | Text and still-image OCR checked on macOS arm64 CPU | [Support matrix](https://llamadart.leehack.com/docs/platforms/support-matrix#features-by-runtime) |
 | Projector image-token budget | Minimum and maximum resize budgets for supported native llama.cpp vision projectors | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | Embeddings and reranking | Vectors for search and retrieval (RAG) | [Embeddings](https://llamadart.leehack.com/docs/guides/embeddings) |

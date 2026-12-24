@@ -17,6 +17,7 @@ ImageGenerationSessionRequest _request({
   ImageEditingPixels? mask,
   double? strength = 0.75,
   bool circularX = false,
+  bool circularY = false,
   ImageVaeTiling? tiling,
 }) => ImageGenerationSessionRequest(
   prompt: 'edit',
@@ -31,6 +32,7 @@ ImageGenerationSessionRequest _request({
   mask: mask,
   strength: strength,
   circularX: circularX,
+  circularY: circularY,
   vaeTiling: tiling,
 );
 
@@ -133,33 +135,78 @@ void main() {
     },
   );
 
-  test('unqualified recipes refuse without changing ordinary requests', () {
+  test('both qualified families admit every attention and VAE flag', () {
+    for (final family in ['SD 1.x', 'SD 2.x']) {
+      for (final attention in [false, true]) {
+        for (final convolution in [false, true]) {
+          validateImageEditingRecipe(
+            _request(image: _rgb()),
+            ImageGenerationSessionConfig(
+              files: {'model': 'model.gguf'},
+              backend: 'cpu',
+              threads: 1,
+              imageEditingRecipeVerified: true,
+              flashAttention: attention,
+              vaeDirectConvolution: convolution,
+            ),
+            family,
+          );
+        }
+      }
+    }
+  });
+
+  test('unqualified families are named in the refusal', () {
     final request = _request(image: _rgb());
-    for (final config in [
-      const ImageGenerationSessionConfig(files: {}, backend: 'cpu', threads: 1),
-      const ImageGenerationSessionConfig(
-        files: {},
-        backend: 'cpu',
-        threads: 1,
-        imageEditingRecipeVerified: true,
-        flashAttention: true,
-      ),
-      const ImageGenerationSessionConfig(
-        files: {},
-        backend: 'cpu',
-        threads: 1,
-        imageEditingRecipeVerified: true,
-        vaeDirectConvolution: true,
-      ),
+    for (final family in [
+      'SD 1.x Inpaint',
+      'SD 2.x Inpaint',
+      'Instruct-Pix2Pix',
+      'SD 1.x Tiny UNet',
+      'SD 2.x Tiny UNet',
+      'SDXS (512-DS)',
+      'SDXS (09)',
+      'SDXL',
+      'SD3.x',
+      'Flux',
+      'Z-Image',
+      'Qwen Image',
+      'Qwen Image Layered',
+      'Qwen Image 2.1',
+      'Nucleus-Image',
+      '',
     ]) {
       expect(
-        () => validateImageEditingRecipe(request, config, 'SD 2.x'),
-        throwsA(isA<LlamaUnsupportedException>()),
+        () => validateImageEditingRecipe(request, _qualified, family),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'detected model family',
+            contains(family.isEmpty ? 'no detected family' : family),
+          ),
+        ),
       );
-      validateImageEditingRecipe(_request(strength: null), config, 'unknown');
     }
+  });
+
+  test('unqualified recipes refuse without changing ordinary requests', () {
+    const unverified = ImageGenerationSessionConfig(
+      files: {'model': 'model.gguf'},
+      backend: 'cpu',
+      threads: 1,
+    );
+    expect(
+      () => validateImageEditingRecipe(
+        _request(image: _rgb()),
+        unverified,
+        'SD 2.x',
+      ),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    validateImageEditingRecipe(_request(strength: null), unverified, 'unknown');
     for (final request in [
       _request(image: _rgb(), circularX: true),
+      _request(image: _rgb(), circularY: true),
       _request(image: _rgb(), tiling: const ImageVaeTiling()),
     ]) {
       expect(
@@ -167,9 +214,5 @@ void main() {
         throwsA(isA<LlamaUnsupportedException>()),
       );
     }
-    expect(
-      () => validateImageEditingRecipe(request, _qualified, 'SDXL'),
-      throwsA(isA<LlamaUnsupportedException>()),
-    );
   });
 }

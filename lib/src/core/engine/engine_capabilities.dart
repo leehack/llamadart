@@ -1,4 +1,5 @@
 import '../models/inference/generation_params.dart';
+import '../models/inference/model_params.dart';
 import 'engine_observer.dart';
 
 /// What an engine reports about its support: whether it can run, why not,
@@ -58,11 +59,13 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   ///
   /// llama.cpp needs a loaded multimodal projector that reports vision.
   /// Native LiteRT-LM needs no projector and reports the encoders the bundle
-  /// declares. LiteRT-LM web takes no media.
+  /// declares. LiteRT-LM WebGPU requires a text-history backend and a
+  /// successful [LiteRtLmModelParams.enableVision] load.
   final bool supportsVision;
 
-  /// Whether chat requests can include audio parts, under the same rules as
-  /// [supportsVision].
+  /// Whether chat requests can include audio parts from a loaded llama.cpp
+  /// projector or native LiteRT-LM bundle. LiteRT-LM WebGPU requires a
+  /// text-history backend and a successful [LiteRtLmModelParams.enableAudio] load.
   final bool supportsAudio;
 
   /// Whether `LlamaEngine.embed` and `embedBatch` are available.
@@ -82,15 +85,19 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// Whether `LlamaEngine.tokenize` accepts `parseSpecial: false`.
   final bool supportsLiteralTokenization;
 
+  /// Whether the loaded runtime exports and restores GGUF state bytes.
+  final bool supportsStateBytesPersistence;
+
   /// Whether the model sees the whole conversation passed to
   /// `LlamaEngine.create`.
   ///
   /// Explicit `withTextHistory` factories support
   /// LiteRT-LM system/user/assistant text only when their loaded
   /// runtime consumes a conversation preface and exposes a working history API.
-  /// It requires a final user or tool result message. Media and user/system
-  /// thinking parts are rejected; stored assistant reasoning is replayed only
-  /// with an assistant tool call, as native LiteRT-LM does.
+  /// It requires a final user or tool result message. On LiteRT-LM Web,
+  /// [supportsVision] and [supportsAudio] permit media in user turns.
+  /// User/system thinking parts are rejected. Stored assistant reasoning is
+  /// replayed only with an assistant tool call, as native LiteRT-LM does.
   /// The probe does not qualify a particular model's behavior.
   final bool supportsMultiTurnChat;
 
@@ -261,6 +268,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsNextTokenScoring = false,
     this.supportsTokenPromptScoring = false,
     this.supportsLiteralTokenization = false,
+    this.supportsStateBytesPersistence = false,
     this.supportsMultiTurnChat = false,
     this.supportsToolCalling = false,
     this.supportsConstrainedToolCalling = false,

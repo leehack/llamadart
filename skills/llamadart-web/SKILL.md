@@ -203,6 +203,15 @@ Future<void> printBrowserSetupReport() async {
     `thinkingBudgetMultiEnd`; older assets throw `LlamaUnsupportedException`.
   - `engine.supportsNextTokenScoring` and
     `engine.supportsStatePersistence`.
+    For reloads, gate on `engine.supportsStateBytesPersistence` and use
+    `stateSaveBytes` / `stateLoadBytes` with app-owned storage. Call when idle.
+    A save waits for text generation and captures the resulting state. A load
+    waits and replaces it. Pass the exact evaluated token sequence to save.
+    A mismatch can produce wrong output without an error. Compare
+    `stateIdentity()` and a model, adapter and projector digest before loading.
+    The bytes contain the conversation and are not encrypted. Store them only
+    with opt-in, provide a clear control and re-evaluate the prompt if storage
+    is full or restore fails. Verify payload integrity in the app.
   - When the Web runtime reports an oversized input, shorten or split the
     request. When it reports a missing worker method, update the module,
     worker and Wasm core together and reload the page.
@@ -292,7 +301,19 @@ Future<void> printBrowserSetupReport() async {
   `@litert-lm/core@0.21.0` or later and throws `LlamaUnsupportedException`
   if the loaded runtime ignores the config. Legacy LiteRT-LM Web chat also
   throws for `enableThinking: false`. Use a text-history factory to send it.
-  It rejects media parts, grammar, `penalty`, `minP`, `presencePenalty`,
+  Image and audio input require WebGPU, `@litert-lm/core@0.21.0` or later,
+  a text-history factory and a bundle with the requested encoder. Set
+  `LiteRtLmModelParams.enableVision` for images (PNG or JPEG) and
+  `enableAudio` for audio (WAV, MP3 or FLAC). Check `await engine.supportsVision`
+  or `await engine.supportsAudio`, then send encoded bytes in user messages.
+  Enable both for mixed turns. The optional `maxNumImages` and
+  `maxVisionTokensPerImage` need positive values. `ChatSession` estimates text
+  without counting media tokens. Web CPU, `loadMtp`, older runtimes and
+  bundles without the requested GPU encoder refuse the opt-in. Headed Chrome
+  159 on macOS arm64 with 0.21.0 was exercised on GPU Gemma 4 E2B.
+  Video, paths, URLs, raw pixels or PCM, media in raw generation and tool
+  results, and dedicated LiteRT-LM Web speech recognition are unsupported.
+  LiteRT-LM Web rejects grammar, `penalty`, `minP`, `presencePenalty`,
   `thinkingBudget` and `ignoreEos`. The Web runtime exposes no bundle
   channel markers to admit a thinking budget. Ordinary generation honors
   `maxTokens`, `temp`, `topK`, `topP`, `seed` and `stopSequences`. It has no

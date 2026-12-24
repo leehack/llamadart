@@ -312,6 +312,19 @@ const params = LlamaCppModelParams(
   drafter probe. Set it through `ModelParams` or `LiteRtLmModelParams`,
   then opt in separately on each generation. LiteRT-LM Web CPU and native
   LiteRT-LM reject this load option.
+- `enableVision` (LiteRT-LM WebGPU): enable the bundle's image encoder
+  with a text-history backend and `@litert-lm/core@0.21.0` or later.
+  Defaults to `false`. Set it on
+  `LiteRtLmModelParams`. The optional `maxNumImages` and
+  `maxVisionTokensPerImage` require `enableVision: true` and must be
+  positive signed 32-bit integers. Web CPU and a simultaneous `loadMtp`
+  request throw `LlamaUnsupportedException`. See
+  [LiteRT-LM WebGPU images](../guides/multimodal#litert-lm-webgpu-images).
+- `enableAudio` (LiteRT-LM WebGPU): opt into the bundle's WebGPU audio encoder
+  with a text-history backend and `@litert-lm/core@0.21.0` or later. Defaults
+  to `false` and lives on `LiteRtLmModelParams`. CPU-only audio bundles and a
+  simultaneous `loadMtp` request throw `LlamaUnsupportedException`. See
+  [LiteRT-LM WebGPU audio](../guides/multimodal#litert-lm-webgpu-audio).
 - `speculativeRollbackTokenMax` (llama.cpp): native recurrent or hybrid models
   reject a nonzero value with `LlamaUnsupportedException` before context
   creation. The pinned runtime cannot establish a safe rollback graph budget.

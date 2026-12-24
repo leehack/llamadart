@@ -921,6 +921,19 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'probe or hook changes.',
   ),
   TestMatrixRow(
+    id: 'image-sampling-selectors',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Pinned SDXS, SD Turbo and SD 1.5 RGB parity against sd-cli on '
+        'macOS arm64 CPU and Metal, AYS refusal and worker reuse',
+    command:
+        'LLAMADART_IMAGE_SELECTOR_CLI=<sd-cli> '
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'image-sampling-selectors --model-path <checkpoint>',
+    useWhen: 'Image samplers, schedulers or their native admission changes.',
+  ),
+  TestMatrixRow(
     id: 'image-sampling-previews',
     tier: 'targeted',
     mode: 'local-only',
@@ -999,9 +1012,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD-Turbo embedded full-VAE macOS CPU RGB/mask ownership and polarity, strength, direct-C reference parity, cancellation/reuse, ordinary defaults reset and reload; other recipes unmeasured or refused',
+        'SD 1.5 and SD-Turbo embedded full-VAE macOS CPU and Metal image editing, sd-cli parity, mask polarity, cancellation, reuse and reload',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd-turbo.gguf>',
+        'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd15-or-sd-turbo>',
     useWhen:
         'ImageEditingRequest, image-editing capability, worker transport or init/mask/strength native mapping changes.',
   ),
@@ -1195,6 +1208,18 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     useWhen:
         'Caller-file capability, bridge wire routing or bridge pin changes. '
         'Stage build/web_caller_model_source/config.json as doc/testing_matrix.md describes.',
+  ),
+  TestMatrixRow(
+    id: 'web-state-bytes-reload',
+    tier: 'targeted',
+    mode: 'local-only, Chromium',
+    covers:
+        'GGUF state through real reload with IndexedDB and OPFS, matching '
+        'continuation and reused tokens on direct and worker CPU Wasm.',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'web-state-bytes-reload --model-path <stories15M.gguf>',
+    useWhen: 'Web GGUF state persistence or bridge compatibility changes.',
   ),
   TestMatrixRow(
     id: 'web-single-thread-core',
@@ -1775,6 +1800,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-truncation --model-path <existing-model.litertlm> --backend cpu',
     useWhen:
         'LiteRT-LM Web generation-limit reporting, the token-count load probe, automatic tool loops or a @litert-lm/core pin change. Repeat with the affected model/backend.',
+  ),
+  TestMatrixRow(
+    id: 'litert-lm-web-media',
+    tier: 'targeted',
+    mode: 'local-only; headed Chrome WebGPU',
+    covers:
+        'Encoded image, audio and mixed turns, media history, cancellation, '
+        'decode-error reuse, disposal and typed load refusals',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario litert-lm-web-media --model-path <vision-model.litertlm> --backend gpu',
+    useWhen:
+        'LiteRT-LM WebGPU media admission or serialization changes. For audio, '
+        'pass --audio-path with a WAV saying "The secret word is pineapple" '
+        'and matching .mp3 and .flac siblings. Run --expect controls for '
+        'text-only bundles, 0.18.0, 0.20.0 and CPU-only audio.',
   ),
   TestMatrixRow(
     id: 'litert-lm-web-speculative',

@@ -40,6 +40,38 @@ void main() {
     );
   });
 
+  test(
+    'web state reload dry run forwards the model and orders the fixture steps',
+    () async {
+      final result = await runLocalE2e(
+        [
+          '--scenario',
+          'web-state-bytes-reload',
+          '--model-path',
+          '/models/stories15M.gguf',
+          '--port',
+          '8654',
+          '--python',
+          'python3',
+          '--dry-run',
+        ],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        stringContainsInOrder([
+          'scripts/fetch_webgpu_bridge_assets.sh',
+          'test/e2e/webgpu/fixtures/state_bytes_reload.dart',
+          'serve_static_with_headers.dart --port 8654',
+          'python3 tool/testing/playwright_web_state_bytes_reload.py '
+              'http://127.0.0.1:8654 --model-path /models/stories15M.gguf',
+        ]),
+      );
+    },
+  );
+
   group('web-safari-cache-warm-reload URL policy', () {
     const publicUrl = 'https://example.com/model.gguf';
     const hf = 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main';
@@ -1055,6 +1087,49 @@ Future<void> main(List<String> args) async {
       );
     },
   );
+
+  test('LiteRT Web media requires a local bundle and GPU', () async {
+    const scenario = ['--scenario', 'litert-lm-web-media', '--dry-run'];
+    const model = ['--model-path', 'model.litertlm'];
+    for (final args in [
+      [...scenario, '--backend', 'gpu'],
+      [...scenario, ...model, '--backend', 'cpu'],
+      [...scenario, ...model, '--backend', 'gpu', '--expect', 'invalid'],
+      [
+        ...scenario,
+        ...model,
+        '--backend',
+        'gpu',
+        '--audio-path',
+        'speech.flac',
+      ],
+    ]) {
+      expect((await runLocalE2e(args, projectRoot: '/repo')).exitCode, 64);
+    }
+    for (final control in [
+      'old-runtime',
+      'old-runtime-0.20.0',
+      'audio-old-runtime-0.20.0',
+    ]) {
+      final result = await runLocalE2e(
+        [...scenario, ...model, '--backend', 'gpu', '--expect', control],
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0);
+      expect(
+        result.stdout,
+        contains('--suite media --expect-unsupported $control'),
+      );
+    }
+    final audio = await runLocalE2e(
+      [...scenario, ...model, '--backend', 'gpu', '--audio-path', 'speech.wav'],
+      projectRoot: '/repo',
+      displayShell: LocalE2eDisplayShell.posix,
+    );
+    expect(audio.exitCode, 0);
+    expect(audio.stdout, contains('--suite media --audio-path speech.wav'));
+  });
 
   test('LiteRT Web MTP requires a local bundle and GPU', () async {
     const scenario = ['--scenario', 'litert-lm-web-speculative', '--dry-run'];
@@ -4474,24 +4549,33 @@ dev_dependencies:
     );
 
     test(
-      'image editing requires a checkpoint and selects the maintained CPU suite',
+      'image editing requires a checkpoint and selects the maintained CPU and Metal suite',
       () async {
         const args = ['--scenario', 'image-editing', '--dry-run'];
         final missing = await runLocalE2e(
           args,
           projectRoot: '/repo',
+          environment: {'LLAMADART_IMAGE_EDITING_CLI': '/reference/sd-cli'},
           displayShell: LocalE2eDisplayShell.posix,
         );
         expect(missing.exitCode, 64);
-        expect(missing.stderr, contains('--model-path <sd-turbo.gguf>'));
+        expect(missing.stderr, contains('--model-path <sd15-or-sd-turbo>'));
         final ready = await runLocalE2e(
           [...args, '--model-path', '/model.gguf'],
           projectRoot: '/repo',
+          environment: {'LLAMADART_IMAGE_EDITING_CLI': '/reference/sd-cli'},
           displayShell: LocalE2eDisplayShell.posix,
         );
         expect(ready.exitCode, 0);
         expect(ready.stdout, contains('test/image_editing_e2e_test.dart'));
-        expect(ready.stdout, contains('LLAMADART_SD_TURBO_MODEL=/model.gguf'));
+        expect(
+          ready.stdout,
+          contains('LLAMADART_IMAGE_EDITING_MODEL=/model.gguf'),
+        );
+        expect(
+          ready.stdout,
+          contains('LLAMADART_IMAGE_EDITING_CLI=/reference/sd-cli'),
+        );
         expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
       },
     );

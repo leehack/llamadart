@@ -44,8 +44,11 @@ abstract class LlamaBackend {
   /// they throw. On Web, chat can pass `enableThinking: false` to
   /// `@litert-lm/core@0.21.0` or later when the runtime reads its thinking
   /// config. The bundle template determines the effect. Omitted or true uses
-  /// the model default. Thinking budgets, media and template overrides throw
-  /// explicitly on Web LiteRT-LM.
+  /// the model default. With [LiteRtLmModelParams.enableVision] or
+  /// [LiteRtLmModelParams.enableAudio], a compatible WebGPU bundle and
+  /// `@litert-lm/core@0.21.0` or later, user messages can carry encoded media.
+  /// Thinking budgets, video and template overrides throw on Web
+  /// LiteRT-LM.
   /// Native selection and behavior are the same as [LlamaBackend.new].
   /// The original default factory retains its existing Web behavior.
   factory LlamaBackend.withTextHistory() => createTextHistoryBackend();
@@ -2099,10 +2102,32 @@ abstract interface class BackendLiteralTokenization {
   });
 }
 
-/// Result of [BackendStatePersistence.stateLoadFile]. Contains the token
-/// sequence saved alongside the native KV-cache state.
+/// Optional support for exporting and restoring llama.cpp session bytes.
+abstract interface class BackendStateBytesPersistence {
+  /// Whether the active runtime provides both byte operations.
+  bool get supportsStateBytesPersistence;
+
+  /// Exports the resulting state of [contextHandle] after active text generation.
+  ///
+  /// [tokens] must match the sequence evaluated into that state exactly.
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens);
+
+  /// Replaces the resulting state after active text generation using [bytes].
+  ///
+  /// The caller keeps ownership of the byte buffer.
+  ///
+  /// A null [tokenCapacity] uses the live context size. Explicit capacities
+  /// must be positive and at most that size.
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  );
+}
+
+/// Token metadata from restoring a llama.cpp session file or byte snapshot.
 ///
-/// Loading restores the native KV cache only. Callers using higher-level
+/// Loading restores the KV cache. Callers using higher-level
 /// chat abstractions must persist and reconstruct their chat message
 /// history separately; these raw token IDs are exposed mainly for
 /// diagnostics and raw-prompt callers.
