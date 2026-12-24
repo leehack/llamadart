@@ -112,11 +112,29 @@ class _WebHost implements ValidationHost, ValidationJournalExport {
 
   @override
   Future<void> emit(Map<String, dynamic> event) async {
-    final line = jsonEncode(event);
+    var line = jsonEncode(event);
     _lines.add(line);
-    if (event['type'] != 'manifest' || line.length <= 32768) {
-      web.console.log('LLAMADART_VALIDATION $line'.toJS);
+    if (event['type'] == 'manifest' && line.length > 32768) {
+      // Console event digests and the journal need the same fixture redaction.
+      if (event['catalog'] case {
+        'version': final int version,
+        'fixtures': {
+          'tool_result_media': {'images': final Map<String, dynamic> images},
+        },
+      } when version >= webGgufGenerationCatalogVersion) {
+        line = jsonEncode({
+          'type': 'manifest',
+          'catalog': {
+            'version': version,
+            'fixtures': {
+              'tool_result_media': {'images': images},
+            },
+          },
+        });
+      }
+      if (line.length > 32768) return;
     }
+    web.console.log('LLAMADART_VALIDATION $line'.toJS);
   }
 
   @override
