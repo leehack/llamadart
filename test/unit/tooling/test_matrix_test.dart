@@ -11,6 +11,14 @@ import '../../../tool/testing/run_local_e2e.dart';
 import '../../../tool/testing/test_matrix.dart';
 
 void main() {
+  test('state bytes matrix row points at the Chromium reload scenario', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-state-bytes-reload',
+    );
+    expect(row.command, contains('--scenario web-state-bytes-reload'));
+    expect(row.command, contains('--model-path <stories15M.gguf>'));
+  });
+
   test('RPC smoke has a targeted local-only matrix row', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'rpc-offload-smoke',
@@ -760,6 +768,22 @@ with TemporaryDirectory() as directory:
     }
   });
 
+  test('Web LFM3-Audio row reaches the model-backed scenario', () async {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'web-lfm3-audio-chat',
+    );
+    expect(row.mode, contains('local-only'));
+    final result = await runLocalE2e([
+      ...row.command.split(' ').skip(3),
+      '--dry-run',
+    ], projectRoot: '/repo');
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(
+      result.stdout,
+      contains('test/e2e/webgpu/lfm3_audio_chat_e2e_test.dart'),
+    );
+  });
+
   test('Web tool-result image is a documented local-only matrix row', () async {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'web-tool-result-image',
@@ -1144,18 +1168,41 @@ with TemporaryDirectory() as directory:
       ['LLAMADART_LORA_DEVICE=cpu'],
     );
   });
-  test('image editing matrix identifies its bounded CPU qualification', () {
-    final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
-    expect(row.tier, 'targeted');
-    expect(row.mode, 'local-only');
-    expect(row.covers, contains('macOS CPU'));
-    expect(row.covers, contains('direct-C'));
-    final scenario = buildLocalE2eScenarios().singleWhere(
-      (s) => s.name == row.id,
-    );
-    expect(scenario.requiresDevice, isFalse);
-    expect(row.command, contains('--scenario image-editing'));
-  });
+  test(
+    'image editing matrix identifies its bounded CPU and Metal qualification',
+    () {
+      final row = testMatrixRows.singleWhere((r) => r.id == 'image-editing');
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(row.covers, contains('macOS CPU and Metal'));
+      expect(row.covers, contains('sd-cli'));
+      final scenario = buildLocalE2eScenarios().singleWhere(
+        (s) => s.name == row.id,
+      );
+      expect(scenario.requiresDevice, isFalse);
+      expect(row.command, contains('--scenario image-editing'));
+    },
+  );
+
+  test(
+    'custom sigma matrix identifies the upstream CPU and Metal parity run',
+    () {
+      final row = testMatrixRows.singleWhere(
+        (r) => r.id == 'image-custom-sigmas',
+      );
+      expect(row.tier, 'targeted');
+      expect(row.mode, 'local-only');
+      expect(row.covers, contains('macOS arm64 CPU and Metal'));
+      expect(row.covers, contains('sd-cli'));
+      expect(row.command, contains('--scenario image-custom-sigmas'));
+      expect(
+        buildLocalE2eScenarios()
+            .singleWhere((s) => s.name == row.id)
+            .requiresDevice,
+        isFalse,
+      );
+    },
+  );
 
   test('LiteRT Web truncation matrix selects its local scenario', () {
     final row = testMatrixRows.singleWhere(

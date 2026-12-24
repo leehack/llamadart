@@ -3,10 +3,11 @@ import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
 
-/// Run: dart run bin/image_editing.dart /path/to/sd-turbo.gguf output.png
+/// Run: dart run bin/image_editing.dart /path/to/checkpoint output.png
 Future<void> main(List<String> arguments) async {
-  if (arguments.length != 2) {
-    stderr.writeln('Usage: image_editing.dart CHECKPOINT OUTPUT.png');
+  final cpu = arguments.length == 3 && arguments.last == '--cpu';
+  if (arguments.length != 2 && !cpu) {
+    stderr.writeln('Usage: image_editing.dart CHECKPOINT OUTPUT.png [--cpu]');
     exitCode = 64;
     return;
   }
@@ -24,17 +25,17 @@ Future<void> main(List<String> arguments) async {
   }
   final engine = await ImageGenerationEngine.load(
     ImageGenerationModel(ModelSource.path(arguments[0])),
-    params: const ImageModelParams(
-      device: ComputeDevice.cpu,
-      threads: 4,
-      flashAttention: false,
-      vaeDirectConvolution: false,
-    ),
+    params: cpu
+        ? const ImageModelParams(device: ComputeDevice.cpu)
+        : const ImageModelParams(),
   );
   try {
-    if (!(await engine.capabilities).supportsImageEditing) {
+    final caps = await engine.capabilities;
+    if (!caps.supportsImageEditing) {
       throw LlamaUnsupportedException(
-        'Use the macOS CPU SD 2.x embedded full-VAE recipe.',
+        'Image editing is unavailable for ${caps.modelVersion ?? 'this model'} '
+        'on ${caps.backendName}. Use an SD 1.x or SD 2.x checkpoint with an '
+        'embedded full VAE on macOS CPU or Metal.',
       );
     }
     final result = await engine.generateImage(

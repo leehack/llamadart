@@ -752,8 +752,12 @@ stand-in:
   in a short-lived isolate of their own (`readStableDiffusionGpuMemory`), not
   in a worker.
 - The worker reads result tensors before freeing their result; the options own
-  references to any input tensors set on them. The ControlNet registry query
-  and the model-family queries return within the post-load settle period.
+  references to any input tensors set on them. The ControlNet registry and
+  model-family queries run during the post-load settle period. After a
+  successful generation using a new sampler, scheduler or custom sigmas,
+  the worker reads the cached family again before copying the result. A
+  failed refresh can invalidate the cache and make the getter reopen the
+  checkpoint, so the worker skips that query on failure.
 
 `StableDiffusionCalls.tryResolve` admits the published v0.5.0 library (upstream
 `da52b0f`) using its commit and the v2 wrapper exports. Context, image,
@@ -907,7 +911,8 @@ reads them:
   (`sd_ctx_supports_image_generation`, `sd_get_model_version_name`), which
   have to fall into teardown's 250 ms, and reads the log afterwards. After a
   failed load it reads `sd_dart_last_error` first, with no asynchronous gap,
-  because the errors belong to the thread until its next load.
+  because the errors belong to the thread until its next load. After
+  generation it reads the error window before any family recheck.
 - The calling isolate keeps the position the log was read to and gives it to
   each worker with every command, so a second engine does not log the first
   one's messages again. Two isolates that load image models each read the

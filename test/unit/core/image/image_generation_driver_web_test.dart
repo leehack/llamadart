@@ -433,6 +433,60 @@ void main() {
       expect(bridge.requests.single.containsKey('sampleMethod'), isFalse);
     });
 
+    test(
+      'refuses all new sampling selectors before calling the bridge',
+      () async {
+        for (final (sampler, scheduler) in [
+          (ImageGenerationSampler.dpmpp2mSde, null),
+          (ImageGenerationSampler.heun, null),
+          (ImageGenerationSampler.resMultistep, null),
+          (null, ImageGenerationScheduler.ays),
+          (null, ImageGenerationScheduler.beta),
+        ]) {
+          final request = ImageGenerationSessionRequest(
+            prompt: 'p',
+            negativePrompt: '',
+            width: 8,
+            height: 8,
+            steps: 1,
+            guidanceScale: 1,
+            seed: 1,
+            count: 1,
+            sampler: sampler,
+            scheduler: scheduler,
+          );
+          final unsupported = throwsA(isA<LlamaUnsupportedException>());
+          expect(
+            () => (session as ImageRequestCheckSession).checkRequest(request),
+            unsupported,
+          );
+          await expectLater(session.generate(request, (_, _) {}), unsupported);
+        }
+        expect(bridge.calls, isNot(contains('generateImage')));
+      },
+    );
+
+    test('refuses custom sigmas before calling the bridge', () async {
+      const request = ImageGenerationSessionRequest(
+        prompt: 'p',
+        negativePrompt: '',
+        width: 8,
+        height: 8,
+        steps: 1,
+        guidanceScale: 1,
+        seed: 1,
+        count: 1,
+        sigmas: [1, 0],
+      );
+      final unsupported = throwsA(isA<LlamaUnsupportedException>());
+      expect(
+        () => (session as ImageRequestCheckSession).checkRequest(request),
+        unsupported,
+      );
+      await expectLater(session.generate(request, (_, _) {}), unsupported);
+      expect(bridge.calls, isNot(contains('generateImage')));
+    });
+
     test('refuses a preview request before calling the bridge', () {
       expect(
         () => (session as ImageRequestCheckSession).checkRequest(

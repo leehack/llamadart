@@ -75,7 +75,8 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// This does not imply Diffusers or image-editing support.
   final bool supportsLocalSafetensorsSets;
 
-  /// Whether the loaded model and runtime support [ImageEditingRequest].
+  /// Whether the loaded model and runtime support [ImageEditingRequest] with
+  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal.
   /// False before load and for unqualified model, decoder, host or device
   /// recipes; ordinary text-to-image support is independent.
   final bool supportsImageEditing;
@@ -106,6 +107,20 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// False before load, after disposal, and on Web.
   final bool supportsSamplingPreviews;
 
+  /// Whether [CustomSigmaImageGenerationRequest] is supported by the loaded
+  /// model and runtime. False before load, after disposal and on Web.
+  final bool supportsCustomSigmas;
+
+  /// Explicit samplers the loaded model and runtime honor. Empty before
+  /// load and after disposal. Legacy requests still pass through regardless
+  /// of whether the model reports those samplers here.
+  final Set<ImageGenerationSampler> supportedSamplers;
+
+  /// Explicit schedulers the loaded model and runtime honor. Empty before
+  /// load and after disposal. Legacy requests still pass through regardless
+  /// of whether the model reports those schedules here.
+  final Set<ImageGenerationScheduler> supportedSchedulers;
+
   /// Maximum concurrent generations: one per process.
   final int maxConcurrentTasks;
 
@@ -125,6 +140,9 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
     this.supportsSamplingPreviews = false,
+    this.supportsCustomSigmas = false,
+    this.supportedSamplers = const {},
+    this.supportedSchedulers = const {},
     this.maxConcurrentTasks = 0,
   });
 }
@@ -304,7 +322,7 @@ class ImageGenerationEngine
   final ImageGenerationSession _session;
   final StableDiffusionRuntimeStatus _runtime;
   final String _backendName;
-  final String _previewHost;
+  final String _host;
   final String? _previewSetupRefusal;
   final ImageGenerationSessionConfig _config;
   ImageGenerationTask? _activeTask;
@@ -318,7 +336,7 @@ class ImageGenerationEngine
     this._session,
     this._runtime,
     this._backendName,
-    this._previewHost,
+    this._host,
     this._previewSetupRefusal,
     this._config,
     this._managedLocalSet,
@@ -925,7 +943,7 @@ class ImageGenerationEngine
         controlNetRecipeVerified: controlNetRecipeVerified,
         imageEditingRecipeVerified:
             driver.operatingSystem == 'macos' &&
-            backendName == 'CPU' &&
+            (backendName == 'CPU' || _isMetal(backendName)) &&
             _isQualifiedRuntime(runtime) &&
             assignment.vaeTilingDecoderVerified &&
             !assignment.decodesWithTinyAutoencoder &&
@@ -1055,10 +1073,7 @@ class ImageGenerationEngine
       supportsCancellation: true,
       supportsLocalSafetensorsSets: _managedLocalSet,
       supportsImageEditing:
-          _config.imageEditingRecipeVerified &&
-          !_config.flashAttention &&
-          !_config.vaeDirectConvolution &&
-          _session.modelVersion == 'SD 2.x' &&
+          supportsImageEditingRecipe(_config, _session.modelVersion) &&
           switch (_session) {
             ImageEditingSession editing => editing.supportsImageEditing,
             _ => false,
@@ -1080,9 +1095,40 @@ class ImageGenerationEngine
           _session.modelVersion == 'SD 1.x' &&
           _supportsLoras(_session),
       supportsSamplingPreviews: _supportsSamplingPreviews,
+      supportsCustomSigmas: _supportsCustomSigmas,
+      supportedSamplers: _supportedSamplers,
+      supportedSchedulers: _supportedSchedulers,
       maxConcurrentTasks: 1,
     );
   }
+
+  Set<ImageGenerationSampler> get _supportedSamplers => switch (_session) {
+    ImageSamplingSelectorsSession session => Set.unmodifiable(
+      session.supportedSamplers.intersection(
+        supportedImageSamplersForModel(_session.modelVersion),
+      ),
+    ),
+    _ => imageLegacySamplers,
+  };
+
+  bool get _supportsCustomSigmas => switch (_session) {
+    ImageCustomSigmasSession session =>
+      session.supportsCustomSigmas &&
+          supportsImageCustomSigmasForModel(_session.modelVersion),
+    _ => false,
+  };
+
+  Set<ImageGenerationScheduler> get _supportedSchedulers => switch (_session) {
+    ImageSamplingSelectorsSession session => Set.unmodifiable(
+      session.supportedSchedulers.intersection(
+        supportedImageSchedulersForModel(
+          _session.modelVersion,
+          guardsAys: _runtime.supportsAysSchedulerGuardV1,
+        ),
+      ),
+    ),
+    _ => imageLegacySchedulers,
+  };
 
   bool get _supportsSamplingPreviews =>
       _config.previewRecipeVerified &&
@@ -1127,6 +1173,13 @@ class ImageGenerationEngine
   /// A [HiresFixImageGenerationRequest] reports both sampling passes, with
   /// [ImageGenerationProgressEvent.pass] 0 and then 1, before decoding.
   ///
+  /// Check [capabilities] for additional sampling selectors. A new selector
+  /// unsupported by the loaded model throws [LlamaUnsupportedException]
+  /// before sampling. If a native checkpoint refresh makes a requested new
+  /// selector unsupported during sampling, the task fails with that exception.
+  /// Custom sigmas likewise require a supporting native model and are
+  /// rechecked if the checkpoint changes during native generation.
+  ///
   /// Throws [LlamaImageGenerationException] for an invalid request, including
   /// a [ControlNetImageGenerationRequest] whose control image is not RGB at
   /// the output size or whose strength is outside 0 through 2, and a
@@ -1157,7 +1210,7 @@ class ImageGenerationEngine
   /// [LlamaInferenceException] and the engine is unusable until the model is
   /// loaded again.
   Future<ImageGenerationTask> generate(ImageGenerationRequest request) async {
-    final effective = _resolve(request);
+    final (effective, sigmas) = _resolve(request);
     final preview = request is PreviewImageGenerationRequest
         ? request.preview
         : null;
@@ -1183,6 +1236,7 @@ class ImageGenerationEngine
       sampler: effective.sampler,
       scheduler: effective.scheduler,
       flowShift: effective.flowShift,
+      sigmas: sigmas,
       preview: preview,
       vaeTiling: imageRequestVaeTiling(request),
       circularX: request is SeamlessImageGenerationRequest && request.circularX,
@@ -1210,6 +1264,19 @@ class ImageGenerationEngine
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
     }
+    validateImageSamplingSelectors(
+      resolved,
+      samplers: _supportedSamplers,
+      schedulers: _supportedSchedulers,
+      modelVersion: _session.modelVersion,
+      backend: _backendName,
+    );
+    validateImageCustomSigmas(
+      resolved,
+      supported: _supportsCustomSigmas,
+      modelVersion: _session.modelVersion,
+      backend: _backendName,
+    );
     if (preview != null && !_supportsSamplingPreviews) {
       final detected = _session.modelVersion;
       final reason =
@@ -1222,7 +1289,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'Sampling previews are unavailable for the detected '
         '${detected.isEmpty ? 'unknown model family' : detected} on '
-        '$_previewHost with $_backendName '
+        '$_host with $_backendName '
         '(runtime ${_runtime.version ?? 'unknown'}). '
         '$reason $imagePreviewRecipe',
       );
@@ -1240,7 +1307,12 @@ class ImageGenerationEngine
       _session.modelVersion,
     );
     validateImageVaeTilingRecipe(resolved, _config, _session.modelVersion);
-    validateImageEditingRecipe(resolved, _config, _session.modelVersion);
+    validateImageEditingRecipe(
+      resolved,
+      _config,
+      _session.modelVersion,
+      location: '$_host with $_backendName',
+    );
     validateImageControlNetRecipe(resolved, _config, _session.modelVersion);
     validateImageHiresFixRecipe(resolved, _config, _session.modelVersion);
     validateImageReferenceEditingRecipe(
@@ -1278,10 +1350,10 @@ class ImageGenerationEngine
           _ => false,
         }) {
       throw LlamaUnsupportedException(
-        'This image-generation backend does not report support for '
-        'owned RGB/mask image editing. Use the pinned stable_diffusion '
-        '$stableDiffusionReleaseTag runtime with the supported macOS CPU SD 2.x '
-        'full-VAE recipe.',
+        'Image editing is unavailable for ${_session.modelVersion} on '
+        '$_host with $_backendName. Use the pinned stable_diffusion '
+        '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
+        'checkpoint with embedded full VAE on macOS CPU or Metal.',
       );
     }
     if (resolved.vaeTiling != null &&
@@ -1423,16 +1495,23 @@ class ImageGenerationEngine
   }
 
   /// [request] with the fallbacks applied, after checking that it can run.
-  ImageGenerationRequest _resolve(ImageGenerationRequest request) {
+  (ImageGenerationRequest, List<double>?) _resolve(
+    ImageGenerationRequest request,
+  ) {
     if (_disposal != null) {
       throw LlamaStateException('The ImageGenerationEngine is disposed.');
     }
+    final sigmas = request is CustomSigmaImageGenerationRequest
+        ? validateImageGenerationRequest(request)
+        : null;
     final effective = ImageGenerationRequest(
       prompt: request.prompt,
       negativePrompt: request.negativePrompt,
       width: request.width ?? ImageGenerationRequest.defaultDimension,
       height: request.height ?? ImageGenerationRequest.defaultDimension,
-      steps: request.steps ?? ImageGenerationRequest.defaultSteps,
+      steps: sigmas == null
+          ? request.steps ?? ImageGenerationRequest.defaultSteps
+          : sigmas.length - 1,
       guidanceScale:
           request.guidanceScale ?? ImageGenerationRequest.defaultGuidanceScale,
       seed: request.seed,
@@ -1445,7 +1524,7 @@ class ImageGenerationEngine
       validateImageGenerationRequest(request);
     }
     validateImageGenerationRequest(effective);
-    return effective;
+    return (effective, sigmas);
   }
 
   Future<void> _run(
@@ -1460,6 +1539,9 @@ class ImageGenerationEngine
         steps: request.steps,
         imageCount: request.count,
         passCount: hiresFix == null ? 1 : 2,
+        editingStrength: _isV2RuntimeSource(_runtime) ? request.strength : null,
+        allowBetaDeduplication:
+            request.scheduler == ImageGenerationScheduler.beta,
       );
       task._add(tracker.start());
       final stopwatch = Stopwatch()..start();

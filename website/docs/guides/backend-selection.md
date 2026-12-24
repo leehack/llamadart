@@ -223,7 +223,9 @@ Android's default `GpuBackend.auto` still selects the CPU.
    workers, and llama.cpp core must match versions. Load the module against
    the same ggml library image used by llamadart. The native bundle does not
    ship this module. For a consolidated macOS build, the module must link
-   to the bundle's `libllamadart.dylib`.
+   to the bundle's `libllamadart.dylib`. On Android, build the module with
+   `-DANDROID_STL=c++_static`, because the bundled ggml libraries do not
+   export the C++ runtime.
 2. Start the workers. For a worker on the app host, bind it to loopback
    (`ggml-rpc-server -H 127.0.0.1 -p 50052`). Traffic is unencrypted and
    unauthenticated. Use a trusted private network for a remote worker.
@@ -250,9 +252,15 @@ queries and Linux or Windows `gpuMemoryFit`.
 If a worker drops during an RPC, the native runtime aborts the whole app.
 A stalled worker can block cancellation, disposal and exit indefinitely
 because RPC has no timeout. Finish or cancel requests and await engine
-disposal before stopping workers. Testing covered only macOS arm64 and
-Linux arm64 with CPU workers on the same machine as the client. Windows,
-iOS (including the simulator), Android and GPU workers are untested.
+disposal before stopping workers.
+
+Our tests covered only macOS arm64 and Linux arm64, with CPU workers on the
+same machine as the client. A user also ran llamadart 0.36.0 on a Pixel 6 with
+one Metal worker on a Mac: layers loaded on the worker, at about 11.7 tokens
+per second against 24.3 on the phone alone ([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)).
+RPC is meant for models too large for one device; expect it to be slower for a
+model that already fits. Windows, iOS (including the simulator) and other GPU
+workers are untested, as are several workers on Android.
 
 ### OpenVINO NPU on Linux x64
 
@@ -426,7 +434,8 @@ of thumb:
 
 - Pick the runtime by model format first: GGUF runs on llama.cpp, `.litertlm`
   bundles on LiteRT-LM. Only llama.cpp offers GBNF grammars, LoRA adapters, and
-  state persistence; LiteRT-LM web is text-only.
+  state persistence. LiteRT-LM WebGPU supports opt-in user
+  [images](./multimodal#litert-lm-webgpu-images) and [audio](./multimodal#litert-lm-webgpu-audio).
 - Tokenization APIs work on llama.cpp and native LiteRT-LM, not on LiteRT-LM
   web.
 - On the web, GGUF URLs use the llama.cpp WebGPU/CPU bridge and web-compatible
@@ -473,6 +482,11 @@ reporting multi-turn support false. Custom/GGUF delegate capabilities remain
 unchanged. The portable opt-in preserves native selection and behavior. Existing
 clients, including the Genkit adapter, do not adopt Web history automatically.
 
+`@litert-lm/core@0.20.0` can drop message errors before prompt prefill. When
+the runtime reports zero processed tokens for an empty turn, llamadart throws
+`LlamaInferenceException`. Use `@litert-lm/core@0.21.0` or later to see the
+underlying runtime error.
+
 Check `supportsMultiTurnChat` after loading. The adapter probes that
 `createConversation` consumes its `preface` option and that `getHistory()` runs
 and returns an array. An older/missing API reports false and rejects history or
@@ -509,8 +523,15 @@ bundles on its GPU_ARTISAN path and can also load standard bundles on GPU
 (Qwen3 0.6B matched direct JS but is otherwise unqualified there). WASM CPU
 runs Qwen3 0.6B; the Gemma 4 bundles do not load on CPU.
 
+With either text-history factory, set `LiteRtLmModelParams(enableVision: true)`
+to send encoded user images on WebGPU. This needs `@litert-lm/core@0.21.0`
+or later and a bundle with a WebGPU vision encoder. See
+[LiteRT-LM WebGPU images](./multimodal#litert-lm-webgpu-images).
+Set `LiteRtLmModelParams(enableAudio: true)` to opt into
+[WebGPU audio](./multimodal#litert-lm-webgpu-audio) with an audio-capable bundle.
+
 LiteRT-LM Web rejects `ToolChoice.required`, `parallelToolCalls`, tool-result
-`content`, media and user/system thinking parts, a final
+`content`, video and user/system thinking parts, a final
 assistant/system message, custom templates (including an empty override),
 template kwargs, explicit template clocks and native-only `liteRtLm*` controls.
 The text-history factories support [turning off thinking](./generation-and-streaming#turn-off-thinking-on-litert-lm-web)

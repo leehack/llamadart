@@ -35,6 +35,27 @@ Map exemptionFor(String surface) {
 }
 
 void main() {
+  test('tracks custom image sigmas under #1070 and records local parity', () {
+    final exemption = exemptionFor(
+      'capability:ImageGenerationCapabilities.supportsCustomSigmas',
+    );
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1070',
+    );
+    expect(exemption['id'], 'image-custom-sigmas');
+    expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
+  });
+
+  test('tracks image sampling selector capabilities under #1232', () {
+    for (final name in ['supportedSamplers', 'supportedSchedulers']) {
+      expect(
+        exemptionFor('capability:ImageGenerationCapabilities.$name')['issue'],
+        'https://github.com/leehack/llamadart/issues/1232',
+      );
+    }
+  });
+
   final root = Directory.current;
 
   test('LoRA and text embedding profiles have executable pack mappings', () {
@@ -1035,6 +1056,16 @@ void main() {
       }, extra: {added: 'changed source'}),
       contains('$added is not recorded by speech_capabilities'),
     );
+  });
+
+  test('LFM3-Audio Web coverage cites its model-backed scenario', () {
+    final exemption = exemptionFor('matrix:LFM3-Audio encoded WAV chat');
+    expect(exemption['id'], 'web-lfm3-audio-chat');
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1672',
+    );
+    expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
   });
 
   test('tracks image memory estimator and typed refusal', () {

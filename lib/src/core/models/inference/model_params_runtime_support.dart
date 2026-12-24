@@ -59,6 +59,12 @@ List<String> modelParamsUnsupportedBy(
     if (params.speculativeRollbackTokenMax != 0) 'speculativeRollbackTokenMax',
     if (!params.useMmap) 'useMmap=false',
     if (params.useMlock) 'useMlock',
+    if (!web && params is LiteRtLmModelParams) ...[
+      if (params.enableVision) 'enableVision',
+      if (params.enableAudio) 'enableAudio',
+      if (params.maxNumImages != null) 'maxNumImages',
+      if (params.maxVisionTokensPerImage != null) 'maxVisionTokensPerImage',
+    ],
     if (!web && params.loadMtp) 'loadMtp',
     if (params.flashAttention != FlashAttention.auto) 'flashAttention',
     if (params.cacheTypeK != KvCacheType.f16) 'cacheTypeK',
@@ -177,8 +183,23 @@ String unsupportedModelParamsMessage(
           'llama.cpp-specific ModelParams: $fields. Supported LiteRT-LM web '
           'load options are contextSize, chatTemplate, device or the '
           'deprecated liteRtLmBackend for CPU/GPU selection, '
-          'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp on WebGPU.',
+          'preferredBackend, all-or-CPU gpuLayers hints, and loadMtp or '
+          'WebGPU media (enableVision, enableAudio, maxNumImages and '
+          'maxVisionTokensPerImage).',
   };
+  if (runtime == LlamaRuntime.liteRtLm &&
+      !web &&
+      unsupported.any(
+        const {
+          'enableVision',
+          'enableAudio',
+          'maxNumImages',
+          'maxVisionTokensPerImage',
+        }.contains,
+      )) {
+    return '$message The media load options are WebGPU-only. Native '
+        'LiteRT-LM manages the bundle encoders automatically.';
+  }
   return unsupported.contains(_rpcPreferenceField)
       ? '$message $rpcBackendNativeOnlyMessage'
       : message;

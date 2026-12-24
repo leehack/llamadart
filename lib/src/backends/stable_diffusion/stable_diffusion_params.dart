@@ -21,6 +21,9 @@ abstract interface class StableDiffusionOptionSink {
   /// Applies a floating-point option.
   void setFloat(String key, double value);
 
+  /// Applies an array of floating-point values.
+  void setFloats(String key, List<double> values);
+
   /// Applies a string option.
   void setString(String key, String value);
 
@@ -132,9 +135,14 @@ void applyStableDiffusionGenerationParams(
     ..setInt('seed', request.seed)
     ..setInt('batch_count', request.count)
     ..setBool('circular_x', request.circularX)
-    ..setBool('circular_y', request.circularY)
-    ..setInt('sample.steps', request.steps)
-    ..setFloat('sample.guidance.txt_cfg', request.guidanceScale);
+    ..setBool('circular_y', request.circularY);
+  final sigmas = request.sigmas;
+  if (sigmas == null) {
+    options.setInt('sample.steps', request.steps);
+  } else {
+    options.setFloats('sample.sigmas', sigmas);
+  }
+  options.setFloat('sample.guidance.txt_cfg', request.guidanceScale);
   if (request.initialImage case final image?) {
     options
       ..setImage('init_image', image)
@@ -154,11 +162,13 @@ void applyStableDiffusionGenerationParams(
   if (stableDiffusionSampleMethod(request.sampler) case final method?) {
     options.setString('sample.method', method);
   }
-  if (stableDiffusionScheduler(request.scheduler) case final scheduler?) {
-    options.setString('sample.scheduler', scheduler);
-  }
-  if (request.flowShift case final shift?) {
-    options.setFloat('sample.flow_shift', shift);
+  if (sigmas == null) {
+    if (stableDiffusionScheduler(request.scheduler) case final scheduler?) {
+      options.setString('sample.scheduler', scheduler);
+    }
+    if (request.flowShift case final shift?) {
+      options.setFloat('sample.flow_shift', shift);
+    }
   }
   if (request.hiresFix case final hires?) {
     options
@@ -207,6 +217,9 @@ String? stableDiffusionSampleMethod(ImageGenerationSampler? sampler) =>
       ImageGenerationSampler.eulerAncestral => 'euler_a',
       ImageGenerationSampler.dpmpp2m => 'dpm++2m',
       ImageGenerationSampler.lcm => 'lcm',
+      ImageGenerationSampler.dpmpp2mSde => 'dpm++2m_sde',
+      ImageGenerationSampler.heun => 'heun',
+      ImageGenerationSampler.resMultistep => 'res_multistep',
     };
 
 /// Native scheduler name. Null leaves the model default in effect.
@@ -217,6 +230,8 @@ String? stableDiffusionScheduler(ImageGenerationScheduler? scheduler) =>
       ImageGenerationScheduler.karras => 'karras',
       ImageGenerationScheduler.sgmUniform => 'sgm_uniform',
       ImageGenerationScheduler.simple => 'simple',
+      ImageGenerationScheduler.ays => 'ays',
+      ImageGenerationScheduler.beta => 'beta',
     };
 
 /// Writes opaque native options that retain their inputs independently.
@@ -247,7 +262,9 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
         'status $status';
     final message = 'stable_diffusion could not set $key ($name).';
     if (status == sd.sd_status_t.SD_STATUS_UNKNOWN_KEY.value ||
-        status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value) {
+        status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value ||
+        (status == sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value &&
+            (key == 'sample.method' || key == 'sample.scheduler'))) {
       throw LlamaUnsupportedException(message);
     }
     if (_context) throw LlamaModelException(message);
@@ -265,6 +282,19 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
   @override
   void setFloat(String key, double value) =>
       _check(key, _calls.setFloat(_options, _text(key), value));
+
+  @override
+  void setFloats(String key, List<double> values) {
+    final set = _calls.setFloats;
+    if (set == null) {
+      throw LlamaUnsupportedException(
+        'The stable_diffusion runtime cannot set $key without sd_opt_set_floats.',
+      );
+    }
+    final buffer = _arena<Float>(values.length);
+    buffer.asTypedList(values.length).setAll(0, values);
+    _check(key, set(_options, _text(key), buffer, values.length));
+  }
 
   @override
   void setString(String key, String value) =>

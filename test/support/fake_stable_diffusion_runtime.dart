@@ -25,6 +25,8 @@ final class RecordingStableDiffusionOptions
   @override
   void setFloat(String key, double value) => values[key] = value;
   @override
+  void setFloats(String key, List<double> value) => values[key] = value;
+  @override
   void setString(String key, String value) => values[key] = value;
   @override
   void setImage(String key, ImageEditingPixels image) => values[key] = image;
@@ -160,7 +162,11 @@ const _previewWritten = _previewInterval + 4;
 const _previewAfter = _previewWritten + 4;
 const _previewFrame = _previewAfter + 4;
 const _ordinaryGenerationBusy = _previewFrame + 7 * 4;
-const _stateBytes = _ordinaryGenerationBusy + 1;
+const _generationUnsupported = _ordinaryGenerationBusy + 1;
+const _rejectSamplingOption = _generationUnsupported + 1;
+const _rejectSigmasOption = _rejectSamplingOption + 1;
+const _missingSigmaSetter = _rejectSigmasOption + 1;
+const _stateBytes = _missingSigmaSetter + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -217,6 +223,21 @@ final class FakeStableDiffusionRuntime {
   set previewSlotsFull(bool value) => _state[_previewSlotsFull] = value ? 1 : 0;
 
   /// Makes ordinary native generation return BUSY.
+  /// Signals the native refusal status when a generation error is set.
+  set generationUnsupported(bool value) =>
+      _state[_generationUnsupported] = value ? 1 : 0;
+
+  /// Makes the v2 string option setter refuse sampler and scheduler names.
+  set rejectSamplingOption(bool value) =>
+      _state[_rejectSamplingOption] = value ? 1 : 0;
+
+  set rejectSigmasOption(sd.sd_status_t status) =>
+      _state[_rejectSigmasOption] = status.value;
+
+  /// Omits the float-array export, optionally only in the worker's lookup.
+  void hideSigmaSetter({bool workerOnly = false}) =>
+      _state[_missingSigmaSetter] = workerOnly ? 2 : 1;
+
   set ordinaryGenerationBusy(bool value) =>
       _state[_ordinaryGenerationBusy] = value ? 1 : 0;
 
@@ -312,6 +333,10 @@ final class FakeStableDiffusionRuntime {
   }
 
   set badResultSize(bool value) => _state[_badResultSize] = value ? 1 : 0;
+
+  /// Makes the prompt setter return invalid argument instead of unknown key.
+  set rejectInvalidPromptOption(bool value) =>
+      _state[_rejectPromptOption] = value ? 2 : 0;
 
   set rejectPromptOption(bool value) =>
       _state[_rejectPromptOption] = value ? 1 : 0;
@@ -598,7 +623,18 @@ final class _FakeCalls {
 
   int _set(Pointer<sd.sd_opt_t> pointer, Pointer<Char> key, Object value) {
     final name = key.cast<Utf8>().toDartString();
-    if (name == 'prompt' && _state[_rejectPromptOption] != 0) return 2;
+    if (name == 'prompt') {
+      if (_state[_rejectPromptOption] == 1) {
+        return sd.sd_status_t.SD_STATUS_UNKNOWN_KEY.value;
+      }
+      if (_state[_rejectPromptOption] == 2) {
+        return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
+      }
+    }
+    if (_state[_rejectSamplingOption] != 0 &&
+        (name == 'sample.method' || name == 'sample.scheduler')) {
+      return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
+    }
     _options[pointer.address]![name] = value;
     return 0;
   }
@@ -821,6 +857,30 @@ final class _FakeCalls {
     _latestSequence.value = sequence;
   }
 
+  int _setFloats(
+    Pointer<sd.sd_opt_t> options,
+    Pointer<Char> key,
+    Pointer<Float> values,
+    int count,
+  ) {
+    final sigmas = values.asTypedList(count).toList();
+    _record('sd_opt_set_floats:${key.cast<Utf8>().toDartString()}:$sigmas');
+    final status = _state[_rejectSigmasOption];
+    if (status != 0) return status;
+    if (sigmas.isNotEmpty &&
+        (sigmas.length < 2 ||
+            sigmas.last != 0 ||
+            sigmas.indexed.any(
+              (entry) =>
+                  !entry.$2.isFinite ||
+                  entry.$2 < 0 ||
+                  (entry.$1 > 0 && entry.$2 >= sigmas[entry.$1 - 1]),
+            ))) {
+      return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
+    }
+    return _set(options, key, sigmas);
+  }
+
   StableDiffusionCalls? resolve() {
     if (_inWorker && _state[_wrongAbiInWorker] != 0) {
       throw stableDiffusionAbiUnsupported();
@@ -855,6 +915,7 @@ final class _FakeCalls {
               options,
               out,
             ),
+      guardsAysModelFamily: _state[_previewEnabled] != 0,
       preview: _state[_previewEnabled] == 0
           ? null
           : StableDiffusionPreviewCalls(
@@ -939,6 +1000,11 @@ final class _FakeCalls {
       setBool: _set,
       setInt: _set,
       setFloat: _set,
+      setFloats:
+          _state[_missingSigmaSetter] == 1 ||
+              (_inWorker && _state[_missingSigmaSetter] == 2)
+          ? null
+          : _setFloats,
       setString: (options, key, value) =>
           _set(options, key, value.cast<Utf8>().toDartString()),
       setTensor: (options, key, value) =>
@@ -1149,9 +1215,13 @@ final class _FakeCalls {
         _ints[_lastErrorLength ~/ 4] = errorLength;
         (_state + _lastError).asTypedList(errorLength).setAll(0, errors);
       }
+      if (_state[_generationUnsupported] != 0) {
+        return sd.sd_status_t.SD_STATUS_UNSUPPORTED.value;
+      }
       if (_state[_returnImagesDespiteError] == 0) return 8;
     }
-    final steps = integer('sample.steps');
+    final sigmas = values['sample.sigmas'] as List<double>?;
+    final steps = sigmas == null ? integer('sample.steps') : sigmas.length - 1;
     final images = integer('batch_count');
     final pauseAfter = _ints[_pauseAfter ~/ 4];
     var reported = 0;

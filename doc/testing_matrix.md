@@ -166,6 +166,7 @@ Pick targeted rows based on the touched surface:
 | LiteRT-LM embedding engine | `litert-lm-multimodal-embedding`; includes the documented local-only upstream Web CPU and WebGPU parity diagnostic |
 | LiteRT-LM native backend | `litert-lm-lifecycle`, `litert-lm-engine-smoke`, `litert-lm-chat-features-smoke`, `litert-lm-json-schema`, `litert-lm-asr-smoke`, `litert-lm-asr-preservation`, `litert-lm-media-preservation`, `litert-lm-utility-preservation` |
 | Web bridge bootstrap or interop | `web-mock-chat-smoke`, `web-real-model-smoke`, `web-real-model-smoke-safari`, `web-safari-cache-warm-reload`, `web-real-model-smoke-firefox`, `web-tool-penalty-smoke`, `web-lazy-grammar`, `web-webgpu-generation`, `web-bos-eos-prompt-tokens`, `web-tool-choice-grammar`, `web-tool-result-image` |
+| GGUF state bytes | `web-state-bytes-reload` with Stories15M, IndexedDB and OPFS on direct and worker Chromium |
 | Web model-load cancellation or WasmFS fetch-backed loading | `web-model-load-cancel` |
 | WebGPU multimodal | `web-speech-task-cancel`, plus `web-speech-to-text-smoke` for typed Qwen3-ASR and `web-text-to-speech-smoke` for typed Qwen3-TTS |
 | Web microphone recorder (`record` bump, permission or interruption handling) | `web-microphone-lifecycle`, `chat-app-web-microphone-device-smoke` for real hardware |
@@ -183,6 +184,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
+| Custom sigma validation, admission or native transport | `image-custom-sigmas` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
 | Chat-app or Studio Web image screen, or `build_chat_app_web.sh --image` | `chat-app-web-image-generation` (needs a WebGPU adapter and the SDXS GGUF; never part of the required `Web Chat Contract` job) |
@@ -1908,11 +1910,10 @@ new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 
 ### Bounded image editing
 
-`image-editing` runs the maintained local-only SD-Turbo full-VAE macOS CPU
-recipe: owned RGB inputs, binary-mask polarity, strength, ordinary defaults
-reset, cancellation/reuse and reload, with optional exact direct-C references.
-See [the fixture, gates and provenance](image_editing.md). No GPU/device or
-other SD 2.x model qualification is inferred.
+`image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
+CPU and Metal. It checks RGB inputs, binary masks, strength, cancellation,
+reuse and reload. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
+pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### Bounded ControlNet
 
@@ -2371,6 +2372,48 @@ Copy the models beside it. Each must be a fixture model whose SHA-256 matches
 (OLMoE and TranslateGemma exceed what the Wasm core loads comfortably). The
 runner fetches the pinned assets into `bridge/` and uses `chrome-webgpu`.
 
+## Web LFM3-Audio chat
+
+The local-only `web-lfm3-audio-chat` scenario first records the native
+llama.cpp CPU reference, then tests each Chrome route with the same encoded
+WAV via `LlamaAudioContent(bytes: ...)`. It tests repeat requests, cancellation
+after partial text and subsequent reuse, malformed WAV, Web audio tool-result
+refusal, a missing projector, a grammar-constrained text-only follow-up,
+and disposal. The runner
+checks the model and projector bytes before starting.
+
+Stage these files in `build/web_lfm3_audio/` from [Liquid AI revision
+`02355c1a`](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/tree/02355c1a141e464a064f2ab2c276638dbcb7f38a),
+under the [LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM3-Audio-2B-GGUF/blob/02355c1a141e464a064f2ab2c276638dbcb7f38a/LICENSE).
+The model contains the LFM3 chat template and GPT-2 BPE tokenizer with the
+`lfm2` pre-tokenizer. Its template supplies `<|startoftext|>` because the
+vocabulary does not add a BOS automatically.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `LFM3-Audio-2B-Q4_K_M.gguf` | 1,099,626,016 | `9a773289bd321ed879cd3a76545f6aca506e403851a45fb315420aee45625be2` |
+| `mmproj-LFM3-Audio-2B-Q8_0.gguf` | 303,811,840 | `2b6648b1fd48af16aa0877b0592b144d15070783673e038a379fdbc51d40e365` |
+
+Generate `fixture.wav` with the words below, or record the same sentence.
+The macOS receipt used the locally generated Samantha voice at 155 words per
+minute. The file was 2.264 seconds of mono 16 kHz PCM16.
+
+```sh
+say -v Samantha -r 155 -o build/web_lfm3_audio/fixture.aiff \
+  'The red bicycle is beside the blue door.'
+ffmpeg -i build/web_lfm3_audio/fixture.aiff -map_metadata -1 \
+  -ac 1 -ar 16000 -c:a pcm_s16le build/web_lfm3_audio/fixture.wav
+
+dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario web-lfm3-audio-chat
+```
+
+The Chrome lane requests a real WebGPU adapter. It fails if an offload,
+worker or memory64 route falls back, so a passing CPU route cannot qualify GPU.
+Use the pinned Flutter SDK and the local Chrome installation. The
+[qualification receipt](web_lfm3_audio_qualification.md) records the tested
+bridge revision and per-route measurements.
+
 ## Web image tool results
 
 `web-tool-result-image` checks a red and a blue image in existing tool
@@ -2456,6 +2499,32 @@ conflicts with `--allow-any-response`. Run it with Qwen3.5-0.8B.
 This is CPU Wasm on the staged weights: no GPU claim, and no accuracy claim
 beyond the fixed prompts.
 
+### Web state bytes
+
+```sh
+dart run tool/testing/run_local_e2e.dart --scenario web-state-bytes-reload \
+  --model-path models/stories15M.gguf
+```
+
+The smoke checks the pinned bridge in direct and worker CPU Wasm. It reloads
+the page between save and restore, checks IndexedDB and OPFS separately, and
+requires matching continuation and restored prefix reuse. It also checks
+volatile WASMFS loss, truncated rejection, identity changes and an old facade.
+
+### Sampling selectors
+
+Run `image-sampling-selectors` with one pinned checkpoint at a time and
+`LLAMADART_IMAGE_SELECTOR_CLI` pointing to the patched upstream `sd-cli`.
+The macOS arm64 row checks CPU and Metal RGB parity, selector effect and
+SD Turbo AYS refusal followed by a valid generation. See the
+[checkpoint hashes and commands](image_sampling_selectors.md).
+
+### Custom sigma schedules
+
+Run `image-custom-sigmas` with one pinned checkpoint at a time and
+`LLAMADART_IMAGE_CUSTOM_SIGMAS_CLI` pointing to the patched upstream `sd-cli`.
+The macOS arm64 run checks CPU and Metal RGB parity, schedule effect,
+progress, cancellation and reuse. See [qualification](image_custom_sigmas.md).
 
 ### Sampling previews
 

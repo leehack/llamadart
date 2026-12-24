@@ -319,6 +319,20 @@ ArgParser createImageArgParser() {
     ..addOption('width', help: 'Width in pixels (default: the model size).')
     ..addOption('height', help: 'Height in pixels (default: the model size).')
     ..addOption('steps', help: 'Sampling steps (default: the preset).')
+    ..addOption(
+      'sigmas',
+      help: 'Custom noise levels, comma-separated and ending in zero.',
+    )
+    ..addOption(
+      'sampler',
+      allowed: ImageGenerationSampler.values.map((value) => value.name),
+      help: 'Sampling method (default: the preset). Example: --sampler heun.',
+    )
+    ..addOption(
+      'scheduler',
+      allowed: ImageGenerationScheduler.values.map((value) => value.name),
+      help: 'Noise schedule (default: the preset). Example: --scheduler beta.',
+    )
     ..addOption('guidance', help: 'Guidance scale (default: the preset).')
     ..addOption('seed', help: 'Seed (default: random).')
     ..addOption('count', help: 'Number of images.', defaultsTo: '1')
@@ -400,6 +414,30 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
       );
     }
   }
+  final sampler = switch (results['sampler'] as String?) {
+    final name? => ImageGenerationSampler.values.byName(name),
+    null => preset.sampler,
+  };
+  final rawSigmas = results['sigmas'] as String?;
+  List<double>? sigmas;
+  if (rawSigmas != null) {
+    for (final flag in ['steps', 'scheduler', 'vae-tile', 'vae-tile-overlap']) {
+      if (results.wasParsed(flag)) {
+        throw FormatException('--sigmas cannot be combined with --$flag.');
+      }
+    }
+    sigmas = [
+      for (final value in rawSigmas.split(','))
+        double.tryParse(value) ??
+            (throw const FormatException(
+              '--sigmas expects comma-separated numbers.',
+            )),
+    ];
+  }
+  final scheduler = switch (results['scheduler'] as String?) {
+    final name? => ImageGenerationScheduler.values.byName(name),
+    null => preset.scheduler,
+  };
   final tileSize = _int(results, 'vae-tile');
   final tileOverlap = _double(results, 'vae-tile-overlap');
   if (tileOverlap != null && tileSize == null) {
@@ -411,6 +449,12 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
       if (!decoderGiven || (role != 'vae' && role != 'taesd')) role: text,
     ...given,
   };
+  final negativePrompt = results['negative'] as String;
+  final width = _int(results, 'width') ?? preset.size;
+  final height = _int(results, 'height') ?? preset.size;
+  final guidanceScale = _double(results, 'guidance') ?? 1.0;
+  final seed = _int(results, 'seed');
+  final count = _int(results, 'count')!;
   return ImageCliOptions(
     preset: preset,
     modelSource: _source(
@@ -423,36 +467,48 @@ ImageCliOptions parseImageCliOptions(ArgResults results) {
             ? ModelSource.parse(preset.taesd!)
             : _source(imageFileFlags[role]!, text),
     },
-    request: tileSize == null
-        ? ImageGenerationRequest(
-            prompt: prompt,
-            negativePrompt: results['negative'] as String,
-            width: _int(results, 'width') ?? preset.size,
-            height: _int(results, 'height') ?? preset.size,
-            steps: _int(results, 'steps') ?? preset.steps,
-            guidanceScale: _double(results, 'guidance') ?? 1,
-            sampler: preset.sampler,
-            scheduler: preset.scheduler,
-            seed: _int(results, 'seed'),
-            count: _int(results, 'count')!,
-          )
-        : TiledImageGenerationRequest(
-            prompt: prompt,
-            negativePrompt: results['negative'] as String,
-            width: _int(results, 'width') ?? preset.size,
-            height: _int(results, 'height') ?? preset.size,
-            steps: _int(results, 'steps') ?? preset.steps,
-            guidanceScale: _double(results, 'guidance') ?? 1,
-            sampler: preset.sampler,
-            scheduler: preset.scheduler,
-            seed: _int(results, 'seed'),
-            count: _int(results, 'count')!,
-            vaeTiling: ImageVaeTiling(
-              tileWidth: tileSize,
-              tileHeight: tileSize,
-              overlap: tileOverlap ?? ImageVaeTiling.defaultOverlap,
-            ),
-          ),
+    request: switch ((sigmas, tileSize)) {
+      (final levels?, _) => CustomSigmaImageGenerationRequest(
+        prompt: prompt,
+        negativePrompt: negativePrompt,
+        width: width,
+        height: height,
+        guidanceScale: guidanceScale,
+        sampler: sampler,
+        seed: seed,
+        count: count,
+        sigmas: levels,
+      ),
+      (_, null) => ImageGenerationRequest(
+        prompt: prompt,
+        negativePrompt: negativePrompt,
+        width: width,
+        height: height,
+        steps: _int(results, 'steps') ?? preset.steps,
+        guidanceScale: guidanceScale,
+        sampler: sampler,
+        scheduler: scheduler,
+        seed: seed,
+        count: count,
+      ),
+      (_, final size?) => TiledImageGenerationRequest(
+        prompt: prompt,
+        negativePrompt: negativePrompt,
+        width: width,
+        height: height,
+        steps: _int(results, 'steps') ?? preset.steps,
+        guidanceScale: guidanceScale,
+        sampler: sampler,
+        scheduler: scheduler,
+        seed: seed,
+        count: count,
+        vaeTiling: ImageVaeTiling(
+          tileWidth: size,
+          tileHeight: size,
+          overlap: tileOverlap ?? ImageVaeTiling.defaultOverlap,
+        ),
+      ),
+    },
     outputPath: results['out'] as String,
     device: ComputeDevice.values.byName(results['device'] as String),
     threads: _int(results, 'threads')!,

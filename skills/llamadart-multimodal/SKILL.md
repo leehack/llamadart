@@ -90,6 +90,12 @@ speculative strategies before offering them.
     a typed image decode error (`LlamaInferenceException`).
   - `LlamaAudioContent(path: ...)`, `LlamaAudioContent(bytes: ...)` with
     encoded audio (for example WAV), or `samples:` (raw PCM `Float32List`).
+    For LFM3-Audio on Web, use encoded WAV bytes with `LlamaAudioContent`
+    in a user message. LFM3-Audio-2B Q4_K_M and its Q8_0 projector were
+    checked in headless desktop Chrome 159 on Apple M4 Max with CPU Wasm
+    and WebGPU, direct and worker, wasm32 and memory64. Check
+    `capabilities.supportsAudio` after loading the projector. Web returns
+    chat text and rejects audio tool results with `LlamaUnsupportedException`.
   - `LlamaImageContent.url` is consumed only by the web bridge. Native
     llama.cpp and native LiteRT-LM throw `LlamaUnsupportedException` for it;
     download the image and pass bytes instead.
@@ -108,9 +114,8 @@ speculative strategies before offering them.
   `LlamaInferenceException`. Built-in backends on Android, iOS and Web,
   and LiteRT-LM throw `LlamaUnsupportedException` for video.
 - To use extracted frames, send them as `LlamaImageContent` in a user
-  message with a vision-capable native LiteRT-LM bundle, or use the llama.cpp
-  WebGPU bridge with a vision projector in the browser. LiteRT-LM Web user
-  messages accept only text.
+  message. Use a vision-capable LiteRT-LM bundle on native or with the WebGPU
+  image opt-in below. The llama.cpp WebGPU bridge uses a vision projector.
 - On desktop llama.cpp, cancelling a `ChatSession.create` subscription stops
   that turn's video token count or generation. Use `engine.cancelGeneration()`
   or disposal to stop a standalone `engine.chatTemplate(..., includeTokenCount: true)` count.
@@ -161,7 +166,11 @@ speculative strategies before offering them.
     `cancelToken`, `resume: false`, custom `maxRetries`) throw
     `LlamaUnsupportedException`.
   - Media file paths are native-only; on web pass browser file bytes or URLs.
-  - LiteRT-LM on web is text-only.
+  - LiteRT-LM WebGPU accepts encoded user images and WAV, MP3 or FLAC audio
+    with `LiteRtLmModelParams(enableVision: true, enableAudio: true)` for
+    the corresponding encoders, a compatible bundle, `@litert-lm/core@0.21.0`
+    or later and either text-history factory. Check `supportsVision` and
+    `supportsAudio` after load. CPU-only audio bundles refuse the opt-in.
 - `LlamaAudioContent` is generic audio routed through generation, not a
   transcript API. For transcription use `SpeechToTextEngine.load` or
   `SpeechToTextEngine.attach` with a model adapter, such as

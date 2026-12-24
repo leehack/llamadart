@@ -507,6 +507,10 @@ backends; prompt adapters return one untimed segment.
 
 ## Web
 
+For LFM3-Audio WAV chat with `LlamaAudioContent`, use the
+[Web multimodal guide](./multimodal#lfm3-audio-on-web). Its output is a chat
+completion. The live LFM3-Audio adapter uses native llama.cpp.
+
 Web runs prompt adapters, such as Qwen3-ASR, through the WebGPU bridge. The hosted chat app derives the capability from the immutable
 `llama-web-bridge-assets` tag; custom hosts can set
 `window.__llamadartBridgeSpeechToTextSupported` before the backend is created.

@@ -113,6 +113,40 @@ void main() {
     });
   });
 
+  test('writes custom sigmas instead of native step and scheduler options', () {
+    final options = RecordingStableDiffusionOptions();
+    applyStableDiffusionGenerationParams(
+      options,
+      const ImageGenerationSessionRequest(
+        prompt: 'prompt',
+        negativePrompt: '',
+        width: 128,
+        height: 192,
+        steps: 2,
+        guidanceScale: 1,
+        seed: 4,
+        count: 1,
+        sigmas: [2, 0.75, 0],
+        sampler: ImageGenerationSampler.euler,
+        scheduler: ImageGenerationScheduler.discrete,
+        flowShift: 2,
+      ),
+    );
+    expect(options.values, {
+      'prompt': 'prompt',
+      'negative_prompt': '',
+      'width': 128,
+      'height': 192,
+      'sample.sigmas': [2.0, 0.75, 0.0],
+      'sample.guidance.txt_cfg': 1.0,
+      'seed': 4,
+      'batch_count': 1,
+      'circular_x': false,
+      'circular_y': false,
+      'sample.method': 'euler',
+    });
+  });
+
   test('writes the typed image options and uses explicit hires dimensions', () {
     final options = RecordingStableDiffusionOptions();
     final rgb = ImageEditingPixels.rgb(
@@ -208,12 +242,17 @@ void main() {
       'euler_a',
       'dpm++2m',
       'lcm',
+      'dpm++2m_sde',
+      'heun',
+      'res_multistep',
     ]);
     expect(ImageGenerationScheduler.values.map(stableDiffusionScheduler), [
       'discrete',
       'karras',
       'sgm_uniform',
       'simple',
+      'ays',
+      'beta',
     ]);
     expect(
       stableDiffusionFlashAttentionMode(all: true, diffusion: false),

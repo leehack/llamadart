@@ -47,6 +47,25 @@ import '../../core/engine/engine_test.dart';
 import '../../core/engine/multimodal_embeddings_test.dart';
 
 void main() {
+  test('the selected LiteRT-LM Web runtime has no state bytes', () async {
+    final engine = LlamaEngine(
+      WebAutoBackend(liteRtLmFactory: _LiteRtWebWithoutState.new),
+    );
+    addTearDown(engine.dispose);
+    await engine.loadModel('https://example.test/model.litertlm');
+    expect(engine.supportsStateBytesPersistence, isFalse);
+    expect((await engine.capabilities).supportsStateBytesPersistence, isFalse);
+    final refusal = throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (e) => e.message,
+        'message',
+        contains('LiteRT-LM'),
+      ),
+    );
+    await expectLater(engine.stateSaveBytes(tokens: []), refusal);
+    await expectLater(engine.stateLoadBytes(Uint8List(1)), refusal);
+  });
+
   test('the selected LiteRT-LM Web runtime refuses reranking', () async {
     final router = WebAutoBackend(liteRtLmFactory: _LiteRtWebWithoutState.new);
     final engine = LlamaEngine(router);

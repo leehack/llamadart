@@ -83,6 +83,23 @@ models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
+[Image editing](../guides/image-generation-advanced#image-editing) supports
+single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
+Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.
+[Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
+are admitted by the detected model family on native runtimes. AYS requires
+stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors
+with `LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the pinned
+`sd-cli` on macOS arm64 CPU and Metal. SD Turbo refused AYS. Further model
+and platform qualification is tracked in [#1232](https://github.com/leehack/llamadart/issues/1232).
+
+[Custom sigma schedules](../guides/image-generation-settings#custom-sigma-schedules)
+are available for native text-to-image on eligible model families. Check
+`supportsCustomSigmas` after load. Web, SeFi-Image, PiD, MiniT2I, SenseNova
+U1.5, MiniMax-H3-Image, and unknown families throw
+`LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the
+pinned `sd-cli` on macOS arm64 CPU and Metal.
+
 [Sampling previews](../guides/image-generation-advanced#sampling-previews)
 require SD Turbo or SDXS on macOS arm64 CPU or Metal, or Linux x64 CPU or
 Vulkan, and stable-diffusion-native v0.5.0-1 or later. SD Turbo can use a
@@ -208,10 +225,11 @@ native and web. Model architecture support depends on the pinned runtime; see
 [chat templates](../guides/chat-template-and-parsing).
 
 Experimental `GpuBackend.rpc` offloads to caller-registered ggml RPC devices
-on native llama.cpp. Testing covered only macOS arm64 and Linux arm64, with
-CPU workers on the same machine as the client. Windows, iOS (including the
-simulator), Android and GPU workers are untested. Android's default remains
-CPU. Web and LiteRT-LM refuse RPC.
+on native llama.cpp. Our tests covered only macOS arm64 and Linux arm64, with
+CPU workers on the same machine as the client. A user ran it on Android with
+one Metal worker ([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)).
+Windows, iOS (including the simulator) and other GPU workers are untested.
+Android's default remains CPU. Web and LiteRT-LM refuse RPC.
 
 ### Android NPU: tested devices
 
@@ -296,9 +314,9 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 | Speculative decoding | Draft model, MTP, n-gram and DSpark strategies; external drafts require `draftModel`, in-file MTP requires an MTP head and `loadMtp`; `draftMicroBatchSize` sizes the draft context; recurrent/hybrid models reject nonzero rollback capacity | Same, with bridge assets whose `getCompletionCapabilities()` reports the strategy ([llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153)); drafts can use URLs or a caller-held GGUF, n-gram cache paths are URLs, MTP uses the model's own layers, and `draftMicroBatchSize` is rejected; otherwise rejected | Runtime default or MTP, for bundles with a speculative drafter; `capabilities` reports the bundle's declaration | Runtime default or MTP on WebGPU with `@litert-lm/core` 0.20.0+, `loadMtp` and a passing drafter probe |
 | MoE expert placement and cache | `cpuMoeLayers` keeps experts in host memory; `moeCacheBytes` caches them on Metal and CUDA GPUs (qualified on Metal with OLMoE; CUDA has no hardware evidence); only `moeCacheBytes` throws `LlamaUnsupportedException` on Vulkan, other backends and tensor split, while `cpuMoeLayers` alone runs there | No | No | No |
 | GPU memory fit | Opt-in; Linux and Windows GPU loads, with `llamadart-native` v1.0.0 or later (`llama_dart_fit_params`); when no layer fits, `ComputeDevice.auto` loads on the CPU with no GPU devices; macOS, iOS and Android report it skipped (shared memory); a fit that fails, or `ComputeDevice.gpu` with no layer that fits, throws `LlamaGpuMemoryFitException`. Validated on an NVIDIA L4 on Linux over Vulkan and CUDA (Ministral 8B Q5_K_M, 32k context, about 5.4 GiB free: 14 of 34 layers fit, then load and decode; without the fit the same load fails with an error) and on Windows over Vulkan (`llamadart-native` v1.0.0-1 or later) and CUDA (`llamadart-native` v1.0.0-2 or later; counts other processes' VRAM, and refuses TCC or `GGML_CUDA_DEVICES` virtual devices where system-wide free memory cannot be read with `LlamaGpuMemoryFitException`); multi-GPU has no hardware evidence | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` |
-| Remote RPC offload (`GpuBackend.rpc`, experimental) | Caller-built, version-matched ggml module and pre-registered worker devices. Tested only on macOS arm64 and Linux arm64 with same-machine CPU workers. Windows, iOS, Android and GPU workers are untested. See [setup and failure modes](../guides/backend-selection#experimental-remote-rpc-offload). | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` |
+| Remote RPC offload (`GpuBackend.rpc`, experimental) | Caller-built, version-matched ggml module and pre-registered worker devices. Tested on macOS arm64 and Linux arm64 with same-machine CPU workers, and by a user on Android with one Metal worker ([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)). Windows, iOS and other GPU workers are untested. See [setup and failure modes](../guides/backend-selection#experimental-remote-rpc-offload). | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` |
 | Model load from a caller-owned file descriptor (`setModelFromFileDescriptor`) | Single-file GGUF on macOS, iOS, Android and Linux with `llamadart-native` v1.1.0-1 or later (`llama_dart_model_load_from_fd`); covered by tests with a generated model, not yet run against a Storage Access Framework provider or an iOS security scope. Windows, a runtime without the descriptor loader and `gpuMemoryFit` throw `LlamaUnsupportedException`; split GGUFs and a GGUF at an offset throw `LlamaModelException`; the Qwen3.5-0.8B Android CPU-projector workaround reads the GGUF `general.name`, `general.basename` and `general.size_label` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` |
-| State persistence | Yes | Yes; WASMFS paths, lost on page reload | No | No |
+| State persistence | Files and bytes | Files on volatile WASMFS, or bytes in app-owned storage (assets v0.1.15+) | No | No |
 | State identity (`stateIdentity`) | `llamadart-native` `v0.7.0-3+` | `llama-web-bridge-assets` `v0.1.103+`. Names the Wasm core variant. A Web identity cannot match a native identity. | No | No |
 | Embeddings | Yes; one-pass attention and MEAN/CLS inputs must fit the physical micro-batch | Yes; rejects rerankers and over-long one-pass input as native does | CPU, explicit embedding engine; macOS arm64, iOS arm64, Linux x64 and arm64, and Windows x64 qualified (Linux and Windows need litert-lm-native `v0.19.1-2` or later, older custom runtimes are refused); Android arm64 verified on a Galaxy S24 without SME and on arm64 emulators; Android x86_64 throws `LlamaUnsupportedException` at load | Unsupported on the unqualified `@litert-lm/core@0.21.0` (Web CPU and WebGPU missed native CPU parity on 0.20.0) |
 | Reranking | Rank-pooled GGUF only, with a loaded-context probe, complete-pair limits and independent sequence batching | CPU Wasm with bridge assets v0.1.115+ and `gpuLayers: 0`. Qualified on Chromium with wasm32 and memory64, direct and worker. WebGPU execution is unsupported. | No | No |
@@ -323,7 +341,10 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 | Canonical JSON Schema tools | Supported subset and selected formats | Selected formats; lazy grammars require the `lazyGrammar` runtime probe | No | No |
 | Deferred tools (`deferLoading`, `toolReferences`) | Chat templates that render them, such as LFM3; see [deferred tools](../guides/tool-calling#deferred-tools) | Same Dart template check | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` |
 | Automatic `sendWithTools` / `completeWithTools` loop | Yes | Requires reliable runtime finish reporting | Yes | `withTextHistory()` when the load's token-count probe passes (`@litert-lm/core@0.21.0`), checked in Chrome with Qwen3 0.6B on WebAssembly CPU and Gemma 4 E2B on WebGPU; otherwise throws before generation |
-| Multimodal | Image and audio with a projector | Image and audio with a projector URL. On CPU, a projector load that overflows the Web worker stack (seen on iOS 18.3.2 WebKit) throws `LlamaUnsupportedException` with assets v0.1.102+. Use a compatible browser or a native build. | Image and audio files or bytes, when the bundle supports them | No |
+| Multimodal | Image and audio with a projector | Image and audio with a projector URL. On CPU, a projector load that overflows the Web worker stack (seen on iOS 18.3.2 WebKit) throws `LlamaUnsupportedException` with assets v0.1.102+. Use a compatible browser or a native build. | Image and audio files or bytes, when the bundle supports them | Opt-in encoded user [images](../guides/multimodal#litert-lm-webgpu-images) and [audio](../guides/multimodal#litert-lm-webgpu-audio) on WebGPU, checked in headed Chrome 159 on macOS arm64 with GPU Gemma 4 E2B |
+| LFM3-Audio encoded WAV chat | macOS arm64 CPU reference | [LFM3-Audio-2B Q4_K_M and Q8_0 projector](../guides/multimodal#lfm3-audio-on-web) checked on Apple M4 Max in headless desktop Chrome 159. Direct and worker on wasm32 and memory64, CPU Wasm and WebGPU. | GGUF model | GGUF model |
+| LiteRT-LM WebGPU image input | N/A | N/A | Native bundles select their encoders | `LiteRtLmModelParams.enableVision` with either text-history factory and `@litert-lm/core@0.21.0` or later. `maxNumImages` and `maxVisionTokensPerImage` tune the loaded encoder. |
+| LiteRT-LM WebGPU audio input | N/A | N/A | Native bundles select their encoders | `LiteRtLmModelParams.enableAudio` with either text-history factory, `@litert-lm/core@0.21.0` or later, and a WebGPU audio encoder. WAV, MP3 and FLAC are supported, including mixed turns when vision is enabled. |
 | Projector image-token budget | `imageMinTokens` and `imageMaxTokens` on projector loads, or budget fields on `LlamaModel`, for [dynamic GGUF vision projectors](../guides/multimodal#image-token-budgets) with llamadart-native v1.1.1-4+ | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` | No: throws `LlamaUnsupportedException` |
 | Video | [macOS, Linux and Windows](../guides/multimodal#desktop-video) with a vision projector, llamadart-native v1.2.0-3+ and FFmpeg on PATH | No. Send extracted frames with a vision projector | No. Send extracted frames in chat with a vision-capable bundle | No. Use the WebGPU bridge with a vision projector for extracted frames |
 | Tool-result media | Images with a vision projector and a Hermes-style, Qwen3.5/Qwen3-Coder XML or Gemma 4 template. On macOS CPU and Metal, `Qwen3-VL-2B-Instruct Q8_0` with its Q8_0 projector passed `M01.tool_result_image`. With F16 projectors and embedded XML templates, `Qwen3.5-0.8B Q4_K_M` passed seeded history and `Qwen3.5-2B Q4_K_M` passed the handler loop, both with thinking on and off. Qwen3-Coder rendering is covered by upstream prompt fixtures. `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector passed history and handler loops on macOS CPU and Metal in both thinking modes. Audio with an audio projector passed seeded history and handler loops on `Gemma 4 E2B IT Q4_K_S` with its Q8_0 projector on macOS CPU and Metal, thinking on and off. Audio in Hermes, Qwen XML and the older interleaved Gemma 4 31B template has prompt-parity evidence. | Images as bytes only, with a vision projector and bridge assets v0.1.75+ reporting `lazyGrammar`. Uses the standard Web media limits. The bridge accepts Hermes-style, Qwen XML and Gemma 4 templates when these checks pass. Only Qwen3-VL Q8_0 with a Hermes-style template has real-model Web qualification. It passed in Chrome 158 on CPU Wasm and WebGPU in direct and worker runtimes, with memory64 and with JS-backed staging on wasm32. Qwen XML and Gemma 4 are unqualified on Web. Audio is unsupported. | No | No |

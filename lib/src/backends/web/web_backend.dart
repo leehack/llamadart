@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/litert_lm_npu_placement_report.dart';
@@ -48,6 +50,7 @@ class WebAutoBackend
         BackendAvailability,
         BackendLoraSupport,
         BackendMultimodalSupport,
+        BackendDirectMediaInput,
         BackendToolResultMedia,
         BackendChatMessageValidation,
         BackendChatScope,
@@ -74,6 +77,7 @@ class WebAutoBackend
         BackendPromptPenaltyGeneration,
         BackendNextTokenScoring,
         BackendNextTokenScoringSupport,
+        BackendStateBytesPersistence,
         BackendStatePersistence,
         BackendStatePersistenceSupport,
         BackendStateIdentity {
@@ -164,6 +168,48 @@ class WebAutoBackend
     }
     if (format.runtime == LlamaRuntime.liteRtLm) liteRtLmWebCheckLoad(params);
     return null;
+  }
+
+  BackendStateBytesPersistence? get _stateBytesDelegate {
+    final delegate = _delegate;
+    return delegate is BackendStateBytesPersistence &&
+            (delegate as BackendStateBytesPersistence)
+                .supportsStateBytesPersistence
+        ? delegate as BackendStateBytesPersistence
+        : null;
+  }
+
+  @override
+  bool get supportsStateBytesPersistence => _stateBytesDelegate != null;
+
+  @override
+  Future<Uint8List> stateSaveBytes(int contextHandle, List<int> tokens) async {
+    final delegate = _stateBytesDelegate;
+    if (delegate == null) {
+      throw LlamaUnsupportedException('State byte persistence is unavailable.');
+    }
+    return delegate.stateSaveBytes(contextHandle, tokens);
+  }
+
+  @override
+  Future<StateLoadResult> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) async {
+    final delegate = _stateBytesDelegate;
+    if (delegate == null) {
+      throw LlamaUnsupportedException('State byte persistence is unavailable.');
+    }
+    return delegate.stateLoadBytes(contextHandle, bytes, tokenCapacity);
+  }
+
+  @override
+  Future<({bool vision, bool audio})> directMediaInput() async {
+    final delegate = _delegate;
+    return delegate is BackendDirectMediaInput
+        ? (delegate as BackendDirectMediaInput).directMediaInput()
+        : (vision: false, audio: false);
   }
 
   @override

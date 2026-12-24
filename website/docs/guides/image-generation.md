@@ -39,7 +39,7 @@ is passed as literal text. The engine escapes native image markers, including
 incomplete ones, and respects an existing backslash escape.
 
 Bounded image-to-image and binary-mask editing are available through
-`ImageEditingRequest` on the [CPU recipe](./image-generation-advanced#image-editing), and an
+`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal](./image-generation-advanced#image-editing), and an
 SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 [bounded CPU recipe](./image-generation-advanced#controlnet). The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
@@ -91,6 +91,9 @@ assets, WebGPU, an adapter, `shader-f16`, isolation, Workers or OPFS.
   throw `LlamaUnsupportedException`.
 - `ImageGenerationRequest.flowShift` throws `LlamaUnsupportedException` from
   `generate`, before the task starts: the bridge takes no flow shift.
+- The bridge supports the four original samplers and four original schedulers.
+  Requests for `dpmpp2mSde`, `heun`, `resMultistep`, `ays`, or `beta` throw
+  `LlamaUnsupportedException` before starting the task.
 - One bridge serves the page, so a second `ImageGenerationEngine` load while
   another model is loaded throws `LlamaStateException`. `dispose` terminates
   the worker.

@@ -1,10 +1,136 @@
 import 'package:test/test.dart';
 
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/image/image_generation_model.dart';
 import 'package:llamadart/src/core/image/image_generation_request.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 
 void main() {
+  test('pins the native model allowlists for every new selector', () {
+    const ays = {
+      'SD 1.x',
+      'SD 1.x Inpaint',
+      'Instruct-Pix2Pix',
+      'SD 1.x Tiny UNet',
+      'SDXS (512-DS)',
+      'SDXL',
+      'SDXL Inpaint',
+      'SDXL Instruct-Pix2Pix',
+      'SDXL (Vega)',
+      'SDXL (SSD1B)',
+    };
+    const sde = {
+      ...ays,
+      'SD 2.x',
+      'SD 2.x Inpaint',
+      'SD 2.x Tiny UNet',
+      'SDXS (09)',
+    };
+    const beta = {
+      ...sde,
+      'Anima',
+      'Boogu Image',
+      'Chroma',
+      'Chroma Radiance',
+      'Ernie Image',
+      'Fibo-2.0',
+      'Flex.2',
+      'Flux',
+      'Flux Control',
+      'Flux Fill',
+      'Flux.2',
+      'Flux.2 klein',
+      'Flux.3 Image Klein',
+      'HiDream O1',
+      'Ideogram 4',
+      'Ideogram 4.6',
+      'Iris-3B',
+      'Krea2',
+      'Lens',
+      'LLaDA-Image',
+      'Longcat-Image',
+      'Mage Flow',
+      'Ming-Image',
+      'MOSS-Image',
+      'Nucleus-Image',
+      'Ovis Image',
+      'P-H3-Image',
+      'PixArt',
+      'Qwen Image',
+      'Qwen Image 2.1',
+      'Qwen Image Layered',
+      'SD3.x',
+      'Z-Image',
+      'Z-Image L2P',
+    };
+    const genericSamplers = {
+      ...beta,
+      'MiniMax-H3-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+    };
+    const families = {
+      ...genericSamplers,
+      'SeFi-Image',
+      'PiD',
+      'Future family',
+      '',
+    };
+    const partialSigmaSupport = {
+      'MiniMax-H3-Image',
+      'MiniT2I',
+      'SenseNova U1.5',
+    };
+    expect(
+      {...families, 'SVD', 'ESRGAN'}.where(supportsImageCustomSigmasForModel),
+      unorderedEquals(genericSamplers.difference(partialSigmaSupport)),
+    );
+    for (final family in partialSigmaSupport) {
+      expect(
+        supportedImageSamplersForModel(family),
+        contains(ImageGenerationSampler.heun),
+      );
+      expect(
+        supportsImageCustomSigmasForModel(family),
+        isFalse,
+        reason: family,
+      );
+    }
+    for (final (sampler, expected) in [
+      (ImageGenerationSampler.dpmpp2mSde, sde),
+      (ImageGenerationSampler.heun, genericSamplers),
+      (ImageGenerationSampler.resMultistep, genericSamplers),
+    ]) {
+      expect(
+        families
+            .where(
+              (family) =>
+                  supportedImageSamplersForModel(family).contains(sampler),
+            )
+            .toSet(),
+        expected,
+        reason: sampler.name,
+      );
+    }
+    for (final (scheduler, expected) in [
+      (ImageGenerationScheduler.ays, ays),
+      (ImageGenerationScheduler.beta, beta),
+    ]) {
+      expect(
+        families
+            .where(
+              (family) => supportedImageSchedulersForModel(
+                family,
+                guardsAys: true,
+              ).contains(scheduler),
+            )
+            .toSet(),
+        expected,
+        reason: scheduler.name,
+      );
+    }
+  });
+
   test(
     'circular recipe requires native family, decoder and runtime evidence',
     () {
@@ -75,6 +201,55 @@ void main() {
       }
     },
   );
+
+  test('custom sigmas are immutable and leave other schedules unset', () {
+    final supplied = [2.0, 0.75, 0.0];
+    final request = CustomSigmaImageGenerationRequest(
+      prompt: 'a fox',
+      sigmas: supplied,
+    );
+    supplied[0] = 3;
+    expect(request.sigmas, [2.0, 0.75, 0.0]);
+    expect(() => request.sigmas[0] = 3, throwsUnsupportedError);
+    expect(
+      (request.steps, request.scheduler, request.flowShift),
+      (null, null, null),
+    );
+    validateImageGenerationRequest(request);
+  });
+
+  test('custom sigma limits apply before and after rounding to float32', () {
+    for (final invalid in [
+      <double>[],
+      [0.0],
+      List<double>.generate(152, (index) => 151.0 - index),
+      [1.0, 0.1],
+      [1.0, -1e-46, 0.0],
+      [double.nan, 0.0],
+      [double.infinity, 0.0],
+      [100000.00001, 0.0],
+      [1.0, 1.0, 0.0],
+      [0.5, 1.0, 0.0],
+      [1.0, 0.99999999, 0.0],
+      [1.0, 1e-46, 0.0],
+    ]) {
+      expect(
+        () => validateImageGenerationRequest(
+          CustomSigmaImageGenerationRequest(prompt: 'a fox', sigmas: invalid),
+        ),
+        throwsA(isA<LlamaImageGenerationException>()),
+        reason: '$invalid',
+      );
+    }
+    for (final valid in [
+      [100000.0, 0.0],
+      List<double>.generate(151, (index) => 150.0 - index),
+    ]) {
+      validateImageGenerationRequest(
+        CustomSigmaImageGenerationRequest(prompt: 'a fox', sigmas: valid),
+      );
+    }
+  });
 
   test('dedicated circular request preserves ordinary defaults', () {
     const request = SeamlessImageGenerationRequest(prompt: 'stone');

@@ -1213,6 +1213,64 @@ void main() {
       );
     }
 
+    for (final order in [
+      ['save', 'load'],
+      ['load', 'save'],
+    ]) {
+      test(
+        'defers byte ${order.join(' and ')} during a yielding generation',
+        () async {
+          final service = _BlockingLlamaCppService();
+          final worker = await _startWorkerInCurrentIsolate(service);
+          final generation = ReceivePort();
+          final save = _PendingResponse();
+          final load = _PendingResponse();
+          try {
+            worker.sendPort.send(
+              GenerateRequest(
+                1,
+                'hold',
+                const GenerationParams(),
+                0,
+                generation.sendPort,
+              ),
+            );
+            await service.generateStarted.future;
+            for (final operation in order) {
+              worker.sendPort.send(
+                operation == 'save'
+                    ? StateSaveBytesRequest(1, [], save.sendPort)
+                    : StateLoadBytesRequest(
+                        1,
+                        TransferableTypedData.fromList([
+                          Uint8List.fromList([7]),
+                        ]),
+                        null,
+                        load.sendPort,
+                      ),
+              );
+            }
+
+            await save.expectNoResponse();
+            await load.expectNoResponse();
+            expect(service.byteCalls, isEmpty);
+            service.releaseGeneration();
+
+            expect(await save.nextResponse, isA<StateSaveBytesResponse>());
+            expect(await load.nextResponse, isA<StateLoadFileResponse>());
+            expect(service.byteCalls, order);
+            await _expectDoneResponse(generation);
+          } finally {
+            service.releaseGeneration();
+            generation.close();
+            save.close();
+            load.close();
+            await _disposeWorker(worker);
+          }
+        },
+      );
+    }
+
     test('waits for active generation before freeing native handles', () async {
       final service = _BlockingLlamaCppService();
       final worker = await _startWorkerInCurrentIsolate(service);
@@ -1950,6 +2008,24 @@ class _BlockingLlamaCppService extends LlamaCppService {
   int freeContextCalls = 0;
   int freeMultimodalContextCalls = 0;
   int disposeCalls = 0;
+
+  final byteCalls = <String>[];
+
+  @override
+  Uint8List stateSaveBytes(int contextHandle, List<int> tokens) {
+    byteCalls.add('save');
+    return Uint8List.fromList([7]);
+  }
+
+  @override
+  List<int> stateLoadBytes(
+    int contextHandle,
+    Uint8List bytes,
+    int? tokenCapacity,
+  ) {
+    byteCalls.add('load');
+    return bytes.toList();
+  }
 
   void releaseGeneration() {
     if (!_releaseGeneration.isCompleted) {

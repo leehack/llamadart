@@ -63,6 +63,69 @@ task is cancelled; `task.done` reports the same outcome as an
 slow while the GPU compiles shaders; see
 [First-image latency and warm-up](#first-image-latency-and-warm-up).
 
+## Samplers and schedulers
+
+Check `(await engine.capabilities).supportedSamplers` and `supportedSchedulers`
+after loading a model. The sets list selectors the model and runtime honor.
+Leaving a selector unset keeps the runtime default.
+
+| Dart selector | Native name | Compatibility |
+| --- | --- | --- |
+| `ImageGenerationSampler.dpmpp2mSde` | `dpm++2m_sde` | SD 1.x, SD 2.x, SDXS and SDXL UNets |
+| `ImageGenerationSampler.heun` | `heun` | Native models that use the generic sampler |
+| `ImageGenerationSampler.resMultistep` | `res_multistep` | Native models that use the generic sampler |
+| `ImageGenerationScheduler.ays` | `ays` | SD 1.x (including SDXS 512-DS) and SDXL with stable-diffusion-native v0.5.0-1 or later |
+| `ImageGenerationScheduler.beta` | `beta` | Native models with a compatible timestep conversion |
+
+AYS is tuned for multiple steps on SD 1.x and SDXL. SD Turbo is SD 2.x,
+so requests for AYS throw `LlamaUnsupportedException`. The same exception
+applies to all five additions on Web, SeFi-Image and unknown model families.
+PiD requires a reference-image recipe outside this API's supported models.
+MiniT2I, MiniMax-H3-Image and SenseNova U1.5 also refuse Beta. Load a new
+engine when changing checkpoint families. The selectors use the existing
+`guidanceScale` setting. Model-specific guidance is tracked in
+[#1232](https://github.com/leehack/llamadart/issues/1232).
+
+For example, run the basic image CLI with
+`dart run bin/llamadart_image_example.dart -p "a fox" --sampler heun --scheduler beta`
+from `example/basic_app`.
+
+## Custom sigma schedules
+
+After loading a native model, check
+`(await engine.capabilities).supportsCustomSigmas`. Use
+`CustomSigmaImageGenerationRequest` to supply the exact sequence of noise
+levels. The list has 2 to 151 finite values in `[0, 100000]` and must decrease
+strictly to zero at float32 precision. Sampling takes one step per transition.
+Choose levels appropriate to the checkpoint's noise parameterization.
+Values far above the model's own range are accepted and can yield a blank or
+unusable image, as with `sd-cli`.
+
+```dart
+final request = CustomSigmaImageGenerationRequest(
+  prompt: 'a fox in winter',
+  sampler: ImageGenerationSampler.euler,
+  guidanceScale: 1,
+  sigmas: [12.0, 5.0, 1.0, 0.0],
+);
+final result = await engine.generateImage(request);
+```
+
+The example runs three steps. The basic image CLI accepts the same list as
+`--sigmas 12,5,1,0`. Qwen Image 2.1 Turbo's upstream eight-step example is
+`[1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]`.
+Qualification of that checkpoint is tracked in
+[#1070](https://github.com/leehack/llamadart/issues/1070).
+
+Custom schedules are for text-to-image generation with one sampling pass.
+The request takes no `steps`, `scheduler`, `flowShift`, editing, hires fix,
+tiling, seamless textures, previews, ControlNet, LoRA, or reference options.
+Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and other
+families outside the native allowlist throw `LlamaUnsupportedException`.
+If a checkpoint refresh switches to an excluded
+family during generation, the task fails with the same exception and the
+worker discards the images. Load a new engine when changing families.
+
 ## Attention and VAE settings
 
 Two runtime settings in `ImageModelParams` change speed and memory.

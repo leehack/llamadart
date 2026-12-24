@@ -13,6 +13,7 @@ import '../../core/image/image_control_net_request.dart';
 import '../../core/image/image_editing_request.dart';
 import '../../core/image/image_generation_driver.dart';
 import '../../core/image/image_generation_events.dart';
+import '../../core/image/image_generation_model.dart';
 import '../../core/image/image_generation_request.dart';
 import '../../core/image/image_hires_fix_request.dart';
 import '../../core/image/image_reference_editing_request.dart';
@@ -64,6 +65,8 @@ final class StableDiffusionImageWorker
         ImageReferenceEditingSession,
         ImageLoraSession,
         ImagePreviewSession,
+        ImageSamplingSelectorsSession,
+        ImageCustomSigmasSession,
         ImageRequestCheckSession {
   /// How often a running [generate] reads the recorded progress. A cancel
   /// that arrived before the runtime started generating is applied again at
@@ -105,15 +108,28 @@ final class StableDiffusionImageWorker
   final String modelVersion;
 
   @override
+  Set<ImageGenerationSampler> get supportedSamplers =>
+      supportedImageSamplersForModel(modelVersion);
+
+  @override
+  bool get supportsCustomSigmas =>
+      _calls.setFloats != null &&
+      supportsImageCustomSigmasForModel(modelVersion);
+
+  @override
+  Set<ImageGenerationScheduler> get supportedSchedulers =>
+      supportedImageSchedulersForModel(
+        modelVersion,
+        guardsAys: _calls.guardsAysModelFamily,
+      );
+
+  @override
   bool get supportsVaeTiling =>
       _config.vaeTilingRecipeVerified && modelVersion == 'SD 2.x';
 
   @override
   bool get supportsImageEditing =>
-      _config.imageEditingRecipeVerified &&
-      !_config.flashAttention &&
-      !_config.vaeDirectConvolution &&
-      modelVersion == 'SD 2.x';
+      supportsImageEditingRecipe(_config, modelVersion);
 
   /// Whether the load named a ControlNet and the runtime reports it built
   /// one. Without the runtime's log a ControlNet compute failure would go
@@ -195,6 +211,7 @@ final class StableDiffusionImageWorker
     StableDiffusionCallsResolver resolveCalls = StableDiffusionCalls.tryResolve,
     StableDiffusionProgressTimer progressTimer = Timer.periodic,
     Allocator previewAllocator = calloc,
+    Allocator generationAllocator = calloc,
     LlamaLogLevel logLevel = LlamaLogLevel.none,
   }) async {
     final calls = resolveCalls();
@@ -254,7 +271,14 @@ final class StableDiffusionImageWorker
     try {
       isolate = await Isolate.spawn(
         _workerMain,
-        (replies.sendPort, config, resolveCalls, logLevel, _logPosition),
+        (
+          replies.sendPort,
+          config,
+          resolveCalls,
+          logLevel,
+          _logPosition,
+          generationAllocator,
+        ),
         debugName: 'llamadart-image-generation',
         onExit: replies.sendPort,
         onError: replies.sendPort,
@@ -353,6 +377,20 @@ final class StableDiffusionImageWorker
     void Function(ImageGenerationPreview)? onPreview,
     void Function(void Function()?)? setPreviewPoll,
   }) async {
+    validateImageCustomSigmasCombination(request);
+    validateImageCustomSigmas(
+      request,
+      supported: supportsCustomSigmas,
+      modelVersion: modelVersion,
+      backend: 'stable_diffusion',
+    );
+    validateImageSamplingSelectors(
+      request,
+      samplers: supportedSamplers,
+      schedulers: supportedSchedulers,
+      modelVersion: modelVersion,
+      backend: 'stable_diffusion',
+    );
     validateSeamlessImageGenerationRecipe(request, _config, modelVersion);
     validateImageVaeTilingRecipe(request, _config, modelVersion);
     validateImageEditingRecipe(request, _config, modelVersion);
@@ -508,6 +546,9 @@ final class StableDiffusionImageWorker
           'stable-diffusion.cpp could not compute the ControlNet conditioning, '
           'so the runtime failed the generation. The model stays loaded.',
         );
+      }
+      if (reply.unsupportedReason case final reason?) {
+        throw LlamaUnsupportedException(reason);
       }
       return reply.images == null
           ? null
@@ -854,6 +895,9 @@ final class _WorkerLog {
     return log == null ? '' : readStableDiffusionLastError(log);
   }
 
+  String? redactFailure(String errors) =>
+      stableDiffusionFailureReason(errors, _redact);
+
   /// Why the load this thread just made failed, or `null`.
   String? failureReason() {
     final log = _log;
@@ -908,6 +952,7 @@ final class _Generated {
   final bool controlNetFailed;
   final bool loraRefused;
   final String? refusedLora;
+  final String? unsupportedReason;
 
   const _Generated(
     this.images, {
@@ -916,6 +961,7 @@ final class _Generated {
     this.controlNetFailed = false,
     this.loraRefused = false,
     this.refusedLora,
+    this.unsupportedReason,
   });
 }
 
@@ -926,10 +972,18 @@ void _workerMain(
     StableDiffusionCallsResolver,
     LlamaLogLevel,
     StableDiffusionLogPosition,
+    Allocator,
   )
   arguments,
 ) {
-  final (replies, config, resolveCalls, logLevel, logPosition) = arguments;
+  final (
+    replies,
+    config,
+    resolveCalls,
+    logLevel,
+    logPosition,
+    generationAllocator,
+  ) = arguments;
   final StableDiffusionCalls? resolvedCalls;
   try {
     resolvedCalls = resolveCalls();
@@ -991,10 +1045,7 @@ void _workerMain(
   }
 
   final commands = ReceivePort('llamadart-image-generation-commands');
-  final version = calls.modelVersionName(context);
-  final modelVersion = version == nullptr
-      ? ''
-      : version.cast<Utf8>().toDartString();
+  final modelVersion = _modelVersion(calls, context);
   final previewModelSupported =
       config.previewRecipeVerified &&
       imagePreviewModelSupportsRecipe(
@@ -1023,7 +1074,14 @@ void _workerMain(
       ):
         final Object reply;
         try {
-          reply = _generate(calls, context, request, log, previewRequestId);
+          reply = _generate(
+            calls,
+            context,
+            request,
+            log,
+            previewRequestId,
+            generationAllocator,
+          );
         } on LlamaException catch (error) {
           log.forward(logPosition);
           replies.send(_RequestFailure(error));
@@ -1093,6 +1151,7 @@ _Generated _generate(
   ImageGenerationSessionRequest request,
   _WorkerLog log,
   int? previewRequestId,
+  Allocator allocator,
 ) {
   return using((arena) {
     final options = calls.imageOptionsCreate();
@@ -1156,7 +1215,61 @@ _Generated _generate(
           refusedLora: loraRefused
               ? stableDiffusionRefusedLora(errors, request.loras)
               : null,
+          unsupportedReason:
+              status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value
+              ? log.redactFailure(errors) ??
+                    'The stable_diffusion runtime does not support this generation request.'
+              : null,
         );
+      }
+      // A refresh can change the family. Only read it after success since
+      // the getter can probe the checkpoint again if the refresh failed.
+      final checksSelectors =
+          (request.sampler != null &&
+              !imageLegacySamplers.contains(request.sampler)) ||
+          (request.scheduler != null &&
+              !imageLegacySchedulers.contains(request.scheduler));
+      final isEdit = request.initialImage != null;
+      final hasCustomSigmas = request.sigmas != null;
+      if (isEdit || checksSelectors || hasCustomSigmas) {
+        final version = _modelVersion(calls, context);
+        if (isEdit && !imageEditingModelVersions.contains(version)) {
+          return _Generated(
+            null,
+            unsupportedReason:
+                'Image editing is unavailable after refreshing to '
+                '${version.isEmpty ? 'no detected family' : version}. '
+                'Load a new ImageGenerationEngine for the model.',
+          );
+        }
+        try {
+          if (hasCustomSigmas) {
+            validateImageCustomSigmas(
+              request,
+              supported: supportsImageCustomSigmasForModel(version),
+              modelVersion: version,
+              backend: 'stable_diffusion',
+            );
+          }
+          if (checksSelectors) {
+            validateImageSamplingSelectors(
+              request,
+              samplers: supportedImageSamplersForModel(version),
+              schedulers: supportedImageSchedulersForModel(
+                version,
+                guardsAys: calls.guardsAysModelFamily,
+              ),
+              modelVersion: version,
+              backend: 'stable_diffusion',
+            );
+          }
+        } on LlamaUnsupportedException catch (error) {
+          return _Generated(
+            null,
+            unsupportedReason:
+                '${error.message} Load a new ImageGenerationEngine for the model.',
+          );
+        }
       }
       final result = resultOut.value;
       final images = <_ImagePayload>[];
@@ -1171,7 +1284,12 @@ _Generated _generate(
       if (resultOut.value != nullptr) calls.resultFree(resultOut.value);
       calls.optionsFree(options);
     }
-  });
+  }, allocator);
+}
+
+String _modelVersion(StableDiffusionCalls calls, Pointer<sd.sd_ctx_t> context) {
+  final version = calls.modelVersionName(context);
+  return version == nullptr ? '' : version.cast<Utf8>().toDartString();
 }
 
 _ImagePayload? _copy(
