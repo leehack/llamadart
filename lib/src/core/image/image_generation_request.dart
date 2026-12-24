@@ -1,6 +1,6 @@
 import '../exceptions.dart';
-import 'image_generation_model.dart';
 import 'image_generation_driver.dart';
+import 'image_generation_model.dart';
 
 /// A request to generate one or more images from a text prompt.
 class ImageGenerationRequest {
@@ -375,5 +375,160 @@ void validateImageVaeTilingRecipe(
       'the qualified model; this model, decoder or device recipe is '
       'not qualified for VAE tiling.',
     );
+  }
+}
+
+/// Sampler values passed through by every existing image session.
+const imageLegacySamplers = {
+  ImageGenerationSampler.euler,
+  ImageGenerationSampler.eulerAncestral,
+  ImageGenerationSampler.dpmpp2m,
+  ImageGenerationSampler.lcm,
+};
+
+/// Scheduler values passed through by every existing image session.
+const imageLegacySchedulers = {
+  ImageGenerationScheduler.discrete,
+  ImageGenerationScheduler.karras,
+  ImageGenerationScheduler.sgmUniform,
+  ImageGenerationScheduler.simple,
+};
+
+/// First stable-diffusion-native release that guards AYS after refresh.
+const imageAysGuardRelease = 'v0.5.0-1';
+
+/// Model names allowed by the native AYS image guard.
+const imageAysModelVersions = {
+  'SD 1.x',
+  'SD 1.x Inpaint',
+  'Instruct-Pix2Pix',
+  'SD 1.x Tiny UNet',
+  'SDXS (512-DS)',
+  'SDXL',
+  'SDXL Inpaint',
+  'SDXL Instruct-Pix2Pix',
+  'SDXL (Vega)',
+  'SDXL (SSD1B)',
+};
+
+/// Image model names from the pinned runtime’s UNet families.
+const imageUnetModelVersions = {
+  ...imageAysModelVersions,
+  'SD 2.x',
+  'SD 2.x Inpaint',
+  'SD 2.x Tiny UNet',
+  'SDXS (09)',
+};
+
+// Model definitions in da52b0f2 whose image templates route the selected
+// method through the generic solver. PiD also needs reference-image input,
+// which the Dart reference-editing recipe does not expose for that family.
+const _genericSamplingModelVersions = {
+  ...imageUnetModelVersions,
+  'Anima',
+  'Boogu Image',
+  'Chroma',
+  'Chroma Radiance',
+  'Ernie Image',
+  'Fibo-2.0',
+  'Flex.2',
+  'Flux',
+  'Flux Control',
+  'Flux Fill',
+  'Flux.2',
+  'Flux.2 klein',
+  'Flux.3 Image Klein',
+  'HiDream O1',
+  'Ideogram 4',
+  'Ideogram 4.6',
+  'Iris-3B',
+  'Krea2',
+  'Lens',
+  'LLaDA-Image',
+  'Longcat-Image',
+  'Mage Flow',
+  'Ming-Image',
+  'MiniMax-H3-Image',
+  'MiniT2I',
+  'MOSS-Image',
+  'Nucleus-Image',
+  'Ovis Image',
+  'P-H3-Image',
+  'PixArt',
+  'Qwen Image',
+  'Qwen Image 2.1',
+  'Qwen Image Layered',
+  'SD3.x',
+  'SenseNova U1.5',
+  'Z-Image',
+  'Z-Image L2P',
+};
+
+/// Selectors the pinned native runtime honors for the reported model name.
+Set<ImageGenerationSampler> supportedImageSamplersForModel(String version) {
+  if (version == 'SeFi-Image') return const {ImageGenerationSampler.euler};
+  if (!_genericSamplingModelVersions.contains(version)) return const {};
+  return Set.unmodifiable({
+    ...imageLegacySamplers,
+    if (imageUnetModelVersions.contains(version))
+      ImageGenerationSampler.dpmpp2mSde,
+    ImageGenerationSampler.heun,
+    ImageGenerationSampler.resMultistep,
+  });
+}
+
+/// Schedules the pinned runtime honors for the model and AYS guard status.
+Set<ImageGenerationScheduler> supportedImageSchedulersForModel(
+  String version, {
+  required bool guardsAys,
+}) {
+  // MiniT2I and SenseNova generate their own schedules in get_sigmas.
+  if (!_genericSamplingModelVersions.contains(version) ||
+      version == 'MiniT2I' ||
+      version == 'SenseNova U1.5') {
+    return const {};
+  }
+  return Set.unmodifiable({
+    ...imageLegacySchedulers,
+    if (guardsAys && imageAysModelVersions.contains(version))
+      ImageGenerationScheduler.ays,
+    // The MiniMax PDD grid maps timestep zero to zero sigma. Beta can
+    // round to that timestep and append a second zero, which sampling rejects.
+    if (version != 'MiniMax-H3-Image') ImageGenerationScheduler.beta,
+  });
+}
+
+/// Refuses unsupported new selectors before work reaches the runtime.
+void validateImageSamplingSelectors(
+  ImageGenerationSessionRequest request, {
+  required Set<ImageGenerationSampler> samplers,
+  required Set<ImageGenerationScheduler> schedulers,
+  required String modelVersion,
+  required String backend,
+}) {
+  final family = modelVersion.isEmpty ? 'unknown model family' : modelVersion;
+  if (request.sampler case final sampler?) {
+    if (!imageLegacySamplers.contains(sampler) && !samplers.contains(sampler)) {
+      final requirement = sampler == ImageGenerationSampler.dpmpp2mSde
+          ? 'Use a native SD 1.x, SD 2.x, SDXS or SDXL UNet checkpoint.'
+          : 'Use a loaded native model that reports this sampler.';
+      throw LlamaUnsupportedException(
+        'Image sampler ${sampler.name} is unsupported for $family on '
+        '$backend. $requirement',
+      );
+    }
+  }
+  if (request.scheduler case final scheduler?) {
+    if (!imageLegacySchedulers.contains(scheduler) &&
+        !schedulers.contains(scheduler)) {
+      final requirement = scheduler == ImageGenerationScheduler.ays
+          ? 'AYS requires an SD 1.x or SDXL model and stable-diffusion-native '
+                '$imageAysGuardRelease or later with the AYS guard.'
+          : 'Use a loaded native model that reports this scheduler.';
+      throw LlamaUnsupportedException(
+        'Image scheduler ${scheduler.name} is unsupported for $family on '
+        '$backend. $requirement',
+      );
+    }
   }
 }

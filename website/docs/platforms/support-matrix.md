@@ -83,6 +83,13 @@ models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
+[Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
+are admitted by the detected model family on native runtimes. AYS requires
+stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors
+with `LlamaUnsupportedException`. SDXS, SD Turbo, and SD 1.5 matched the pinned
+`sd-cli` on macOS arm64 CPU and Metal. SD Turbo refused AYS. Further model
+and platform qualification is tracked in [#1232](https://github.com/leehack/llamadart/issues/1232).
+
 [Sampling previews](../guides/image-generation-advanced#sampling-previews)
 require SD Turbo or SDXS on macOS arm64 CPU or Metal, or Linux x64 CPU or
 Vulkan, and stable-diffusion-native v0.5.0-1 or later. SD Turbo can use a

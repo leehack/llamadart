@@ -14,6 +14,7 @@ import '../models/model_target_file.dart';
 import 'generated_image.dart';
 import 'image_generation_driver.dart';
 import 'image_generation_model.dart';
+import 'image_generation_request.dart';
 
 /// Creates the driver for the browser: the page's image generation bridge
 /// (`LlamaWebGpuImageBridge`) running stable-diffusion.cpp on WebGPU in a
@@ -193,6 +194,13 @@ final class _WebImageSession
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
+    validateImageSamplingSelectors(
+      request,
+      samplers: imageLegacySamplers,
+      schedulers: imageLegacySchedulers,
+      modelVersion: modelVersion,
+      backend: 'the WebGPU image bridge',
+    );
     if (request.preview != null) {
       throw LlamaUnsupportedException(
         'Sampling previews are unavailable on Web: the WebGPU image bridge '
@@ -270,6 +278,11 @@ String? _sampleMethod(ImageGenerationSampler? sampler) => switch (sampler) {
   ImageGenerationSampler.eulerAncestral => 'euler_a',
   ImageGenerationSampler.dpmpp2m => 'dpm++2m',
   ImageGenerationSampler.lcm => 'lcm',
+  ImageGenerationSampler.dpmpp2mSde ||
+  ImageGenerationSampler.heun ||
+  ImageGenerationSampler.resMultistep => throw LlamaUnsupportedException(
+    'Image sampler ${sampler.name} is unsupported by the WebGPU image bridge.',
+  ),
 };
 
 String? _scheduler(ImageGenerationScheduler? scheduler) => switch (scheduler) {
@@ -278,4 +291,8 @@ String? _scheduler(ImageGenerationScheduler? scheduler) => switch (scheduler) {
   ImageGenerationScheduler.karras => 'karras',
   ImageGenerationScheduler.sgmUniform => 'sgm_uniform',
   ImageGenerationScheduler.simple => 'simple',
+  ImageGenerationScheduler.ays ||
+  ImageGenerationScheduler.beta => throw LlamaUnsupportedException(
+    'Image scheduler ${scheduler.name} is unsupported by the WebGPU image bridge.',
+  ),
 };

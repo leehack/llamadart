@@ -1093,6 +1093,17 @@
     },
     {
       "surfaces": [
+        "capability:ImageGenerationCapabilities.supportedSamplers",
+        "capability:ImageGenerationCapabilities.supportedSchedulers"
+      ],
+      "exemption": {
+        "id": "image-sampling-selectors",
+        "issue": "https://github.com/leehack/llamadart/issues/1232",
+        "reason": "Worker and Web tests cover selector admission and refusals. Closest-family upstream parity runs in the image-sampling-selectors local scenario."
+      }
+    },
+    {
+      "surfaces": [
         "capability:ImageGenerationCapabilities.supportsSamplingPreviews"
       ],
       "exemption": {

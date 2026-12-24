@@ -2469,6 +2469,14 @@ the page between save and restore, checks IndexedDB and OPFS separately, and
 requires matching continuation and restored prefix reuse. It also checks
 volatile WASMFS loss, truncated rejection, identity changes and an old facade.
 
+### Sampling selectors
+
+Run `image-sampling-selectors` with one pinned checkpoint at a time and
+`LLAMADART_IMAGE_SELECTOR_CLI` pointing to the patched upstream `sd-cli`.
+The macOS arm64 row checks CPU and Metal RGB parity, selector effect and
+SD Turbo AYS refusal followed by a valid generation. See the
+[checkpoint hashes and commands](image_sampling_selectors.md).
+
 ### Sampling previews
 
 Run `image-sampling-previews` with the two local checkpoints as shown in

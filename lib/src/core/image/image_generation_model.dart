@@ -191,6 +191,17 @@ enum ImageGenerationSampler {
 
   /// Latent consistency model sampling, for LCM-distilled checkpoints.
   lcm,
+
+  /// Stochastic DPM++ 2M SDE for native SD 1.x, SD 2.x, SDXS and SDXL UNets.
+  /// Load a new engine when changing model families.
+  dpmpp2mSde,
+
+  /// Heun's second-order solver, with up to two denoising evaluations per step.
+  /// Available on compatible native models only.
+  heun,
+
+  /// RES multistep, a second-order solver for compatible native models.
+  resMultistep,
 }
 
 /// Noise schedule of a generation.
@@ -209,4 +220,12 @@ enum ImageGenerationScheduler {
 
   /// Evenly spaced training timesteps.
   simple,
+
+  /// NVIDIA Align Your Steps, tuned for multi-step SD 1.x and SDXL inference.
+  /// Requires stable-diffusion-native v0.5.0-1 or later and an SD 1.x
+  /// (including SDXS 512-DS) or SDXL model.
+  ays,
+
+  /// Beta noise schedule (alpha and beta both 0.6) for compatible native models.
+  beta,
 }
