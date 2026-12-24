@@ -50,6 +50,11 @@ runtime can read the field it supports. Engine creation passes
 `modelCache: false` so the upstream cache never stores raw model URLs. The app's
 `llamadart-webgpu-model-cache-v1` remains the model cache.
 
+In `0.20.0`, `sendMessageStreaming()` ignores the error returned by
+`sendMessageAsync()` before prefill. The adapter throws
+`LlamaInferenceException` when a stream ends with no turn output and reports
+zero processed tokens. `0.21.0` surfaces the original runtime error.
+
 ## LiteRT-LM termination reporting
 
 Native runtimes from `v0.18.0-3`

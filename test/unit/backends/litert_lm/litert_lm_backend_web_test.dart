@@ -2629,6 +2629,363 @@ void main() {
     });
   });
 
+  group('zero-progress turns', () {
+    const params = GenerationParams(maxTokens: 8);
+    const prior = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Earlier'),
+      LlamaChatMessage.fromText(role: LlamaChatRole.assistant, text: 'Reply'),
+    ];
+    const emptyTurn = [
+      LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Stop'),
+    ];
+    final zeroProgress = isA<LlamaInferenceException>().having(
+      (error) => error.message,
+      'message',
+      allOf(contains('without processing any tokens'), contains('0.21.0')),
+    );
+
+    for (final textHistory in [false, true]) {
+      LiteRtLmBackend backend() =>
+          textHistory ? LiteRtLmBackend.withTextHistory() : LiteRtLmBackend();
+
+      test(
+        '0.20.0 dropped messages fail and roll back ($textHistory)',
+        () async {
+          final fake = _installCountingFakeEngine(
+            counts: (turn, budget) => textHistory && turn == 0
+                ? (decoded: budget, total: 20)
+                : (decoded: 0, total: 0),
+            chunks: (turn) =>
+                textHistory && turn == 0 ? [_messageChunk('probe')] : [],
+          );
+          final engine = LlamaEngine(backend());
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.litertlm');
+          final deleted = fake.deleted;
+          final benchmarkReads = fake.countReads;
+          final session = api.ChatSession(engine, maxContextTokens: 0);
+          for (final message in prior) {
+            session.addMessage(message);
+          }
+          for (final prompt in ['\uD800', '<|image|>', '<|audio|>']) {
+            await expectLater(
+              engine.create([
+                ...prior,
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text: prompt,
+                ),
+              ], params: params).toList(),
+              throwsA(zeroProgress),
+            );
+            await expectLater(
+              session.create([
+                LlamaTextContent(prompt),
+              ], params: params).toList(),
+              throwsA(zeroProgress),
+            );
+            expect(session.history, prior);
+          }
+          expect(fake.prompts.sublist(textHistory ? 1 : 0), [
+            '\uD800',
+            '\uD800',
+            '<|image|>',
+            '<|image|>',
+            '<|audio|>',
+            '<|audio|>',
+          ]);
+          expect(fake.deleted, deleted + 6);
+          expect(fake.countReads, benchmarkReads);
+        },
+      );
+
+      for (final version in ['0.18.0', '0.20.0', '0.21.0']) {
+        test('$version immediate stop succeeds ($textHistory)', () async {
+          _installCountingFakeEngine(
+            flatSettings: version == '0.21.0',
+            maxNumTokens: version == '0.18.0' ? null : 4096,
+            counts: (_, _) => (decoded: 1, total: 24),
+            chunks: (_) => [
+              if (version == '0.21.0') {'finish_reason': 'stop'}.jsify(),
+            ],
+          );
+          final engine = LlamaEngine(backend());
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.litertlm');
+          final session = api.ChatSession(engine, maxContextTokens: 0);
+          for (final reply in [
+            await engine.create(emptyTurn, params: params).collect(),
+            await session.create(const [
+              LlamaTextContent('Stop'),
+            ], params: params).collect(),
+          ]) {
+            expect(reply.text, isEmpty);
+            expect(reply.finishReason, api.LlamaFinishReason.stop);
+          }
+          expect(session.history.map((message) => message.roleEnum), [
+            LlamaChatRole.user,
+            LlamaChatRole.assistant,
+          ]);
+        });
+      }
+    }
+
+    for (final (name, chunk) in [
+      ('finish reason', {'finish_reason': 'stop'}.jsify()),
+      (
+        'thinking',
+        {
+          'channels': {'thought': 'thinking'},
+        }.jsify(),
+      ),
+      ('first-chunk stop sequence', _messageChunk('STOP after')),
+    ]) {
+      test('$name can finish with no visible text', () async {
+        _installCountingFakeEngine(
+          flatSettings: true,
+          counts: (_, _) => (decoded: 0, total: 0),
+          chunks: (_) => [chunk],
+        );
+        final engine = LlamaEngine(LiteRtLmBackend());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        final reply = await engine
+            .create(emptyTurn, params: params.copyWith(stopSequences: ['STOP']))
+            .collect();
+        expect(reply.text, isEmpty);
+        expect(reply.finishReason, api.LlamaFinishReason.stop);
+      });
+    }
+
+    test('a parsed tool call is output even without visible text', () async {
+      _installCountingFakeEngine(
+        flatSettings: true,
+        maxNumTokens: null,
+        counts: (_, _) => (decoded: 0, total: 0),
+        chunks: (_) => [
+          _toolCallChunk([
+            ('get_weather', {'city': 'Paris'}),
+          ]),
+        ],
+      );
+      final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      final reply = await engine
+          .create(
+            emptyTurn,
+            params: params,
+            tools: [
+              api.ToolDefinition(
+                name: 'get_weather',
+                description: 'Weather for a city',
+                parameters: [api.ToolParam.string('city', required: true)],
+              ),
+            ],
+          )
+          .collect();
+      expect(reply.text, isEmpty);
+      expect(reply.finishReason, api.LlamaFinishReason.toolCalls);
+      expect(reply.toolCalls.single.name, 'get_weather');
+    });
+
+    test('an empty stop succeeds with WebGPU image and audio loaded', () async {
+      addTearDown(fakeNavigatorGpu(FakeWebGpu.adapter));
+      globalContext.setProperty('LiteRtLmBackendEnum'.toJS, {'GPU': 3}.jsify());
+      _installFakeEngine(
+        chunks: [],
+        textHistory: true,
+        getTokenCount: () async => 24.toJS,
+        configExport: 'fillWasmEngineSettingsFromEngineConfig',
+        resolvedSettings: (_) =>
+            {
+                  'backend': 1,
+                  'visionBackend': 3,
+                  'visionActivationDataType': 1,
+                  'audioBackend': 3,
+                  'maxNumImages': 4,
+                }.jsify()!
+                as JSObject,
+      );
+      final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+      addTearDown(engine.dispose);
+      await engine.loadModel(
+        'model.litertlm',
+        modelParams: const api.LiteRtLmModelParams(
+          device: ComputeDevice.gpu,
+          enableVision: true,
+          enableAudio: true,
+        ),
+      );
+      expect(await engine.supportsVision, isTrue);
+      expect(await engine.supportsAudio, isTrue);
+      final reply = await api.ChatSession(engine).create([
+        LlamaImageContent(bytes: typed_data.Uint8List.fromList([1])),
+        LlamaAudioContent(bytes: typed_data.Uint8List.fromList([2])),
+      ], params: params).collect();
+      expect(reply.finishReason, api.LlamaFinishReason.stop);
+      expect(reply.text, isEmpty);
+    });
+
+    test('cancellation before any chunk skips the count read', () async {
+      final engine = LlamaEngine(LiteRtLmBackend());
+      addTearDown(engine.dispose);
+      var tokenReads = 0;
+      _installFakeEngine(
+        chunks: [],
+        onPrompt: (_) => engine.cancelGeneration(),
+        getTokenCount: () async {
+          tokenReads++;
+          return 0.toJS;
+        },
+      );
+      await engine.loadModelFromUrl('model.litertlm');
+      final reply = await engine.create(emptyTurn, params: params).collect();
+      expect(reply.text, isEmpty);
+      expect(reply.finishReason, api.LlamaFinishReason.stop);
+      expect(tokenReads, 0);
+    });
+
+    test(
+      'benchmark-only zero counts require benchmarks to be enabled',
+      () async {
+        _installCountingFakeEngine(
+          tokenCountApi: false,
+          counts: (_, _) => (decoded: 0, total: 0),
+          chunks: (_) => [],
+        );
+        final legacy = LlamaEngine(LiteRtLmBackend());
+        final history = LlamaEngine(LiteRtLmBackend.withTextHistory());
+        addTearDown(legacy.dispose);
+        addTearDown(history.dispose);
+        await legacy.loadModelFromUrl('model.litertlm');
+        await history.loadModelFromUrl('model.litertlm');
+        expect(
+          (await legacy.create(emptyTurn, params: params).collect()).text,
+          isEmpty,
+        );
+        await expectLater(
+          history.create(emptyTurn, params: params).toList(),
+          throwsA(zeroProgress),
+        );
+      },
+    );
+
+    for (final (name, read) in <(String, Future<JSAny?> Function())>[
+      ('absent', () async => null),
+      ('a string', () async => '0'.toJS),
+      ('not finite', () async => double.nan.toJS),
+      ('unavailable', () async => throw StateError('unavailable')),
+    ]) {
+      test('an empty turn succeeds if the total count is $name', () async {
+        _installFakeEngine(chunks: [], getTokenCount: read);
+        final engine = LlamaEngine(LiteRtLmBackend());
+        addTearDown(engine.dispose);
+        await engine.loadModelFromUrl('model.litertlm');
+        final reply = await engine.create(emptyTurn, params: params).collect();
+        expect(reply.text, isEmpty);
+        expect(reply.finishReason, api.LlamaFinishReason.stop);
+      });
+    }
+
+    test('zero maxTokens never starts a turn', () async {
+      final fake = _installCountingFakeEngine(
+        counts: (_, _) => (decoded: 0, total: 0),
+        chunks: (_) => [],
+      );
+      final backend = LiteRtLmBackend();
+      addTearDown(backend.dispose);
+      final model = await backend.modelLoadFromUrl(
+        'model.litertlm',
+        ModelParams(),
+      );
+      final context = await backend.contextCreate(model, ModelParams());
+      expect(
+        await backend
+            .generate(context, 'Stop', const GenerationParams(maxTokens: 0))
+            .toList(),
+        isEmpty,
+      );
+      expect(fake.created, 0);
+    });
+
+    for (final action in ['cancel', 'unload', 'dispose']) {
+      test(
+        '$action while checking an empty turn wins over the check',
+        () async {
+          final fake = _installCountingFakeEngine(
+            counts: (turn, budget) => turn == 0
+                ? (decoded: budget, total: 20)
+                : (decoded: 0, total: 0),
+            chunks: (turn) => turn == 0 ? [_messageChunk('probe')] : [],
+          );
+          final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+          addTearDown(engine.dispose);
+          await engine.loadModelFromUrl('model.litertlm');
+          final read = Completer<void>();
+          final release = Completer<void>();
+          addTearDown(() {
+            if (!release.isCompleted) release.complete();
+          });
+          fake.beforeCounts = () {
+            if (!read.isCompleted) read.complete();
+            return release.future;
+          };
+          final deleted = fake.deleted;
+          final benchmarkReads = fake.countReads;
+          final reply = engine.create(emptyTurn, params: params).collect();
+          await read.future.timeout(const Duration(seconds: 2));
+          switch (action) {
+            case 'cancel':
+              engine.cancelGeneration();
+            case 'unload':
+              await engine.unloadModel().timeout(const Duration(seconds: 2));
+            case 'dispose':
+              await engine.dispose().timeout(const Duration(seconds: 2));
+          }
+          expect(
+            (await reply.timeout(const Duration(seconds: 2))).text,
+            isEmpty,
+          );
+          expect(fake.deleted, deleted + 1);
+          release.complete();
+          await _settle();
+          expect(fake.countReads, benchmarkReads);
+          expect(fake.deleted, deleted + 1);
+        },
+      );
+    }
+
+    test('unload during limit reporting skips further reads on the closed '
+        'conversation', () async {
+      final fake = _installCountingFakeEngine(
+        counts: (_, _) => (decoded: 1, total: 24),
+        chunks: (_) => [],
+      );
+      final engine = LlamaEngine(LiteRtLmBackend.withTextHistory());
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('model.litertlm');
+      final totalReads = fake.totalReads;
+      final benchmarkReads = fake.countReads;
+      final read = Completer<void>();
+      final release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      fake.beforeCounts = () async {
+        if (fake.countReads == benchmarkReads) return;
+        if (!read.isCompleted) read.complete();
+        await release.future;
+      };
+      final reply = engine.create(emptyTurn, params: params).collect();
+      await read.future.timeout(const Duration(seconds: 2));
+      await engine.unloadModel();
+      release.complete();
+      expect((await reply.timeout(const Duration(seconds: 2))).text, isEmpty);
+      expect(fake.totalReads, totalReads + 1);
+    });
+  });
+
   group('token-limit reporting', () {
     const params = api.GenerationParams(maxTokens: 8);
     final weather = api.ToolDefinition(
@@ -6414,6 +6771,7 @@ void _installFakeEngine({
   void Function(JSAny)? onMessage,
   void Function()? onEngineDelete,
   Future<void> Function()? beforeConversationReady,
+  Future<JSAny?> Function()? getTokenCount,
   String? configExport,
 }) {
   var runs = 0;
@@ -6468,6 +6826,12 @@ void _installFakeEngine({
             conversation.setProperty(
               'getHistory'.toJS,
               (() => Future<JSAny?>.value(<JSAny?>[].toJS).toJS).toJS,
+            );
+          }
+          if (getTokenCount != null) {
+            conversation.setProperty(
+              'getTokenCount'.toJS,
+              (() => getTokenCount().toJS).toJS,
             );
           }
           if (preface != null && !_isProbePreface(preface as JSObject)) {
@@ -6533,6 +6897,7 @@ final class _CountingFake {
   int created = 0;
   int deleted = 0;
   int countReads = 0;
+  int totalReads = 0;
   int enginesDeleted = 0;
   final List<int?> modes = [];
 }
@@ -6542,6 +6907,7 @@ _CountingFake _installCountingFakeEngine({
   List<JSAny?> Function(int turn)? chunks,
   int? Function(int turn)? filteredTotal,
   bool countsApi = true,
+  bool tokenCountApi = true,
   int? Function(int? mode)? mtpRounds,
   int reportedBackend = 3,
   int? maxNumTokens = 4096,
@@ -6668,29 +7034,33 @@ _CountingFake _installCountingFakeEngine({
             }
 
             if (countsApi) {
-              conversation
-                ..setProperty(
-                  'getBenchmarkInfo'.toJS,
-                  (() {
-                    fake.countReads++;
-                    return read().then((counts) {
-                      return <String, Object>{
-                        'mtpRounds': ?mtpRounds?.call(mode),
-                        'lastDecodeTokenCount': counts.decoded,
-                        'lastPrefillTokenCount': counts.total - counts.decoded,
-                      }.jsify();
-                    }).toJS;
-                  }).toJS,
-                )
-                ..setProperty(
-                  'getTokenCount'.toJS,
-                  (() => read().then<JSAny?>((counts) {
+              conversation.setProperty(
+                'getBenchmarkInfo'.toJS,
+                (() {
+                  fake.countReads++;
+                  return read().then((counts) {
+                    return <String, Object>{
+                      'mtpRounds': ?mtpRounds?.call(mode),
+                      'lastDecodeTokenCount': counts.decoded,
+                      'lastPrefillTokenCount': counts.total - counts.decoded,
+                    }.jsify();
+                  }).toJS;
+                }).toJS,
+              );
+            }
+            if (countsApi && tokenCountApi) {
+              conversation.setProperty(
+                'getTokenCount'.toJS,
+                (() {
+                  fake.totalReads++;
+                  return read().then<JSAny?>((counts) {
                     final filtered = filterChannelContent == false
                         ? null
                         : filteredTotal?.call(turn ?? -1);
                     return (filtered ?? counts.total).toJS;
-                  }).toJS).toJS,
-                );
+                  }).toJS;
+                }).toJS,
+              );
             }
             return Future<JSObject>.value(conversation).toJS;
           }).toJS,
