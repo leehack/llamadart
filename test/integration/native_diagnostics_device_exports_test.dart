@@ -157,6 +157,48 @@ void main() {
     },
   );
 
+  test(
+    'native HIP failure explains the CPU default when ROCm is absent',
+    () async {
+      final core = await fixture('no-hip', ['REGISTRY', 'EMPTY_REGISTRY']);
+      final module = File('${scratch.path}/libggml-hip.so')..createSync();
+      final details = probeNativeDiagnosticDevices(
+        'llama_cpp',
+        NativeDiagnosticTarget(
+          '',
+          '',
+          [],
+          backendFiles: {
+            'hip': [module.path],
+          },
+        ),
+        Abi.linuxX64,
+        primary: null,
+        wrapper: null,
+        ggmlCore: core,
+        ggmlBase: null,
+        compiledBackends: const [],
+        openLibrary: (_) => throw ArgumentError(
+          'libamdhip64.so.6: cannot open shared object file: No such file or directory',
+        ),
+      );
+      final probe = details['device_probe'] as Map;
+      expect(probe['backend_failures'], [
+        {
+          'backend': 'hip',
+          'code': 'ROCM_RUNTIME_MISSING',
+          'missing_dependency': 'libamdhip64.so.6',
+        },
+      ]);
+      expect(probe['default_selection'], containsPair('backends', ['cpu']));
+      expect(
+        probe['default_selection'],
+        containsPair('reason', 'ROCM_RUNTIME_MISSING'),
+      );
+      expect(isNativeDiagnosticDeviceProbe(probe), isTrue);
+    },
+  );
+
   test('native image probe mutes logging before listing devices', () async {
     final image = await fixture('image', ['IMAGE']);
     final result = probeNativeDiagnosticDevices(

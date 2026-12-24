@@ -12,7 +12,7 @@ size_t ggml_backend_dev_count(void) {
 #endif
 }
 void *ggml_backend_dev_get(size_t index) { return (void *)(uintptr_t)(index + 1); }
-void *ggml_backend_load(const char *path) { return path && *path && !strstr(path, "cuda") ? (void *)1 : NULL; }
+void *ggml_backend_load(const char *path) { return path && *path && !strstr(path, "cuda") && !strstr(path, "hip") ? (void *)1 : NULL; }
 void ggml_backend_register(void *registry) { (void)registry; }
 #endif
 

@@ -36,6 +36,7 @@ const _driverUnavailable = 'VULKAN_DRIVER_UNAVAILABLE';
 const _loaderMissing = 'VULKAN_LOADER_MISSING';
 const _moduleFailed = 'BACKEND_MODULE_LOAD_FAILED';
 const _cudaMissing = 'CUDA_RUNTIME_MISSING';
+const _rocmMissing = 'ROCM_RUNTIME_MISSING';
 const _adreno = 'OPENCL_ADRENO_750_REFUSED';
 const _platformCpu = 'PLATFORM_DEFAULT_CPU';
 const _memoryDependent = 'GPU_CHOICE_DEPENDS_ON_MEMORY';
@@ -139,6 +140,9 @@ Map<String, Object?> probeNativeDiagnosticDevices(
               )?.probe() ??
               const VulkanDeviceProbe.unavailable('missing symbols'),
           cudaDependency: () => _missingCuda(windows, target, openLibrary),
+          rocmDependency: windows
+              ? null
+              : () => _missingLinuxModuleDependency('hip', target, openLibrary),
           environment: environment,
         );
       case 'litert_lm':
@@ -220,6 +224,7 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
   required DiagnosticVulkanResult Function() vulkan,
   required VulkanDeviceProbe Function() vulkanFacts,
   required String? Function() cudaDependency,
+  String? Function()? rocmDependency,
   required Map<String, String> environment,
 }) {
   final failures = <Map<String, Object?>>[];
@@ -271,12 +276,12 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
     }
   }
   for (final backend in failedModules) {
-    final dependency = backend == 'cuda' ? cudaDependency() : null;
-    failure(
-      backend,
-      dependency == null ? _moduleFailed : _cudaMissing,
-      dependency,
-    );
+    final (dependency, reason) = switch (backend) {
+      'cuda' => (cudaDependency(), _cudaMissing),
+      'hip' => (rocmDependency?.call(), _rocmMissing),
+      _ => (null, _moduleFailed),
+    };
+    failure(backend, dependency == null ? _moduleFailed : reason, dependency);
   }
 
   final entries = registered()
@@ -853,17 +858,35 @@ String? _missingCuda(
       return driver;
     }
   }
-  for (final file in target.backendFiles['cuda'] ?? const <String>[]) {
+  return _missingLinuxModuleDependency('cuda', target, openLibrary);
+}
+
+String? _missingLinuxModuleDependency(
+  String backend,
+  NativeDiagnosticTarget target,
+  DynamicLibrary Function(String) openLibrary,
+) {
+  for (final file in target.backendFiles[backend] ?? const <String>[]) {
     if (!File(file).existsSync()) continue;
     try {
       openLibrary(file);
     } on ArgumentError catch (error) {
-      final failure = classifyNativeLoaderFailure(
-        error,
-        os: 'linux',
-        artifact: file,
-      );
-      if (failure.code == _cudaMissing) return failure.dependency;
+      if (backend == 'cuda') {
+        final failure = classifyNativeLoaderFailure(
+          error,
+          os: 'linux',
+          artifact: file,
+        );
+        if (failure.code == _cudaMissing) return failure.dependency;
+      } else {
+        for (final name in nativeDiagnosticRocmDependencies) {
+          if (error.toString().contains(
+            '$name: cannot open shared object file: No such file or directory',
+          )) {
+            return name;
+          }
+        }
+      }
     }
   }
   return null;

@@ -1094,6 +1094,13 @@ const nativeDiagnosticDeviceEnvFilters = {
   'SD_VK_DEVICE',
 };
 
+/// Runtime dependencies of the published Linux HIP module.
+const nativeDiagnosticRocmDependencies = {
+  'libamdhip64.so.6',
+  'libhipblas.so.2',
+  'librocblas.so.4',
+};
+
 /// Privacy-safe descriptions and remedies for device observations.
 const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
   'VULKAN_LOADER_MISSING': (
@@ -1147,6 +1154,10 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
   'CUDA_RUNTIME_MISSING': (
     'A CUDA dependency could not be loaded.',
     'Install the NVIDIA driver and matching CUDA runtime, or rebuild without CUDA.',
+  ),
+  'ROCM_RUNTIME_MISSING': (
+    'A ROCm dependency could not be loaded.',
+    'Install a matching ROCm runtime or rebuild without HIP.',
   ),
   'BACKEND_MODULE_LOAD_FAILED': (
     'A bundled backend module failed to initialize.',
@@ -1282,6 +1293,9 @@ bool isNativeDiagnosticDeviceProbe(Object? input) {
               'nvcuda.dll',
               'libcuda.so.1',
             }.contains(map['missing_dependency']) ||
+            nativeDiagnosticRocmDependencies.contains(
+              map['missing_dependency'],
+            ) ||
             isNativeDiagnosticDependency(map['missing_dependency']));
   }
 
