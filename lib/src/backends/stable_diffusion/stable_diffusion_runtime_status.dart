@@ -25,6 +25,43 @@ final class StableDiffusionDevice {
   const StableDiffusionDevice({required this.name, required this.description});
 }
 
+const _gpuDevicePrefixes = [
+  'mtl',
+  'metal',
+  'webgpu',
+  'vulkan',
+  'cuda',
+  'rocm',
+  'gpuopencl',
+  'opencl',
+  'sycl',
+];
+
+/// Whether [deviceName] is a ggml GPU slot that the image engine can use.
+bool isStableDiffusionGpuDeviceName(String deviceName) {
+  final name = deviceName.toLowerCase();
+  return _gpuDevicePrefixes.any(name.startsWith);
+}
+
+/// The preferred slot for Dart's image backend policy and capability reporting.
+String selectStableDiffusionDefaultDevice(
+  List<StableDiffusionDevice> devices, {
+  required bool isMacosX64,
+}) {
+  final cpu =
+      devices
+          .where((device) => device.name.toUpperCase() == 'CPU')
+          .firstOrNull
+          ?.name ??
+      'CPU';
+  if (isMacosX64) return cpu;
+  return devices
+          .map((device) => device.name)
+          .where(isStableDiffusionGpuDeviceName)
+          .firstOrNull ??
+      cpu;
+}
+
 /// Outcome of probing the stable-diffusion image runtime.
 final class StableDiffusionRuntimeStatus {
   /// stable-diffusion.cpp version string, when available.

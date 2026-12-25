@@ -55,6 +55,29 @@ VulkanDeviceProbe Function() _facts(List<VulkanDeviceFacts> facts) =>
     () => VulkanDeviceProbe.devices(facts);
 
 void main() {
+  test('OpenCL refusal matches only the Adreno 750 registry and model', () {
+    for (final (registry, name, refused) in [
+      ('OpenCL', 'Adreno (TM) 750', true),
+      ('OPENCL', 'qUalCoMm ADRENO 750', true),
+      ('Vulkan', 'Adreno (TM) 750', false),
+      ('OpenCL', 'Adreno 740', false),
+      ('OpenCL', 'Adreno 7500', false),
+    ]) {
+      expect(
+        isUnsupportedOpenClDevice(
+          GgmlDeviceEntry(
+            name: 'GPU0',
+            registry: registry,
+            description: name,
+            type: 1,
+          ),
+        ),
+        refused,
+      );
+    }
+    expect(isUnsupportedOpenClDevice(null), isFalse);
+  });
+
   test('Vulkan and CPU selection exclude a registered OpenVINO device', () {
     final openVino = _device('OPENVINO0', registry: 'OpenVINO');
     final vulkan = _device('Vulkan0');

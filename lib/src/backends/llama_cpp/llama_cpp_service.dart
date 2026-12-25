@@ -2907,20 +2907,11 @@ class LlamaCppService {
     }
   }
 
-  static final _adreno750 = RegExp(
-    r'\badreno\s*(?:\(tm\)\s*)?750\b',
-    caseSensitive: false,
-  );
-
   static void _checkOpenClDevice(GgmlDeviceEntry? device) {
-    if (device == null ||
-        device.registry.toLowerCase() != 'opencl' ||
-        !_adreno750.hasMatch(device.description)) {
-      return;
-    }
+    if (!isUnsupportedOpenClDevice(device)) return;
     throw LlamaUnsupportedException(
       'OpenCL is unavailable for llama.cpp on Adreno 750 '
-      '(${device.description}): llama.cpp\'s Adreno OpenCL kernels can produce '
+      '(${device!.description}): llama.cpp\'s Adreno OpenCL kernels can produce '
       'incorrect output on this GPU (upstream bug, '
       'https://github.com/leehack/llamadart-native/issues/367). '
       'Use ComputeDevice.cpu or GpuBackend.cpu.',
@@ -3773,7 +3764,7 @@ class LlamaCppService {
         // Loading all modules can abort inside ggml-vulkan before Dart can
         // handle a missing ICD, notably when Flutter supplies the unwinder.
         _recordStartupDiagnostic('Skipping the Vulkan backend: $reason');
-        for (final backend in ['cpu', 'blas', 'cuda', 'hip', 'opencl']) {
+        for (final backend in llamaCppLinuxNonVulkanBackends) {
           loadModule(backend);
         }
         return;

@@ -11,6 +11,8 @@ import 'dart:isolate';
 import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
+import 'package:llamadart/src/platform/io/native_diagnostics_devices_probe.dart';
+import 'package:llamadart/src/platform/io/native_diagnostics_probe.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -33,6 +35,7 @@ void main() {
     String runtime,
     NativeDiagnosticTarget target, {
     Duration timeout = const Duration(seconds: 20),
+    bool probeDevices = false,
   }) async {
     final id = switch (runtime) {
       'llama_cpp' => 'llamadart',
@@ -55,6 +58,7 @@ void main() {
       packageConfig: config,
       childScript: child,
       timeout: timeout,
+      probeDevices: probeDevices,
       start: (executable, _) => Process.start(executable, [
         '--disable-dart-dev',
         '--packages=${packageConfig.toFilePath()}',
@@ -62,6 +66,122 @@ void main() {
       ]),
     );
   }
+
+  Future<String> compileProbe(String define) async {
+    final file =
+        '${scratch.path}/$define${Platform.isMacOS ? '.dylib' : '.so'}';
+    final compiler = await Process.run('cc', [
+      Platform.isMacOS ? '-dynamiclib' : '-shared',
+      '-fPIC',
+      '-D$define',
+      '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+      'test/fixtures/native_diagnostics_runtime.c',
+      '-o',
+      file,
+    ]);
+    expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+    return file;
+  }
+
+  test(
+    'caller passes both ggml core and base handles to device diagnostics',
+    () async {
+      final wrapper = await compileProbe('PROBE_SPLIT_PRIMARY');
+      final ggml = await compileProbe('PROBE_GGML_CORE');
+      final base = await compileProbe('PROBE_GGML_BASE');
+      final result = probeNativeDiagnostic(
+        'llama_cpp',
+        NativeDiagnosticTarget(
+          wrapper,
+          wrapper,
+          [base, ggml],
+          files: {'llamadart': wrapper, 'ggml-base': base, 'ggml': ggml},
+        ),
+        probeDevices: true,
+      );
+      expect(result['code'], 'SURFACE_OBSERVED');
+      expect(
+        result['device_probe'],
+        allOf(
+          containsPair('status', 'checked'),
+          containsPair('devices', [containsPair('slot', 'CUDA0')]),
+        ),
+      );
+    },
+  );
+
+  test('a CUDA loader error only names a confirmed missing driver', () async {
+    final file = await compileProbe('PROBE_GGML_CORE');
+    final base = await compileProbe('PROBE_GGML_BASE');
+    for (final (error, code, dependency) in [
+      (
+        'libcuda.so.1: cannot open shared object file: No such file or directory',
+        'CUDA_RUNTIME_MISSING',
+        'libcuda.so.1',
+      ),
+      (
+        'libother.so: cannot open shared object file: No such file or directory',
+        'BACKEND_MODULE_LOAD_FAILED',
+        null,
+      ),
+      (
+        'libcuda.so.1: failed to map segment from shared object',
+        'BACKEND_MODULE_LOAD_FAILED',
+        null,
+      ),
+    ]) {
+      final result = probeNativeDiagnosticDevices(
+        'llama_cpp',
+        NativeDiagnosticTarget(
+          file,
+          file,
+          const [],
+          backendFiles: {
+            'cuda': [file],
+          },
+        ),
+        Abi.linuxX64,
+        primary: null,
+        wrapper: null,
+        ggmlCore: DynamicLibrary.open(file),
+        ggmlBase: DynamicLibrary.open(base),
+        openLibrary: (name) {
+          if (name == 'libcuda.so.1') throw ArgumentError(error);
+          expect(name, file);
+          return DynamicLibrary.open(file);
+        },
+        compiledBackends: [],
+      );
+      expect(
+        result['device_probe'],
+        containsPair('backend_failures', [
+          {'backend': 'cuda', 'code': code, 'missing_dependency': dependency},
+        ]),
+      );
+    }
+  });
+
+  test('Vulkan enumeration retries without physical IDs', () async {
+    final file = await compileProbe('PROBE_VULKAN_RETRY');
+    final result = probeNativeDiagnosticDevices(
+      'litert_lm',
+      NativeDiagnosticTarget(file, file, const []),
+      Abi.linuxX64,
+      primary: null,
+      wrapper: null,
+      ggmlCore: null,
+      openLibrary: (_) => DynamicLibrary.open(file),
+      compiledBackends: [],
+    );
+    expect(result['gpu_usability'], 'available');
+    expect(
+      result['device_probe'],
+      allOf(
+        containsPair('status', 'checked'),
+        containsPair('devices', [containsPair('name', 'NVIDIA L4')]),
+      ),
+    );
+  });
 
   for (final (define, code) in [
     ('', 'SURFACE_OBSERVED'),
@@ -96,6 +216,97 @@ void main() {
     });
   }
 
+  test(
+    'device child flushes a usable result before skipping native exit handlers',
+    () async {
+      final file = '${scratch.path}/exit${Platform.isMacOS ? '.dylib' : '.so'}';
+      final compiler = await Process.run('cc', [
+        Platform.isMacOS ? '-dynamiclib' : '-shared',
+        '-fPIC',
+        '-DPROBE_EXIT_ABORT',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+        'test/fixtures/native_diagnostics_runtime.c',
+        '-o',
+        file,
+      ]);
+      expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+      final result = await probe(
+        'llama_cpp',
+        NativeDiagnosticTarget(file, file, []),
+        probeDevices: true,
+      );
+      expect(result['code'], 'SURFACE_OBSERVED');
+      expect(result['phase'], 'complete');
+      expect(result['device_probe'], containsPair('status', 'checked'));
+    },
+  );
+
+  test(
+    'device child returns nonzero if result.json cannot be written',
+    () async {
+      final sandbox = await scratch.createTemp('llamadart_native_diagnostic_');
+      final output = await Directory('${sandbox.path}/result.json').create();
+      final packages = Isolate.packageConfigSync!;
+      final process = await Process.start(Platform.resolvedExecutable, [
+        '--disable-dart-dev',
+        '--packages=${packages.toFilePath()}',
+        child.toFilePath(),
+      ]);
+      final stdout = process.stdout.drain<void>();
+      final stderr = process.stderr.drain<void>();
+      process.stdin.writeln(
+        jsonEncode({
+          'runtime': 'llama_cpp',
+          'nonce': '0' * 48,
+          'output': output.path,
+          'phase': '${sandbox.path}/phase',
+          'manifest': '${scratch.path}/absent.yaml',
+          'abi': Abi.current().toString(),
+          'probe_devices': true,
+        }),
+      );
+      await process.stdin.close();
+      expect(await process.exitCode, isNot(0));
+      await Future.wait([stdout, stderr]);
+      expect(await output.list().isEmpty, isTrue);
+    },
+  );
+  for (final (define, code) in [
+    ('PROBE_DEVICES_ABORT', 'CHILD_FAILED'),
+    ('PROBE_DEVICES_HANG', 'PROBE_TIMEOUT'),
+  ]) {
+    test('real child contains $define during device enumeration', () async {
+      final file = '${scratch.path}/fake${Platform.isMacOS ? '.dylib' : '.so'}';
+      final compiler = await Process.run('cc', [
+        Platform.isMacOS ? '-dynamiclib' : '-shared',
+        '-fPIC',
+        '-D$define',
+        '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+        'test/fixtures/native_diagnostics_runtime.c',
+        '-o',
+        file,
+      ]);
+      expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+      final result = await probe(
+        'llama_cpp',
+        NativeDiagnosticTarget(file, file, const []),
+        timeout: Duration(seconds: define.endsWith('HANG') ? 5 : 20),
+        probeDevices: true,
+      );
+      expect(result['code'], code);
+      expect(result['phase'], 'devices');
+      expect(jsonEncode(result), isNot(contains('PRIVATE_DIAGNOSTIC_TOKEN')));
+      expect(
+        Directory.systemTemp.listSync().where(
+          (entry) => entry.path
+              .split('/')
+              .last
+              .startsWith('llamadart_native_diagnostic_'),
+        ),
+        isEmpty,
+      );
+    });
+  }
   for (final (signal, expectedExit) in [
     (ProcessSignal.sigint, 130),
     (ProcessSignal.sigterm, 143),
@@ -268,6 +479,31 @@ void main() {
     },
   );
 
+  test(
+    'doctor device check reports real Metal and unknown LiteRT-LM GPU',
+    () async {
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'run',
+        'llamadart:doctor',
+        '--check',
+        '--devices',
+        '--json',
+      ]);
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      final report = jsonDecode(result.stdout as String) as Map;
+      final checks = {
+        for (final check in report['native_checks'] as List)
+          check['runtime']: check,
+      };
+      expect(report['scope'], 'desktop_native_device_check');
+      expect(checks['llama_cpp'], containsPair('selected_backend', 'metal'));
+      expect(checks['llama_cpp'], containsPair('selected_gpu', 'MTL0'));
+      expect(checks['llama_cpp'], containsPair('gpu_usability', 'available'));
+      expect(checks['litert_lm'], containsPair('selected_backend', 'gpu'));
+      expect(checks['litert_lm'], containsPair('gpu_usability', 'unknown'));
+    },
+    skip: Abi.current() != Abi.macosArm64,
+  );
   test('doctor --check reports an admitted declared Mac artifact', () async {
     final result = await Process.run(Platform.resolvedExecutable, [
       'run',

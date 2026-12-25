@@ -56,7 +56,9 @@ ABI outcomes without exposing native output or local paths.
 It does not validate the production loader, GPU or inference. A failed direct
 file open can differ from an app's dependency resolution; follow the fixed hint
 and check the [scope](../platforms/diagnose-setup#isolated-native-check)
-before treating it as a backend failure.
+before treating it as a backend failure. For unexpected CPU selection, run
+`dart run llamadart:doctor --check --devices` to see device visibility and
+default backend selection.
 
 ### Build fails to fetch native runtimes
 
