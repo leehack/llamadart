@@ -123,7 +123,7 @@ base and scale. Version 3 also covers the RoPE scaling type and YaRN settings. T
 | Target or configuration | Cross-process support |
 | --- | --- |
 | Default native llama.cpp, local GGUF, both opt-ins, build identity available | Supported for text-only evaluation without projector or LoRA. |
-| Split GGUF or unreadable loaded model metadata | `LlamaUnsupportedException` during initialization. Import rechecks loaded metadata. Same-process caches with export disabled can use split GGUF. |
+| Split GGUF or unreadable loaded model metadata | `LlamaUnsupportedException` during initialization. Single-file GGUF accepts an absent `split.count`, 0 or 1. Import rechecks loaded metadata. Loading failures keep their ordinary runtime errors. Same-process caches with export disabled can use split GGUF. |
 | Older native runtime or non-git build with missing or empty identity | `LlamaUnsupportedException` during the initialization probe. |
 | Projector, load-time LoRA or live LoRA mutation | `LlamaUnsupportedException` before prompt-cache model or state-file access. |
 | Native or Web LiteRT-LM | `LlamaUnsupportedException` before allocation or file access. |

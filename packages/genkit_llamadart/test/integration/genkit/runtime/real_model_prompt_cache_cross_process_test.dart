@@ -2,6 +2,7 @@
 @Tags(['real-model', 'prompt-cache-model'])
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -146,7 +147,45 @@ void main() {
   }, timeout: const Timeout(Duration(minutes: 5)));
 
   test(
-    'split GGUF refuses export with both original and renamed first shards',
+    'native cache saves retry the quota after either disposal order',
+    () async {
+      if (Platform.environment['LLAMADART_RUN_PROMPT_CACHE_PROOF'] != '1') {
+        markTestSkipped('Set the prompt-cache proof flag.');
+        return;
+      }
+      final path = await resolveIntegrationModelPath();
+      if (path == null) return;
+      final observer = _Observer();
+      final pool = LlamaDartRuntimePool(
+        model: crossProcessModel(path),
+        enablePromptCache: true,
+        maxPromptCaches: 1,
+        observers: [observer],
+      );
+      addTearDown(pool.close);
+      final owner = await pool.open();
+      final original = await owner.cachePrompt(crossProcessPrompt);
+      final started = Completer<void>();
+      observer.onTextStart = started.complete;
+      observer.onTextEnd = original.dispose;
+      final generating = owner.generateFromCache(original, params: _sampling);
+      await started.future;
+      final queuedSave = owner.cachePrompt(_independentPrompt);
+      expect(await generating, isNotEmpty);
+      final replacement = await queuedSave;
+      expect(original.isDisposed, isTrue);
+      expect(owner.isClosed, isFalse);
+
+      final sameTick = owner.cachePrompt(crossProcessPrompt);
+      replacement.dispose();
+      expect((await sameTick).tokenCount, original.tokenCount);
+      expect(owner.isClosed, isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
+
+  test(
+    'split GGUF refuses export while merged GGUF with zero split count works',
     () async {
       final splitter = Platform.environment['LLAMADART_GGUF_SPLIT'];
       if (Platform.environment['LLAMADART_RUN_PROMPT_CACHE_PROOF'] != '1' ||
@@ -186,6 +225,18 @@ void main() {
       final second = File(shards[1].path);
       final firstBytes = await first.readAsBytes();
       final renamed = await first.copy('${directory.path}/renamed.gguf');
+      final merged = File('${directory.path}/merged.gguf');
+      final merge = await Process.run(splitter, [
+        '--merge',
+        first.path,
+        merged.path,
+      ]);
+      expect(
+        merge.exitCode,
+        0,
+        reason: 'The GGUF fixture must merge successfully.',
+      );
+      await _expectMergedSplitCountZero(merged);
       final unsupported = throwsA(
         isA<LlamaUnsupportedException>().having(
           (error) => error.toString(),
@@ -214,23 +265,68 @@ void main() {
       await expectLater(makePool(first.path, export: true).open(), unsupported);
       await expectLater(
         makePool(renamed.path, export: true).open(),
-        unsupported,
+        throwsA(
+          isA<LlamaStateException>().having(
+            (error) => error.toString(),
+            'redacted',
+            isNot(contains(directory.path)),
+          ),
+        ),
+      );
+      final mergedOwner = await makePool(merged.path, export: true).open();
+      final exported = await mergedOwner.cachePrompt(crossProcessPrompt);
+      final restored = await mergedOwner.importPromptCache(
+        exported.exportBytes(),
+        prompt: crossProcessPrompt,
+      );
+      expect(restored.tokenCount, cache.tokenCount);
+      expect(
+        await mergedOwner.generateFromCache(restored, params: _sampling),
+        isNotEmpty,
       );
     },
     timeout: const Timeout(Duration(minutes: 5)),
   );
 }
 
+Future<void> _expectMergedSplitCountZero(File merged) async {
+  final file = await merged.open();
+  try {
+    final metadata = await file.read(16 * 1024 * 1024);
+    const key = 'split.count';
+    final offset = latin1.decode(metadata).indexOf(key);
+    expect(offset, inInclusiveRange(8, metadata.length - key.length - 6));
+    final data = ByteData.sublistView(metadata);
+    expect(data.getUint64(offset - 8, Endian.little), key.length);
+    final field = offset + key.length;
+    expect(data.getUint32(field, Endian.little), 2); // GGUF_TYPE_UINT16
+    expect(data.getUint16(field + 4, Endian.little), 0);
+  } finally {
+    await file.close();
+  }
+}
+
 final class _Observer extends llama.LlamaEngineObserver {
   llama.LlamaOperationResult? last;
+  void Function()? onTextStart;
+  void Function()? onTextEnd;
+
   @override
-  llama.LlamaOperationObserver onStart(llama.LlamaOperation operation) =>
-      _Operation(this);
+  llama.LlamaOperationObserver onStart(llama.LlamaOperation operation) {
+    final text = operation is llama.LlamaTextCompletionOperation;
+    if (text) onTextStart?.call();
+    return _Operation(this, text ? onTextEnd : null);
+  }
 }
 
 final class _Operation extends llama.LlamaOperationObserver {
-  _Operation(this.owner);
+  _Operation(this.owner, this.onComplete);
   final _Observer owner;
+  final void Function()? onComplete;
+
   @override
-  void onEnd(llama.LlamaOperationResult result) => owner.last = result;
+  void onEnd(llama.LlamaOperationResult result) {
+    owner.last = result;
+    onComplete?.call();
+  }
 }

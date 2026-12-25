@@ -57,10 +57,11 @@ shared registry and does not populate or consume owner caches.
 Set both `enablePromptCache: true` and `enablePromptCacheExport: true` on the
 pools that write and read the cache. Export can run after the creating owner
 closes, as long as the handle and its pool are still live. Export-enabled
-owners require a single-file GGUF with readable loaded metadata. A
-`split.count` greater than one or unreadable metadata raises
-`LlamaUnsupportedException` before the owner opens. Same-process caches can
-still use split GGUF models with export disabled.
+owners require a single-file GGUF with readable loaded metadata. An absent
+`split.count`, 0 or 1 identifies a single file. Split models or unreadable
+metadata raise `LlamaUnsupportedException` during open. Model load failures
+keep their ordinary runtime errors. Same-process caches can use split GGUF
+models with export disabled.
 
 ```dart
 import 'dart:typed_data';
@@ -118,9 +119,10 @@ termination can leave temporary files; the application controls its
 process/temp-storage policy and encryption requirements.
 
 `maxPromptCaches` counts retained handles, in-progress saves and pending
-imports. Save and import reserve slots at submission. Import checks the input
-size before copying. Each snapshot is bounded by `maxPromptCacheBytes` plus
-1 MiB. The byte budget `maxPromptCacheBytes` also bounds retained native
+imports. Saves reserve a slot at submission if available and retry when they
+run if the limit was full. Imports reserve a slot and check the input size
+before copying at submission. Each snapshot is bounded by
+`maxPromptCacheBytes` plus 1 MiB. The byte budget also bounds retained native
 state across the pool. It excludes native context allocations, temporary files
 and references held by an active operation after a
 handle is disposed. The state-file size is checked before reading it into memory;

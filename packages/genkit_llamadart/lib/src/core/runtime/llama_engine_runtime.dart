@@ -96,7 +96,7 @@ class LlamaEngineRuntime
     }
     final splitCount = metadata['split.count'];
     if ((metadata['general.architecture'] ?? '').trim().isEmpty ||
-        (splitCount != null && int.tryParse(splitCount, radix: 10) != 1)) {
+        (splitCount != null && splitCount != '0' && splitCount != '1')) {
       throw llama.LlamaUnsupportedException(
         'Prompt cache export requires a single-file GGUF with readable metadata.',
       );

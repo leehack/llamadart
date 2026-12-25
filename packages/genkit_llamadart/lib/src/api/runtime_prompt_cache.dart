@@ -77,8 +77,9 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
   ///
   /// Requires [LlamaDartRuntimePool.enablePromptCache], the default native
   /// runtime, state/scoring support, immutable GGUF bytes and no projector/LoRA.
-  /// Reserves a cache slot at submission. Fresh probes precede temporary file
-  /// access. A handle is published only after successful evaluation, native save,
+  /// Reserves a cache slot at submission if available, or retries when the save
+  /// runs. Fresh probes precede temporary file access. A handle is published
+  /// only after successful evaluation, native save,
   /// bounded read and cleanup. Cancellation/failure publishes no handle and
   /// closes the uncertain owner. Temporary files are deleted before return.
   Future<LlamaDartPromptCache> cachePrompt(
@@ -92,12 +93,6 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
     if (admissionError != null) return Future.error(admissionError);
     if (cancellation?.isCancelled ?? false) return Future.error(_cancelled());
     final reservation = _reservePromptCache();
-    if (reservation == null) {
-      return _run((_) async {
-        _promptCacheRuntime();
-        throw _promptCacheQuota();
-      }, cancellation: cancellation);
-    }
     return _runPromptCache(prompt, reservation, (runtime) async {
       await _verifyPromptModel();
       final stateIdentity = _stateIdentity == null
@@ -203,7 +198,7 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
 
   Future<LlamaDartPromptCache> _runPromptCache(
     String prompt,
-    _PromptCacheReservation reservation,
+    _PromptCacheReservation? reservation,
     Future<
       ({List<int> tokens, List<int> bytes, llama.LlamaStateIdentity? identity})
     >
@@ -211,11 +206,17 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
     prepare, {
     genkit.CancellationToken? cancellation,
   }) {
-    final stopQueuedCancellation = cancellation?.onCancel(reservation.release);
+    final stopQueuedCancellation = reservation == null
+        ? null
+        : cancellation?.onCancel(reservation.release);
+    var activeReservation = reservation;
     LlamaDartPromptCache? published;
     return _run((_) async {
           stopQueuedCancellation?.call();
-          final saved = await prepare(_promptCacheRuntime());
+          final runtime = _promptCacheRuntime();
+          final slot = activeReservation ??= _reservePromptCache();
+          if (slot == null) throw _promptCacheQuota();
+          final saved = await prepare(runtime);
           _checkCancellation(cancellation);
           final size = saved.bytes.length;
           _checkPromptCacheByteBudget(size);
@@ -227,7 +228,7 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
             saved.tokens,
             saved.bytes,
           );
-          reservation.release();
+          slot.release();
           _pool._promptCaches.add(cache);
           _pool._promptCacheBytes += size;
           published = cache;
@@ -243,7 +244,7 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
         )
         .whenComplete(() {
           stopQueuedCancellation?.call();
-          reservation.release();
+          activeReservation?.release();
         });
   }
 

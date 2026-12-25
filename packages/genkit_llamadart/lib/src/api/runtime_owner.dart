@@ -137,10 +137,10 @@ final class LlamaDartRuntimePool {
 
   /// Enables byte export and import and requires [enablePromptCache].
   ///
-  /// Requires a single-file GGUF with readable metadata and a native runtime
-  /// that reports its build identity. Exports contain prompt
-  /// token IDs and model state that can reveal the prompt. Import only data
-  /// your application stored and protected.
+  /// Requires a single-file GGUF with readable metadata (`split.count` absent,
+  /// 0 or 1) and a native runtime that reports its build identity. Exports
+  /// contain token IDs and model state that can reveal the prompt. Import only
+  /// data your application stored and protected.
   final bool enablePromptCacheExport;
 
   /// Maximum retained/in-progress prompt cache handles in this pool.
@@ -201,22 +201,9 @@ final class LlamaDartRuntimePool {
         (_) async {
           if (enablePromptCache) {
             _checkPromptCacheConfiguration();
+            owner._modelIdentity = await promptModelIdentity(_model.modelPath);
           }
-          try {
-            if (enablePromptCache) {
-              owner._modelIdentity = await promptModelIdentity(
-                _model.modelPath,
-              );
-            }
-            await runtime.initialize(_model);
-          } catch (_) {
-            if (enablePromptCacheExport) {
-              throw llama.LlamaUnsupportedException(
-                'Cannot verify the loaded GGUF metadata for prompt cache export.',
-              );
-            }
-            rethrow;
-          }
+          await runtime.initialize(_model);
           final exportRuntime = enablePromptCacheExport
               ? owner._promptCacheRuntime()
               : null;

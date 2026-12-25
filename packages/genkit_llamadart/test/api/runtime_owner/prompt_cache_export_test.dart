@@ -109,9 +109,9 @@ void main() {
   );
 
   test(
-    'accepts single-file metadata with absent or unit split count',
+    'accepts single-file metadata with absent, zero or unit split count',
     () async {
-      for (final count in [null, '1']) {
+      for (final count in [null, '0', '1']) {
         final owner = await pool(
           create: () {
             final engine = _Engine();
@@ -129,7 +129,6 @@ void main() {
       (engine) => engine.metadataError = StateError('/SECRET metadata error'),
       (engine) => engine.metadata.clear(),
       (engine) => engine.metadata['split.count'] = 'unknown',
-      (engine) => engine.loadError = StateError('/SECRET load error'),
     ]) {
       await expectLater(
         pool(
@@ -144,6 +143,113 @@ void main() {
       expect(engines.last.disposed, isTrue);
     }
   });
+
+  test(
+    'rejects malformed split counts even with readable GGUF metadata',
+    () async {
+      for (final count in [
+        '',
+        '-1',
+        '-0',
+        '+1',
+        '0x1',
+        '1.0',
+        '[1]',
+        '01',
+        '65537',
+        '2',
+      ]) {
+        await expectLater(
+          pool(create: () => _Engine()..metadata['split.count'] = count).open(),
+          _unsupported,
+          reason: 'split.count=$count',
+        );
+        expect(engines.last.disposed, isTrue);
+      }
+    },
+  );
+
+  test(
+    'missing export model keeps the ordinary load error and disposes',
+    () async {
+      final missing = '${model.parent.path}/SECRET-missing.gguf';
+      final target = pool(path: missing);
+      await expectLater(target.open(), _stateError);
+      expect(engines.last.disposed, isTrue);
+      expect(engines.last.metadataCalls, 0);
+    },
+  );
+
+  test(
+    'export engine load failure keeps the ordinary load error and disposes',
+    () async {
+      final target = pool(
+        create: () => _Engine()
+          ..loadError = llama.LlamaModelException('/SECRET allocation failure'),
+      );
+      await expectLater(target.open(), _stateError);
+      expect(engines.last.disposed, isTrue);
+      expect(engines.last.metadataCalls, 0);
+    },
+  );
+
+  test(
+    'save retries a full quota after the active cached generation ends',
+    () async {
+      final owner = await pool(export: false, maxCaches: 1).open();
+      final old = await owner.cachePrompt(_prompt);
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      engines.last
+        ..generationGate = gate.future
+        ..onGenerationStart = started.complete
+        ..onGenerationEnd = old.dispose;
+      final running = owner.generateFromCache(old);
+      await started.future;
+      final saving = owner.cachePrompt('new prefix');
+      gate.complete();
+      expect(await saving, isA<LlamaDartPromptCache>());
+      expect(await running, 'generated');
+      expect(old.isDisposed, isTrue);
+      expect(owner.isClosed, isFalse);
+    },
+  );
+
+  test(
+    'save retries a full quota when the old cache is disposed in the same tick',
+    () async {
+      final owner = await pool(export: false, maxCaches: 1).open();
+      final old = await owner.cachePrompt(_prompt);
+      final saving = owner.cachePrompt('new prefix');
+      old.dispose();
+      expect(await saving, isA<LlamaDartPromptCache>());
+      expect(owner.isClosed, isFalse);
+    },
+  );
+
+  test(
+    'queued save with a still-full quota closes the owner with a state error',
+    () async {
+      final owner = await pool(export: false, maxCaches: 1).open();
+      final retained = await owner.cachePrompt(_prompt);
+      await expectLater(owner.cachePrompt('new prefix'), _stateError);
+      expect(owner.isClosed, isTrue);
+      expect(retained.isDisposed, isFalse);
+    },
+  );
+
+  test(
+    'live handles fill the quota after successful cache publication',
+    () async {
+      final owner = await pool(maxCaches: 2).open();
+      final first = await owner.cachePrompt(_prompt);
+      final second = await owner.cachePrompt('second prefix');
+      expect(first.isDisposed, isFalse);
+      expect(second.isDisposed, isFalse);
+      await expectLater(owner.cachePrompt('third prefix'), _stateError);
+      expect(owner.isClosed, isTrue);
+    },
+  );
 
   test('rechecks loaded split metadata on import', () async {
     final bytes = await capture();
@@ -631,6 +737,8 @@ class _Engine implements llama.LlamaEngine {
   int generationCancels = 0;
   bool disposed = false;
   Future<void>? generationGate;
+  void Function()? onGenerationStart;
+  void Function()? onGenerationEnd;
   Future<void> Function()? checkingIdentity;
   Future<void> Function()? tokenizing;
 
@@ -719,8 +827,10 @@ class _Engine implements llama.LlamaEngine {
     llama.GenerationParams? params,
     List<llama.LlamaContentPart>? parts,
   }) async* {
+    onGenerationStart?.call();
     await generationGate;
     yield 'generated';
+    onGenerationEnd?.call();
   }
 
   @override
