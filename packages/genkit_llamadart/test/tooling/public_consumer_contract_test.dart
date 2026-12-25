@@ -11,8 +11,15 @@ const _consumers = <String, String>{
   'public': r'''
 import 'package:genkit_llamadart/genkit_llamadart.dart' as api;
 
+Future<api.LlamaDartPromptCache> transferCache(
+    api.LlamaDartPromptCache cache, api.LlamaDartRuntimeOwner owner, String prompt) =>
+    api.LlamaDartRuntimePromptCache(owner).importPromptCache(cache.exportBytes(), prompt: prompt);
+
 void main() {
   const definition = api.LlamaModelDefinition(name: 'chat', modelPath: 'fixture.gguf');
+  final pool = api.LlamaDartRuntimePool(
+    model: definition, enablePromptCache: true, enablePromptCacheExport: true);
+  if (!pool.enablePromptCacheExport) throw StateError('Export opt-in was lost.');
   const generation = api.LlamaDartGenerationConfig(maxTokens: 7);
   const embedding = api.LlamaDartEmbedConfig(normalize: false);
   final handle = api.llamaDart(models: [definition]);

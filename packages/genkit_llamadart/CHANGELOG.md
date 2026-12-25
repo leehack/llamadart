@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Add opt-in cross-process raw-prompt cache export and import for compatible native llama.cpp owners.
 - Support llamadart 0.37.x in the adapter and its DartPad example.
 - With llamadart 0.37, Genkit image generation accepts three more native samplers and two more schedulers on compatible models.
 - With llamadart 0.37, LiteRT-LM Web turns with no output and zero processed tokens fail with Genkit status `UNKNOWN`. See the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).

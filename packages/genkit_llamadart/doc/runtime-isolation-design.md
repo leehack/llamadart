@@ -5,11 +5,10 @@ and [#46](https://github.com/leehack/genkit-llamadart/issues/46).
 [Dedicated native owners](runtime-owners.md) now provide bounded raw generation,
 scoring, cancellation and cleanup. Live ordinary LoRA updates also use these owners, with
 [a pinned native pair qualification](live-lora-qualification.md). The bounded
-first slice for #36 is now an opt-in [same-process raw-prompt cache](prompt-caches.md),
-with same-pool identity, bounded in-memory handles and no exported state files.
-The planned cross-process contract for
-[llamadart #1211](https://github.com/leehack/llamadart/issues/1211) extends that
-cache to dedicated owners in separate processes. General chat checkpoints and
+first slice for #36 is the opt-in [raw-prompt cache](prompt-caches.md) with
+bounded, same-pool handles. A second opt-in for
+[llamadart #1211](https://github.com/leehack/llamadart/issues/1211) exports
+versioned bytes and imports them into compatible owners in other processes. General chat checkpoints and
 sampler/RNG continuation remain deferred.
 Applications can already configure load-time adapters through
 `ModelParams.loras`; shared plugin runtimes expose no live adapter mutation.
@@ -119,15 +118,16 @@ configuration digest. Native build identity requires a non-empty
 identifies the build and its backend set. The selected device is excluded.
 The `llamadart-state-context/2` digest covers KV types, flash attention mode,
 sequence capacity, unified KV, full sliding-window attention and RoPE frequency
-base and scale. The envelope separately binds the immutable GGUF by SHA-256.
+base and scale. Version 3 also covers the RoPE scaling type and YaRN settings. The envelope separately binds the immutable GGUF by SHA-256.
 
-| Target or configuration | Planned cross-process support |
+| Target or configuration | Cross-process support |
 | --- | --- |
 | Default native llama.cpp, local GGUF, both opt-ins, build identity available | Supported for text-only evaluation without projector or LoRA. |
+| Split GGUF or unreadable loaded model metadata | `LlamaUnsupportedException` during initialization. Single-file GGUF accepts an absent `split.count`, 0 or 1. Import rechecks loaded metadata. Loading failures keep their ordinary runtime errors. Same-process caches with export disabled can use split GGUF. |
 | Older native runtime or non-git build with missing or empty identity | `LlamaUnsupportedException` during the initialization probe. |
 | Projector, load-time LoRA or live LoRA mutation | `LlamaUnsupportedException` before prompt-cache model or state-file access. |
 | Native or Web LiteRT-LM | `LlamaUnsupportedException` before allocation or file access. |
-| WebGPU | `LlamaUnsupportedException` before allocation or file access. Core bridge state methods from v0.1.15 use ephemeral WASMFS paths and expose no compatible state identity. |
+| WebGPU | `LlamaUnsupportedException` before allocation or file access. Core 0.37.0 with bridge v0.1.103 or later exposes state identity and bytes. Model content identity and independent WebGPU owners remain unqualified. |
 | Custom runtime factory | `LlamaUnsupportedException` before initialization or file access. |
 | Export disabled | `LlamaUnsupportedException` from export or import. |
 
@@ -154,12 +154,13 @@ the supplied prompt. Empty bytes or an empty prompt raise `ArgumentError`
 before queueing, leaving the owner usable. Accepted work runs in the owner's
 serialized, cancellable queue.
 
-1. Check the opt-ins and supported runtime configuration. Reserve a handle slot
-   against `maxPromptCaches`, counting live and pending handles, and release
-   the pending reservation on every exit.
-2. Reject inputs larger than `maxPromptCacheBytes` plus 1 MiB before copying.
-   Snapshot the bytes, decode and validate the envelope, and check the raw state
-   size against the remaining pool byte budget.
+1. Before queueing, check the opt-ins, owner and queue admission, then bound
+   the input by `maxPromptCacheBytes` plus 1 MiB. Reserve a slot against
+   `maxPromptCaches` before copying the caller's bytes. Release the snapshot and
+   reservation on exit, or immediately if cancellation arrives while still queued.
+2. In the queue, check the runtime configuration. Decode and validate the
+   envelope, including the native session header and embedded token IDs, and
+   check the state size against the remaining pool byte budget.
 3. Match the current state identity and verify that the owner's configured
    model still matches the immutable GGUF SHA-256 in the envelope.
 4. Re-tokenize the prompt with `addSpecial: true`, the same policy as
@@ -200,8 +201,10 @@ digits), `runtimeBuild` and `contextConfigDigest` (non-empty strings),
 `sessionFormatVersion` and `contextSize` (positive integers), and
 `tokenCount` (a positive integer smaller than `contextSize`). The 1 MiB
 allowance bounds envelope overhead beyond the pool's state-byte limit. The
-envelope omits raw prompt text. Its digest detects corruption. Applications
-authorize the provenance and access to stored envelopes.
+envelope contains unencrypted prompt token IDs and model state that can reveal
+the prompt. Its digest detects accidental corruption. Import only bytes your
+own app stored and protected. Native state loading is not hardened against
+hostile data; applications own provenance, access and authenticated storage.
 
 ### Native lifecycle and qualification
 
@@ -215,11 +218,10 @@ Closing owners and pools drains accepted work and awaits disposal. Hosts
 must stop and join workers and shut down Dart isolates before calling C
 `exit()`.
 
-Qualify export from a separate process and import on a fresh owner using the
-same pinned model and runtime with fixed single-token batching. Show restored
-prefix reuse and greedy parity against fresh evaluation, plus rejection of
-corrupt, incompatible and over-budget envelopes and isolation from an
-interleaved owner. Document the measured result when the API ships.
+The macOS arm64 CPU [cross-process proof](prompt-caches.md#qualified-behavior)
+restored 11 of 12 prompt tokens and matched fresh greedy output at batch 1.
+It checks corrupt, incompatible and over-budget envelopes and interleaves an
+independent owner.
 
 ## Live adapter changes
 

@@ -19,6 +19,7 @@ void main() {
           throw StateError('must not allocate');
         },
         enablePromptCache: true,
+        enablePromptCacheExport: true,
       );
       await expectLater(pool.open(), throwsA(isA<LlamaUnsupportedException>()));
       expect(allocations, 0);
