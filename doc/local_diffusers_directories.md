@@ -1,8 +1,9 @@
 # Local Diffusers directories
 
 `ImageGenerationModel.localDiffusersDirectory` loads SD 1.x, SD 2.x,
-SDXS 512-DS and SDXL Base text-to-image models on macOS arm64 CPU and Metal. SD 1.x, SD 2.x and
-SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
+SDXS 512-DS and SDXL Base text-to-image models. The platform gate admits
+macOS arm64 (CPU, Metal), Linux x64 and Windows x64 (CPU, Vulkan).
+SD 1.x, SD 2.x and SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
 SDXL Base requires v0.5.0-3 or later. See the
 [consumer guide](../website/docs/guides/image-generation-advanced.md#local-diffusers-directories)
 for the public API. Keep the source directory immutable until disposal.
@@ -11,6 +12,27 @@ compatibility, and immediately before passing the directory to the runtime it
 rechecks its layout and the size and timestamps of each required file. A small
 window remains between this check and native load. Supply
 trusted per-file SHA-256 digests to detect substitutions with the same layout.
+On Windows, plain drive paths and UNC shares are accepted when Dart can resolve
+their canonical names. A mapped or substituted drive can resolve to its
+underlying location. Use standard paths without Win32 device or extended-length
+prefixes. Keep the resolved root and its required file paths within 259 UTF-16
+code units because the native loader uses ordinary Win32 paths. An SMB share
+must permit the canonical name lookup along its path. Use a subdirectory
+of the share for the model. NTFS junctions at the
+root or a required component are refused like symbolic links.
+Dart reports the creation time as `FileStat.changed` on Windows. A same-size
+rewrite with a restored modification time can evade the metadata recheck.
+Keep the source immutable and use trusted digests to verify its initial contents.
+
+| Host | Backends | Real-model qualification |
+| --- | --- | --- |
+| macOS arm64 | CPU, Metal | See the measured cases below. |
+| Linux x64 | CPU, Vulkan | Pending hardware qualification. |
+| Windows x64 | CPU, Vulkan | Pending hardware qualification. |
+
+Linux arm64, Windows arm64, macOS x64, Android, iOS and Web are refused
+before filesystem inspection.
+
 The preflight totals the canonical weight files and excludes the index and ignored
 siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
 expansion using the same rules as individual files.
@@ -76,7 +98,7 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
   --model-path "$sd_turbo"
 ```
 
-The scenario compares Dart RGB with direct C on CPU and Metal and writes
+The scenario compares Dart RGB with direct C on CPU and the host GPU backend and writes
 image and numeric evidence under `build/image-local-diffusers-sd2`. The
 two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
 checks image quality by visual inspection.
@@ -157,7 +179,7 @@ Use the canonical files from
 [Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
 The scenario verifies all six SHA-256 digests and compares public Dart RGB
 with direct C at 512×512 and two steps on CPU and at 1024×1024 and 20 steps on
-Metal. It writes evidence
+the host GPU backend. It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
@@ -182,7 +204,9 @@ canonical weights. Place the EMA checkpoint beside the SD 1.5 index. Use
 `hf download --local-dir` to get regular files. Symlinked cache snapshots
 are refused. Use the digest
 map in `example/basic_app/test/local_diffusers_e2e_test.dart` to verify inputs.
-Unpack the verified native archive into a scratch directory. Point
+Unpack the verified native archive into a scratch directory. On Linux and
+Windows the scenario builds its direct-C references into the supplied references
+directory. On macOS generate them with the commands below. Point
 `runtime` to the extracted root, `references` to a writable scratch directory,
 `models` to the two-model parent, and `gguf` to the SDXS Q8_0 control.
 
@@ -248,4 +272,5 @@ load. Its `lambda_min_clipped: -Infinity` inference setting is accepted.
 
 The scenario writes RGB, PNG, load and generation timings, and comparison
 receipts under `build/image-local-diffusers`. The receipts include the machine
-load average. Use `--backend cpu` or `--backend metal` to run a single backend.
+load average. Use `--backend cpu`, `--backend metal` on macOS, or `--backend vulkan` on
+Linux and Windows to run a single backend.

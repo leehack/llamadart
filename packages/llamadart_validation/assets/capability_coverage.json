@@ -1078,7 +1078,7 @@
       "exemption": {
         "id": "image-local-diffusers",
         "issue": "https://github.com/leehack/llamadart/issues/1219",
-        "reason": "The local scenario compares SD 1.5 and SDXS 512-DS with independent native and single-file controls on macOS arm64 CPU and Metal. The image-local-diffusers-sd2 scenario covers both SD 2.x prediction modes with direct-C comparisons on the same backends. The image-local-diffusers-sdxl scenario adds SDXL Base parity with direct C on macOS arm64 CPU and Metal at the v0.5.0-3 floor. The maintained refusal suite checks path, layout, tensor, backend and capability boundaries. A dedicated versioned validation-pack profile and other platforms and families remain open in #1219."
+        "reason": "The local scenario compares SD 1.5 and SDXS 512-DS with independent native and single-file controls on macOS arm64 CPU and Metal. The image-local-diffusers-sd2 scenario covers both SD 2.x prediction modes with direct-C comparisons on the same backends. The image-local-diffusers-sdxl scenario adds SDXL Base parity with direct C on macOS arm64 CPU and Metal at the v0.5.0-3 floor. The maintained suites check path, layout, tensor, backend and capability boundaries, including admission on Linux x64 and Windows x64 CPU/Vulkan. The three scenarios run on those hosts with real-model qualification pending. A dedicated versioned validation-pack profile and other platforms and families remain open in #1219."
       }
     },
     {

@@ -82,11 +82,17 @@ LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures,
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
 [Local Diffusers directories](../guides/image-generation-advanced#local-diffusers-directories)
-support SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image on macOS arm64
-CPU and Metal with canonical unsharded Safetensors weights, the native beta
-schedule and 49,408 rows per CLIP token table. SD 2.x accepts epsilon or
-v-prediction. SDXL Base requires
+admit SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image with canonical
+unsharded Safetensors weights, the native beta schedule and 49,408 rows per
+CLIP token table. SD 2.x accepts epsilon or v-prediction. SDXL Base requires
 stable-diffusion-native v0.5.0-3 or later.
+
+| Host | Backends | Real-model qualification |
+| --- | --- | --- |
+| macOS arm64 | CPU, Metal | Verified for the listed model families. |
+| Linux x64 | CPU, Vulkan | Pending. |
+| Windows x64 | CPU, Vulkan | Pending. |
+
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
 Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.

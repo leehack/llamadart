@@ -553,6 +553,291 @@ void main() {
     });
   });
 
+  group('desktop x64 Diffusers directories', () {
+    for (final platform in ['linux', 'windows']) {
+      for (final (device, backend) in [
+        (ComputeDevice.cpu, 'CPU'),
+        (ComputeDevice.gpu, 'Vulkan0'),
+      ]) {
+        for (final (family, prediction) in [
+          ('SD 1.x', null),
+          ('SDXS (512-DS)', null),
+          ('SD 2.x', 'epsilon'),
+          ('SD 2.x', 'v_prediction'),
+          ('SDXL', null),
+        ]) {
+          test(
+            'loads $family ${prediction ?? ''} on $platform $backend',
+            () async {
+              driver
+                ..operatingSystemOverride = platform
+                ..isLinuxX64 = platform == 'linux'
+                ..isWindowsX64 = platform == 'windows'
+                ..runtimeCommit = 'da52b0f'
+                ..sdxlReleaseTag = 'v0.5.0-3'
+                ..devices =
+                    'CPU\tRecording runtime\nVulkan0\tRecording Vulkan\n';
+              if (prediction != null) {
+                await writeSd2DiffusersFixture(
+                  directory,
+                  predictionType: prediction,
+                );
+              } else if (family == 'SDXL') {
+                await writeSdxlDiffusersFixture(directory);
+              } else {
+                await writeDiffusersFixture(
+                  directory,
+                  tiny: family.startsWith('SDXS'),
+                );
+              }
+              runtime
+                ..modelVersion = family
+                ..loadsFp8AsF16OnMetal = true;
+              final model = ImageGenerationModel.localDiffusersDirectory(
+                directory.path,
+              );
+              final engine = await ImageGenerationEngine.load(
+                model,
+                params: ImageModelParams(device: device),
+              );
+              engines.add(engine);
+              final caps = await engine.capabilities;
+              expect(caps.backendName, backend);
+              expect(caps.supportsLocalDiffusersDirectories, isTrue);
+              expect(caps.supportsImageEditing, isFalse);
+              expect(caps.supportsHiresFix, isFalse);
+              expect(caps.supportsControlNet, isFalse);
+              expect(caps.supportsSamplingPreviews, isFalse);
+              expect(runtime.loadedFiles, {
+                'model': await directory.resolveSymbolicLinks(),
+              });
+              await runtime.flush();
+              if (prediction != null) {
+                expect(
+                  runtime.calls('worker'),
+                  contains(
+                    'context prediction ${prediction == 'epsilon' ? 'eps' : 'v'}',
+                  ),
+                );
+              }
+
+              const requests = [
+                TiledImageGenerationRequest(
+                  prompt: 'tiles',
+                  vaeTiling: ImageVaeTiling(),
+                ),
+                SeamlessImageGenerationRequest(
+                  prompt: 'seams',
+                  circularX: true,
+                ),
+                HiresFixImageGenerationRequest(
+                  prompt: 'hires',
+                  hiresFix: ImageHiresFix.scale(2),
+                ),
+                PreviewImageGenerationRequest(prompt: 'preview'),
+              ];
+              for (final request in requests) {
+                await expectLater(
+                  engine.generate(request),
+                  throwsA(isA<LlamaUnsupportedException>()),
+                );
+              }
+              final image = ImageEditingPixels.rgb(
+                width: 64,
+                height: 64,
+                pixels: Uint8List(64 * 64 * 3),
+              );
+              for (final request in [
+                ImageEditingRequest(prompt: 'edit', initialImage: image),
+                ReferenceImageEditingRequest(
+                  prompt: 'reference',
+                  recipe: ImageReferenceEditingRecipe.fluxKontext,
+                  references: [image],
+                ),
+                ControlNetImageGenerationRequest(
+                  prompt: 'control',
+                  control: ImageControlNetCondition(image: image),
+                ),
+              ]) {
+                await expectLater(
+                  engine.generate(request),
+                  throwsA(isA<LlamaUnsupportedException>()),
+                );
+              }
+              await expectLater(
+                engine.generate(
+                  const LoraImageGenerationRequest(
+                    prompt: 'adapter',
+                    loras: [ImageLoraWeight('adapter', 1)],
+                  ),
+                ),
+                throwsA(isA<LlamaImageGenerationException>()),
+              );
+            },
+          );
+        }
+      }
+    }
+
+    for (final (platform, device, canFit) in [
+      ('linux', ComputeDevice.cpu, false),
+      ('linux', ComputeDevice.gpu, false),
+      ('linux', ComputeDevice.gpu, true),
+      ('windows', ComputeDevice.gpu, true),
+    ]) {
+      test(
+        '$platform ${device.name} memory preflight (loads: $canFit)',
+        () async {
+          await writeDiffusersFixture(directory);
+          runtime
+            ..modelVersion = 'SD 1.x'
+            ..loadsFp8AsF16OnMetal = true;
+          final weightBytes = [
+            for (final name in diffusersWeights)
+              await diffusersFile(directory, name).length(),
+          ].reduce((a, b) => a + b);
+          final required = estimateImageGenerationMemoryBytes(weightBytes);
+          final gpuBytes = required - weightBytes;
+          const hostSource = 'MemAvailable in /proc/meminfo';
+          final hostBudget = platform == 'linux'
+              ? (
+                  bytes: canFit ? weightBytes : weightBytes - 1,
+                  source: hostSource,
+                )
+              : null;
+          driver
+            ..operatingSystemOverride = platform
+            ..isLinuxX64 = platform == 'linux'
+            ..isWindowsX64 = platform == 'windows'
+            ..runtimeCommit = 'da52b0f'
+            ..devices = 'CPU\tHost\nVulkan0\tNVIDIA L4\n'
+            ..memoryBudget = device == ComputeDevice.cpu
+                ? (bytes: required - 1, source: hostSource)
+                : hostBudget
+            ..gpuMemory = [
+              (
+                name: 'Vulkan0 (NVIDIA L4)',
+                totalBytes: gpuBytes + 1,
+                freeBytes: gpuBytes,
+                integrated: false,
+              ),
+            ];
+          final logs = <LlamaLogRecord>[];
+          final logger = LlamaLogger.instance;
+          final level = logger.level;
+          logger
+            ..setLevel(LlamaLogLevel.warn)
+            ..setHandler(logs.add);
+          addTearDown(() {
+            logger
+              ..setLevel(level)
+              ..setHandler(null);
+          });
+          final loading = ImageGenerationEngine.load(
+            ImageGenerationModel.localDiffusersDirectory(directory.path),
+            params: ImageModelParams(device: device),
+          );
+          if (canFit) {
+            engines.add(await loading);
+            expect(driver.starts, 1);
+            expect(
+              logs.map((record) => record.message),
+              contains(
+                allOf(
+                  contains('Vulkan0'),
+                  contains(
+                    'Automatic fit can stream weights from system memory',
+                  ),
+                ),
+              ),
+            );
+          } else {
+            await expectLater(
+              loading,
+              throwsA(
+                isA<LlamaImageMemoryException>()
+                    .having(
+                      (error) => error.requiredBytes,
+                      'resident requirement',
+                      required,
+                    )
+                    .having(
+                      (error) => error.availableBytes,
+                      'limit',
+                      required - 1,
+                    )
+                    .having(
+                      (error) => error.source,
+                      'source',
+                      contains(hostSource),
+                    ),
+              ),
+            );
+            expect(driver.starts, 0);
+          }
+        },
+      );
+    }
+
+    for (final (platform, diagnostic) in [
+      ('linux', 'Linux arm64'),
+      ('windows', 'Windows arm64'),
+      ('macos', 'macOS x64'),
+      ('android', 'Android'),
+      ('ios', 'iOS'),
+    ]) {
+      test('refuses $diagnostic before the runtime probe', () async {
+        driver
+          ..operatingSystemOverride = platform
+          ..macosX64 = platform == 'macos';
+        await expectLater(
+          load(ImageGenerationModel.localDiffusersDirectory('missing/private')),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'host',
+              contains(diagnostic),
+            ),
+          ),
+        );
+        expect(driver.probes, 0);
+        expect(driver.starts, 0);
+      });
+    }
+
+    for (final platform in ['linux', 'windows', 'macos']) {
+      final otherGpu = platform == 'macos' ? 'Vulkan0' : 'MTL0';
+      for (final backend in [otherGpu, 'CUDA0', 'OpenCL0', 'BLAS']) {
+        test('refuses $backend on $platform before file access', () async {
+          driver
+            ..operatingSystemOverride = platform
+            ..isLinuxX64 = platform == 'linux'
+            ..isWindowsX64 = platform == 'windows'
+            ..runtimeCommit = 'da52b0f'
+            ..devices = '$backend\tRecording backend\n';
+          await expectLater(
+            ImageGenerationEngine.load(
+              ImageGenerationModel.localDiffusersDirectory('missing/private'),
+              params: ImageModelParams(
+                device: backend == 'BLAS'
+                    ? ComputeDevice.gpu
+                    : ComputeDevice.auto,
+              ),
+            ),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'backend',
+                contains(backend),
+              ),
+            ),
+          );
+          expect(driver.starts, 0);
+        });
+      }
+    }
+  });
+
   group('local Diffusers guards', () {
     late ImageGenerationModel model;
 
@@ -730,7 +1015,6 @@ void main() {
           'missing/private',
         );
         for (final (platform, intel, commit, api, diagnostic) in [
-          ('linux', false, 'da52b0f', true, 'linux'),
           ('macos', true, 'da52b0f', true, 'macOS x64'),
           ('macos', false, 'be48649', true, 'macOS arm64 CPU or Metal'),
           ('macos', false, 'da52b0f', false, 'macOS arm64 CPU or Metal'),
@@ -889,6 +1173,7 @@ final class _RecordingDriver
 
   final FakeStableDiffusionRuntime runtime;
   int starts = 0;
+  int probes = 0;
   String? operatingSystemOverride;
   String runtimeCommit = 'fixture';
   bool macosX64 = false;
@@ -897,6 +1182,7 @@ final class _RecordingDriver
   bool loadsFp8AsF16OnMetal = true;
   String devices = 'CPU\tRecording runtime\n';
   ImageGenerationMemoryBudget? memoryBudget;
+  List<StableDiffusionGpuMemory>? gpuMemory;
   void Function()? onStart;
 
   @override
@@ -907,23 +1193,28 @@ final class _RecordingDriver
   bool get isMacosX64 => macosX64;
 
   @override
-  bool get isLinuxX64 => false;
+  bool isLinuxX64 = false;
 
   @override
-  Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
-      StableDiffusionRuntimeStatus.available(
-        version: 'recording-runtime',
-        commit: runtimeCommit,
-        supportsUpscalerV1: hasUpscalerApi,
-        supportsSdxlDiffusersV1:
-            sdxlReleaseTag != null &&
-            resolveFakeStableDiffusionExports(
-              (_) => Pointer.fromAddress(0x1000),
-              releaseTag: sdxlReleaseTag,
-            )!.supportsSdxlDiffusersV1,
-        loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
-        devices: parseStableDiffusionDeviceList(devices),
-      );
+  bool isWindowsX64 = false;
+
+  @override
+  Future<StableDiffusionRuntimeStatus> probeInBackground() async {
+    probes++;
+    return StableDiffusionRuntimeStatus.available(
+      version: 'recording-runtime',
+      commit: runtimeCommit,
+      supportsUpscalerV1: hasUpscalerApi,
+      supportsSdxlDiffusersV1:
+          sdxlReleaseTag != null &&
+          resolveFakeStableDiffusionExports(
+            (_) => Pointer.fromAddress(0x1000),
+            releaseTag: sdxlReleaseTag,
+          )!.supportsSdxlDiffusersV1,
+      loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
+      devices: parseStableDiffusionDeviceList(devices),
+    );
+  }
 
   @override
   int? fileSize(String path) => stableDiffusionFileSize(path);
@@ -937,10 +1228,16 @@ final class _RecordingDriver
     ImageGenerationComputeDevice device, {
     required bool runtimePicksGpu,
     List<StableDiffusionGpuMemory>? gpus,
-  }) async => (refuse: memoryBudget, slower: null);
+  }) async => device == ImageGenerationComputeDevice.otherGpu && gpus != null
+      ? stableDiffusionGpuMemoryLimits(
+          gpus,
+          runtimePicksGpu: runtimePicksGpu,
+          hostBudget: () => memoryBudget,
+        )
+      : (refuse: memoryBudget, slower: null);
 
   @override
-  Future<List<StableDiffusionGpuMemory>?> readGpuMemory() async => null;
+  Future<List<StableDiffusionGpuMemory>?> readGpuMemory() async => gpuMemory;
 
   @override
   Future<ImageGenerationSession> start(ImageGenerationSessionConfig config) {

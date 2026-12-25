@@ -84,7 +84,9 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     );
   }
   try {
-    final input = model.source.path!;
+    final source = model.source.path!;
+    final input = Platform.isWindows ? source.replaceAll('/', r'\') : source;
+    if (Platform.isWindows) _checkWindowsPathSyntax(input);
     if (p.split(input).contains('..')) {
       throw LlamaModelException(
         'Use a Diffusers directory path without parent traversal.',
@@ -99,7 +101,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     if (sdxl && !supportsSdxl) {
       throw LlamaUnsupportedException(
         'SDXL Base local Diffusers directories require stable-diffusion-native '
-        '$stableDiffusionSdxlDiffusersRelease or later on macOS arm64 CPU or Metal.',
+        '$stableDiffusionSdxlDiffusersRelease or later.',
       );
     }
     final weightPaths = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
@@ -181,7 +183,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       for (final name in paths) {
         cancelled();
         final start = received;
-        final file = File(p.join(root, name));
+        final file = File(_childPath(root, name));
         final chunks = file.openRead(0, identities[name]!.size).map((chunk) {
           cancelled();
           received += chunk.length;
@@ -220,7 +222,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       weightFiles: {
         for (final (i, name) in weightPaths.indexed)
           _weightRoles[i]: (
-            path: p.join(root, name),
+            path: _childPath(root, name),
             size: identities[name]!.size,
           ),
       },
@@ -266,13 +268,65 @@ LlamaModelException _changedFile(String property) => LlamaModelException(
 );
 
 Future<String> _canonicalRoot(String path) async {
+  if (Platform.isWindows) _checkWindowsPathSyntax(path);
   if (await FileSystemEntity.type(path, followLinks: false) !=
       FileSystemEntityType.directory) {
     throw LlamaModelException(
       'A Diffusers root must be a regular directory without a symbolic link.',
     );
   }
-  return Directory(path).resolveSymbolicLinks();
+  return _resolveCanonicalPath(Directory(path));
+}
+
+String _childPath(String root, String name) {
+  final path = p.normalize(p.join(root, name));
+  if (Platform.isWindows) _checkWindowsNativePathLength(path);
+  return path;
+}
+
+bool _hasWindowsDevicePrefix(String path) =>
+    path.startsWith(r'\\?\') || path.startsWith(r'\\.\');
+
+void _checkWindowsPathSyntax(String path) {
+  if (_hasWindowsDevicePrefix(path)) {
+    throw LlamaModelException(
+      'Use a standard Windows drive or UNC path for Diffusers directories. '
+      'Windows device or extended-length path prefixes are unsupported.',
+    );
+  }
+  if (path.startsWith(r'\\') && path == p.rootPrefix(p.normalize(path))) {
+    throw LlamaModelException(
+      'Place the Diffusers directory in a subdirectory of the Windows share.',
+    );
+  }
+}
+
+Future<String> _resolveCanonicalPath(FileSystemEntity entity) async {
+  final resolved = await entity.resolveSymbolicLinks();
+  if (!Platform.isWindows) return resolved;
+  // Dart keeps this prefix on resolved UNC paths, including mapped shares.
+  final path = resolved.toUpperCase().startsWith(r'\\?\UNC\')
+      ? r'\\' + resolved.substring(8)
+      : resolved;
+  if (_hasWindowsDevicePrefix(path) || !p.isAbsolute(path)) {
+    throw LlamaModelException(
+      'Cannot resolve a standard Windows drive or UNC path for the Diffusers directory.',
+    );
+  }
+  _checkWindowsPathSyntax(path);
+  _checkWindowsNativePathLength(path);
+  return path;
+}
+
+void _checkWindowsNativePathLength(String path) {
+  // The native loader joins paths with forward slashes, which are invalid
+  // under the extended-length namespace. MAX_PATH includes the final NUL.
+  if (path.length >= 260) {
+    throw LlamaModelException(
+      'Use a shorter Windows path for the Diffusers directory and its files '
+      '(at most 259 UTF-16 code units per full path).',
+    );
+  }
 }
 
 Future<Map<String, _FileIdentity>> _inspectLayout(
@@ -281,7 +335,7 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
   List<String> weightPaths,
 ) async {
   final ambiguous = await FileSystemEntity.type(
-    p.join(root, 'model.safetensors.index.json'),
+    _childPath(root, 'model.safetensors.index.json'),
     followLinks: false,
   );
   if (ambiguous != FileSystemEntityType.notFound) {
@@ -292,7 +346,7 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
   final sdxl = weightPaths == diffusersSdxlWeightPaths;
   for (final name in [if (!sdxl) 'text_encoder_2', 'transformer']) {
     final type = await FileSystemEntity.type(
-      p.join(root, name),
+      _childPath(root, name),
       followLinks: false,
     );
     if (type == FileSystemEntityType.link) {
@@ -316,7 +370,7 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
     final directory = p.posix.dirname(name);
     if (sdxl &&
         await FileSystemEntity.type(
-              p.join(root, directory),
+              _childPath(root, directory),
               followLinks: false,
             ) ==
             FileSystemEntityType.notFound) {
@@ -344,7 +398,10 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
           name.endsWith('.bin');
     }
     if ((hasVariant || sdxl) &&
-        await FileSystemEntity.type(p.join(root, name), followLinks: false) ==
+        await FileSystemEntity.type(
+              _childPath(root, name),
+              followLinks: false,
+            ) ==
             FileSystemEntityType.notFound) {
       throw LlamaUnsupportedException(
         sdxl
@@ -359,11 +416,11 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
 }
 
 Future<Directory> _componentDirectory(String root, String name) async {
-  final path = p.join(root, name);
+  final path = _childPath(root, name);
   final directory = Directory(path);
   if (await FileSystemEntity.type(path, followLinks: false) !=
           FileSystemEntityType.directory ||
-      await directory.resolveSymbolicLinks() != path) {
+      await _resolveCanonicalPath(directory) != path) {
     throw LlamaModelException(
       'Diffusers requires a regular $name component directory.',
     );
@@ -372,11 +429,11 @@ Future<Directory> _componentDirectory(String root, String name) async {
 }
 
 Future<_FileIdentity> _fileIdentity(String root, String name) async {
-  final path = p.normalize(p.join(root, name));
+  final path = _childPath(root, name);
   final file = File(path);
   if (await FileSystemEntity.type(path, followLinks: false) !=
           FileSystemEntityType.file ||
-      await file.resolveSymbolicLinks() != path) {
+      await _resolveCanonicalPath(file) != path) {
     throw LlamaModelException(
       'Diffusers requires a regular, confined $name file.',
     );
@@ -397,7 +454,7 @@ Future<Map<String, dynamic>> _readConfig(
   if (size > _maxConfigBytes) {
     throw LlamaModelException('Diffusers $name exceeds 64 KiB.');
   }
-  final file = await File(p.join(root, name)).open();
+  final file = await File(_childPath(root, name)).open();
   try {
     final data = await file.read(size);
     if (data.length != size) {
@@ -562,7 +619,7 @@ Future<Map<String, List<int>>> _readWeights(
   int length, {
   required bool sdxl,
 }) async {
-  final file = await File(p.join(root, name)).open();
+  final file = await File(_childPath(root, name)).open();
   try {
     final prefix = await file.read(8);
     if (prefix.length != 8) throw _invalidWeights(name);

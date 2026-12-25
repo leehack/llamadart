@@ -55,6 +55,157 @@ void main() {
           .toString(),
   };
 
+  test(
+    'loads a non-ASCII model directory and returns native separators',
+    () async {
+      root = await root.rename(p.join(parent.path, '모델-café'));
+      final result = await resolve();
+      expect(result.path, await root.resolveSymbolicLinks());
+      expect(
+        result.weightFiles.values.map((file) => file.path),
+        unorderedEquals([
+          for (final name in diffusersWeights)
+            p.normalize(p.join(result.path, name)),
+        ]),
+      );
+      await result.recheck();
+    },
+  );
+
+  for (final name in ['unet', diffusersIndex]) {
+    test('refuses a non-canonical on-disk spelling of $name', () async {
+      final original = p.join(root.path, name);
+      final intermediate = p.join(root.path, 'private-payload');
+      final renamed = p.join(root.path, name.toUpperCase());
+      if (name == 'unet') {
+        await (await Directory(original).rename(intermediate)).rename(renamed);
+      } else {
+        await (await File(original).rename(intermediate)).rename(renamed);
+      }
+      await expectLater(resolve(), refused<LlamaModelException>());
+    });
+  }
+
+  if (Platform.isWindows) {
+    test(
+      'normalizes mixed separators in a Windows root and its weights',
+      () async {
+        final result = await resolve(path: '${parent.path}/model');
+        expect(result.path, await root.resolveSymbolicLinks());
+        expect(
+          result.weightFiles.values,
+          everyElement(
+            predicate<ModelSource>((weight) => !weight.path!.contains('/')),
+          ),
+        );
+        await result.recheck();
+      },
+    );
+
+    test(
+      'refuses explicit Windows device path prefixes with a redacted error',
+      () async {
+        for (final prefix in [r'\\?\', r'\\.\', '//?/', '//./']) {
+          await expectLater(
+            resolve(path: '$prefix${root.path}'),
+            refused<LlamaModelException>('device or extended-length'),
+          );
+        }
+      },
+    );
+
+    test(
+      'refuses a long ordinary Windows path with a redacted error',
+      () async {
+        final long = await Directory(
+          p.join(root.path, 'a' * 120, 'b' * 120, 'c' * 40),
+        ).create(recursive: true);
+        expect((await long.resolveSymbolicLinks()).length, greaterThan(259));
+        await expectLater(
+          resolve(path: long.path),
+          refused<LlamaModelException>('shorter Windows path'),
+        );
+      },
+    );
+
+    test('refuses long native component paths even if the root fits', () async {
+      final name = 'a' * (245 - root.path.length - 1);
+      final deep = await Directory(p.join(root.path, name)).create();
+      await writeDiffusersFixture(deep);
+      await expectLater(
+        resolve(path: deep.path),
+        refused<LlamaModelException>('shorter Windows path'),
+      );
+    });
+
+    for (final component in [false, true]) {
+      test(
+        'refuses an NTFS junction at the ${component ? 'component' : 'root'}',
+        () async {
+          late String link;
+          if (component) {
+            await Directory(
+              p.join(root.path, 'unet'),
+            ).rename(p.join(root.path, 'target'));
+            final created = await Process.run('cmd.exe', [
+              '/c',
+              'mklink',
+              '/J',
+              'unet',
+              'target',
+            ], workingDirectory: root.path);
+            expect(created.exitCode, 0, reason: created.stderr.toString());
+            link = p.join(root.path, 'unet');
+          } else {
+            final created = await Process.run('cmd.exe', [
+              '/c',
+              'mklink',
+              '/J',
+              'alias',
+              'model',
+            ], workingDirectory: parent.path);
+            expect(created.exitCode, 0, reason: created.stderr.toString());
+            link = p.join(parent.path, 'alias');
+          }
+          expect(
+            await FileSystemEntity.type(link, followLinks: false),
+            FileSystemEntityType.link,
+          );
+          await expectLater(
+            resolve(path: component ? root.path : link),
+            refused<LlamaModelException>(
+              component ? 'regular unet component' : 'regular directory',
+            ),
+          );
+        },
+      );
+    }
+
+    test('gives a redacted diagnostic for a bare Windows share', () async {
+      await expectLater(
+        resolve(path: r'\\private-payload\share\'),
+        refused<LlamaModelException>('subdirectory of the Windows share'),
+      );
+    });
+
+    test('accepts a regular directory through a subst drive', () async {
+      final drive = [
+        for (final letter in 'ZYXWVUTSRQPONMLKJIHGFED'.split('')) '$letter:',
+      ].firstWhere((drive) => !Directory('$drive\\').existsSync());
+      final created = await Process.run('subst.exe', [drive, parent.path]);
+      expect(created.exitCode, 0, reason: created.stderr.toString());
+      addTearDown(() async {
+        final removed = await Process.run('subst.exe', [drive, '/d']);
+        expect(removed.exitCode, 0, reason: removed.stderr.toString());
+      });
+      final alias = Directory('$drive\\model');
+      final result = await resolve(path: alias.path);
+      expect(result.path, await alias.resolveSymbolicLinks());
+      expect(await FileSystemEntity.identical(result.path, root.path), isTrue);
+      await result.recheck();
+    });
+  }
+
   group('unsupported Diffusers UNet conditioning', () {
     for (final tensor in [
       'class_embedding.weight',
@@ -281,7 +432,7 @@ void main() {
         });
         expect(
           result.weightFiles[ImageModelRole.clipG]!.path,
-          p.join(result.path, diffusersText2),
+          p.normalize(p.join(result.path, diffusersText2)),
         );
         expect(
           result.weightBytes,

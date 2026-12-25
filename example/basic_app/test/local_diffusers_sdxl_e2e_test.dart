@@ -14,6 +14,8 @@ import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_driver_io.dart';
 import 'package:test/test.dart';
 
+import 'support/local_diffusers_reference.dart';
+
 const _hashes = {
   'model_index.json':
       'bb70b28c1499214cfccdab155a6ca9ca099d50c3237d38f36baf5a118d5ca856',
@@ -53,7 +55,7 @@ void main() {
 
   for (final (backend, device, size) in [
     ('cpu', ComputeDevice.cpu, 512),
-    ('metal', ComputeDevice.gpu, 1024),
+    (localDiffusersGpu, ComputeDevice.gpu, 1024),
   ]) {
     if (requested != null && requested != 'auto' && requested != backend) {
       continue;
@@ -61,7 +63,7 @@ void main() {
     test(
       'SDXL Base Diffusers matches direct C on $backend',
       () async {
-        expect(stableDiffusionHostTarget(), 'macos-arm64');
+        expectLocalDiffusersHost();
         if (env.containsKey('LLAMADART_DIFFUSERS_LOCAL_RELEASE')) {
           debugImageGenerationDriverOverride = createImageGenerationDriver(
             probe: _probeLocalRelease,
@@ -69,35 +71,25 @@ void main() {
           addTearDown(() => debugImageGenerationDriverOverride = null);
         }
         final destination = await Directory(output!).create(recursive: true);
-        final executable = '${destination.path}/local-diffusers-reference';
-        final compiled = await Process.run('clang', [
-          '-I$runtime/include',
-          'test/fixtures/local_diffusers_reference.c',
-          '-L$runtime/lib',
-          '-lstable-diffusion',
-          '-Wl,-rpath,$runtime/lib',
-          '-o',
-          executable,
-        ]);
-        expect(
-          compiled.exitCode,
-          0,
-          reason: '${compiled.stdout}${compiled.stderr}',
+        final executable = await compileLocalDiffusersReference(
+          runtime!,
+          '${destination.path}/local-diffusers-reference',
         );
         const prompt = 'A red fox in autumn leaves, natural light';
-        final steps = backend == 'metal' ? 20 : 2;
+        final steps = backend == 'cpu' ? 2 : 20;
         const cfg = 7.0;
         final rawPath = '${destination.path}/sdxl-$backend-native.rgb';
-        final reference = await Process.run(executable, [
-          root!,
-          backend == 'metal' ? 'gpu' : backend,
-          '$steps',
-          '$cfg',
-          prompt,
-          rawPath,
-          '$size',
-          '$size',
-        ]);
+        final reference =
+            await runLocalDiffusersReference(executable, runtime, [
+              root!,
+              backend == 'cpu' ? 'cpu' : 'gpu',
+              '$steps',
+              '$cfg',
+              prompt,
+              rawPath,
+              '$size',
+              '$size',
+            ]);
         await File(
           '${destination.path}/sdxl-$backend-native.log',
         ).writeAsString('${reference.stdout}${reference.stderr}');
@@ -123,10 +115,7 @@ void main() {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'SDXL');
           expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-          expect(
-            capabilities.backendName,
-            backend == 'cpu' ? 'CPU' : startsWith('MTL'),
-          );
+          expect(capabilities.backendName, localDiffusersDeviceName(backend));
           final generate = Stopwatch()..start();
           final image = (await engine.generateImage(
             ImageGenerationRequest(

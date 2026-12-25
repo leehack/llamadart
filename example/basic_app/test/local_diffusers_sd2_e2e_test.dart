@@ -8,8 +8,9 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
 import 'package:test/test.dart';
+
+import 'support/local_diffusers_reference.dart';
 
 const _prompt = 'A red fox in autumn leaves, natural light';
 const _epsilonHashes = {
@@ -58,24 +59,14 @@ void main() {
   late String executable;
 
   setUpAll(() async {
-    expect(stableDiffusionHostTarget(), 'macos-arm64');
+    if (missing) return;
+    expectLocalDiffusersHost();
     await Directory(output!).create(recursive: true);
     final scratch = await Directory.systemTemp.createTemp('sd2-reference-');
     addTearDown(() => scratch.delete(recursive: true));
-    executable = '${scratch.path}/local-diffusers-reference';
-    final compiled = await Process.run('clang', [
-      '-I$runtime/include',
-      'test/fixtures/local_diffusers_reference.c',
-      '-L$runtime/lib',
-      '-lstable-diffusion',
-      '-Wl,-rpath,$runtime/lib',
-      '-o',
-      executable,
-    ]);
-    expect(
-      compiled.exitCode,
-      0,
-      reason: '${compiled.stdout}${compiled.stderr}',
+    executable = await compileLocalDiffusersReference(
+      runtime!,
+      '${scratch.path}/local-diffusers-reference',
     );
   });
 
@@ -89,9 +80,9 @@ void main() {
     required String prediction,
   }) async {
     final raw = '$output/$name.rgb';
-    final result = await Process.run(executable, [
+    final result = await runLocalDiffusersReference(executable, runtime!, [
       source,
-      backend == 'metal' ? 'gpu' : 'cpu',
+      backend == 'cpu' ? 'cpu' : 'gpu',
       '$steps',
       '$cfg',
       _prompt,
@@ -116,12 +107,12 @@ void main() {
     await File('$output/$name.json').writeAsString('$json\n');
   }
 
-  for (final backend in ['cpu', 'metal']) {
+  for (final backend in ['cpu', localDiffusersGpu]) {
     if (requested != 'auto' && requested != backend) continue;
-    final metal = backend == 'metal';
+    final gpu = backend != 'cpu';
     for (final (prediction, source, hashes, size, steps, cfg) in [
-      ('eps', epsilon, _epsilonHashes, 512, metal ? 4 : 1, 1),
-      ('v', velocity, _velocityHashes, metal ? 768 : 512, metal ? 20 : 2, 7),
+      ('eps', epsilon, _epsilonHashes, 512, gpu ? 4 : 1, 1),
+      ('v', velocity, _velocityHashes, gpu ? 768 : 512, gpu ? 20 : 2, 7),
     ]) {
       final name = 'sd2-$prediction-$backend';
       test('$name matches direct C', () async {
@@ -138,7 +129,7 @@ void main() {
         final engine = await ImageGenerationEngine.load(
           ImageGenerationModel.localDiffusersDirectory(source, sha256: hashes),
           params: ImageModelParams(
-            device: metal ? ComputeDevice.gpu : ComputeDevice.cpu,
+            device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
             threads: 2,
             flashAttention: false,
             vaeDirectConvolution: false,
@@ -150,7 +141,7 @@ void main() {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'SD 2.x');
           expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-          expect(capabilities.backendName, metal ? startsWith('MTL') : 'CPU');
+          expect(capabilities.backendName, localDiffusersDeviceName(backend));
           final generation = Stopwatch()..start();
           final image = (await engine.generateImage(
             ImageGenerationRequest(
@@ -191,7 +182,7 @@ void main() {
         } finally {
           await engine.dispose();
         }
-        if (metal && prediction == 'eps') {
+        if ((!Platform.isMacOS || gpu) && prediction == 'eps') {
           final control = File(gguf!);
           expect(
             (await sha256.bind(control.openRead()).single).toString(),
@@ -210,7 +201,7 @@ void main() {
           await receipt('$name-gguf', {'mae': mae, 'maxDiff': maxDiff});
           expect(mae, lessThan(8.0));
         }
-        if (metal && prediction == 'v') {
+        if (gpu && prediction == 'v') {
           final wrong = await reference(
             name: '$name-wrong-prediction',
             source: source,
@@ -232,9 +223,9 @@ void main() {
   }
 
   if (requested == 'auto') {
-    test('one-step SD 2.x epsilon CPU and Metal agree', () async {
+    test('one-step SD 2.x epsilon CPU and $localDiffusersGpu agree', () async {
       final pixels = <Uint8List>[];
-      for (final backend in ['cpu', 'metal']) {
+      for (final backend in ['cpu', localDiffusersGpu]) {
         pixels.add(
           await reference(
             name: 'sd2-eps-$backend-one-step',
@@ -249,7 +240,7 @@ void main() {
       }
       final (mae, maxDiff) = _difference(pixels.first, pixels.last);
       await receipt('sd2-eps-one-step', {'mae': mae, 'maxDiff': maxDiff});
-      expect(mae, lessThan(1.0));
+      expect(mae, lessThan(Platform.isMacOS ? 1.0 : 2.0));
     }, skip: skip);
   }
 }

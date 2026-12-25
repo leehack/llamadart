@@ -1,5 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
 #include "stable-diffusion.h"
 
 static void log_message(enum sd_log_level_t level, const char* text, void* data) {
@@ -12,7 +16,26 @@ static void check(sd_status_t status) {
     exit(2);
 }
 
-int main(int argc, char** argv) {
+#ifdef _WIN32
+static FILE* open_output(const char* path) {
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+    if (!length) return NULL;
+    wchar_t* wide = malloc(length * sizeof(*wide));
+    if (!wide) return NULL;
+    FILE* output = NULL;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, length)) {
+        output = _wfopen(wide, L"wb");
+    }
+    free(wide);
+    return output;
+}
+#else
+static FILE* open_output(const char* path) {
+    return fopen(path, "wb");
+}
+#endif
+
+static int run_reference(int argc, char** argv) {
     if (argc != 7 && argc != 9 && argc != 10) return 2;
     const int width = argc >= 9 ? atoi(argv[7]) : 512;
     const int height = argc >= 9 ? atoi(argv[8]) : 512;
@@ -52,7 +75,7 @@ int main(int argc, char** argv) {
     check(sd_generate_image(context, request, &result));
     const sd_tensor_t* image = sd_result_get_image(result, 0);
     const size_t size = sd_tensor_byte_size(image);
-    FILE* output = fopen(argv[6], "wb");
+    FILE* output = open_output(argv[6]);
     if (!output || size != (size_t)width * height * 3 ||
         fwrite(sd_tensor_data(image), 1, size, output) != size ||
         fclose(output) != 0) return 3;
@@ -60,4 +83,33 @@ int main(int argc, char** argv) {
     sd_opt_free(request);
     sd_ctx_free(context);
     return 0;
+}
+
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    wchar_t** wide = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!wide) return 2;
+    char** utf8 = calloc(argc, sizeof(*utf8));
+    if (!utf8) {
+        LocalFree(wide);
+        return 2;
+    }
+    int count = 0;
+    for (; count < argc; ++count) {
+        int length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[count],
+                                         -1, NULL, 0, NULL, NULL);
+        if (!length) break;
+        utf8[count] = malloc(length);
+        if (!utf8[count] ||
+            !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide[count],
+                                 -1, utf8[count], length, NULL, NULL)) break;
+    }
+    int result = count == argc ? run_reference(argc, utf8) : 2;
+    for (int i = 0; i < argc; ++i) free(utf8[i]);
+    free(utf8);
+    LocalFree(wide);
+    return result;
+#else
+    return run_reference(argc, argv);
+#endif
 }

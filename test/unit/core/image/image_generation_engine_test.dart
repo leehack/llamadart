@@ -6057,6 +6057,9 @@ final class _FakeDriver
   @override
   bool isLinuxX64 = false;
 
+  @override
+  bool get isWindowsX64 => false;
+
   StableDiffusionRuntimeStatus status = _available(
     'MTL0\tApple M4\nBLAS\tAccelerate\nCPU\tApple M4\n',
   );

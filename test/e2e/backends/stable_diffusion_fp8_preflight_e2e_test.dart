@@ -97,6 +97,9 @@ final class _Driver
 
   @override
   bool get isLinuxX64 => false;
+
+  @override
+  bool get isWindowsX64 => false;
   @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
       StableDiffusionRuntimeStatus.available(

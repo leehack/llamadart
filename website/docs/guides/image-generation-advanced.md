@@ -194,7 +194,9 @@ image-generation preset; no cause for that baseline output is asserted here.
 ## Local Diffusers directories
 
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SD 2.x,
-SDXS 512-DS or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal.
+SDXS 512-DS or SDXL Base text-to-image pipelines. The platform gate admits
+macOS arm64 CPU and Metal, and Linux x64 and Windows x64 CPU and Vulkan.
+Real-model qualification for Linux and Windows is pending.
 SD 1.x, SD 2.x and SDXS require stable-diffusion-native v0.5.0-2 or later.
 SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
 Safetensors components in place.
@@ -240,6 +242,14 @@ Use the export's native dimensions. For example, request 768×768 for a
 768-pixel SD 2.x export.
 
 Keep the directory and its contents unchanged from load through disposal.
+On Windows, use a standard drive path or UNC share. Mapped drives can resolve
+to the underlying share, which must allow the canonical name lookup. Place
+the model in a subdirectory of the share. Use a shorter location if the resolved directory or a required file exceeds 259
+UTF-16 code units. Device and extended-length path prefixes and NTFS
+junctions are refused. Dart reports file creation time as `FileStat.changed`
+on Windows, so a same-size rewrite with a restored modification time can
+evade the metadata recheck.
+
 A small window remains between the final file recheck and native load.
 Supply the optional `sha256` map with all five canonical paths (six for SDXL
 Base) as keys and trusted per-file digests as values. Header checks detect incompatible
@@ -259,7 +269,8 @@ added tokens are unsupported. Some v-prediction exports, such as
 `noobai-XL-Vpred-1.0`, can be labelled `epsilon` with no tensor marker. The
 loader cannot detect those exports from the available metadata. They can pass
 preflight and produce incorrect images.
-Remote directories, Web, other native platforms, external components and
+Remote directories, Web, Linux arm64, Windows arm64, macOS x64, Android, iOS,
+external components and
 LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
 and sampling previews are outside this text-to-image recipe.
 

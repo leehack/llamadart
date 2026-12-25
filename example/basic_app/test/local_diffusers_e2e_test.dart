@@ -14,6 +14,8 @@ import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
 import 'package:test/test.dart';
 
+import 'support/local_diffusers_reference.dart';
+
 const _prompt = 'A red fox in autumn leaves, natural light';
 const _sdxsIndex = {
   'scheduler/scheduler_config.json':
@@ -63,25 +65,15 @@ void main() {
     vPrediction,
   ].any((s) => s == null || s.isEmpty);
 
+  late String executable;
   setUpAll(() async {
     if (missing) return;
+    expectLocalDiffusersHost();
     final scratch = await Directory.systemTemp.createTemp('diff1219-build-');
     addTearDown(() => scratch.delete(recursive: true));
-    final result = await Process.run('clang', [
-      '-I$runtime/include',
-      'test/fixtures/local_diffusers_reference.c',
-      '-L$runtime/lib',
-      '-lstable-diffusion',
-      '-Wl,-rpath,$runtime/lib',
-      '-o',
+    executable = await compileLocalDiffusersReference(
+      runtime!,
       '${scratch.path}/diff1219-reference',
-    ]);
-    expect(
-      result.exitCode,
-      0,
-      reason:
-          'Could not build the checked-in direct-C reference fixture:\n'
-          '${result.stdout}${result.stderr}',
     );
   });
 
@@ -150,20 +142,35 @@ void main() {
       ]) {
     for (final (name, device) in [
       ('cpu', ComputeDevice.cpu),
-      ('metal', ComputeDevice.gpu),
+      (localDiffusersGpu, ComputeDevice.gpu),
     ]) {
       if (backend != null && backend != 'auto' && backend != name) continue;
       test(
         '$family Diffusers and native reference on $name',
         () async {
-          expect(Platform.isMacOS, isTrue);
-          final architecture = await Process.run('uname', ['-m']);
-          expect((architecture.stdout as String).trim(), 'arm64');
-          final cDevice = name == 'metal' ? 'gpu' : name;
-          final load = await Process.run('uptime', []);
-          print('$family $name ${(load.stdout as String).trim()}');
+          final cDevice = name == 'cpu' ? 'cpu' : 'gpu';
+          final loadAverage = Platform.isWindows
+              ? null
+              : ((await Process.run('uptime', [])).stdout as String).trim();
           final root = '$models/$dirName';
           final file = family == 'sdxs' ? sdxsGguf! : '$root/$_sd15File';
+          if (!Platform.isMacOS) {
+            await Directory(references!).create(recursive: true);
+            for (final (source, id) in [
+              (root, dirReference),
+              (file, fileReference),
+            ]) {
+              final prefix = '$references/diff1219-$id-native-$cDevice';
+              final result = await runLocalDiffusersReference(
+                executable,
+                runtime!,
+                [source, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
+              );
+              final log = '${result.stdout}${result.stderr}';
+              await File('$prefix.log').writeAsString(log);
+              expect(result.exitCode, 0, reason: log);
+            }
+          }
           final fileSha = family == 'sdxs' ? _sdxsSha : _sd15Sha;
           final dirModel = ImageGenerationModel.localDiffusersDirectory(
             root,
@@ -215,10 +222,7 @@ void main() {
             try {
               final capabilities = await engine.capabilities;
               expect(capabilities.modelVersion, expected);
-              expect(
-                capabilities.backendName,
-                name == 'cpu' ? 'CPU' : startsWith('MTL'),
-              );
+              expect(capabilities.backendName, localDiffusersDeviceName(name));
               expect(
                 capabilities.supportsLocalDiffusersDirectories,
                 layout == 'directory',
@@ -317,7 +321,7 @@ void main() {
             metadata['singleFileWeightMarginBytes'] = singleMargin;
           }
           final receipt = {
-            'loadAverage': (load.stdout as String).trim(),
+            'loadAverage': ?loadAverage,
             'settings': {
               'width': 512,
               'height': 512,
@@ -340,6 +344,15 @@ void main() {
             '${destination.path}/$family-$name.json',
           ).writeAsString(const JsonEncoder.withIndent('  ').convert(receipt));
           print('$family $name ${jsonEncode(receipt)}');
+          if (!Platform.isMacOS) {
+            expect(
+              comparison['meanAbsoluteError'],
+              family == 'sdxs' ? lessThan(8.0) : lessThanOrEqualTo(1.0),
+            );
+            if (family == 'sd15') {
+              expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
+            }
+          }
           expect(
             _difference(directory, dirRaw)['differentChannels'],
             0,
