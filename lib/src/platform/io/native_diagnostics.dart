@@ -55,6 +55,17 @@ const _markers = {
 const nativeDiagnosticGatekeeperHint =
     'If Gatekeeper is checking a quarantined library, let it finish or replace the library with a trusted signed copy and retry.';
 
+/// The helper acknowledges startup before any native library can emit output.
+const nativeDiagnosticStartSignal = 'llamadart-check-started\n';
+
+/// Describes a timeout before the helper acknowledged startup.
+const nativeDiagnosticStartupTimeoutProblem =
+    'The check process did not start in time.';
+
+/// Suggests recovery without implying that a runtime library failed to load.
+const nativeDiagnosticStartupTimeoutFix =
+    'This computer may be busy. Try again.';
+
 /// Constructs only fixed, privacy-safe observation fields.
 Map<String, Object?> nativeDiagnosticObservation(
   String runtime,
@@ -141,6 +152,8 @@ Map<String, Object?> nativeDiagnosticObservation(
         'Unrecognised loader error. The full message appears when the app loads the runtime and may contain private paths.',
       'PROBE_TEMP_UNAVAILABLE' =>
         'Choose a writable local temporary directory, then retry the check.',
+      'PROBE_TIMEOUT' when phase == 'not_started' =>
+        '$nativeDiagnosticStartupTimeoutProblem $nativeDiagnosticStartupTimeoutFix',
       'PROBE_TIMEOUT' when Platform.isMacOS => nativeDiagnosticGatekeeperHint,
       'PROBE_TIMEOUT' || 'TERMINATION_UNCONFIRMED' =>
         'The isolated check did not terminate normally. Validate the runtime separately before retrying.',
@@ -452,10 +465,12 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   Uri? childScript,
   String? abi,
   NativeDiagnosticProcessStarter? start,
+  Duration startupTimeout = const Duration(seconds: 90),
   Duration timeout = const Duration(seconds: 30),
   Completer<void>? cancellation,
 }) async {
   final elapsed = Stopwatch()..start();
+  Duration? nativeStartedAt;
   if (!nativeDiagnosticRuntimes.contains(runtime)) {
     throw ArgumentError('Unknown runtime');
   }
@@ -463,7 +478,10 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     if (cancellation?.isCompleted == true) {
       throw const NativeDiagnosticInterrupted();
     }
-    final left = timeout - elapsed.elapsed;
+    final left = switch (nativeStartedAt) {
+      final startedAt? => timeout - (elapsed.elapsed - startedAt),
+      null => startupTimeout - elapsed.elapsed,
+    };
     if (left <= Duration.zero) throw TimeoutException('Diagnostic deadline');
     return left;
   }
@@ -527,15 +545,14 @@ Future<Map<String, Object?>> runNativeDiagnostic(
       return result('PROBE_HOST_UNAVAILABLE');
     }
     remaining();
-    phase = 'declaration';
     final manifest = File.fromUri(config.resolve('native_assets.yaml'));
     final type = FileSystemEntity.typeSync(manifest.path, followLinks: false);
     remaining();
     if (type == FileSystemEntityType.notFound) {
-      return result('ASSET_DECLARATION_UNAVAILABLE');
+      return result('ASSET_DECLARATION_UNAVAILABLE', 'declaration');
     }
     if (type != FileSystemEntityType.file) {
-      return result('ASSET_DECLARATION_INVALID');
+      return result('ASSET_DECLARATION_INVALID', 'declaration');
     }
 
     // Only the child opens manifest content: replacing a checked regular file
@@ -545,7 +562,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
         'llamadart_native_diagnostic_',
       );
     } on FileSystemException {
-      return result('PROBE_TEMP_UNAVAILABLE');
+      return result('PROBE_TEMP_UNAVAILABLE', 'declaration');
     }
     remaining();
     final output = File('${directory!.path}/result.json');
@@ -583,15 +600,35 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     unawaited(lateCleanup);
     child = await waitFor(launch);
     terminated = false;
+    final started = Completer<void>();
+    final startSignal = nativeDiagnosticStartSignal.codeUnits;
+    var matched = 0;
     final stdoutDone = Completer<void>();
     final stderrDone = Completer<void>();
     void complete(Completer<void> done) {
       if (!done.isCompleted) done.complete();
     }
 
-    // Never retain native constructor output, including on a timeout.
+    // Native constructors can print private paths after the start signal.
     stdoutSubscription = child!.stdout.listen(
-      (_) {},
+      (bytes) {
+        if (matched < 0 || matched == startSignal.length) return;
+        for (final byte in bytes) {
+          if (byte != startSignal[matched]) {
+            matched = -1;
+            return;
+          }
+          if (++matched == startSignal.length) {
+            final now = elapsed.elapsed;
+            if (now < startupTimeout) {
+              nativeStartedAt = now;
+              phase = 'declaration';
+              started.complete();
+            }
+            return;
+          }
+        }
+      },
       onError: (Object _) {},
       onDone: () => complete(stdoutDone),
     );
@@ -608,19 +645,23 @@ Future<Map<String, Object?>> runNativeDiagnostic(
       'manifest': manifest.path,
       'abi': abi ?? Abi.current().toString(),
     });
-    final code = await waitFor(
-      (() async {
-        child!.stdin.writeln(request);
-        try {
-          await child!.stdin.close();
-        } catch (_) {
-          /* A failed child can close first. */
-        }
-        return child!.exitCode;
-      })(),
-    );
-    terminated = true;
-    await waitFor(Future.wait([stdoutDone.future, stderrDone.future]));
+    final completed = () async {
+      child!.stdin.writeln(request);
+      try {
+        await child!.stdin.close();
+      } catch (_) {
+        /* A failed child can close first. */
+      }
+      final code = await child!.exitCode;
+      terminated = true;
+      await Future.wait([stdoutDone.future, stderrDone.future]);
+      return code;
+    }();
+    await waitFor(Future.any<void>([started.future, completed]));
+    final code = await waitFor(completed);
+    if (nativeStartedAt == null) {
+      return result(code == 0 ? 'CHILD_PROTOCOL_INVALID' : 'CHILD_FAILED');
+    }
 
     // No child writer remains. Parent reads only its own small private IPC
     // files, synchronously, with type checks and deadline checks on both sides.
@@ -700,6 +741,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
 
   Map<String, Object?> observation;
   var interrupted = false;
+  var timedOut = false;
   try {
     observation = await work();
   } on NativeDiagnosticInterrupted {
@@ -708,6 +750,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
     observation = result('CHILD_FAILED');
   } on TimeoutException {
     launchExpired = true;
+    timedOut = true;
     observation = result('PROBE_TIMEOUT');
   } catch (_) {
     observation = result(
@@ -748,7 +791,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   } catch (_) {
     /* Pipe cancellation must not prevent cleanup after a confirmed exit. */
   }
-  if (terminated && elapsed.elapsed >= timeout && phaseFile != null) {
+  if (terminated && timedOut && nativeStartedAt != null && phaseFile != null) {
     try {
       final lastPhase = readNativeDiagnosticFile(phaseFile!, 32);
       if (_phases.contains(lastPhase)) phase = lastPhase;
@@ -763,7 +806,7 @@ Future<Map<String, Object?>> runNativeDiagnostic(
   }
   if (interrupted) throw const NativeDiagnosticInterrupted();
   if (!terminated) return result('TERMINATION_UNCONFIRMED');
-  if (elapsed.elapsed >= timeout) return result('PROBE_TIMEOUT');
+  if (timedOut) return result('PROBE_TIMEOUT');
   return observation;
 }
 

@@ -232,6 +232,8 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
         'metrics': {'native_decode_tokens': null},
       };
     }
+    final badEarlyRecovery = _earlyCancelSeen && earlyFault == 'wrong_reply';
+    _earlyCancelSeen = false;
     if (featureFault == 'tool_followup_error' &&
         prompt.contains('temperature_celsius from the tool result')) {
       throw StateError('synthetic tool followup failure');
@@ -282,7 +284,7 @@ class FakeEngine implements ValidationEngine, StructuredValidationEngine {
       'tool_choice': featureFault == 'tool_config' ? null : toolChoice?.name,
       'stop_sequences': stopSequences ?? const <String>[],
       if (webGguf) 'max_tokens': maxTokens ?? profile.maxTokens,
-      'content': badHello
+      'content': badEarlyRecovery || badHello
           ? 'xxxx'
           : webGguf && cancelPrompt
           ? cancelAfterFirst && !ignoredWebCancel
@@ -3026,7 +3028,7 @@ void main() {
     String id,
   ) => result.report.cases.singleWhere((c) => c['case_id'] == id);
 
-  group('catalog 32 WebGPU generation evidence', () {
+  group('versioned WebGPU generation evidence', () {
     const fourCases = [
       'C08.cancel',
       'C08.cancel.restart',
@@ -3081,6 +3083,65 @@ void main() {
         }
       },
     );
+
+    test('only catalog 33 WebGPU checks the early-cancel recovery', () async {
+      const id = 'C08.cancel.early';
+      final selected = gguf('chat-gguf-webgpu');
+      final result = await run(
+        ggufEngine()..isWeb = true,
+        selected: selected,
+        environment: {'web': true},
+      );
+      expect(record(result, id)['status'], 'PASS');
+      expect(record(result, id)['case_version'], 2);
+      final live = await run(
+        ggufEngine()
+          ..isWeb = true
+          ..earlyFault = 'wrong_reply',
+        selected: selected,
+        environment: {'web': true},
+      );
+      const reason =
+          'Early-cancel recovery reply does not match the visible '
+          'output and finish of C04.hello';
+      expect(record(live, id)['status'], 'FAIL');
+      expect(record(live, id)['reason'], reason);
+
+      final events = result.events;
+      final early = events.singleWhere(
+        (e) => e['type'] == 'case' && e['case_id'] == id,
+      );
+      early['uncancelled_control']['content'] = 'xxxx';
+      ValidationReport imported() =>
+          ValidationReport.parse(events.map(jsonEncode).join('\n'));
+      Map checked(ValidationReport report) =>
+          report.cases.singleWhere((c) => c['case_id'] == id);
+      expect(checked(imported())['status'], 'FAIL');
+      expect(checked(imported())['reason'], reason);
+
+      final catalog = selected.catalogForVersion(32);
+      events.first
+        ..['catalog'] = catalog
+        ..['catalog_hash'] = jsonHash(catalog);
+      dropUndeclared(events, selected, 32);
+      final archived = imported();
+      expect(archived.problems, isEmpty);
+      expect(checked(archived)['status'], 'PASS');
+      expect(checked(archived)['case_version'], 1);
+
+      for (final web in [false, true]) {
+        final other = await run(
+          ggufEngine()
+            ..isWeb = web
+            ..earlyFault = 'wrong_reply',
+          selected: gguf(),
+          environment: {'web': web},
+        );
+        expect(record(other, id)['uncancelled_control']['content'], 'xxxx');
+        expect(record(other, id)['status'], 'PASS');
+        expect(checked(other.report)['status'], 'PASS');
+      }
+    });
 
     test(
       'catalog 32 report formats show the verified layer count beside the verdict',
@@ -3226,7 +3287,7 @@ void main() {
           reason: 'An executed WebGPU generation case must report a result',
         );
 
-        for (final id in fourCases) {
+        for (final id in [...fourCases, 'C08.cancel.early']) {
           check(id, (_, events) {
             events.singleWhere(
               (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
@@ -3336,6 +3397,65 @@ void main() {
           (e, _) => e['metrics'][usage] = e['metrics'][estimate] = 230,
           reason: 'Cancelled reply used 230 of 256 tokens. At most 192 allowed',
         );
+        check(
+          cancel,
+          (e, _) {
+            e['uncancelled_control']['content'] = 'The fox🐾 went home.';
+            e['content'] = 'The fox\uFFFD';
+            e['metrics'][usage] = 6;
+          },
+          reason:
+              'used 6 public completion tokens but its visible estimate was 3',
+        );
+        check(cancel, (e, _) {
+          e['uncancelled_control']['content'] = 'The fox🐾 went home.';
+          e['content'] = 'The fox${String.fromCharCode(0xd83e)}';
+        }, reason: 'incomplete character that does not match the control');
+
+        const early = 'C08.cancel.early';
+        Map hello(List<Map> events) => events.singleWhere(
+          (e) => e['type'] == 'case' && e['case_id'] == 'C04.hello',
+        );
+        for (final (field, value) in [
+          ('prompt', 'other prompt'),
+          ('max_tokens', 31),
+        ]) {
+          check(
+            early,
+            (e, events) {
+              hello(events)[field] = e['uncancelled_control'][field] = value;
+            },
+            reason: 'C04.hello baseline does not match the locked hello check',
+          );
+        }
+        check(
+          early,
+          (_, events) {
+            hello(events)['stream_completed'] = false;
+          },
+          reason:
+              'C04.hello baseline did not complete with ordered visible text',
+        );
+        check(early, (e, _) {
+          e['uncancelled_control']['metrics'][usage] = 2;
+        }, reason: 'used 2 tokens. Tokens used by C04.hello: 1');
+
+        check(overlap, (e, _) {
+          e['uncancelled_control']['metrics'][estimate] =
+              e['first']['metrics'][estimate] = 254;
+        });
+        check(
+          overlap,
+          (e, _) {
+            e['first']['metrics'][estimate] = 253;
+          },
+          reason:
+              'First queued reply used 256 public completion tokens but its visible estimate was 253',
+        );
+        check(overlap, (e, _) {
+          e['uncancelled_control']['content'] = e['first']['content'] =
+              e['second']['content'];
+        }, reason: 'Overlap does not contain distinct first and hello replies');
       },
     );
 
@@ -3365,6 +3485,7 @@ void main() {
         result.events.first
           ..['catalog'] = archived
           ..['catalog_hash'] = jsonHash(archived);
+        dropUndeclared(result.events, selected, 31);
         // Catalog 31 accepted a limit PASS without the Web usage receipt.
         for (final event in result.events.where((e) => e['type'] == 'case')) {
           if (event['case_id'] == 'C10.limit') {

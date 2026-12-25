@@ -193,7 +193,7 @@ String? _usageProblem(
 int _usageCount(Map evidence) =>
     (evidence['metrics'] as Map)['public_usage_completion_tokens'] as int;
 
-/// Grades the catalog 32 browser controls identically during execution and import.
+/// Grades the versioned browser controls identically during execution and import.
 String? webGgufCaseProblem(
   String id,
   Map evidence, {
@@ -221,6 +221,13 @@ String? webGgufCaseProblem(
   final longLimit = cancel['max_tokens'] as int;
   final deadline = cancel['deadline_ms'] as num;
   switch (id) {
+    case 'C08.cancel.early':
+      return _matchingReplyProblem(
+        evidence['uncancelled_control'],
+        hello,
+        'Early-cancel recovery reply',
+        'C04.hello',
+      );
     case 'C10.limit':
       final limit = (profile.fixtures['limit'] as Map)['max_tokens'] as int;
       if (evidence['prompt'] != shortPrompt) {
