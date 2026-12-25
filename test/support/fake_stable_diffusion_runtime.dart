@@ -386,8 +386,15 @@ final class FakeStableDiffusionRuntime {
   int _flushes = 0;
 
   /// What a worker resolves its native calls with, in either isolate.
-  StableDiffusionCalls? Function() get resolver =>
-      _FakeCalls(_state.address, _port.sendPort, history).resolve;
+  StableDiffusionCalls? Function() get resolver => _FakeCalls(
+    _state.address,
+    _port.sendPort,
+    history,
+    loadDiagnostic,
+  ).resolve;
+
+  /// Error log returned by the next resolver when [rejectLoad] is enabled.
+  String? loadDiagnostic;
 
   /// Makes [resolver] return `null` in the worker isolate only.
   set missingInWorker(bool value) => _state[_missingInWorker] = value ? 1 : 0;
@@ -626,11 +633,17 @@ final class FakeStableDiffusionRuntime {
 }
 
 final class _FakeCalls {
-  _FakeCalls(this._stateAddress, this._log, this._history);
+  _FakeCalls(
+    this._stateAddress,
+    this._log,
+    this._history, [
+    this._loadDiagnostic,
+  ]);
 
   final int _stateAddress;
   final SendPort _log;
   final int _history;
+  final String? _loadDiagnostic;
 
   final _options = <int, Map<String, Object>>{};
   final _tensors = <int, _FakeTensor>{};
@@ -855,8 +868,9 @@ final class _FakeCalls {
     if (_state[_rejectLoad] != 0) {
       if (_state[_quietReject] == 0 && _state[_logEnabled] != 0) {
         final error = utf8.encode(
-          "model_loader.cpp:1061 - cannot inspect model source '$modelPath': "
-          'No such file or directory',
+          _loadDiagnostic ??
+              "model_loader.cpp:1061 - cannot inspect model source '$modelPath': "
+                  'No such file or directory',
         );
         _logMessage(_sdLogError, error);
         _ints[_lastErrorLength ~/ 4] = error.length;

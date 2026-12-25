@@ -91,6 +91,24 @@ void main() {
     },
   );
 
+  test('SDXL Diffusers requires the release floor and upscaler exports', () {
+    for (final tag in ['v0.5.0-2', 'v0.5.0-3', 'v0.5.0-4', 'unknown']) {
+      for (final missingUpscaler in [false, true]) {
+        final calls = resolveFakeStableDiffusionExports(
+          (name) => missingUpscaler && name == 'sd_dart_upscale_v1'
+              ? throw ArgumentError.value(name)
+              : Pointer.fromAddress(0x1000),
+          releaseTag: tag,
+        )!;
+        expect(
+          calls.supportsSdxlDiffusersV1,
+          !missingUpscaler && (tag == 'v0.5.0-3' || tag == 'v0.5.0-4'),
+          reason: '$tag with missing upscaler export: $missingUpscaler',
+        );
+      }
+    }
+  });
+
   test('AYS needs the owner release floor and every preview export', () {
     for (final tag in ['v0.5.0', 'v0.5.0-1', 'v0.5.0-2', 'invalid']) {
       for (final missing in [null, ..._previewSymbols]) {

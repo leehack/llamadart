@@ -121,23 +121,28 @@ class ImageGenerationModel {
     required String cacheDirectory,
   }) = LocalImageSetModel;
 
-  /// A local Diffusers directory for SD 1.x or SDXS 512-DS text to image.
+  /// A local Diffusers directory for SD 1.x, SDXS 512-DS or SDXL Base text to image.
   ///
   /// Requires macOS arm64 with CPU or Metal and the qualified native runtime.
+  /// SDXL Base uses `StableDiffusionXLPipeline` and requires
+  /// stable-diffusion-native v0.5.0-3 or later. For SDXL Base, request
+  /// `width: 1024, height: 1024` for the model's native resolution.
   /// Supply a regular directory with `model_index.json`,
   /// `scheduler/scheduler_config.json` and unsharded
   /// Safetensors weights at `unet/diffusion_pytorch_model.safetensors`,
   /// `vae/diffusion_pytorch_model.safetensors` and
-  /// `text_encoder/model.safetensors`. Symlinks at the root, component
+  /// `text_encoder/model.safetensors`. SDXL Base also requires
+  /// `text_encoder_2/model.safetensors`. Symlinks at the root, component
   /// directories or required files, sharded and variant-only layouts, and
   /// remote sources are refused.
   ///
-  /// When supplied, [sha256] identifies all five files by their exact relative
-  /// paths above, using 64 hexadecimal digits per SHA-256 digest. Without it,
-  /// headers are checked but a mix of same-layout weights may be undetectable.
+  /// When supplied, [sha256] identifies all five files (six for SDXL Base)
+  /// by their exact relative paths above, using 64 hexadecimal digits per
+  /// SHA-256 digest. Without it, headers are checked but a mix of same-layout
+  /// weights may be undetectable.
   /// The scheduler config must describe the runtime's epsilon training
   /// schedule. The request selects the sampler. The runtime uses its built-in
-  /// tokenizer and requires a CLIP token table with 49,408 rows.
+  /// tokenizer and requires 49,408 rows per CLIP token table.
   ///
   /// The directory is used in place. Keep its contents and layout immutable
   /// from the start of loading until the engine is disposed. Construction
