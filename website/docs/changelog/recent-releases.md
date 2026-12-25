@@ -11,6 +11,27 @@ For upgrade planning, combine this page with the
 [Upgrade Checklist](../migration/upgrade-checklist). For breaking changes,
 validate against the exact release tag notes.
 
+## 0.37.0
+
+- **Breaking:** Handle `dpmpp2mSde`, `heun` and `resMultistep` in exhaustive `ImageGenerationSampler` switches, and `ays` and `beta` in `ImageGenerationScheduler` switches.
+- **Breaking for interface implementations:** Add `supportsSamplingPreviews`, `supportsCustomSigmas`, `supportsLocalDiffusersDirectories`, `supportedSamplers` and `supportedSchedulers` to `ImageGenerationCapabilities` fakes, and `previews` to `ImageGenerationTask` fakes.
+- **Breaking for interface implementations:** Update `LlamaEngine` and `LlamaEngineCapabilities` fakes for the state byte API. Update `LiteRtLmModelParams` fakes and `copyWith` overrides for the WebGPU media options. See `MIGRATION.md`.
+- **Behavior change:** LiteRT-LM Web throws `LlamaInferenceException` when a turn ends without output and reports zero processed tokens. Upgrade `@litert-lm/core@0.20.0` to `0.21.0` or later to surface the runtime error.
+- Ship `stable-diffusion-native v0.5.0-2` with matching Apple SwiftPM frameworks. Upscale existing RGB images with caller-supplied ESRGAN weights (Preview) on macOS arm64 CPU or Metal. Tiled passes report progress and cancellation takes effect between tiles or passes.
+- Load local SD 1.x and SDXS 512-DS Diffusers directories for text-to-image on macOS arm64 CPU or Metal. The loader requires three canonical unsharded Safetensors components, a compatible epsilon training schedule and a 49,408-row CLIP token table.
+- Edit images with RGB input and an optional binary mask on macOS CPU or Metal using SD 1.x or SD 2.x checkpoints with an embedded full VAE. Partial-strength edits report sampling and decoding progress.
+- Populate sampler and scheduler pickers from the loaded model’s capabilities. The five new selectors are native only and unsupported combinations throw `LlamaUnsupportedException`. AYS requires stable-diffusion-native v0.5.0-1 or later and an eligible SD 1.x or SDXL model.
+- Use `CustomSigmaImageGenerationRequest` for native text-to-image on models that report `supportsCustomSigmas`. Supply 2–151 noise levels strictly decreasing to zero at float32 precision. Each transition is one sampling step.
+- Opt in to best-effort RGB sampling previews for SDXS 512-DS or SD Turbo on macOS arm64 CPU or Metal and Linux x64 CPU or Vulkan. Check `supportsSamplingPreviews` after load and subscribe to `task.previews`.
+- Opt in to encoded image or audio input in LiteRT-LM WebGPU user turns and history with a text-history backend, `@litert-lm/core@0.21.0` or later, and a compatible bundle. Set `enableVision` or `enableAudio`, or both for mixed turns. On the llama.cpp Web bridge, WAV chat with LFM3-Audio GGUF is experimental and verified in headless desktop Chrome.
+- Persist GGUF prompt state across browser reloads by storing `stateSaveBytes` output in app-owned storage and restoring with `stateLoadBytes`. Check `supportsStateBytesPersistence` and restore with the same model and runtime configuration. Custom backends can implement `BackendStateBytesPersistence`.
+- Run `dart run llamadart:doctor --check` in a desktop Dart consumer to check native library loading and ABI in isolated processes. Select a runtime with `--runtime` or emit structured JSON with `--json`. Startup has a separate 90-second limit, so slow computers have time to compile the check.
+- Aligned default WebGPU bridge assets to `v0.1.116`.
+- Large Web GGUF requests use the Wasm heap and preserve the loaded model when input marshalling fails. Errors identify oversized input and missing worker methods. Current Wasm cores accept reranking inputs beyond the old 512 KiB per-input cap, subject to heap and token limits.
+- Document the first Android result for `GpuBackend.rpc` and the `c++_static` flag its Android module needs.
+
+Runtime baseline: native llama.cpp `v1.2.0-3` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-3` and stable-diffusion uses `v0.5.0-2`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
+
 ## 0.36.0
 
 - Accept video files and encoded bytes on desktop llama.cpp with a vision projector and FFmpeg on PATH, with configurable frame sampling and limits and cancellable decoding. Custom backends can declare video support through `BackendVideoRuntimeSupport`. LiteRT-LM refuses video input on native and Web.
@@ -37,15 +58,4 @@ validate against the exact release tag notes.
 - Document CPU flash attention defaults, tuning tradeoffs, and saved-state compatibility.
 
 Runtime baseline: native llama.cpp `v1.2.0-3` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-3` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `b2724a4a62801dca54d15e463d9c50220b50aa017e05d73cb49fd525df6f6fe8`.
-
-## 0.35.0
-
-- Document native llama.cpp parallel generation and its Linux x64 NVIDIA L4 qualification on Vulkan and CUDA.
-- Avoid repeated KV transposes and speed up native llama.cpp decode when automatic flash attention resolves to disabled, such as on Adreno OpenCL. Regenerate older auto-fallback state files.
-- Video data sent as image or audio content now fails with a decode error instead of producing an unusable lazy bitmap. [llamadart-native#360](https://github.com/leehack/llamadart-native/issues/360)
-- [Studio](https://github.com/leehack/llamadart/tree/main/packages/llamadart_studio) avoids duplicate Chat prefill during Send after MTP fallback and prewarms the next fresh chat.
-- Aligned default WebGPU bridge assets to `v0.1.114` for faster decode when automatic flash attention falls back to disabled on WebGPU without subgroups. Regenerate older Web state files saved under that fallback.
-- Update native llama.cpp to v1.2.0-2 to disable KleidiAI SME by default on Android arm64 Tensor G6 for faster Q4_K CPU decode and lower memory use.
-
-Runtime baseline: native llama.cpp `v1.2.0-2` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-2` and stable-diffusion uses `v0.5.0`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `77dfdd45c2a784f1c3aa95728d4f4fa4131d90c0b655332fc4cd253f91aad72a`.
 
