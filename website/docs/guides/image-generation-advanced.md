@@ -220,10 +220,10 @@ file or symlink is refused. The bundled v0.5.0-3 refuses directories
 that require the fp16 fallback.
 
 An unused canonical shard index may sit beside a selected unsharded
-fp16 component. Sharded-only components, fp16 shard indexes and root
-checkpoint shard indexes are refused. An unexpected second fp16 text
-encoder in an SD 1.x, SD 2.x or SDXS directory is refused when the runtime
-would load it.
+fp16 component. A shard index beside a selected canonical weight file is
+refused. Sharded-only components, fp16 shard indexes and root checkpoint
+shard indexes are also refused. SD 1.x, SD 2.x and SDXS directories with
+an unexpected second text encoder are refused on all runtime versions.
 
 Hugging Face cache snapshots normally contain symlinks and are refused. Use
 `hf download <repo> --local-dir <directory>` to place regular files in a

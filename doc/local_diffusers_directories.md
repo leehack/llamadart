@@ -52,15 +52,16 @@ absent canonical directory entry enables the `.fp16.safetensors` fallback.
 Broken canonical files, directories and symlinks, including dangling links,
 are refused. A variant can be mixed with canonical files from other
 components. The validator allows a component's unused canonical shard index
-beside its selected unsharded fp16 weights. It refuses a root index or an
-fp16 shard index. The loader never reads the unused shards.
+beside its selected unsharded fp16 weights. It refuses a shard index beside
+selected canonical weights, a root index or an fp16 shard index. The loader
+never reads the unused shards.
 
 Use the exact active relative filenames in the optional SHA-256 map.
 Memory preflight uses those same files, and a canonical file appearing
-after fp16 validation invalidates the selection. For SD 1.x, SD 2.x and SDXS,
-an unexpected `text_encoder_2/model.fp16.safetensors` with no canonical
-second encoder is ignored by older runtimes and refused on v0.5.0-4 or
-later because the native loader would activate it.
+after fp16 validation invalidates the selection. SD 1.x, SD 2.x and SDXS
+directories with a second text encoder are refused on all runtime versions,
+including when the directory contains only `text_encoder_2/model.fp16.safetensors`
+for that component.
 
 After the bundled pin moves, run the qualification scenario with a trusted
 JSON digest map for all active files and the extracted version-matched

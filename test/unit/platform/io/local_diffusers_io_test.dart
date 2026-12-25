@@ -232,34 +232,23 @@ void main() {
       );
     }, skip: Platform.isWindows ? 'POSIX named pipe' : null);
 
-    for (final (name, supportsFp16) in [
-      (diffusersUnet, true),
-      (diffusersText2, false),
-    ]) {
-      test(
-        'refuses a listed canonical $name when its type lookup fails',
-        () async {
-          final canonical = diffusersFile(root, name);
-          await canonical.parent.create(recursive: true);
-          await diffusersFile(
-            root,
-            name == diffusersUnet ? name : diffusersText,
-          ).copy(diffusersFile(root, diffusersFp16(name)).path);
-          if (!supportsFp16) await canonical.writeAsString('canonical entry');
-          final path = p.join(await root.resolveSymbolicLinks(), name);
-          final load = IOOverrides.runWithIOOverrides(
-            () => resolve(supportsFp16Variant: supportsFp16),
+    test(
+      'refuses a listed canonical UNet when its type lookup fails',
+      () async {
+        final canonical = diffusersFile(root, diffusersUnet);
+        await canonical.copy(
+          diffusersFile(root, diffusersFp16(diffusersUnet)).path,
+        );
+        final path = p.join(await root.resolveSymbolicLinks(), diffusersUnet);
+        await expectLater(
+          IOOverrides.runWithIOOverrides(
+            () => resolve(supportsFp16Variant: true),
             _UnavailableType(path),
-          );
-          await expectLater(
-            load,
-            supportsFp16
-                ? refused<LlamaModelException>(name)
-                : refused<LlamaUnsupportedException>('text_encoder_2'),
-          );
-        },
-      );
-    }
+          ),
+          refused<LlamaModelException>(diffusersUnet),
+        );
+      },
+    );
 
     test('rejects a symlink at the selected fp16 path', () async {
       final canonical = diffusersFile(root, diffusersUnet);
@@ -345,25 +334,78 @@ void main() {
       );
     }
 
+    for (final family in ['SD 1.x', 'SD 2.x', 'SDXS']) {
+      for (final supportsFp16 in [false, true]) {
+        test(
+          '$family refuses a stray second encoder (fp16: $supportsFp16)',
+          () async {
+            if (family == 'SD 2.x') await writeSd2DiffusersFixture(root);
+            if (family == 'SDXS') await writeDiffusersFixture(root, tiny: true);
+            final stray = diffusersFile(root, diffusersFp16(diffusersText2));
+            await stray.parent.create();
+            await stray.writeAsString('unexpected second encoder');
+            await expectLater(
+              resolve(supportsFp16Variant: supportsFp16),
+              refused<LlamaUnsupportedException>('text_encoder_2'),
+            );
+          },
+        );
+      }
+    }
+
+    for (final family in ['SD 1.x', 'SD 2.x', 'SDXS', 'SDXL']) {
+      test(
+        '$family names the active fp16 VAE with a malformed shape',
+        () async {
+          const wrongDecoder = [1, 3, 1, 1];
+          switch (family) {
+            case 'SD 2.x':
+              await writeSd2DiffusersFixture(
+                root,
+                vae: {'decoder.conv_in.weight': wrongDecoder},
+              );
+            case 'SDXL':
+              await writeSdxlDiffusersFixture(
+                root,
+                vae: {'decoder.conv_in.weight': wrongDecoder},
+              );
+            default:
+              final tiny = family == 'SDXS';
+              await writeDiffusersFixture(root, tiny: tiny);
+              await writeDiffusersWeights(root, diffusersVae, {
+                (tiny ? 'decoder.layers.0.weight' : 'decoder.conv_in.weight'): (
+                  shape: wrongDecoder,
+                  dtype: 'F16',
+                ),
+                if (tiny)
+                  'encoder.layers.0.weight': (
+                    shape: [1, 3, 1, 1],
+                    dtype: 'F16',
+                  ),
+              });
+          }
+          await useDiffusersFp16(root, [diffusersVae]);
+          await expectLater(
+            resolve(supportsFp16Variant: true),
+            refused<LlamaModelException>(diffusersFp16(diffusersVae)),
+          );
+        },
+      );
+    }
+
     test(
-      'only the new runtime would open a stray fp16 second encoder',
+      'SD 2.x names the active fp16 OpenCLIP file with a malformed shape',
       () async {
-        await writeDiffusersFixture(root, tiny: true);
-        final stray = diffusersFile(root, diffusersFp16(diffusersText2));
-        await stray.parent.create();
-        await stray.writeAsString('would be opened on the new runtime');
-        final manifest = await hashFiles();
-        final old = await resolve(identities: manifest);
-        expect(old.weightFiles, hasLength(3));
-        await old.recheck();
+        await writeSd2DiffusersFixture(
+          root,
+          text: {
+            'text_model.embeddings.position_embedding.weight': [76, 1024],
+          },
+        );
+        await useDiffusersFp16(root, [diffusersText]);
         await expectLater(
           resolve(supportsFp16Variant: true),
-          refused<LlamaUnsupportedException>('text_encoder_2'),
-        );
-        await stray.copy(diffusersFile(root, diffusersText2).path);
-        await expectLater(
-          resolve(),
-          refused<LlamaUnsupportedException>('text_encoder_2'),
+          refused<LlamaModelException>(diffusersFp16(diffusersText)),
         );
       },
     );

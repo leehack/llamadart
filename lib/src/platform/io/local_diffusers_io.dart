@@ -174,6 +174,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         vae,
         text,
         tinyVae: pipeline == _DiffusersPipeline.sdxs,
+        vaePath: weightPaths[ImageModelRole.vae]!,
       );
     }
     final totalBytes = identities.values.fold(
@@ -323,25 +324,6 @@ _inspectLayout(
       );
     }
     if (type == FileSystemEntityType.notFound) continue;
-    if (name == 'text_encoder_2' &&
-        type == FileSystemEntityType.directory &&
-        await _isMissing(root, diffusersTextEncoder2Path) &&
-        !await _isMissing(root, diffusersFp16Path(diffusersTextEncoder2Path))) {
-      // Older loaders never open this variant. Newer loaders would add an
-      // undeclared second encoder and can change the detected model family.
-      if (supportsFp16Variant) {
-        throw LlamaUnsupportedException(
-          'Diffusers text_encoder_2 fp16 weights are unsupported for this pipeline.',
-        );
-      }
-      final component = await _componentDirectory(root, name);
-      if (!await _componentEntries(
-        component,
-        cancelled,
-      ).contains(p.posix.basename(diffusersTextEncoder2Path))) {
-        continue;
-      }
-    }
     throw LlamaUnsupportedException(
       'Diffusers $name components are unsupported.',
     );
@@ -752,6 +734,7 @@ bool _checkRecipe(
   Map<String, List<int>> vae,
   Map<String, List<int>> text, {
   required bool tinyVae,
+  required String vaePath,
 }) {
   final convIn = unet['conv_in.weight'];
   final convOut = unet['conv_out.weight'];
@@ -830,8 +813,9 @@ bool _checkRecipe(
       decoder[1] != 4 ||
       (tinyVae &&
           !vae.keys.any((name) => name.startsWith('encoder.layers.')))) {
-    throw LlamaModelException(
-      'The Diffusers VAE layout must match the UNet and include its encoder for SDXS.',
+    throw _invalidWeights(
+      vaePath,
+      'the VAE layout must match the UNet and include its encoder for SDXS',
     );
   }
   return tiny;
