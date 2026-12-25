@@ -1,8 +1,9 @@
 # Local Diffusers directories
 
-`ImageGenerationModel.localDiffusersDirectory` loads SD 1.x and SDXS 512-DS
-text-to-image models on macOS arm64 CPU and Metal with the qualified
-`stable-diffusion-native v0.5.0-2` runtime. See the
+`ImageGenerationModel.localDiffusersDirectory` loads SD 1.x, SDXS 512-DS,
+and SDXL Base text-to-image models on macOS arm64 CPU and Metal. SD 1.x and
+SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
+SDXL Base requires v0.5.0-3 or later. See the
 [consumer guide](../website/docs/guides/image-generation-advanced.md#local-diffusers-directories)
 for the public API. Keep the source directory immutable until disposal.
 The loader checks file type, canonical location, header, and component
@@ -10,7 +11,7 @@ compatibility, and immediately before passing the directory to the runtime it
 rechecks its layout and the size and timestamps of each required file. A small
 window remains between this check and native load. Supply
 trusted per-file SHA-256 digests to detect substitutions with the same layout.
-The preflight totals the three weight files and excludes the index and ignored
+The preflight totals the canonical weight files and excludes the index and ignored
 siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
 expansion using the same rules as individual files.
 
@@ -30,11 +31,35 @@ exports with added tokens fail native metadata validation and are refused
 before native load.
 Synthetic fixtures against the published binary showed that a variant-only or
 sharded VAE is silently skipped during metadata probing, a second encoder
-changes family detection to SDXL, and a 1024-wide SDXS-09 layout is reported as
-SD 2.x Tiny UNet. This route refuses all three cases. A rank-five Safetensors
+changes family detection, and a 1024-wide SDXS-09 layout is reported as
+SD 2.x Tiny UNet. The SD 1.x and SDXS routes refuse all three cases. A rank-five Safetensors
 tensor passed the native header reader; rank six was refused. Layout checks
 require contiguous tensor data, including the end of the payload, and allow
 at most 256 directory entries per required component.
+
+## SDXL Base layout
+
+SDXL Base adds `text_encoder_2/model.safetensors` to the five required files
+and the optional per-file digest map. It uses `StableDiffusionXLPipeline`,
+a four-channel base UNet, a full `AutoencoderKL`, CLIP-L, and CLIP-G with a
+projection. Both vocabularies have 49,408 entries. The weight filenames
+are fixed for F16, BF16 and F32. A variant-only file such as
+`text_encoder_2/model.fp16.safetensors` cannot replace the canonical file.
+
+The validator refuses the Refiner, Inpaint, Instruct-Pix2Pix, SSD-1B and
+Segmind-Vega layouts. It also refuses incompatible scheduler settings and
+UNet v-prediction or EDM markers. An exporter can mislabel prediction weights
+as epsilon while omitting the marker. Use a trusted export with the correct
+scheduler configuration.
+
+Request 1024×1024 for the family's native resolution. The native loader
+applies its SDXL convolution scaling to the embedded VAE to prevent FP16
+overflow. Dart's explicit tiling request remains outside this recipe.
+For F16 Animagine XL 3.1 the preflight is about 8.58 GiB with its working
+memory allowance. The canonical F32 SDXL Base 1.0 files estimate about
+15.69 GiB. Metal's working-set limit is typically smaller than host memory.
+The native repin enables the Metal streaming preflight for v0.5.0-3 with
+`autoFit: true` and the VAE and text encoders left on Metal.
 
 ## Model and runtime provenance
 
@@ -82,7 +107,30 @@ In separate F16 directory controls, the resident-weight estimates were
 1.17 MiB below the native measurement for SD 1.5 and 0.64 MiB below it for
 SDXS.
 
-## Reproduce
+## Reproduce SDXL Base
+
+Use the canonical files from
+[Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
+The scenario verifies all six SHA-256 digests and compares public Dart RGB
+with direct C on CPU at 512×512 and Metal at 1024×1024. It writes evidence
+under `build/image-local-diffusers-sdxl`.
+
+Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
+root containing `lib` and `include`. To qualify a local pre-release library
+before the Dart pin moves, use the pinned VM package:test launcher with
+a prepared native-assets map. Point `package:llamadart/stable_diffusion` to
+the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-3` for
+the test-only release probe. The direct-C reference links against the
+runtime root.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sdxl \
+  --model-path "$animagine" --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sdxl \
+  --model-path "$animagine"
+```
+
+## Reproduce SD 1.5 and SDXS
 
 Prepare the two pinned directories with their index, scheduler config and
 canonical weights. Place the EMA checkpoint beside the SD 1.5 index. Use

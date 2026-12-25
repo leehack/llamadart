@@ -3,6 +3,9 @@ import '../../core/exceptions.dart';
 /// The first owner release with the guarded upscaler API.
 const stableDiffusionUpscalerRelease = 'v0.5.0-2';
 
+/// The first owner release that loads canonical SDXL Base directories.
+const stableDiffusionSdxlDiffusersRelease = 'v0.5.0-3';
+
 /// Refusal when the runtime lacks the complete upscaler API.
 LlamaUnsupportedException
 stableDiffusionUpscalerUnsupported() => LlamaUnsupportedException(
@@ -68,6 +71,9 @@ final class StableDiffusionRuntimeStatus {
   /// Whether the runtime meets the guarded upscaler release and ABI floor.
   final bool supportsUpscalerV1;
 
+  /// Whether the owner release and wrapper admit SDXL Base directories.
+  final bool supportsSdxlDiffusersV1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -81,6 +87,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsSamplingPreviewsV1 = false,
     this.supportsAysSchedulerGuardV1 = false,
     this.supportsUpscalerV1 = false,
+    this.supportsSdxlDiffusersV1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -97,7 +104,8 @@ final class StableDiffusionRuntimeStatus {
       supportsFullVaeDecodeOnWeb = false,
       supportsSamplingPreviewsV1 = false,
       supportsAysSchedulerGuardV1 = false,
-      supportsUpscalerV1 = false;
+      supportsUpscalerV1 = false,
+      supportsSdxlDiffusersV1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

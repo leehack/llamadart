@@ -686,6 +686,13 @@ class ImageGenerationEngine
         onProgress: onProgress,
       );
     }
+    final sdxlDiffusers = diffusers?.expectedModelVersion == 'SDXL';
+    if (sdxlDiffusers && !runtime.supportsSdxlDiffusersV1) {
+      throw LlamaUnsupportedException(
+        'SDXL Base local Diffusers directories require stable-diffusion-native '
+        '$stableDiffusionSdxlDiffusersRelease or later on macOS arm64 CPU or Metal.',
+      );
+    }
     final localSet = model is LocalImageSetModel ? model : null;
     ({String indexPath, int totalBytes, String layoutSha256})? snapshot;
     final effectiveStore = store ?? ModelFileStore();
@@ -1061,7 +1068,25 @@ class ImageGenerationEngine
         await diffusers.recheck();
         throwIfCancelled();
       }
-      final session = await driver.start(config);
+      final ImageGenerationSession session;
+      try {
+        session = await driver.start(config);
+      } on LlamaModelException catch (error) {
+        final message = error.message;
+        if (sdxlDiffusers &&
+            ((message.contains('cond_stage_model.1.transformer.') &&
+                    message.contains('not in model metadata')) ||
+                message.contains(
+                  "cannot load component from '<checkpoint file>'",
+                ))) {
+          throw LlamaUnsupportedException(
+            'The runtime could not load the SDXL Base local Diffusers directory. '
+            'Use stable-diffusion-native $stableDiffusionSdxlDiffusersRelease '
+            'or later on macOS arm64 CPU or Metal.',
+          );
+        }
+        rethrow;
+      }
       if (diffusers != null &&
           session.modelVersion != diffusers.expectedModelVersion) {
         await session.dispose();

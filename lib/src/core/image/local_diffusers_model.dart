@@ -14,14 +14,23 @@ const diffusersUnetPath = 'unet/diffusion_pytorch_model.safetensors';
 /// The native directory loader opens the full or tiny VAE at this path.
 const diffusersVaePath = 'vae/diffusion_pytorch_model.safetensors';
 
-/// The first CLIP encoder is the only encoder admitted by this recipe.
+/// The native directory loader opens the first CLIP encoder at this path.
 const diffusersTextEncoderPath = 'text_encoder/model.safetensors';
 
-/// All admitted weight locations, in component inspection order.
+/// The native directory loader opens the SDXL CLIP-G encoder at this path.
+const diffusersTextEncoder2Path = 'text_encoder_2/model.safetensors';
+
+/// SD 1.x and SDXS weight locations, in component inspection order.
 const diffusersWeightPaths = [
   diffusersUnetPath,
   diffusersVaePath,
   diffusersTextEncoderPath,
+];
+
+/// SDXL Base weight locations, in component inspection order.
+const diffusersSdxlWeightPaths = [
+  ...diffusersWeightPaths,
+  diffusersTextEncoder2Path,
 ];
 
 const _diffusersPaths = {
@@ -62,14 +71,19 @@ ModelSource _localSource(String path) {
 
 Map<String, String> _identities(Map<String, String> values) {
   final digest = RegExp(r'^[0-9a-fA-F]{64}$');
-  if (values.length != _diffusersPaths.length ||
-      !_diffusersPaths.containsAll(values.keys) ||
+  final sdxl = values.containsKey(diffusersTextEncoder2Path);
+  final paths = sdxl
+      ? {..._diffusersPaths, diffusersTextEncoder2Path}
+      : _diffusersPaths;
+  if (values.length != paths.length ||
+      !paths.containsAll(values.keys) ||
       values.values.any(
         (value) => value.length != 64 || !digest.hasMatch(value),
       )) {
     throw LlamaArgumentException(
       'Diffusers identities require SHA-256 digests for model_index.json, '
-      'scheduler/scheduler_config.json and the three canonical weight files.',
+      'scheduler/scheduler_config.json and the '
+      '${sdxl ? 'four' : 'three'} canonical weight files.',
     );
   }
   return Map.unmodifiable(

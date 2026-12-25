@@ -18,11 +18,12 @@ Future<void> main(List<String> args) async {
   try {
     final family = (await engine.capabilities).modelVersion;
     final tiny = family == 'SDXS (512-DS)';
+    final size = family == 'SDXL' ? 1024 : 512;
     final result = await engine.generateImage(
       ImageGenerationRequest(
         prompt: 'A red fox in autumn leaves',
-        width: 512,
-        height: 512,
+        width: size,
+        height: size,
         seed: 42,
         steps: tiny ? 1 : 20,
         guidanceScale: tiny ? 1 : 7,

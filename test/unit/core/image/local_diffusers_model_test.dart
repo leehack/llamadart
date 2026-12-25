@@ -35,6 +35,18 @@ void main() {
     expect(() => model.sha256!.clear(), throwsUnsupportedError);
   });
 
+  test('accepts exactly six canonical SDXL digests', () {
+    const encoder = 'text_encoder_2/model.safetensors';
+    final supplied = {...manifest, encoder: 'B' * 64};
+    final model = LocalDiffusersModel('/missing/model', sha256: supplied);
+    expect(model.sha256, {...manifest, encoder: 'b' * 64});
+    supplied.remove('text_encoder/model.safetensors');
+    expect(
+      () => LocalDiffusersModel('/missing/model', sha256: supplied),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+  });
+
   test('rejects invalid local paths and identities without echoing input', () {
     final refusal = throwsA(
       isA<LlamaArgumentException>().having(

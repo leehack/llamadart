@@ -151,3 +151,89 @@ Future<void> writeDiffusersRawWeights(
     await output.close();
   }
 }
+
+const diffusersText2 = 'text_encoder_2/model.safetensors';
+const diffusersSdxlFiles = [...diffusersFiles, diffusersText2];
+
+Future<void> writeSdxlDiffusersFixture(
+  Directory root, {
+  Map<String, Object?> index = const {},
+  Map<String, List<int>?> unet = const {},
+  Map<String, List<int>?> text = const {},
+  Map<String, List<int>?> text2 = const {},
+}) async {
+  await diffusersFile(root, diffusersIndex).writeAsString(
+    jsonEncode({
+      '_class_name': 'StableDiffusionXLPipeline',
+      'unet': ['diffusers', 'UNet2DConditionModel'],
+      'vae': ['diffusers', 'AutoencoderKL'],
+      'text_encoder': ['transformers', 'CLIPTextModel'],
+      'text_encoder_2': ['transformers', 'CLIPTextModelWithProjection'],
+      ...index,
+    }),
+  );
+  await writeDiffusersScheduler(root);
+
+  Future<void> weights(String file, Map<String, List<int>?> shapes) =>
+      writeDiffusersWeights(root, file, {
+        for (final entry in shapes.entries)
+          if (entry.value case final shape?)
+            entry.key: (shape: shape, dtype: 'F16'),
+      });
+
+  await weights(diffusersUnet, {
+    'conv_in.weight': [320, 4, 3, 3],
+    'conv_out.weight': [4, 320, 3, 3],
+    'time_embedding.linear_1.weight': [1280, 320],
+    'add_embedding.linear_1.weight': [1280, 2816],
+    'add_embedding.linear_2.weight': [1280, 1280],
+    'mid_block.resnets.0.conv1.weight': [1, 1, 1, 1],
+    'mid_block.resnets.1.conv1.weight': [1, 1, 1, 1],
+    'mid_block.attentions.0.transformer_blocks.9.attn2.to_k.weight': [
+      1280,
+      2048,
+    ],
+    for (var block = 0; block < 3; block++) ...{
+      for (var residual = 0; residual < 2; residual++)
+        'down_blocks.$block.resnets.$residual.conv2.weight': [1, 1, 1, 1],
+      for (var residual = 0; residual < 3; residual++)
+        'up_blocks.$block.resnets.$residual.conv2.weight': [1, 1, 1, 1],
+    },
+    for (var attention = 0; attention < 2; attention++) ...{
+      'down_blocks.1.attentions.$attention.transformer_blocks.1.attn2.to_k.weight':
+          [640, 2048],
+      'down_blocks.2.attentions.$attention.transformer_blocks.9.attn2.to_k.weight':
+          [1280, 2048],
+    },
+    for (var attention = 0; attention < 3; attention++) ...{
+      'up_blocks.0.attentions.$attention.transformer_blocks.9.attn2.to_k.weight':
+          [1280, 2048],
+      'up_blocks.1.attentions.$attention.transformer_blocks.1.attn2.to_k.weight':
+          [640, 2048],
+    },
+    ...unet,
+  });
+  await weights(diffusersVae, {
+    'decoder.conv_in.weight': [512, 4, 3, 3],
+    'encoder.conv_in.weight': [128, 3, 3, 3],
+    'quant_conv.weight': [8, 8, 1, 1],
+    'post_quant_conv.weight': [4, 4, 1, 1],
+  });
+
+  Map<String, List<int>> encoder(int width, int layers) => {
+    'text_model.embeddings.token_embedding.weight': [49408, width],
+    'text_model.embeddings.position_embedding.weight': [77, width],
+    'text_model.final_layer_norm.weight': [width],
+    for (var layer = 0; layer < layers; layer++)
+      'text_model.encoder.layers.$layer.self_attn.q_proj.weight': [
+        width,
+        width,
+      ],
+  };
+  await weights(diffusersText, {...encoder(768, 12), ...text});
+  await weights(diffusersText2, {
+    ...encoder(1280, 32),
+    'text_projection.weight': [1280, 1280],
+    ...text2,
+  });
+}

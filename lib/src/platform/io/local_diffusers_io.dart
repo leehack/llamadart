@@ -15,16 +15,11 @@ import '../../core/models/model_load_options.dart';
 
 const _maxConfigBytes = 64 * 1024;
 const _maxComponentEntries = 256;
-const _componentDirs = ['unet', 'vae', 'text_encoder'];
-const _requiredFiles = [
-  diffusersIndexPath,
-  diffusersSchedulerPath,
-  ...diffusersWeightPaths,
-];
 const _weightRoles = [
   ImageModelRole.diffusionModel,
   ImageModelRole.vae,
   ImageModelRole.clipL,
+  ImageModelRole.clipG,
 ];
 const _dtypeBytes = {
   'F32': 4,
@@ -44,6 +39,18 @@ const _checkpointPrefixes = [
   'vae.',
   'te.',
 ];
+
+const _sdxlCheckpointPrefixes = [
+  'conditioner.embedders.',
+  'te1.',
+  'te2.',
+  'clip_l.',
+  'clip_g.',
+  'text_encoder.',
+  'text_encoder_2.',
+];
+
+enum _DiffusersPipeline { sd1x, sdxs, sdxl }
 
 typedef _FileIdentity = ({int size, DateTime modified, DateTime changed});
 
@@ -80,28 +87,51 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       );
     }
     final root = await _canonicalRoot(p.normalize(p.absolute(input)));
-    final identities = await _inspectLayout(root, cancelled);
-    final tinyVae = await _readIndex(
-      root,
-      identities[diffusersIndexPath]!.size,
-    );
+    // Capture the index identity before reading the pipeline class.
+    final indexIdentity = await _fileIdentity(root, diffusersIndexPath);
+    final pipeline = await _readIndex(root, indexIdentity.size);
+    final sdxl = pipeline == _DiffusersPipeline.sdxl;
+    final weightPaths = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
+    final identities = await _inspectLayout(root, cancelled, weightPaths);
+    if (identities[diffusersIndexPath] != indexIdentity) {
+      throw _changedFile('index identity');
+    }
+    final manifest = model.sha256;
+    if (manifest != null && manifest.length != identities.length) {
+      throw LlamaArgumentException(
+        'Diffusers identities must match the canonical files of the pipeline.',
+      );
+    }
     await _checkScheduler(root, identities[diffusersSchedulerPath]!.size);
     final weights = <String, Map<String, List<int>>>{};
-    for (final name in diffusersWeightPaths) {
+    for (final name in weightPaths) {
       cancelled();
-      weights[name] = await _readWeights(root, name, identities[name]!.size);
+      weights[name] = await _readWeights(
+        root,
+        name,
+        identities[name]!.size,
+        sdxl: sdxl,
+      );
     }
-    final tiny = _checkRecipe(
-      weights[diffusersUnetPath]!,
-      weights[diffusersVaePath]!,
-      weights[diffusersTextEncoderPath]!,
-      tinyVae: tinyVae,
-    );
+    final unet = weights[diffusersUnetPath]!;
+    final vae = weights[diffusersVaePath]!;
+    final text = weights[diffusersTextEncoderPath]!;
+    final bool tiny;
+    if (sdxl) {
+      _checkSdxlRecipe(unet, vae, text, weights[diffusersTextEncoder2Path]!);
+      tiny = false;
+    } else {
+      tiny = _checkRecipe(
+        unet,
+        vae,
+        text,
+        tinyVae: pipeline == _DiffusersPipeline.sdxs,
+      );
+    }
     final totalBytes = identities.values.fold(
       0,
       (total, identity) => total + identity.size,
     );
-    final manifest = model.sha256;
     if (manifest == null) {
       onProgress?.call(
         ModelDownloadProgress(
@@ -111,7 +141,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       );
     } else {
       var received = 0;
-      final paths = _requiredFiles.toList()..sort();
+      final paths = identities.keys.toList()..sort();
       for (final name in paths) {
         cancelled();
         final start = received;
@@ -144,10 +174,14 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
           totalBytes -
           identities[diffusersIndexPath]!.size -
           identities[diffusersSchedulerPath]!.size,
-      expectedModelVersion: tiny ? 'SDXS (512-DS)' : 'SD 1.x',
+      expectedModelVersion: switch (pipeline) {
+        _DiffusersPipeline.sd1x => 'SD 1.x',
+        _DiffusersPipeline.sdxs => 'SDXS (512-DS)',
+        _DiffusersPipeline.sdxl => 'SDXL',
+      },
       usesTinyAutoencoder: tiny,
       weightFiles: {
-        for (final (i, name) in diffusersWeightPaths.indexed)
+        for (final (i, name) in weightPaths.indexed)
           _weightRoles[i]: (
             path: p.join(root, name),
             size: identities[name]!.size,
@@ -161,8 +195,8 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
               'The Diffusers directory changed after validation.',
             );
           }
-          final current = await _inspectLayout(root, cancelled);
-          for (final name in _requiredFiles) {
+          final current = await _inspectLayout(root, cancelled, weightPaths);
+          for (final name in identities.keys) {
             final before = identities[name]!;
             final after = current[name]!;
             if (before.size != after.size) {
@@ -207,6 +241,7 @@ Future<String> _canonicalRoot(String path) async {
 Future<Map<String, _FileIdentity>> _inspectLayout(
   String root,
   void Function() cancelled,
+  List<String> weightPaths,
 ) async {
   final ambiguous = await FileSystemEntity.type(
     p.join(root, 'model.safetensors.index.json'),
@@ -217,7 +252,8 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
       'A Diffusers directory cannot also contain a root checkpoint shard index.',
     );
   }
-  for (final name in ['text_encoder_2', 'transformer']) {
+  final sdxl = weightPaths == diffusersSdxlWeightPaths;
+  for (final name in [if (!sdxl) 'text_encoder_2', 'transformer']) {
     final type = await FileSystemEntity.type(
       p.join(root, name),
       followLinks: false,
@@ -238,8 +274,17 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
     diffusersIndexPath: await _fileIdentity(root, diffusersIndexPath),
     diffusersSchedulerPath: await _fileIdentity(root, diffusersSchedulerPath),
   };
-  for (final (index, directory) in _componentDirs.indexed) {
+  for (final name in weightPaths) {
     cancelled();
+    final directory = p.posix.dirname(name);
+    if (sdxl &&
+        await FileSystemEntity.type(
+              p.join(root, directory),
+              followLinks: false,
+            ) ==
+            FileSystemEntityType.notFound) {
+      throw LlamaUnsupportedException('Diffusers requires canonical $name.');
+    }
     final component = await _componentDirectory(root, directory);
     var count = 0;
     var hasVariant = false;
@@ -261,13 +306,14 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
           name.endsWith('.bf16.safetensors') ||
           name.endsWith('.bin');
     }
-    final name = diffusersWeightPaths[index];
-    if (hasVariant &&
+    if ((hasVariant || sdxl) &&
         await FileSystemEntity.type(p.join(root, name), followLinks: false) ==
             FileSystemEntityType.notFound) {
       throw LlamaUnsupportedException(
-        'Diffusers requires canonical $directory Safetensors weights. '
-        'Variant-only weights are unsupported.',
+        sdxl
+            ? 'Diffusers requires canonical $name. Variant-only weights are unsupported.'
+            : 'Diffusers requires canonical $directory Safetensors weights. '
+                  'Variant-only weights are unsupported.',
       );
     }
     identities[name] = await _fileIdentity(root, name);
@@ -335,7 +381,7 @@ Future<void> _checkScheduler(String root, int size) async {
     );
   }
 
-  // The native SD 1.x/SDXS directory route computes one CompVis epsilon schedule.
+  // The native directory route computes one CompVis epsilon schedule.
   final trainingSchedule = {
     'prediction_type': (fallback: 'epsilon', native: 'epsilon'),
     'beta_start': (fallback: defaults.betaStart, native: 0.00085),
@@ -379,27 +425,59 @@ const _schedulerClasses = {
   'UniPCMultistepScheduler': _standardBetaEndpoints,
 };
 
-Future<bool> _readIndex(String root, int size) async {
+Future<_DiffusersPipeline> _readIndex(String root, int size) async {
   final index = await _readConfig(root, diffusersIndexPath, size);
-  const unsupported = [
-    'text_encoder_2',
-    'text_encoder_3',
-    'transformer',
-    'controlnet',
-    'prior',
-  ];
-  if (index['_class_name'] != 'StableDiffusionPipeline' ||
+  final pipeline = index['_class_name'];
+  final sdxl = pipeline == 'StableDiffusionXLPipeline';
+  const unsupported = ['text_encoder_3', 'transformer', 'controlnet', 'prior'];
+  if ((!sdxl && pipeline != 'StableDiffusionPipeline') ||
       !_classMatches(index['unet'], 'diffusers', 'UNet2DConditionModel') ||
       !_classMatches(index['text_encoder'], 'transformers', 'CLIPTextModel') ||
-      unsupported.any((name) => index[name] != null)) {
+      unsupported.any(
+        (name) => sdxl ? !_isUnsetComponent(index[name]) : index[name] != null,
+      ) ||
+      (!sdxl && index['text_encoder_2'] != null)) {
     throw LlamaUnsupportedException(
       'Unsupported Diffusers pipeline class or component schema.',
     );
   }
-  if (_classMatches(index['vae'], 'diffusers', 'AutoencoderTiny')) return true;
-  if (_classMatches(index['vae'], 'diffusers', 'AutoencoderKL')) return false;
-  throw LlamaUnsupportedException('Unsupported Diffusers VAE class.');
+  if (_classMatches(index['vae'], 'diffusers', 'AutoencoderKL')) {
+    if (!sdxl) return _DiffusersPipeline.sd1x;
+  } else if (!sdxl &&
+      _classMatches(index['vae'], 'diffusers', 'AutoencoderTiny')) {
+    return _DiffusersPipeline.sdxs;
+  } else {
+    throw LlamaUnsupportedException('Unsupported Diffusers VAE class.');
+  }
+  if (!_classMatches(
+        index['text_encoder_2'],
+        'transformers',
+        'CLIPTextModelWithProjection',
+      ) ||
+      (index['force_zeros_for_empty_prompt'] != null &&
+          index['force_zeros_for_empty_prompt'] != true)) {
+    throw LlamaUnsupportedException(
+      'Unsupported SDXL Diffusers component schema.',
+    );
+  }
+  for (final name in ['tokenizer', 'tokenizer_2']) {
+    final tokenizer = index[name];
+    if (!_isUnsetComponent(tokenizer) &&
+        !_classMatches(tokenizer, 'transformers', 'CLIPTokenizer')) {
+      throw LlamaUnsupportedException(
+        'Unsupported SDXL Diffusers $name class.',
+      );
+    }
+  }
+  return _DiffusersPipeline.sdxl;
 }
+
+bool _isUnsetComponent(Object? value) =>
+    value == null ||
+    (value is List &&
+        value.length == 2 &&
+        value[0] == null &&
+        value[1] == null);
 
 bool _classMatches(Object? value, String library, String name) =>
     value is List &&
@@ -425,8 +503,9 @@ Map<String, dynamic> _readJsonObject(Uint8List bytes, String name) {
 Future<Map<String, List<int>>> _readWeights(
   String root,
   String name,
-  int length,
-) async {
+  int length, {
+  required bool sdxl,
+}) async {
   final file = await File(p.join(root, name)).open();
   try {
     final prefix = await file.read(8);
@@ -456,7 +535,10 @@ Future<Map<String, List<int>>> _readWeights(
       }
       if (tensor.isEmpty ||
           _checkpointPrefixes.any(tensor.startsWith) ||
-          (name == diffusersTextEncoderPath && tensor.startsWith('1.'))) {
+          (sdxl && _sdxlCheckpointPrefixes.any(tensor.startsWith)) ||
+          (name == diffusersTextEncoderPath && tensor.startsWith('1.')) ||
+          (name == diffusersTextEncoder2Path &&
+              (tensor.startsWith('0.') || tensor.startsWith('1.')))) {
         throw _invalidWeights(name, 'invalid tensor name or component prefix');
       }
       if (data is! Map) throw _invalidWeights(name);
@@ -622,3 +704,141 @@ bool _checkRecipe(
   }
   return tiny;
 }
+
+void _checkSdxlRecipe(
+  Map<String, List<int>> unet,
+  Map<String, List<int>> vae,
+  Map<String, List<int>> clipL,
+  Map<String, List<int>> clipG,
+) {
+  const baseShapes = {
+    'conv_in.weight': [320, 4, 3, 3],
+    'conv_out.weight': [4, 320, 3, 3],
+    'time_embedding.linear_1.weight': [1280, 320],
+    'add_embedding.linear_1.weight': [1280, 2816],
+    'add_embedding.linear_2.weight': [1280, 1280],
+    'mid_block.attentions.0.transformer_blocks.9.attn2.to_k.weight': [
+      1280,
+      2048,
+    ],
+  };
+  final attention = unet.entries.where(
+    (entry) => entry.key.endsWith('.attn2.to_k.weight'),
+  );
+  final extraBlocks = RegExp(
+    r'^(?:down|up)_blocks\.(?![012]\.)\d+\.|^down_blocks\.1\.attentions\.\d+\.transformer_blocks\.(?![01]\.)\d+\.',
+  );
+  if (baseShapes.entries.any(
+        (entry) => !_hasShape(unet[entry.key], entry.value),
+      ) ||
+      attention.isEmpty ||
+      attention.any(
+        (entry) => entry.value.length != 2 || entry.value[1] != 2048,
+      ) ||
+      unet.keys.any(extraBlocks.hasMatch) ||
+      unet['mid_block.resnets.0.conv1.weight']?.length != 4 ||
+      unet['mid_block.resnets.1.conv1.weight']?.length != 4) {
+    throw LlamaUnsupportedException(
+      'Diffusers requires the SDXL Base UNet layout.',
+    );
+  }
+  if (const [
+    'v_pred',
+    'edm_vpred.sigma_max',
+    'edm_vpred.sigma_min',
+  ].any(unet.containsKey)) {
+    throw LlamaUnsupportedException(
+      'SDXL Diffusers UNet must use epsilon prediction.',
+    );
+  }
+  for (final (direction, count) in [('down', 2), ('up', 3)]) {
+    for (var block = 0; block < 3; block++) {
+      for (var residual = 0; residual < count; residual++) {
+        if (unet['${direction}_blocks.$block.resnets.$residual.conv2.weight']
+                ?.length !=
+            4) {
+          throw LlamaUnsupportedException(
+            'Diffusers requires the full SDXL Base UNet residual layout.',
+          );
+        }
+      }
+    }
+  }
+  for (final (block, count, lastLayer) in [
+    ('down_blocks.1', 2, 1),
+    ('down_blocks.2', 2, 9),
+    ('up_blocks.0', 3, 9),
+    ('up_blocks.1', 3, 1),
+  ]) {
+    for (var index = 0; index < count; index++) {
+      if (!unet.containsKey(
+        '$block.attentions.$index.transformer_blocks.$lastLayer.attn2.to_k.weight',
+      )) {
+        throw LlamaUnsupportedException(
+          'Diffusers requires the full SDXL Base UNet attention layout.',
+        );
+      }
+    }
+  }
+
+  const vaeShapes = {
+    'decoder.conv_in.weight': [512, 4, 3, 3],
+    'encoder.conv_in.weight': [128, 3, 3, 3],
+    'quant_conv.weight': [8, 8, 1, 1],
+    'post_quant_conv.weight': [4, 4, 1, 1],
+  };
+  if (vaeShapes.entries.any(
+    (entry) => !_hasShape(vae[entry.key], entry.value),
+  )) {
+    throw _invalidWeights(
+      diffusersVaePath,
+      'expected the SDXL Base VAE layout',
+    );
+  }
+  _checkSdxlEncoder(clipL, diffusersTextEncoderPath, width: 768, layers: 12);
+  _checkSdxlEncoder(clipG, diffusersTextEncoder2Path, width: 1280, layers: 32);
+  if (!_hasShape(clipG['text_projection.weight'], [1280, 1280])) {
+    throw _invalidWeights(
+      diffusersTextEncoder2Path,
+      'invalid text_projection.weight',
+    );
+  }
+}
+
+void _checkSdxlEncoder(
+  Map<String, List<int>> encoder,
+  String name, {
+  required int width,
+  required int layers,
+}) {
+  final token = encoder['text_model.embeddings.token_embedding.weight'];
+  if (token != null && token.length == 2 && token[0] != 49408) {
+    throw LlamaUnsupportedException(
+      'Diffusers CLIP token table must have 49,408 rows.',
+    );
+  }
+  if (!_hasShape(token, [49408, width]) ||
+      !_hasShape(encoder['text_model.embeddings.position_embedding.weight'], [
+        77,
+        width,
+      ]) ||
+      !_hasShape(encoder['text_model.final_layer_norm.weight'], [width]) ||
+      encoder.keys.any(
+        (key) => key.startsWith('text_model.encoder.layers.$layers.'),
+      )) {
+    throw _invalidWeights(name, 'invalid SDXL CLIP encoder layout');
+  }
+  for (var layer = 0; layer < layers; layer++) {
+    if (!_hasShape(
+      encoder['text_model.encoder.layers.$layer.self_attn.q_proj.weight'],
+      [width, width],
+    )) {
+      throw _invalidWeights(name, 'invalid SDXL CLIP encoder layer $layer');
+    }
+  }
+}
+
+bool _hasShape(List<int>? found, List<int> expected) =>
+    found != null &&
+    found.length == expected.length &&
+    expected.indexed.every((entry) => found[entry.$1] == entry.$2);

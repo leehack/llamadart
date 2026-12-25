@@ -1034,6 +1034,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Local Diffusers validation, runtime classification, aggregate memory accounting or native directory forwarding changes.',
   ),
   TestMatrixRow(
+    id: 'image-local-diffusers-sdxl',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Canonical SDXL Base Diffusers on macOS arm64 CPU and Metal, six-file identity verification and direct-C RGB parity',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sdxl --model-path <animagine-directory>',
+    useWhen:
+        'SDXL directory validation, runtime admission or native model path forwarding changes.',
+  ),
+  TestMatrixRow(
     id: 'image-editing',
     tier: 'targeted',
     mode: 'local-only',
