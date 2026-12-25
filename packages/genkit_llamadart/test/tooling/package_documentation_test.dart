@@ -3,6 +3,8 @@ library;
 
 import 'dart:io';
 
+import 'package:genkit_llamadart/genkit_llamadart.dart';
+import 'package:llamadart/llamadart.dart' as llama;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -60,6 +62,36 @@ void main() {
         );
       });
     });
+  });
+
+  test('image option tables match the advertised schema', () async {
+    final plugin = LlamaDartMediaPlugin(
+      models: [LlamaDartImageModel(name: 'image', engine: _ImageEngine())],
+    );
+    addTearDown(plugin.dispose);
+    final metadata = (await plugin.list()).single.metadata;
+    final properties = metadata['model']['customOptions']['properties'] as Map;
+    final rows = File('doc/media-models.md').readAsLinesSync();
+
+    for (final (option, coreCount) in [
+      ('sampler', llama.ImageGenerationSampler.values.length),
+      ('scheduler', llama.ImageGenerationScheduler.values.length),
+    ]) {
+      final baseline = rows.singleWhere(
+        (row) => row.startsWith('| `$option` |'),
+      );
+      final added = rows.singleWhere(
+        (row) => row.startsWith('| `$option` (core 0.37+) |'),
+      );
+      final values = RegExp(r'`([a-zA-Z0-9]+)`');
+      expect(properties[option]['enum'], [
+        for (final match in values.allMatches(baseline.split('|')[2]))
+          match.group(1),
+        if (coreCount > 4)
+          for (final match in values.allMatches(added.split('|')[2]))
+            match.group(1),
+      ], reason: option);
+    }
   });
 
   test('nested guides with matching basenames keep both snippets', () async {
@@ -157,3 +189,8 @@ Map<String, String> _documents(Map<String, String> skills, Directory guides) =>
       ])
         if (file.path.endsWith('.md')) file.path: file.readAsStringSync(),
     };
+
+class _ImageEngine implements llama.ImageGenerationEngine {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

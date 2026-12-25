@@ -5,6 +5,14 @@
 The adapter and DartPad example accept llamadart 0.37.x. Upgrade installed
 Apple runtime companions to the same minor.
 
+- Genkit's image model accepts native samplers `dpmpp2mSde`, `heun`, and
+  `resMultistep`, and schedulers `ays` and `beta` on compatible models.
+  Handle the new values in exhaustive switches.
+- Image fakes implementing `ImageGenerationTask` need `previews`. Fakes
+  implementing `ImageGenerationCapabilities` need `supportsSamplingPreviews`,
+  `supportsCustomSigmas`, `supportsLocalDiffusersDirectories`,
+  `supportedSamplers`, and `supportedSchedulers`. See the
+  [core migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md#036x---0370-image-apis-gguf-state-and-litert-lm-web).
 - Fakes implementing the re-exported `LlamaEngineCapabilities` need
   `supportsStateBytesPersistence`. Return `false` if unsupported. Fakes
   implementing core's `LlamaEngine` also need `stateSaveBytes` and
@@ -13,10 +21,12 @@ Apple runtime companions to the same minor.
   `enableVision`, `enableAudio`, `maxNumImages` and
   `maxVisionTokensPerImage`. Their `copyWith` overrides also need
   `clearMaxNumImages` and `clearMaxVisionTokensPerImage`. For WebGPU chat
-  with encoded image or audio input, opt in with `enableVision` or
-  `enableAudio` and use a compatible bundle, a text-history backend and
-  `@litert-lm/core@0.21.0` or later. The default legacy Web route has no
-  direct media input.
+  with encoded image or audio input, provide a custom
+  `LlamaDartPlugin(runtimeFactory: ...)` runtime that reports its media
+  capabilities and uses `LlamaBackend.withTextHistory()`. Opt in with
+  `enableVision` or `enableAudio` and use a compatible bundle and
+  `@litert-lm/core@0.21.0` or later. The default adapter runtime uses legacy
+  Web chat, which has no direct media input.
 - LiteRT-LM Web turns with no output and zero processed tokens now fail.
   Genkit generation reports `FinishReason.failed` with status `UNKNOWN`.
   The original `LlamaInferenceException` is available locally through

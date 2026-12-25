@@ -142,10 +142,14 @@ revision `3144d898d61492f8382ffcabec055733fc5b2a0e`, file
 | `sampler` | `euler`, `eulerAncestral`, `dpmpp2m`, `lcm`; runtime default when omitted |
 | `scheduler` | `discrete`, `karras`, `sgmUniform`, `simple`; runtime default when omitted |
 | `flowShift` | Greater than 0, at most 100; omitted |
+| `sampler` (core 0.37+) | `dpmpp2mSde`, `heun`, `resMultistep` |
+| `scheduler` (core 0.37+) | `ays`, `beta` |
 
-Model/component support and platform/backend availability remain governed by
-the loaded engine. Image
-runtime operations also share a process-wide slot; avoid using other image
+The choices added in core 0.37 are native only and depend on the loaded model.
+Check the engine's `supportedSamplers` and `supportedSchedulers` capabilities.
+Core refuses unsupported choices with `LlamaUnsupportedException`. The media
+plugin returns a sanitized Genkit failure with status `UNIMPLEMENTED`.
+Image runtime operations share a process-wide slot, so avoid using other image
 engines or model loads concurrently.
 
 ## Limits, cancellation and ownership
