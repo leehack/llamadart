@@ -914,7 +914,6 @@ class ValidationRunner {
     };
     _structuredEnvironment = journalEnvironment;
     _structuredPreparation = Map<String, dynamic>.from(preparation);
-    _webHello = null;
     try {
       await emit({
         'type': 'manifest',
@@ -1473,23 +1472,37 @@ class ValidationRunner {
         cancelled['cancel_requested'] == true &&
         cancelled['cancel_on_listen'] == true &&
         cancelled['chunks_before_cancel'] == 0;
-    return {
+    final evidence = <String, dynamic>{
       'cancelled': cancelled,
       'uncancelled_control': control,
       'cancel_before_first_delta': issuedEarly,
       'deadline_ms': deadline,
+    };
+    final stoppedWithoutOutput =
+        issuedEarly &&
+        cancelled['stream_completed'] == true &&
+        cancelled['completion_order_valid'] == true &&
+        cancelled['content'] == '' &&
+        cancelled['thinking'] == '' &&
+        (cancelled['tool_call_deltas'] as List).isEmpty &&
+        duration != null &&
+        duration <= deadline;
+    if (stoppedWithoutOutput && _webGgufEvidence) {
+      return _webGenerationResult(
+        'C08.cancel.early',
+        evidence,
+        'A request cancelled right after listening ends without output '
+            'within the deadline; the next reply matches C04.hello',
+      );
+    }
+    return {
+      ...evidence,
       'expected':
           'A request cancelled right after listening ends without output '
           'within the deadline; the same request then completes with output',
       'status': !issuedEarly
           ? 'NOT_RUN'
-          : cancelled['stream_completed'] == true &&
-                cancelled['completion_order_valid'] == true &&
-                cancelled['content'] == '' &&
-                cancelled['thinking'] == '' &&
-                (cancelled['tool_call_deltas'] as List).isEmpty &&
-                duration != null &&
-                duration <= deadline &&
+          : stoppedWithoutOutput &&
                 control['cancel_requested'] == false &&
                 _completedText(control)
           ? 'PASS'

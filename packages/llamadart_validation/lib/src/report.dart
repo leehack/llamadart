@@ -266,7 +266,13 @@ class ValidationReport {
         );
       }
       var gradedEvent = event;
-      if (webUsage && webGgufGenerationCases.contains(id)) {
+      final earlyWebRecovery =
+          id == 'C08.cancel.early' &&
+          knownCatalog != null &&
+          knownCatalog >= webGgufEarlyCancelCatalogVersion &&
+          event['status'] == 'PASS';
+      if (webUsage &&
+          (webGgufGenerationCases.contains(id) || earlyWebRecovery)) {
         final hello = records['C04.hello'];
         final helloSequence = hello?['sequence'];
         final problem = switch (event['status']) {
