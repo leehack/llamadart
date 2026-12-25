@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
 import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
@@ -56,11 +57,11 @@ Future<ProcessResult> runLocalDiffusersReference(
   final expected = Platform.environment['LLAMADART_DIFFUSERS_VULKAN_DEVICE'];
   if (!Platform.isMacOS && arguments[1] == 'gpu' && expected != null) {
     final status = probeStableDiffusionRuntime()..throwIfUnavailable();
-    final vulkan = status.devices
-        .where((device) => device.name.startsWith('Vulkan'))
-        .toList();
-    expect(vulkan, hasLength(1), reason: 'Expected one Vulkan GPU');
-    final device = vulkan.single;
+    final device = status.devices.firstWhere(
+      (device) => isStableDiffusionGpuDeviceName(device.name),
+      orElse: () => throw StateError('The image runtime reported no GPU.'),
+    );
+    expect(device.name, startsWith('Vulkan'));
     expect(device.description, contains(expected));
     print('Diffusers reference device: ${device.name} (${device.description})');
     arguments = [arguments.first, device.name, ...arguments.skip(2)];
