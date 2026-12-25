@@ -102,7 +102,16 @@ class ModelCard extends StatelessWidget {
         canLoadModel && isProjectorMissing && includeProjector;
     final willLoadTextOnly = canLoadModel && isProjectorMissing;
     final clampedProgress = progress.clamp(0.0, 1.0).toDouble();
-    final shared = cacheState?.model.sharedPath != null;
+    final shared =
+        cacheState?.model.sharedPath != null ||
+        cacheState?.multimodalProjector?.sharedPath != null;
+    final downloadsToSharedStore =
+        cacheState?.model.downloadsToSharedStore == true ||
+        cacheState?.multimodalProjector?.downloadsToSharedStore == true;
+    final modelApps = cacheState?.model.referencingApps ?? const <String>[];
+    final referencingApps = modelApps.isNotEmpty
+        ? modelApps
+        : cacheState?.multimodalProjector?.referencingApps ?? const <String>[];
     final deleteActionLabel = shared
         ? 'Release shared model'
         : progress > 0 && !isDownloaded
@@ -298,7 +307,7 @@ class ModelCard extends StatelessWidget {
               if (!isQueued &&
                   progress > 0 &&
                   !isDownloaded &&
-                  cacheState?.model.downloadsToSharedStore != true)
+                  !downloadsToSharedStore)
                 IconButton(
                   icon: Icon(
                     Icons.delete_outline_rounded,
@@ -363,11 +372,9 @@ class ModelCard extends StatelessWidget {
               height: 1.4,
             ),
           ),
-          if (shared) ...[
+          if (shared && referencingApps.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(
-              'Referenced by ${cacheState!.model.referencingApps.join(', ')}',
-            ),
+            Text('Referenced by ${referencingApps.join(', ')}'),
           ],
           if (!isAvailableOnCurrentPlatform) ...[
             const SizedBox(height: 10),

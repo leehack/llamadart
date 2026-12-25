@@ -166,13 +166,43 @@ class ModelServiceIO implements ModelService {
     }
   }
 
-  llama.LlamaModel? _sharedModel(DownloadableModel model) {
+  ({DownloadableModel catalog, llama.LlamaModel model})? _sharedProfile(
+    DownloadableModel model,
+  ) {
+    if (_sharedDirectory == null || _hfToken.trim().isNotEmpty) return null;
     final source = model.modelSource;
-    if (_sharedDirectory == null ||
-        _hfToken.trim().isNotEmpty ||
-        !_sharedCatalog.contains(model) ||
-        model.multimodalProjectorSource != null ||
-        source is! RemoteModelAssetSource ||
+    final mmproj = model.multimodalProjectorSource;
+    final catalog = _sharedCatalog.where((entry) {
+      return _sameRemoteAsset(entry.modelSource, source) &&
+          (mmproj == null ||
+              _sameRemoteAsset(entry.multimodalProjectorSource, mmproj));
+    }).firstOrNull;
+    if (catalog == null || _sharedRemote(catalog.modelSource) == null) {
+      return null;
+    }
+    final remote = _sharedRemote(source);
+    if (remote == null || remote.fileName != source.displayName) return null;
+
+    final catalogProjector = catalog.multimodalProjectorSource;
+    if (catalogProjector != null && _sharedRemote(catalogProjector) == null) {
+      return null;
+    }
+    final projector = mmproj == null ? null : _sharedRemote(mmproj);
+    if (mmproj != null && projector == null) return null;
+    return (
+      catalog: catalog,
+      model: llama.LlamaModel(remote, projector: projector),
+    );
+  }
+
+  bool _sameRemoteAsset(ModelAssetSource? a, ModelAssetSource b) =>
+      a is RemoteModelAssetSource &&
+      b is RemoteModelAssetSource &&
+      a.url == b.url &&
+      a.filename == b.filename;
+
+  llama.ModelSource? _sharedRemote(ModelAssetSource source) {
+    if (source is! RemoteModelAssetSource ||
         source.headers?.isNotEmpty == true ||
         llama.hasPersistentCacheSensitiveUrlParts(source.url) ||
         // Shared inventory does not revalidate a catalog digest on read.
@@ -181,8 +211,12 @@ class ModelServiceIO implements ModelService {
       return null;
     }
     final remote = llama.ModelSource.parse(source.url);
-    if (!remote.isRemote || remote.fileName != source.filename) return null;
-    return llama.LlamaModel(remote);
+    // Projector filenames in the flat app cache are prefixed to avoid collisions.
+    return remote.isRemote &&
+            llama.ModelFormat.fromPath(remote.fileName) ==
+                llama.ModelFormat.gguf
+        ? remote
+        : null;
   }
 
   Future<ModelStoreEntry?> _sharedEntry(
@@ -207,45 +241,98 @@ class ModelServiceIO implements ModelService {
     required CancelToken cancelToken,
     required _ProgressDispatcher progress,
   }) async {
-    final sharedModel = _sharedModel(model);
-    if (sharedModel == null) return false;
+    final profile = _sharedProfile(model);
+    if (profile == null) return false;
     final store = await _sharedStore;
-    if (store == null ||
-        await _hasLocalDownload(modelsDir, model.modelSource)) {
-      return false;
-    }
-    await _sharedOperations.synchronized(() async {
+    if (store == null) return false;
+    final sharedModel = profile.model;
+    return _sharedOperations.synchronized(() async {
+      if (await _hasAnyLocalDownload(modelsDir, profile.catalog)) return false;
       _throwIfCancelled(cancelToken, model.filename);
       final storeCancelToken = llama.ModelDownloadCancelToken();
       unawaited(cancelToken.whenCancel.then((_) => storeCancelToken.cancel()));
+      final options = llama.ModelLoadOptions(cancelToken: storeCancelToken);
+      final projector = sharedModel.projector;
+      final cachedProjector = projector == null
+          ? null
+          : await store.get(projector.cacheKey);
       final tracker = ModelDownloadProgressTracker(
-        includeMmproj: false,
+        includeMmproj: projector != null,
         providedTotalBytes: model.sizeBytes > 0 ? model.sizeBytes : null,
       );
-      final entry = await store.ensure(
-        sharedModel,
-        options: llama.ModelLoadOptions(cancelToken: storeCancelToken),
-        onProgress: (update) {
+      if (cachedProjector?.bytes case final bytes?) {
+        tracker.updateMmproj(bytes, bytes);
+      }
+
+      var stageCount = 1;
+      var transferredModel = false;
+      void report(
+        ModelDownloadStage stage,
+        llama.ModelDownloadProgress update,
+      ) {
+        final isModel = stage == ModelDownloadStage.model;
+        if (isModel) {
           tracker.updateModel(update.receivedBytes, update.totalBytes);
-          progress.emit(
-            tracker.buildProgress(
-              stage: ModelDownloadStage.model,
-              stageIndex: 1,
-              stageCount: 1,
-              stageDownloadedBytes: update.receivedBytes,
-              stageTotalBytes: update.totalBytes,
-              resumed: false,
-            ),
-          );
+        } else {
+          tracker.updateMmproj(update.receivedBytes, update.totalBytes);
+        }
+        progress.emit(
+          tracker.buildProgress(
+            stage: stage,
+            stageIndex: !isModel && transferredModel ? 2 : 1,
+            stageCount: stageCount,
+            stageDownloadedBytes: update.receivedBytes,
+            stageTotalBytes: update.totalBytes,
+            resumed: false,
+          ),
+        );
+      }
+
+      final textOnly = llama.LlamaModel(sharedModel.source);
+      final base = await store.ensure(
+        textOnly,
+        options: options,
+        onProgress: (update) {
+          transferredModel = true;
+          if (projector != null && cachedProjector == null) stageCount = 2;
+          report(ModelDownloadStage.model, update);
         },
       );
-      tracker.updateModel(
-        entry.model.bytes ?? tracker.downloadedBytes,
-        entry.model.bytes,
-      );
-      progress.emit(tracker.finalProgress(stageCount: 1), force: true);
+      if (base.model.bytes case final bytes?) {
+        tracker.updateModel(bytes, bytes);
+      }
+      if (projector != null) {
+        final entry = await store.ensure(
+          sharedModel,
+          options: options,
+          onProgress: (update) {
+            stageCount = transferredModel ? 2 : 1;
+            report(ModelDownloadStage.multimodalProjector, update);
+          },
+        );
+        if (entry.projector?.bytes case final bytes?) {
+          tracker.updateMmproj(bytes, bytes);
+        }
+        try {
+          await store.release(base.id);
+        } on FileSystemException {
+          // A cleanup failure does not invalidate the completed pair.
+        } on llama.ModelCacheEntryInUseException {
+          // Release has already dropped the obsolete reference.
+        }
+      }
+      progress.emit(tracker.finalProgress(stageCount: stageCount), force: true);
+      return true;
     });
-    return true;
+  }
+
+  Future<bool> _hasAnyLocalDownload(
+    String modelsDir,
+    DownloadableModel model,
+  ) async {
+    if (await _hasLocalDownload(modelsDir, model.modelSource)) return true;
+    final projector = model.multimodalProjectorSource;
+    return projector != null && await _hasLocalDownload(modelsDir, projector);
   }
 
   Future<bool> _hasLocalDownload(
@@ -418,40 +505,61 @@ class ModelServiceIO implements ModelService {
   ) async {
     final modelSource = model.modelSource;
     final mmprojSource = model.multimodalProjectorSource;
+    final profile = _sharedProfile(model);
+    // Checking availability can discard an invalid partial.
+    final hasLocal =
+        profile != null &&
+        await _hasAnyLocalDownload(modelsDir, profile.catalog);
     final localAvailable = await _isAssetAvailable(
       modelsDir,
       modelSource,
       role: ModelAssetRole.model,
     );
-    final sharedModel = localAvailable ? null : _sharedModel(model);
-    final store = sharedModel == null ? null : await _sharedStore;
-    final sharedEntry = sharedModel == null || store == null
+    final localProjectorAvailable =
+        mmprojSource != null &&
+        await _isAssetAvailable(
+          modelsDir,
+          mmprojSource,
+          role: ModelAssetRole.multimodalProjector,
+        );
+    final sharedModel = hasLocal || localAvailable || localProjectorAvailable
         ? null
-        : await _sharedEntry(store, sharedModel);
+        : profile?.model;
+    final store = sharedModel == null ? null : await _sharedStore;
+    ModelStoreEntry? sharedEntry;
+    if (sharedModel != null && store != null) {
+      sharedEntry = await _sharedEntry(store, sharedModel);
+      if (sharedEntry == null && sharedModel.projector != null) {
+        sharedEntry = await _sharedEntry(
+          store,
+          llama.LlamaModel(sharedModel.source),
+        );
+      }
+    }
+    final references = [
+      for (final reference
+          in sharedEntry?.references ?? const <ModelStoreReference>[])
+        reference.appId,
+    ];
+    final sharedProjector = sharedEntry?.projector;
     return ModelProfileCacheState(
       model: ModelAssetCacheState(
         role: ModelAssetRole.model,
         label: modelSource.displayName,
         isAvailable: localAvailable || sharedEntry != null,
         sharedPath: sharedEntry?.model.filePath,
-        downloadsToSharedStore:
-            store != null && !await _hasLocalDownload(modelsDir, modelSource),
-        referencingApps: [
-          for (final reference
-              in sharedEntry?.references ?? const <ModelStoreReference>[])
-            reference.appId,
-        ],
+        downloadsToSharedStore: store != null,
+        referencingApps: references,
       ),
       multimodalProjector: mmprojSource == null
           ? null
           : ModelAssetCacheState(
               role: ModelAssetRole.multimodalProjector,
               label: mmprojSource.displayName,
-              isAvailable: await _isAssetAvailable(
-                modelsDir,
-                mmprojSource,
-                role: ModelAssetRole.multimodalProjector,
-              ),
+              isAvailable: localProjectorAvailable || sharedProjector != null,
+              sharedPath: sharedProjector?.filePath,
+              downloadsToSharedStore: store != null,
+              referencingApps: sharedProjector == null ? const [] : references,
             ),
     );
   }
@@ -1523,22 +1631,59 @@ class ModelServiceIO implements ModelService {
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {
-    final sharedModel = _sharedModel(model);
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
+    final profile = _sharedProfile(model);
+    final localProfile = profile?.catalog ?? model;
+    final hasLocal =
+        profile != null && await _hasAnyLocalDownload(modelsDir, localProfile);
+    final sharedModel = !removeAllCopies && hasLocal ? null : profile?.model;
     final store = sharedModel == null ? null : await _sharedStore;
-    if (sharedModel != null && store != null) {
-      final released = await _sharedOperations.synchronized(() async {
-        final entry = await _sharedEntry(store, sharedModel);
-        if (entry == null) return false;
-        await store.release(entry.id);
-        return true;
-      });
-      if (released) return;
+
+    (FileSystemException, StackTrace)? localFailure;
+    if (store == null || removeAllCopies) {
+      for (final source in [
+        localProfile.modelSource,
+        ?localProfile.multimodalProjectorSource,
+      ]) {
+        try {
+          await _deleteCachedAsset(modelsDir, source);
+        } on FileSystemException catch (error, stack) {
+          localFailure ??= (error, stack);
+        }
+      }
     }
-    await _deleteCachedAsset(modelsDir, model.modelSource);
-    final mmprojSource = model.multimodalProjectorSource;
-    if (mmprojSource != null) {
-      await _deleteCachedAsset(modelsDir, mmprojSource);
+
+    if (store != null && sharedModel != null) {
+      await _sharedOperations.synchronized(() async {
+        final candidates = {
+          ModelStore.entryIdFor(sharedModel),
+          if (sharedModel.projector != null)
+            ModelStore.entryIdFor(llama.LlamaModel(sharedModel.source)),
+        };
+        (Object, StackTrace)? failure;
+        // Incomplete entries have references but do not appear in entries().
+        for (final id in candidates) {
+          try {
+            await store.release(id);
+          } catch (error, stack) {
+            if (error is! FileSystemException &&
+                error is! llama.ModelCacheEntryInUseException) {
+              rethrow;
+            }
+            failure ??= (error, stack);
+          }
+        }
+        if (failure case (final error, final stack)) {
+          Error.throwWithStackTrace(error, stack);
+        }
+      });
+    }
+    if (localFailure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

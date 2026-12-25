@@ -126,17 +126,21 @@ flutter test --run-skipped -t local-only \
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or
    the settings control in the top bar to open the model library.
-   - On Linux and Windows, new FunctionGemma 270M downloads use the per-user
-     shared model store when the app can open it.
+   - On Linux and Windows, seven public GGUF presets use the per-user shared
+     model store for new downloads when the app can open it. This includes
+     FunctionGemma 270M and the Qwen3.5, Qwen3.6, and four Gemma 4 presets
+     with unpinned model and projector files.
      The `model-store` directory sits beside the standard `llamadart/models`
      directory. The card lists the apps referencing the entry. **Release shared
-     model** drops this app's reference and keeps the file while another app
-     references it.
-   - Existing app-cache files and resumable downloads stay in the app cache.
-     Custom, credentialed, and model-plus-projector downloads, Apple and Android
-     builds, and desktops without a usable shared directory use the existing
-     cache. Web builds use browser caches scoped to the site's origin. Shared
-     store downloads run in the foreground.
+     model** drops this app's reference. The model and projector stay available
+     to other apps that reference them.
+   - A model or projector file or partial download in the app cache keeps the
+     whole preset in that cache. Digest-pinned Qwen3-ASR, Qwen3-TTS, and
+     Gemma 4 E2B presets, LiteRT-LM, and custom or credentialed downloads also
+     use the app cache, as do Apple and Android builds and desktops without a
+     usable shared directory. Web builds use browser caches scoped to the
+     site's origin. Shared downloads run in the foreground with single-stream
+     resume.
 2. Select one of the focused pre-configured models:
    - Cross-platform: FunctionGemma 270M, Qwen3.5 0.8B, Gemma 4 E2B
      GGUF, Gemma 4 E2B LiteRT-LM, and Gemma 4 E4B GGUF.

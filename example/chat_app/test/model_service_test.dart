@@ -29,6 +29,12 @@ void main() {
   late int transientModelFailuresRemaining;
   late int truncatedModelResponsesRemaining;
   late int chunkedModelResponsesRemaining;
+  late Future<void>? modelGetGate;
+  late Completer<void>? modelGetStarted;
+  late Future<void>? modelBodyGate;
+  late Future<void>? projectorBodyGate;
+  late List<String?> projectorRangeHeaders;
+  late bool projectorUnavailable;
 
   const stableEtag = '"model-v1"';
 
@@ -45,6 +51,12 @@ void main() {
     transientModelFailuresRemaining = 0;
     truncatedModelResponsesRemaining = 0;
     chunkedModelResponsesRemaining = 0;
+    modelGetGate = null;
+    modelGetStarted = null;
+    modelBodyGate = null;
+    projectorBodyGate = null;
+    projectorRangeHeaders = [];
+    projectorUnavailable = false;
     tempDir = await Directory.systemTemp.createTemp('model_service_test');
     service = TestModelService(tempDir);
 
@@ -69,6 +81,16 @@ void main() {
           if (path == '/model.gguf') {
             modelRangeHeaders.add(rangeHeader);
             modelIfRangeHeaders.add(request.headers.value('if-range'));
+            final started = modelGetStarted;
+            if (started != null && !started.isCompleted) started.complete();
+            await modelGetGate;
+          } else {
+            projectorRangeHeaders.add(rangeHeader);
+            if (projectorUnavailable) {
+              request.response.statusCode = HttpStatus.notFound;
+              await request.response.close();
+              return;
+            }
           }
           if (path == '/model.gguf' && transientModelFailuresRemaining > 0) {
             transientModelFailuresRemaining--;
@@ -130,6 +152,23 @@ void main() {
             request.response.statusCode = HttpStatus.partialContent;
           } else {
             request.response.statusCode = HttpStatus.ok;
+          }
+
+          final bodyGate = path == '/model.gguf'
+              ? modelBodyGate
+              : projectorBodyGate;
+          if (!isPartial && bodyGate != null) {
+            final split = payloadSize ~/ 2;
+            try {
+              request.response.add(payload.sublist(0, split));
+              await request.response.flush();
+              await bodyGate;
+              request.response.add(payload.sublist(split));
+              await request.response.close();
+            } on IOException {
+              // The client can close this response after cancellation.
+            }
+            return;
           }
 
           // Stream the data
@@ -236,6 +275,775 @@ void main() {
     );
     expect(getRequestCountByPath['/model.gguf'], 1);
   });
+
+  test(
+    'deleteModel removes the local copy before releasing a shared entry',
+    () async {
+      final model = DownloadableModel(
+        name: 'Test Model',
+        description: 'Test',
+        url: '$baseUrl/model.gguf',
+        filename: 'model.gguf',
+        sizeBytes: testDataSize,
+      );
+      final sharedDirectory = p.join(tempDir.path, 'shared');
+      service = TestModelService(
+        tempDir,
+        sharedDirectory: () async => sharedDirectory,
+        sharedCatalog: [model],
+      );
+      final store = await ModelStore.open(
+        directory: sharedDirectory,
+        appId: 'com.example.llamadart_chat_example',
+      );
+      final sharedEntry = await store.ensure(
+        llama.LlamaModel(llama.ModelSource.parse(model.url)),
+      );
+      final localFile = await File(
+        p.join(tempDir.path, model.filename),
+      ).writeAsBytes([1, 2, 3]);
+      expect(
+        (await service.getModelCacheState(model)).model.sharedPath,
+        isNull,
+      );
+
+      await service.deleteModel(tempDir.path, model);
+
+      expect(
+        [
+          await localFile.exists(),
+          ...(await store.entries()).map((entry) => entry.id),
+        ],
+        [false, sharedEntry.id],
+      );
+    },
+  );
+
+  const chatAppId = 'com.example.llamadart_chat_example';
+
+  DownloadableModel sharedPair() => DownloadableModel(
+    name: 'Test VLM',
+    description: 'Test',
+    url: '$baseUrl/model.gguf',
+    filename: 'model.gguf',
+    mmprojUrl: '$baseUrl/mmproj.gguf',
+    mmprojFilename: 'test-vlm-mmproj.gguf',
+    sizeBytes: testDataSize + mmprojDataSize,
+    supportsVision: true,
+  );
+
+  String getSharedDirectory() => p.join(tempDir.path, 'shared');
+
+  void enableSharedCatalog(DownloadableModel model, {String? directory}) {
+    service = TestModelService(
+      tempDir,
+      sharedDirectory: () async => directory ?? getSharedDirectory(),
+      sharedCatalog: [model],
+    );
+  }
+
+  llama.LlamaModel storeModel(DownloadableModel model) => llama.LlamaModel(
+    llama.ModelSource.parse(model.url),
+    projector: llama.ModelSource.parse(model.mmprojUrl!),
+  );
+
+  Future<ModelStore> openStore([String appId = chatAppId]) =>
+      ModelStore.open(directory: getSharedDirectory(), appId: appId);
+
+  test(
+    'shared routing covers the seven public unpinned catalog presets',
+    () async {
+      service = TestModelService(
+        tempDir,
+        sharedDirectory: () async => getSharedDirectory(),
+      );
+      final shared = <String>[];
+      for (final model in DownloadableModel.defaultModels) {
+        final state = await service.getModelCacheState(model);
+        if (state.model.downloadsToSharedStore) shared.add(model.name);
+        if (state.multimodalProjector case final projector?) {
+          expect(
+            projector.downloadsToSharedStore,
+            state.model.downloadsToSharedStore,
+            reason: model.name,
+          );
+        }
+      }
+      expect(
+        shared,
+        unorderedEquals([
+          'FunctionGemma 270M',
+          'Qwen3.5 0.8B Instruct',
+          'Gemma 4 E4B it',
+          'Gemma 4 12B it',
+          'Gemma 4 26B A4B it',
+          'Gemma 4 31B it',
+          'Qwen3.6 35B A3B',
+        ]),
+      );
+      expect(getRequestCountByPath, isEmpty);
+    },
+  );
+
+  Future<Object?> download(
+    DownloadableModel model, {
+    CancelToken? cancelToken,
+    void Function(ModelDownloadProgress)? onDetail,
+  }) async {
+    Object? error;
+    await service.downloadModel(
+      model: model,
+      modelsDir: tempDir.path,
+      cancelToken: cancelToken ?? CancelToken(),
+      onProgress: (_) {},
+      onProgressDetail: onDetail,
+      onSuccess: (_) {},
+      onError: (failure) => error = failure,
+    );
+    return error;
+  }
+
+  test(
+    'shared multimodal download stages both files and reuses peer files',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final peer = await openStore('com.example.peer');
+      final progress = <ModelDownloadProgress>[];
+
+      expect(await download(model, onDetail: progress.add), isNull);
+      final entry = await peer.ensure(storeModel(model));
+      final state = await service.getModelCacheState(model);
+      expect(state.isReady, isTrue);
+      expect(state.model.sharedPath, entry.model.filePath);
+      expect(state.multimodalProjector?.sharedPath, entry.projector?.filePath);
+      expect(
+        state.model.referencingApps,
+        unorderedEquals([chatAppId, peer.appId]),
+      );
+      expect(
+        state.multimodalProjector?.referencingApps,
+        unorderedEquals([chatAppId, peer.appId]),
+      );
+      expect(p.basename(entry.projector!.filePath), 'mmproj.gguf');
+      expect(
+        await File(p.join(tempDir.path, model.filename)).exists(),
+        isFalse,
+      );
+      expect(
+        await File(p.join(tempDir.path, model.mmprojFilename!)).exists(),
+        isFalse,
+      );
+      expect(await File(entry.model.filePath).readAsBytes(), testData);
+      expect(await File(entry.projector!.filePath).readAsBytes(), mmprojData);
+      expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+
+      final modelSteps = progress.where(
+        (step) => step.stage == ModelDownloadStage.model,
+      );
+      final projectorSteps = progress.where(
+        (step) => step.stage == ModelDownloadStage.multimodalProjector,
+      );
+      expect(modelSteps, isNotEmpty);
+      expect(
+        modelSteps.every(
+          (step) => step.stageIndex == 1 && step.stageCount == 2,
+        ),
+        isTrue,
+      );
+      expect(projectorSteps, isNotEmpty);
+      expect(
+        projectorSteps.every(
+          (step) =>
+              step.stageIndex == 2 &&
+              step.stageCount == 2 &&
+              step.stageTotalBytes == mmprojDataSize,
+        ),
+        isTrue,
+      );
+      expect(progress.last.downloadedBytes, testDataSize + mmprojDataSize);
+
+      await service.deleteModel(tempDir.path, model);
+      expect((await peer.entries()).single.references.single.appId, peer.appId);
+      expect(await File(entry.model.filePath).exists(), isTrue);
+      expect(await File(entry.projector!.filePath).exists(), isTrue);
+      expect(await download(model), isNull);
+      expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+    },
+  );
+
+  test(
+    'text-only shared download upgrades without keeping its old reference',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final textOnly = ChatAppModelDownloadManager(
+        modelService: service,
+        model: model,
+        modelsDir: tempDir.path,
+        includeProjector: false,
+      );
+      final textEntry = await textOnly.ensureModel(textOnly.source);
+      expect((await store.entries()).single.projector, isNull);
+      final state = await service.getModelCacheState(model);
+      expect(state.model.sharedPath, textEntry.filePath);
+      expect(state.multimodalProjector?.isAvailable, isFalse);
+      expect(getRequestCountByPath, {'/model.gguf': 1});
+
+      final progress = <ModelDownloadProgress>[];
+      expect(await download(model, onDetail: progress.add), isNull);
+      final paired = (await store.entries()).single;
+      expect(paired.model.filePath, textEntry.filePath);
+      expect(paired.projector, isNotNull);
+      expect(progress, isNotEmpty);
+      expect(
+        progress.every(
+          (step) =>
+              step.stage == ModelDownloadStage.multimodalProjector &&
+              step.stageCount == 1,
+        ),
+        isTrue,
+      );
+      expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+
+      await service.deleteModel(tempDir.path, model);
+      expect(await store.entries(), isEmpty);
+      expect(await File(textEntry.filePath).exists(), isFalse);
+      expect(await File(paired.projector!.filePath).exists(), isFalse);
+    },
+  );
+
+  for (final partial in [false, true]) {
+    test(
+      'text-only download stays local with a projector ${partial ? 'partial' : 'file'}',
+      () async {
+        final model = sharedPair();
+        enableSharedCatalog(model);
+        final store = await openStore();
+        final localProjector = await File(
+          p.join(
+            tempDir.path,
+            '${model.mmprojFilename}${partial ? '.download' : ''}',
+          ),
+        ).writeAsBytes([1, 2, 3]);
+        if (partial) {
+          final source =
+              model.multimodalProjectorSource! as RemoteModelAssetSource;
+          await File('${localProjector.path}.source.json').writeAsString(
+            jsonEncode({
+              'version': 2,
+              'sourceCacheKey': source.cacheKey,
+              'expectedSha256': null,
+              'expectedSizeBytes': source.sizeBytes,
+              'validator': {'kind': 'strongEtag', 'value': stableEtag},
+              'totalBytes': mmprojDataSize,
+            }),
+          );
+        }
+        final textOnly = ChatAppModelDownloadManager(
+          modelService: service,
+          model: model,
+          modelsDir: tempDir.path,
+          includeProjector: false,
+        );
+
+        final textEntry = await textOnly.ensureModel(
+          textOnly.source,
+          options: llama.ModelLoadOptions(
+            cachePolicy: llama.ModelCachePolicy.refresh,
+          ),
+        );
+        expect(textEntry.filePath, p.join(tempDir.path, model.filename));
+        expect(await File(textEntry.filePath).exists(), isTrue);
+        expect(await store.list(), isEmpty);
+        expect(getRequestCountByPath, {'/model.gguf': 1});
+        expect(await localProjector.readAsBytes(), [1, 2, 3]);
+      },
+    );
+  }
+
+  test(
+    'cache state preserves local routing when availability discards a partial',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final sharedEntry = await store.ensure(storeModel(model));
+      final partial = await File(
+        p.join(tempDir.path, '${model.filename}.download'),
+      ).writeAsBytes([1, 2, 3]);
+
+      final state = await service.getModelCacheState(model);
+      expect(await partial.exists(), isFalse);
+      expect(state.model.sharedPath, isNull);
+      expect(state.multimodalProjector?.sharedPath, isNull);
+      expect(state.model.downloadsToSharedStore, isFalse);
+      expect(state.multimodalProjector?.downloadsToSharedStore, isFalse);
+      expect(
+        (await service.getModelCacheState(model)).model.sharedPath,
+        sharedEntry.model.filePath,
+      );
+
+      await File(
+        p.join(tempDir.path, '${model.mmprojFilename}.download'),
+      ).writeAsBytes([1, 2, 3]);
+      expect(await download(model), isNull);
+      expect(getRequestCountByPath, {'/model.gguf': 2, '/mmproj.gguf': 2});
+      expect(
+        (await service.getModelCacheState(model)).model.sharedPath,
+        isNull,
+      );
+      await service.deleteModel(tempDir.path, model);
+      expect((await store.entries()).single.id, sharedEntry.id);
+    },
+  );
+
+  test('existing local model downloads only its missing projector', () async {
+    final model = sharedPair();
+    enableSharedCatalog(model);
+    final localModel = await File(
+      p.join(tempDir.path, model.filename),
+    ).writeAsBytes([1, 2, 3]);
+
+    expect(await download(model), isNull);
+    expect(getRequestCountByPath, {'/mmproj.gguf': 1});
+    expect(await localModel.readAsBytes(), [1, 2, 3]);
+    expect(await (await openStore()).list(), isEmpty);
+    final state = await service.getModelCacheState(model);
+    expect(state.isReady, isTrue);
+    expect(state.multimodalProjector?.sharedPath, isNull);
+  });
+
+  test(
+    'bulk removal deletes local copies and releases shared copies',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final shared = await store.ensure(storeModel(model));
+      final localModel = await File(
+        p.join(tempDir.path, model.filename),
+      ).writeAsBytes([1, 2, 3]);
+      final localProjector = await File(
+        p.join(tempDir.path, model.mmprojFilename!),
+      ).writeAsBytes([4, 5, 6]);
+
+      await service.deleteModel(tempDir.path, model, removeAllCopies: true);
+
+      expect(await localModel.exists(), isFalse);
+      expect(await localProjector.exists(), isFalse);
+      expect(await store.entries(), isEmpty);
+      expect(await File(shared.model.filePath).exists(), isFalse);
+      expect(await File(shared.projector!.filePath).exists(), isFalse);
+    },
+  );
+
+  test(
+    'failed projector download leaves the shared model visible and releasable',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      projectorUnavailable = true;
+      expect(await download(model), isA<llama.LlamaModelException>());
+      final text = (await store.entries()).single;
+      final state = await service.getModelCacheState(model);
+      expect(state.model.sharedPath, text.model.filePath);
+      expect(state.hasPartialAssets, isTrue);
+      expect(state.multimodalProjector!.isAvailable, isFalse);
+      await service.deleteModel(tempDir.path, model);
+      expect(await store.entries(), isEmpty);
+      expect(await File(text.model.filePath).exists(), isFalse);
+    },
+  );
+
+  test(
+    'restart releases interrupted projector entries and later resumes the partial',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final pair = storeModel(model);
+      final pairDir = Directory(
+        p.join(store.directory, 'entries', ModelStore.entryIdFor(pair)),
+      );
+      final interrupted = Completer<void>();
+      final cancel = CancelToken();
+      projectorBodyGate = cancel.whenCancel;
+      final transfer = download(
+        model,
+        cancelToken: cancel,
+        onDetail: (step) {
+          if (step.stage == ModelDownloadStage.multimodalProjector &&
+              step.stageDownloadedBytes > 0 &&
+              !interrupted.isCompleted) {
+            interrupted.complete();
+          }
+        },
+      );
+      late Map<String, List<int>> persisted;
+      try {
+        await interrupted.future.timeout(const Duration(seconds: 5));
+        // Preserve exactly the entry and reference files a killed process leaves.
+        persisted = {
+          for (final file
+              in (await pairDir.list(recursive: true).toList())
+                  .whereType<File>())
+            file.path: await file.readAsBytes(),
+        };
+        expect(persisted, hasLength(2));
+      } finally {
+        cancel.cancel();
+        expect(await transfer, isA<llama.LlamaException>());
+      }
+      for (final entry in persisted.entries) {
+        final file = File(entry.key);
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(entry.value);
+      }
+      projectorBodyGate = null;
+      enableSharedCatalog(model);
+      final text = (await store.entries()).single;
+      final textDir = Directory(p.join(store.directory, 'entries', text.id));
+      final state = await service.getModelCacheState(model);
+      expect(state.model.sharedPath, text.model.filePath);
+      expect(state.hasPartialAssets, isTrue);
+
+      await service.deleteModel(tempDir.path, model);
+
+      expect(await pairDir.exists(), isFalse);
+      expect(await textDir.exists(), isFalse);
+      expect(await store.entries(), isEmpty);
+      expect(await File(text.model.filePath).exists(), isFalse);
+      final payloads =
+          (await Directory(
+            p.join(store.directory, 'files'),
+          ).list(recursive: true).toList()).whereType<File>().where(
+            (file) =>
+                p.basename(file.path).endsWith('.gguf') ||
+                p.basename(file.path).endsWith('.part'),
+          );
+      expect(payloads, hasLength(1));
+      expect(p.basename(payloads.single.path), 'mmproj.gguf.part');
+      final partialLength = await payloads.single.length();
+      expect(partialLength, inInclusiveRange(1, mmprojDataSize ~/ 2));
+      expect(await download(model), isNull);
+      expect(projectorRangeHeaders, [null, 'bytes=$partialLength-']);
+      final completed = (await store.entries()).single;
+      expect(
+        await File(completed.projector!.filePath).readAsBytes(),
+        mmprojData,
+      );
+    },
+  );
+
+  test(
+    'interrupted shared download drops its reference and resumes with Range',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final cancelToken = CancelToken();
+      modelBodyGate = cancelToken.whenCancel;
+      final error = await download(
+        model,
+        cancelToken: cancelToken,
+        onDetail: (step) {
+          if (step.stageDownloadedBytes > 0 &&
+              step.stageDownloadedBytes < testDataSize) {
+            cancelToken.cancel();
+          }
+        },
+      );
+      modelBodyGate = null;
+      expect(error, isA<llama.LlamaException>());
+      final entryDirectory = Directory(
+        p.join(
+          getSharedDirectory(),
+          'entries',
+          ModelStore.entryIdFor(llama.LlamaModel(storeModel(model).source)),
+        ),
+      );
+      final refs = Directory(p.join(entryDirectory.path, 'refs'));
+      expect(await refs.exists() ? await refs.list().toList() : [], isEmpty);
+      expect(await store.entries(), isEmpty);
+      expect(
+        await File(p.join(tempDir.path, '${model.filename}.download')).exists(),
+        isFalse,
+      );
+
+      expect(await download(model), isNull);
+      expect(modelRangeHeaders, [null, matches(RegExp(r'^bytes=[1-9]\d*-$'))]);
+      final completed = (await store.entries()).single;
+      expect(await File(completed.model.filePath).readAsBytes(), testData);
+    },
+  );
+
+  test('concurrent apps download one copy of each file', () async {
+    final model = sharedPair();
+    enableSharedCatalog(model);
+    final peer = await openStore('com.example.peer');
+    final results = await Future.wait<Object?>([
+      download(model),
+      peer.ensure(storeModel(model)),
+    ]);
+    expect(results.first, isNull);
+    expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+    final entry = (await peer.entries()).single;
+    expect(
+      entry.references.map((ref) => ref.appId),
+      unorderedEquals([chatAppId, peer.appId]),
+    );
+    await service.deleteModel(tempDir.path, model);
+    expect((await peer.entries()).single.references.single.appId, peer.appId);
+    expect(await File(entry.projector!.filePath).exists(), isTrue);
+  });
+
+  test(
+    'a peer already transferring the model does not mislabel projector progress',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final peer = await openStore('com.example.peer');
+      final pair = storeModel(model);
+      final text = llama.LlamaModel(pair.source);
+      final gate = Completer<void>();
+      modelGetGate = gate.future;
+      final started = modelGetStarted = Completer<void>();
+      final peerTransfer = peer.ensure(text);
+      final progress = <ModelDownloadProgress>[];
+      Future<Object?>? chatTransfer;
+      try {
+        await started.future.timeout(const Duration(seconds: 5));
+        chatTransfer = download(model, onDetail: progress.add);
+        final entries = Directory(p.join(peer.directory, 'entries'));
+        var appReferenceWritten = false;
+        final timeout = Stopwatch()..start();
+        while (!appReferenceWritten &&
+            timeout.elapsed < const Duration(seconds: 5)) {
+          final references = (await entries.list(recursive: true).toList())
+              .whereType<File>()
+              .where(
+                (file) =>
+                    p.basename(file.parent.path) == 'refs' &&
+                    file.path.endsWith('.json'),
+              );
+          for (final ref in references) {
+            if ((await ref.readAsString()).contains(chatAppId)) {
+              appReferenceWritten = true;
+              break;
+            }
+          }
+          if (!appReferenceWritten) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        }
+        expect(appReferenceWritten, isTrue);
+      } finally {
+        gate.complete();
+        await peerTransfer;
+        expect(await chatTransfer, isNull);
+      }
+      expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+      expect(progress.length, greaterThan(1));
+      expect(
+        progress.every(
+          (step) =>
+              step.stage == ModelDownloadStage.multimodalProjector &&
+              step.stageIndex == 1 &&
+              step.stageCount == 1,
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'shared release reports a busy file after dropping the app reference',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final pair = storeModel(model);
+      final entry = await store.ensure(pair);
+      await store.ensure(llama.LlamaModel(pair.source));
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      modelGetStarted = started;
+      modelGetGate = gate.future;
+      final fileManager = llama.DefaultModelDownloadManager(
+        defaultCacheDirectory: p.join(store.directory, 'files'),
+      );
+      final refresh = fileManager.ensureModel(
+        pair.source,
+        options: llama.ModelLoadOptions(
+          cachePolicy: llama.ModelCachePolicy.refresh,
+        ),
+      );
+      try {
+        await started.future.timeout(const Duration(seconds: 5));
+        await expectLater(
+          service.deleteModel(tempDir.path, model),
+          throwsA(isA<llama.ModelCacheEntryInUseException>()),
+        );
+        expect(await store.entries(), isEmpty);
+        expect(await File(entry.model.filePath).exists(), isTrue);
+        expect(await File(entry.projector!.filePath).exists(), isFalse);
+      } finally {
+        gate.complete();
+        await refresh;
+      }
+    },
+  );
+
+  test('an unusable shared store falls back for both files', () async {
+    final model = sharedPair();
+    final blocker = await File(getSharedDirectory()).create();
+    enableSharedCatalog(model, directory: blocker.path);
+    expect(await download(model), isNull);
+    expect(await File(p.join(tempDir.path, model.filename)).exists(), isTrue);
+    expect(
+      await File(p.join(tempDir.path, model.mmprojFilename!)).exists(),
+      isTrue,
+    );
+    final state = await service.getModelCacheState(model);
+    expect(state.isReady, isTrue);
+    expect(state.model.downloadsToSharedStore, isFalse);
+    expect(state.multimodalProjector?.downloadsToSharedStore, isFalse);
+  });
+
+  Future<void> chmod(String mode, String path) async {
+    final result = await Process.run('chmod', [mode, path]);
+    expect(result.exitCode, 0, reason: result.stderr.toString());
+  }
+
+  test(
+    'post-upgrade cleanup failure keeps the completed pair usable',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final pair = storeModel(model);
+      final text = await store.ensure(llama.LlamaModel(pair.source));
+      final refs = p.join(store.directory, 'entries', text.id, 'refs');
+      var denied = false;
+      try {
+        final error = await download(
+          model,
+          onDetail: (step) {
+            if (step.stage != ModelDownloadStage.multimodalProjector ||
+                denied) {
+              return;
+            }
+            final result = Process.runSync('chmod', ['555', refs]);
+            expect(result.exitCode, 0, reason: result.stderr.toString());
+            denied = true;
+          },
+        );
+        expect(denied, isTrue);
+        expect(error, isNull);
+        expect((await service.getModelCacheState(model)).isReady, isTrue);
+        expect(await store.entries(), hasLength(2));
+      } finally {
+        if (denied) await chmod('755', refs);
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'release attempts the text-only reference after the pair release fails',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      final pair = storeModel(model);
+      final entry = await store.ensure(pair);
+      final text = await store.ensure(llama.LlamaModel(pair.source));
+      final refs = p.join(store.directory, 'entries', entry.id, 'refs');
+      await chmod('555', refs);
+      try {
+        await expectLater(
+          service.deleteModel(tempDir.path, model),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect((await store.entries()).single.id, entry.id);
+        expect(
+          await Directory(p.join(store.directory, 'entries', text.id)).exists(),
+          isFalse,
+        );
+      } finally {
+        await chmod('755', refs);
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'shared directory permission refusal at open falls back locally',
+    () async {
+      final model = sharedPair();
+      final parent = await Directory(
+        p.join(tempDir.path, 'read-only'),
+      ).create();
+      enableSharedCatalog(model, directory: p.join(parent.path, 'store'));
+      await chmod('555', parent.path);
+      try {
+        expect(await download(model), isNull);
+        expect(
+          await File(p.join(tempDir.path, model.filename)).exists(),
+          isTrue,
+        );
+        expect(
+          await File(p.join(tempDir.path, model.mmprojFilename!)).exists(),
+          isTrue,
+        );
+      } finally {
+        await chmod('755', parent.path);
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'permission refusal after store open fails without duplicating files',
+    () async {
+      final model = sharedPair();
+      enableSharedCatalog(model);
+      final store = await openStore();
+      expect(
+        (await service.getModelCacheState(model)).model.downloadsToSharedStore,
+        isTrue,
+      );
+      final files = p.join(store.directory, 'files');
+      await chmod('555', files);
+      try {
+        final error = await download(model);
+        expect(
+          error,
+          anyOf(isA<FileSystemException>(), isA<llama.LlamaModelException>()),
+        );
+        final refs = Directory(
+          p.join(
+            store.directory,
+            'entries',
+            ModelStore.entryIdFor(storeModel(model)),
+            'refs',
+          ),
+        );
+        expect(await refs.exists() ? await refs.list().toList() : [], isEmpty);
+        expect(
+          await File(p.join(tempDir.path, model.filename)).exists(),
+          isFalse,
+        );
+        expect(getRequestCountByPath, isEmpty);
+      } finally {
+        await chmod('755', files);
+      }
+    },
+    skip: Platform.isWindows,
+  );
 
   test('unusable shared directory falls back to the existing cache', () async {
     final model = DownloadableModel(

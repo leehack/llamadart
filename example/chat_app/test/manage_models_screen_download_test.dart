@@ -1,18 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart'
-    show LlamaEngineCapabilities, LlamaRuntime;
+    show
+        LlamaEngineCapabilities,
+        LlamaModelException,
+        LlamaRuntime,
+        ModelCacheEntryInUseException,
+        ModelDownloadTaskStage;
 import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
 import 'package:llamadart_chat_example/screens/manage_models_screen.dart';
 import 'package:llamadart_chat_example/services/model_download_ui_controller.dart';
 import 'package:llamadart_chat_example/services/model_service_base.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -883,6 +890,300 @@ void main() {
       expect(find.byTooltip('Release shared model'), findsNothing);
     }, skip: kIsWeb);
 
+    testWidgets(
+      'selecting a shared pair loads the shared model and projector',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final model = _remoteVisionModel();
+        final sharedPath = p.absolute(p.join('shared', model.filename));
+        final projectorPath = p.absolute(
+          p.join('shared', model.mmprojFilename!),
+        );
+        final modelService = _HoldingModelService(
+          downloadedFiles: {model.filename},
+          sharedPath: sharedPath,
+          sharedProjectorPath: projectorPath,
+        );
+        final engine = MockLlamaEngine();
+        final provider = ChatProvider(
+          chatService: MockChatService(engine: engine),
+          settingsService: MockSettingsService(),
+        );
+        addTearDown(provider.dispose);
+        await _pumpScreen(
+          tester,
+          modelService: modelService,
+          models: [model],
+          provider: provider,
+        );
+
+        await _tapVisible(tester, find.text('Use this model'));
+        await tester.pumpAndSettle();
+
+        expect(provider.modelPath, sharedPath);
+        expect(provider.settings.mmprojPath, projectorPath);
+        expect(engine.lastLoadedMmprojPath, projectorPath);
+      },
+      skip: kIsWeb,
+    );
+
+    for (final sharesModel in [true, false]) {
+      testWidgets(
+        'release unloads a selected shared ${sharesModel ? 'pair' : 'projector'}',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final model = _remoteVisionModel();
+          final sharedPath = p.absolute(p.join('shared', model.filename));
+          final projectorPath = p.absolute(
+            p.join('shared', model.mmprojFilename!),
+          );
+          final modelService = _HoldingModelService(
+            downloadedFiles: {model.filename},
+            sharedPath: sharesModel ? sharedPath : null,
+            sharedProjectorPath: projectorPath,
+          );
+          final engine = MockLlamaEngine();
+          final provider = ChatProvider(
+            chatService: MockChatService(engine: engine),
+            settingsService: MockSettingsService(),
+          );
+          final currentModelPath = sharesModel
+              ? sharedPath
+              : p.absolute('other.gguf');
+          provider.updateModelPath(currentModelPath);
+          provider.updateMmprojPath(projectorPath);
+          await provider.loadModel();
+          addTearDown(provider.dispose);
+          await _pumpScreen(
+            tester,
+            modelService: modelService,
+            models: [model],
+            provider: provider,
+          );
+
+          expect(
+            find.text('Referenced by com.example.chat, com.example.peer'),
+            findsOneWidget,
+          );
+          await _tapVisible(tester, find.byTooltip('Release shared model'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(milliseconds: 250));
+
+          expect(modelService.deleteCalls, 1);
+          expect(provider.isLoaded, isFalse);
+          expect(provider.modelPath, sharesModel ? isEmpty : currentModelPath);
+          expect(provider.settings.mmprojPath, isEmpty);
+          expect(find.byTooltip('Release shared model'), findsNothing);
+        },
+        skip: kIsWeb,
+      );
+    }
+
+    const secret = 'private-token';
+    const hiddenDetails = 'https://example.com/model.gguf?token=$secret';
+    for (final (label, error, message) in [
+      (
+        'disk full',
+        LlamaModelException(
+          'Failed to write $hiddenDetails',
+          'HttpException: FileSystemException: No space left on device, errno = 28',
+        ),
+        'Not enough disk space to download Tiny Test Model. Free space and retry.',
+      ),
+      (
+        'disk full on Windows',
+        const FileSystemException(
+          'Cannot write',
+          hiddenDetails,
+          OSError('Write failed', 112),
+        ),
+        'Not enough disk space to download Tiny Test Model. Free space and retry.',
+      ),
+      (
+        'permission denied',
+        const FileSystemException(
+          'Cannot write',
+          hiddenDetails,
+          OSError('Access is denied', 5),
+        ),
+        'Cannot write to the model directory (permission denied). Check folder permissions and retry.',
+      ),
+      (
+        'in use',
+        ModelCacheEntryInUseException(
+          hiddenDetails,
+          entryDirectories: [hiddenDetails],
+        ),
+        'Model files are currently in use by another app. Retry once the other operation finishes.',
+      ),
+      (
+        'generic filesystem error',
+        const FileSystemException('I/O error', hiddenDetails),
+        'Download failed. Please retry.',
+      ),
+    ]) {
+      testWidgets('shared download shows safe guidance for $label', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = label.endsWith('Windows')
+            ? TargetPlatform.windows
+            : TargetPlatform.linux;
+        try {
+          SharedPreferences.setMockInitialValues({});
+          final model = _remoteModel();
+          final downloadUi = ModelDownloadUiController();
+          addTearDown(downloadUi.dispose);
+          final state = downloadUi.listenableFor(model.filename);
+          final publishedErrors = <String?>[];
+          state.addListener(() {
+            if (state.value.task?.stage == ModelDownloadTaskStage.failed) {
+              publishedErrors.add(state.value.task?.errorMessage);
+            }
+          });
+          await _pumpScreen(
+            tester,
+            modelService: _HoldingModelService(
+              downloadError: error,
+              downloadsToSharedStore: label != 'generic filesystem error',
+            ),
+            models: [model],
+            downloadUiController: downloadUi,
+          );
+          await _tapVisible(tester, find.text('Download'));
+          await tester.pumpAndSettle();
+          expect(find.text(message), findsOneWidget);
+          expect(find.textContaining(secret), findsNothing);
+          expect(publishedErrors, isEmpty);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      }, skip: kIsWeb);
+    }
+
+    for (final (error, message) in [
+      (
+        ModelCacheEntryInUseException(
+          hiddenDetails,
+          entryDirectories: [hiddenDetails],
+        ),
+        'Could not fully remove Tiny Test Model. Its files are in use by another app.',
+      ),
+      (
+        const FileSystemException('Cannot delete', hiddenDetails),
+        'Could not fully remove Tiny Test Model. Check folder permissions and retry.',
+      ),
+    ]) {
+      testWidgets(
+        'shared release refreshes the card after ${error.runtimeType}',
+        (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final model = _remoteModel();
+          await _pumpScreen(
+            tester,
+            modelService: _HoldingModelService(
+              downloadedFiles: {model.filename},
+              sharedPath: p.absolute(p.join('shared', model.filename)),
+              deleteError: error,
+            ),
+            models: [model],
+          );
+          await _tapVisible(tester, find.byTooltip('Release shared model'));
+          await tester.pumpAndSettle();
+          expect(find.text(message), findsOneWidget);
+          expect(find.textContaining(secret), findsNothing);
+          expect(find.byTooltip('Release shared model'), findsNothing);
+          expect(find.text('Download'), findsOneWidget);
+        },
+        skip: kIsWeb,
+      );
+    }
+
+    testWidgets(
+      'remove all requests both copies and refreshes after one model fails',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final first = _remoteModel();
+        final second = _secondRemoteModel();
+        final service = _HoldingModelService(
+          downloadedFiles: {first.filename, second.filename},
+          deleteError: const FileSystemException(
+            'Access denied',
+            hiddenDetails,
+          ),
+          deleteErrorFor: first.filename,
+        );
+        final provider = ChatProvider(
+          chatService: _FailingUnloadChatService(),
+          settingsService: MockSettingsService(),
+          initialSettings: ChatSettings(modelPath: p.absolute(first.filename)),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadModel();
+        expect(provider.isLoaded, isTrue);
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [first, second],
+          provider: provider,
+        );
+        await _tapVisible(tester, find.byTooltip('Model library actions'));
+        await tester.pumpAndSettle();
+        await _tapVisible(tester, find.text('Remove all models'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove all'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(service.allCopyDeletes, [first.filename, second.filename]);
+        expect(
+          find.text(
+            'Could not unload the active model. Could not fully remove 1 model.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining(secret), findsNothing);
+        expect(find.text('Downloaded'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+      },
+      skip: kIsWeb,
+    );
+
+    testWidgets(
+      'remove all unloads a model that finishes loading during the deletes',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final model = _remoteModel();
+        final provider = ChatProvider(
+          chatService: MockChatService(),
+          settingsService: MockSettingsService(),
+          initialSettings: const ChatSettings(),
+        );
+        addTearDown(provider.dispose);
+        final service = _LoadsDuringDeleteModelService(
+          provider,
+          downloadedFiles: {model.filename},
+        );
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+        );
+        await _tapVisible(tester, find.byTooltip('Model library actions'));
+        await tester.pumpAndSettle();
+        await _tapVisible(tester, find.text('Remove all models'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove all'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(service.loadedDuringDelete, isTrue);
+        expect(provider.isLoaded, isFalse);
+        expect(provider.modelPath, isEmpty);
+      },
+      skip: kIsWeb,
+    );
+
     testWidgets('delete refreshes other profiles that share cached assets', (
       tester,
     ) async {
@@ -1256,12 +1557,43 @@ class _DeferredBridgeModelService extends _HoldingModelService
   }
 }
 
+class _LoadsDuringDeleteModelService extends _HoldingModelService {
+  _LoadsDuringDeleteModelService(this._provider, {super.downloadedFiles});
+
+  final ChatProvider _provider;
+  bool loadedDuringDelete = false;
+
+  @override
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
+    _provider.updateModelPath(p.absolute(model.filename));
+    await _provider.loadModel();
+    loadedDuringDelete = _provider.isLoaded;
+    await super.deleteModel(modelsDir, model, removeAllCopies: removeAllCopies);
+  }
+}
+
+class _FailingUnloadChatService extends MockChatService {
+  @override
+  Future<void> unloadModel() async {
+    throw const FileSystemException('Could not close the model.');
+  }
+}
+
 class _HoldingModelService implements ModelService {
   _HoldingModelService({
     Set<String>? downloadedFiles,
     Set<String>? cachedAssetKeys,
     this.modelsDirectoryFuture,
     this.sharedPath,
+    this.sharedProjectorPath,
+    this.downloadsToSharedStore = false,
+    this.downloadError,
+    this.deleteError,
+    this.deleteErrorFor,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1273,6 +1605,12 @@ class _HoldingModelService implements ModelService {
   final Set<String>? cachedAssetKeys;
   final Future<String>? modelsDirectoryFuture;
   final String? sharedPath;
+  final String? sharedProjectorPath;
+  final bool downloadsToSharedStore;
+  final Object? downloadError;
+  final Object? deleteError;
+  final String? deleteErrorFor;
+  final List<String> allCopyDeletes = [];
 
   int downloadCalls = 0;
   int deleteCalls = 0;
@@ -1307,6 +1645,7 @@ class _HoldingModelService implements ModelService {
         label: model.modelSource.displayName,
         isAvailable: hasModel,
         sharedPath: hasModel ? sharedPath : null,
+        downloadsToSharedStore: downloadsToSharedStore,
         referencingApps: hasModel && sharedPath != null
             ? const ['com.example.chat', 'com.example.peer']
             : const [],
@@ -1317,6 +1656,10 @@ class _HoldingModelService implements ModelService {
               role: ModelAssetRole.multimodalProjector,
               label: mmprojSource.displayName,
               isAvailable: _isAssetAvailable(model, mmprojSource),
+              sharedPath: hasModel ? sharedProjectorPath : null,
+              referencingApps: hasModel && sharedProjectorPath != null
+                  ? const ['com.example.chat', 'com.example.peer']
+                  : const [],
             ),
     );
   }
@@ -1333,6 +1676,10 @@ class _HoldingModelService implements ModelService {
   }) async {
     downloadCalls += 1;
     lastCancelToken = cancelToken;
+    if (downloadError case final error?) {
+      onError(error);
+      return;
+    }
     onProgress(0.25);
     onProgressDetail?.call(
       ModelDownloadProgress(
@@ -1375,11 +1722,20 @@ class _HoldingModelService implements ModelService {
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
     deleteCalls += 1;
+    if (removeAllCopies) allCopyDeletes.add(model.filename);
+    if (deleteErrorFor == model.filename && deleteError != null) {
+      throw deleteError!;
+    }
     final keys = cachedAssetKeys;
     if (keys == null) {
       downloadedFiles.remove(model.filename);
+      if (deleteErrorFor == null && deleteError != null) throw deleteError!;
       return;
     }
 
