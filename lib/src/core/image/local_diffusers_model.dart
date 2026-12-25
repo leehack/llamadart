@@ -33,15 +33,13 @@ const diffusersSdxlWeightPaths = [
   diffusersTextEncoder2Path,
 ];
 
-const _diffusersPaths = {
-  diffusersIndexPath,
-  diffusersSchedulerPath,
-  ...diffusersWeightPaths,
-};
+/// Matches the native fallback filename for a canonical weight path.
+String diffusersFp16Path(String canonical) =>
+    canonical.replaceFirst('.safetensors', '.fp16.safetensors');
 
 /// Internal load specification for the public Diffusers directory factory.
 final class LocalDiffusersModel extends ImageGenerationModel {
-  /// Optional immutable digest for each canonical file.
+  /// Optional immutable digest for each active file.
   final Map<String, String>? sha256;
 
   /// Builds a local load specification without accessing the filesystem.
@@ -72,19 +70,24 @@ ModelSource _localSource(String path) {
 
 Map<String, String> _identities(Map<String, String> values) {
   final digest = RegExp(r'^[0-9a-fA-F]{64}$');
-  final sdxl = values.containsKey(diffusersTextEncoder2Path);
-  final paths = sdxl
-      ? {..._diffusersPaths, diffusersTextEncoder2Path}
-      : _diffusersPaths;
-  if (values.length != paths.length ||
-      !paths.containsAll(values.keys) ||
+  final sdxl =
+      values.containsKey(diffusersTextEncoder2Path) ||
+      values.containsKey(diffusersFp16Path(diffusersTextEncoder2Path));
+  final weights = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
+  if (values.length != weights.length + 2 ||
+      !values.containsKey(diffusersIndexPath) ||
+      !values.containsKey(diffusersSchedulerPath) ||
+      weights.any(
+        (path) =>
+            values.containsKey(path) ==
+            values.containsKey(diffusersFp16Path(path)),
+      ) ||
       values.values.any(
         (value) => value.length != 64 || !digest.hasMatch(value),
       )) {
     throw LlamaArgumentException(
       'Diffusers identities require SHA-256 digests for model_index.json, '
-      'scheduler/scheduler_config.json and the '
-      '${sdxl ? 'four' : 'three'} canonical weight files.',
+      'scheduler/scheduler_config.json and one weight file per component.',
     );
   }
   return Map.unmodifiable(

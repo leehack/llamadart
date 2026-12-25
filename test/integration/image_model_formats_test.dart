@@ -287,7 +287,7 @@ void main() {
       driver
         ..operatingSystemOverride = 'macos'
         ..runtimeCommit = 'da52b0f'
-        ..sdxlReleaseTag = tag;
+        ..diffusersReleaseTag = tag;
       final progress = <ModelDownloadProgress>[];
       await expectLater(
         ImageGenerationEngine.load(
@@ -315,6 +315,58 @@ void main() {
       expect(progress, supportsSdxl ? isNotEmpty : isEmpty);
       expect(driver.starts, 0);
     });
+  }
+
+  for (final family in ['SD 1.x', 'SD 2.x', 'SDXL']) {
+    for (final (tag, fp16, admitted) in [
+      ('v0.5.0-3', false, true),
+      ('v0.5.0-3', true, false),
+      ('v0.5.0-4', true, true),
+    ]) {
+      test('$family Diffusers admission on $tag (fp16: $fp16)', () async {
+        switch (family) {
+          case 'SDXL':
+            await writeSdxlDiffusersFixture(directory);
+          case 'SD 2.x':
+            await writeSd2DiffusersFixture(directory);
+          default:
+            await writeDiffusersFixture(directory);
+        }
+        if (fp16) {
+          await useDiffusersFp16(directory, [
+            ...diffusersWeights,
+            if (family == 'SDXL') diffusersText2,
+          ]);
+        }
+        driver
+          ..operatingSystemOverride = 'macos'
+          ..runtimeCommit = 'da52b0f'
+          ..diffusersReleaseTag = tag;
+        runtime.modelVersion = family;
+        final load = ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(directory.path),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+        );
+        if (admitted) {
+          final engine = await load;
+          addTearDown(engine.dispose);
+          expect((await engine.capabilities).modelVersion, family);
+          expect(driver.starts, 1);
+        } else {
+          await expectLater(
+            load,
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'native floor',
+                contains('v0.5.0-4'),
+              ),
+            ),
+          );
+          expect(driver.starts, 0);
+        }
+      });
+    }
   }
 
   group('SD 2.x Diffusers runtime', () {
@@ -372,7 +424,7 @@ void main() {
       driver
         ..operatingSystemOverride = 'macos'
         ..runtimeCommit = 'da52b0f'
-        ..sdxlReleaseTag = 'v0.5.0-3'
+        ..diffusersReleaseTag = 'v0.5.0-3'
         ..devices = 'CPU\tRecording runtime\nMTL0\tRecording Metal\n';
       runtime
         ..modelVersion = 'SDXL'
@@ -893,7 +945,7 @@ final class _RecordingDriver
   String runtimeCommit = 'fixture';
   bool macosX64 = false;
   bool hasUpscalerApi = true;
-  String? sdxlReleaseTag;
+  String? diffusersReleaseTag;
   bool loadsFp8AsF16OnMetal = true;
   String devices = 'CPU\tRecording runtime\n';
   ImageGenerationMemoryBudget? memoryBudget;
@@ -910,20 +962,23 @@ final class _RecordingDriver
   bool get isLinuxX64 => false;
 
   @override
-  Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
-      StableDiffusionRuntimeStatus.available(
-        version: 'recording-runtime',
-        commit: runtimeCommit,
-        supportsUpscalerV1: hasUpscalerApi,
-        supportsSdxlDiffusersV1:
-            sdxlReleaseTag != null &&
-            resolveFakeStableDiffusionExports(
-              (_) => Pointer.fromAddress(0x1000),
-              releaseTag: sdxlReleaseTag,
-            )!.supportsSdxlDiffusersV1,
-        loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
-        devices: parseStableDiffusionDeviceList(devices),
-      );
+  Future<StableDiffusionRuntimeStatus> probeInBackground() async {
+    final calls = resolveFakeStableDiffusionExports(
+      (name) => !hasUpscalerApi && name == 'sd_dart_upscale_v1'
+          ? throw ArgumentError.value(name)
+          : Pointer.fromAddress(0x1000),
+      releaseTag: diffusersReleaseTag ?? 'unknown',
+    );
+    return StableDiffusionRuntimeStatus.available(
+      version: 'recording-runtime',
+      commit: runtimeCommit,
+      supportsUpscalerV1: hasUpscalerApi,
+      supportsSdxlDiffusersV1: calls?.supportsSdxlDiffusersV1 ?? false,
+      supportsDiffusersFp16V1: calls?.supportsDiffusersFp16V1 ?? false,
+      loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
+      devices: parseStableDiffusionDeviceList(devices),
+    );
+  }
 
   @override
   int? fileSize(String path) => stableDiffusionFileSize(path);

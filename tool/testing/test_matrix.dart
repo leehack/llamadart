@@ -1056,6 +1056,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'SDXL directory validation, runtime admission or native model path forwarding changes.',
   ),
   TestMatrixRow(
+    id: 'image-local-diffusers-fp16',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Unsharded fp16 and mixed Diffusers layouts on macOS arm64 CPU and Metal, exact component digests and public Dart/direct-C RGB parity',
+    command:
+        'LLAMADART_DIFFUSERS_FP16_RECIPE=<sd15|sdxs|sd2|sdxl> LLAMADART_DIFFUSERS_FP16_MANIFEST=<digests.json> LLAMADART_DIFFUSERS_NATIVE_RUNTIME=<runtime> dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-fp16 --model-path <directory>',
+    useWhen:
+        'Diffusers variant precedence, active-file identities, filename-dependent checks or native fp16 release admission changes.',
+  ),
+  TestMatrixRow(
     id: 'image-editing',
     tier: 'targeted',
     mode: 'local-only',

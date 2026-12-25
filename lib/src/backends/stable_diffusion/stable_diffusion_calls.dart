@@ -191,6 +191,7 @@ final class StableDiffusionCalls {
     this.preview,
     this.upscaler,
     this.supportsSdxlDiffusersV1 = false,
+    this.supportsDiffusersFp16V1 = false,
     this.loadsFp8AsF16OnMetal = false,
     this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
@@ -566,6 +567,12 @@ final class StableDiffusionCalls {
             releaseTag,
             stableDiffusionSdxlDiffusersRelease,
           ),
+      supportsDiffusersFp16V1:
+          upscaler != null &&
+          stableDiffusionReleaseAtLeast(
+            releaseTag,
+            stableDiffusionDiffusersFp16Release,
+          ),
       guardsAysModelFamily:
           preview != null &&
           stableDiffusionReleaseAtLeast(releaseTag, aysGuardNativeRelease),
@@ -736,6 +743,9 @@ final class StableDiffusionCalls {
 
   /// Whether the pinned owner release and wrapper admit SDXL Base directories.
   final bool supportsSdxlDiffusersV1;
+
+  /// The selected owner artifact supports the Diffusers fp16 filename fallback.
+  final bool supportsDiffusersFp16V1;
 
   /// Whether the runtime loads FP8 weights a Metal backend computes with as
   /// F16, so FP8 weights can reach a Metal context without aborting the

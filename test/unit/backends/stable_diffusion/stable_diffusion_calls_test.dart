@@ -109,6 +109,31 @@ void main() {
     }
   });
 
+  test('fp16 Diffusers requires v0.5.0-4 and complete upscaler exports', () {
+    for (final (tag, supported) in [
+      ('unknown', false),
+      ('v0.5.0-2', false),
+      ('v0.5.0-3', false),
+      ('v0.5.0-4', true),
+      ('v0.5.0-10', true),
+      ('v0.5.1', true),
+    ]) {
+      for (final missing in [null, 'sd_dart_upscale_v1']) {
+        final calls = resolveFakeStableDiffusionExports(
+          (name) => name == missing
+              ? throw ArgumentError.value(name)
+              : Pointer.fromAddress(0x1000),
+          releaseTag: tag,
+        )!;
+        expect(
+          calls.supportsDiffusersFp16V1,
+          supported && missing == null,
+          reason: '$tag / $missing',
+        );
+      }
+    }
+  });
+
   test('AYS needs the owner release floor and every preview export', () {
     for (final (tag, supported) in [
       ('v0.5.0', false),

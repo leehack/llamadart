@@ -53,7 +53,7 @@ description: >-
   opts the app into the runtime (about 64 MB per Apple architecture).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
 - Upgrade core and the Apple companion together. The core requires the
-  matching `v0.5.0-3` checksum. Apple builds have shipped precompiled Metal
+  matching `v0.5.0-4` checksum. Apple builds have shipped precompiled Metal
   shaders for macOS 14+ and iOS 17+ since stable-diffusion-native `v0.4.0-4`.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
@@ -173,11 +173,11 @@ description: >-
   the loaded engine and see `doc/local_image_sets.md` for stability rules.
 - `ImageGenerationModel.localDiffusersDirectory(path, sha256: hashes)` loads
   SD 1.x, SD 2.x, SDXS 512-DS or SDXL Base on macOS arm64 CPU and Metal.
-  SD 2.x needs native v0.5.0-2 or later and a 23-layer OpenCLIP export with
-  epsilon or v-prediction. Use 768×768 for 768-pixel exports. SDXL Base
-  needs v0.5.0-3 or later and targets 1024×1024. CLIP tables need 49,408 rows.
-  See [native upgrade notes](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation.md#fixed-seed-output-changes) for fixed-seed changes and SDXL GGUF reconversion.
-  Keep the directory immutable through disposal. See [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
+  SD 2.x needs v0.5.0-2+ and 23-layer OpenCLIP with epsilon or v-prediction. Use 768×768 for 768-pixel exports.
+  SDXL Base needs v0.5.0-3+ and targets 1024×1024. CLIP tables need 49,408 rows.
+  Missing canonical components can use unsharded `.fp16.safetensors` on v0.5.0-4+.
+  Older runtimes refuse that fallback. Use exact active paths in `hashes`.
+  Keep the directory immutable through disposal. See [native upgrade notes](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation.md#fixed-seed-output-changes) and [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
 - `ImageGenerationModel(mainSource, components: [...])` takes files from
   `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.
   Apps supply the files and settings. `load` reads GGUF or safetensors headers
@@ -265,7 +265,7 @@ description: >-
   exceeds the budget. Read `requiredBytes`, `availableBytes`, `weightBytes`
   and the display label `source`. Before downloading, use
   `estimateImageGenerationMemoryBytes` with combined file sizes. UNet F32
-  convolutions count at F16 runtime size during load. With the pinned v0.5.0-3
+  convolutions count at F16 runtime size during load. With the pinned v0.5.0-4
   runtime, auto-fit and all modules on Metal, iOS and macOS check working
   memory for refusal and warn when the resident estimate exceeds the budget.
   The native planner decides which weights can stream from disk.
@@ -285,7 +285,7 @@ description: >-
   true` on iOS Metal throws `LlamaUnsupportedException` at load: every decode
   tripped the GPU watchdog and returned a corrupt image
   ([#1044](https://github.com/leehack/llamadart/issues/1044)). Full-VAE Metal
-  decoding on iOS is refused only without the graph split (pinned `v0.5.0-3`
+  decoding on iOS is refused only without the graph split (pinned `v0.5.0-4`
   has it, #1047); only SD-Turbo's embedded VAE at 512x512 is qualified, and a
   Metal command-buffer failure is an error. An older runtime needs an SDXS
   intrinsic decoder, `vaeOnCpu: true` or CPU. iOS 26: fixed in runtime `v0.3.0-5` (measured on iPhone 17 Pro; iPhone 16 Pro retained memory above baseline, #2004).

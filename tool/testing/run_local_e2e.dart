@@ -2097,6 +2097,37 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-local-diffusers-fp16',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare fp16 and mixed Diffusers directories with direct C on macOS arm64 CPU and Metal.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            '-r',
+            'expanded',
+            'test/local_diffusers_fp16_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_DIFFUSERS_MODELS': context.modelPath!,
+            'LLAMADART_DIFFUSERS_BACKEND': context.backend,
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                '${context.projectRoot}/build/image-local-diffusers-fp16',
+          },
+          description:
+              'Public fp16 Diffusers directory and direct-C RGB comparison',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5623,6 +5654,31 @@ Future<LocalE2eResult> runLocalE2e(
         stderr:
             'image-local-diffusers-sdxl requires --model-path <animagine-directory>, '
             '--backend auto|cpu|metal and LLAMADART_DIFFUSERS_NATIVE_RUNTIME.\n',
+      );
+    }
+  }
+  if (scenario.name == 'image-local-diffusers-fp16') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend) ||
+        (!parsed.dryRun &&
+            (env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty !=
+                    true ||
+                env['LLAMADART_DIFFUSERS_FP16_MANIFEST']?.trim().isNotEmpty !=
+                    true ||
+                !const {
+                  'sd15',
+                  'sdxs',
+                  'sd2',
+                  'sdxl',
+                }.contains(env['LLAMADART_DIFFUSERS_FP16_RECIPE'])))) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'image-local-diffusers-fp16 requires --model-path <directory>, '
+            '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_NATIVE_RUNTIME, '
+            'LLAMADART_DIFFUSERS_FP16_MANIFEST and '
+            'LLAMADART_DIFFUSERS_FP16_RECIPE=sd15|sdxs|sd2|sdxl.\n',
       );
     }
   }

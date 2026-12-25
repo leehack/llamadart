@@ -133,12 +133,17 @@ class ImageGenerationModel {
   /// Safetensors weights at `unet/diffusion_pytorch_model.safetensors`,
   /// `vae/diffusion_pytorch_model.safetensors` and
   /// `text_encoder/model.safetensors`. SDXL Base also requires
-  /// `text_encoder_2/model.safetensors`. Symlinks at the root, component
-  /// directories or required files, sharded and variant-only layouts, and
-  /// remote sources are refused.
+  /// `text_encoder_2/model.safetensors`. A component with no canonical
+  /// directory entry can use the corresponding `.fp16.safetensors` file,
+  /// including alongside canonical files in other components. This requires
+  /// stable-diffusion-native v0.5.0-4 or later. Older runtimes refuse directories
+  /// that need the fallback. When the fallback is selected, an
+  /// unused canonical shard index in that component is allowed. Sharded
+  /// weights, other variant-only layouts and remote sources are refused.
+  /// The root, component directories and active files must be symlink-free.
   ///
   /// When supplied, [sha256] identifies all five files (six for SDXL Base)
-  /// by their exact relative paths above, using 64 hexadecimal digits per
+  /// by their exact active relative paths, using 64 hexadecimal digits per
   /// SHA-256 digest. Without it, headers are checked but a mix of same-layout
   /// weights may be undetectable.
   /// The scheduler config must match the native scaled-linear training

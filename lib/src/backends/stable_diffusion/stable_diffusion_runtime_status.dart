@@ -6,6 +6,9 @@ const stableDiffusionUpscalerRelease = 'v0.5.0-2';
 /// The first owner release that loads canonical SDXL Base directories.
 const stableDiffusionSdxlDiffusersRelease = 'v0.5.0-3';
 
+/// First owner release that loads unsharded Diffusers fp16 variants.
+const stableDiffusionDiffusersFp16Release = 'v0.5.0-4';
+
 /// Whether the owner release carries the Apple Metal disk-streaming fallback.
 bool stableDiffusionMayStreamWeightsFromDisk(String releaseTag) =>
     stableDiffusionReleaseAtLeast(releaseTag, 'v0.5.0-1');
@@ -145,6 +148,9 @@ final class StableDiffusionRuntimeStatus {
   /// Whether the owner release and wrapper admit SDXL Base directories.
   final bool supportsSdxlDiffusersV1;
 
+  /// Loads local Diffusers fp16 variants when canonical weights are absent.
+  final bool supportsDiffusersFp16V1;
+
   /// A runtime that loaded and answered the probe.
   const StableDiffusionRuntimeStatus.available({
     required String this.version,
@@ -159,6 +165,7 @@ final class StableDiffusionRuntimeStatus {
     this.supportsAysSchedulerGuardV1 = false,
     this.supportsUpscalerV1 = false,
     this.supportsSdxlDiffusersV1 = false,
+    this.supportsDiffusersFp16V1 = false,
   }) : unavailableReason = null;
 
   /// A runtime that cannot be used, for [reason].
@@ -176,7 +183,8 @@ final class StableDiffusionRuntimeStatus {
       supportsSamplingPreviewsV1 = false,
       supportsAysSchedulerGuardV1 = false,
       supportsUpscalerV1 = false,
-      supportsSdxlDiffusersV1 = false;
+      supportsSdxlDiffusersV1 = false,
+      supportsDiffusersFp16V1 = false;
 
   /// Whether the runtime loaded and answered the probe.
   bool get isAvailable => unavailableReason == null;

@@ -19,6 +19,18 @@ const diffusersWeights = [diffusersUnet, diffusersVae, diffusersText];
 File diffusersFile(Directory root, String relative) =>
     File(p.join(root.path, relative));
 
+String diffusersFp16(String name) =>
+    name.replaceFirst('.safetensors', '.fp16.safetensors');
+
+Future<void> useDiffusersFp16(Directory root, Iterable<String> paths) async {
+  for (final path in paths) {
+    await diffusersFile(
+      root,
+      path,
+    ).rename(diffusersFile(root, diffusersFp16(path)).path);
+  }
+}
+
 Future<void> writeDiffusersFixture(
   Directory root, {
   bool tiny = false,
