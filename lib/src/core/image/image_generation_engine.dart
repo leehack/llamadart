@@ -434,6 +434,9 @@ class ImageGenerationEngine
   /// diffusion model, at most one file per role, and a VAE or tiny
   /// autoencoder that decodes the diffusion model's latent channels.
   ///
+  /// [ImageGenerationModel.localDiffusersDirectory] admits macOS arm64
+  /// (CPU or Metal) and Linux and Windows x64 (CPU or Vulkan).
+  ///
   /// GGUF and Safetensors load directly, including mixed components. See
   /// [ImageGenerationModel] for explicit PyTorch roles and layout limits;
   /// detecting a role does not qualify a model or its dtype for this device.
@@ -566,12 +569,13 @@ class ImageGenerationEngine
     final platform = driver.operatingSystem;
     final isWeb = platform == 'web';
     final localDiffusers = model is LocalDiffusersModel ? model : null;
-    if (isWeb) checkWebLocalDiffusers(model);
-    if (localDiffusers != null && (platform != 'macos' || driver.isMacosX64)) {
-      final host = platform == 'macos' ? 'macOS x64' : platform;
+    if (isWeb) {
+      checkWebLocalDiffusers(model);
+    } else if (localDiffusers != null && !_supportsLocalDiffusersHost(driver)) {
       throw LlamaUnsupportedException(
-        'Local Diffusers directories require macOS arm64 on CPU or Metal. '
-        'The current platform is $host.',
+        'Local Diffusers directories require macOS arm64 (CPU, Metal), '
+        'Linux x64 (CPU, Vulkan), or Windows x64 (CPU, Vulkan). '
+        'The current platform is ${_hostLabel(driver)}.',
       );
     }
     final runtime = await _probeRuntime(driver)
@@ -673,10 +677,12 @@ class ImageGenerationEngine
     if (localDiffusers != null) {
       if (!_isV2RuntimeSource(runtime) ||
           !runtime.supportsUpscalerV1 ||
-          (backendName != 'CPU' && !_isMetal(backendName))) {
+          !_supportsLocalDiffusersBackend(driver, backendName)) {
+        final host = _hostLabel(driver);
+        final backends = platform == 'macos' ? 'CPU or Metal' : 'CPU or Vulkan';
         throw LlamaUnsupportedException(
           'Local Diffusers directories require the qualified stable-diffusion-native '
-          '$stableDiffusionReleaseTag runtime on macOS arm64 CPU or Metal. '
+          '$stableDiffusionReleaseTag runtime on $host $backends. '
           'The current backend is $backendName.',
         );
       }
@@ -1122,11 +1128,7 @@ class ImageGenerationEngine
         session,
         runtime,
         backendName,
-        switch (driver.operatingSystem) {
-          'macos' => driver.isMacosX64 ? 'macOS x64' : 'macOS arm64',
-          'linux' => driver.isLinuxX64 ? 'Linux x64' : 'Linux arm64',
-          final platform => platform,
-        },
+        _hostLabel(driver),
         previewSetupRefusal,
         config,
         snapshot != null,
@@ -2092,6 +2094,33 @@ class ImageGenerationEngine
       name.contains('.lora_mid') ||
       name.endsWith('.diff') ||
       name.endsWith('.diff_b');
+
+  static String _hostLabel(ImageGenerationDriver driver) =>
+      switch (driver.operatingSystem) {
+        'macos' => driver.isMacosX64 ? 'macOS x64' : 'macOS arm64',
+        'linux' => driver.isLinuxX64 ? 'Linux x64' : 'Linux arm64',
+        'windows' => driver.isWindowsX64 ? 'Windows x64' : 'Windows arm64',
+        'android' => 'Android',
+        'ios' => 'iOS',
+        final platform => platform,
+      };
+
+  static bool _supportsLocalDiffusersHost(ImageGenerationDriver driver) =>
+      switch (driver.operatingSystem) {
+        'macos' => !driver.isMacosX64,
+        'linux' => driver.isLinuxX64,
+        'windows' => driver.isWindowsX64,
+        _ => false,
+      };
+
+  static bool _supportsLocalDiffusersBackend(
+    ImageGenerationDriver driver,
+    String backendName,
+  ) =>
+      backendName == 'CPU' ||
+      (driver.operatingSystem == 'macos'
+          ? _isMetal(backendName)
+          : backendName.toLowerCase().startsWith('vulkan'));
 
   static bool _isMetal(String deviceName) {
     final name = deviceName.toLowerCase();

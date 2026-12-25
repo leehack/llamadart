@@ -2009,9 +2009,25 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify local SDXS 512-DS and SD 1.5 directories against direct-C '
-          'and single-file controls on macOS arm64 CPU and Metal.',
+          'and single-file controls on macOS arm64, Linux x64 and Windows x64.',
       requiresDevice: false,
       stepsBuilder: (context) => [
+        if (Platform.isLinux || Platform.isWindows)
+          LocalE2eCommandStep(
+            workingDirectory: context.projectRoot,
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '-p',
+              'vm',
+              '-j',
+              '1',
+              'test/unit/platform/io/local_diffusers_io_test.dart',
+              'test/integration/image_model_formats_test.dart',
+            ],
+            description:
+                'Filesystem confinement and pre-load identity rechecks',
+          ),
         LocalE2eCommandStep(
           workingDirectory: '${context.projectRoot}/example/basic_app',
           executable: 'dart',
@@ -2038,7 +2054,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-local-diffusers-sd2',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Compare SD 2.x epsilon and v-prediction Diffusers directories with direct C on macOS arm64 CPU and Metal.',
+          'Compare SD 2.x epsilon and v-prediction Diffusers directories with direct C on macOS arm64, Linux x64 and Windows x64.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2069,7 +2085,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-local-diffusers-sdxl',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Compare the Animagine XL 3.1 Diffusers directory with direct C on macOS arm64 CPU and Metal.',
+          'Compare the Animagine XL 3.1 Diffusers directory with direct C on macOS arm64, Linux x64 and Windows x64.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2100,7 +2116,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-local-diffusers-fp16',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Compare fp16 and mixed Diffusers directories with direct C on macOS arm64 CPU and Metal.',
+          'Compare fp16 and mixed Diffusers directories with direct C on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -5616,12 +5632,12 @@ Future<LocalE2eResult> runLocalE2e(
         env['LLAMADART_DIFFUSERS_REFERENCE_DIR']?.trim().isNotEmpty != true ||
         env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty != true ||
         env['LLAMADART_DIFFUSERS_VPRED_DIR']?.trim().isNotEmpty != true ||
-        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+        !const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
         stderr:
             'image-local-diffusers requires --model-path <model-pair-root>, '
-            '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_SDXS_GGUF and '
+            '--backend auto|cpu|metal|vulkan, LLAMADART_DIFFUSERS_SDXS_GGUF and '
             'LLAMADART_DIFFUSERS_REFERENCE_DIR, LLAMADART_DIFFUSERS_NATIVE_RUNTIME and '
             'LLAMADART_DIFFUSERS_VPRED_DIR. See doc/local_diffusers_directories.md.\n',
       );
@@ -5633,12 +5649,12 @@ Future<LocalE2eResult> runLocalE2e(
         env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty != true ||
         env['LLAMADART_DIFFUSERS_SD_TURBO_GGUF']?.trim().isNotEmpty != true ||
         env['LLAMADART_DIFFUSERS_SD2_VPRED_DIR']?.trim().isNotEmpty != true ||
-        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+        !const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
         stderr:
             'image-local-diffusers-sd2 requires --model-path <sd-turbo-directory>, '
-            '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_NATIVE_RUNTIME, '
+            '--backend auto|cpu|metal|vulkan, LLAMADART_DIFFUSERS_NATIVE_RUNTIME, '
             'LLAMADART_DIFFUSERS_SD_TURBO_GGUF and LLAMADART_DIFFUSERS_SD2_VPRED_DIR. '
             'See doc/local_diffusers_directories.md.\n',
       );
@@ -5648,19 +5664,19 @@ Future<LocalE2eResult> runLocalE2e(
     final env = environment ?? Platform.environment;
     if (parsed.modelPath == null ||
         env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty != true ||
-        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+        !const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
         stderr:
             'image-local-diffusers-sdxl requires --model-path <animagine-directory>, '
-            '--backend auto|cpu|metal and LLAMADART_DIFFUSERS_NATIVE_RUNTIME.\n',
+            '--backend auto|cpu|metal|vulkan and LLAMADART_DIFFUSERS_NATIVE_RUNTIME.\n',
       );
     }
   }
   if (scenario.name == 'image-local-diffusers-fp16') {
     final env = environment ?? Platform.environment;
     if (parsed.modelPath == null ||
-        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend) ||
+        !const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend) ||
         (!parsed.dryRun &&
             (env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty !=
                     true ||
@@ -5676,7 +5692,7 @@ Future<LocalE2eResult> runLocalE2e(
         64,
         stderr:
             'image-local-diffusers-fp16 requires --model-path <directory>, '
-            '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_NATIVE_RUNTIME, '
+            '--backend auto|cpu|metal|vulkan, LLAMADART_DIFFUSERS_NATIVE_RUNTIME, '
             'LLAMADART_DIFFUSERS_FP16_MANIFEST and '
             'LLAMADART_DIFFUSERS_FP16_RECIPE=sd15|sdxs|sd2|sdxl.\n',
       );

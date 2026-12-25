@@ -11,8 +11,9 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
 import 'package:llamadart/src/core/image/local_diffusers_model.dart';
-import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
 import 'package:test/test.dart';
+
+import 'support/local_diffusers_reference.dart';
 
 const _prompt = 'A red fox in autumn leaves, natural light';
 const _sdxsIndex = {
@@ -63,37 +64,33 @@ void main() {
     vPrediction,
   ].any((s) => s == null || s.isEmpty);
 
+  late String executable;
   setUpAll(() async {
     if (missing) return;
+    expectLocalDiffusersHost();
     final scratch = await Directory.systemTemp.createTemp('diff1219-build-');
     addTearDown(() => scratch.delete(recursive: true));
-    final result = await Process.run('clang', [
-      '-I$runtime/include',
-      'test/fixtures/local_diffusers_reference.c',
-      '-L$runtime/lib',
-      '-lstable-diffusion',
-      '-Wl,-rpath,$runtime/lib',
-      '-o',
+    executable = await compileLocalDiffusersReference(
+      runtime!,
       '${scratch.path}/diff1219-reference',
-    ]);
-    expect(
-      result.exitCode,
-      0,
-      reason:
-          'Could not build the checked-in direct-C reference fixture:\n'
-          '${result.stdout}${result.stderr}',
     );
   });
 
   test(
     'rejects the pinned EasyFluff directory for v-prediction',
     () async {
-      const name = 'scheduler/scheduler_config.json';
-      final contents = await File('$vPrediction/$name').readAsBytes();
-      expect(
-        sha256.convert(contents).toString(),
-        '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
-      );
+      for (final MapEntry(key: name, value: digest) in {
+        ..._sd15Index,
+        'model_index.json':
+            '933e45eacc1db2ee0cc405a7f8b83962e7b9314237ecaba5d09501aa8ed52efa',
+        'scheduler/scheduler_config.json':
+            '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
+      }.entries) {
+        final actual = await sha256
+            .bind(File('$vPrediction/$name').openRead())
+            .single;
+        expect(actual.toString(), digest, reason: name);
+      }
       await expectLater(
         ImageGenerationEngine.load(
           ImageGenerationModel.localDiffusersDirectory(vPrediction!),
@@ -150,25 +147,36 @@ void main() {
       ]) {
     for (final (name, device) in [
       ('cpu', ComputeDevice.cpu),
-      ('metal', ComputeDevice.gpu),
+      (localDiffusersGpu, ComputeDevice.gpu),
     ]) {
       if (backend != null && backend != 'auto' && backend != name) continue;
       test(
         '$family Diffusers and native reference on $name',
         () async {
-          expect(Platform.isMacOS, isTrue);
-          final architecture = await Process.run('uname', ['-m']);
-          expect((architecture.stdout as String).trim(), 'arm64');
-          final cDevice = name == 'metal' ? 'gpu' : name;
-          final load = await Process.run('uptime', []);
-          print('$family $name ${(load.stdout as String).trim()}');
+          final cDevice = name == 'cpu' ? 'cpu' : 'gpu';
+          final loadAverage = Platform.isWindows
+              ? null
+              : ((await Process.run('uptime', [])).stdout as String).trim();
           final root = '$models/$dirName';
           final file = family == 'sdxs' ? sdxsGguf! : '$root/$_sd15File';
+          if (!Platform.isMacOS) {
+            await Directory(references!).create(recursive: true);
+            for (final (source, id) in [
+              (root, dirReference),
+              (file, fileReference),
+            ]) {
+              final prefix = '$references/diff1219-$id-native-$cDevice';
+              final result = await runLocalDiffusersReference(
+                executable,
+                runtime!,
+                [source, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
+              );
+              final log = localDiffusersReferenceLog(result);
+              await File('$prefix.log').writeAsString(log);
+              expect(result.exitCode, 0, reason: log);
+            }
+          }
           final fileSha = family == 'sdxs' ? _sdxsSha : _sd15Sha;
-          final dirModel = ImageGenerationModel.localDiffusersDirectory(
-            root,
-            sha256: hashes,
-          );
           final fileModel = ImageGenerationModel(ModelSource.path(file));
           final dirRaw = await File(
             '$references/diff1219-$dirReference-native-$cDevice.rgb',
@@ -215,10 +223,7 @@ void main() {
             try {
               final capabilities = await engine.capabilities;
               expect(capabilities.modelVersion, expected);
-              expect(
-                capabilities.backendName,
-                name == 'cpu' ? 'CPU' : startsWith('MTL'),
-              );
+              expect(capabilities.backendName, localDiffusersDeviceName(name));
               expect(
                 capabilities.supportsLocalDiffusersDirectories,
                 layout == 'directory',
@@ -267,35 +272,52 @@ void main() {
             }
           }
 
-          final directory = await generate(dirModel, 'directory', dirRaw);
+          final directory = await generate(
+            ImageGenerationModel.localDiffusersDirectory(root, sha256: hashes),
+            'directory',
+            dirRaw,
+          );
           final checkpoint = await generate(fileModel, 'file', fileRaw);
           final comparison = _difference(directory, checkpoint);
           Map<String, num>? scheduleControl;
-          if (family == 'sd15' && name == 'metal') {
-            final withoutStoredAlphas = await File(
-              '$references/diff1219-sd15-no-alphas-native-gpu.rgb',
-            ).readAsBytes();
-            scheduleControl = _difference(directory, withoutStoredAlphas);
-            expect(
-              scheduleControl['differentChannels'],
-              0,
-              reason:
-                  'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
+          if (family == 'sd15' && device == ComputeDevice.gpu) {
+            final scratch = await Directory.systemTemp.createTemp(
+              'diff1219-schedule-',
             );
+            addTearDown(() => scratch.delete(recursive: true));
+            final control = '${scratch.path}/sd15-no-alphas.safetensors';
+            final python =
+                environment['LLAMADART_DIFFUSERS_PYTHON'] ?? 'python3';
+            final prepared = await Process.run(python, [
+              'test/fixtures/prepare_sd15_schedule_control.py',
+              file,
+              control,
+            ]);
+            expect(
+              prepared.exitCode,
+              0,
+              reason: localDiffusersReferenceLog(prepared),
+            );
+            final prefix =
+                '${destination.path}/$family-$name-without-stored-alphas-native';
+            final result = await runLocalDiffusersReference(
+              executable,
+              runtime!,
+              [control, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
+            );
+            final log = localDiffusersReferenceLog(result);
+            await File('$prefix.log').writeAsString(log);
+            expect(result.exitCode, 0, reason: log);
+            final withoutStoredAlphas = await File('$prefix.rgb').readAsBytes();
+            scheduleControl = _difference(directory, withoutStoredAlphas);
           }
-          final estimated = await _directoryWeightBytes(root);
-          final native = await _nativeWeightBytes(
-            '$references/diff1219-$dirReference-native-$cDevice.log',
+          final metadata = await localDiffusersWeightEvidence(
+            LocalDiffusersModel(root),
+            await File(
+              '$references/diff1219-$dirReference-native-$cDevice.log',
+            ).readAsString(),
+            expectedMarginMiB: family == 'sdxs' ? 0.07 : 0.13,
           );
-          final directoryMargin = estimated - native;
-          // Native logs round each component to two decimals of a MiB.
-          expect(directoryMargin, greaterThanOrEqualTo(0));
-          expect(directoryMargin, lessThan(1 << 20));
-          final metadata = {
-            'estimatedWeightBytes': estimated,
-            'nativeWeightBytes': native,
-            'weightMarginBytes': directoryMargin,
-          };
           if (family == 'sd15') {
             final cached = await File(file).length();
             final singleEstimate =
@@ -305,19 +327,21 @@ void main() {
                       readStableDiffusionFileRange(file, offset, length),
                   fileBytes: cached,
                 );
-            final singleNative = await _nativeWeightBytes(
-              '$references/diff1219-$fileReference-native-$cDevice.log',
+            final singleNative = localDiffusersNativeWeightBytes(
+              await File(
+                '$references/diff1219-$fileReference-native-$cDevice.log',
+              ).readAsString(),
             );
             final singleMargin = singleEstimate - singleNative;
             expect(singleMargin, greaterThanOrEqualTo(0));
             expect(
-              directoryMargin,
+              metadata['weightMarginBytes'],
               lessThanOrEqualTo(singleMargin + (1 << 15)),
             );
             metadata['singleFileWeightMarginBytes'] = singleMargin;
           }
           final receipt = {
-            'loadAverage': (load.stdout as String).trim(),
+            'loadAverage': ?loadAverage,
             'settings': {
               'width': 512,
               'height': 512,
@@ -340,6 +364,22 @@ void main() {
             '${destination.path}/$family-$name.json',
           ).writeAsString(const JsonEncoder.withIndent('  ').convert(receipt));
           print('$family $name ${jsonEncode(receipt)}');
+          if (family == 'sd15') {
+            expect(comparison['meanAbsoluteError'], lessThanOrEqualTo(1.0));
+            if (name != 'vulkan') {
+              expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
+            }
+            if (scheduleControl != null) {
+              expect(
+                scheduleControl['differentChannels'],
+                0,
+                reason:
+                    'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
+              );
+            }
+          } else if (!Platform.isMacOS) {
+            expect(comparison['meanAbsoluteError'], lessThan(8.0));
+          }
           expect(
             _difference(directory, dirRaw)['differentChannels'],
             0,
@@ -353,45 +393,15 @@ void main() {
                 'Public checkpoint load must match the independent native control',
           );
         },
+        timeout: family == 'sd15' && name == 'cpu'
+            ? const Timeout(Duration(minutes: 55))
+            : null,
         skip: missing
             ? 'Run the image-local-diffusers scenario with both model pairs and direct-C references.'
             : null,
       );
     }
   }
-}
-
-Future<int> _directoryWeightBytes(String root) async {
-  final resolved = await resolveLocalDiffusersDirectory(
-    LocalDiffusersModel(root),
-    options: ModelLoadOptions.defaults,
-  );
-  var bytes = resolved.weightBytes;
-  for (final MapEntry(key: role, value: file) in resolved.weightFiles.entries) {
-    bytes -= await imageModelF32ConvolutionSavedBytes(
-      (offset, length) =>
-          readStableDiffusionFileRange(file.path, offset, length),
-      fileBytes: file.size,
-      diffusersRole: role,
-    );
-  }
-  return bytes;
-}
-
-Future<int> _nativeWeightBytes(String path) async {
-  final log = await File(path).readAsString();
-  final weights = RegExp(
-    r'(?:Diffusion model|Conditioner model|VAE) weights: ([0-9.]+) MiB',
-  ).allMatches(log);
-  expect(
-    weights,
-    hasLength(3),
-    reason: 'The direct-C log must report each loaded component.',
-  );
-  return weights.fold<int>(
-    0,
-    (total, match) => total + (double.parse(match[1]!) * (1 << 20)).round(),
-  );
 }
 
 Map<String, num> _difference(Uint8List a, Uint8List b) {

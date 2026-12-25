@@ -26,6 +26,9 @@ class _UnsupportedImageGenerationDriver implements ImageGenerationDriver {
   bool get isLinuxX64 => false;
 
   @override
+  bool get isWindowsX64 => false;
+
+  @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
       probeStableDiffusionRuntime();
 

@@ -59,7 +59,219 @@ void main() {
           .toString(),
   };
 
+  void expectNativeWeightPaths(ResolvedLocalDiffusersDirectory directory) {
+    expect(
+      directory.weightFiles.values.map((weight) => weight.path),
+      everyElement(isNot(contains(Platform.isWindows ? '/' : r'\'))),
+    );
+  }
+
+  test(
+    'loads a non-ASCII model directory and returns native separators',
+    () async {
+      root = await root.rename(p.join(parent.path, '모델-café'));
+      final result = await resolve();
+      expect(result.path, await root.resolveSymbolicLinks());
+      expectNativeWeightPaths(result);
+      expect(
+        result.weightFiles.values.map((file) => file.path),
+        unorderedEquals([
+          for (final name in diffusersWeights)
+            p.normalize(p.join(result.path, name)),
+        ]),
+      );
+      await result.recheck();
+    },
+  );
+
+  for (final name in ['unet', diffusersIndex]) {
+    test('refuses a non-canonical on-disk spelling of $name', () async {
+      final original = p.join(root.path, name);
+      final intermediate = p.join(root.path, 'private-payload');
+      final renamed = p.join(root.path, name.toUpperCase());
+      if (name == 'unet') {
+        await (await Directory(original).rename(intermediate)).rename(renamed);
+      } else {
+        await (await File(original).rename(intermediate)).rename(renamed);
+      }
+      await expectLater(resolve(), refused<LlamaModelException>());
+    });
+  }
+
+  if (Platform.isWindows) {
+    test(
+      'normalizes mixed separators in a Windows root and its weights',
+      () async {
+        final result = await resolve(path: '${parent.path}/model');
+        expect(result.path, await root.resolveSymbolicLinks());
+        expectNativeWeightPaths(result);
+        await result.recheck();
+      },
+    );
+
+    test(
+      'refuses explicit Windows device path prefixes with a redacted error',
+      () async {
+        for (final prefix in [r'\\?\', r'\\.\', '//?/', '//./']) {
+          await expectLater(
+            resolve(path: '$prefix${root.path}'),
+            refused<LlamaModelException>('device or extended-length'),
+          );
+        }
+      },
+    );
+
+    test(
+      'refuses a long ordinary Windows path with a redacted error',
+      () async {
+        final long = await Directory(
+          p.join(root.path, 'a' * 120, 'b' * 120, 'c' * 40),
+        ).create(recursive: true);
+        expect((await long.resolveSymbolicLinks()).length, greaterThan(259));
+        await expectLater(
+          resolve(path: long.path),
+          refused<LlamaModelException>('shorter Windows path'),
+        );
+      },
+    );
+
+    test('refuses long native component paths even if the root fits', () async {
+      final name = 'a' * (245 - root.path.length - 1);
+      final deep = await Directory(p.join(root.path, name)).create();
+      await writeDiffusersFixture(deep);
+      await expectLater(
+        resolve(path: deep.path),
+        refused<LlamaModelException>('shorter Windows path'),
+      );
+    });
+
+    test(
+      'refuses a Windows path only the fp16 filename makes too long',
+      () async {
+        final base = await root.resolveSymbolicLinks();
+        final name = 'a' * (259 - diffusersUnet.length - base.length - 2);
+        final deep = await Directory(p.join(base, name)).create();
+        await writeDiffusersFixture(deep);
+        final resolved = await resolve(path: deep.path);
+        expect(
+          resolved.weightFiles[ImageModelRole.diffusionModel]!.path.length,
+          259,
+        );
+        await useDiffusersFp16(deep, [diffusersUnet]);
+        await expectLater(
+          resolve(path: deep.path, supportsFp16Variant: true),
+          refused<LlamaModelException>('shorter Windows path'),
+        );
+      },
+    );
+
+    test('does not fall back past a dangling Windows junction', () async {
+      await useDiffusersFp16(root, [diffusersUnet]);
+      final component = p.join(root.path, 'unet');
+      final target = await Directory(p.join(component, 'target')).create();
+      final canonical = p.posix.basename(diffusersUnet);
+      final created = await Process.run('cmd.exe', [
+        '/c',
+        'mklink',
+        '/J',
+        canonical,
+        'target',
+      ], workingDirectory: component);
+      expect(created.exitCode, 0, reason: created.stderr.toString());
+      await target.delete();
+      await expectLater(
+        resolve(supportsFp16Variant: true),
+        refused<LlamaModelException>(diffusersUnet),
+      );
+    });
+
+    for (final component in [false, true]) {
+      test(
+        'refuses an NTFS junction at the ${component ? 'component' : 'root'}',
+        () async {
+          late String link;
+          if (component) {
+            await Directory(
+              p.join(root.path, 'unet'),
+            ).rename(p.join(root.path, 'target'));
+            final created = await Process.run('cmd.exe', [
+              '/c',
+              'mklink',
+              '/J',
+              'unet',
+              'target',
+            ], workingDirectory: root.path);
+            expect(created.exitCode, 0, reason: created.stderr.toString());
+            link = p.join(root.path, 'unet');
+          } else {
+            final created = await Process.run('cmd.exe', [
+              '/c',
+              'mklink',
+              '/J',
+              'alias',
+              'model',
+            ], workingDirectory: parent.path);
+            expect(created.exitCode, 0, reason: created.stderr.toString());
+            link = p.join(parent.path, 'alias');
+          }
+          expect(
+            await FileSystemEntity.type(link, followLinks: false),
+            FileSystemEntityType.link,
+          );
+          await expectLater(
+            resolve(path: component ? root.path : link),
+            refused<LlamaModelException>(
+              component ? 'regular unet component' : 'regular directory',
+            ),
+          );
+        },
+      );
+    }
+
+    test('gives a redacted diagnostic for a bare Windows share', () async {
+      await expectLater(
+        resolve(path: r'\\private-payload\share\'),
+        refused<LlamaModelException>('subdirectory of the Windows share'),
+      );
+    });
+
+    test('accepts a regular directory through a subst drive', () async {
+      final drive = [
+        for (final letter in 'ZYXWVUTSRQPONMLKJIHGFED'.split('')) '$letter:',
+      ].firstWhere((drive) => !Directory('$drive\\').existsSync());
+      final created = await Process.run('subst.exe', [drive, parent.path]);
+      expect(created.exitCode, 0, reason: created.stderr.toString());
+      addTearDown(() async {
+        final removed = await Process.run('subst.exe', [drive, '/d']);
+        expect(removed.exitCode, 0, reason: removed.stderr.toString());
+      });
+      final alias = Directory('$drive\\model');
+      final result = await resolve(path: alias.path);
+      expect(result.path, await alias.resolveSymbolicLinks());
+      expect(await FileSystemEntity.identical(result.path, root.path), isTrue);
+      await result.recheck();
+    });
+  }
+
   group('fp16 Diffusers weights', () {
+    test('normalizes probes and returned fp16 paths before use', () async {
+      await useDiffusersFp16(root, [diffusersUnet]);
+      final resolvedRoot = await root.resolveSymbolicLinks();
+      final overrides = _AliasedRoot(root.path, resolvedRoot);
+      final result = await IOOverrides.runWithIOOverrides(
+        () => resolve(supportsFp16Variant: true),
+        overrides,
+      );
+      final variant = diffusersFp16(diffusersUnet);
+      final expected = p.normalize(p.join(resolvedRoot, variant));
+      expect(result.weightFiles[ImageModelRole.diffusionModel]!.path, expected);
+      expect(overrides.probes, contains(expected));
+      expect(
+        overrides.probes,
+        isNot(contains(p.join(overrides.alias, variant))),
+      );
+    });
+
     for (final (family, prediction) in [
       ('SD 1.x', null),
       ('SDXS (512-DS)', null),
@@ -95,7 +307,7 @@ void main() {
           expect(result.expectedModelVersion, family);
           expect(result.prediction, prediction);
           expect(
-            result.weightFiles.values.map((file) => p.normalize(file.path)),
+            result.weightFiles.values.map((file) => file.path),
             unorderedEquals(
               active.map((name) => p.normalize(p.join(result.path, name))),
             ),
@@ -141,7 +353,7 @@ void main() {
         ]),
       );
       expect(
-        result.weightFiles.values.map((file) => p.normalize(file.path)),
+        result.weightFiles.values.map((file) => file.path),
         unorderedEquals(
           active.map((name) => p.normalize(p.join(result.path, name))),
         ),
@@ -162,7 +374,7 @@ void main() {
         );
         expect(
           result.weightFiles[ImageModelRole.diffusionModel]!.path,
-          p.join(result.path, diffusersUnet),
+          p.normalize(p.join(result.path, diffusersUnet)),
         );
         final digest = manifest.remove(diffusersUnet)!;
         manifest[diffusersFp16(diffusersUnet)] = digest;
@@ -232,23 +444,35 @@ void main() {
       );
     }, skip: Platform.isWindows ? 'POSIX named pipe' : null);
 
-    test(
-      'refuses a listed canonical UNet when its type lookup fails',
-      () async {
-        final canonical = diffusersFile(root, diffusersUnet);
-        await canonical.copy(
-          diffusersFile(root, diffusersFp16(diffusersUnet)).path,
-        );
-        final path = p.join(await root.resolveSymbolicLinks(), diffusersUnet);
-        await expectLater(
-          IOOverrides.runWithIOOverrides(
-            () => resolve(supportsFp16Variant: true),
-            _UnavailableType(path),
-          ),
-          refused<LlamaModelException>(diffusersUnet),
-        );
-      },
-    );
+    for (final uppercase in [false, if (Platform.isWindows) true]) {
+      test(
+        'refuses a listed canonical UNet when its type lookup fails (uppercase: $uppercase)',
+        () async {
+          final canonical = diffusersFile(root, diffusersUnet);
+          final variant = await canonical.rename(
+            diffusersFile(root, diffusersFp16(diffusersUnet)).path,
+          );
+          await variant.copy(
+            p.join(
+              canonical.parent.path,
+              uppercase
+                  ? p.basename(canonical.path).toUpperCase()
+                  : p.basename(canonical.path),
+            ),
+          );
+          final path = p.normalize(
+            p.join(await root.resolveSymbolicLinks(), diffusersUnet),
+          );
+          await expectLater(
+            IOOverrides.runWithIOOverrides(
+              () => resolve(supportsFp16Variant: true),
+              _UnavailableType(path),
+            ),
+            refused<LlamaModelException>(diffusersUnet),
+          );
+        },
+      );
+    }
 
     test('rejects a symlink at the selected fp16 path', () async {
       final canonical = diffusersFile(root, diffusersUnet);
@@ -640,7 +864,7 @@ void main() {
         });
         expect(
           result.weightFiles[ImageModelRole.clipG]!.path,
-          p.join(result.path, diffusersText2),
+          p.normalize(p.join(result.path, diffusersText2)),
         );
         expect(
           result.weightBytes,
@@ -1704,6 +1928,38 @@ void main() {
     await Directory(p.join(root.path, 'text_encoder_2')).create();
     await expectLater(result.recheck(), refused<LlamaUnsupportedException>());
   });
+}
+
+final class _AliasedRoot extends IOOverrides {
+  _AliasedRoot(this.root, String canonical)
+    : alias = '$canonical${p.separator}.';
+
+  final String root;
+  final String alias;
+  final probes = <String>[];
+
+  @override
+  Directory createDirectory(String path) =>
+      path == root ? _ResolvedDirectory(alias) : super.createDirectory(path);
+
+  @override
+  Future<FileSystemEntityType> fseGetType(String path, bool followLinks) {
+    probes.add(path);
+    return super.fseGetType(path, followLinks);
+  }
+}
+
+final class _ResolvedDirectory implements Directory {
+  _ResolvedDirectory(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Future<String> resolveSymbolicLinks() async => path;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final class _UnavailableType extends IOOverrides {

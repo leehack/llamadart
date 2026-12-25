@@ -8,10 +8,12 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
+
+import 'support/local_diffusers_reference.dart';
 
 void main() {
   final env = Platform.environment;
@@ -41,10 +43,11 @@ void main() {
   late Map<String, String> hashes;
   late String identity;
   late String referenceLibrarySha256;
+  late double expectedMarginMiB;
 
   setUpAll(() async {
     if (!configured) return;
-    expect(stableDiffusionHostTarget(), 'macos-arm64');
+    expectLocalDiffusersHost();
     expect(
       stableDiffusionReleaseAtLeast(
         stableDiffusionReleaseTag,
@@ -54,7 +57,23 @@ void main() {
       reason: 'Repin the bundled runtime before qualifying fp16.',
     );
     expect(families, contains(recipe));
-    final library = File('$runtime/lib/libstable-diffusion.dylib');
+    final expectedMargin = env['LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB'];
+    expectedMarginMiB = expectedMargin == null
+        ? switch (recipe) {
+            'sd15' => 0.13,
+            'sdxs' => 0.07,
+            'sd2' => -49.61,
+            'sdxl' => -7.50,
+            _ => throw ArgumentError('Unknown Diffusers recipe.'),
+          }
+        : double.parse(expectedMargin);
+    expect(expectedMarginMiB.isFinite, isTrue);
+    final libraryName = Platform.isWindows
+        ? 'stable-diffusion.dll'
+        : Platform.isMacOS
+        ? 'libstable-diffusion.dylib'
+        : 'libstable-diffusion.so';
+    final library = File('$runtime/lib/$libraryName');
     expect(await library.exists(), isTrue);
     referenceLibrarySha256 = (await sha256.bind(library.openRead()).single)
         .toString();
@@ -77,32 +96,22 @@ void main() {
     await Directory(output!).create(recursive: true);
     final scratch = await Directory.systemTemp.createTemp('fp16-reference-');
     addTearDown(() => scratch.delete(recursive: true));
-    executable = '${scratch.path}/local-diffusers-reference';
-    final compiled = await Process.run('clang', [
-      '-I$runtime/include',
-      'test/fixtures/local_diffusers_reference.c',
-      '-L$runtime/lib',
-      '-lstable-diffusion',
-      '-Wl,-rpath,$runtime/lib',
-      '-o',
-      executable,
-    ]);
-    expect(
-      compiled.exitCode,
-      0,
-      reason: '${compiled.stdout}${compiled.stderr}',
+    executable = await compileLocalDiffusersReference(
+      runtime!,
+      '${scratch.path}/local-diffusers-reference',
     );
   });
 
   for (final (backend, device) in [
     ('cpu', ComputeDevice.cpu),
-    ('metal', ComputeDevice.gpu),
+    (localDiffusersGpu, ComputeDevice.gpu),
   ]) {
     if (requested != 'auto' && requested != backend) continue;
     final metal = backend == 'metal';
+    final gpu = backend != 'cpu';
     final sd2 = recipe == 'sd2';
     final sdxl = recipe == 'sdxl';
-    for (final defaultFlash in [false, if (sd2) true]) {
+    for (final defaultFlash in [false, if (sd2 && backend != 'vulkan') true]) {
       test(
         '$recipeLabel fp16 RGB parity on $backend (default flash: $defaultFlash)',
         () async {
@@ -154,7 +163,7 @@ void main() {
               expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
               expect(
                 capabilities.backendName,
-                metal ? startsWith('MTL') : 'CPU',
+                localDiffusersDeviceName(backend),
               );
               final image = (await engine.generateImage(request)).images.single;
               expect(
@@ -183,24 +192,28 @@ void main() {
           }
 
           final raw = '$relative-native.rgb';
-          final reference = await Process.run(executable, [
-            root,
-            metal ? 'gpu' : 'cpu',
-            '$steps',
-            '$cfg',
-            prompt,
-            raw,
-            '$size',
-            '$size',
-            sd2 ? 'v' : 'auto',
-            defaultFlash ? 'diffusion' : 'off',
-          ]);
-          final log = '${reference.stdout}${reference.stderr}'
-              .replaceAll(root, '<model>')
-              .replaceAll(runtime!, '<runtime>');
+          final reference =
+              await runLocalDiffusersReference(executable, runtime!, [
+                root,
+                gpu ? 'gpu' : 'cpu',
+                '$steps',
+                '$cfg',
+                prompt,
+                raw,
+                '$size',
+                '$size',
+                sd2 ? 'v' : 'auto',
+                defaultFlash ? 'diffusion' : 'off',
+              ]);
+          final log = localDiffusersReferenceLog(
+            reference,
+          ).replaceAll(root, '<model>').replaceAll(runtime, '<runtime>');
           await File('$relative-native.log').writeAsString(log);
           expect(reference.exitCode, 0, reason: log);
-          expect(reference.stdout, contains('family=${families[recipe]}\n'));
+          expect(
+            LineSplitter.split(reference.stdout.toString()),
+            anyElement(endsWith(' family=${families[recipe]}')),
+          );
           final referencePixels = await File(raw).readAsBytes();
           expect(referencePixels, hasLength(pixels.length));
 
@@ -227,7 +240,14 @@ void main() {
           final mae = delta / pixels.length;
           final rgb = sha256.convert(pixels).toString();
           final cRgb = sha256.convert(referencePixels).toString();
+          final weightEvidence = await localDiffusersWeightEvidence(
+            LocalDiffusersModel(root, sha256: hashes),
+            log,
+            expectedMarginMiB: expectedMarginMiB,
+            supportsFp16Variant: true,
+          );
           final receipt = jsonEncode({
+            ...weightEvidence,
             'release': stableDiffusionReleaseTag,
             'runtimeVersion': capabilities.runtimeVersion,
             'reference': reference.stdout.toString().trim(),

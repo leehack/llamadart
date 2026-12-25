@@ -1027,7 +1027,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Local SDXS 512-DS and SD 1.5 Diffusers directory loading on macOS arm64 CPU and Metal, with per-file identity verification, direct-C RGB parity and single-file comparisons',
+        'Local SDXS 512-DS and SD 1.5 Diffusers directory loading on macOS arm64 (CPU, Metal), Linux x64 and Windows x64 (CPU, Vulkan), with per-file identity verification, direct-C RGB parity and single-file comparisons',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers --model-path <model-pair-root>',
     useWhen:
@@ -1038,7 +1038,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD 2.x epsilon and v-prediction local Diffusers on macOS arm64 CPU and Metal, five-file identity verification and direct-C RGB parity',
+        'SD 2.x epsilon and v-prediction local Diffusers on macOS arm64 (CPU, Metal), Linux x64 and Windows x64 (CPU, Vulkan), five-file identity verification and direct-C RGB parity',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 --model-path <sd-turbo-directory>',
     useWhen:
@@ -1049,7 +1049,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Canonical SDXL Base Diffusers on macOS arm64 CPU and Metal, six-file identity verification and direct-C RGB parity',
+        'Canonical SDXL Base Diffusers on macOS arm64 (CPU, Metal), Linux x64 and Windows x64 (CPU, Vulkan), six-file identity verification and direct-C RGB parity',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sdxl --model-path <animagine-directory>',
     useWhen:
@@ -1060,7 +1060,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'Unsharded fp16 and mixed Diffusers layouts on macOS arm64 CPU and Metal, exact component digests and public Dart/direct-C RGB parity',
+        'Unsharded fp16 and mixed Diffusers layouts on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan, with digests, signed weight margins and Dart/direct-C RGB parity',
     command:
         'LLAMADART_DIFFUSERS_FP16_RECIPE=<sd15|sdxs|sd2|sdxl> LLAMADART_DIFFUSERS_FP16_MANIFEST=<digests.json> LLAMADART_DIFFUSERS_NATIVE_RUNTIME=<runtime> dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-fp16 --model-path <directory>',
     useWhen:

@@ -172,7 +172,7 @@ description: >-
   every engine using it is disposed. Read `supportsLocalSafetensorsSets` on
   the loaded engine and see `doc/local_image_sets.md` for stability rules.
 - `ImageGenerationModel.localDiffusersDirectory(path, sha256: hashes)` loads
-  SD 1.x, SD 2.x, SDXS 512-DS or SDXL Base on macOS arm64 CPU and Metal.
+  SD 1.x, SD 2.x, SDXS 512-DS or SDXL Base on macOS arm64 (CPU, Metal) and Linux/Windows x64 (CPU, Vulkan, qualification pending).
   SD 2.x needs v0.5.0-2+ and 23-layer OpenCLIP with epsilon or v-prediction. Use 768×768 for 768-pixel exports.
   SDXL Base needs v0.5.0-3+ and targets 1024×1024. CLIP tables need 49,408 rows.
   Missing canonical components can use unsharded `.fp16.safetensors` on v0.5.0-4+.

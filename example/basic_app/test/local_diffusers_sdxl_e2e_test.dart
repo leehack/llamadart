@@ -12,7 +12,10 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_driver_io.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:test/test.dart';
+
+import 'support/local_diffusers_reference.dart';
 
 const _hashes = {
   'model_index.json':
@@ -27,6 +30,21 @@ const _hashes = {
       '4d869e7dd2f03c80673e595f128046ae0063451ddf041821b537c44cedd712f7',
   'text_encoder_2/model.safetensors':
       'b2f6541a64af35bb59231e19c8efa840bdb076554ee17d4b418c4197ff07fc87',
+};
+
+const _f32Hashes = {
+  'model_index.json':
+      '6d7b93508390ab91ac5bfbe4aeb4dc2d83f7bb1b05fb069d714b5b0c75f70d44',
+  'scheduler/scheduler_config.json':
+      'af3e45a949aff8b8341ab8b811429ec03fee857a700a1d9477363e4fff9666e2',
+  'unet/diffusion_pytorch_model.safetensors':
+      '357650fbfb3c7b4d94c1f5fd7664da819ad1ff5a839430484b4ec422d03f710a',
+  'vae/diffusion_pytorch_model.safetensors':
+      '1598f3d24932bcfe6634e8b618ea1e30ab1d57f5aad13a6d2de446d2199f2341',
+  'text_encoder/model.safetensors':
+      '5c3d6454dd2d23414b56aa1b5858a72487a656937847b6fea8d0606d7a42cdbc',
+  'text_encoder_2/model.safetensors':
+      '3a6032f63d37ae02bbc74ccd6a27440578cd71701f96532229d0154f55a8d3ff',
 };
 
 // The locally built library and the pinned build share the same source ID.
@@ -46,6 +64,7 @@ StableDiffusionRuntimeStatus _probeLocalRelease({
 void main() {
   final env = Platform.environment;
   final root = env['LLAMADART_DIFFUSERS_MODELS'];
+  final f32Root = env['LLAMADART_DIFFUSERS_SDXL_F32_DIR'];
   final runtime = env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME'];
   final output = env['LLAMADART_IMAGE_OUTPUT_DIR'];
   final requested = env['LLAMADART_DIFFUSERS_BACKEND'];
@@ -53,7 +72,7 @@ void main() {
 
   for (final (backend, device, size) in [
     ('cpu', ComputeDevice.cpu, 512),
-    ('metal', ComputeDevice.gpu, 1024),
+    (localDiffusersGpu, ComputeDevice.gpu, 1024),
   ]) {
     if (requested != null && requested != 'auto' && requested != backend) {
       continue;
@@ -61,7 +80,7 @@ void main() {
     test(
       'SDXL Base Diffusers matches direct C on $backend',
       () async {
-        expect(stableDiffusionHostTarget(), 'macos-arm64');
+        expectLocalDiffusersHost();
         if (env.containsKey('LLAMADART_DIFFUSERS_LOCAL_RELEASE')) {
           debugImageGenerationDriverOverride = createImageGenerationDriver(
             probe: _probeLocalRelease,
@@ -69,44 +88,36 @@ void main() {
           addTearDown(() => debugImageGenerationDriverOverride = null);
         }
         final destination = await Directory(output!).create(recursive: true);
-        final executable = '${destination.path}/local-diffusers-reference';
-        final compiled = await Process.run('clang', [
-          '-I$runtime/include',
-          'test/fixtures/local_diffusers_reference.c',
-          '-L$runtime/lib',
-          '-lstable-diffusion',
-          '-Wl,-rpath,$runtime/lib',
-          '-o',
-          executable,
-        ]);
-        expect(
-          compiled.exitCode,
-          0,
-          reason: '${compiled.stdout}${compiled.stderr}',
+        final executable = await compileLocalDiffusersReference(
+          runtime!,
+          '${destination.path}/local-diffusers-reference',
         );
         const prompt = 'A red fox in autumn leaves, natural light';
-        final steps = backend == 'metal' ? 20 : 2;
+        final steps = backend == 'cpu' ? 2 : 20;
         const cfg = 7.0;
         final rawPath = '${destination.path}/sdxl-$backend-native.rgb';
-        final reference = await Process.run(executable, [
-          root!,
-          backend == 'metal' ? 'gpu' : backend,
-          '$steps',
-          '$cfg',
-          prompt,
-          rawPath,
-          '$size',
-          '$size',
-        ]);
+        final reference =
+            await runLocalDiffusersReference(executable, runtime, [
+              root!,
+              backend == 'cpu' ? 'cpu' : 'gpu',
+              '$steps',
+              '$cfg',
+              prompt,
+              rawPath,
+              '$size',
+              '$size',
+            ]);
+        final log = localDiffusersReferenceLog(reference);
         await File(
           '${destination.path}/sdxl-$backend-native.log',
-        ).writeAsString('${reference.stdout}${reference.stderr}');
-        expect(
-          reference.exitCode,
-          0,
-          reason: '${reference.stdout}${reference.stderr}',
-        );
+        ).writeAsString(log);
+        expect(reference.exitCode, 0, reason: log);
         expect(reference.stdout, contains('family=SDXL'));
+        final weightEvidence = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(root),
+          log,
+          expectedMarginMiB: -7.50,
+        );
 
         final load = Stopwatch()..start();
         final engine = await ImageGenerationEngine.load(
@@ -123,10 +134,7 @@ void main() {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'SDXL');
           expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-          expect(
-            capabilities.backendName,
-            backend == 'cpu' ? 'CPU' : startsWith('MTL'),
-          );
+          expect(capabilities.backendName, localDiffusersDeviceName(backend));
           final generate = Stopwatch()..start();
           final image = (await engine.generateImage(
             ImageGenerationRequest(
@@ -152,6 +160,7 @@ void main() {
             'family': capabilities.modelVersion,
             'size': size,
             'steps': steps,
+            'weightEstimate': weightEvidence,
             'loadMillis': load.elapsedMilliseconds,
             'generateMillis': generate.elapsedMilliseconds,
             'rgbSha256': dartHash,
@@ -173,5 +182,39 @@ void main() {
           ? 'Run image-local-diffusers-sdxl with the pinned Animagine directory.'
           : false,
     );
+    if (f32Root != null && f32Root.isNotEmpty) {
+      test('SDXL Base F32 canonical weight accounting on $backend', () async {
+        expectLocalDiffusersHost();
+        final destination = await Directory(output!).create(recursive: true);
+        final prefix = '${destination.path}/sdxl-f32-$backend';
+        final executable = await compileLocalDiffusersReference(
+          runtime!,
+          '${destination.path}/local-diffusers-reference',
+        );
+        final reference =
+            await runLocalDiffusersReference(executable, runtime, [
+              f32Root,
+              backend == 'cpu' ? 'cpu' : 'gpu',
+              '1',
+              '1',
+              'A red fox',
+              '$prefix-native.rgb',
+              '64',
+              '64',
+            ]);
+        final log = localDiffusersReferenceLog(reference);
+        await File('$prefix-native.log').writeAsString(log);
+        expect(reference.exitCode, 0, reason: log);
+        expect(reference.stdout, contains('family=SDXL'));
+        final weights = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(f32Root, sha256: _f32Hashes),
+          log,
+          expectedMarginMiB: 0.32,
+        );
+        final receipt = jsonEncode({'backend': backend, ...weights});
+        await File('$prefix.json').writeAsString(receipt);
+        print(receipt);
+      }, skip: runtime == null || output == null);
+    }
   }
 }

@@ -34,6 +34,10 @@ void main() {
     }
   });
 
+  test('stableDiffusionHostIsWindowsX64 follows the process ABI', () {
+    expect(stableDiffusionHostIsWindowsX64(), Abi.current() == Abi.windowsX64);
+  });
+
   test('stableDiffusionHostIsMacosX64 follows the process ABI', () {
     expect(stableDiffusionHostIsMacosX64(), Abi.current() == Abi.macosX64);
   });

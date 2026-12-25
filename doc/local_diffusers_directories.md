@@ -1,8 +1,9 @@
 # Local Diffusers directories
 
 `ImageGenerationModel.localDiffusersDirectory` loads SD 1.x, SD 2.x,
-SDXS 512-DS and SDXL Base text-to-image models on macOS arm64 CPU and Metal. SD 1.x, SD 2.x and
-SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
+SDXS 512-DS and SDXL Base text-to-image models. The platform gate admits
+macOS arm64 (CPU, Metal), Linux x64 and Windows x64 (CPU, Vulkan).
+SD 1.x, SD 2.x and SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
 SDXL Base requires v0.5.0-3 or later. See the
 [consumer guide](../website/docs/guides/image-generation-advanced.md#local-diffusers-directories)
 for the public API. Keep the source directory immutable until disposal.
@@ -11,9 +12,43 @@ compatibility, and immediately before passing the directory to the runtime it
 rechecks its layout and the size and timestamps of each required file. A small
 window remains between this check and native load. Supply
 trusted per-file SHA-256 digests to detect substitutions with the same layout.
+On Windows, plain drive paths and UNC shares are accepted when Dart can resolve
+their canonical names. A mapped or substituted drive can resolve to its
+underlying location. Use standard paths without Win32 device or extended-length
+prefixes. Keep the resolved root and its required file paths within 259 UTF-16
+code units because the native loader uses ordinary Win32 paths. An SMB share
+must permit the canonical name lookup along its path. Use a subdirectory
+of the share for the model. NTFS junctions at the
+root or a required component are refused like symbolic links.
+Dart reports the creation time as `FileStat.changed` on Windows. A same-size
+rewrite with a restored modification time can evade the metadata recheck.
+Keep the source immutable and use trusted digests to verify its initial contents.
+
+| Host | Backends | Real-model qualification |
+| --- | --- | --- |
+| macOS arm64 | CPU, Metal | See the measured cases below. |
+| Linux x64 | CPU, Vulkan | Pending hardware qualification. |
+| Windows x64 | CPU, Vulkan | Pending hardware qualification. |
+
+Linux arm64, Windows arm64, macOS x64, Android, iOS and Web are refused
+before filesystem inspection.
+
 The preflight totals the active weight files and excludes the index and ignored
 siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
-expansion using the same rules as individual files.
+expansion using the same rules as individual files. For the pinned SD 2.x F16 exports, a harmless 49.61 MiB accounting difference comes from the native runtime allocating the unused, missing 24th OpenCLIP layer in F32 (48.05 MiB) and widening some norms and biases to F32.
+
+The qualification scenarios compare the Dart estimate minus the native
+component totals against the measured margin for each fixture, within 1 MiB.
+
+| Fixture | Signed margin (MiB) |
+| --- | ---: |
+| SDXS 512-DS DreamShaper | +0.07 |
+| SD 1.5 | +0.13 |
+| SD-Turbo F16 | -49.61 |
+| SD 2.1 F16 | -49.61 |
+| Animagine XL 3.1 F16 | -7.50 |
+| SDXL Base 1.0 F32 | +0.32 |
+
 
 Dart checks the JSON index and the required scheduler config. The latter must
 describe a supported prediction type and the native scaled-linear beta schedule
@@ -50,7 +85,7 @@ release before inspecting weight headers or hashing any files.
 Each component selects its canonical `.safetensors` file first. Only an
 absent canonical directory entry enables the `.fp16.safetensors` fallback.
 Broken canonical files, directories and symlinks, including dangling links,
-are refused. A variant can be mixed with canonical files from other
+are refused. NTFS junctions also prevent fallback. A variant can be mixed with canonical files from other
 components. The validator allows a component's unused canonical shard index
 beside its selected unsharded fp16 weights. It refuses a shard index beside
 selected canonical weights, a root index or an fp16 shard index. The loader
@@ -78,13 +113,18 @@ LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime" \
     --model-path "$model"
 ```
 
-The scenario compares public Dart and direct-C RGB on CPU and Metal. Set
-`LLAMADART_DIFFUSERS_FP16_CANONICAL` to a second directory with identical
-weights at the canonical filenames to check exact Dart RGB parity against it.
-The test derives the canonical digest keys from the supplied manifest. SD 2.1
-runs with flash attention disabled and with the backend default. Use separate
-manifests for the SDXL fp16 VAE, F32 VAE control and mixed canonical/sharded
-layout so that each comparison retains its file identities.
+The scenario checks exact public Dart and direct-C RGB parity and the signed
+weight margin on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan.
+Linux and Windows real-model qualification is pending. SD 2.1 also exercises
+the default flash attention mode on CPU and Metal. Vulkan defaults to off.
+The default margins use the fixtures listed above (Animagine XL for `sdxl`).
+For other pinned exports, set `LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB`
+to the independently measured signed margin. Use separate digest manifests
+for every weight combination.
+
+Set `LLAMADART_DIFFUSERS_FP16_CANONICAL` to a directory with identical
+weights at canonical filenames to check exact Dart RGB parity against it.
+The test derives its digest keys from the supplied manifest.
 
 ## SD 2.x layout
 
@@ -121,7 +161,10 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
   --model-path "$sd_turbo"
 ```
 
-The scenario compares Dart RGB with direct C on CPU and Metal and writes
+On Vulkan the scenario also compares a one-step SD-Turbo image using the
+app's default flash attention and direct VAE convolution settings with
+direct C. The scenario compares Dart RGB with direct C on CPU and the host
+GPU backend and writes
 image and numeric evidence under `build/image-local-diffusers-sd2`. The
 two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
 checks image quality by visual inspection.
@@ -145,7 +188,7 @@ overflow. Dart's explicit tiling request remains outside this recipe.
 For F16 Animagine XL 3.1 the preflight is about 8.58 GiB with its working
 memory allowance. The canonical F32 SDXL Base 1.0 files estimate about
 15.69 GiB. Metal's working-set limit is typically smaller than host memory.
-The v0.5.0-3 runtime can stream weights from disk on Metal with
+Runtime v0.5.0-1 or later can stream weights from disk on Metal with
 `autoFit: true` and the VAE and text encoders left on Metal.
 
 ## Model and runtime provenance
@@ -181,8 +224,12 @@ tensor and the directory uses the runtime's computed schedule. Renaming only
 that tensor in a Metal checkpoint control made all 786,432 channels match the
 directory exactly. Explicitly supplying the same sigmas alone still gave
 different RGB, consistent with the stored alphas also affecting the
-sigma-to-timestep mapping. The scenario uses exact comparisons with each
-direct-C output and checks the exact Metal schedule control.
+sigma-to-timestep mapping.
+On Linux Vulkan, the unmodified checkpoint comparison measured MAE 0.900 and a maximum channel difference of 108.
+The scenario checks exact Dart/direct-C RGB for each layout and exact
+directory RGB against the schedule-matched checkpoint on Metal and Vulkan.
+SD 1.5 directory/checkpoint MAE must be at most 1 on each backend. The maximum
+channel difference must be at most 25 on CPU and Metal. Vulkan records it.
 
 The directory estimates were 2,788.58 MiB for SD 1.5 and 1,324.90 MiB for
 SDXS. The runtime reported 2,788.45 MiB and 1,324.83 MiB, respectively. The
@@ -200,14 +247,17 @@ Use the canonical files from
 [Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
 The scenario verifies all six SHA-256 digests and compares public Dart RGB
 with direct C at 512×512 and two steps on CPU and at 1024×1024 and 20 steps on
-Metal. It writes evidence
+the host GPU backend. Set `LLAMADART_DIFFUSERS_SDXL_F32_DIR` to the
+[pinned canonical SDXL Base 1.0 F32 files](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/tree/462165984030d82259a11f4367a4eed129e94a7b)
+to also check F32 weight accounting in a one-step, 64×64 native run.
+It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
 root containing `lib` and `include`. To qualify a local pre-release library,
 use the pinned VM package:test launcher with
 a prepared native-assets map. Point `package:llamadart/stable_diffusion` to
-the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-3` for
+the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-4` for
 the test-only release probe. The direct-C reference links against the
 runtime root.
 
@@ -225,7 +275,9 @@ canonical weights. Place the EMA checkpoint beside the SD 1.5 index. Use
 `hf download --local-dir` to get regular files. Symlinked cache snapshots
 are refused. Use the digest
 map in `example/basic_app/test/local_diffusers_e2e_test.dart` to verify inputs.
-Unpack the verified native archive into a scratch directory. Point
+Unpack the verified native archive into a scratch directory. On Linux and
+Windows the scenario builds its direct-C references into the supplied references
+directory. On macOS generate them with the commands below. Point
 `runtime` to the extracted root, `references` to a writable scratch directory,
 `models` to the two-model parent, and `gguf` to the SDXS Q8_0 control.
 
@@ -249,29 +301,14 @@ for backend in cpu gpu; do
 done
 ```
 
-Create a separate copy for the Metal schedule control. The equal-length
-header edit changes the key and preserves every tensor byte.
+For GPU runs, the scenario creates a private checkpoint copy and renames
+`alphas_cumprod` to `alphas_ignored` in its Safetensors header. The names have
+the same byte length, so tensor bytes and offsets stay intact. The scenario
+runs the copy through direct C and saves its RGB and native log beside the
+other results. Set `LLAMADART_DIFFUSERS_PYTHON` to the Python 3 executable if
+`python3` is unavailable on PATH.
 
 ```bash
-cp -c "$models/stable-diffusion-v1-5/v1-5-pruned-emaonly.safetensors" \
-  "$references/diff1219-emaonly-no-alphas.safetensors"
-python3 - "$references/diff1219-emaonly-no-alphas.safetensors" <<'PY'
-import struct
-import sys
-
-with open(sys.argv[1], "r+b") as checkpoint:
-    header_size = struct.unpack("<Q", checkpoint.read(8))[0]
-    header = checkpoint.read(header_size)
-    source = b'"alphas_cumprod":'
-    target = b'"alphas_ignored":'
-    assert header.count(source) == 1 and target not in header
-    assert len(source) == len(target)
-    checkpoint.seek(8 + header.index(source))
-    checkpoint.write(target)
-PY
-"$references/diff1219-reference" "$references/diff1219-emaonly-no-alphas.safetensors" \
-  gpu 8 7 "$prompt" "$references/diff1219-sd15-no-alphas-native-gpu.rgb"
-
 export LLAMADART_DIFFUSERS_SDXS_GGUF="$gguf"
 export LLAMADART_DIFFUSERS_REFERENCE_DIR="$references"
 export LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime"
@@ -285,10 +322,14 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers \
 
 Set `easyfluff` to the local
 [zatochu/EasyFluff revision 44fc3bd8](https://huggingface.co/zatochu/EasyFluff/tree/44fc3bd8c631119ea6f731e624009c62a7f1f99e)
-directory. The scenario compiles the checked-in C fixture and verifies that
-the unmodified EasyFluff directory is refused for v-prediction before native
-load. Its `lambda_min_clipped: -Infinity` inference setting is accepted.
+fixture with the exact public index and scheduler config. In that private
+directory, hardlink the regular UNet, VAE and text-encoder files from the
+verified SD 1.5 directory at the same relative paths. The resolver uses
+their headers to distinguish SD 1.5 from SD 2.x, then refuses EasyFluff's
+v-prediction before native load. The `lambda_min_clipped: -Infinity`
+inference setting is accepted.
 
 The scenario writes RGB, PNG, load and generation timings, and comparison
 receipts under `build/image-local-diffusers`. The receipts include the machine
-load average. Use `--backend cpu` or `--backend metal` to run a single backend.
+load average. Use `--backend cpu`, `--backend metal` on macOS, or `--backend vulkan` on
+Linux and Windows to run a single backend.

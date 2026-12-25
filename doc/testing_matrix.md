@@ -1911,24 +1911,26 @@ new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 
 ### Local Diffusers directories
 
-`image-local-diffusers` runs SD 1.5 and SDXS 512-DS on macOS arm64 CPU and
-Metal. It checks exact RGB parity with independent direct-C runs for each
+These scenarios run on macOS arm64 (CPU, Metal), Linux x64 and Windows x64
+(CPU, Vulkan). Real-model results for Linux and Windows are pending.
+`image-local-diffusers` runs SD 1.5 and SDXS 512-DS. It checks exact RGB parity with independent direct-C runs for each
 directory and corresponding single-file checkpoint, and verifies all input
 digests. See [local Diffusers directories](local_diffusers_directories.md) for
 the model layout, reference commands, and the SD 1.5 schedule control.
 `image-local-diffusers-sd2` checks the five input digests and Dart/direct-C
-RGB parity for SD-Turbo epsilon and SD 2.1 v-prediction on macOS arm64 CPU
-and Metal. It includes a GGUF comparison, a CPU/Metal control, and a
+RGB parity for SD-Turbo epsilon and SD 2.1 v-prediction. It includes a GGUF
+comparison, a CPU/GPU control, and a
 wrong-prediction control.
 `image-local-diffusers-sdxl` verifies the six-file Animagine XL 3.1 export
-and compares public Dart RGB with direct C on macOS arm64 CPU and Metal.
+and compares public Dart RGB with direct C.
 It requires stable-diffusion-native v0.5.0-3 or later.
 `image-local-diffusers-fp16` verifies active-file digests and compares public
-Dart RGB with direct C for fp16 and mixed layouts on macOS arm64 CPU and
-Metal. Set `LLAMADART_DIFFUSERS_FP16_CANONICAL` to compare the same weights at
-canonical filenames through Dart. It requires stable-diffusion-native
-v0.5.0-4 or later. Older
-runtimes refuse directories that require the fp16 fallback.
+Dart RGB and signed weight margins with direct C for fp16 and mixed layouts.
+It runs on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan. Desktop
+qualification on Linux and Windows is pending. It requires
+stable-diffusion-native v0.5.0-4 or later. Set
+`LLAMADART_DIFFUSERS_FP16_CANONICAL` to compare the same weights at
+canonical filenames through Dart.
 
 ### Bounded image editing
 
