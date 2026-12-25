@@ -6,7 +6,7 @@ unlisted: true
 ---
 
 `llamadart_model_store` is a separate, independently versioned Flutter
-package. It is not published yet and requires `llamadart` 0.17. Core
+package. It is not published yet and requires `llamadart` 0.37. Core
 behavior does not change for apps that do not use it.
 
 Its `ModelStore` keeps each `LlamaModel`, model and projector together, as one
@@ -81,8 +81,10 @@ be created, written or locked, so an app can fall back to its own cache.
   on cache hits. For a file another app references, `ensure` honors its
   recorded digest even when the caller omits a pin. A conflict or a cached
   file that fails verification throws `LlamaModelException` and preserves
-  the file. Every participating app needs the updated store to serialize
-  concurrent digest checks.
+  the file. Release the model in the other apps that use it, then load it
+  again. A shared cache hit with a recorded digest hashes the file twice
+  per `ensure`. Every participating app needs the updated store to
+  serialize concurrent digest checks.
 - **Deletes only unreferenced files.** `release` drops this app's reference
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because
@@ -126,5 +128,5 @@ be created, written or locked, so an app can fall back to its own cache.
   locks for verification and downloads. On iOS, finish or cancel downloads
   in an App Group container before the app is suspended, or iOS terminates
   it (`0xdead10cc`).
-- References from an app that was uninstalled stay until another app with
-  the user's consent clears them; the store has no policy for that yet.
+- References from an uninstalled app stay in the store. The current API
+  can release only the calling app's references.

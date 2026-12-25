@@ -15,7 +15,7 @@ to core dependencies or align its version with core or the Apple companions.
 ## Versioning and publication
 
 - It starts at `0.1.0` and moves on its own semantic versions. Its
-  `llamadart` constraint names the core minor it needs, today `^0.17.0`.
+  `llamadart` constraint names the core minor it needs, today `^0.37.0`.
 - It is not published and has no release routing: no prep branch pattern,
   tag prefix or publisher workflow. Publication needs maintainer approval and
   its own routing, modeled on the [Genkit package](./genkit-package): a
@@ -47,8 +47,9 @@ accepts it. Re-check both floors on Flutter 3.38.6 with `flutter pub get`,
 The `model-store` CI job runs these and a publish dry-run against checkout
 core. The selector runs it for package and guide changes, and for every core
 or shared change, which selects the full graph. Package-only changes select
-no core lane. A lower-bound lane against published core is added once
-`llamadart` 0.17.0 is on pub.dev.
+no core lane. To verify the published floor, copy the package to a temporary
+directory without `pubspec_overrides.yaml`, resolve with Flutter and run the
+same checks using published `llamadart` 0.37.0.
 
 The Linux Chrome step runs once through
 `tool/ci/supervise_chrome_test.py`, with a three-minute command deadline and

@@ -387,6 +387,188 @@ void main() {
       expect(server.requests['/mmproj.gguf'], 1);
     });
 
+    test('re-downloads a missing shared file with stale metadata', () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final initial = await a.ensure(model);
+      await File(initial.model.filePath).delete();
+      expect(await metadata(initial.model).exists(), isTrue);
+
+      final repaired = await b.ensure(model);
+
+      expect(await File(repaired.model.filePath).readAsBytes(), modelBytes);
+      expect(
+        repaired.references.map((ref) => ref.appId),
+        unorderedEquals(['app.a', 'app.b']),
+      );
+      expect(server.requests['/model.gguf'], 2);
+    });
+
+    for (final pin in <String?>[null, modelHash, wrongHash]) {
+      test(
+        'recovers shared bytes without metadata (pin: ${pin == null
+            ? 'none'
+            : pin == modelHash
+            ? 'matching'
+            : 'wrong'})',
+        () async {
+          final model = single('/model.gguf');
+          final a = await open('app.a');
+          final b = await open('app.b');
+          final initial = await a.ensure(model);
+          final sidecar = metadata(initial.model);
+          await sidecar.delete();
+
+          final loaded = b.ensure(
+            model,
+            options: ModelLoadOptions(sha256: pin),
+          );
+          if (pin == wrongHash) {
+            await expectLater(loaded, throwsA(isA<LlamaModelException>()));
+            expect(await sidecar.exists(), isFalse);
+            expect(referenceFiles(model), hasLength(1));
+          } else {
+            expect((await loaded).model.sha256, pin);
+            expect(await sidecar.exists(), isTrue);
+            expect(referenceFiles(model), hasLength(2));
+          }
+          expect(await File(initial.model.filePath).readAsBytes(), modelBytes);
+          expect(server.requests['/model.gguf'], 1);
+        },
+      );
+    }
+
+    for (final invalid in <Object>['invalid sha256', 123]) {
+      test(
+        'ignores a malformed shared digest (${invalid.runtimeType})',
+        () async {
+          final model = single('/model.gguf');
+          final a = await open('app.a');
+          final b = await open('app.b');
+          final initial = await a.ensure(model);
+          final sidecar = metadata(initial.model);
+          final json = jsonDecode(await sidecar.readAsString()) as Map;
+          await sidecar.writeAsString(jsonEncode(json..['sha256'] = invalid));
+
+          final loaded = await b.ensure(model);
+
+          expect(loaded.model.sha256, isNull);
+          expect(await File(loaded.model.filePath).readAsBytes(), modelBytes);
+          expect(jsonDecode(await sidecar.readAsString())['sha256'], isNull);
+          expect(server.requests['/model.gguf'], 1);
+        },
+      );
+    }
+
+    test('a truncated unpinned shared file is preserved', () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final entry = await a.ensure(model);
+      final file = File(entry.model.filePath);
+      final truncated = modelBytes.sublist(0, 5);
+      await file.writeAsBytes(truncated);
+      final before = await metadata(entry.model).readAsString();
+
+      await expectLater(
+        b.ensure(model),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('Release the model in the other apps'),
+              isNot(contains(root.path)),
+            ),
+          ),
+        ),
+      );
+
+      expect(await file.readAsBytes(), truncated);
+      expect(await metadata(entry.model).readAsString(), before);
+      expect(referenceFiles(model), hasLength(1));
+      expect(server.requests['/model.gguf'], 1);
+    });
+
+    test(
+      'an unreadable referenced entry protects its file from a digest mismatch',
+      () async {
+        final a = await open('app.a');
+        final b = await open('app.b');
+        final entry = await a.ensure(pair);
+        final manifest = File(
+          p.join(root.path, 'entries', entry.id, 'entry.json'),
+        );
+        await manifest.writeAsString('invalid');
+        final model = single('/model.gguf');
+        final before = await metadata(entry.model).readAsString();
+
+        await expectLater(
+          b.ensure(model, options: ModelLoadOptions(sha256: wrongHash)),
+          throwsA(isA<LlamaModelException>()),
+        );
+
+        expect(await File(entry.model.filePath).readAsBytes(), modelBytes);
+        expect(await metadata(entry.model).readAsString(), before);
+        expect(referenceFiles(pair), hasLength(1));
+        expect(referenceFiles(model), isEmpty);
+        expect(server.requests['/model.gguf'], 1);
+      },
+    );
+
+    test('an unpinned refresh still verifies the shared model pin', () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final entry = await a.ensure(
+        model,
+        options: ModelLoadOptions(sha256: modelHash),
+      );
+      server.replace('/model.gguf', otherBytes);
+      final before = await metadata(entry.model).readAsString();
+
+      await expectLater(
+        b.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+        ),
+        throwsA(isA<LlamaModelException>()),
+      );
+
+      expect(await File(entry.model.filePath).readAsBytes(), modelBytes);
+      expect(await metadata(entry.model).readAsString(), before);
+      expect(referenceFiles(model), hasLength(1));
+      expect(server.requests['/model.gguf'], 2);
+    });
+
+    test(
+      'a new pin cannot invalidate a shared file matching only that pin',
+      () async {
+        final model = single('/model.gguf');
+        final a = await open('app.a');
+        final b = await open('app.b');
+        final entry = await a.ensure(
+          model,
+          options: ModelLoadOptions(sha256: modelHash),
+        );
+        final file = File(entry.model.filePath);
+        final before = await metadata(entry.model).readAsString();
+        await file.writeAsBytes(_corrupt(modelBytes));
+        final newPin = sha256.convert(_corrupt(modelBytes)).toString();
+
+        await expectLater(
+          b.ensure(model, options: ModelLoadOptions(sha256: newPin)),
+          throwsA(isA<LlamaModelException>()),
+        );
+
+        expect(await file.readAsBytes(), _corrupt(modelBytes));
+        expect(await metadata(entry.model).readAsString(), before);
+        expect(referenceFiles(model), hasLength(1));
+        expect(server.requests['/model.gguf'], 1);
+      },
+    );
+
     test(
       'overlapping conflicting pins keep the first verified model',
       () async {
@@ -423,42 +605,121 @@ void main() {
     );
   });
 
-  test('can cancel while another process holds the file lock', () async {
-    final model = single('/model.gguf');
+  test('already cancelled ensure leaves no entry', () async {
     final store = await open('app.a');
-    final process = await Process.start(_dartExecutable(), [
-      'test/support/hold_store_lock.dart',
-      p.join(root.path, 'file-locks', '${model.source.cacheKey}.lock'),
-    ]);
-    final errors = process.stderr.transform(utf8.decoder).join();
-    final ready = process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first;
-    final cancel = ModelDownloadCancelToken();
-    Future<Object>? result;
-    try {
-      expect(await ready.timeout(const Duration(seconds: 10)), 'locked');
-      result = store
-          .ensure(model, options: ModelLoadOptions(cancelToken: cancel))
-          .then<Object>((entry) => entry, onError: (Object error) => error);
-      await _waitFor(() => referenceFiles(model).isNotEmpty);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      cancel.cancel();
+    final cancel = ModelDownloadCancelToken()..cancel();
 
-      expect(
-        await result.timeout(const Duration(seconds: 2)),
-        isA<LlamaStateException>(),
-      );
-      expect(referenceFiles(model), isEmpty);
-      expect(server.requests, isEmpty);
-    } finally {
-      process.stdin.writeln('release');
-      await process.stdin.close();
-      expect(await process.exitCode, 0, reason: await errors);
-      await result;
-    }
+    await expectLater(
+      store.ensure(
+        single('/model.gguf'),
+        options: ModelLoadOptions(cancelToken: cancel),
+      ),
+      throwsA(isA<LlamaStateException>()),
+    );
+
+    expect(Directory(p.join(root.path, 'entries')).listSync(), isEmpty);
+    expect(server.requests, isEmpty);
   });
+
+  test(
+    'can cancel a queued ensure without letting a later caller bypass the file lock',
+    () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final c = await open('app.c');
+      final correct = sha256.convert(modelBytes).toString();
+      final wrong = sha256.convert(otherBytes).toString();
+      final gate = Completer<void>();
+      server.gates['/model.gguf'] = gate.future;
+      final first = a.ensure(model, options: ModelLoadOptions(sha256: correct));
+      final cancel = ModelDownloadCancelToken();
+      Future<Object>? second, third;
+      try {
+        await _waitFor(() => server.requests['/model.gguf'] == 1);
+        second = b
+            .ensure(model, options: ModelLoadOptions(cancelToken: cancel))
+            .then<Object>((entry) => entry, onError: (Object error) => error);
+        await _waitFor(() => referenceFiles(model).length == 2);
+        cancel.cancel();
+        expect(
+          await second.timeout(const Duration(seconds: 2)),
+          isA<LlamaStateException>(),
+        );
+        expect(referenceFiles(model), hasLength(1));
+        third = c
+            .ensure(model, options: ModelLoadOptions(sha256: wrong))
+            .then<Object>((entry) => entry, onError: (Object error) => error);
+        await _waitFor(() => referenceFiles(model).length == 2);
+      } finally {
+        gate.complete();
+        await first;
+        await second;
+        await third;
+      }
+      expect(await third, isA<LlamaModelException>());
+      expect(
+        await File((await first).model.filePath).readAsBytes(),
+        modelBytes,
+      );
+      expect(referenceFiles(model), hasLength(1));
+      expect(server.requests['/model.gguf'], 1);
+    },
+  );
+
+  for (final cacheOnly in [false, true]) {
+    test(
+      cacheOnly
+          ? 'a cacheOnly miss does not wait for another process'
+          : 'can cancel while another process holds the file lock',
+      () async {
+        final model = single('/model.gguf');
+        final store = await open('app.a');
+        final process = await Process.start(_dartExecutable(), [
+          'test/support/hold_store_lock.dart',
+          p.join(root.path, 'file-locks', '${model.source.cacheKey}.lock'),
+        ]);
+        final errors = process.stderr.transform(utf8.decoder).join();
+        final ready = process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .first;
+        final cancel = ModelDownloadCancelToken();
+        Future<Object>? result;
+        try {
+          expect(await ready.timeout(const Duration(seconds: 10)), 'locked');
+          result = store
+              .ensure(
+                model,
+                options: ModelLoadOptions(
+                  cachePolicy: cacheOnly
+                      ? ModelCachePolicy.cacheOnly
+                      : ModelCachePolicy.preferCached,
+                  cancelToken: cacheOnly ? null : cancel,
+                ),
+              )
+              .then<Object>((entry) => entry, onError: (Object error) => error);
+          if (!cacheOnly) {
+            await _waitFor(() => referenceFiles(model).isNotEmpty);
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            cancel.cancel();
+          }
+
+          expect(
+            await result.timeout(const Duration(seconds: 2)),
+            isA<LlamaStateException>(),
+          );
+          expect(referenceFiles(model), isEmpty);
+          expect(server.requests, isEmpty);
+        } finally {
+          process.stdin.writeln('release');
+          await process.stdin.close();
+          expect(await process.exitCode, 0, reason: await errors);
+          await result;
+        }
+      },
+    );
+  }
 
   group('ensure', () {
     test('keeps a model and its projector as one referenced entry', () async {

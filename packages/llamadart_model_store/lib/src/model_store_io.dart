@@ -148,6 +148,7 @@ final class ModelStore implements ModelDownloadManager {
     }
     final sources = <ModelSource>[model.source, ?projector];
     _checkEnsureArguments(sources, options);
+    _throwIfCancelled(options);
     final projectorOptions = _withSha256(options, projectorSha256);
     final id = entryIdFor(model);
     await _lock.run(
@@ -189,7 +190,19 @@ final class ModelStore implements ModelDownloadManager {
     ModelSource source,
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
-  ) {
+  ) async {
+    final file = File(
+      p.join(
+        _files.defaultCacheDirectory,
+        source.cacheDirectoryName,
+        source.fileName,
+      ),
+    );
+    if (options.cachePolicy == ModelCachePolicy.cacheOnly &&
+        await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+      throw LlamaStateException('No cached model is available.');
+    }
     // Core can delete cached bytes on a checksum failure. Other ensures of
     // this file must wait from the reference check through the core call.
     final lock = StoreLock(
@@ -209,59 +222,63 @@ final class ModelStore implements ModelDownloadManager {
         );
         return _files.ensureModel(
           source,
-          options: shared ? await _sharedFileOptions(source, options) : options,
+          options: shared
+              ? await _sharedFileOptions(source, file, options)
+              : options,
           onProgress: onProgress,
         );
       },
       // A blocking per-file wait can make fcntl report a deadlock when a
       // different call in this process also holds the reference lock.
-      checkCancelled: () {
-        if (options.cancelToken?.isCancelled ?? false) {
-          throw LlamaStateException('Model download was cancelled.');
-        }
-      },
+      nonBlocking: true,
+      checkCancelled: options.cancelToken == null
+          ? null
+          : () => _throwIfCancelled(options),
     );
   }
 
   Future<ModelLoadOptions> _sharedFileOptions(
     ModelSource source,
+    File file,
     ModelLoadOptions options,
   ) async {
-    final entryDirectory = p.join(
-      _files.defaultCacheDirectory,
-      source.cacheDirectoryName,
-    );
-    final file = File(p.join(entryDirectory, source.fileName));
     final type = await FileSystemEntity.type(file.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound &&
-        await FileSystemEntity.type(
-              p.join(entryDirectory, 'metadata.json'),
-              followLinks: false,
-            ) ==
-            FileSystemEntityType.notFound) {
+    if (type == FileSystemEntityType.notFound) {
       return options;
     }
-    final cached = await _files.get(source.cacheKey);
+    final metadata = File(p.join(file.parent.path, 'metadata.json'));
+    final metadataType = await FileSystemEntity.type(
+      metadata.path,
+      followLinks: false,
+    );
     if (type != FileSystemEntityType.file ||
-        cached == null ||
-        !p.equals(file.path, cached.filePath)) {
-      throw LlamaModelException(
-        'Cannot validate the cache entry for ${source.fileName}; '
-        'another app references it.',
-      );
+        await FileSystemEntity.type(file.parent.path, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        metadataType == FileSystemEntityType.link) {
+      throw _sharedFileError();
     }
-    final stored = cached.sha256;
-    final requested = options.sha256;
-    if (stored != null && requested != null && stored != requested) {
-      throw LlamaModelException(
-        'SHA-256 digest conflicts with the cached digest for ${source.fileName}, '
-        'which another app references.',
-      );
+    final metadataJson = await _readJson(metadata);
+    final json = metadataJson?['schema_version'] == 1 ? metadataJson : null;
+    final rawDigest = json?['sha256'];
+    final normalizedDigest =
+        rawDigest is String && _sha256Pattern.hasMatch(rawDigest)
+        ? rawDigest.toLowerCase()
+        : null;
+    final repairDigest = rawDigest != normalizedDigest;
+    if (repairDigest) {
+      json!['sha256'] = normalizedDigest;
     }
-    final pin = requested ?? stored;
+    final cached = _decodeCacheMetadata(json);
+    final stored = cached?.sha256;
+    final pin = options.sha256 ?? stored;
+    final bytes = cached?.bytes;
     try {
-      if (cached.bytes != null && await file.length() != cached.bytes) {
-        throw LlamaModelException('Cached length differs from file length.');
+      if ((cached != null &&
+              (cached.cacheKey != source.cacheKey ||
+                  cached.fileName != source.fileName)) ||
+          (stored != null && stored != pin) ||
+          (bytes != null && await file.length() != bytes)) {
+        throw _sharedFileError();
       }
       if (pin != null) {
         // Core verifies local paths without modifying the file or metadata.
@@ -274,16 +291,43 @@ final class ModelStore implements ModelDownloadManager {
         );
       }
     } on LlamaModelException {
-      throw LlamaModelException(
-        'Cached length or SHA-256 verification failed for ${source.fileName}; '
-        'another app references it.',
-      );
+      throw _sharedFileError();
     } on FileSystemException {
-      throw LlamaModelException(
-        'Cannot read ${source.fileName}; another app references it.',
-      );
+      throw _sharedFileError();
+    }
+    if (repairDigest &&
+        json!['cache_key'] == source.cacheKey &&
+        json['file_name'] == source.fileName) {
+      // Core compares the stored string literally, even when it is invalid.
+      await _writeAtomically(metadata, jsonEncode(json));
     }
     return _withSha256(options, pin);
+  }
+
+  static LlamaModelException _sharedFileError() => LlamaModelException(
+    'Cannot use a shared cached file safely. Release the model in the other '
+    'apps that use it, then load it again.',
+  );
+
+  static ModelCacheEntry? _decodeCacheMetadata(Map<String, Object?>? json) {
+    if (json == null) {
+      return null;
+    }
+    try {
+      return ModelCacheEntry.fromJson(json);
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  static void _throwIfCancelled(ModelLoadOptions options) {
+    if (options.cancelToken?.isCancelled ?? false) {
+      throw LlamaStateException('Model download was cancelled.');
+    }
   }
 
   static ModelLoadOptions _withSha256(ModelLoadOptions options, String? pin) {

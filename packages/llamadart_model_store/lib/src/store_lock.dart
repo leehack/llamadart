@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -36,25 +37,37 @@ final class StoreLock {
   }
 
   /// Runs [action] while holding the lock, waiting for any other holder.
-  /// [checkCancelled] may throw while waiting for another process.
+  /// [checkCancelled] may throw while waiting for another holder.
   Future<T> run<T>(
     Future<T> Function() action, {
+    bool nonBlocking = false,
     void Function()? checkCancelled,
   }) async {
+    checkCancelled?.call();
     final previous = _tails[path];
     final done = Completer<void>();
     _tails[path] = done.future;
+    unawaited(
+      done.future.then((_) {
+        if (identical(_tails[path], done.future)) {
+          _tails.remove(path);
+        }
+      }),
+    );
     try {
-      await previous;
+      if (previous != null && checkCancelled != null) {
+        await _waitForTurn(previous, checkCancelled);
+      } else {
+        await previous;
+      }
       final file = await File(path).open(mode: FileMode.append);
       try {
-        if (checkCancelled == null) {
-          await file.lock(FileLock.blockingExclusive);
+        if (nonBlocking) {
+          await _lockWithRetry(file, checkCancelled);
         } else {
-          await _lockCancellably(file, checkCancelled);
+          await file.lock(FileLock.blockingExclusive);
         }
         try {
-          checkCancelled?.call();
           return await action();
         } finally {
           // Windows may release a closed handle's lock late; unlocking first
@@ -65,19 +78,38 @@ final class StoreLock {
         await file.close();
       }
     } finally {
-      if (identical(_tails[path], done.future)) {
-        _tails.remove(path);
-      }
-      done.complete();
+      // A cancelled waiter must keep its predecessor ahead of later callers.
+      done.complete(previous);
     }
   }
 
-  static Future<void> _lockCancellably(
-    RandomAccessFile file,
+  static Future<void> _waitForTurn(
+    Future<void> previous,
     void Function() checkCancelled,
   ) async {
+    final cancelled = Completer<void>();
+    final timer = Timer.periodic(const Duration(milliseconds: 10), (timer) {
+      try {
+        checkCancelled();
+      } catch (error, stackTrace) {
+        timer.cancel();
+        cancelled.completeError(error, stackTrace);
+      }
+    });
+    try {
+      await Future.any([previous, cancelled.future]);
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  static Future<void> _lockWithRetry(
+    RandomAccessFile file,
+    void Function()? checkCancelled,
+  ) async {
+    var delayMs = 10;
     while (true) {
-      checkCancelled();
+      checkCancelled?.call();
       try {
         await file.lock(FileLock.exclusive);
         return;
@@ -92,7 +124,8 @@ final class StoreLock {
         if (!busy) {
           rethrow;
         }
-        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+        delayMs = min(delayMs * 2, 200);
       }
     }
   }

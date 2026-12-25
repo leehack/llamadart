@@ -8,3 +8,5 @@
   lock is unavailable afterwards.
 - `ensure` accepts independent SHA-256 pins for the model and projector and
   rejects digest conflicts without deleting files another app references.
+- Require `llamadart` 0.37 for cache entries that remain usable after the store
+  directory moves.

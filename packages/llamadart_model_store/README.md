@@ -14,7 +14,7 @@ across apps, without one app deleting a model another still uses.
   `ModelDownloadController` and `ModelFileStore(downloadManager: store)`.
 
 This package is versioned independently of core and is not yet published. It
-requires `llamadart` 0.17.
+requires `llamadart` 0.37.
 
 ## Use the store when the app has one, else the app cache
 
@@ -108,7 +108,8 @@ when it cannot be created, written or locked.
   full cached file, including on a cache hit. If a file another app
   references fails verification or has a conflicting pin, `ensure` throws
   `LlamaModelException` and preserves the shared file. An omitted pin still
-  honors the digest recorded for a shared file.
+  honors the digest recorded for a shared file. A shared cache hit with a
+  recorded digest hashes the file twice per `ensure`.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
   the ids of the others. URLs, tokens and headers are never written.
 - Downloads run in the foreground. Background transfers need platform
