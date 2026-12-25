@@ -10,6 +10,33 @@ import 'package:llamadart/src/core/exceptions.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('ABI policy preserves native mobile and desktop defaults', () {
+    for (final (abi, android, ios, offered, preferred) in [
+      (Abi.androidArm64, true, false, ['cpu', 'gpu', 'npu'], 'gpu'),
+      (Abi.androidX64, true, false, ['cpu', 'gpu'], 'gpu'),
+      (Abi.iosArm64, false, true, ['cpu', 'gpu'], 'gpu'),
+      (Abi.macosArm64, false, false, ['cpu', 'gpu'], 'gpu'),
+      (Abi.macosX64, false, false, ['cpu'], 'cpu'),
+      (Abi.linuxX64, false, false, ['cpu', 'gpu'], 'cpu'),
+      (Abi.linuxArm64, false, false, ['cpu'], 'cpu'),
+      (Abi.windowsX64, false, false, ['cpu', 'gpu'], 'cpu'),
+      (Abi.windowsArm64, false, false, ['cpu'], 'cpu'),
+    ]) {
+      expect(
+        liteRtLmAvailableNativeBackendsForAbi(
+          abi,
+          isAndroid: android,
+          isIOS: ios,
+        ),
+        offered,
+      );
+      expect(
+        liteRtLmDefaultNativeBackendForAbi(abi, isAndroid: android, isIOS: ios),
+        preferred,
+      );
+    }
+  });
+
   test(
     'C API 1 macOS floor admits 14 and later and rejects unknown versions',
     () {

@@ -108,6 +108,7 @@ void main() {
         'bin/doctor.dart',
         'bin/doctor_native.dart',
         'lib/src/platform/io/native_diagnostics.dart',
+        'lib/src/platform/io/doctor_check_text.dart',
       ]) {
         final imports = File(file)
             .readAsLinesSync()
@@ -169,6 +170,175 @@ void main() {
       }
     },
   );
+  test('manifest forwards only GPU and CPU diagnostic backend modules', () {
+    final files = {
+      for (final name in [
+        'cpu',
+        'vulkan',
+        'cuda',
+        'rpc',
+        'openvino',
+        'hexagon',
+      ])
+        name: File('libggml-$name.so').absolute.path,
+    };
+    final target = parseNativeDiagnosticManifest(
+      manifest({
+        id: ['absolute', File('libllamadart.so').absolute.path],
+        for (final MapEntry(:key, :value) in files.entries)
+          'package:llamadart/ggml-$key': ['absolute', value],
+      }, abi: 'linux_x64'),
+      'linux_x64',
+      'llama_cpp',
+    )!;
+    expect(target.backendFiles, {
+      for (final backend in ['cpu', 'vulkan', 'cuda'])
+        backend: [files[backend]],
+    });
+    expect(target.backends, containsAll(['rpc', 'openvino', 'hexagon']));
+  });
+  test('slot validator independently rejects opaque identifiers', () {
+    for (final slot in [
+      'deadbeef1234',
+      'CUDA',
+      'MTL1234567890',
+      'adapter12',
+      'Vulkan2/',
+    ]) {
+      expect(isNativeDiagnosticDeviceSlot(slot), isFalse, reason: slot);
+    }
+    for (final slot in [
+      'CUDA0',
+      'MTL3',
+      'VulkanAdapter12',
+      'OpenCL0',
+      'GPUOpenCL',
+      'BLAS',
+    ]) {
+      expect(isNativeDiagnosticDeviceSlot(slot), isTrue, reason: slot);
+    }
+  });
+
+  test('device manifest includes the shipped Windows OpenBLAS sidecar', () {
+    final target = parseNativeDiagnosticManifest(
+      manifest({
+        id: ['absolute', File('llama.dll').absolute.path],
+        'package:llamadart/llamadart_wrapper': [
+          'absolute',
+          File('llamadart.dll').absolute.path,
+        ],
+        'package:llamadart/openblas': [
+          'absolute',
+          File('openblas.dll').absolute.path,
+        ],
+        'package:llamadart/ggml-blas': [
+          'absolute',
+          File('ggml-blas.dll').absolute.path,
+        ],
+      }, abi: 'windows_x64'),
+      'windows_x64',
+      'llama_cpp',
+    )!;
+    expect(
+      target.backendDependencies['openblas'],
+      File('openblas.dll').absolute.path,
+    );
+  });
+
+  test('device IPC rejects unbounded and private fields', () {
+    Map<String, Object?> deviceEffects({
+      Map<String, Object?> device = const {},
+      Map<String, Object?> probe = const {},
+    }) {
+      return {
+        'gpu_usability': 'available',
+        'device_probe': {
+          'status': 'checked',
+          'available_backends': ['cpu', 'metal'],
+          'default_selection': {
+            'backends': ['metal'],
+            'devices': ['MTL0'],
+            'reason': null,
+            'model_dependent': true,
+          },
+          'gpu_reason': null,
+          'backend_failures': [],
+          'env_filters_set': [],
+          'devices': [
+            {
+              'backend': 'metal',
+              'slot': 'MTL0',
+              'name': 'Apple M4 Max',
+              'type': 'gpu',
+              'usable': true,
+              'selected_by_default': true,
+              'reason': null,
+              'memory_total_bytes': 1024,
+              'memory_free_bytes': 512,
+              'vulkan_api_version': null,
+              'vulkan_loader_version': null,
+              ...device,
+            },
+          ],
+          ...probe,
+        },
+      };
+    }
+
+    expect(isNativeDiagnosticDetails(deviceEffects()), isTrue);
+    Map<String, Object?> unselectedSlot(String slot) => deviceEffects(
+      device: {'slot': slot, 'selected_by_default': false},
+      probe: {
+        'default_selection': {
+          'backends': ['cpu'],
+          'devices': <String>[],
+          'reason': null,
+          'model_dependent': false,
+        },
+      },
+    );
+    expect(isNativeDiagnosticDetails(unselectedSlot('MTL0')), isTrue);
+    expect(
+      isNativeDiagnosticDetails(unselectedSlot('private.example')),
+      isFalse,
+    );
+
+    for (final fields in [
+      {'name': '/private/device'},
+      {'name': 'https://private.example'},
+      {'name': '550e8400-e29b-41d4-a716-446655440000'},
+      {'name': 'deadbeef0123456789'},
+      {'slot': 'RPC[10.0.0.1:50052]'},
+      {'slot': '../evil'},
+      {'memory_free_bytes': -1},
+      {'memory_total_bytes': 1 << 51},
+      {'vulkan_api_version': '1.3.17'},
+      {'reason': 'secret'},
+      {'device_id': 'secret'},
+      {'selected_by_default': false},
+      {'slot': 'deadbeef1234'},
+    ]) {
+      expect(
+        isNativeDiagnosticDetails(deviceEffects(device: fields)),
+        isFalse,
+        reason: '$fields',
+      );
+    }
+    for (final fields in [
+      {'extra': true},
+      {'gpu_reason': 'secret'},
+      {
+        'env_filters_set': ['HOME'],
+      },
+      {'devices': List.filled(33, {})},
+    ]) {
+      expect(
+        isNativeDiagnosticDetails(deviceEffects(probe: fields)),
+        isFalse,
+        reason: '$fields',
+      );
+    }
+  });
   test(
     'manifest rejects duplicates, future versions, malformed and oversized data',
     () {
@@ -427,6 +597,7 @@ void main() {
       String runtime = 'llama_cpp',
       Duration startupTimeout = const Duration(seconds: 5),
       Duration timeout = const Duration(seconds: 10),
+      bool probeDevices = false,
       Completer<void>? cancellation,
       void Function(Process)? onLaunch,
     }) async {
@@ -437,6 +608,7 @@ void main() {
         abi: 'macos_arm64',
         startupTimeout: startupTimeout,
         timeout: timeout,
+        probeDevices: probeDevices,
         cancellation: cancellation,
         start: (executable, arguments) async {
           final child = await Process.start(executable, [
@@ -464,6 +636,17 @@ void main() {
           expect(result['loader_strategy'], 'direct_declared_files');
           expect(jsonEncode(result), isNot(contains('PRIVATE')));
         }
+      },
+    );
+    test(
+      'accepts opted-in device IPC and rejects private or unsolicited results',
+      () async {
+        final valid = await run('devices-success', probeDevices: true);
+        expect(valid['selected_gpu'], 'MTL0');
+        final private = await run('devices-private', probeDevices: true);
+        expect(private['code'], 'CHILD_FAILED');
+        expect(jsonEncode(private), isNot(contains('PRIVATE_DEVICE_CANARY')));
+        expect((await run('devices-success'))['code'], 'CHILD_FAILED');
       },
     );
     test('rejects a hook-cache source on a declaration-phase result', () async {
@@ -546,6 +729,45 @@ void main() {
       expect(result['code'], 'CHILD_FAILED');
       expect(result['phase'], 'open');
     });
+    test(
+      'device probe defaults to 90 seconds to start and 20 to check',
+      () async {
+        final waits = <Duration>[];
+        final result = await runZoned(
+          () => runNativeDiagnostic(
+            'llama_cpp',
+            packageConfig: config,
+            childScript: childScript,
+            probeDevices: true,
+            start: (executable, _) => Process.start(executable, [
+              '--disable-dart-dev',
+              packagesOption,
+              childScript.toFilePath(),
+              'hang',
+            ]),
+          ),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (duration > const Duration(seconds: 5)) {
+                waits.add(duration);
+                final shortened = waits.length <= 2
+                    ? const Duration(seconds: 3)
+                    : const Duration(milliseconds: 100);
+                return parent.createTimer(zone, shortened, callback);
+              }
+              return parent.createTimer(zone, duration, callback);
+            },
+          ),
+        );
+        expect(result['code'], 'PROBE_TIMEOUT');
+        expect(result['phase'], 'open');
+        expect(
+          waits.map((duration) => (duration.inMilliseconds / 1000).ceil()),
+          [90, 90, 20],
+        );
+      },
+    );
+
     test('slow startup does not use up the native deadline', () async {
       final result = await run(
         'slow-start',
@@ -604,6 +826,68 @@ void main() {
       expect(elapsed.elapsed, lessThan(const Duration(seconds: 3)));
       expect(privateTemp.listSync(), isEmpty);
     });
+    test('each runtime announces its check before starting it', () async {
+      final events = <String>[];
+      await runAllNativeDiagnostics(
+        probeDevices: true,
+        onStart: (runtime) => events.add('start $runtime'),
+        check: (runtime, {cancellation, probeDevices = false, timeout}) async {
+          events.add('check $runtime');
+          return nativeDiagnosticObservation(runtime, 'ASSET_NOT_DECLARED');
+        },
+      );
+      expect(events, [
+        for (final runtime in nativeDiagnosticRuntimes) ...[
+          'start $runtime',
+          'check $runtime',
+        ],
+      ]);
+    });
+
+    test(
+      'batch passes the 15 second native deadline only for plain checks',
+      () async {
+        for (final devices in [false, true]) {
+          await runAllNativeDiagnostics(
+            runtime: 'llama_cpp',
+            probeDevices: devices,
+            check:
+                (runtime, {cancellation, probeDevices = false, timeout}) async {
+                  expect(probeDevices, devices);
+                  expect(timeout, devices ? null : const Duration(seconds: 15));
+                  return nativeDiagnosticObservation(
+                    runtime,
+                    'ASSET_NOT_DECLARED',
+                  );
+                },
+          );
+        }
+      },
+    );
+
+    test('batch stops before the next runtime when interrupted', () async {
+      final cancellation = Completer<void>();
+      final started = <String>[];
+      await expectLater(
+        runAllNativeDiagnostics(
+          cancellation: cancellation,
+          onStart: started.add,
+          check:
+              (runtime, {cancellation, probeDevices = false, timeout}) async {
+                if (cancellation?.isCompleted == false) {
+                  cancellation!.complete();
+                }
+                return nativeDiagnosticObservation(
+                  runtime,
+                  'ASSET_NOT_DECLARED',
+                );
+              },
+        ),
+        throwsA(isA<NativeDiagnosticInterrupted>()),
+      );
+      expect(started, ['llama_cpp']);
+    });
+
     test('keeps sibling results after child failure and timeout', () async {
       final privateTemp = Directory.systemTemp.createTempSync(
         'diagnostic_batch_',
@@ -611,15 +895,16 @@ void main() {
       addTearDown(() => privateTemp.deleteSync(recursive: true));
       final results = await IOOverrides.runZoned(
         () => runAllNativeDiagnostics(
-          check: (runtime) => switch (runtime) {
-            'llama_cpp' => run('phase-fail'),
-            'litert_lm' => run(
-              'hang',
-              runtime: runtime,
-              timeout: const Duration(milliseconds: 350),
-            ),
-            _ => run('stable-diffusion-success', runtime: runtime),
-          },
+          check: (runtime, {cancellation, probeDevices = false, timeout}) =>
+              switch (runtime) {
+                'llama_cpp' => run('phase-fail'),
+                'litert_lm' => run(
+                  'hang',
+                  runtime: runtime,
+                  timeout: const Duration(milliseconds: 350),
+                ),
+                _ => run('stable-diffusion-success', runtime: runtime),
+              },
         ),
         getSystemTempDirectory: () => privateTemp,
       );

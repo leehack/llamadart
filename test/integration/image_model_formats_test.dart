@@ -280,6 +280,239 @@ void main() {
     );
   });
 
+  test(
+    'the current runtime refuses an SDXL Diffusers directory before load',
+    () async {
+      await writeSdxlDiffusersFixture(directory);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f';
+      runtime.modelVersion = 'SDXL';
+      await expectLater(
+        load(ImageGenerationModel.localDiffusersDirectory(directory.path)),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'native floor',
+            contains('v0.5.0-3'),
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+    },
+  );
+
+  test(
+    'SDXL release floor refuses a directory before hashing its manifest',
+    () async {
+      await writeSdxlDiffusersFixture(directory);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f';
+      final progress = <ModelDownloadProgress>[];
+      await expectLater(
+        ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(
+            directory.path,
+            sha256: {for (final path in diffusersSdxlFiles) path: '0' * 64},
+          ),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+          onProgress: progress.add,
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'native floor',
+            contains('v0.5.0-3'),
+          ),
+        ),
+      );
+      expect(progress, isEmpty);
+      expect(driver.starts, 0);
+    },
+  );
+
+  group('SDXL Diffusers runtime', () {
+    late ImageGenerationModel model;
+
+    setUp(() async {
+      await writeSdxlDiffusersFixture(directory);
+      model = ImageGenerationModel.localDiffusersDirectory(directory.path);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f'
+        ..hasSdxlDiffusers = true
+        ..devices = 'CPU\tRecording runtime\nMTL0\tRecording Metal\n';
+      runtime
+        ..modelVersion = 'SDXL'
+        ..loadsFp8AsF16OnMetal = true;
+    });
+
+    for (final (device, backend) in [
+      (ComputeDevice.cpu, 'CPU'),
+      (ComputeDevice.gpu, 'MTL0'),
+    ]) {
+      test('loads the canonical directory on $backend', () async {
+        final engine = await ImageGenerationEngine.load(
+          model,
+          params: ImageModelParams(device: device),
+        );
+        engines.add(engine);
+        final capabilities = await engine.capabilities;
+        expect(capabilities.modelVersion, 'SDXL');
+        expect(capabilities.backendName, backend);
+        expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
+        expect(runtime.loadedFiles, {
+          'model': await directory.resolveSymbolicLinks(),
+        });
+        for (final request in [
+          const TiledImageGenerationRequest(
+            prompt: 'fox',
+            vaeTiling: ImageVaeTiling(),
+          ),
+          const SeamlessImageGenerationRequest(prompt: 'fox', circularX: true),
+          const HiresFixImageGenerationRequest(
+            prompt: 'fox',
+            hiresFix: ImageHiresFix.scale(2),
+          ),
+          ImageEditingRequest(
+            prompt: 'fox',
+            initialImage: ImageEditingPixels.rgb(
+              width: 64,
+              height: 64,
+              pixels: Uint8List(64 * 64 * 3),
+            ),
+          ),
+        ]) {
+          await expectLater(
+            engine.generateImage(request),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+      });
+    }
+
+    for (final family in ['SDXL', 'SD 1.x', 'SDXS (512-DS)']) {
+      test('$family preserves directory LoRA request behavior', () async {
+        if (family != 'SDXL') {
+          await diffusersFile(
+            directory,
+            diffusersText2,
+          ).parent.delete(recursive: true);
+          await writeDiffusersFixture(directory, tiny: family != 'SD 1.x');
+          driver.hasSdxlDiffusers = false;
+        }
+        runtime.modelVersion = family;
+        final engine = await load(model);
+        await expectLater(
+          engine.generateImage(
+            const LoraImageGenerationRequest(
+              prompt: 'fox',
+              loras: [ImageLoraWeight('unloaded', 1)],
+            ),
+          ),
+          throwsA(
+            isA<LlamaImageGenerationException>().having(
+              (error) => error.message,
+              'reason',
+              contains('which the model did not load'),
+            ),
+          ),
+        );
+        final result = await engine.generateImage(
+          const LoraImageGenerationRequest(
+            prompt: 'fox',
+            loras: [],
+            steps: 1,
+            guidanceScale: 1,
+          ),
+        );
+        expect(result.images, hasLength(1));
+      });
+    }
+
+    test(
+      'disposes a context whose reported family differs from SDXL Base',
+      () async {
+        runtime.modelVersion = 'SDXL SSD-1B';
+        await expectLater(
+          load(model),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await runtime.flush();
+        expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+      },
+    );
+
+    for (final (name, details) in [
+      (
+        'missing CLIP-G tensor',
+        "Conditioner model tensor 'cond_stage_model.1.transformer.text_model.embeddings.token_embedding.weight' not in model metadata --- residency.cpp:900",
+      ),
+      (
+        'wrong UNet shape',
+        "Diffusion model tensor 'model.diffusion_model.input_blocks.0.0.weight' has wrong shape in model metadata: got [3, 3, 4, 319], expected [3, 3, 4, 320] --- residency.cpp:930",
+      ),
+      ('generic native failure', ''),
+    ]) {
+      test('keeps the native load reason for $name', () async {
+        final path = await directory.resolveSymbolicLinks();
+        final suffix = "line 46, column 17: cannot load component from '$path'";
+        runtime
+          ..loadDiagnostic = details.isEmpty ? suffix : '$details\n$suffix'
+          ..rejectLoad = true;
+        await expectLater(
+          load(model),
+          throwsA(
+            isA<LlamaModelException>()
+                .having(
+                  (error) => error.details,
+                  'details',
+                  'files: checkpoint',
+                )
+                .having(
+                  (error) => error.message,
+                  'redacted native reason',
+                  allOf([
+                    contains("cannot load component from '<checkpoint file>'"),
+                    if (details.isNotEmpty) contains(details),
+                    isNot(contains(path)),
+                  ]),
+                ),
+          ),
+        );
+      });
+    }
+
+    test('includes the second encoder in memory admission', () async {
+      final total = [
+        for (final name in [...diffusersWeights, diffusersText2])
+          await diffusersFile(directory, name).length(),
+      ].reduce((a, b) => a + b);
+      driver.memoryBudget = (
+        bytes: estimateImageGenerationMemoryBytes(total - 1),
+        source: 'test',
+      );
+      await expectLater(
+        load(model),
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.weightBytes,
+            'four-file weight budget',
+            total,
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+    });
+
+    test('retains unrelated native load errors', () async {
+      final error = LlamaModelException('The device ran out of memory.');
+      driver.onStart = () => throw error;
+      await expectLater(load(model), throwsA(same(error)));
+    });
+  });
+
   group('local Diffusers guards', () {
     late ImageGenerationModel model;
 
@@ -618,6 +851,7 @@ final class _RecordingDriver
   String runtimeCommit = 'fixture';
   bool macosX64 = false;
   bool hasUpscalerApi = true;
+  bool hasSdxlDiffusers = false;
   bool loadsFp8AsF16OnMetal = true;
   String devices = 'CPU\tRecording runtime\n';
   ImageGenerationMemoryBudget? memoryBudget;
@@ -639,6 +873,7 @@ final class _RecordingDriver
         version: 'recording-runtime',
         commit: runtimeCommit,
         supportsUpscalerV1: hasUpscalerApi,
+        supportsSdxlDiffusersV1: hasSdxlDiffusers,
         loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
         devices: parseStableDiffusionDeviceList(devices),
       );

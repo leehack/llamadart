@@ -190,6 +190,7 @@ final class StableDiffusionCalls {
     this.graphSplit,
     this.preview,
     this.upscaler,
+    this.supportsSdxlDiffusersV1 = false,
     this.loadsFp8AsF16OnMetal = false,
     this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
@@ -443,6 +444,33 @@ final class StableDiffusionCalls {
         read: function<_ReadPreviewNative>('sd_dart_preview_read').asFunction(),
       ),
     );
+    final upscaler = _releaseAtLeast(releaseTag, stableDiffusionUpscalerRelease)
+        ? optional(
+            () => StableDiffusionUpscalerCalls(
+              create: function<_CreateUpscalerNative>(
+                'sd_dart_upscaler_create_v1',
+              ).asFunction(),
+              upscale: function<_UpscaleNative>(
+                'sd_dart_upscale_v1',
+              ).asFunction(),
+              cancel: function<_UpscalerCancelNative>(
+                'sd_dart_upscaler_cancel_v1',
+              ).asFunction(),
+              info: function<_UpscalerInfoNative>(
+                'sd_dart_upscaler_info_v1',
+              ).asFunction(),
+              readProgress: function<_UpscalerProgressNative>(
+                'sd_dart_upscaler_progress_read_v1',
+              ).asFunction(isLeaf: true),
+              modelOptions: function<_CreateOptionNative>(
+                'sd_upscaler_opt_create',
+              ).asFunction(),
+              upscaleOptions: function<_CreateOptionNative>(
+                'sd_upscale_opt_create',
+              ).asFunction(),
+            ),
+          )
+        : null;
     return StableDiffusionCalls(
       progressEnable: function<_ProgressEnableNative>(
         'sd_dart_progress_enable',
@@ -527,33 +555,10 @@ final class StableDiffusionCalls {
         ),
       ),
       preview: preview,
-      upscaler: _releaseAtLeast(releaseTag, stableDiffusionUpscalerRelease)
-          ? optional(
-              () => StableDiffusionUpscalerCalls(
-                create: function<_CreateUpscalerNative>(
-                  'sd_dart_upscaler_create_v1',
-                ).asFunction(),
-                upscale: function<_UpscaleNative>(
-                  'sd_dart_upscale_v1',
-                ).asFunction(),
-                cancel: function<_UpscalerCancelNative>(
-                  'sd_dart_upscaler_cancel_v1',
-                ).asFunction(),
-                info: function<_UpscalerInfoNative>(
-                  'sd_dart_upscaler_info_v1',
-                ).asFunction(),
-                readProgress: function<_UpscalerProgressNative>(
-                  'sd_dart_upscaler_progress_read_v1',
-                ).asFunction(isLeaf: true),
-                modelOptions: function<_CreateOptionNative>(
-                  'sd_upscaler_opt_create',
-                ).asFunction(),
-                upscaleOptions: function<_CreateOptionNative>(
-                  'sd_upscale_opt_create',
-                ).asFunction(),
-              ),
-            )
-          : null,
+      upscaler: upscaler,
+      supportsSdxlDiffusersV1:
+          upscaler != null &&
+          _releaseAtLeast(releaseTag, stableDiffusionSdxlDiffusersRelease),
       guardsAysModelFamily:
           preview != null && _releaseAtLeast(releaseTag, aysGuardNativeRelease),
       loadsFp8AsF16OnMetal:
@@ -720,6 +725,9 @@ final class StableDiffusionCalls {
 
   /// Guarded upscaling from a release with the complete v1 API.
   final StableDiffusionUpscalerCalls? upscaler;
+
+  /// Whether the pinned owner release and wrapper admit SDXL Base directories.
+  final bool supportsSdxlDiffusersV1;
 
   /// Whether the runtime loads FP8 weights a Metal backend computes with as
   /// F16, so FP8 weights can reach a Metal context without aborting the

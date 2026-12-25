@@ -193,18 +193,22 @@ image-generation preset; no cause for that baseline output is asserted here.
 
 ## Local Diffusers directories
 
-Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x or SDXS 512-DS
-text-to-image pipelines on macOS arm64 CPU or Metal. The qualified
-`stable-diffusion-native v0.5.0-2` runtime reads three unsharded Safetensors
-components in place:
+Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SDXS 512-DS,
+or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal. SD 1.x and
+SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
+SDXL Base requires v0.5.0-3 or later. The bundled v0.5.0-2 refuses SDXL
+directories until the pin moves. The runtime opens canonical unsharded
+Safetensors components in place.
 
 - `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
-  CLIP text encoder, and compatible VAE.
+  CLIP text encoder, and compatible VAE. SDXL Base declares
+  `StableDiffusionXLPipeline` with a full VAE and two CLIP text encoders.
 - `scheduler/scheduler_config.json` declares a supported scheduler class and
   the native epsilon training schedule.
 - `unet/diffusion_pytorch_model.safetensors`
 - `vae/diffusion_pytorch_model.safetensors`
 - `text_encoder/model.safetensors`
+- `text_encoder_2/model.safetensors` (SDXL Base)
 
 Hugging Face cache snapshots normally contain symlinks and are refused. Use
 `hf download <repo> --local-dir <directory>` to place regular files in a
@@ -216,8 +220,13 @@ final engine = await ImageGenerationEngine.load(
   params: const ImageModelParams(device: ComputeDevice.cpu, threads: 2),
 );
 try {
+  final size = (await engine.capabilities).modelVersion == 'SDXL' ? 1024 : 512;
   final result = await engine.generateImage(
-    const ImageGenerationRequest(prompt: 'A red fox in autumn leaves'),
+    ImageGenerationRequest(
+      prompt: 'A red fox in autumn leaves',
+      width: size,
+      height: size,
+    ),
   );
   print(result.seed);
 } finally {
@@ -227,19 +236,23 @@ try {
 
 Keep the directory and its contents unchanged from load through disposal.
 A small window remains between the final file recheck and native load.
-Supply the optional `sha256` map with all five canonical paths as keys and
-trusted per-file digests as values. Header checks detect incompatible
+Supply the optional `sha256` map with all five canonical paths (six for SDXL
+Base) as keys and trusted per-file digests as values. Header checks detect incompatible
 component layouts. With digests, the loader can also detect unintended files
 that share those layouts. `onProgress` reports verified bytes during hashing
 or reports one completion after header checks. Only `cancelToken` applies
-from `ModelLoadOptions`. The engine totals the three weight files for memory
+from `ModelLoadOptions`. The engine totals the canonical weight files for memory
 preflight and checks the loaded model family.
 
 Root or required component symlinks, shard indexes, `.bin`-only or
 `.fp16.safetensors`-only layouts, LCM, inpainting, SD 2.x, SDXS-09, BK-SDM,
-SDXL, transformer pipelines, and v-prediction are refused before native
-model load. The CLIP token table must have 49,408 rows. Textual-inversion
-exports with added tokens are unsupported.
+SDXL Refiner, Instruct-Pix2Pix, SSD-1B, Segmind-Vega, transformer pipelines,
+and EDM or v-prediction configurations are refused before native model load.
+Each CLIP token table must have 49,408 rows. Textual-inversion exports with
+added tokens are unsupported. Some v-prediction exports, such as
+`noobai-XL-Vpred-1.0`, can be labelled `epsilon` with no tensor marker. The
+loader cannot detect those exports from the available metadata. They can pass
+preflight and produce incorrect images.
 Remote directories, Web, other native platforms, external components and
 LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
 and sampling previews are outside this text-to-image recipe.

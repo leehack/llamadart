@@ -120,10 +120,12 @@ description: >-
   usage object as proof of token measurements. See [observability](../../doc/observability.md).
 - Genkit retains output reasoning in history, but the adapter omits incoming
   reasoning from model prompts. Reasoning replay is not qualified.
-- Opt-in same-process raw-prompt caches use `LlamaDartRuntimePool(enablePromptCache: true)`,
-  `owner.cachePrompt` and `owner.generateFromCache`. Handles stay in one pool/process;
-  only default native GGUF owners without projectors/LoRA are supported. No chat,
-  RNG or cross-process checkpoint is implied. See `doc/prompt-caches.md`.
+- Raw-prompt caches use `enablePromptCache: true`, `owner.cachePrompt` and
+  `owner.generateFromCache`. With `enablePromptCacheExport: true`, transfer bytes
+  via `cache.exportBytes()` and `owner.importPromptCache(bytes, prompt: prompt)`
+  between compatible serial native owners with a single-file GGUF and no projector or LoRA.
+  Bytes contain unencrypted token IDs and model state that can reveal the prompt.
+  Import only bytes your app stored and protected. See `doc/prompt-caches.md`.
 - Experimental `generateBidi` text sessions require the separate
   `package:genkit_llamadart/experimental.dart` import and `LlamaDartBidiPlugin`.
   Use `llamadart-bidi/<name>`, await one complete response before the next send,

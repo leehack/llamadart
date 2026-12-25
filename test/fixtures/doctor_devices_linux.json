@@ -1,0 +1,260 @@
+{
+  "text": "llamadart 0.36.0 native & device check: Linux 6.14.0 x64, Dart 3.13.1\nResult: all 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu\n    Devices:\n      VulkanAdapter0 (llvmpipe (LLVM 19.1.7, 256 bits), software)\n    Default: cpu.\n    Why CPU: Only software Vulkan adapters were found.\n    Fix: Install the GPU vendor’s hardware Vulkan driver.\n\nLiteRT-LM         OK      v0.21.0-3 expected; C API 1.2.0\n    Backends: cpu, gpu (not usable here)\n    Devices:\n      VulkanAdapter0 (llvmpipe (LLVM 19.1.7, 256 bits), software)\n    Default: cpu.\n    GPU: Only software Vulkan adapters were found.\n    Fix: Install the GPU vendor’s hardware Vulkan driver.\n    Why CPU: LiteRT-LM defaults to CPU on this platform.\n\nstable-diffusion  OK      v0.5.0-2 expected\n    Backends: cpu\n    Devices:\n      VulkanAdapter0 (llvmpipe (LLVM 19.1.7, 256 bits), software)\n    Default: cpu.\n    Why CPU: Only software Vulkan adapters were found.\n    Fix: Install the GPU vendor’s hardware Vulkan driver.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
+  "json": {
+    "schema_version": 1,
+    "scope": "desktop_native_device_check",
+    "host": {
+      "os": "linux",
+      "os_version": "6.14.0",
+      "architecture": "x64",
+      "dart_version": "3.13.1",
+      "llamadart_version": "0.36.0",
+      "flutter_version": "unknown"
+    },
+    "publication_policy": [
+      {
+        "name": "llama_cpp",
+        "expected_release_tag": "v1.2.0-3",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      },
+      {
+        "name": "litert_lm",
+        "expected_release_tag": "v0.21.0-3",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      },
+      {
+        "name": "stable_diffusion",
+        "expected_release_tag": "v0.5.0-2",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      }
+    ],
+    "overrides": {
+      "LLAMADART_NATIVE_LIB_DIR": "unset",
+      "LLAMADART_BACKEND_MODULE_DIR": "unset",
+      "LLAMADART_LITERT_LM_LIB_DIR": "unset"
+    },
+    "observations": {
+      "emitted_libraries": "checked",
+      "selected_backend": "unknown",
+      "selected_gpu": "unknown",
+      "gpu_usability": "checked",
+      "model_capabilities": "not_checked",
+      "inference": "not_checked",
+      "flutter_app_device_browser": "not_checked"
+    },
+    "remediation": [
+      {
+        "code": "POLICY_ONLY",
+        "hint": "Published bundle policy is not proof of emitted or loaded assets; custom overrides can differ."
+      },
+      {
+        "code": "RUNTIME_UNCHECKED",
+        "hint": "Validate the intended app with its model and backend separately."
+      },
+      {
+        "code": "SURFACE_OBSERVED",
+        "hint": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "code": "VULKAN_SOFTWARE_ONLY",
+        "hint": "Install the GPU vendor’s hardware Vulkan driver."
+      }
+    ],
+    "native_checks": [
+      {
+        "runtime": "llama_cpp",
+        "code": "SURFACE_OBSERVED",
+        "phase": "complete",
+        "abi_marker": "tts_v1",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "tts_v1",
+          "admitted": true
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "cpu",
+        "selected_gpu": "none",
+        "gpu_usability": "unavailable",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "device_probe": {
+          "status": "checked",
+          "available_backends": [
+            "cpu"
+          ],
+          "default_selection": {
+            "backends": [
+              "cpu"
+            ],
+            "devices": [],
+            "reason": "VULKAN_SOFTWARE_ONLY",
+            "model_dependent": true
+          },
+          "gpu_reason": "VULKAN_SOFTWARE_ONLY",
+          "devices": [
+            {
+              "backend": "vulkan",
+              "slot": "VulkanAdapter0",
+              "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+              "type": "software",
+              "usable": false,
+              "selected_by_default": false,
+              "reason": "VULKAN_SOFTWARE_ONLY",
+              "memory_total_bytes": null,
+              "memory_free_bytes": null,
+              "vulkan_api_version": null,
+              "vulkan_loader_version": null
+            }
+          ],
+          "backend_failures": [],
+          "env_filters_set": []
+        },
+        "remediation": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "runtime": "litert_lm",
+        "code": "SURFACE_OBSERVED",
+        "phase": "complete",
+        "abi_marker": "callback_v2_finish_v1",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "callback_v2_finish_v1",
+          "admitted": true,
+          "c_api_version": "1.2.0"
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "cpu",
+        "selected_gpu": "none",
+        "gpu_usability": "unavailable",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "device_probe": {
+          "status": "checked",
+          "available_backends": [
+            "cpu",
+            "gpu"
+          ],
+          "default_selection": {
+            "backends": [
+              "cpu"
+            ],
+            "devices": [],
+            "reason": "PLATFORM_DEFAULT_CPU",
+            "model_dependent": true
+          },
+          "gpu_reason": "VULKAN_SOFTWARE_ONLY",
+          "devices": [
+            {
+              "backend": "vulkan",
+              "slot": "VulkanAdapter0",
+              "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+              "type": "software",
+              "usable": false,
+              "selected_by_default": false,
+              "reason": "VULKAN_SOFTWARE_ONLY",
+              "memory_total_bytes": null,
+              "memory_free_bytes": null,
+              "vulkan_api_version": null,
+              "vulkan_loader_version": null
+            }
+          ],
+          "backend_failures": [],
+          "env_filters_set": []
+        },
+        "remediation": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "runtime": "stable_diffusion",
+        "code": "SURFACE_OBSERVED",
+        "phase": "complete",
+        "abi_marker": "not_available",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "not_available",
+          "admitted": true
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "cpu",
+        "selected_gpu": "none",
+        "gpu_usability": "unavailable",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "device_probe": {
+          "status": "checked",
+          "available_backends": [
+            "cpu"
+          ],
+          "default_selection": {
+            "backends": [
+              "cpu"
+            ],
+            "devices": [],
+            "reason": "VULKAN_SOFTWARE_ONLY",
+            "model_dependent": true
+          },
+          "gpu_reason": "VULKAN_SOFTWARE_ONLY",
+          "devices": [
+            {
+              "backend": "vulkan",
+              "slot": "VulkanAdapter0",
+              "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+              "type": "software",
+              "usable": false,
+              "selected_by_default": false,
+              "reason": "VULKAN_SOFTWARE_ONLY",
+              "memory_total_bytes": null,
+              "memory_free_bytes": null,
+              "vulkan_api_version": null,
+              "vulkan_loader_version": null
+            }
+          ],
+          "backend_failures": [],
+          "env_filters_set": []
+        },
+        "remediation": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      }
+    ]
+  }
+}

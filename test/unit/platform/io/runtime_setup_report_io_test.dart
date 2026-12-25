@@ -198,6 +198,8 @@ void main() {
   for (final (name, args) in [
     ('unknown option', ['--token=https://private.example/?secret=SECRET']),
     ('duplicate JSON option', ['--json', '--json']),
+    ('devices without check', ['--devices']),
+    ('duplicate devices option', ['--check', '--devices', '--devices']),
     ('extra help argument', ['--help', 'SECRET']),
   ]) {
     test('real CLI rejects $name without echoing arguments', () async {
@@ -232,6 +234,17 @@ void main() {
           (policy) => policy['native_loading'],
         ),
         ['checked', 'not_checked', 'not_checked'],
+      );
+      expect(
+        (report['native_checks'] as List).single,
+        isNot(contains('device_probe')),
+      );
+      expect(report['observations']['gpu_usability'], 'not_checked');
+      final deviceCheck = await runDoctor(['--check', '--devices', '--json']);
+      expect(deviceCheck.exitCode, 2);
+      expect(
+        jsonDecode(deviceCheck.stdout as String)['scope'],
+        'desktop_native_device_check',
       );
       final human = await runDoctor(['--check', '--runtime', 'llama_cpp']);
       expect(human.exitCode, 2);

@@ -22,6 +22,17 @@ const _dotProductCpuInfo =
 const _haswellCpuInfo = 'flags\t\t: fpu sse4_2 avx f16c fma avx2 bmi2\n';
 
 void main() {
+  test('forwards SDXL Diffusers admission from the native API', () {
+    for (final admitted in [false, true]) {
+      final runtime = probeStableDiffusionRuntime(
+        abi: Abi.macosArm64,
+        api: _FakeApi(sdxlDiffusers: admitted),
+      );
+      expect(runtime.isAvailable, isTrue);
+      expect(runtime.supportsSdxlDiffusersV1, admitted);
+    }
+  });
+
   test('stableDiffusionHostIsMacosX64 follows the process ABI', () {
     expect(stableDiffusionHostIsMacosX64(), Abi.current() == Abi.macosX64);
   });
@@ -158,6 +169,34 @@ void main() {
       }
       final absent = BundledStableDiffusionApi(resolveCalls: () => null);
       expect(absent.supportsSamplingPreviewsV1(), isFalse);
+    });
+
+    test('bundled SDXL Diffusers probe forwards release admission', () {
+      for (final (tag, missing, expected) in [
+        ('v0.5.0-2', null, false),
+        ('v0.5.0-3', 'sd_dart_upscale_v1', false),
+        ('v0.5.0-3', null, true),
+      ]) {
+        final api = BundledStableDiffusionApi(
+          resolveCalls: () => resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          ),
+        );
+        expect(
+          api.supportsSdxlDiffusersV1(),
+          expected,
+          reason: '$tag / $missing',
+        );
+      }
+      expect(
+        BundledStableDiffusionApi(
+          resolveCalls: () => null,
+        ).supportsSdxlDiffusersV1(),
+        isFalse,
+      );
     });
 
     test('bundled AYS probe needs the release floor and complete exports', () {
@@ -854,6 +893,9 @@ final class _FakeApi implements StableDiffusionNativeApi {
   @override
   bool supportsUpscalerV1() => false;
 
+  @override
+  bool supportsSdxlDiffusersV1() => sdxlDiffusers;
+
   _FakeApi({
     this.devices = 'CPU\tHost CPU\n',
     this.error,
@@ -864,6 +906,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.graphSplit = false,
     this.requiredLorasV1 = false,
     this.supportsPreviews = false,
+    this.sdxlDiffusers = false,
   });
 
   final String devices;
@@ -875,6 +918,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool graphSplit;
   final bool requiredLorasV1;
   final bool supportsPreviews;
+  final bool sdxlDiffusers;
   int calls = 0;
   final List<String> order = [];
 

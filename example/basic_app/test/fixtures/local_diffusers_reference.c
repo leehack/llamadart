@@ -13,7 +13,10 @@ static void check(sd_status_t status) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 7) return 2;
+    if (argc != 7 && argc != 9) return 2;
+    const int width = argc == 9 ? atoi(argv[7]) : 512;
+    const int height = argc == 9 ? atoi(argv[8]) : 512;
+    if (width <= 0 || height <= 0) return 2;
     sd_set_log_callback(log_message, NULL, false);
     sd_ctx_opt_t* options = sd_ctx_opt_create();
     check(sd_opt_set_string(options, "model_path", argv[1]));
@@ -34,8 +37,8 @@ int main(int argc, char** argv) {
     sd_img_gen_opt_t* request = sd_img_gen_opt_create();
     check(sd_opt_set_string(request, "prompt", argv[5]));
     check(sd_opt_set_string(request, "negative_prompt", ""));
-    check(sd_opt_set_int(request, "width", 512));
-    check(sd_opt_set_int(request, "height", 512));
+    check(sd_opt_set_int(request, "width", width));
+    check(sd_opt_set_int(request, "height", height));
     check(sd_opt_set_int(request, "seed", 42));
     check(sd_opt_set_int(request, "batch_count", 1));
     check(sd_opt_set_bool(request, "circular_x", false));
@@ -49,7 +52,7 @@ int main(int argc, char** argv) {
     const sd_tensor_t* image = sd_result_get_image(result, 0);
     const size_t size = sd_tensor_byte_size(image);
     FILE* output = fopen(argv[6], "wb");
-    if (!output || size != 512 * 512 * 3 ||
+    if (!output || size != (size_t)width * height * 3 ||
         fwrite(sd_tensor_data(image), 1, size, output) != size ||
         fclose(output) != 0) return 3;
     sd_result_free(result);

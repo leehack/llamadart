@@ -1,0 +1,234 @@
+{
+  "text": "llamadart 0.36.0 native & device check: macOS 27.2.1 arm64, Dart 3.13.1\nResult: 2 of 3 runtimes loaded.\n\nllama.cpp         OK      v1.2.0-3 expected\n    Backends: cpu, metal\n    Devices:\n      MTL0 (Apple M4 Max, gpu, 51.8 GiB total, 51.8 GiB free)\n    Default: metal (MTL0); actual placement depends on the model.\n\nLiteRT-LM         OK      v0.21.0-3 expected; C API 1.2.0\n    Backends: cpu, gpu\n    Devices: unknown\n    Default: gpu; actual placement depends on the model.\n    GPU: Model-free device enumeration is unavailable for this runtime configuration.\n    Fix: Check GPU startup with the intended model and runtime.\n\nstable-diffusion  NOT INCLUDED\n    The optional image runtime is absent from this build.\n    To add it, include stable_diffusion in llamadart_native_runtimes and rebuild.\n\nThis checks library loading and model-free backend/device visibility. Model placement, inference and your app require separate validation.",
+  "json": {
+    "schema_version": 1,
+    "scope": "desktop_native_device_check",
+    "host": {
+      "os": "macos",
+      "os_version": "27.2.1",
+      "architecture": "arm64",
+      "dart_version": "3.13.1",
+      "llamadart_version": "0.36.0",
+      "flutter_version": "unknown"
+    },
+    "publication_policy": [
+      {
+        "name": "llama_cpp",
+        "expected_release_tag": "v1.2.0-3",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      },
+      {
+        "name": "litert_lm",
+        "expected_release_tag": "v0.21.0-3",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      },
+      {
+        "name": "stable_diffusion",
+        "expected_release_tag": "v0.5.0-2",
+        "publication": "published",
+        "loaded_version": "unknown",
+        "native_loading": "checked"
+      }
+    ],
+    "overrides": {
+      "LLAMADART_NATIVE_LIB_DIR": "unset",
+      "LLAMADART_BACKEND_MODULE_DIR": "unset",
+      "LLAMADART_LITERT_LM_LIB_DIR": "unset"
+    },
+    "observations": {
+      "emitted_libraries": "checked",
+      "selected_backend": "unknown",
+      "selected_gpu": "unknown",
+      "gpu_usability": "checked",
+      "model_capabilities": "not_checked",
+      "inference": "not_checked",
+      "flutter_app_device_browser": "not_checked"
+    },
+    "remediation": [
+      {
+        "code": "POLICY_ONLY",
+        "hint": "Published bundle policy is not proof of emitted or loaded assets; custom overrides can differ."
+      },
+      {
+        "code": "RUNTIME_UNCHECKED",
+        "hint": "Validate the intended app with its model and backend separately."
+      },
+      {
+        "code": "SURFACE_OBSERVED",
+        "hint": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "code": "ASSET_NOT_DECLARED",
+        "hint": "The local manifest does not declare this runtime, and for macOS LiteRT-LM the build hook cache holds no complete runtime. Check the intended build runtime selection and rebuild; publication policy and overrides can differ."
+      },
+      {
+        "code": "DEVICE_PROBE_UNSUPPORTED",
+        "hint": "Check GPU startup with the intended model and runtime."
+      }
+    ],
+    "native_checks": [
+      {
+        "runtime": "llama_cpp",
+        "code": "SURFACE_OBSERVED",
+        "phase": "complete",
+        "abi_marker": "tts_v1",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "tts_v1",
+          "admitted": true
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "metal",
+        "selected_gpu": "MTL0",
+        "gpu_usability": "available",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "device_probe": {
+          "status": "checked",
+          "available_backends": [
+            "cpu",
+            "metal"
+          ],
+          "default_selection": {
+            "backends": [
+              "metal"
+            ],
+            "devices": [
+              "MTL0"
+            ],
+            "reason": null,
+            "model_dependent": true
+          },
+          "gpu_reason": null,
+          "devices": [
+            {
+              "backend": "metal",
+              "slot": "MTL0",
+              "name": "Apple M4 Max",
+              "type": "gpu",
+              "usable": true,
+              "selected_by_default": true,
+              "reason": null,
+              "memory_total_bytes": 55662788608,
+              "memory_free_bytes": 55662313472,
+              "vulkan_api_version": null,
+              "vulkan_loader_version": null
+            }
+          ],
+          "backend_failures": [],
+          "env_filters_set": []
+        },
+        "remediation": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "runtime": "litert_lm",
+        "code": "SURFACE_OBSERVED",
+        "phase": "complete",
+        "abi_marker": "callback_v2_finish_v1",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "callback_v2_finish_v1",
+          "admitted": true,
+          "c_api_version": "1.2.0"
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "gpu",
+        "selected_gpu": "unknown",
+        "gpu_usability": "unknown",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "device_probe": {
+          "status": "partial",
+          "available_backends": [
+            "cpu",
+            "gpu"
+          ],
+          "default_selection": {
+            "backends": [
+              "gpu"
+            ],
+            "devices": [],
+            "reason": null,
+            "model_dependent": true
+          },
+          "gpu_reason": "DEVICE_PROBE_UNSUPPORTED",
+          "devices": [],
+          "backend_failures": [],
+          "env_filters_set": []
+        },
+        "remediation": "Only the checked files and symbols/markers were observed; validate the intended app/model/backend separately."
+      },
+      {
+        "runtime": "stable_diffusion",
+        "code": "ASSET_NOT_DECLARED",
+        "phase": "declaration",
+        "abi_marker": "not_checked",
+        "target_source": "local_manifest_declaration",
+        "loader_strategy": "direct_declared_files",
+        "loaded_release": "unknown",
+        "emitted_assets": {
+          "core": [],
+          "backends": [],
+          "missing_files": []
+        },
+        "identity": {
+          "loaded_release": "unknown",
+          "abi_marker": "not_checked"
+        },
+        "missing_dependency": null,
+        "os_error": null,
+        "required_version": null,
+        "emitted_app_libraries": "not_checked",
+        "production_loader": "not_checked",
+        "selected_backend": "unknown",
+        "selected_gpu": "unknown",
+        "gpu_usability": "not_checked",
+        "model_capabilities": "not_checked",
+        "inference": "not_checked",
+        "remediation": "The local manifest does not declare this runtime, and for macOS LiteRT-LM the build hook cache holds no complete runtime. Check the intended build runtime selection and rebuild; publication policy and overrides can differ.",
+        "device_probe": {
+          "status": "not_checked",
+          "available_backends": [],
+          "default_selection": {
+            "backends": [],
+            "devices": [],
+            "reason": null,
+            "model_dependent": false
+          },
+          "gpu_reason": null,
+          "devices": [],
+          "backend_failures": [],
+          "env_filters_set": []
+        }
+      }
+    ]
+  }
+}

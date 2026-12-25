@@ -6,6 +6,7 @@ import 'package:llamadart/llamadart.dart' as llama;
 
 import '../core/runtime/llama_engine_runtime.dart';
 import '../core/runtime/llama_runtime.dart';
+import '../core/runtime/prompt_cache_envelope.dart';
 import '../core/runtime/prompt_cache_files.dart';
 import 'model_definition.dart';
 
@@ -33,15 +34,48 @@ final class LlamaDartRuntimePool {
   /// separate object identities alone cannot prove independent native contexts.
   LlamaDartRuntimePool({
     required LlamaModelDefinition model,
+    int maxOwners = 2,
+    int maxQueuedOperations = 8,
+    Duration idleTimeout = const Duration(minutes: 5),
+    bool enablePromptCache = false,
+    bool enablePromptCacheExport = false,
+    int maxPromptCaches = 2,
+    int maxPromptCacheBytes = 64 * 1024 * 1024,
+    LlamaDartRuntimeFactory? runtimeFactory,
+    Iterable<llama.LlamaEngineObserver> observers = const [],
+  }) : this._(
+         null,
+         model: model,
+         maxOwners: maxOwners,
+         maxQueuedOperations: maxQueuedOperations,
+         idleTimeout: idleTimeout,
+         enablePromptCache: enablePromptCache,
+         enablePromptCacheExport: enablePromptCacheExport,
+         maxPromptCaches: maxPromptCaches,
+         maxPromptCacheBytes: maxPromptCacheBytes,
+         runtimeFactory: runtimeFactory,
+         observers: observers,
+       );
+
+  LlamaDartRuntimePool._(
+    this._onPromptCachePublished, {
+    required LlamaModelDefinition model,
     this.maxOwners = 2,
     this.maxQueuedOperations = 8,
     this.idleTimeout = const Duration(minutes: 5),
     this.enablePromptCache = false,
+    this.enablePromptCacheExport = false,
     this.maxPromptCaches = 2,
     this.maxPromptCacheBytes = 64 * 1024 * 1024,
     LlamaDartRuntimeFactory? runtimeFactory,
     Iterable<llama.LlamaEngineObserver> observers = const [],
+    llama.LlamaEngine Function()? engineFactory,
   }) {
+    if (enablePromptCacheExport && !enablePromptCache) {
+      throw ArgumentError(
+        'enablePromptCacheExport requires enablePromptCache: true.',
+      );
+    }
     _model = enablePromptCache
         ? LlamaModelDefinition(
             name: model.name,
@@ -65,12 +99,18 @@ final class LlamaDartRuntimePool {
       throw ArgumentError('Runtime pool limits must be positive.');
     }
     final snapshot = List<llama.LlamaEngineObserver>.unmodifiable(observers);
-    _factory = runtimeFactory ?? () => LlamaEngineRuntime(observers: snapshot);
+    _factory =
+        runtimeFactory ??
+        () => LlamaEngineRuntime(
+          engine: engineFactory?.call(),
+          observers: snapshot,
+        );
   }
 
   late final LlamaModelDefinition _model;
   late final LlamaDartRuntimeFactory _factory;
   late final bool _usesDefaultRuntime;
+  final void Function(LlamaDartPromptCache)? _onPromptCachePublished;
   final Set<LlamaDartPromptCache> _promptCaches = {};
   int _pendingPromptCaches = 0;
   int _promptCacheBytes = 0;
@@ -90,9 +130,18 @@ final class LlamaDartRuntimePool {
   /// Enables same-process raw-prompt caches on default native runtimes only.
   ///
   /// Opt-in because opening an owner verifies the immutable GGUF's SHA-256.
-  /// Caches cannot cross pools, processes, builds, adapters or model identities.
+  /// A cache handle belongs to this pool. Enable [enablePromptCacheExport] to
+  /// transfer its state as bytes between compatible native owners.
   /// Projectors, load-time/live LoRA and custom runtimes are unsupported.
   final bool enablePromptCache;
+
+  /// Enables byte export and import and requires [enablePromptCache].
+  ///
+  /// Requires a single-file GGUF with readable metadata (`split.count` absent,
+  /// 0 or 1) and a native runtime that reports its build identity. Exports
+  /// contain token IDs and model state that can reveal the prompt. Import only
+  /// data your application stored and protected.
+  final bool enablePromptCacheExport;
 
   /// Maximum retained/in-progress prompt cache handles in this pool.
   final int maxPromptCaches;
@@ -155,12 +204,21 @@ final class LlamaDartRuntimePool {
             owner._modelIdentity = await promptModelIdentity(_model.modelPath);
           }
           await runtime.initialize(_model);
+          final exportRuntime = enablePromptCacheExport
+              ? owner._promptCacheRuntime()
+              : null;
+          if (exportRuntime != null) {
+            await exportRuntime.verifySingleFilePromptModel();
+          }
           if (enablePromptCache &&
               owner._modelIdentity !=
                   await promptModelIdentity(_model.modelPath)) {
             throw llama.LlamaStateException(
               'The cache model changed during loading.',
             );
+          }
+          if (exportRuntime != null) {
+            owner._stateIdentity = await exportRuntime.stateIdentity();
           }
         },
         cancellation: cancellation,
@@ -203,6 +261,23 @@ final class LlamaDartRuntimePool {
   }
 }
 
+LlamaDartRuntimePool createPromptCacheTestPool({
+  required LlamaModelDefinition model,
+  required llama.LlamaEngine Function() engineFactory,
+  required bool enablePromptCacheExport,
+  required int maxPromptCaches,
+  required int maxPromptCacheBytes,
+  void Function(LlamaDartPromptCache)? onPublished,
+}) => LlamaDartRuntimePool._(
+  onPublished,
+  model: model,
+  engineFactory: engineFactory,
+  enablePromptCache: true,
+  enablePromptCacheExport: enablePromptCacheExport,
+  maxPromptCaches: maxPromptCaches,
+  maxPromptCacheBytes: maxPromptCacheBytes,
+);
+
 /// An application-owned, serialized native raw-prompt context.
 ///
 /// Obtain it from [LlamaDartRuntimePool.open] and keep the handle within trusted
@@ -224,6 +299,7 @@ final class LlamaDartRuntimeOwner {
   bool _generating = false;
   bool _activeCancelled = false;
   String? _modelIdentity;
+  llama.LlamaStateIdentity? _stateIdentity;
   bool _adaptersChanged = false;
 
   /// Whether this owner has begun closing or faulted and rejects new requests.
@@ -397,14 +473,8 @@ final class LlamaDartRuntimeOwner {
     genkit.CancellationToken? cancellation,
     bool probe = true,
   }) {
-    if (isClosed) return Future<T>.error(_unavailable());
-    if (_queued >= _pool.maxQueuedOperations) {
-      return Future<T>.error(
-        llama.LlamaStateException(
-          'The isolated runtime request queue is full. Await existing work before submitting more.',
-        ),
-      );
-    }
+    final admissionError = _submissionError();
+    if (admissionError != null) return Future<T>.error(admissionError);
     _idle?.cancel();
     _queued++;
     final result = _tail.then((_) async {
@@ -462,6 +532,16 @@ final class LlamaDartRuntimeOwner {
         Error.throwWithStackTrace(error, stack);
       },
     );
+  }
+
+  llama.LlamaStateException? _submissionError() {
+    if (isClosed) return _unavailable();
+    if (_queued >= _pool.maxQueuedOperations) {
+      return llama.LlamaStateException(
+        'The isolated runtime request queue is full. Await existing work before submitting more.',
+      );
+    }
+    return null;
   }
 
   void _requestCancellation() {

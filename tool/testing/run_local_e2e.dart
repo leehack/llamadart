@@ -2035,6 +2035,37 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-local-diffusers-sdxl',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare the Animagine XL 3.1 Diffusers directory with direct C on macOS arm64 CPU and Metal.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            '-r',
+            'expanded',
+            'test/local_diffusers_sdxl_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_DIFFUSERS_MODELS': context.modelPath!,
+            'LLAMADART_DIFFUSERS_BACKEND': context.backend,
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                '${context.projectRoot}/build/image-local-diffusers-sdxl',
+          },
+          description:
+              'Public SDXL Diffusers directory and direct-C RGB comparison',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5531,6 +5562,19 @@ Future<LocalE2eResult> runLocalE2e(
             '--backend auto|cpu|metal, LLAMADART_DIFFUSERS_SDXS_GGUF and '
             'LLAMADART_DIFFUSERS_REFERENCE_DIR, LLAMADART_DIFFUSERS_NATIVE_RUNTIME and '
             'LLAMADART_DIFFUSERS_VPRED_DIR. See doc/local_diffusers_directories.md.\n',
+      );
+    }
+  }
+  if (scenario.name == 'image-local-diffusers-sdxl') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME']?.trim().isNotEmpty != true ||
+        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'image-local-diffusers-sdxl requires --model-path <animagine-directory>, '
+            '--backend auto|cpu|metal and LLAMADART_DIFFUSERS_NATIVE_RUNTIME.\n',
       );
     }
   }

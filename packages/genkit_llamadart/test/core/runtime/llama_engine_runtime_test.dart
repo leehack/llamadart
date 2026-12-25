@@ -153,6 +153,16 @@ void main() {
     expect(await runtime.capabilities, same(engine.snapshot));
   });
 
+  test('state identity delegates and propagates engine errors', () async {
+    final engine = _RecordingEngine();
+    final runtime = LlamaEngineRuntime(engine: engine);
+    addTearDown(runtime.dispose);
+    expect(await runtime.stateIdentity(), same(engine.identity));
+    final error = llama.LlamaUnsupportedException('identity unavailable');
+    engine.identityError = error;
+    await expectLater(runtime.stateIdentity(), throwsA(same(error)));
+  });
+
   test('failed loading can retry without a projector', () async {
     final error = llama.LlamaModelException('load failed');
     final engine = _RecordingEngine()..loadError = error;
@@ -270,6 +280,19 @@ class _RecordingEngine implements llama.LlamaEngine {
   llama.ModelParams? params;
   Map<String, dynamic>? kwargs;
   Object? loadError;
+  Object? identityError;
+  final identity = llama.LlamaStateIdentity(
+    runtimeBuild: 'runtime',
+    sessionFormatVersion: 1,
+    contextSize: 128,
+    contextConfigDigest: 'layout',
+  );
+
+  @override
+  Future<llama.LlamaStateIdentity> stateIdentity() async {
+    if (identityError case final error?) throw error;
+    return identity;
+  }
 
   @override
   Future<void> setModel(

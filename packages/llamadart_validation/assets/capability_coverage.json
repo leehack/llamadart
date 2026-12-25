@@ -444,7 +444,7 @@
       ],
       "exemption": {
         "id": "desktop-setup-report",
-        "reason": "The desktop setup report is metadata-only. The opt-in doctor --check CLI adds isolated artifact loading and identity checks without qualifying production loading, hardware or inference. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#514).",
+        "reason": "The desktop setup report is metadata-only. The opt-in doctor --check and --check --devices CLI adds isolated artifact loading, identity, and model-free device checks. Production loading, model placement, and inference require separate qualification. VM production-path tests cover host publication selectors, bounded package version origin, privacy and actual CLI JSON/argument behavior; common model and unsupported Web paths run in Chrome. A versioned diagnostics pack remains separate from model capability validation (#861) and cross-platform qualification (#514).",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },
@@ -1078,7 +1078,7 @@
       "exemption": {
         "id": "image-local-diffusers",
         "issue": "https://github.com/leehack/llamadart/issues/1219",
-        "reason": "The local scenario compares SD 1.5 and SDXS 512-DS with independent native and single-file controls on macOS arm64 CPU and Metal. The maintained refusal suite checks path, layout, tensor, backend and capability boundaries. A dedicated versioned validation-pack profile remains open in #1219."
+        "reason": "The local scenario compares SD 1.5 and SDXS 512-DS with independent native and single-file controls on macOS arm64 CPU and Metal. The image-local-diffusers-sdxl scenario adds SDXL Base parity with direct C on macOS arm64 CPU and Metal at the v0.5.0-3 floor. The maintained refusal suite checks path, layout, tensor, backend and capability boundaries. A dedicated versioned validation-pack profile and other platforms and families remain open in #1219."
       }
     },
     {
