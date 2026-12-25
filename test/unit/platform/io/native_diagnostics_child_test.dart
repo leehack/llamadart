@@ -230,9 +230,9 @@ Future<void> _runChild(
   }
 
   try {
-    final (code, stdoutEmpty, stderrEmpty, _) = await (
+    final (code, stdout, stderrEmpty, _) = await (
       process.exitCode,
-      process.stdout.fold(true, (_, _) => false),
+      process.stdout.transform(ascii.decoder).join(),
       process.stderr.fold(true, (_, _) => false),
       sendInput(),
     ).wait;
@@ -253,10 +253,11 @@ Future<void> _runChild(
     final details =
         'Child phase: $lastPhase, exit: $code, '
         'elapsed: ${elapsed.elapsedMilliseconds} ms, '
-        'stdout empty: $stdoutEmpty, stderr empty: $stderrEmpty';
+        'stderr empty: $stderrEmpty';
     expect(timedOut, isFalse, reason: 'Child deadline exceeded. $details');
     expect(code, expectedExit, reason: details);
-    expect(stdoutEmpty && stderrEmpty, isTrue, reason: details);
+    expect(stdout, 'llamadart-check-started\n', reason: details);
+    expect(stderrEmpty, isTrue, reason: details);
   } on ParallelWaitError {
     final failure = timedOut ? 'Child deadline exceeded' : 'Child I/O failed';
     fail('$failure after ${elapsed.elapsedMilliseconds} ms.');

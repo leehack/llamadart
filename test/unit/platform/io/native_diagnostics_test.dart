@@ -577,22 +577,31 @@ void main() {
     Future<Map<String, Object?>> run(
       String mode, {
       String runtime = 'llama_cpp',
+      Duration startupTimeout = const Duration(seconds: 5),
       Duration timeout = const Duration(seconds: 10),
       bool probeDevices = false,
+      Completer<void>? cancellation,
+      void Function(Process)? onLaunch,
     }) async {
       return runNativeDiagnostic(
         runtime,
         packageConfig: config,
         childScript: childScript,
         abi: 'macos_arm64',
+        startupTimeout: startupTimeout,
         timeout: timeout,
         probeDevices: probeDevices,
-        start: (executable, arguments) => Process.start(executable, [
-          '--disable-dart-dev',
-          packagesOption,
-          childScript.toFilePath(),
-          mode,
-        ]),
+        cancellation: cancellation,
+        start: (executable, arguments) async {
+          final child = await Process.start(executable, [
+            '--disable-dart-dev',
+            packagesOption,
+            childScript.toFilePath(),
+            mode,
+          ]);
+          onLaunch?.call(child);
+          return child;
+        },
       );
     }
 
@@ -639,6 +648,7 @@ void main() {
     });
     for (final mode in [
       'stdout-only',
+      'misplaced-start',
       'malformed',
       'oversized',
       'duplicate',
@@ -701,16 +711,62 @@ void main() {
       expect(result['code'], 'CHILD_FAILED');
       expect(result['phase'], 'open');
     });
-    test('kills, reaps and cleans up a child that never answers', () async {
+    test('slow startup does not use up the native deadline', () async {
+      final result = await run(
+        'slow-start',
+        timeout: const Duration(milliseconds: 350),
+      );
+      expect(result['code'], 'SURFACE_OBSERVED');
+    });
+    test('reports a startup timeout with advice to retry', () async {
+      final elapsed = Stopwatch()..start();
+      final result = await run(
+        'never-starts',
+        startupTimeout: const Duration(milliseconds: 350),
+      );
+      expect(result['code'], 'PROBE_TIMEOUT');
+      expect(result['phase'], 'not_started');
+      expect(result['remediation'], contains('This computer may be busy'));
+      expect(elapsed.elapsed, lessThan(const Duration(seconds: 3)));
+    });
+    test('cancellation during startup kills and cleans up the child', () async {
+      final cancellation = Completer<void>();
+      final privateTemp = Directory.systemTemp.createTempSync(
+        'diagnostic_cancel_',
+      );
+      addTearDown(() => privateTemp.deleteSync(recursive: true));
+      late Process child;
+      final result = IOOverrides.runZoned(
+        () => run(
+          'never-starts',
+          cancellation: cancellation,
+          onLaunch: (launched) {
+            child = launched;
+            Timer(const Duration(milliseconds: 200), cancellation.complete);
+          },
+        ),
+        getSystemTempDirectory: () => privateTemp,
+      );
+      await expectLater(result, throwsA(isA<NativeDiagnosticInterrupted>()));
+      expect(
+        await child.exitCode.timeout(const Duration(seconds: 2)),
+        isNot(0),
+      );
+      expect(privateTemp.listSync(), isEmpty);
+    });
+    test('a native hang times out at the native deadline', () async {
       final privateTemp = Directory.systemTemp.createTempSync(
         'diagnostic_cleanup_',
       );
       addTearDown(() => privateTemp.deleteSync(recursive: true));
+      final elapsed = Stopwatch()..start();
       final result = await IOOverrides.runZoned(
         () => run('hang', timeout: const Duration(milliseconds: 350)),
         getSystemTempDirectory: () => privateTemp,
       );
       expect(result['code'], 'PROBE_TIMEOUT');
+      expect(result['phase'], 'open');
+      expect(elapsed.elapsed, lessThan(const Duration(seconds: 3)));
       expect(privateTemp.listSync(), isEmpty);
     });
     test('keeps sibling results after child failure and timeout', () async {
@@ -793,7 +849,7 @@ void main() {
           packageConfig: config,
           childScript: childScript,
           abi: 'macos_arm64',
-          timeout: const Duration(milliseconds: 20),
+          startupTimeout: const Duration(milliseconds: 20),
           start: (_, _) => Completer<Process>().future,
         );
         expect(timedOut['code'], 'PROBE_TIMEOUT');
@@ -808,7 +864,7 @@ void main() {
           packageConfig: config,
           childScript: childScript,
           abi: 'macos_arm64',
-          timeout: const Duration(milliseconds: 50),
+          startupTimeout: const Duration(milliseconds: 50),
           start: (executable, _) async {
             final process = await Process.start(executable, [
               '--disable-dart-dev',

@@ -9,6 +9,17 @@ Future<void> main(List<String> arguments) async {
   final mode = arguments.single;
   final output = File(request['output'] as String);
   final phase = File(request['phase'] as String);
+  if (mode == 'never-starts') {
+    await Future<void>.delayed(const Duration(seconds: 5));
+    exitCode = 1;
+    return;
+  }
+  if (mode == 'slow-start') {
+    await Future<void>.delayed(const Duration(milliseconds: 650));
+  }
+  if (mode == 'misplaced-start') stdout.writeln('unrelated output');
+  stdout.add(ascii.encode('llamadart-check-started\n'));
+  await stdout.flush();
   final payload = <String, Object?>{
     'runtime': request['runtime'],
     'nonce': request['nonce'],
@@ -37,6 +48,7 @@ Future<void> main(List<String> arguments) async {
       if (mode.startsWith('link')) await Link(destination).create(fifo);
       return;
     case 'hang':
+      await phase.writeAsString('open');
       await Future<void>.delayed(const Duration(minutes: 5));
     case 'fail':
       stderr.writeln(secret);

@@ -349,6 +349,10 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
       'The $platform runtime check did not return a valid result.',
       'Refresh the Dart package and rerun the check from the app package.',
     ),
+    'PROBE_TIMEOUT' when check['phase'] == 'not_started' => (
+      nativeDiagnosticStartupTimeoutProblem,
+      nativeDiagnosticStartupTimeoutFix,
+    ),
     'PROBE_TIMEOUT' => (
       'The $platform runtime check exceeded its time limit.',
       macos

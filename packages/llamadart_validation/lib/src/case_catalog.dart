@@ -1,7 +1,10 @@
 import 'decision_catalog.dart';
 
 /// Current reproducible catalog contract; older journals retain their version.
-const int validationCatalogVersion = 32;
+const int validationCatalogVersion = 33;
+
+/// First catalog that checks WebGPU early-cancel recovery against C04.hello.
+const webGgufEarlyCancelCatalogVersion = 33;
 
 /// First catalog that admits the LiteRT-LM Web GPU profile.
 const webLiteRtGpuCatalogVersion = 32;
@@ -250,6 +253,7 @@ const coreValidationCases = [
     'C08.cancel.early',
     ['streaming', 'lifecycle'],
     ['cancel', 'raw', 'hello'],
+    version: 2,
   ),
   ValidationCaseDefinition(
     'C08.cancel.restart',
@@ -469,6 +473,14 @@ ValidationCaseDefinition validationCase(
   if (catalogVersion < 6 && (id == 'C08.cancel' || id == 'C08.overlap')) {
     return ValidationCaseDefinition(
       id,
+      ['streaming', 'lifecycle'],
+      ['cancel', 'raw', 'hello'],
+    );
+  }
+  if (catalogVersion < webGgufEarlyCancelCatalogVersion &&
+      id == 'C08.cancel.early') {
+    return const ValidationCaseDefinition(
+      'C08.cancel.early',
       ['streaming', 'lifecycle'],
       ['cancel', 'raw', 'hello'],
     );

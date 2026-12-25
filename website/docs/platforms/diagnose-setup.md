@@ -198,13 +198,16 @@ run at load time. The check starts no engine, GPU/device probe, model or
 inference. It runs no shell command, hook or network request. The outer
 `dart run` can still prepare assets before the check starts.
 
-`doctor --check` gives each runtime 15 seconds, plus a three-second termination
-and cleanup reserve. On macOS and Linux, Ctrl-C or SIGTERM delivered to the
-doctor process stops the active child and removes its private diagnostic
-files. Windows uses the per-runtime timeout for cleanup. `doctor_native` gives
-its one runtime 30 seconds with
-the same reserve. A crashed or timed-out process is reported separately
-from the other runtimes.
+`doctor --check` gives each helper 90 seconds to start, including Dart
+compilation, then 15 seconds for the check (20 seconds with `--devices`).
+`doctor_native` gives its helper
+the same startup limit and 30 seconds for the check. Both reserve up to
+three extra seconds for termination and cleanup. On macOS and Linux,
+Ctrl-C or SIGTERM delivered to the doctor process stops the active child
+and removes its private diagnostic files. On Windows, the deadlines trigger
+cleanup. A crashed or timed-out process is reported separately from the
+other runtimes. If the helper did not start in time, the report suggests
+retrying when the computer is less busy.
 Manifest content is read inside the timed child, so a concurrent replacement
 cannot strand a parent file open. Non-regular files and manifest/IPC symlinks
 are refused before opening. Parent IPC reads happen only after confirmed child
