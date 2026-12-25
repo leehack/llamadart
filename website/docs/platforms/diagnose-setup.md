@@ -56,6 +56,11 @@ differ. No report field proves which assets were emitted or loaded. Actual
 loaded versions/backend/GPU, model capabilities and inference remain
 `unknown`/`not_checked`.
 
+The OS version is numeric when recognized. On Linux it is the kernel release
+without the suffix or build text (for example, `7.0.0`). On Windows it includes
+the build number (for example, `10.0.26100`). On macOS it is the product version
+without the build identifier (for example, `26.0`).
+
 Only the names `LLAMADART_NATIVE_LIB_DIR`, `LLAMADART_BACKEND_MODULE_DIR`, and
 `LLAMADART_LITERT_LM_LIB_DIR` are reported as `set`/`unset` (an empty value counts
 as set). Values, paths, arbitrary environment variables, exception text and
