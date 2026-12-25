@@ -199,6 +199,10 @@ SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
 SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
 Safetensors components in place.
 
+The v0.5.0-3 timestep fix can also shift fixed-seed output with the discrete
+scheduler on SD 1.x and other models using CompVis sigma tables. The tested
+SD 1.5 output shifted by at most two levels per 8-bit channel.
+
 Starting in v0.5.0-3, single-file SDXL checkpoints with OpenCLIP projection
 weights produce different images for the same seed. Reconvert older SDXL
 GGUF files that stored those weights under the canonical tensor name from

@@ -29,6 +29,7 @@ void main() {
     );
     expect(status['commit'], 'da52b0f');
     expect(status['supportsUpscalerV1'], isTrue);
+    expect(status['supportsSdxlDiffusersV1'], isTrue);
     expect(status['abi'], {
       'steps': 0,
       'flowShift': 4,
@@ -62,6 +63,7 @@ void main() {
 
       expect(status['available'], isFalse, reason: '$runtimes');
       expect(status['supportsUpscalerV1'], isFalse, reason: '$runtimes');
+      expect(status['supportsSdxlDiffusersV1'], isFalse, reason: '$runtimes');
       expect(
         status['reason'],
         contains('stable_diffusion runtime is not bundled'),
@@ -114,6 +116,7 @@ void main() {
     'version': status.version,
     'commit': status.commit,
     'supportsUpscalerV1': status.supportsUpscalerV1,
+    'supportsSdxlDiffusersV1': status.supportsSdxlDiffusersV1,
     'devices': [for (final d in status.devices) '${d.name}\t${d.description}'],
     'reason': status.unavailableReason?.message,
     'abi': status.isAvailable

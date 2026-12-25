@@ -415,15 +415,15 @@ void main() {
     },
   );
 
-  test('stable_diffusion pins the published v0.5.0-2 release artifacts', () {
+  test('stable_diffusion pins the published v0.5.0-3 release artifacts', () {
     // Exact published owner manifest, independently checked against GitHub
     // asset digests before adoption. This also binds the Apple binary target.
     final manifestBytes = File(
-      'test/fixtures/native/stable_diffusion_v0_5_0_2_manifest.json',
+      'test/fixtures/native/stable_diffusion_v0_5_0_3_manifest.json',
     ).readAsBytesSync();
     expect(
       sha256.convert(manifestBytes).toString(),
-      'ad4188d0fbc67544fc0deb853ad50268348f377ab417ec2cbfa517174bbf8000',
+      'aa44aefd9b11c63965bd939cb35ea3e353923aa7e4c4816fde5bab945bf7b11a',
     );
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
@@ -457,7 +457,7 @@ void main() {
     final apple = artifacts.singleWhere(
       (artifact) =>
           artifact['file'] ==
-          'stable-diffusion-native-apple-xcframework-v0.5.0-2.zip',
+          'stable-diffusion-native-apple-xcframework-v0.5.0-3.zip',
     );
     final swift = File(
       'packages/llamadart_stable_diffusion_flutter/darwin/'
