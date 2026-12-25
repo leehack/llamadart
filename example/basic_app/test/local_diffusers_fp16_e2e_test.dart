@@ -240,7 +240,7 @@ void main() {
             'modelSha256': hashes,
             'rgbSha256': rgb,
             'directCRgbSha256': cRgb,
-            if (canonicalRgb != null) 'canonicalRgbSha256': canonicalRgb,
+            'canonicalRgbSha256': ?canonicalRgb,
             'mae': mae,
             'maxDiff': maxDiff,
             'std': std,
