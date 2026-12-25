@@ -683,6 +683,7 @@ class ImageGenerationEngine
       diffusers = await resolveLocalDiffusersDirectory(
         localDiffusers,
         options: download,
+        supportsSdxl: runtime.supportsSdxlDiffusersV1,
         onProgress: onProgress,
       );
     }

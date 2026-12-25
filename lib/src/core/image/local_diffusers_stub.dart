@@ -7,6 +7,7 @@ import 'local_diffusers_model.dart';
 Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
   LocalDiffusersModel model, {
   required ModelLoadOptions options,
+  bool supportsSdxl = true,
   ModelDownloadProgressCallback? onProgress,
 }) async => throw LlamaUnsupportedException(
   'Local Diffusers directories require native filesystem access on macOS arm64.',

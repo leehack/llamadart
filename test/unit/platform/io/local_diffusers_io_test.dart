@@ -55,6 +55,314 @@ void main() {
           .toString(),
   };
 
+  group('SDXL Base', () {
+    test(
+      'validates six identities, all four weight roles and recheck',
+      () async {
+        await writeSdxlDiffusersFixture(
+          root,
+          index: {
+            'transformer': [null, null],
+            'feature_extractor': [null, null],
+            'image_encoder': [null, null],
+            'tokenizer': ['transformers', 'CLIPTokenizer'],
+            'tokenizer_2': ['transformers', 'CLIPTokenizer'],
+          },
+        );
+        final identities = <String, String>{};
+        var total = 0;
+        for (final name in diffusersSdxlFiles) {
+          final file = diffusersFile(root, name);
+          total += await file.length();
+          identities[name] = (await sha256.bind(file.openRead()).single)
+              .toString();
+        }
+        final progress = <ModelDownloadProgress>[];
+        final result = await resolve(
+          identities: identities,
+          onProgress: progress.add,
+        );
+        expect(result.expectedModelVersion, 'SDXL');
+        expect(result.usesTinyAutoencoder, isFalse);
+        expect(result.weightFiles.keys.toSet(), {
+          ImageModelRole.diffusionModel,
+          ImageModelRole.vae,
+          ImageModelRole.clipL,
+          ImageModelRole.clipG,
+        });
+        expect(
+          result.weightFiles[ImageModelRole.clipG]!.path,
+          p.join(result.path, diffusersText2),
+        );
+        expect(
+          result.weightBytes,
+          total -
+              await diffusersFile(root, diffusersIndex).length() -
+              await diffusersFile(root, diffusersScheduler).length(),
+        );
+        expect(progress.last.receivedBytes, total);
+        expect(progress.last.totalBytes, total);
+        await result.recheck();
+        await diffusersFile(
+          root,
+          diffusersText2,
+        ).writeAsString('changed', mode: FileMode.append);
+        await expectLater(
+          result.recheck(),
+          refused<LlamaModelException>('changed after validation'),
+        );
+      },
+    );
+
+    for (final layout in {
+      'Refiner addition embedding': {
+        'add_embedding.linear_1.weight': [1280, 2560],
+      },
+      'Inpaint': {
+        'conv_in.weight': [320, 9, 3, 3],
+      },
+      'Instruct-Pix2Pix': {
+        'conv_in.weight': [320, 8, 3, 3],
+      },
+      'SSD-1B mid block': {'mid_block.resnets.1.conv1.weight': null},
+      'Vega attention depth': {
+        'up_blocks.1.attentions.0.transformer_blocks.1.attn2.to_k.weight': null,
+      },
+      'v-prediction marker': {'v_pred': <int>[]},
+      'EDM max marker': {'edm_vpred.sigma_max': <int>[]},
+      'EDM min marker': {'edm_vpred.sigma_min': <int>[]},
+      'LCM conditioning projection': {
+        'time_embedding.cond_proj.weight': [320, 256],
+      },
+      'cross-attention width': {
+        'up_blocks.1.attentions.0.transformer_blocks.1.attn2.to_k.weight': [
+          640,
+          1280,
+        ],
+      },
+      'extra UNet stage': {
+        'up_blocks.3.resnets.0.conv2.weight': [1, 1, 1, 1],
+      },
+      'extra UNet transformer block': {
+        'down_blocks.1.attentions.0.transformer_blocks.2.attn2.to_k.weight': [
+          640,
+          2048,
+        ],
+      },
+      'missing residual block': {'up_blocks.2.resnets.2.conv2.weight': null},
+    }.entries) {
+      test('rejects ${layout.key}', () async {
+        await writeSdxlDiffusersFixture(root, unet: layout.value);
+        await expectLater(resolve(), refused<LlamaUnsupportedException>());
+      });
+    }
+
+    for (final tensor in [
+      'decoder.conv_in.weight',
+      'encoder.conv_in.weight',
+      'quant_conv.weight',
+      'post_quant_conv.weight',
+    ]) {
+      test('rejects the wrong SDXL VAE shape for $tensor', () async {
+        await writeSdxlDiffusersFixture(
+          root,
+          vae: {
+            tensor: [1, 1, 1, 1],
+          },
+        );
+        await expectLater(
+          resolve(),
+          refused<LlamaModelException>('SDXL Base VAE layout'),
+        );
+      });
+    }
+
+    test(
+      'rejects an index changed while validating the SDXL directory',
+      () async {
+        await writeSdxlDiffusersFixture(root);
+        final index = diffusersFile(root, diffusersIndex);
+        await expectLater(
+          resolve(
+            options: ModelLoadOptions(cancelToken: _IndexChangingToken(index)),
+          ),
+          refused<LlamaModelException>('index identity'),
+        );
+      },
+    );
+
+    for (final index in <String, Object?>{
+      '_class_name': 'StableDiffusionXLImg2ImgPipeline',
+      'vae': ['diffusers', 'AutoencoderTiny'],
+      'tokenizer': ['transformers', 'BertTokenizer'],
+      'tokenizer_2': ['transformers', 'T5TokenizerFast'],
+      'force_zeros_for_empty_prompt': false,
+    }.entries) {
+      test('rejects incompatible ${index.key}', () async {
+        await writeSdxlDiffusersFixture(root, index: {index.key: index.value});
+        await expectLater(resolve(), refused<LlamaUnsupportedException>());
+      });
+    }
+
+    for (final scheduler in <Map<String, Object?>>[
+      {'_class_name': 'EDMDPMSolverMultistepScheduler'},
+      {'_class_name': 'LCMScheduler'},
+      {'prediction_type': 'v_prediction'},
+      {'prediction_type': 'sample'},
+      {'rescale_betas_zero_snr': true},
+    ]) {
+      test('rejects scheduler override $scheduler', () async {
+        await writeSdxlDiffusersFixture(root);
+        await writeDiffusersScheduler(root, {
+          ...diffusersSchedulerConfig,
+          ...scheduler,
+        });
+        await expectLater(resolve(), refused<LlamaUnsupportedException>());
+      });
+    }
+
+    const token = 'text_model.embeddings.token_embedding.weight';
+    test('rejects expanded CLIP vocabularies', () async {
+      await writeSdxlDiffusersFixture(
+        root,
+        text: {
+          token: [57475, 768],
+        },
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('49,408'),
+      );
+      await writeSdxlDiffusersFixture(
+        root,
+        text2: {
+          token: [57475, 1280],
+        },
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('49,408'),
+      );
+    });
+
+    for (final tensors in <Map<String, List<int>?>>[
+      {'text_projection.weight': null},
+      {
+        'text_projection.weight': [1280, 768],
+      },
+      {
+        token: null,
+        'embeddings.token_embedding.weight': [49408, 1280],
+      },
+      {'text_model.encoder.layers.31.self_attn.q_proj.weight': null},
+      {
+        'text_model.encoder.layers.32.self_attn.q_proj.weight': [1],
+      },
+      for (final prefix in [
+        'te.1.',
+        'clip_g.',
+        'conditioner.embedders.',
+        '1.',
+        '0.',
+      ])
+        {
+          '${prefix}text_projection.weight': [1],
+        },
+    ]) {
+      test('rejects malformed second encoder $tensors', () async {
+        await writeSdxlDiffusersFixture(root, text2: tensors);
+        await expectLater(resolve(), refused<LlamaModelException>());
+      });
+    }
+
+    for (final tensors in <Map<String, List<int>?>>[
+      {
+        token: null,
+        'embeddings.token_embedding.weight': [49408, 768],
+      },
+      {'text_model.encoder.layers.11.self_attn.q_proj.weight': null},
+      {
+        'text_model.encoder.layers.12.self_attn.q_proj.weight': [1],
+      },
+    ]) {
+      test('rejects malformed first encoder $tensors', () async {
+        await writeSdxlDiffusersFixture(root, text: tensors);
+        await expectLater(resolve(), refused<LlamaModelException>());
+      });
+    }
+
+    test('rejects a missing second encoder directory', () async {
+      await writeSdxlDiffusersFixture(root);
+      await diffusersFile(root, diffusersText2).parent.delete(recursive: true);
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>(diffusersText2),
+      );
+    });
+
+    test('requires the canonical second encoder file', () async {
+      await writeSdxlDiffusersFixture(root);
+      final encoder = diffusersFile(root, diffusersText2);
+      await encoder.rename(
+        p.join(encoder.parent.path, 'model.fp16.safetensors'),
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>(diffusersText2),
+      );
+      await File(
+        p.join(encoder.parent.path, 'model.safetensors.index.json'),
+      ).create();
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('Sharded'),
+      );
+    });
+
+    test('rejects symlinks in the second encoder paths', () async {
+      await writeSdxlDiffusersFixture(root);
+      final encoder = diffusersFile(root, diffusersText2);
+      final moved = await encoder.rename(
+        p.join(parent.path, 'encoder.safetensors'),
+      );
+      await Link(encoder.path).create(moved.path);
+      await expectLater(
+        resolve(),
+        refused<LlamaModelException>(diffusersText2),
+      );
+      await encoder.delete();
+      await encoder.parent.delete();
+      await Link(encoder.parent.path).create(parent.path);
+      await expectLater(
+        resolve(),
+        refused<LlamaModelException>('text_encoder_2'),
+      );
+    });
+
+    test('rechecks the absence of a transformer component', () async {
+      await writeSdxlDiffusersFixture(root);
+      final result = await resolve();
+      await Directory(p.join(root.path, 'transformer')).create();
+      await expectLater(
+        result.recheck(),
+        refused<LlamaUnsupportedException>('transformer'),
+      );
+    });
+
+    test('checks the manifest family', () async {
+      final five = {for (final path in diffusersFiles) path: '0' * 64};
+      await expectLater(
+        resolve(identities: {...five, diffusersText2: '0' * 64}),
+        refused<LlamaArgumentException>('identities'),
+      );
+      await writeSdxlDiffusersFixture(root);
+      await expectLater(
+        resolve(identities: five),
+        refused<LlamaArgumentException>('identities'),
+      );
+    });
+  });
+
   for (final tiny in [false, true]) {
     test(
       'validates in place with a ${tiny ? 'tiny' : 'full'} VAE and benign siblings',
@@ -850,4 +1158,20 @@ void main() {
     await Directory(p.join(root.path, 'text_encoder_2')).create();
     await expectLater(result.recheck(), refused<LlamaUnsupportedException>());
   });
+}
+
+final class _IndexChangingToken extends ModelDownloadCancelToken {
+  _IndexChangingToken(this.index);
+
+  final File index;
+  int _checks = 0;
+
+  @override
+  bool get isCancelled {
+    // The second cancellation check is after reading the pipeline index.
+    if (++_checks == 2) {
+      index.writeAsStringSync(' ', mode: FileMode.append);
+    }
+    return super.isCancelled;
+  }
 }

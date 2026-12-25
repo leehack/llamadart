@@ -54,6 +54,9 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether the runtime exposes guarded image upscaling.
   bool supportsUpscalerV1();
+
+  /// Whether the resolved runtime admits SDXL Base directories.
+  bool supportsSdxlDiffusersV1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -211,6 +214,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsSamplingPreviewsV1: api.supportsSamplingPreviewsV1(),
       supportsAysSchedulerGuardV1: api.supportsAysSchedulerGuardV1(),
       supportsUpscalerV1: api.supportsUpscalerV1(),
+      supportsSdxlDiffusersV1: api.supportsSdxlDiffusersV1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -450,6 +454,10 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsUpscalerV1() => resolveCalls()?.upscaler != null;
+
+  @override
+  bool supportsSdxlDiffusersV1() =>
+      resolveCalls()?.supportsSdxlDiffusersV1 ?? false;
 
   @override
   bool supportsRequiredLorasV1() {
