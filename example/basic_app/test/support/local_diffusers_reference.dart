@@ -62,7 +62,10 @@ Future<ProcessResult> runLocalDiffusersReference(
       orElse: () => throw StateError('The image runtime reported no GPU.'),
     );
     expect(device.name, startsWith('Vulkan'));
-    expect(device.description, contains(expected));
+    expect(
+      device.description,
+      matches(RegExp(r'\b' + RegExp.escape(expected) + r'\b')),
+    );
     print('Diffusers reference device: ${device.name} (${device.description})');
     arguments = [arguments.first, device.name, ...arguments.skip(2)];
   }
