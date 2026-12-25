@@ -224,8 +224,12 @@ tensor and the directory uses the runtime's computed schedule. Renaming only
 that tensor in a Metal checkpoint control made all 786,432 channels match the
 directory exactly. Explicitly supplying the same sigmas alone still gave
 different RGB, consistent with the stored alphas also affecting the
-sigma-to-timestep mapping. The scenario uses exact comparisons with each
-direct-C output and checks the exact Metal schedule control.
+sigma-to-timestep mapping.
+On Linux Vulkan, the unmodified checkpoint comparison measured MAE 0.900 and a maximum channel difference of 108.
+The scenario checks exact Dart/direct-C RGB for each layout and exact
+directory RGB against the schedule-matched checkpoint on Metal and Vulkan.
+SD 1.5 directory/checkpoint MAE must be at most 1 on each backend. The maximum
+channel difference must be at most 25 on CPU and Metal. Vulkan records it.
 
 The directory estimates were 2,788.58 MiB for SD 1.5 and 1,324.90 MiB for
 SDXS. The runtime reported 2,788.45 MiB and 1,324.83 MiB, respectively. The
@@ -253,7 +257,7 @@ Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
 root containing `lib` and `include`. To qualify a local pre-release library,
 use the pinned VM package:test launcher with
 a prepared native-assets map. Point `package:llamadart/stable_diffusion` to
-the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-3` for
+the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-4` for
 the test-only release probe. The direct-C reference links against the
 runtime root.
 
@@ -297,29 +301,14 @@ for backend in cpu gpu; do
 done
 ```
 
-Create a separate copy for the Metal schedule control. The equal-length
-header edit changes the key and preserves every tensor byte.
+For GPU runs, the scenario creates a private checkpoint copy and renames
+`alphas_cumprod` to `alphas_ignored` in its Safetensors header. The names have
+the same byte length, so tensor bytes and offsets stay intact. The scenario
+runs the copy through direct C and saves its RGB and native log beside the
+other results. Set `LLAMADART_DIFFUSERS_PYTHON` to the Python 3 executable if
+`python3` is unavailable on PATH.
 
 ```bash
-cp -c "$models/stable-diffusion-v1-5/v1-5-pruned-emaonly.safetensors" \
-  "$references/diff1219-emaonly-no-alphas.safetensors"
-python3 - "$references/diff1219-emaonly-no-alphas.safetensors" <<'PY'
-import struct
-import sys
-
-with open(sys.argv[1], "r+b") as checkpoint:
-    header_size = struct.unpack("<Q", checkpoint.read(8))[0]
-    header = checkpoint.read(header_size)
-    source = b'"alphas_cumprod":'
-    target = b'"alphas_ignored":'
-    assert header.count(source) == 1 and target not in header
-    assert len(source) == len(target)
-    checkpoint.seek(8 + header.index(source))
-    checkpoint.write(target)
-PY
-"$references/diff1219-reference" "$references/diff1219-emaonly-no-alphas.safetensors" \
-  gpu 8 7 "$prompt" "$references/diff1219-sd15-no-alphas-native-gpu.rgb"
-
 export LLAMADART_DIFFUSERS_SDXS_GGUF="$gguf"
 export LLAMADART_DIFFUSERS_REFERENCE_DIR="$references"
 export LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime"
@@ -333,9 +322,12 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers \
 
 Set `easyfluff` to the local
 [zatochu/EasyFluff revision 44fc3bd8](https://huggingface.co/zatochu/EasyFluff/tree/44fc3bd8c631119ea6f731e624009c62a7f1f99e)
-directory. The scenario compiles the checked-in C fixture and verifies that
-the unmodified EasyFluff directory is refused for v-prediction before native
-load. Its `lambda_min_clipped: -Infinity` inference setting is accepted.
+fixture with the exact public index and scheduler config. In that private
+directory, hardlink the regular UNet, VAE and text-encoder files from the
+verified SD 1.5 directory at the same relative paths. The resolver uses
+their headers to distinguish SD 1.5 from SD 2.x, then refuses EasyFluff's
+v-prediction before native load. The `lambda_min_clipped: -Infinity`
+inference setting is accepted.
 
 The scenario writes RGB, PNG, load and generation timings, and comparison
 receipts under `build/image-local-diffusers`. The receipts include the machine

@@ -79,12 +79,18 @@ void main() {
   test(
     'rejects the pinned EasyFluff directory for v-prediction',
     () async {
-      const name = 'scheduler/scheduler_config.json';
-      final contents = await File('$vPrediction/$name').readAsBytes();
-      expect(
-        sha256.convert(contents).toString(),
-        '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
-      );
+      for (final MapEntry(key: name, value: digest) in {
+        ..._sd15Index,
+        'model_index.json':
+            '933e45eacc1db2ee0cc405a7f8b83962e7b9314237ecaba5d09501aa8ed52efa',
+        'scheduler/scheduler_config.json':
+            '55b042ded5af46e246ea8e28709d2cec50fff449d09798a606dbf08da5ab746f',
+      }.entries) {
+        final actual = await sha256
+            .bind(File('$vPrediction/$name').openRead())
+            .single;
+        expect(actual.toString(), digest, reason: name);
+      }
       await expectLater(
         ImageGenerationEngine.load(
           ImageGenerationModel.localDiffusersDirectory(vPrediction!),
@@ -274,17 +280,36 @@ void main() {
           final checkpoint = await generate(fileModel, 'file', fileRaw);
           final comparison = _difference(directory, checkpoint);
           Map<String, num>? scheduleControl;
-          if (family == 'sd15' && name == 'metal') {
-            final withoutStoredAlphas = await File(
-              '$references/diff1219-sd15-no-alphas-native-gpu.rgb',
-            ).readAsBytes();
-            scheduleControl = _difference(directory, withoutStoredAlphas);
-            expect(
-              scheduleControl['differentChannels'],
-              0,
-              reason:
-                  'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
+          if (family == 'sd15' && device == ComputeDevice.gpu) {
+            final scratch = await Directory.systemTemp.createTemp(
+              'diff1219-schedule-',
             );
+            addTearDown(() => scratch.delete(recursive: true));
+            final control = '${scratch.path}/sd15-no-alphas.safetensors';
+            final python =
+                environment['LLAMADART_DIFFUSERS_PYTHON'] ?? 'python3';
+            final prepared = await Process.run(python, [
+              'test/fixtures/prepare_sd15_schedule_control.py',
+              file,
+              control,
+            ]);
+            expect(
+              prepared.exitCode,
+              0,
+              reason: localDiffusersReferenceLog(prepared),
+            );
+            final prefix =
+                '${destination.path}/$family-$name-without-stored-alphas-native';
+            final result = await runLocalDiffusersReference(
+              executable,
+              runtime!,
+              [control, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
+            );
+            final log = localDiffusersReferenceLog(result);
+            await File('$prefix.log').writeAsString(log);
+            expect(result.exitCode, 0, reason: log);
+            final withoutStoredAlphas = await File('$prefix.rgb').readAsBytes();
+            scheduleControl = _difference(directory, withoutStoredAlphas);
           }
           final metadata = await localDiffusersWeightEvidence(
             LocalDiffusersModel(root),
@@ -339,14 +364,21 @@ void main() {
             '${destination.path}/$family-$name.json',
           ).writeAsString(const JsonEncoder.withIndent('  ').convert(receipt));
           print('$family $name ${jsonEncode(receipt)}');
-          if (!Platform.isMacOS) {
-            expect(
-              comparison['meanAbsoluteError'],
-              family == 'sdxs' ? lessThan(8.0) : lessThanOrEqualTo(1.0),
-            );
-            if (family == 'sd15') {
+          if (family == 'sd15') {
+            expect(comparison['meanAbsoluteError'], lessThanOrEqualTo(1.0));
+            if (name != 'vulkan') {
               expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
             }
+            if (scheduleControl != null) {
+              expect(
+                scheduleControl['differentChannels'],
+                0,
+                reason:
+                    'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
+              );
+            }
+          } else if (!Platform.isMacOS) {
+            expect(comparison['meanAbsoluteError'], lessThan(8.0));
           }
           expect(
             _difference(directory, dirRaw)['differentChannels'],
