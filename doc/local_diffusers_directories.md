@@ -188,7 +188,7 @@ overflow. Dart's explicit tiling request remains outside this recipe.
 For F16 Animagine XL 3.1 the preflight is about 8.58 GiB with its working
 memory allowance. The canonical F32 SDXL Base 1.0 files estimate about
 15.69 GiB. Metal's working-set limit is typically smaller than host memory.
-The v0.5.0-3 runtime can stream weights from disk on Metal with
+Runtime v0.5.0-1 or later can stream weights from disk on Metal with
 `autoFit: true` and the VAE and text encoders left on Metal.
 
 ## Model and runtime provenance
