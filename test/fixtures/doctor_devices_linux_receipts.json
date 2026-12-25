@@ -1,0 +1,142 @@
+{
+  "1-no-loader": {
+    "runtime": "litert_lm",
+    "code": "SURFACE_OBSERVED",
+    "phase": "complete",
+    "identity": {
+      "loaded_release": "unknown",
+      "abi_marker": "callback_v2_finish_v1",
+      "c_api_version": "1.2.0",
+      "in_process_litert_abi": 1,
+      "admitted": true
+    },
+    "emitted_assets": {
+      "core": [
+        "litert_lm_LiteRtLm",
+        "litert_lm_webgpu_dawn"
+      ],
+      "backends": [],
+      "missing_files": []
+    },
+    "selected_backend": "cpu",
+    "selected_gpu": "none",
+    "gpu_usability": "unavailable",
+    "device_probe": {
+      "status": "checked",
+      "available_backends": [
+        "cpu",
+        "gpu"
+      ],
+      "default_selection": {
+        "backends": [
+          "cpu"
+        ],
+        "devices": [],
+        "reason": "PLATFORM_DEFAULT_CPU",
+        "model_dependent": true
+      },
+      "gpu_reason": "VULKAN_LOADER_MISSING",
+      "devices": [],
+      "backend_failures": [],
+      "env_filters_set": []
+    }
+  },
+  "2-no-icd": {
+    "runtime": "litert_lm",
+    "code": "SURFACE_OBSERVED",
+    "phase": "complete",
+    "identity": {
+      "loaded_release": "unknown",
+      "abi_marker": "callback_v2_finish_v1",
+      "c_api_version": "1.2.0",
+      "in_process_litert_abi": 1,
+      "admitted": true
+    },
+    "emitted_assets": {
+      "core": [
+        "litert_lm_LiteRtLm",
+        "litert_lm_webgpu_dawn"
+      ],
+      "backends": [],
+      "missing_files": []
+    },
+    "selected_backend": "cpu",
+    "selected_gpu": "none",
+    "gpu_usability": "unknown",
+    "device_probe": {
+      "status": "partial",
+      "available_backends": [
+        "cpu",
+        "gpu"
+      ],
+      "default_selection": {
+        "backends": [
+          "cpu"
+        ],
+        "devices": [],
+        "reason": "PLATFORM_DEFAULT_CPU",
+        "model_dependent": true
+      },
+      "gpu_reason": "VULKAN_DRIVER_UNAVAILABLE",
+      "devices": [],
+      "backend_failures": [],
+      "env_filters_set": []
+    }
+  },
+  "3-llvmpipe": {
+    "runtime": "litert_lm",
+    "code": "SURFACE_OBSERVED",
+    "phase": "complete",
+    "identity": {
+      "loaded_release": "unknown",
+      "abi_marker": "callback_v2_finish_v1",
+      "c_api_version": "1.2.0",
+      "in_process_litert_abi": 1,
+      "admitted": true
+    },
+    "emitted_assets": {
+      "core": [
+        "litert_lm_LiteRtLm",
+        "litert_lm_webgpu_dawn"
+      ],
+      "backends": [],
+      "missing_files": []
+    },
+    "selected_backend": "cpu",
+    "selected_gpu": "none",
+    "gpu_usability": "unavailable",
+    "device_probe": {
+      "status": "checked",
+      "available_backends": [
+        "cpu",
+        "gpu"
+      ],
+      "default_selection": {
+        "backends": [
+          "cpu"
+        ],
+        "devices": [],
+        "reason": "PLATFORM_DEFAULT_CPU",
+        "model_dependent": true
+      },
+      "gpu_reason": "VULKAN_SOFTWARE_ONLY",
+      "devices": [
+        {
+          "backend": "vulkan",
+          "slot": "VulkanAdapter0",
+          "name": "llvmpipe (LLVM 20.1.2, 256 bits)",
+          "type": "software",
+          "usable": false,
+          "selected_by_default": false,
+          "reason": "VULKAN_SOFTWARE_ONLY",
+          "memory_total_bytes": null,
+          "memory_free_bytes": null,
+          "vulkan_api_version": null,
+          "vulkan_loader_version": null
+        }
+      ],
+      "backend_failures": [],
+      "env_filters_set": []
+    }
+  }
+}

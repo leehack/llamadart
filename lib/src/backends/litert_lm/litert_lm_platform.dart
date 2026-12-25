@@ -24,8 +24,19 @@ bool? debugLiteRtLmIsAndroidOverride;
 bool get _isAndroid => debugLiteRtLmIsAndroidOverride ?? Platform.isAndroid;
 
 /// Returns the LiteRT-LM native backend names available on this platform.
-List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() {
-  final abi = liteRtLmGateAbi();
+List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() =>
+    liteRtLmAvailableNativeBackendsForAbi(
+      liteRtLmGateAbi(),
+      isAndroid: _isAndroid,
+      isIOS: Platform.isIOS,
+    );
+
+/// Returns the native backend policy for a known ABI and host.
+List<String> liteRtLmAvailableNativeBackendsForAbi(
+  Abi abi, {
+  bool isAndroid = false,
+  bool isIOS = false,
+}) {
   if (abi == Abi.androidArm64) {
     return const <String>[
       liteRtLmCpuBackend,
@@ -33,31 +44,42 @@ List<String> liteRtLmAvailableNativeBackendsForCurrentPlatform() {
       liteRtLmNpuBackend,
     ];
   }
-  if (liteRtLmNativeGpuSupportedOnCurrentPlatform()) {
-    return const <String>[liteRtLmCpuBackend, liteRtLmGpuBackend];
-  }
-  return const <String>[liteRtLmCpuBackend];
+  return _nativeGpuSupported(abi, isAndroid: isAndroid, isIOS: isIOS)
+      ? const <String>[liteRtLmCpuBackend, liteRtLmGpuBackend]
+      : const <String>[liteRtLmCpuBackend];
 }
 
 /// Returns the native LiteRT-LM backend used for automatic selection.
-///
-/// Linux and Windows default to CPU; GPU execution there requires explicit
-/// selection. macOS x86_64 reports CPU, but LiteRT-LM has no runtime there.
-String liteRtLmDefaultNativeBackendForCurrentPlatform() {
-  if (_isAndroid || Platform.isIOS || liteRtLmGateAbi() == Abi.macosArm64) {
-    return liteRtLmGpuBackend;
-  }
-  return liteRtLmCpuBackend;
-}
+String liteRtLmDefaultNativeBackendForCurrentPlatform() =>
+    _isAndroid || Platform.isIOS
+    ? liteRtLmGpuBackend
+    : liteRtLmDefaultNativeBackendForAbi(liteRtLmGateAbi());
+
+/// Returns the default backend for a known ABI and host.
+String liteRtLmDefaultNativeBackendForAbi(
+  Abi abi, {
+  bool isAndroid = false,
+  bool isIOS = false,
+}) => isAndroid || isIOS || abi == Abi.macosArm64
+    ? liteRtLmGpuBackend
+    : liteRtLmCpuBackend;
 
 /// Returns whether the current native LiteRT-LM target exposes a GPU backend.
-bool liteRtLmNativeGpuSupportedOnCurrentPlatform() {
-  final abi = liteRtLmGateAbi();
-  return _isAndroid ||
-      Platform.isIOS ||
-      abi == Abi.macosArm64 ||
-      liteRtLmDesktopGpuSupportedForAbi(abi);
-}
+bool liteRtLmNativeGpuSupportedOnCurrentPlatform() => _nativeGpuSupported(
+  liteRtLmGateAbi(),
+  isAndroid: _isAndroid,
+  isIOS: Platform.isIOS,
+);
+
+bool _nativeGpuSupported(
+  Abi abi, {
+  required bool isAndroid,
+  required bool isIOS,
+}) =>
+    isAndroid ||
+    isIOS ||
+    abi == Abi.macosArm64 ||
+    liteRtLmDesktopGpuSupportedForAbi(abi);
 
 /// Throws a [LlamaUnsupportedException] when the current target cannot run
 /// the native LiteRT-LM [backend] and the request must fail with a typed

@@ -4,6 +4,32 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime
 import 'package:llamadart/src/core/exceptions.dart';
 
 void main() {
+  test(
+    'image backend policy retains registry order, WebGPU and the Intel Mac default',
+    () {
+      const entries = [
+        StableDiffusionDevice(name: 'cPu', description: 'host'),
+        StableDiffusionDevice(name: 'BLAS', description: 'Accelerate'),
+        StableDiffusionDevice(name: 'Vulkan1', description: 'first GPU'),
+        StableDiffusionDevice(name: 'Vulkan0', description: 'second GPU'),
+      ];
+      expect(
+        selectStableDiffusionDefaultDevice(entries, isMacosX64: false),
+        'Vulkan1',
+      );
+      expect(
+        selectStableDiffusionDefaultDevice(entries, isMacosX64: true),
+        'cPu',
+      );
+      expect(
+        selectStableDiffusionDefaultDevice(const [], isMacosX64: false),
+        'CPU',
+      );
+      expect(isStableDiffusionGpuDeviceName('WebGPU'), isTrue);
+      expect(isStableDiffusionGpuDeviceName('BLAS'), isFalse);
+    },
+  );
+
   group('StableDiffusionRuntimeStatus', () {
     test('available status carries the probe answers and does not throw', () {
       const status = StableDiffusionRuntimeStatus.available(

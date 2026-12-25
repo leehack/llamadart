@@ -944,7 +944,8 @@ class ImageGenerationEngine
     if (params.checkMemory) {
       final memoryDevice = switch (backendName) {
         _ when _isMetal(backendName) => ImageGenerationComputeDevice.metal,
-        _ when _isGpu(backendName) => ImageGenerationComputeDevice.otherGpu,
+        _ when isStableDiffusionGpuDeviceName(backendName) =>
+          ImageGenerationComputeDevice.otherGpu,
         _ => ImageGenerationComputeDevice.cpu,
       };
       // The budget read predates any download, so refresh free memory then.
@@ -1505,7 +1506,7 @@ class ImageGenerationEngine
       steps: 1,
       seed: 0,
     );
-    if (!_isGpu(_backendName)) {
+    if (!isStableDiffusionGpuDeviceName(_backendName)) {
       // Fail where a GPU warm-up would, so callers behave the same on both.
       _resolve(request);
       _releaseOperation(_acquireOperation());
@@ -1903,12 +1904,13 @@ class ImageGenerationEngine
       if (gib != null) 'maxGpuMemoryGiB',
       if (!placement.autoFit) 'autoFit: false',
     ];
-    if (moved.isEmpty || _isGpu(backendName)) {
+    if (moved.isEmpty || isStableDiffusionGpuDeviceName(backendName)) {
       return;
     }
     final why = device == ComputeDevice.cpu
         ? 'ComputeDevice.cpu was requested'
-        : isMacosX64 && devices.any((d) => _isGpu(d.name))
+        : isMacosX64 &&
+              devices.any((d) => isStableDiffusionGpuDeviceName(d.name))
         ? 'ComputeDevice.auto runs on the CPU on macOS x86_64; pass '
               'ComputeDevice.gpu to place on Metal'
         : 'the stable_diffusion runtime reports no GPU, only '
@@ -1941,16 +1943,20 @@ class ImageGenerationEngine
     List<StableDiffusionDevice> devices, {
     required bool isMacosX64,
   }) {
-    final gpu = devices.map((d) => d.name).where(_isGpu).firstOrNull;
+    final gpu = devices
+        .map((d) => d.name)
+        .where(isStableDiffusionGpuDeviceName)
+        .firstOrNull;
     final cpu = devices
         .where((d) => d.name.toUpperCase() == 'CPU')
         .firstOrNull
         ?.name;
     return switch (device) {
-      // An x86_64 process cannot tell an Intel Mac from Rosetta, so both use
-      // the CPU unless the caller asks for the GPU.
-      ComputeDevice.auto when isMacosX64 => cpu ?? 'CPU',
-      ComputeDevice.auto => gpu ?? cpu ?? 'CPU',
+      // Intel and Rosetta share the CPU default because both are macOS x64.
+      ComputeDevice.auto => selectStableDiffusionDefaultDevice(
+        devices,
+        isMacosX64: isMacosX64,
+      ),
       ComputeDevice.cpu => cpu ?? 'CPU',
       ComputeDevice.gpu =>
         gpu ??
@@ -1968,11 +1974,6 @@ class ImageGenerationEngine
         'gpu.',
       ),
     };
-  }
-
-  static bool _isGpu(String deviceName) {
-    final name = deviceName.toLowerCase();
-    return _gpuDevicePrefixes.any(name.startsWith);
   }
 
   static bool _supportsLoras(ImageGenerationSession session) =>
@@ -2098,7 +2099,7 @@ class ImageGenerationEngine
   /// Flash attention was measured faster or neutral on the CPU and Metal;
   /// other GPU backends keep the runtime default until measured.
   static bool _flashAttentionByDefault(String backendName) =>
-      !_isGpu(backendName) || _isMetal(backendName);
+      !isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName);
 
   /// Direct VAE convolutions are much slower on Metal, and cost time for
   /// little memory with a tiny autoencoder.
@@ -2106,20 +2107,6 @@ class ImageGenerationEngine
     String backendName, {
     required bool tinyAutoencoder,
   }) => !_isMetal(backendName) && !tinyAutoencoder;
-
-  /// ggml registry names of GPU devices. The published runtimes use Metal
-  /// (`MTL0`), Vulkan (`Vulkan0`) and, on the web, WebGPU (`WebGPU`).
-  static const List<String> _gpuDevicePrefixes = [
-    'mtl',
-    'metal',
-    'webgpu',
-    'vulkan',
-    'cuda',
-    'rocm',
-    'gpuopencl',
-    'opencl',
-    'sycl',
-  ];
 }
 
 /// Estimates peak memory in bytes from [weightBytes], the total bytes of the

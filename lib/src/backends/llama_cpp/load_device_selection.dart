@@ -1,6 +1,20 @@
 import 'bindings.dart';
 import 'vulkan_device_probe.dart';
 
+final _adreno750 = RegExp(
+  r'\badreno\s*(?:\(tm\)\s*)?750\b',
+  caseSensitive: false,
+);
+
+/// Whether llama.cpp refuses this OpenCL device because its kernels can return wrong output.
+bool isUnsupportedOpenClDevice(GgmlDeviceEntry? device) =>
+    device != null &&
+    device.registry.toLowerCase() == 'opencl' &&
+    _adreno750.hasMatch(device.description);
+
+/// Module order for automatic model loads when Linux Vulkan preflight fails.
+const llamaCppLinuxNonVulkanBackends = ['cpu', 'blas', 'cuda', 'hip', 'opencl'];
+
 /// One registered ggml device, as llama.cpp reads it when it picks the
 /// devices of a model.
 final class GgmlDeviceEntry {

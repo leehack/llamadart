@@ -66,9 +66,10 @@ interface does not establish backend/model support; read `await engine.capabilit
   symbols and build identity. `litert_lm` and `stable_diffusion` are the other
   runtime names. Undeclared macOS LiteRT-LM can use the build hook cache.
   Text shows OK, FAILED with a fix, NOT INCLUDED, or IN APP. JSON groups tips
-  by code. The check stops at native loading and omits raw loader output.
-  Each helper has 90 seconds to start, then 15 seconds for the check
-  (30 seconds for `doctor_native`).
+  by code. Add `--devices` to check GPU visibility, default selection and
+  CPU fallback. GPU visibility can be unknown. Raw driver output is omitted.
+  Startup can take 90 seconds, then the check has 15 seconds (20 with
+  `--devices`, 30 for `doctor_native`).
   Exit 0 means checks passed, 2 means a report with a failed check, 1 means no
   report, and 64 means invalid arguments. The all-runtime check treats
   undeclared optional image assets as informational. On macOS/Linux,

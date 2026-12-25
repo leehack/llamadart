@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/src/platform/io/native_diagnostics.dart';
+
 Future<void> main(List<String> arguments) async {
   final request = jsonDecode(await stdin.transform(utf8.decoder).join()) as Map;
   final mode = arguments.single;
@@ -128,6 +130,36 @@ Future<void> main(List<String> arguments) async {
       }
     case 'stable-diffusion-success':
       payload['marker'] = 'not_available';
+    case 'devices-success':
+    case 'devices-private':
+      await phase.writeAsString('complete', flush: true);
+      payload['details'] = {
+        'identity': {'admitted': true},
+        ...nativeDiagnosticDeviceResult(
+          status: 'checked',
+          usability: 'available',
+          available: ['cpu', 'metal'],
+          selectedBackends: ['metal'],
+          selectedSlots: ['MTL0'],
+          devices: [
+            {
+              'backend': 'metal',
+              'slot': 'MTL0',
+              'name': mode == 'devices-private'
+                  ? '/private/PRIVATE_DEVICE_CANARY'
+                  : 'Apple M4 Max',
+              'type': 'gpu',
+              'usable': true,
+              'selected_by_default': true,
+              'reason': null,
+              'memory_total_bytes': null,
+              'memory_free_bytes': null,
+              'vulkan_api_version': null,
+              'vulkan_loader_version': null,
+            },
+          ],
+        ),
+      };
     case 'success':
       break;
   }

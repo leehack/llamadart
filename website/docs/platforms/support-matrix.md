@@ -24,8 +24,9 @@ outcomes. They add no model/backend capability; see [task ownership](../guides/g
 
 Run `dart run llamadart:doctor --check` on desktop to check local native
 assets, selected symbols and build identity in an isolated process per runtime.
-GPU, model, inference, production app loading and exact loaded release remain
-unchecked. See [scope and limits](./diagnose-setup#isolated-native-check).
+Add `--devices` to inspect local backend and GPU visibility. Model loading,
+inference, and production app loading require separate validation. See the
+[desktop device check](./diagnose-setup#desktop-backend-and-gpu-check).
 
 | Platform | GGUF backends | LiteRT-LM backends | Minimum OS | Speech to text | Text to speech | Decision models | Image generation (Preview) | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

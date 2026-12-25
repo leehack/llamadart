@@ -11,6 +11,7 @@ import '../../backends/windows_runtime_libraries.dart';
 import '../../core/exceptions.dart';
 import '../../hook/native_release_pins.dart';
 import 'native_diagnostics.dart';
+import 'native_diagnostics_devices_probe.dart';
 import 'native_diagnostics_loader_errors.dart';
 
 /// The only native operations of the isolated diagnostic child.
@@ -70,6 +71,7 @@ Map<String, Object?> probeNativeDiagnostic(
   String? manifestPath,
   String? operatingSystem,
   Abi? abi,
+  bool probeDevices = false,
   String Function()? readCpuInfo,
   bool Function(int)? windowsCpuFeature,
   List<String> Function(List<String>)? missingWindowsLibraries,
@@ -79,6 +81,7 @@ Map<String, Object?> probeNativeDiagnostic(
   final missingFiles = <String>[];
   final identity = <String, Object?>{};
   NativeLoaderFailure? loader;
+  Map<String, Object?>? deviceDetails;
   Map<String, Object?> result(String code, [String marker = 'not_checked']) =>
       nativeDiagnosticObservation(
         runtime,
@@ -92,6 +95,7 @@ Map<String, Object?> probeNativeDiagnostic(
             'missing_files': missingFiles,
           },
           'identity': identity,
+          ...?deviceDetails,
           if (loader?.dependency != null)
             'missing_dependency': loader!.dependency,
           if (loader?.version != null) 'required_version': loader!.version,
@@ -107,10 +111,19 @@ Map<String, Object?> probeNativeDiagnostic(
     }
   }
 
-  final handles = <NativeDiagnosticLibrary>[];
+  final handles = <String, NativeDiagnosticLibrary>{};
+  DynamicLibrary? nativeHandle(NativeDiagnosticLibrary? handle) =>
+      handle is _DynamicDiagnosticLibrary ? handle.library : null;
   try {
     if (target.linkedInProcess) {
       at('declaration');
+      if (probeDevices) {
+        deviceDetails = nativeDiagnosticDeviceResult(
+          status: 'unsupported',
+          usability: 'unknown',
+          gpuReason: 'DEVICE_PROBE_UNSUPPORTED',
+        );
+      }
       return result('LINKED_IN_PROCESS');
     }
     at('open');
@@ -139,7 +152,7 @@ Map<String, Object?> probeNativeDiagnostic(
     NativeDiagnosticLibrary? load(String file) {
       try {
         final library = (open ?? _DynamicDiagnosticLibrary.new)(file);
-        handles.add(library);
+        handles[file] = library;
         return library;
       } catch (error) {
         final names = [
@@ -247,6 +260,20 @@ Map<String, Object?> probeNativeDiagnostic(
     };
     identity['admitted'] = admitted;
     if (!admitted) return result('IDENTITY_NOT_ADMITTED', marker);
+    if (probeDevices) {
+      at('devices');
+      deviceDetails = probeNativeDiagnosticDevices(
+        runtime,
+        target,
+        abi ?? Abi.current(),
+        primary: nativeHandle(primary),
+        wrapper: nativeHandle(wrapper),
+        ggmlCore: nativeHandle(handles[target.files['ggml']]),
+        ggmlBase: nativeHandle(handles[target.files['ggml-base']]),
+        compiledBackends:
+            (identity['compiled_backends'] as List<String>?) ?? const [],
+      );
+    }
     at('complete');
     return result('SURFACE_OBSERVED', marker);
   } catch (error) {

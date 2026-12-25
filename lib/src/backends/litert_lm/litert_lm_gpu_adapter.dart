@@ -20,13 +20,20 @@ const int _deviceNameCapacity = 256;
 /// One Vulkan physical device as the system Vulkan loader reports it.
 final class LiteRtLmVulkanAdapter {
   /// Creates the facts of the device called [name].
-  const LiteRtLmVulkanAdapter({required this.name, required this.deviceType});
+  const LiteRtLmVulkanAdapter({
+    required this.name,
+    required this.deviceType,
+    this.physicalId,
+  });
 
   /// `VkPhysicalDeviceProperties.deviceName`.
   final String name;
 
   /// `VkPhysicalDeviceProperties.deviceType`, a `VkPhysicalDeviceType`.
   final int deviceType;
+
+  /// Driver-reported physical identity, for in-process alias detection only.
+  final String? physicalId;
 
   /// Whether the device is a CPU (software) implementation.
   bool get isSoftware => deviceType == vulkanPhysicalDeviceTypeCpu;
@@ -69,6 +76,55 @@ typedef _GetPhysicalDevicePropertiesNative =
     Void Function(Pointer<Void>, Pointer<Void>);
 typedef _DestroyInstanceNative = Void Function(Pointer<Void>, Pointer<Void>);
 
+typedef _GetInstanceProcAddressNative =
+    Pointer<NativeFunction<_GetPhysicalDeviceProperties2Native>> Function(
+      Pointer<Void>,
+      Pointer<Char>,
+    );
+typedef _GetPhysicalDeviceProperties2Native =
+    Void Function(Pointer<Void>, Pointer<_VkPhysicalDeviceProperties2>);
+
+final class _VkApplicationInfo extends Struct {
+  @Uint32()
+  external int sType;
+  external Pointer<Void> pNext;
+  external Pointer<Char> applicationName;
+  @Uint32()
+  external int applicationVersion;
+  external Pointer<Char> engineName;
+  @Uint32()
+  external int engineVersion;
+  @Uint32()
+  external int apiVersion;
+}
+
+final class _VkPhysicalDeviceProperties2 extends Struct {
+  @Uint32()
+  external int sType;
+  external Pointer<Void> pNext;
+  @Array(_physicalDevicePropertiesBytes ~/ 8)
+  external Array<Uint64> properties;
+}
+
+final class _VkPhysicalDeviceIdProperties extends Struct {
+  @Uint32()
+  external int sType;
+  external Pointer<Void> pNext;
+  @Array(16)
+  external Array<Uint8> deviceUuid;
+  @Array(16)
+  external Array<Uint8> driverUuid;
+  @Array(8)
+  external Array<Uint8> deviceLuid;
+  @Uint32()
+  external int deviceNodeMask;
+  @Uint32()
+  external int deviceLuidValid;
+}
+
+/// Reads an adapter identity within the lifetime of the Vulkan instance.
+typedef VulkanPhysicalIdReader = String? Function(Pointer<Void> device);
+
 final class _VkInstanceCreateInfo extends Struct {
   @Uint32()
   external int sType;
@@ -92,7 +148,8 @@ final class LiteRtLmVulkanLoader {
     required this.enumeratePhysicalDevices,
     required this.getPhysicalDeviceProperties,
     required this.destroyInstance,
-  });
+    VulkanPhysicalIdReader? Function(Pointer<Void>)? physicalIdReader,
+  }) : _physicalIdReader = physicalIdReader;
 
   /// The Linux Vulkan loader's soname.
   static const String libraryName = 'libvulkan.so.1';
@@ -102,10 +159,16 @@ final class LiteRtLmVulkanLoader {
   /// [DynamicLibrary.open].
   static LiteRtLmVulkanLoader? tryOpen({
     DynamicLibrary Function(String name)? openLibrary,
+    bool includePhysicalIds = false,
   }) {
     try {
       final library = (openLibrary ?? DynamicLibrary.open)(libraryName);
       return LiteRtLmVulkanLoader(
+        physicalIdReader:
+            includePhysicalIds &&
+                library.providesSymbol('vkGetInstanceProcAddr')
+            ? (instance) => _physicalIdLookup(library, instance)
+            : null,
         createInstance: library
             .lookupFunction<
               _CreateInstanceNative,
@@ -160,12 +223,19 @@ final class LiteRtLmVulkanLoader {
   final void Function(Pointer<Void> instance, Pointer<Void> allocator)
   destroyInstance;
 
+  final VulkanPhysicalIdReader? Function(Pointer<Void>)? _physicalIdReader;
+
   /// Lists the physical devices through a short-lived instance.
   LiteRtLmVulkanAdapters listAdapters() {
     final createInfo = calloc<_VkInstanceCreateInfo>();
     final instanceOut = calloc<Pointer<Void>>();
     final count = calloc<Uint32>();
+    final app = _physicalIdReader == null ? null : calloc<_VkApplicationInfo>();
     try {
+      if (app != null) {
+        app.ref.apiVersion = 1 << 22 | 1 << 12;
+        createInfo.ref.pApplicationInfo = app.cast();
+      }
       createInfo.ref.sType = _vkStructureTypeInstanceCreateInfo;
       final created = createInstance(createInfo.cast(), nullptr, instanceOut);
       if (created != _vkSuccess) {
@@ -180,6 +250,7 @@ final class LiteRtLmVulkanLoader {
         destroyInstance(instance, nullptr);
       }
     } finally {
+      if (app != null) calloc.free(app);
       calloc.free(count);
       calloc.free(instanceOut);
       calloc.free(createInfo);
@@ -209,6 +280,7 @@ final class LiteRtLmVulkanLoader {
         );
       }
       final devices = <LiteRtLmVulkanAdapter>[];
+      final readPhysicalId = _physicalIdReader?.call(instance);
       for (var index = 0; index < count.value; index++) {
         properties
             .asTypedList(_physicalDevicePropertiesBytes)
@@ -218,6 +290,9 @@ final class LiteRtLmVulkanLoader {
           LiteRtLmVulkanAdapter(
             name: _deviceName(properties + _deviceNameOffset),
             deviceType: (properties + _deviceTypeOffset).cast<Int32>().value,
+            physicalId: properties.cast<Uint32>().value >= (1 << 22 | 1 << 12)
+                ? readPhysicalId?.call(handles[index])
+                : null,
           ),
         );
       }
@@ -227,6 +302,46 @@ final class LiteRtLmVulkanLoader {
       calloc.free(handles);
     }
   }
+}
+
+VulkanPhysicalIdReader? _physicalIdLookup(
+  DynamicLibrary library,
+  Pointer<Void> instance,
+) {
+  final lookup = library
+      .lookupFunction<
+        _GetInstanceProcAddressNative,
+        Pointer<NativeFunction<_GetPhysicalDeviceProperties2Native>> Function(
+          Pointer<Void>,
+          Pointer<Char>,
+        )
+      >('vkGetInstanceProcAddr');
+  final address = using(
+    (arena) => lookup(
+      instance,
+      'vkGetPhysicalDeviceProperties2'.toNativeUtf8(allocator: arena).cast(),
+    ),
+  );
+  if (address == nullptr) return null;
+  final read = address
+      .asFunction<
+        void Function(Pointer<Void>, Pointer<_VkPhysicalDeviceProperties2>)
+      >();
+  return (device) => using((arena) {
+    final properties = arena<_VkPhysicalDeviceProperties2>();
+    final id = arena<_VkPhysicalDeviceIdProperties>();
+    properties.ref
+      ..sType = 1000059001
+      ..pNext = id.cast();
+    id.ref.sType = 1000071004;
+    read(device, properties);
+    final luid = id.ref.deviceLuidValid != 0;
+    final value = luid ? id.ref.deviceLuid : id.ref.deviceUuid;
+    final bytes = [for (var i = 0; i < (luid ? 8 : 16); i++) value[i]];
+    return bytes.any((byte) => byte != 0)
+        ? '${luid ? 'luid' : 'uuid'}:${base64Encode(bytes)}'
+        : null;
+  });
 }
 
 String _deviceName(Pointer<Uint8> name) {
