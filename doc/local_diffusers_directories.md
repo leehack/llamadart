@@ -112,7 +112,8 @@ SDXS.
 Use the canonical files from
 [Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
 The scenario verifies all six SHA-256 digests and compares public Dart RGB
-with direct C on CPU at 512×512 and Metal at 1024×1024. It writes evidence
+with direct C at 512×512 and two steps on CPU and at 1024×1024 and 20 steps on
+Metal. It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime

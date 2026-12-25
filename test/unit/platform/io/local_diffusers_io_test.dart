@@ -129,13 +129,67 @@ void main() {
         'up_blocks.1.attentions.0.transformer_blocks.1.attn2.to_k.weight': null,
       },
       'v-prediction marker': {'v_pred': <int>[]},
-      'EDM marker': {'edm_vpred.sigma_max': <int>[]},
+      'EDM max marker': {'edm_vpred.sigma_max': <int>[]},
+      'EDM min marker': {'edm_vpred.sigma_min': <int>[]},
+      'LCM conditioning projection': {
+        'time_embedding.cond_proj.weight': [320, 256],
+      },
+      'cross-attention width': {
+        'up_blocks.1.attentions.0.transformer_blocks.1.attn2.to_k.weight': [
+          640,
+          1280,
+        ],
+      },
+      'extra UNet stage': {
+        'up_blocks.3.resnets.0.conv2.weight': [1, 1, 1, 1],
+      },
+      'extra UNet transformer block': {
+        'down_blocks.1.attentions.0.transformer_blocks.2.attn2.to_k.weight': [
+          640,
+          2048,
+        ],
+      },
+      'missing residual block': {'up_blocks.2.resnets.2.conv2.weight': null},
     }.entries) {
       test('rejects ${layout.key}', () async {
         await writeSdxlDiffusersFixture(root, unet: layout.value);
         await expectLater(resolve(), refused<LlamaUnsupportedException>());
       });
     }
+
+    for (final tensor in [
+      'decoder.conv_in.weight',
+      'encoder.conv_in.weight',
+      'quant_conv.weight',
+      'post_quant_conv.weight',
+    ]) {
+      test('rejects the wrong SDXL VAE shape for $tensor', () async {
+        await writeSdxlDiffusersFixture(
+          root,
+          vae: {
+            tensor: [1, 1, 1, 1],
+          },
+        );
+        await expectLater(
+          resolve(),
+          refused<LlamaModelException>('SDXL Base VAE layout'),
+        );
+      });
+    }
+
+    test(
+      'rejects an index changed while validating the SDXL directory',
+      () async {
+        await writeSdxlDiffusersFixture(root);
+        final index = diffusersFile(root, diffusersIndex);
+        await expectLater(
+          resolve(
+            options: ModelLoadOptions(cancelToken: _IndexChangingToken(index)),
+          ),
+          refused<LlamaModelException>('index identity'),
+        );
+      },
+    );
 
     for (final index in <String, Object?>{
       '_class_name': 'StableDiffusionXLImg2ImgPipeline',
@@ -1104,4 +1158,20 @@ void main() {
     await Directory(p.join(root.path, 'text_encoder_2')).create();
     await expectLater(result.recheck(), refused<LlamaUnsupportedException>());
   });
+}
+
+final class _IndexChangingToken extends ModelDownloadCancelToken {
+  _IndexChangingToken(this.index);
+
+  final File index;
+  int _checks = 0;
+
+  @override
+  bool get isCancelled {
+    // The second cancellation check is after reading the pipeline index.
+    if (++_checks == 2) {
+      index.writeAsStringSync(' ', mode: FileMode.append);
+    }
+    return super.isCancelled;
+  }
 }

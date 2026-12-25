@@ -302,6 +302,36 @@ void main() {
     },
   );
 
+  test(
+    'SDXL release floor refuses a directory before hashing its manifest',
+    () async {
+      await writeSdxlDiffusersFixture(directory);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f';
+      final progress = <ModelDownloadProgress>[];
+      await expectLater(
+        ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(
+            directory.path,
+            sha256: {for (final path in diffusersSdxlFiles) path: '0' * 64},
+          ),
+          params: const ImageModelParams(device: ComputeDevice.cpu),
+          onProgress: progress.add,
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'native floor',
+            contains('v0.5.0-3'),
+          ),
+        ),
+      );
+      expect(progress, isEmpty);
+      expect(driver.starts, 0);
+    },
+  );
+
   group('SDXL Diffusers runtime', () {
     late ImageGenerationModel model;
 
@@ -414,20 +444,41 @@ void main() {
       },
     );
 
-    for (final diagnostic in [
-      "cannot load component from '<checkpoint file>'",
-      "Conditioner model tensor 'cond_stage_model.1.transformer.text_model.embeddings.token_embedding.weight' not in model metadata",
+    for (final (name, details) in [
+      (
+        'missing CLIP-G tensor',
+        "Conditioner model tensor 'cond_stage_model.1.transformer.text_model.embeddings.token_embedding.weight' not in model metadata --- residency.cpp:900",
+      ),
+      (
+        'wrong UNet shape',
+        "Diffusion model tensor 'model.diffusion_model.input_blocks.0.0.weight' has wrong shape in model metadata: got [3, 3, 4, 319], expected [3, 3, 4, 320] --- residency.cpp:930",
+      ),
+      ('generic native failure', ''),
     ]) {
-      test('translates the SDXL load diagnostic $diagnostic', () async {
-        driver.onStart = () => throw LlamaModelException(diagnostic);
+      test('keeps the native load reason for $name', () async {
+        final path = await directory.resolveSymbolicLinks();
+        final suffix = "line 46, column 17: cannot load component from '$path'";
+        runtime
+          ..loadDiagnostic = details.isEmpty ? suffix : '$details\n$suffix'
+          ..rejectLoad = true;
         await expectLater(
           load(model),
           throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'runtime guidance',
-              allOf(contains('could not load'), contains('v0.5.0-3')),
-            ),
+            isA<LlamaModelException>()
+                .having(
+                  (error) => error.details,
+                  'details',
+                  'files: checkpoint',
+                )
+                .having(
+                  (error) => error.message,
+                  'redacted native reason',
+                  allOf([
+                    contains("cannot load component from '<checkpoint file>'"),
+                    if (details.isNotEmpty) contains(details),
+                    isNot(contains(path)),
+                  ]),
+                ),
           ),
         );
       });

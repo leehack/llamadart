@@ -196,7 +196,8 @@ image-generation preset; no cause for that baseline output is asserted here.
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SDXS 512-DS,
 or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal. SD 1.x and
 SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
-SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
+SDXL Base requires v0.5.0-3 or later. The bundled v0.5.0-2 refuses SDXL
+directories until the pin moves. The runtime opens canonical unsharded
 Safetensors components in place.
 
 - `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
@@ -248,8 +249,10 @@ Root or required component symlinks, shard indexes, `.bin`-only or
 SDXL Refiner, Instruct-Pix2Pix, SSD-1B, Segmind-Vega, transformer pipelines,
 and EDM or v-prediction configurations are refused before native model load.
 Each CLIP token table must have 49,408 rows. Textual-inversion exports with
-added tokens are unsupported. SDXL Base exports must use the epsilon training
-schedule even when their headers contain no prediction marker.
+added tokens are unsupported. Some v-prediction exports, such as
+`noobai-XL-Vpred-1.0`, can be labelled `epsilon` with no tensor marker. The
+loader cannot detect those exports from the available metadata. They can pass
+preflight and produce incorrect images.
 Remote directories, Web, other native platforms, external components and
 LoRA adapters are unavailable. Editing, tiling, seamless textures, hires fix,
 and sampling previews are outside this text-to-image recipe.

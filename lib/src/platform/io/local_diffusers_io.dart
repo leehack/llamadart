@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import '../../core/exceptions.dart';
 import '../../core/image/image_generation_model.dart';
 import '../../core/image/image_model_classifier.dart';
@@ -55,9 +56,12 @@ enum _DiffusersPipeline { sd1x, sdxs, sdxl }
 typedef _FileIdentity = ({int size, DateTime modified, DateTime changed});
 
 /// Validates the files the native loader will open, without making a copy.
+///
+/// A known unsupported runtime can refuse SDXL before inspecting its weights.
 Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
   LocalDiffusersModel model, {
   required ModelLoadOptions options,
+  bool supportsSdxl = true,
   ModelDownloadProgressCallback? onProgress,
 }) async {
   void cancelled() {
@@ -90,7 +94,14 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     // Capture the index identity before reading the pipeline class.
     final indexIdentity = await _fileIdentity(root, diffusersIndexPath);
     final pipeline = await _readIndex(root, indexIdentity.size);
+    cancelled();
     final sdxl = pipeline == _DiffusersPipeline.sdxl;
+    if (sdxl && !supportsSdxl) {
+      throw LlamaUnsupportedException(
+        'SDXL Base local Diffusers directories require stable-diffusion-native '
+        '$stableDiffusionSdxlDiffusersRelease or later on macOS arm64 CPU or Metal.',
+      );
+    }
     final weightPaths = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
     final identities = await _inspectLayout(root, cancelled, weightPaths);
     if (identities[diffusersIndexPath] != indexIdentity) {
@@ -722,6 +733,15 @@ void _checkSdxlRecipe(
       2048,
     ],
   };
+  if (unet.keys.any(
+    (name) =>
+        name == 'time_embedding.cond_proj' ||
+        name.startsWith('time_embedding.cond_proj.'),
+  )) {
+    throw LlamaUnsupportedException(
+      'Diffusers does not support LCM conditioning projections in SDXL Base UNets.',
+    );
+  }
   final attention = unet.entries.where(
     (entry) => entry.key.endsWith('.attn2.to_k.weight'),
   );

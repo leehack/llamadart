@@ -159,6 +159,7 @@ Future<void> writeSdxlDiffusersFixture(
   Directory root, {
   Map<String, Object?> index = const {},
   Map<String, List<int>?> unet = const {},
+  Map<String, List<int>?> vae = const {},
   Map<String, List<int>?> text = const {},
   Map<String, List<int>?> text2 = const {},
 }) async {
@@ -218,6 +219,7 @@ Future<void> writeSdxlDiffusersFixture(
     'encoder.conv_in.weight': [128, 3, 3, 3],
     'quant_conv.weight': [8, 8, 1, 1],
     'post_quant_conv.weight': [4, 4, 1, 1],
+    ...vae,
   });
 
   Map<String, List<int>> encoder(int width, int layers) => {

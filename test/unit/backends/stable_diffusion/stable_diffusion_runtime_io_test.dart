@@ -171,6 +171,34 @@ void main() {
       expect(absent.supportsSamplingPreviewsV1(), isFalse);
     });
 
+    test('bundled SDXL Diffusers probe forwards release admission', () {
+      for (final (tag, missing, expected) in [
+        ('v0.5.0-2', null, false),
+        ('v0.5.0-3', 'sd_dart_upscale_v1', false),
+        ('v0.5.0-3', null, true),
+      ]) {
+        final api = BundledStableDiffusionApi(
+          resolveCalls: () => resolveFakeStableDiffusionExports(
+            (name) => name == missing
+                ? throw ArgumentError.value(name)
+                : Pointer.fromAddress(0x1000),
+            releaseTag: tag,
+          ),
+        );
+        expect(
+          api.supportsSdxlDiffusersV1(),
+          expected,
+          reason: '$tag / $missing',
+        );
+      }
+      expect(
+        BundledStableDiffusionApi(
+          resolveCalls: () => null,
+        ).supportsSdxlDiffusersV1(),
+        isFalse,
+      );
+    });
+
     test('bundled AYS probe needs the release floor and complete exports', () {
       for (final (tag, missing, expected) in [
         ('v0.5.0-1', null, true),

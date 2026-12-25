@@ -85,7 +85,7 @@ void main() {
           reason: '${compiled.stdout}${compiled.stderr}',
         );
         const prompt = 'A red fox in autumn leaves, natural light';
-        const steps = 2;
+        final steps = backend == 'metal' ? 20 : 2;
         const cfg = 7.0;
         final rawPath = '${destination.path}/sdxl-$backend-native.rgb';
         final reference = await Process.run(executable, [
@@ -151,6 +151,7 @@ void main() {
             'runtimeVersion': capabilities.runtimeVersion,
             'family': capabilities.modelVersion,
             'size': size,
+            'steps': steps,
             'loadMillis': load.elapsedMilliseconds,
             'generateMillis': generate.elapsedMilliseconds,
             'rgbSha256': dartHash,
