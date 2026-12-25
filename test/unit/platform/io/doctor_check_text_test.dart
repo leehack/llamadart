@@ -366,7 +366,7 @@ void main() {
       };
       final file = File('test/fixtures/doctor_devices_$os.json');
       final encoded = const JsonEncoder.withIndent('  ').convert(result);
-      expect('$encoded\n', file.readAsStringSync());
+      expect('$encoded\n', file.readAsStringSync().replaceAll('\r\n', '\n'));
     });
   }
 
