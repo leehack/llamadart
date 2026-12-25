@@ -281,40 +281,50 @@ void main() {
     );
   });
 
-  for (final (tag, supportsSdxl) in [('v0.5.0-2', false), ('v0.5.0-3', true)]) {
-    test('SDXL Diffusers manifest admission on $tag', () async {
-      await writeSdxlDiffusersFixture(directory);
-      driver
-        ..operatingSystemOverride = 'macos'
-        ..runtimeCommit = 'da52b0f'
-        ..sdxlReleaseTag = tag;
-      final progress = <ModelDownloadProgress>[];
-      await expectLater(
-        ImageGenerationEngine.load(
-          ImageGenerationModel.localDiffusersDirectory(
-            directory.path,
-            sha256: {for (final path in diffusersSdxlFiles) path: '0' * 64},
-          ),
-          params: const ImageModelParams(device: ComputeDevice.cpu),
-          onProgress: progress.add,
-        ),
-        throwsA(
-          supportsSdxl
-              ? isA<LlamaModelException>().having(
-                  (error) => error.message,
-                  'digest error',
-                  contains('SHA-256 mismatch'),
-                )
-              : isA<LlamaUnsupportedException>().having(
-                  (error) => error.message,
-                  'native floor',
-                  contains('v0.5.0-3'),
-                ),
-        ),
+  for (final platform in ['macos', 'linux', 'windows']) {
+    for (final (tag, supportsSdxl) in [
+      ('v0.5.0-2', false),
+      ('v0.5.0-3', true),
+    ]) {
+      test(
+        'SDXL Diffusers manifest admission on $platform with $tag',
+        () async {
+          await writeSdxlDiffusersFixture(directory);
+          driver
+            ..operatingSystemOverride = platform
+            ..isLinuxX64 = platform == 'linux'
+            ..isWindowsX64 = platform == 'windows'
+            ..runtimeCommit = 'da52b0f'
+            ..sdxlReleaseTag = tag;
+          final progress = <ModelDownloadProgress>[];
+          await expectLater(
+            ImageGenerationEngine.load(
+              ImageGenerationModel.localDiffusersDirectory(
+                directory.path,
+                sha256: {for (final path in diffusersSdxlFiles) path: '0' * 64},
+              ),
+              params: const ImageModelParams(device: ComputeDevice.cpu),
+              onProgress: progress.add,
+            ),
+            throwsA(
+              supportsSdxl
+                  ? isA<LlamaModelException>().having(
+                      (error) => error.message,
+                      'digest error',
+                      contains('SHA-256 mismatch'),
+                    )
+                  : isA<LlamaUnsupportedException>().having(
+                      (error) => error.message,
+                      'native floor',
+                      contains('v0.5.0-3'),
+                    ),
+            ),
+          );
+          expect(progress, supportsSdxl ? isNotEmpty : isEmpty);
+          expect(driver.starts, 0);
+        },
       );
-      expect(progress, supportsSdxl ? isNotEmpty : isEmpty);
-      expect(driver.starts, 0);
-    });
+    }
   }
 
   group('SD 2.x Diffusers runtime', () {
@@ -1008,24 +1018,29 @@ void main() {
       },
     );
 
-    test(
-      'checks host and native runtime availability before filesystem resolution',
-      () async {
-        final missing = ImageGenerationModel.localDiffusersDirectory(
-          'missing/private',
-        );
-        for (final (platform, intel, commit, api, diagnostic) in [
-          ('macos', true, 'da52b0f', true, 'macOS x64'),
-          ('macos', false, 'be48649', true, 'macOS arm64 CPU or Metal'),
-          ('macos', false, 'da52b0f', false, 'macOS arm64 CPU or Metal'),
-        ]) {
+    for (final (platform, intel, commit, api, diagnostic) in [
+      ('macos', true, 'da52b0f', true, 'macOS x64'),
+      ('macos', false, 'be48649', true, 'macOS arm64 CPU or Metal'),
+      ('macos', false, 'da52b0f', false, 'macOS arm64 CPU or Metal'),
+      ('linux', false, 'be48649', true, 'Linux x64 CPU or Vulkan'),
+      ('linux', false, 'da52b0f', false, 'Linux x64 CPU or Vulkan'),
+      ('windows', false, 'be48649', true, 'Windows x64 CPU or Vulkan'),
+      ('windows', false, 'da52b0f', false, 'Windows x64 CPU or Vulkan'),
+    ]) {
+      test(
+        '$diagnostic refuses runtime $commit (upscaler API: $api) before file access',
+        () async {
           driver
             ..operatingSystemOverride = platform
             ..macosX64 = intel
+            ..isLinuxX64 = platform == 'linux'
+            ..isWindowsX64 = platform == 'windows'
             ..runtimeCommit = commit
             ..hasUpscalerApi = api;
           await expectLater(
-            load(missing),
+            load(
+              ImageGenerationModel.localDiffusersDirectory('missing/private'),
+            ),
             throwsA(
               isA<LlamaUnsupportedException>().having(
                 (error) => error.message,
@@ -1034,10 +1049,10 @@ void main() {
               ),
             ),
           );
-        }
-        expect(driver.starts, 0);
-      },
-    );
+          expect(driver.starts, 0);
+        },
+      );
+    }
 
     test(
       'disposes a native session whose model family differs from its header',

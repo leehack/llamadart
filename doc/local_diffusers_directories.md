@@ -35,7 +35,20 @@ before filesystem inspection.
 
 The preflight totals the canonical weight files and excludes the index and ignored
 siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
-expansion using the same rules as individual files.
+expansion using the same rules as individual files. For the pinned SD 2.x F16 exports, a harmless 49.61 MiB accounting difference comes from the native runtime allocating the unused, missing 24th OpenCLIP layer in F32 (48.05 MiB) and widening some norms and biases to F32.
+
+The qualification scenarios compare the Dart estimate minus the native
+component totals against the measured margin for each fixture, within 1 MiB.
+
+| Fixture | Signed margin (MiB) |
+| --- | ---: |
+| SDXS 512-DS DreamShaper | +0.07 |
+| SD 1.5 | +0.13 |
+| SD-Turbo F16 | -49.61 |
+| SD 2.1 F16 | -49.61 |
+| Animagine XL 3.1 F16 | -7.50 |
+| SDXL Base 1.0 F32 | +0.32 |
+
 
 Dart checks the JSON index and the required scheduler config. The latter must
 describe a supported prediction type and the native scaled-linear beta schedule
@@ -98,7 +111,10 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
   --model-path "$sd_turbo"
 ```
 
-The scenario compares Dart RGB with direct C on CPU and the host GPU backend and writes
+On Vulkan the scenario also compares a one-step SD-Turbo image using the
+app's default flash attention and direct VAE convolution settings with
+direct C. The scenario compares Dart RGB with direct C on CPU and the host
+GPU backend and writes
 image and numeric evidence under `build/image-local-diffusers-sd2`. The
 two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
 checks image quality by visual inspection.
@@ -179,7 +195,10 @@ Use the canonical files from
 [Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
 The scenario verifies all six SHA-256 digests and compares public Dart RGB
 with direct C at 512×512 and two steps on CPU and at 1024×1024 and 20 steps on
-the host GPU backend. It writes evidence
+the host GPU backend. Set `LLAMADART_DIFFUSERS_SDXL_F32_DIR` to the
+[pinned canonical SDXL Base 1.0 F32 files](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/tree/462165984030d82259a11f4367a4eed129e94a7b)
+to also check F32 weight accounting in a one-step, 64×64 native run.
+It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime

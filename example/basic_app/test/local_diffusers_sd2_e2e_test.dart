@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:test/test.dart';
 
 import 'support/local_diffusers_reference.dart';
@@ -78,6 +79,7 @@ void main() {
     required int steps,
     required int cfg,
     required String prediction,
+    bool directVae = false,
   }) async {
     final raw = '$output/$name.rgb';
     final result = await runLocalDiffusersReference(executable, runtime!, [
@@ -90,8 +92,8 @@ void main() {
       '$size',
       '$size',
       prediction,
-    ]);
-    final log = '${result.stdout}${result.stderr}';
+    ], directVae: directVae);
+    final log = localDiffusersReferenceLog(result);
     await File('$output/$name.log').writeAsString(log);
     expect(result.exitCode, 0, reason: log);
     expect(result.stdout, contains('family=SD 2.x'));
@@ -110,11 +112,13 @@ void main() {
   for (final backend in ['cpu', localDiffusersGpu]) {
     if (requested != 'auto' && requested != backend) continue;
     final gpu = backend != 'cpu';
-    for (final (prediction, source, hashes, size, steps, cfg) in [
-      ('eps', epsilon, _epsilonHashes, 512, gpu ? 4 : 1, 1),
-      ('v', velocity, _velocityHashes, gpu ? 768 : 512, gpu ? 20 : 2, 7),
+    for (final (prediction, source, hashes, size, steps, cfg, defaults) in [
+      ('eps', epsilon, _epsilonHashes, 512, gpu ? 4 : 1, 1, false),
+      ('v', velocity, _velocityHashes, gpu ? 768 : 512, gpu ? 20 : 2, 7, false),
+      if (gpu && !Platform.isMacOS)
+        ('eps', epsilon, _epsilonHashes, 512, 1, 1, true),
     ]) {
-      final name = 'sd2-$prediction-$backend';
+      final name = 'sd2-$prediction-$backend${defaults ? '-defaults' : ''}';
       test('$name matches direct C', () async {
         final native = await reference(
           name: '$name-native',
@@ -124,6 +128,12 @@ void main() {
           steps: steps,
           cfg: cfg,
           prediction: prediction,
+          directVae: defaults,
+        );
+        final weightEvidence = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(source),
+          await File('$output/$name-native.log').readAsString(),
+          expectedMarginMiB: -49.61,
         );
         final load = Stopwatch()..start();
         final engine = await ImageGenerationEngine.load(
@@ -131,8 +141,8 @@ void main() {
           params: ImageModelParams(
             device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
             threads: 2,
-            flashAttention: false,
-            vaeDirectConvolution: false,
+            flashAttention: defaults ? null : false,
+            vaeDirectConvolution: defaults ? null : false,
           ),
         );
         load.stop();
@@ -169,6 +179,8 @@ void main() {
             'family': capabilities.modelVersion,
             'size': size,
             'steps': steps,
+            'appDefaultOptions': defaults,
+            'weightEstimate': weightEvidence,
             'loadMillis': load.elapsedMilliseconds,
             'generateMillis': generation.elapsedMilliseconds,
             'rgbSha256': rgb,
@@ -182,7 +194,7 @@ void main() {
         } finally {
           await engine.dispose();
         }
-        if ((!Platform.isMacOS || gpu) && prediction == 'eps') {
+        if (!defaults && (!Platform.isMacOS || gpu) && prediction == 'eps') {
           final control = File(gguf!);
           expect(
             (await sha256.bind(control.openRead()).single).toString(),

@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
@@ -47,9 +48,11 @@ static int run_reference(int argc, char** argv) {
     if (argc == 10) check(sd_opt_set_string(options, "prediction", argv[9]));
     check(sd_opt_set_int(options, "n_threads", 2));
     check(sd_opt_set_bool(options, "diffusion_flash_attn", false));
-    check(sd_opt_set_bool(options, "vae_conv_direct", false));
+    const char* direct_vae = getenv("LLAMADART_DIFFUSERS_REFERENCE_DIRECT_VAE");
+    const bool vae_conv_direct = direct_vae != NULL && strcmp(direct_vae, "1") == 0;
+    check(sd_opt_set_bool(options, "vae_conv_direct", vae_conv_direct));
     check(sd_opt_set_string(options, "flash_attn_mode", "off"));
-    check(sd_opt_set_string(options, "conv_direct_mode", "off"));
+    check(sd_opt_set_string(options, "conv_direct_mode", vae_conv_direct ? "off,vae=on" : "off"));
     check(sd_opt_set_bool(options, "eager_load", true));
     check(sd_opt_set_bool(options, "auto_fit", true));
     check(sd_opt_set_bool(options, "batched_cfg", false));

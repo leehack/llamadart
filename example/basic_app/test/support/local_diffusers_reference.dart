@@ -1,6 +1,11 @@
 import 'dart:io';
 
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
+import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
+import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
 import 'package:test/test.dart';
 
 String get localDiffusersGpu => Platform.isMacOS ? 'metal' : 'vulkan';
@@ -45,11 +50,112 @@ Future<String> compileLocalDiffusersReference(
 Future<ProcessResult> runLocalDiffusersReference(
   String executable,
   String runtime,
-  List<String> arguments,
-) => Process.run(
-  executable,
-  arguments,
-  environment: Platform.isWindows
-      ? {'PATH': '$runtime\\lib;${Platform.environment['PATH'] ?? ''}'}
-      : null,
-);
+  List<String> arguments, {
+  bool directVae = false,
+}) async {
+  final expected = Platform.environment['LLAMADART_DIFFUSERS_VULKAN_DEVICE'];
+  if (!Platform.isMacOS && arguments[1] == 'gpu' && expected != null) {
+    final status = probeStableDiffusionRuntime()..throwIfUnavailable();
+    final vulkan = status.devices
+        .where((device) => device.name.startsWith('Vulkan'))
+        .toList();
+    expect(vulkan, hasLength(1), reason: 'Expected one Vulkan GPU');
+    final device = vulkan.single;
+    expect(device.description, contains(expected));
+    print('Diffusers reference device: ${device.name} (${device.description})');
+    arguments = [arguments.first, device.name, ...arguments.skip(2)];
+  }
+  return Process.run(
+    executable,
+    arguments,
+    environment: {
+      'LLAMADART_DIFFUSERS_REFERENCE_DIRECT_VAE': directVae ? '1' : '0',
+      if (Platform.isWindows)
+        'PATH': '$runtime\\lib;${Platform.environment['PATH'] ?? ''}',
+    },
+  );
+}
+
+String localDiffusersReferenceLog(ProcessResult result) {
+  var log = '${result.stdout}${result.stderr}';
+  final env = Platform.environment;
+  for (final key in ['HOME', 'USERPROFILE']) {
+    final home = env[key];
+    if (home == null || home.length < 4) continue;
+    for (final path in {home, home.replaceAll(r'\', '/')}) {
+      log = log.replaceAll(
+        RegExp(RegExp.escape(path), caseSensitive: !Platform.isWindows),
+        '<home>',
+      );
+    }
+  }
+  for (final key in [
+    'USER',
+    'LOGNAME',
+    'USERNAME',
+    'GCE_PROJECT',
+    'GOOGLE_CLOUD_PROJECT',
+    'GCLOUD_PROJECT',
+  ]) {
+    final value = env[key];
+    if (value == null || value.isEmpty) continue;
+    log = log.replaceAll(
+      RegExp(
+        r'\b' + RegExp.escape(value) + r'\b',
+        caseSensitive: !Platform.isWindows,
+      ),
+      '<redacted>',
+    );
+  }
+  return log.replaceAll(
+    RegExp(r'\bprojects/[A-Za-z0-9_-]+'),
+    'projects/<redacted>',
+  );
+}
+
+int localDiffusersNativeWeightBytes(String log) {
+  final weights = RegExp(
+    r'(?:Diffusion model|Conditioner model|VAE) weights: ([0-9.]+) MiB',
+  ).allMatches(log);
+  expect(
+    weights,
+    hasLength(3),
+    reason: 'The direct-C log must report each loaded component.',
+  );
+  return weights.fold<int>(
+    0,
+    (total, match) => total + (double.parse(match[1]!) * (1 << 20)).round(),
+  );
+}
+
+Future<Map<String, num>> localDiffusersWeightEvidence(
+  LocalDiffusersModel model,
+  String nativeLog, {
+  required double expectedMarginMiB,
+}) async {
+  final resolved = await resolveLocalDiffusersDirectory(
+    model,
+    options: ModelLoadOptions.defaults,
+    supportsSdxl: true,
+  );
+  var estimated = resolved.weightBytes;
+  for (final MapEntry(key: role, value: file) in resolved.weightFiles.entries) {
+    estimated -= await imageModelF32ConvolutionSavedBytes(
+      (offset, length) =>
+          readStableDiffusionFileRange(file.path, offset, length),
+      fileBytes: file.size,
+      diffusersRole: role,
+    );
+  }
+  final native = localDiffusersNativeWeightBytes(nativeLog);
+  final margin = estimated - native;
+  final marginMiB = margin / (1 << 20);
+  expect(marginMiB, closeTo(expectedMarginMiB, 1));
+  return {
+    'estimatedWeightBytes': estimated,
+    'nativeWeightBytes': native,
+    'weightMarginBytes': margin,
+    'weightMarginMiB': marginMiB,
+    'expectedWeightMarginMiB': expectedMarginMiB,
+  };
+}

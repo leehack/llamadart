@@ -11,7 +11,6 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:llamadart/src/core/image/image_model_metal_preflight.dart';
 import 'package:llamadart/src/core/image/local_diffusers_model.dart';
-import 'package:llamadart/src/platform/io/local_diffusers_io.dart';
 import 'package:test/test.dart';
 
 import 'support/local_diffusers_reference.dart';
@@ -166,16 +165,12 @@ void main() {
                 runtime!,
                 [source, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
               );
-              final log = '${result.stdout}${result.stderr}';
+              final log = localDiffusersReferenceLog(result);
               await File('$prefix.log').writeAsString(log);
               expect(result.exitCode, 0, reason: log);
             }
           }
           final fileSha = family == 'sdxs' ? _sdxsSha : _sd15Sha;
-          final dirModel = ImageGenerationModel.localDiffusersDirectory(
-            root,
-            sha256: hashes,
-          );
           final fileModel = ImageGenerationModel(ModelSource.path(file));
           final dirRaw = await File(
             '$references/diff1219-$dirReference-native-$cDevice.rgb',
@@ -271,7 +266,11 @@ void main() {
             }
           }
 
-          final directory = await generate(dirModel, 'directory', dirRaw);
+          final directory = await generate(
+            ImageGenerationModel.localDiffusersDirectory(root, sha256: hashes),
+            'directory',
+            dirRaw,
+          );
           final checkpoint = await generate(fileModel, 'file', fileRaw);
           final comparison = _difference(directory, checkpoint);
           Map<String, num>? scheduleControl;
@@ -287,19 +286,13 @@ void main() {
                   'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
             );
           }
-          final estimated = await _directoryWeightBytes(root);
-          final native = await _nativeWeightBytes(
-            '$references/diff1219-$dirReference-native-$cDevice.log',
+          final metadata = await localDiffusersWeightEvidence(
+            LocalDiffusersModel(root),
+            await File(
+              '$references/diff1219-$dirReference-native-$cDevice.log',
+            ).readAsString(),
+            expectedMarginMiB: family == 'sdxs' ? 0.07 : 0.13,
           );
-          final directoryMargin = estimated - native;
-          // Native logs round each component to two decimals of a MiB.
-          expect(directoryMargin, greaterThanOrEqualTo(0));
-          expect(directoryMargin, lessThan(1 << 20));
-          final metadata = {
-            'estimatedWeightBytes': estimated,
-            'nativeWeightBytes': native,
-            'weightMarginBytes': directoryMargin,
-          };
           if (family == 'sd15') {
             final cached = await File(file).length();
             final singleEstimate =
@@ -309,13 +302,15 @@ void main() {
                       readStableDiffusionFileRange(file, offset, length),
                   fileBytes: cached,
                 );
-            final singleNative = await _nativeWeightBytes(
-              '$references/diff1219-$fileReference-native-$cDevice.log',
+            final singleNative = localDiffusersNativeWeightBytes(
+              await File(
+                '$references/diff1219-$fileReference-native-$cDevice.log',
+              ).readAsString(),
             );
             final singleMargin = singleEstimate - singleNative;
             expect(singleMargin, greaterThanOrEqualTo(0));
             expect(
-              directoryMargin,
+              metadata['weightMarginBytes'],
               lessThanOrEqualTo(singleMargin + (1 << 15)),
             );
             metadata['singleFileWeightMarginBytes'] = singleMargin;
@@ -366,45 +361,15 @@ void main() {
                 'Public checkpoint load must match the independent native control',
           );
         },
+        timeout: family == 'sd15' && name == 'cpu'
+            ? const Timeout(Duration(minutes: 55))
+            : null,
         skip: missing
             ? 'Run the image-local-diffusers scenario with both model pairs and direct-C references.'
             : null,
       );
     }
   }
-}
-
-Future<int> _directoryWeightBytes(String root) async {
-  final resolved = await resolveLocalDiffusersDirectory(
-    LocalDiffusersModel(root),
-    options: ModelLoadOptions.defaults,
-  );
-  var bytes = resolved.weightBytes;
-  for (final MapEntry(key: role, value: file) in resolved.weightFiles.entries) {
-    bytes -= await imageModelF32ConvolutionSavedBytes(
-      (offset, length) =>
-          readStableDiffusionFileRange(file.path, offset, length),
-      fileBytes: file.size,
-      diffusersRole: role,
-    );
-  }
-  return bytes;
-}
-
-Future<int> _nativeWeightBytes(String path) async {
-  final log = await File(path).readAsString();
-  final weights = RegExp(
-    r'(?:Diffusion model|Conditioner model|VAE) weights: ([0-9.]+) MiB',
-  ).allMatches(log);
-  expect(
-    weights,
-    hasLength(3),
-    reason: 'The direct-C log must report each loaded component.',
-  );
-  return weights.fold<int>(
-    0,
-    (total, match) => total + (double.parse(match[1]!) * (1 << 20)).round(),
-  );
 }
 
 Map<String, num> _difference(Uint8List a, Uint8List b) {

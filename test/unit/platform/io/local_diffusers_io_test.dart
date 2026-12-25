@@ -55,12 +55,20 @@ void main() {
           .toString(),
   };
 
+  void expectNativeWeightPaths(ResolvedLocalDiffusersDirectory directory) {
+    expect(
+      directory.weightFiles.values.map((weight) => weight.path),
+      everyElement(isNot(contains(Platform.isWindows ? '/' : r'\'))),
+    );
+  }
+
   test(
     'loads a non-ASCII model directory and returns native separators',
     () async {
       root = await root.rename(p.join(parent.path, '모델-café'));
       final result = await resolve();
       expect(result.path, await root.resolveSymbolicLinks());
+      expectNativeWeightPaths(result);
       expect(
         result.weightFiles.values.map((file) => file.path),
         unorderedEquals([
@@ -92,12 +100,7 @@ void main() {
       () async {
         final result = await resolve(path: '${parent.path}/model');
         expect(result.path, await root.resolveSymbolicLinks());
-        expect(
-          result.weightFiles.values,
-          everyElement(
-            predicate<ModelSource>((weight) => !weight.path!.contains('/')),
-          ),
-        );
+        expectNativeWeightPaths(result);
         await result.recheck();
       },
     );
