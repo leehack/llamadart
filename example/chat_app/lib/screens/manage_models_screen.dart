@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
@@ -826,6 +827,53 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     return 'Download failed. Please retry.';
   }
 
+  bool _downloadsToSharedStore(DownloadableModel model) {
+    final cache = _cacheStateByFile[model.filename];
+    return cache?.model.downloadsToSharedStore == true ||
+        cache?.multimodalProjector?.downloadsToSharedStore == true;
+  }
+
+  bool get _supportsSharedModelStore =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.linux ||
+          defaultTargetPlatform == TargetPlatform.windows);
+
+  String _sharedDownloadFailureMessage(DownloadableModel model, Object error) {
+    if (error is ModelCacheEntryInUseException) {
+      return 'Model files are currently in use by another app. Retry once the other operation finishes.';
+    }
+    final details = switch (error) {
+      FileSystemException() => '${error.message} ${error.osError ?? ''}',
+      LlamaModelException() => '${error.message} ${error.details ?? ''}',
+      _ => '',
+    }.toLowerCase();
+    final code = error is FileSystemException
+        ? error.osError?.errorCode
+        : int.tryParse(
+            RegExp(
+                  r'\b(?:errno|error code)\s*[:=]\s*(\d+)\b',
+                ).firstMatch(details)?.group(1) ??
+                '',
+          );
+    final windows = defaultTargetPlatform == TargetPlatform.windows;
+    if (code == (windows ? 112 : 28) ||
+        details.contains('enospc') ||
+        details.contains('no space left on device') ||
+        details.contains('not enough space')) {
+      return 'Not enough disk space to download ${model.name}. Free space and retry.';
+    }
+    if ((windows ? code == 5 : const {1, 13, 30}.contains(code)) ||
+        details.contains('eacces') ||
+        details.contains('eperm') ||
+        details.contains('erofs') ||
+        details.contains('permission denied') ||
+        details.contains('read-only file system') ||
+        details.contains('access is denied')) {
+      return 'Cannot write to the model directory (permission denied). Check folder permissions and retry.';
+    }
+    return _downloadFailureMessage(error);
+  }
+
   bool _includeProjectorFor(DownloadableModel model) {
     return model.supportsSpeechToTextFor(web: kIsWeb) ||
         model.supportsTextToSpeechFor(web: kIsWeb) ||
@@ -883,6 +931,10 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     DownloadableModel model,
     ModelDownloadTaskSnapshot snapshot,
   ) {
+    if (_supportsSharedModelStore &&
+        snapshot.stage == ModelDownloadTaskStage.failed) {
+      return;
+    }
     _updateDownloadUiState(
       model.filename,
       isDownloading: snapshot.isRunning,
@@ -1010,6 +1062,12 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
           content: Text(
             isCancel
                 ? 'Download paused: ${model.name}'
+                : _supportsSharedModelStore &&
+                      (_downloadsToSharedStore(model) ||
+                          error is FileSystemException ||
+                          error is LlamaModelException ||
+                          error is ModelCacheEntryInUseException)
+                ? _sharedDownloadFailureMessage(model, error)
                 : error is DioException
                 ? _downloadFailureMessage(error)
                 : snapshot?.errorMessage ?? _downloadFailureMessage(error),
@@ -1109,14 +1167,25 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     }
 
     final provider = context.read<ChatProvider>();
+    final cache = _cacheStateByFile[model.filename];
+    final shared =
+        cache?.model.sharedPath != null ||
+        cache?.multimodalProjector?.sharedPath != null;
     try {
       await _unloadSharedModel(provider, model);
       await _modelService.deleteModel(_modelsDir!, model);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not remove ${model.name}.')),
-      );
+      final message = switch (error) {
+        ModelCacheEntryInUseException() when shared =>
+          'Released ${model.name}, but its files are still in use by another app.',
+        FileSystemException() when shared =>
+          'Released ${model.name}, but the OS refused to delete its files.',
+        _ => 'Could not remove ${model.name}.',
+      };
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
     if (!mounted) return;
 
@@ -1138,11 +1207,18 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     ChatProvider provider,
     DownloadableModel model,
   ) async {
-    final sharedPath = _cacheStateByFile[model.filename]?.model.sharedPath;
-    if (sharedPath == null || provider.modelPath != sharedPath) return;
+    final cache = _cacheStateByFile[model.filename];
+    final modelPath = cache?.model.sharedPath;
+    final projectorPath = cache?.multimodalProjector?.sharedPath;
+    final matchesModel = modelPath != null && provider.modelPath == modelPath;
+    final matchesProjector =
+        projectorPath != null && provider.settings.mmprojPath == projectorPath;
+    if (!matchesModel && !matchesProjector) return;
     await provider.unloadModel();
-    if (provider.modelPath == sharedPath) {
+    if (matchesModel && provider.modelPath == modelPath) {
       provider.updateModelPath('');
+    }
+    if (matchesProjector && provider.settings.mmprojPath == projectorPath) {
       provider.updateMmprojPath('');
     }
   }
@@ -1399,7 +1475,10 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
 
     final source = model.multimodalProjectorSourceFor(web: kIsWeb);
     if (source != null) {
-      return _resolveAssetLoadReference(source);
+      return _cacheStateByFile[model.filename]
+              ?.multimodalProjector
+              ?.sharedPath ??
+          _resolveAssetLoadReference(source);
     }
 
     return model.supportsVisionFor(web: kIsWeb) ||

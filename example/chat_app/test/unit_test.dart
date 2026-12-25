@@ -100,18 +100,38 @@ void main() {
           preferredBackend: GpuBackend.cpu,
         );
 
-        for (final entry in <({bool model, bool projector, String error})>[
-          (
-            model: false,
-            projector: true,
-            error: 'model is incomplete or does not match',
-          ),
-          (
-            model: true,
-            projector: false,
-            error: 'multimodal projector is incomplete or does not match',
-          ),
-        ]) {
+        for (final entry
+            in <
+              ({
+                bool model,
+                bool projector,
+                String? sharedProjector,
+                String error,
+              })
+            >[
+              (
+                model: false,
+                projector: true,
+                sharedProjector: null,
+                error: 'model is incomplete or does not match',
+              ),
+              (
+                model: true,
+                projector: false,
+                sharedProjector: null,
+                error: 'multimodal projector is incomplete or does not match',
+              ),
+              (
+                model: true,
+                projector: true,
+                sharedProjector: p.join(
+                  modelsDir,
+                  'shared',
+                  projectorSource.filename,
+                ),
+                error: 'multimodal projector is incomplete or does not match',
+              ),
+            ]) {
           final engine = MockLlamaEngine();
           final modelService = _RecordingModelService(
             modelsDir: modelsDir,
@@ -125,6 +145,7 @@ void main() {
                 role: ModelAssetRole.multimodalProjector,
                 label: projectorSource.filename,
                 isAvailable: entry.projector,
+                sharedPath: entry.sharedProjector,
               ),
             ),
           );

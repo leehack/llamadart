@@ -1111,7 +1111,8 @@ class ChatProvider extends ChangeNotifier {
       }
     }
     if (usesManagedCatalogProjector &&
-        !(cacheState.multimodalProjector?.isAvailable ?? false)) {
+        (!(cacheState.multimodalProjector?.isAvailable ?? false) ||
+            cacheState.multimodalProjector?.sharedPath != null)) {
       throw LlamaModelException(
         'The cached ${catalogModel.name} multimodal projector is incomplete '
         'or does not match the pinned catalog artifact. Open Manage models, '
