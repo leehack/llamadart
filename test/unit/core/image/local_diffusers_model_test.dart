@@ -47,6 +47,41 @@ void main() {
     );
   });
 
+  test('accepts exact fp16 and mixed-variant identities', () {
+    for (final sdxl in [false, true]) {
+      for (final mixed in [false, true]) {
+        final supplied = {
+          for (final (i, name) in names.indexed)
+            (i < 2 || (mixed && i > 2)
+                    ? name
+                    : name.replaceFirst('.safetensors', '.fp16.safetensors')):
+                'B' * 64,
+          if (sdxl) 'text_encoder_2/model.fp16.safetensors': 'B' * 64,
+        };
+        expect(
+          LocalDiffusersModel('/missing/model', sha256: supplied).sha256,
+          supplied.map((key, value) => MapEntry(key, value.toLowerCase())),
+        );
+      }
+    }
+  });
+
+  test('rejects both variants of one component and unknown variants', () {
+    for (final key in [
+      'text_encoder/model.fp16.safetensors',
+      'text_encoder/model.bf16.safetensors',
+      'text_encoder_2/model.fp16.safetensors.index.json',
+    ]) {
+      expect(
+        () => LocalDiffusersModel(
+          '/missing/model',
+          sha256: {...manifest, key: 'a' * 64},
+        ),
+        throwsA(isA<LlamaArgumentException>()),
+      );
+    }
+  });
+
   test('rejects invalid local paths and identities without echoing input', () {
     final refusal = throwsA(
       isA<LlamaArgumentException>().having(

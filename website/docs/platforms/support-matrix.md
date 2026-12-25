@@ -86,7 +86,9 @@ support SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image on macOS arm64
 CPU and Metal with canonical unsharded Safetensors weights, the native beta
 schedule and 49,408 rows per CLIP token table. SD 2.x accepts epsilon or
 v-prediction. SDXL Base requires
-stable-diffusion-native v0.5.0-3 or later.
+stable-diffusion-native v0.5.0-3 or later. An unsharded `.fp16.safetensors`
+file can replace an absent canonical component on v0.5.0-4 or later. The
+bundled v0.5.0-3 refuses directories that require that fallback.
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
 Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.

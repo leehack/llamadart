@@ -196,7 +196,7 @@ image-generation preset; no cause for that baseline output is asserted here.
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SD 2.x,
 SDXS 512-DS or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal.
 SD 1.x, SD 2.x and SDXS require stable-diffusion-native v0.5.0-2 or later.
-SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
+SDXL Base requires v0.5.0-3 or later. The runtime opens unsharded
 Safetensors components in place.
 
 See [fixed-seed output changes](./image-generation#fixed-seed-output-changes)
@@ -211,6 +211,19 @@ when upgrading the native runtime.
 - `vae/diffusion_pytorch_model.safetensors`
 - `text_encoder/model.safetensors`
 - `text_encoder_2/model.safetensors` (SDXL Base)
+
+For each component, stable-diffusion-native v0.5.0-4 or later can use
+the corresponding `.fp16.safetensors` filename when the canonical
+directory entry is absent. For example, `unet/diffusion_pytorch_model.fp16.safetensors`
+can be used with a canonical VAE and text encoder. A broken canonical
+file or symlink is refused. The bundled v0.5.0-3 refuses directories
+that require the fp16 fallback.
+
+An unused canonical shard index may sit beside a selected unsharded
+fp16 component. Sharded-only components, fp16 shard indexes and root
+checkpoint shard indexes are refused. An unexpected second fp16 text
+encoder in an SD 1.x, SD 2.x or SDXS directory is refused when the runtime
+would load it.
 
 Hugging Face cache snapshots normally contain symlinks and are refused. Use
 `hf download <repo> --local-dir <directory>` to place regular files in a
@@ -241,16 +254,16 @@ Use the export's native dimensions. For example, request 768×768 for a
 
 Keep the directory and its contents unchanged from load through disposal.
 A small window remains between the final file recheck and native load.
-Supply the optional `sha256` map with all five canonical paths (six for SDXL
+Supply the optional `sha256` map with all five active relative paths (six for SDXL
 Base) as keys and trusted per-file digests as values. Header checks detect incompatible
 component layouts. With digests, the loader can also detect unintended files
 that share those layouts. `onProgress` reports verified bytes during hashing
 or reports one completion after header checks. Only `cancelToken` applies
-from `ModelLoadOptions`. The engine totals the canonical weight files for memory
+from `ModelLoadOptions`. The engine totals the active weight files for memory
 preflight and checks the loaded model family.
 
-Root or required component symlinks, shard indexes, `.bin`-only or
-`.fp16.safetensors`-only layouts, LCM, inpainting, SDXS-09, BK-SDM,
+Root or required component symlinks, `.bin`-only or `.bf16.safetensors`-only
+layouts, LCM, inpainting, SDXS-09, BK-SDM,
 SDXL Refiner, Instruct-Pix2Pix, SSD-1B, Segmind-Vega, transformer pipelines,
 and EDM configurations are refused before native model load. The same
 applies to UNets with `class_embedding.*` or `encoder_hid_proj.*` conditioning.
