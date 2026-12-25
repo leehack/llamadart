@@ -77,7 +77,7 @@ Future<void> main(List<String> arguments) async {
         runtime: runtime,
         probeDevices: devices,
         cancellation: signals.isEmpty ? null : interrupt,
-        onStart: devices && stderr.hasTerminal
+        onStart: devices && stdioType(stderr) == StdioType.terminal
             ? (runtime) => stderr.writeln(doctorCheckProgressLine(runtime))
             : null,
       );
