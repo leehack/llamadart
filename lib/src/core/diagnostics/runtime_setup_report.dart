@@ -53,7 +53,10 @@ final class LlamaRuntimeSetupReport {
   /// Normalized host OS, or `unknown`.
   final String operatingSystem;
 
-  /// Numeric OS version when safely recognizable, otherwise `unknown`.
+  /// Numeric OS version, including the Windows build number when available.
+  ///
+  /// On Linux this is the numeric kernel release. Unrecognized versions are
+  /// reported as `unknown`.
   final String operatingSystemVersion;
 
   /// ABI architecture (`arm64`, `x64`, `arm`, `ia32`, or `unknown`).
@@ -194,9 +197,23 @@ String normalizeSetupVersion(String value, {bool releaseTag = false}) {
   return match?.end == value.length ? value : 'unknown';
 }
 
-/// Retains numeric OS versions and known macOS version/build framing only.
+/// Retains only numeric components from recognized OS version strings.
 String normalizeSetupOsVersion(String value) {
   if (value.length > 1024) return 'unknown';
+  if (value.startsWith('Linux ')) {
+    final match = RegExp(
+      r'^Linux ([0-9]{1,6}(?:\.[0-9]{1,6}){1,3})(?:-\S+|\+\S*)? \S.*$',
+    ).firstMatch(value);
+    return match?.end == value.length ? match!.group(1)! : 'unknown';
+  }
+  if (value.startsWith('"')) {
+    final match = RegExp(
+      r'^"[^"\r\n\u2028\u2029]+" ([0-9]{1,6}\.[0-9]{1,6}) \(Build ([0-9]{1,6})\)$',
+    ).firstMatch(value);
+    return match?.end == value.length
+        ? '${match!.group(1)}.${match.group(2)}'
+        : 'unknown';
+  }
   final match = RegExp(
     r'^(?:Version )?([0-9]{1,6}\.[0-9]{1,6}(?:\.[0-9]{1,6})?)(?: \(Build [a-zA-Z0-9]{1,24}\))?$',
   ).firstMatch(value);
