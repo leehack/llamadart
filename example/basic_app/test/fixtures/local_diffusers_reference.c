@@ -13,14 +13,15 @@ static void check(sd_status_t status) {
 }
 
 int main(int argc, char** argv) {
-    if (argc != 7 && argc != 9) return 2;
-    const int width = argc == 9 ? atoi(argv[7]) : 512;
-    const int height = argc == 9 ? atoi(argv[8]) : 512;
+    if (argc != 7 && argc != 9 && argc != 10) return 2;
+    const int width = argc >= 9 ? atoi(argv[7]) : 512;
+    const int height = argc >= 9 ? atoi(argv[8]) : 512;
     if (width <= 0 || height <= 0) return 2;
     sd_set_log_callback(log_message, NULL, false);
     sd_ctx_opt_t* options = sd_ctx_opt_create();
     check(sd_opt_set_string(options, "model_path", argv[1]));
     check(sd_opt_set_string(options, "backend", argv[2]));
+    if (argc == 10) check(sd_opt_set_string(options, "prediction", argv[9]));
     check(sd_opt_set_int(options, "n_threads", 2));
     check(sd_opt_set_bool(options, "diffusion_flash_attn", false));
     check(sd_opt_set_bool(options, "vae_conv_direct", false));

@@ -1034,6 +1034,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Local Diffusers validation, runtime classification, aggregate memory accounting or native directory forwarding changes.',
   ),
   TestMatrixRow(
+    id: 'image-local-diffusers-sd2',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'SD 2.x epsilon and v-prediction local Diffusers on macOS arm64 CPU and Metal, five-file identity verification and direct-C RGB parity',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 --model-path <sd-turbo-directory>',
+    useWhen:
+        'SD 2.x directory validation, declared prediction, or native context option forwarding changes.',
+  ),
+  TestMatrixRow(
     id: 'image-local-diffusers-sdxl',
     tier: 'targeted',
     mode: 'local-only',

@@ -1,0 +1,267 @@
+@Tags(['local-only'])
+@Timeout(Duration(minutes: 20))
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
+import 'package:test/test.dart';
+
+const _prompt = 'A red fox in autumn leaves, natural light';
+const _epsilonHashes = {
+  'model_index.json':
+      '679fe7c2a03a419a046f4330bb2e32570d96e7a6da51b7df147d4a87bc7f775c',
+  'scheduler/scheduler_config.json':
+      '5599066c725fc2747a201fa3165ad7c8c3de3be629ce325451752e8f94c0d1ae',
+  'unet/diffusion_pytorch_model.safetensors':
+      '40ec400881e27d1376c7c95c5bd495f407b33756e80eb6365e301c33a07af6e5',
+  'vae/diffusion_pytorch_model.safetensors':
+      '3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a',
+  'text_encoder/model.safetensors':
+      'bc1827c465450322616f06dea41596eac7d493f4e95904dcb51f0fc745c4e13f',
+};
+const _velocityHashes = {
+  'model_index.json':
+      '14d34c52a8afbe01d22767226074ebb4367b59fe817cd7428e1d099125b7e34b',
+  'scheduler/scheduler_config.json':
+      '4cd9b9597ca64549df35016ca02bd3450ecbac70ccd8b0465b018be4ba54fe4b',
+  'unet/diffusion_pytorch_model.safetensors':
+      '8a3a4d7978884c5e4ef00b62641b1b544b257be2f6715d984188610ad6475ad2',
+  'vae/diffusion_pytorch_model.safetensors':
+      '3e4c08995484ee61270175e9e7a072b66a6e4eeb5f0c266667fe1f45b90daf9a',
+  'text_encoder/model.safetensors':
+      '681c555376658c81dc273f2d737a2aeb23ddb6d1d8e5b3a7064636d359a22668',
+};
+
+void main() {
+  final env = Platform.environment;
+  final epsilon = env['LLAMADART_DIFFUSERS_MODELS'];
+  final velocity = env['LLAMADART_DIFFUSERS_SD2_VPRED_DIR'];
+  final gguf = env['LLAMADART_DIFFUSERS_SD_TURBO_GGUF'];
+  final runtime = env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME'];
+  final output = env['LLAMADART_IMAGE_OUTPUT_DIR'];
+  final requested = env['LLAMADART_DIFFUSERS_BACKEND'] ?? 'auto';
+  final missing = [
+    epsilon,
+    velocity,
+    gguf,
+    runtime,
+    output,
+  ].any((value) => value == null || value.isEmpty);
+  final skip = missing
+      ? 'Run image-local-diffusers-sd2 with pinned files.'
+      : null;
+  late String executable;
+
+  setUpAll(() async {
+    expect(stableDiffusionHostTarget(), 'macos-arm64');
+    await Directory(output!).create(recursive: true);
+    final scratch = await Directory.systemTemp.createTemp('sd2-reference-');
+    addTearDown(() => scratch.delete(recursive: true));
+    executable = '${scratch.path}/local-diffusers-reference';
+    final compiled = await Process.run('clang', [
+      '-I$runtime/include',
+      'test/fixtures/local_diffusers_reference.c',
+      '-L$runtime/lib',
+      '-lstable-diffusion',
+      '-Wl,-rpath,$runtime/lib',
+      '-o',
+      executable,
+    ]);
+    expect(
+      compiled.exitCode,
+      0,
+      reason: '${compiled.stdout}${compiled.stderr}',
+    );
+  });
+
+  Future<Uint8List> reference({
+    required String name,
+    required String source,
+    required String backend,
+    required int size,
+    required int steps,
+    required int cfg,
+    required String prediction,
+  }) async {
+    final raw = '$output/$name.rgb';
+    final result = await Process.run(executable, [
+      source,
+      backend == 'metal' ? 'gpu' : 'cpu',
+      '$steps',
+      '$cfg',
+      _prompt,
+      raw,
+      '$size',
+      '$size',
+      prediction,
+    ]);
+    final log = '${result.stdout}${result.stderr}';
+    await File('$output/$name.log').writeAsString(log);
+    expect(result.exitCode, 0, reason: log);
+    expect(result.stdout, contains('family=SD 2.x'));
+    final pixels = await File(raw).readAsBytes();
+    expect(pixels, hasLength(size * size * 3));
+    expect(pixels.toSet().length, greaterThan(32), reason: '$name RGB range');
+    return pixels;
+  }
+
+  Future<void> receipt(String name, Map<String, Object?> values) async {
+    final json = jsonEncode(values);
+    print(json);
+    await File('$output/$name.json').writeAsString('$json\n');
+  }
+
+  for (final backend in ['cpu', 'metal']) {
+    if (requested != 'auto' && requested != backend) continue;
+    final metal = backend == 'metal';
+    for (final (prediction, source, hashes, size, steps, cfg) in [
+      ('eps', epsilon, _epsilonHashes, 512, metal ? 4 : 1, 1),
+      ('v', velocity, _velocityHashes, metal ? 768 : 512, metal ? 20 : 2, 7),
+    ]) {
+      final name = 'sd2-$prediction-$backend';
+      test('$name matches direct C', () async {
+        final native = await reference(
+          name: '$name-native',
+          source: source!,
+          backend: backend,
+          size: size,
+          steps: steps,
+          cfg: cfg,
+          prediction: prediction,
+        );
+        final load = Stopwatch()..start();
+        final engine = await ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(source, sha256: hashes),
+          params: ImageModelParams(
+            device: metal ? ComputeDevice.gpu : ComputeDevice.cpu,
+            threads: 2,
+            flashAttention: false,
+            vaeDirectConvolution: false,
+          ),
+        );
+        load.stop();
+        late Uint8List pixels;
+        try {
+          final capabilities = await engine.capabilities;
+          expect(capabilities.modelVersion, 'SD 2.x');
+          expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
+          expect(capabilities.backendName, metal ? startsWith('MTL') : 'CPU');
+          final generation = Stopwatch()..start();
+          final image = (await engine.generateImage(
+            ImageGenerationRequest(
+              prompt: _prompt,
+              width: size,
+              height: size,
+              steps: steps,
+              guidanceScale: cfg.toDouble(),
+              seed: 42,
+              sampler: ImageGenerationSampler.euler,
+              scheduler: ImageGenerationScheduler.discrete,
+            ),
+          )).images.single;
+          generation.stop();
+
+          pixels = image.pixels;
+          final (mae, maxDiff) = _difference(pixels, native);
+          final rgb = sha256.convert(image.pixels).toString();
+          final directC = sha256.convert(native).toString();
+          await File('$output/$name.png').writeAsBytes(image.toPng());
+          await receipt(name, {
+            'prediction': prediction,
+            'backend': capabilities.backendName,
+            'runtimeVersion': capabilities.runtimeVersion,
+            'family': capabilities.modelVersion,
+            'size': size,
+            'steps': steps,
+            'loadMillis': load.elapsedMilliseconds,
+            'generateMillis': generation.elapsedMilliseconds,
+            'rgbSha256': rgb,
+            'directCRgbSha256': directC,
+            'mae': mae,
+            'maxDiff': maxDiff,
+          });
+          expect((image.width, image.height, image.channels), (size, size, 3));
+          expect(rgb, directC);
+          expect((mae, maxDiff), (0.0, 0));
+        } finally {
+          await engine.dispose();
+        }
+        if (metal && prediction == 'eps') {
+          final control = File(gguf!);
+          expect(
+            (await sha256.bind(control.openRead()).single).toString(),
+            'd50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580',
+          );
+          final checkpoint = await reference(
+            name: '$name-gguf',
+            source: control.path,
+            backend: backend,
+            size: size,
+            steps: steps,
+            cfg: cfg,
+            prediction: prediction,
+          );
+          final (mae, maxDiff) = _difference(pixels, checkpoint);
+          await receipt('$name-gguf', {'mae': mae, 'maxDiff': maxDiff});
+          expect(mae, lessThan(8.0));
+        }
+        if (metal && prediction == 'v') {
+          final wrong = await reference(
+            name: '$name-wrong-prediction',
+            source: source,
+            backend: backend,
+            size: size,
+            steps: steps,
+            cfg: cfg,
+            prediction: 'eps',
+          );
+          final (mae, maxDiff) = _difference(pixels, wrong);
+          await receipt('$name-wrong-prediction', {
+            'mae': mae,
+            'maxDiff': maxDiff,
+          });
+          expect(mae, greaterThan(20));
+        }
+      }, skip: skip);
+    }
+  }
+
+  if (requested == 'auto') {
+    test('one-step SD 2.x epsilon CPU and Metal agree', () async {
+      final pixels = <Uint8List>[];
+      for (final backend in ['cpu', 'metal']) {
+        pixels.add(
+          await reference(
+            name: 'sd2-eps-$backend-one-step',
+            source: epsilon!,
+            backend: backend,
+            size: 512,
+            steps: 1,
+            cfg: 1,
+            prediction: 'eps',
+          ),
+        );
+      }
+      final (mae, maxDiff) = _difference(pixels.first, pixels.last);
+      await receipt('sd2-eps-one-step', {'mae': mae, 'maxDiff': maxDiff});
+      expect(mae, lessThan(1.0));
+    }, skip: skip);
+  }
+}
+
+(double, int) _difference(Uint8List first, Uint8List second) {
+  expect(first, hasLength(second.length));
+  var sum = 0;
+  var max = 0;
+  for (var i = 0; i < first.length; i++) {
+    final difference = (first[i] - second[i]).abs();
+    sum += difference;
+    if (difference > max) max = difference;
+  }
+  return (sum / first.length, max);
+}

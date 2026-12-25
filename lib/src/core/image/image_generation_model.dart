@@ -121,7 +121,8 @@ class ImageGenerationModel {
     required String cacheDirectory,
   }) = LocalImageSetModel;
 
-  /// A local Diffusers directory for SD 1.x, SDXS 512-DS or SDXL Base text to image.
+  /// A text-to-image Diffusers directory for SD 1.x, SD 2.x, SDXS 512-DS
+  /// or SDXL Base.
   ///
   /// Requires macOS arm64 with CPU or Metal and the qualified native runtime.
   /// SDXL Base uses `StableDiffusionXLPipeline` and requires
@@ -140,9 +141,11 @@ class ImageGenerationModel {
   /// by their exact relative paths above, using 64 hexadecimal digits per
   /// SHA-256 digest. Without it, headers are checked but a mix of same-layout
   /// weights may be undetectable.
-  /// The scheduler config must describe the runtime's epsilon training
-  /// schedule. The request selects the sampler. The runtime uses its built-in
-  /// tokenizer and requires 49,408 rows per CLIP token table.
+  /// The scheduler config must match the native scaled-linear training
+  /// schedule. SD 2.x accepts epsilon or v-prediction as declared by the
+  /// export. Other families require epsilon. Use the export's native image
+  /// size, such as 768×768 for 768-pixel SD 2.x exports. The request selects
+  /// the sampler. The built-in tokenizer requires 49,408 rows per CLIP table.
   ///
   /// The directory is used in place. Keep its contents and layout immutable
   /// from the start of loading until the engine is disposed. Construction

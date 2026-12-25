@@ -62,6 +62,22 @@ void main() {
     });
   });
 
+  for (final prediction in ['eps', 'v']) {
+    test('writes $prediction prediction to context options', () {
+      final options = RecordingStableDiffusionOptions();
+      applyStableDiffusionContextParams(
+        options,
+        ImageGenerationSessionConfig(
+          files: const {},
+          backend: null,
+          threads: 0,
+          prediction: prediction,
+        ),
+      );
+      expect(options.values['prediction'], prediction);
+    });
+  }
+
   test('leaves the unconfigured context options at native defaults', () {
     final options = RecordingStableDiffusionOptions();
     applyStableDiffusionContextParams(
