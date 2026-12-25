@@ -58,7 +58,7 @@ overflow. Dart's explicit tiling request remains outside this recipe.
 For F16 Animagine XL 3.1 the preflight is about 8.58 GiB with its working
 memory allowance. The canonical F32 SDXL Base 1.0 files estimate about
 15.69 GiB. Metal's working-set limit is typically smaller than host memory.
-The native repin enables the Metal streaming preflight for v0.5.0-3 with
+The v0.5.0-3 runtime can stream weights from disk on Metal with
 `autoFit: true` and the VAE and text encoders left on Metal.
 
 ## Model and runtime provenance
@@ -117,8 +117,8 @@ Metal. It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
-root containing `lib` and `include`. To qualify a local pre-release library
-before the Dart pin moves, use the pinned VM package:test launcher with
+root containing `lib` and `include`. To qualify a local pre-release library,
+use the pinned VM package:test launcher with
 a prepared native-assets map. Point `package:llamadart/stable_diffusion` to
 the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-3` for
 the test-only release probe. The direct-C reference links against the

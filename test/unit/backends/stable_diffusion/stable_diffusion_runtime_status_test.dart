@@ -4,6 +4,26 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime
 import 'package:llamadart/src/core/exceptions.dart';
 
 void main() {
+  test('Apple Metal disk streaming requires the owner release floor', () {
+    for (final (tag, supported) in [
+      ('unknown', false),
+      ('v0.5.0', false),
+      ('v0.5.0-01', false),
+      ('v0.5.0-999999999999999999999', false),
+      ('v0.5.0-1', true),
+      ('v0.5.0-2', true),
+      ('v0.5.0-3', true),
+      ('v0.5.0-10', true),
+      ('v0.5.1', true),
+    ]) {
+      expect(
+        stableDiffusionMayStreamWeightsFromDisk(tag),
+        supported,
+        reason: tag,
+      );
+    }
+  });
+
   test(
     'image backend policy retains registry order, WebGPU and the Intel Mac default',
     () {

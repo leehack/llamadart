@@ -6,6 +6,40 @@ const stableDiffusionUpscalerRelease = 'v0.5.0-2';
 /// The first owner release that loads canonical SDXL Base directories.
 const stableDiffusionSdxlDiffusersRelease = 'v0.5.0-3';
 
+/// Whether the owner release carries the Apple Metal disk-streaming fallback.
+bool stableDiffusionMayStreamWeightsFromDisk(String releaseTag) =>
+    stableDiffusionReleaseAtLeast(releaseTag, 'v0.5.0-1');
+
+final RegExp _releaseTagPattern = RegExp(
+  r'^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([1-9][0-9]*))?$',
+);
+
+/// Whether stable-diffusion-native release [tag] is [floor] or later; `false`
+/// when either is not a `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-N` tag.
+bool stableDiffusionReleaseAtLeast(String tag, String floor) {
+  List<int>? parse(String value) {
+    final match = _releaseTagPattern.firstMatch(value);
+    if (match == null) return null;
+    final numbers = <int>[];
+    for (var i = 1; i <= 4; i++) {
+      final digits = match.group(i) ?? '0';
+      final number = int.tryParse(digits);
+      // Dart on the Web can round an oversized integer instead of rejecting it.
+      if (number == null || number.toString() != digits) return null;
+      numbers.add(number);
+    }
+    return numbers;
+  }
+
+  final release = parse(tag);
+  final minimum = parse(floor);
+  if (release == null || minimum == null) return false;
+  for (var i = 0; i < release.length; i++) {
+    if (release[i] != minimum[i]) return release[i] > minimum[i];
+  }
+  return true;
+}
+
 /// Refusal when the runtime lacks the complete upscaler API.
 LlamaUnsupportedException
 stableDiffusionUpscalerUnsupported() => LlamaUnsupportedException(

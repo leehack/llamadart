@@ -196,9 +196,13 @@ image-generation preset; no cause for that baseline output is asserted here.
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SDXS 512-DS,
 or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal. SD 1.x and
 SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
-SDXL Base requires v0.5.0-3 or later. The bundled v0.5.0-2 refuses SDXL
-directories until the pin moves. The runtime opens canonical unsharded
+SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
 Safetensors components in place.
+
+Starting in v0.5.0-3, single-file SDXL checkpoints with OpenCLIP projection
+weights produce different images for the same seed. Reconvert older SDXL
+GGUF files that stored those weights under the canonical tensor name from
+the original checkpoint.
 
 - `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
   CLIP text encoder, and compatible VAE. SDXL Base declares

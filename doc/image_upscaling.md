@@ -68,10 +68,10 @@ crc_model.write_bytes(data)
 PY
 ```
 
-From the llamadart checkout, let the hook download and verify the published
-runtime. Put the reference executable next to the same extracted dylib so
-its `@rpath` resolves to the published library. Set `upscale_model` to the
-verified model path.
+From a llamadart checkout pinned to the v0.5.0-2 qualification baseline,
+let the hook download and verify the published runtime. Put the reference
+executable next to the extracted dylib so its `@rpath` resolves to the
+published library. Set `upscale_model` to the verified model path.
 
 ```bash
 TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
