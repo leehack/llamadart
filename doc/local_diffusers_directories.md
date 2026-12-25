@@ -79,8 +79,8 @@ because the native directory route does not use those conditioning weights.
 ## Unsharded fp16 variants
 
 Stable-diffusion-native v0.5.0-4 or later is required when a component
-uses a `.fp16.safetensors` filename. The bundled v0.5.0-3 reports the
-minimum release before inspecting weight headers or hashing any files.
+uses a `.fp16.safetensors` filename. Older runtimes report the minimum
+release before inspecting weight headers or hashing any files.
 
 Each component selects its canonical `.safetensors` file first. Only an
 absent canonical directory entry enables the `.fp16.safetensors` fallback.
@@ -98,7 +98,7 @@ directories with a second text encoder are refused on all runtime versions,
 including when the directory contains only `text_encoder_2/model.fp16.safetensors`
 for that component.
 
-After the bundled pin moves, run the qualification scenario with a trusted
+Run the qualification scenario with a trusted
 JSON digest map for all active files and the extracted version-matched
 native runtime. Use recipe `sd15`, `sdxs`, `sd2` (SD 2.1 v-prediction)
 or `sdxl`. An isolated `TMPDIR` keeps the run separate from other tests.
@@ -121,6 +121,10 @@ The default margins use the fixtures listed above (Animagine XL for `sdxl`).
 For other pinned exports, set `LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB`
 to the independently measured signed margin. Use separate digest manifests
 for every weight combination.
+
+Set `LLAMADART_DIFFUSERS_FP16_CANONICAL` to a directory with identical
+weights at canonical filenames to check exact Dart RGB parity against it.
+The test derives its digest keys from the supplied manifest.
 
 ## SD 2.x layout
 

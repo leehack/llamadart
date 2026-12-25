@@ -1928,8 +1928,9 @@ It requires stable-diffusion-native v0.5.0-3 or later.
 Dart RGB and signed weight margins with direct C for fp16 and mixed layouts.
 It runs on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan. Desktop
 qualification on Linux and Windows is pending. It requires
-stable-diffusion-native v0.5.0-4 or later. The bundled v0.5.0-3 refuses
-directories that require the fp16 fallback.
+stable-diffusion-native v0.5.0-4 or later. Set
+`LLAMADART_DIFFUSERS_FP16_CANONICAL` to compare the same weights at
+canonical filenames through Dart.
 
 ### Bounded image editing
 

@@ -86,8 +86,7 @@ admit SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image with
 unsharded Safetensors weights, the native beta schedule and 49,408 rows per
 CLIP token table. SD 2.x accepts epsilon or v-prediction. SDXL Base requires
 stable-diffusion-native v0.5.0-3 or later. On v0.5.0-4 or later, each absent
-canonical component can use its unsharded `.fp16.safetensors` file. The
-bundled v0.5.0-3 refuses that fallback.
+canonical component can use its unsharded `.fp16.safetensors` file.
 
 | Host | Backends | Real-model qualification |
 | --- | --- | --- |
@@ -451,7 +450,7 @@ across both automatic-selection lifetimes.
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-3` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
-| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-3`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
+| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-4`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
 Web bridge assets `v0.1.90+` support repeated fetch-backed GGUF loads on a

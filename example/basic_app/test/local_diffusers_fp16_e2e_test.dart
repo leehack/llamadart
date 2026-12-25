@@ -18,6 +18,7 @@ import 'support/local_diffusers_reference.dart';
 void main() {
   final env = Platform.environment;
   final root = env['LLAMADART_DIFFUSERS_MODELS'];
+  final canonical = env['LLAMADART_DIFFUSERS_FP16_CANONICAL'];
   final runtime = env['LLAMADART_DIFFUSERS_NATIVE_RUNTIME'];
   final output = env['LLAMADART_IMAGE_OUTPUT_DIR'];
   final recipe = env['LLAMADART_DIFFUSERS_FP16_RECIPE'];
@@ -128,42 +129,66 @@ void main() {
           const prompt = 'A red fox in autumn leaves, natural light';
           final name = '$recipe-$backend-fa${defaultFlash ? 1 : 0}-$identity';
           final relative = '$output/$name';
-          final engine = await ImageGenerationEngine.load(
-            ImageGenerationModel.localDiffusersDirectory(root!, sha256: hashes),
-            params: ImageModelParams(
-              device: device,
-              threads: 2,
-              flashAttention: defaultFlash ? null : false,
-              vaeDirectConvolution: false,
-            ),
+          final params = ImageModelParams(
+            device: device,
+            threads: 2,
+            flashAttention: defaultFlash ? null : false,
+            vaeDirectConvolution: false,
           );
-          late ImageGenerationCapabilities capabilities;
-          late List<int> pixels;
-          try {
-            capabilities = await engine.capabilities;
-            expect(capabilities.modelVersion, families[recipe]);
-            expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-            expect(capabilities.backendName, localDiffusersDeviceName(backend));
-            final image = (await engine.generateImage(
-              ImageGenerationRequest(
-                prompt: prompt,
-                width: size,
-                height: size,
-                steps: steps,
-                guidanceScale: cfg,
-                seed: 42,
-                sampler: ImageGenerationSampler.euler,
-                scheduler: ImageGenerationScheduler.discrete,
+          final request = ImageGenerationRequest(
+            prompt: prompt,
+            width: size,
+            height: size,
+            steps: steps,
+            guidanceScale: cfg,
+            seed: 42,
+            sampler: ImageGenerationSampler.euler,
+            scheduler: ImageGenerationScheduler.discrete,
+          );
+
+          Future<(GeneratedImage, ImageGenerationCapabilities)> generate(
+            String directory,
+            Map<String, String> digests,
+          ) async {
+            final engine = await ImageGenerationEngine.load(
+              ImageGenerationModel.localDiffusersDirectory(
+                directory,
+                sha256: digests,
               ),
-            )).images.single;
-            expect(
-              (image.width, image.height, image.channels),
-              (size, size, 3),
+              params: params,
             );
-            pixels = image.pixels;
-            await File('$relative.png').writeAsBytes(image.toPng());
-          } finally {
-            await engine.dispose();
+            try {
+              final capabilities = await engine.capabilities;
+              expect(capabilities.modelVersion, families[recipe]);
+              expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
+              expect(
+                capabilities.backendName,
+                localDiffusersDeviceName(backend),
+              );
+              final image = (await engine.generateImage(request)).images.single;
+              expect(
+                (image.width, image.height, image.channels),
+                (size, size, 3),
+              );
+              return (image, capabilities);
+            } finally {
+              await engine.dispose();
+            }
+          }
+
+          final (image, capabilities) = await generate(root!, hashes);
+          final pixels = image.pixels;
+          await File('$relative.png').writeAsBytes(image.toPng());
+          String? canonicalRgb;
+          if (canonical != null) {
+            final (control, _) = await generate(canonical, {
+              for (final MapEntry(key: name, value: digest) in hashes.entries)
+                name.replaceFirst(
+                  RegExp(r'\.fp16\.safetensors$'),
+                  '.safetensors',
+                ): digest,
+            });
+            canonicalRgb = sha256.convert(control.pixels).toString();
           }
 
           final raw = '$relative-native.rgb';
@@ -235,6 +260,7 @@ void main() {
             'modelSha256': hashes,
             'rgbSha256': rgb,
             'directCRgbSha256': cRgb,
+            'canonicalRgbSha256': ?canonicalRgb,
             'mae': mae,
             'maxDiff': maxDiff,
             'std': std,
@@ -243,6 +269,7 @@ void main() {
           });
           await File('$relative.json').writeAsString('$receipt\n');
           expect(rgb, cRgb);
+          if (canonicalRgb != null) expect(rgb, canonicalRgb);
           expect((mae, maxDiff), (0.0, 0));
           expect(pixels.toSet().length, greaterThan(32));
           if (metal && (sd2 || sdxl)) {

@@ -137,8 +137,8 @@ class ImageGenerationModel {
   /// `text_encoder_2/model.safetensors`. A component with no canonical
   /// directory entry can use the corresponding `.fp16.safetensors` file,
   /// including alongside canonical files in other components. This requires
-  /// stable-diffusion-native v0.5.0-4 or later. The bundled v0.5.0-3 refuses
-  /// directories that need the fallback. When the fallback is selected, an
+  /// stable-diffusion-native v0.5.0-4 or later. Older runtimes refuse directories
+  /// that need the fallback. When the fallback is selected, an
   /// unused canonical shard index in that component is allowed. Sharded
   /// weights, other variant-only layouts and remote sources are refused.
   /// The root, component directories and active files must be symlink-free.
