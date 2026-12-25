@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/hook/native_bundle_config.dart';
 import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
@@ -428,6 +429,14 @@ void main() {
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     expect(stableDiffusionReleaseTag, manifest['tag']);
+    if (stableDiffusionMayStreamWeightsFromDisk(stableDiffusionReleaseTag)) {
+      final upstream = manifest['upstream'] as Map<String, dynamic>;
+      expect(
+        upstream['patches'],
+        contains('auto_fit_disk_fallback.patch'),
+        reason: 'The Apple Metal memory preflight relies on disk streaming.',
+      );
+    }
     final artifacts = (manifest['artifacts'] as List)
         .cast<Map<String, dynamic>>();
     final runtimes = {

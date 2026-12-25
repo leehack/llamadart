@@ -180,6 +180,20 @@ companion's XCFramework does. See
 for the File Timestamp reasons (`C617.1`, `3B52.1`) an app declares itself
 when its `stable_diffusion.framework` has no manifest.
 
+### Fixed-seed output changes
+
+These changes in stable-diffusion-native v0.5.0-3 apply on all native platforms.
+
+- The timestep clamp can change the discrete scheduler's output at certain
+  step counts for models using CompVis sigma tables. SD 1.5 matched at 8 steps
+  and shifted by at most two levels per 8-bit channel at 20 and 22 steps in
+  qualification.
+- The OpenCLIP projection fix changes fixed-seed output for single-file SDXL
+  checkpoints that use those projection weights. On Metal the tested image
+  changed by a maximum of 253 and a mean of 21.6 levels per 8-bit channel.
+  Reconvert older SDXL GGUF files that stored OpenCLIP projection weights under
+  the canonical tensor name from the original checkpoint.
+
 ## Get a model
 
 ### Weight formats and layouts

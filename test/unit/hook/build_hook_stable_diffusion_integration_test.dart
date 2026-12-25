@@ -985,6 +985,10 @@ dependencies:
       _publishedStableDiffusionAppleArtifact(rebuild),
     for (final tag in ['v0.4.0', 'v0.4.0-1'])
       (tag, '3a9d99a0f818c1511c62b585d3170c41c68f35756143979fe29f4a476bece3ce'),
+    (
+      'v0.5.0-2',
+      '4a319c0aa4c23fbd69b8dac189d8bd6e43137d662bc990cfe37974b32e1b233d',
+    ),
   ]) {
     test('rejects a locked companion pinning the published $tag '
         'XCFramework', () async {
