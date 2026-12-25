@@ -36,7 +36,11 @@ final class StoreLock {
   }
 
   /// Runs [action] while holding the lock, waiting for any other holder.
-  Future<T> run<T>(Future<T> Function() action) async {
+  /// [checkCancelled] may throw while waiting for another process.
+  Future<T> run<T>(
+    Future<T> Function() action, {
+    void Function()? checkCancelled,
+  }) async {
     final previous = _tails[path];
     final done = Completer<void>();
     _tails[path] = done.future;
@@ -44,8 +48,13 @@ final class StoreLock {
       await previous;
       final file = await File(path).open(mode: FileMode.append);
       try {
-        await file.lock(FileLock.blockingExclusive);
+        if (checkCancelled == null) {
+          await file.lock(FileLock.blockingExclusive);
+        } else {
+          await _lockCancellably(file, checkCancelled);
+        }
         try {
+          checkCancelled?.call();
           return await action();
         } finally {
           // Windows may release a closed handle's lock late; unlocking first
@@ -60,6 +69,31 @@ final class StoreLock {
         _tails.remove(path);
       }
       done.complete();
+    }
+  }
+
+  static Future<void> _lockCancellably(
+    RandomAccessFile file,
+    void Function() checkCancelled,
+  ) async {
+    while (true) {
+      checkCancelled();
+      try {
+        await file.lock(FileLock.exclusive);
+        return;
+      } on FileSystemException catch (error) {
+        final code = error.osError?.errorCode;
+        // LockFileEx reports ERROR_LOCK_VIOLATION. fcntl reports EACCES or
+        // EAGAIN, whose value differs between Darwin and Linux.
+        final busy = Platform.isWindows
+            ? code == 33
+            : code == 13 ||
+                  code == (Platform.isMacOS || Platform.isIOS ? 35 : 11);
+        if (!busy) {
+          rethrow;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
     }
   }
 }

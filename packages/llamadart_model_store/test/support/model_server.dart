@@ -57,6 +57,9 @@ final class ModelServer {
     await request.response.close();
   }
 
+  /// Changes the bytes served for [path].
+  void replace(String path, List<int> bytes) => _files[path] = bytes;
+
   /// Stops the server.
   Future<void> close() => _server.close(force: true);
 }
