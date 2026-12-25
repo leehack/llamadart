@@ -209,7 +209,7 @@ model formats; leave `ModelSource.format` unset for image files.
 | Safetensors file (`.safetensors`) | Direct loading; automatic role detection from tensor names and shapes | Complete SD-Turbo F16 and existing SDXL-Lightning/VAE/TAESD recipes; see the bounded checks below |
 | PyTorch checkpoint (`.ckpt`, `.pth`, `.pt`) | Explicit role required; forwarded to the native loader | Selected complete SD-Turbo tensor-only ZIP/nested ZIP/legacy checkpoints pass on macOS CPU; arbitrary layouts remain unqualified ([#1218](https://github.com/leehack/llamadart/issues/1218)) |
 | Separate component files | Each file resolves independently and gets a role; GGUF and Safetensors can be mixed | Supply the matching diffusion weights, encoders and decoder from the [preset index](../examples/basic-app#image-generation-presets) |
-| Local Diffusers component directory | `ImageGenerationModel.localDiffusersDirectory` | SD 1.x, SD 2.x (epsilon or v-prediction), SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal using unsharded Safetensors weights. SDXL Base requires native v0.5.0-3 or later. Missing canonical components can use unsharded `.fp16.safetensors` with v0.5.0-4 or later. The bundled v0.5.0-3 refuses directories that require this fallback. See [local Diffusers directories](./image-generation-advanced#local-diffusers-directories). |
+| Local Diffusers component directory | `ImageGenerationModel.localDiffusersDirectory` | SD 1.x, SD 2.x (epsilon or v-prediction), SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal using unsharded Safetensors weights. SDXL Base requires native v0.5.0-3 or later. Missing canonical components can use unsharded `.fp16.safetensors` with v0.5.0-4 or later. Older runtimes refuse directories that require this fallback. See [local Diffusers directories](./image-generation-advanced#local-diffusers-directories). |
 | Complete Safetensors checkpoint index and shards | Opt in with `ImageGenerationModel.localSafetensorsSet` | Bounded SD-Turbo F16/F32 tensor recipe, macOS CPU, owned verified cache and whole-set accounting; no automatic remote shard fetch. See [local checkpoint sets](./image-generation-advanced#local-checkpoint-sets) |
 
 GGUF magic bytes and Safetensors headers drive role detection, not their
@@ -254,7 +254,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0-3` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-4` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure

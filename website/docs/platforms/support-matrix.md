@@ -87,8 +87,8 @@ CPU and Metal with canonical unsharded Safetensors weights, the native beta
 schedule and 49,408 rows per CLIP token table. SD 2.x accepts epsilon or
 v-prediction. SDXL Base requires
 stable-diffusion-native v0.5.0-3 or later. An unsharded `.fp16.safetensors`
-file can replace an absent canonical component on v0.5.0-4 or later. The
-bundled v0.5.0-3 refuses directories that require that fallback.
+file can replace an absent canonical component on v0.5.0-4 or later. Older
+runtimes refuse directories that require that fallback.
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
 Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.
@@ -445,7 +445,7 @@ across both automatic-selection lifetimes.
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-3` |
 | LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
-| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-3`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
+| stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-4`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
 Web bridge assets `v0.1.90+` support repeated fetch-backed GGUF loads on a

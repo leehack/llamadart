@@ -216,8 +216,7 @@ For each component, stable-diffusion-native v0.5.0-4 or later can use
 the corresponding `.fp16.safetensors` filename when the canonical
 directory entry is absent. For example, `unet/diffusion_pytorch_model.fp16.safetensors`
 can be used with a canonical VAE and text encoder. A broken canonical
-file or symlink is refused. The bundled v0.5.0-3 refuses directories
-that require the fp16 fallback.
+file or symlink is refused. Older runtimes refuse directories that require the fp16 fallback.
 
 An unused canonical shard index may sit beside a selected unsharded
 fp16 component. A shard index beside a selected canonical weight file is
