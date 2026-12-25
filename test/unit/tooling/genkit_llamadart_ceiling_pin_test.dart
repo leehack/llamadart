@@ -10,7 +10,7 @@ import 'package:yaml/yaml.dart';
 import 'support/genkit_dependency_ceiling.dart';
 
 /// Raise together with the adapter's tested llamadart range, docs and changelog.
-const _expectedCeiling = '0.37.0';
+const _expectedCeiling = '0.38.0';
 
 void main() {
   final ceiling = genkitLlamadartCeiling(
