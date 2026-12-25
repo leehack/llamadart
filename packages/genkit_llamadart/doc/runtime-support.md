@@ -183,6 +183,10 @@ unsupported for this helper; the ordinary plugin support above is unchanged.
 
 The pool's opt-in [raw-prompt caches](prompt-caches.md) require default native
 state/scoring support and exclude projectors, LoRA and custom factories.
+Native export and import require a second opt-in and a matching model, build
+and context. Exports contain unencrypted token IDs and model state that can
+reveal the prompt. Import only data your app stored and protected, and keep
+the bytes, token IDs, prompts and storage paths out of flow inputs and telemetry.
 [Experimental text sessions](bidi-sessions.md) use a separate `bidiModel`
 registration and native context per session. Neither feature adds shared-plugin
 state mutation, chat checkpoint persistence or real-time audio support.

@@ -83,6 +83,8 @@ class LlamaEngineRuntime
   bool get supportsPromptCache =>
       _engine.supportsStatePersistence && _engine.supportsNextTokenScoring;
 
+  Future<llama.LlamaStateIdentity> stateIdentity() => _engine.stateIdentity();
+
   Future<List<int>> savePromptCache(String prompt, String path) async {
     final tokens = await _engine.tokenize(prompt, addSpecial: true);
     final capacity = await _engine.getContextSize();

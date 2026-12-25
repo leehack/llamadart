@@ -1,0 +1,505 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:genkit/genkit.dart' as genkit;
+import 'package:genkit_llamadart/genkit_llamadart.dart';
+import 'package:genkit_llamadart/src/api/runtime_owner.dart' as internal;
+import 'package:llamadart/llamadart.dart' as llama;
+import 'package:test/test.dart';
+
+import '../../support/prompt_cache_fixture.dart' as fixture;
+
+const _prompt = 'SECRET prompt';
+final _stateError = throwsA(
+  isA<LlamaStateException>().having(
+    (error) => error.toString(),
+    'redacted',
+    isNot(contains('SECRET')),
+  ),
+);
+final _unsupported = throwsA(
+  isA<LlamaUnsupportedException>().having(
+    (error) => error.toString(),
+    'redacted',
+    isNot(contains('SECRET')),
+  ),
+);
+
+void main() {
+  late File model;
+  late List<_Engine> engines;
+
+  LlamaDartRuntimePool pool({
+    bool export = true,
+    int maxCaches = 2,
+    int maxBytes = 1024,
+    String? path,
+    _Engine Function()? create,
+  }) {
+    final pool = internal.createPromptCacheTestPool(
+      model: LlamaModelDefinition(
+        name: 'fixture',
+        modelPath: path ?? model.path,
+      ),
+      engineFactory: () {
+        final engine = create?.call() ?? _Engine();
+        engines.add(engine);
+        return engine;
+      },
+      enablePromptCacheExport: export,
+      maxPromptCaches: maxCaches,
+      maxPromptCacheBytes: maxBytes,
+    );
+    addTearDown(pool.close);
+    return pool;
+  }
+
+  Future<Uint8List> capture() async {
+    final owner = await pool().open();
+    final cache = await owner.cachePrompt(_prompt);
+    await owner.close();
+    return cache.exportBytes();
+  }
+
+  setUp(() async {
+    final dir = await Directory.systemTemp.createTemp(
+      'genkit-prompt-export-test-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    model = await File('${dir.path}/SECRET.gguf').writeAsString('model bytes');
+    engines = [];
+  });
+
+  test('export opt-in requires in-memory cache opt-in', () {
+    expect(
+      () => LlamaDartRuntimePool(
+        model: LlamaModelDefinition(name: 'fixture', modelPath: model.path),
+        enablePromptCacheExport: true,
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test(
+    'opening probes identity only for export and disposes on probe failure',
+    () async {
+      _Engine missing() =>
+          _Engine()
+            ..identityError = LlamaUnsupportedException('SECRET identity');
+      final disabled = pool(export: false, create: missing);
+      final owner = await disabled.open();
+      final cache = await owner.cachePrompt(_prompt);
+      expect(engines.single.identityCalls, 0);
+      expect(cache.exportBytes, _unsupported);
+      await expectLater(
+        owner.importPromptCache(Uint8List(1), prompt: _prompt),
+        _unsupported,
+      );
+      expect(owner.isClosed, isFalse);
+      await expectLater(pool(create: missing).open(), _unsupported);
+      expect(engines.last.identityCalls, 1);
+      expect(engines.last.disposed, isTrue);
+    },
+  );
+
+  test(
+    'round trip after owner closes and independent mutable exports',
+    () async {
+      final origin = await pool().open();
+      final cache = await origin.cachePrompt(_prompt);
+      await origin.close();
+      final bytes = cache.exportBytes();
+      final intact = cache.exportBytes();
+      bytes.fillRange(0, bytes.length, 0);
+      expect(cache.exportBytes(), intact);
+      cache.dispose();
+      expect(cache.exportBytes, _stateError);
+      final target = await pool().open();
+      final engine = engines.last;
+      final imported = await target.importPromptCache(intact, prompt: _prompt);
+      expect(engine.loads, 0);
+      expect(imported.exportBytes(), intact);
+      expect(await target.generateFromCache(imported), 'generated');
+      expect(engine.loads, 1);
+    },
+  );
+
+  test(
+    'submission guards snapshot input and preserve owner usability',
+    () async {
+      final bytes = await capture();
+      final poolTarget = pool(maxCaches: 1);
+      final owner = await poolTarget.open();
+      final engine = engines.last;
+      final gate = Completer<void>();
+      engine.generationGate = gate.future;
+      final generation = owner.generate(_prompt);
+      final original = Uint8List.fromList(bytes);
+      final importing = owner.importPromptCache(bytes, prompt: _prompt);
+      bytes.fillRange(0, bytes.length, 0);
+      await expectLater(
+        owner.importPromptCache(original, prompt: _prompt),
+        _stateError,
+      );
+      expect(owner.isClosed, isFalse);
+      gate.complete();
+      await generation;
+      final cache = await importing;
+      expect(cache.exportBytes(), original);
+      cache.dispose();
+
+      expect(
+        () => owner.importPromptCache(Uint8List(0), prompt: _prompt),
+        throwsArgumentError,
+      );
+      expect(
+        () => owner.importPromptCache(original, prompt: ''),
+        throwsArgumentError,
+      );
+      await expectLater(
+        owner.importPromptCache(Uint8List(1024 * 1024 + 1025), prompt: _prompt),
+        _stateError,
+      );
+      expect(owner.isClosed, isFalse);
+    },
+  );
+
+  test(
+    'queued cancellation releases the reservation before blocked work settles',
+    () async {
+      final bytes = await capture();
+      final target = pool(maxCaches: 1);
+      final owner = await target.open();
+      final gate = Completer<void>();
+      engines.last.generationGate = gate.future;
+      final generation = owner.generate(_prompt);
+      final source = genkit.CancellationController();
+      final importing = owner.importPromptCache(
+        bytes,
+        prompt: _prompt,
+        cancellation: source.token,
+      );
+      final rejected = expectLater(
+        importing,
+        throwsA(isA<genkit.CancelledException>()),
+      );
+      source.cancel();
+      try {
+        final second = await target.open();
+        final cache = await second.importPromptCache(bytes, prompt: _prompt);
+        expect(cache.isDisposed, isFalse);
+      } finally {
+        gate.complete();
+        await generation;
+        await rejected;
+      }
+      expect(owner.isClosed, isFalse);
+    },
+  );
+
+  test(
+    'close drains queued import and pool close disposes its handle',
+    () async {
+      final bytes = await capture();
+      final target = pool(maxCaches: 1);
+      final owner = await target.open();
+      final gate = Completer<void>();
+      engines.last.generationGate = gate.future;
+      final generation = owner.generate(_prompt);
+      final importing = owner.importPromptCache(bytes, prompt: _prompt);
+      final closing = owner.close();
+      gate.complete();
+      await generation;
+      final cache = await importing;
+      await closing;
+      cache.dispose();
+      final replacement = await target.open();
+      final retained = await replacement.importPromptCache(
+        bytes,
+        prompt: _prompt,
+      );
+      await target.close();
+      expect(retained.isDisposed, isTrue);
+      await expectLater(
+        replacement.importPromptCache(bytes, prompt: _prompt),
+        _stateError,
+      );
+    },
+  );
+
+  test(
+    'active cancellation publishes no cache and does not target generation',
+    () async {
+      final bytes = await capture();
+      final target = pool(maxCaches: 1);
+      final owner = await target.open();
+      final engine = engines.last;
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      engine.tokenizing = () {
+        started.complete();
+        return gate.future;
+      };
+      final source = genkit.CancellationController();
+      final importing = owner.importPromptCache(
+        bytes,
+        prompt: _prompt,
+        cancellation: source.token,
+      );
+      final rejected = expectLater(
+        importing,
+        throwsA(isA<genkit.CancelledException>()),
+      );
+      await started.future;
+      owner.cancelActiveGeneration();
+      expect(owner.isClosed, isFalse);
+      source.cancel();
+      expect(engine.generationCancels, 0);
+      gate.complete();
+      await rejected;
+      expect(owner.isClosed, isTrue);
+      expect(engine.loads, 0);
+      final next = await target.open();
+      expect(
+        await next.importPromptCache(bytes, prompt: _prompt),
+        isA<LlamaDartPromptCache>(),
+      );
+    },
+  );
+
+  test(
+    'mismatched identities, prompts and state never reach native load',
+    () async {
+      final bytes = await capture();
+      final target = pool();
+      final untouched = await target.open();
+      for (final id in [
+        _identity(runtimeBuild: 'SECRET build'),
+        _identity(sessionFormatVersion: 11),
+        _identity(contextSize: 64),
+        _identity(contextConfigDigest: 'SECRET layout'),
+      ]) {
+        final different = await pool(
+          create: () => _Engine()..identity = id,
+        ).open();
+        await expectLater(
+          different.importPromptCache(bytes, prompt: _prompt),
+          _stateError,
+        );
+        expect(engines.last.loads, 0);
+        expect(different.isClosed, isTrue);
+      }
+      final offset = bytes.length - fixture.nativeState().length;
+      final truncated = bytes.sublist(0, offset + 8);
+      ByteData.sublistView(truncated).setUint32(offset - 4, 8);
+      fixture.refreshChecksum(truncated);
+      Uint8List alteredHeader(int field, int value) {
+        final changed = Uint8List.fromList(bytes);
+        ByteData.sublistView(
+          changed,
+        ).setUint32(offset + field, value, Endian.little);
+        fixture.refreshChecksum(changed);
+        return changed;
+      }
+
+      for (final (change, prompt) in [
+        (bytes, 'SECRET wrong prompt'),
+        (Uint8List.fromList(bytes)..last ^= 1, _prompt),
+        (truncated, _prompt),
+        for (final (field, value) in [
+          (0, 0),
+          (4, 1),
+          (8, 0xffffffff),
+          (12, 55),
+        ])
+          (alteredHeader(field, value), _prompt),
+      ]) {
+        final doomed = await target.open();
+        await expectLater(
+          doomed.importPromptCache(change, prompt: prompt),
+          _stateError,
+        );
+        expect(engines.last.loads, 0);
+        expect(doomed.isClosed, isTrue);
+      }
+      expect(await untouched.generate(_prompt), 'generated');
+    },
+  );
+
+  test('rejects both a different model and a mutated open model', () async {
+    final bytes = await capture();
+    await model.writeAsString('other model');
+    final owner = await pool().open();
+    await expectLater(
+      owner.importPromptCache(bytes, prompt: _prompt),
+      _stateError,
+    );
+    final previouslyLoaded = await pool().open();
+    await model.writeAsString('model bytes');
+    await expectLater(
+      previouslyLoaded.importPromptCache(bytes, prompt: _prompt),
+      _stateError,
+    );
+    expect(engines.last.loads, 0);
+  });
+
+  test(
+    'rechecks remaining byte budget and releases failed reservations',
+    () async {
+      final bytes = await capture();
+      final target = pool(maxBytes: fixture.nativeState().length, maxCaches: 2);
+      final a = await target.open();
+      final b = await target.open();
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      engines.last.tokenizing = () {
+        started.complete();
+        return gate.future;
+      };
+      final pending = b.importPromptCache(bytes, prompt: _prompt);
+      final rejected = expectLater(pending, _stateError);
+      await started.future;
+      final retained = await a.importPromptCache(bytes, prompt: _prompt);
+      gate.complete();
+      await rejected;
+      expect(b.isClosed, isTrue);
+      retained.dispose();
+      final second = await target.open();
+      final c = await a.importPromptCache(bytes, prompt: _prompt);
+      c.dispose();
+      expect(
+        await second.importPromptCache(bytes, prompt: _prompt),
+        isA<LlamaDartPromptCache>(),
+      );
+    },
+  );
+
+  test(
+    'live adapter changes disable imports while an earlier cache remains exportable',
+    () async {
+      final owner = await pool().open();
+      final cache = await owner.cachePrompt(_prompt);
+      await owner.clearLoras();
+      await expectLater(
+        owner.importPromptCache(cache.exportBytes(), prompt: _prompt),
+        _unsupported,
+      );
+      expect(owner.isClosed, isTrue);
+      expect(cache.exportBytes(), isNotEmpty);
+    },
+  );
+}
+
+llama.LlamaStateIdentity _identity({
+  String runtimeBuild = 'native fixture',
+  int sessionFormatVersion = 43,
+  int contextSize = 32,
+  String contextConfigDigest = 'fixture layout',
+}) => llama.LlamaStateIdentity(
+  runtimeBuild: runtimeBuild,
+  sessionFormatVersion: sessionFormatVersion,
+  contextSize: contextSize,
+  contextConfigDigest: contextConfigDigest,
+);
+
+class _Engine implements llama.LlamaEngine {
+  llama.LlamaStateIdentity identity = fixture.identity;
+  Object? identityError;
+  int identityCalls = 0;
+  int loads = 0;
+  int generationCancels = 0;
+  bool disposed = false;
+  Future<void>? generationGate;
+  Future<void> Function()? tokenizing;
+
+  @override
+  llama.LlamaRuntime get runtime => llama.LlamaRuntime.llamaCpp;
+  @override
+  bool get isReady => true;
+  @override
+  bool get supportsStatePersistence => true;
+  @override
+  bool get supportsNextTokenScoring => true;
+  @override
+  Future<llama.LlamaEngineCapabilities> get capabilities async =>
+      const llama.LlamaEngineCapabilities(
+        isSupported: true,
+        runtime: llama.LlamaRuntime.llamaCpp,
+      );
+  @override
+  Future<void> setModel(
+    llama.LlamaModel model, {
+    llama.ModelParams params = const llama.ModelParams(),
+    llama.ModelLoadOptions download = llama.ModelLoadOptions.defaults,
+    llama.ModelDownloadProgressCallback? onProgress,
+  }) async {}
+  @override
+  Future<llama.LlamaStateIdentity> stateIdentity() async {
+    identityCalls++;
+    if (identityError case final error?) throw error;
+    return identity;
+  }
+
+  @override
+  Future<int> getContextSize() async => identity.contextSize;
+  @override
+  Future<List<int>> tokenize(
+    String text, {
+    bool addSpecial = false,
+    bool parseSpecial = true,
+  }) async {
+    expect(addSpecial, isTrue);
+    await tokenizing?.call();
+    return text == _prompt ? fixture.tokens : [42, 19];
+  }
+
+  @override
+  Future<llama.LlamaNextTokenScores> scoreNextToken(
+    String prompt, {
+    List<int> candidates = const [],
+    int topK = 0,
+    bool reusePromptPrefix = true,
+  }) async => llama.LlamaNextTokenScores(
+    promptTokens: fixture.tokens.length,
+    candidates: [],
+    top: [],
+  );
+  @override
+  Future<bool> stateSaveFile(String path, {required List<int> tokens}) async {
+    await File(path).writeAsBytes(fixture.nativeState(tokens));
+    return true;
+  }
+
+  @override
+  Future<llama.StateLoadResult> stateLoadFile(
+    String path, {
+    required int tokenCapacity,
+  }) async {
+    loads++;
+    expect(await File(path).readAsBytes(), fixture.nativeState());
+    return llama.StateLoadResult(tokens: fixture.tokens);
+  }
+
+  @override
+  Stream<String> generate(
+    String prompt, {
+    llama.GenerationParams? params,
+    List<llama.LlamaContentPart>? parts,
+  }) async* {
+    await generationGate;
+    yield 'generated';
+  }
+
+  @override
+  void cancelGeneration() => generationCancels++;
+  @override
+  Future<void> clearLoras() async {}
+  @override
+  Future<void> dispose() async => disposed = true;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
