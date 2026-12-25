@@ -206,7 +206,7 @@ const stableDiffusionReleaseTag = 'v0.5.0-2';
 const stableDiffusionRuntimeCommit = 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
 
 /// First Apple companion release containing [stableDiffusionReleaseTag], when known.
-const String? stableDiffusionAppleCompanionVersion = null;
+const stableDiffusionAppleCompanionVersion = '0.37.0';
 
 /// Explicitly qualified older Apple SD pins that preserve existing app locks.
 ///
