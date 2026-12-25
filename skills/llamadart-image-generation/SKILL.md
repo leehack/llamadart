@@ -175,6 +175,7 @@ description: >-
   SD 1.x, SD 2.x (epsilon or v-prediction), SDXS 512-DS or SDXL Base on macOS
   arm64 CPU and Metal. Use 768×768 for 768-pixel SD 2.x exports. SDXL Base
   requires native v0.5.0-3 or later and targets 1024×1024. CLIP tables need 49,408 rows.
+  SD 2.x requires the 23-layer OpenCLIP export.
   Keep the directory immutable through disposal. See [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
 - `ImageGenerationModel(mainSource, components: [...])` takes files from
   `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.

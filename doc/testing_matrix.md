@@ -1916,6 +1916,10 @@ Metal. It checks exact RGB parity with independent direct-C runs for each
 directory and corresponding single-file checkpoint, and verifies all input
 digests. See [local Diffusers directories](local_diffusers_directories.md) for
 the model layout, reference commands, and the SD 1.5 schedule control.
+`image-local-diffusers-sd2` checks the five input digests and Dart/direct-C
+RGB parity for SD-Turbo epsilon and SD 2.1 v-prediction on macOS arm64 CPU
+and Metal. It includes a GGUF comparison, a CPU/Metal control, and a
+wrong-prediction control.
 `image-local-diffusers-sdxl` verifies the six-file Animagine XL 3.1 export
 and compares public Dart RGB with direct C on macOS arm64 CPU and Metal.
 It requires stable-diffusion-native v0.5.0-3 or later.

@@ -257,8 +257,9 @@ the container, role selection, layout, architecture, dtype and platform apart.
 The complete-checkpoint comparisons use SD-Turbo F16/F32 tensors with its
 embedded full VAE, 128×128 at one step on macOS arm64 CPU
 ([checks](../maintainers/feature-validation#full-checkpoint-container-checks)).
-Local Diffusers directories have separate SD 1.5 and SDXS 512-DS comparisons
-at 512×512 on macOS arm64 CPU and Metal.
+Local Diffusers directories have separate direct-C comparisons for SD 1.5,
+SDXS 512-DS, and SD 2.x epsilon and v-prediction on macOS arm64 CPU and Metal.
+The SD 2.1 v-prediction Metal run uses 768×768.
 
 | Container | Role selection | Layout | Qualified here | Not qualified |
 | --- | --- | --- | --- | --- |

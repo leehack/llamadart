@@ -93,6 +93,7 @@ Future<void> writeSd2DiffusersFixture(
   int layers = 23,
   bool tinyVae = false,
   Map<String, List<int>?> unet = const {},
+  Map<String, List<int>?> vae = const {},
   Map<String, List<int>?> text = const {},
   Map<String, Object?> index = const {},
 }) async {
@@ -143,6 +144,7 @@ Future<void> writeSd2DiffusersFixture(
       'quant_conv.weight': [8, 8, 1, 1],
       'post_quant_conv.weight': [4, 4, 1, 1],
     },
+    ...vae,
   });
   await weights(diffusersText, {
     'text_model.embeddings.token_embedding.weight': [49408, 1024],

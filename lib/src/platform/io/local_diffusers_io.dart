@@ -129,6 +129,16 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       );
     }
     final unet = weights[diffusersUnetPath]!;
+    if (unet.keys.any(
+      (name) =>
+          name.startsWith('class_embedding.') ||
+          name.startsWith('encoder_hid_proj.'),
+    )) {
+      throw LlamaUnsupportedException(
+        'Diffusers UNet conditioning with class_embedding or encoder_hid_proj '
+        'is unsupported.',
+      );
+    }
     final vae = weights[diffusersVaePath]!;
     final text = weights[diffusersTextEncoderPath]!;
     final token = text['text_model.embeddings.token_embedding.weight'];
@@ -418,7 +428,7 @@ Future<String> _checkScheduler(
   if (predictionType is! String ||
       (predictionType != 'epsilon' &&
           !(allowVelocity && predictionType == 'v_prediction'))) {
-    throw _unsupportedPrediction();
+    throw _unsupportedPrediction(allowVelocity: allowVelocity);
   }
   final trainingSchedule = {
     'beta_start': (fallback: defaults.betaStart, native: 0.00085),
@@ -441,8 +451,13 @@ Future<String> _checkScheduler(
   return predictionType;
 }
 
-LlamaUnsupportedException _unsupportedPrediction() => LlamaUnsupportedException(
-  'Unsupported Diffusers scheduler prediction_type for the native epsilon training schedule.',
+LlamaUnsupportedException _unsupportedPrediction({
+  bool allowVelocity = false,
+}) => LlamaUnsupportedException(
+  allowVelocity
+      ? 'Unsupported Diffusers scheduler prediction_type. '
+            'Use epsilon, or v_prediction for SD 2.x.'
+      : 'Unsupported Diffusers scheduler prediction_type for the native epsilon training schedule.',
 );
 
 const _standardBetaEndpoints = (betaStart: 0.0001, betaEnd: 0.02);
@@ -819,27 +834,27 @@ void _checkSd2Recipe(
       'Textual-inversion exports with added tokens are unsupported.',
     );
   }
+  // The native SD 2.x conditioner stops after layer 22, even if more weights load.
   final extraLayers = RegExp(
-    r'^text_model\.encoder\.layers\.(?!(?:[0-9]|1[0-9]|2[0-3])\.)\d+\.',
+    r'^text_model\.encoder\.layers\.(?!(?:[0-9]|1[0-9]|2[0-2])\.)\d+(?:\.|$)',
   );
+  if (text.keys.any(extraLayers.hasMatch)) {
+    throw LlamaUnsupportedException(
+      'SD 2.x Diffusers directories require the 23-layer OpenCLIP export.',
+    );
+  }
   if (!_hasShape(token, [49408, 1024]) ||
       !_hasShape(text['text_model.embeddings.position_embedding.weight'], [
         77,
         1024,
       ]) ||
-      !_hasShape(text['text_model.final_layer_norm.weight'], [1024]) ||
-      text.keys.any(extraLayers.hasMatch)) {
+      !_hasShape(text['text_model.final_layer_norm.weight'], [1024])) {
     throw _invalidWeights(
       diffusersTextEncoderPath,
       'invalid SD 2.x OpenCLIP layout',
     );
   }
-  // Diffusers exports omit the final layer of the native ViT-H/14 encoder.
-  final layers =
-      text.keys.any((name) => name.startsWith('text_model.encoder.layers.23.'))
-      ? 24
-      : 23;
-  for (var layer = 0; layer < layers; layer++) {
+  for (var layer = 0; layer < 23; layer++) {
     if (!_hasShape(
       text['text_model.encoder.layers.$layer.self_attn.q_proj.weight'],
       [1024, 1024],

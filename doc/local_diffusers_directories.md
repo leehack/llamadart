@@ -23,9 +23,10 @@ for the declared scheduler class. The scheduler reader accepts the Python
 JSON tokens `NaN`, `Infinity`, and `-Infinity` as values. Training fields
 still have to match the native schedule. The accepted scheduler class only
 controls admission. The request supplies the sampler. The runtime ignores
-component configs, tokenizer and safety checker files. For an SD 1.x export with
-`num_hidden_layers: 11` in `text_encoder/config.json`, the runtime still
-runs all 12 layers and produces a different image from Diffusers.
+component configs, tokenizer and safety checker files, including
+`num_hidden_layers` in `text_encoder/config.json`. An export that relies on a
+different layer count can produce different images in Diffusers. For example,
+the runtime runs all 12 layers of an SD 1.x encoder configured for 11.
 The CLIP token embedding table must have 49,408 rows. Textual-inversion
 exports with added tokens fail native metadata validation and are refused
 before native load.
@@ -37,12 +38,16 @@ tensor passed the native header reader; rank six was refused. Layout checks
 require contiguous tensor data, including the end of the payload, and allow
 at most 256 directory entries per required component.
 
+Directory UNets with `class_embedding.*` or `encoder_hid_proj.*` are refused
+because the native directory route does not use those conditioning weights.
+
 ## SD 2.x layout
 
 SD 2.x uses the five-file layout and digest map. It requires a four-channel
 UNet with four full residual stages and linear attention projections, a full
-`AutoencoderKL`, and 1,024-wide OpenCLIP ViT-H/14 with 23 or 24 layers.
-The encoder requires no text projection.
+`AutoencoderKL`, and the 23-layer, 1,024-wide OpenCLIP ViT-H/14 export.
+The encoder requires no text projection. The native conditioner stops
+after layer 22 even if the export includes more layers.
 
 Dart sends the scheduler's declared `epsilon` or `v_prediction` to the native
 context as `prediction=eps` or `prediction=v` to avoid the runtime's heuristic.
@@ -72,7 +77,9 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
 ```
 
 The scenario compares Dart RGB with direct C on CPU and Metal and writes
-image and numeric evidence under `build/image-local-diffusers-sd2`.
+image and numeric evidence under `build/image-local-diffusers-sd2`. The
+two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
+checks image quality by visual inspection.
 
 ## SDXL Base layout
 
