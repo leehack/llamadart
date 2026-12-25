@@ -42,8 +42,10 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 - For a model-free macOS/Linux/Windows setup snapshot, use
   `dart run llamadart:doctor [--json]` or
-  `await collectLlamaRuntimeSetupReport()`. It reports pinned publication policy
-  and only set/unset native override names. Exit 0 means a report was produced;
+  `await collectLlamaRuntimeSetupReport()`. The OS version is numeric when
+  recognized. Linux reports the kernel version and Windows includes the build
+  number. The report also includes pinned publication policy and set/unset
+  native override names. Exit 0 means a report was produced;
   loading, emitted assets, GPU/backend and model capabilities remain unchecked.
   The collector performs no native initialization or network work, but `dart run`
   can prepare/download native assets or fail in its build hook before main.

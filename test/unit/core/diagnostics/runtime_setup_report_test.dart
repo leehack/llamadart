@@ -136,7 +136,53 @@ RUNTIME_UNCHECKED: Validate the intended app/model/backend separately.''');
     expect(normalizeSetupVersion('3.13.1'), '3.13.1');
     expect(normalizeSetupVersion('v0.18.1-4', releaseTag: true), 'v0.18.1-4');
     expect(normalizeSetupVersion('1.2.3+private-token'), 'unknown');
-    expect(normalizeSetupOsVersion('Version 26.0 (Build 25A354)'), '26.0');
-    expect(normalizeSetupOsVersion('26.0 private-user'), 'unknown');
+  });
+
+  const osVersions = {
+    'Version 26.0 (Build 25A354)': '26.0',
+    'Linux 6.7.9-200.fc39.x86_64 #1 SMP PREEMPT_DYNAMIC Wed Mar  6 19:35:04 UTC 2024':
+        '6.7.9',
+    'Linux 5.15.146.1-microsoft-standard-WSL2 #1 SMP Thu Jan 11 04:09:03 UTC 2024':
+        '5.15.146.1',
+    'Linux 7.0.0 #1 SMP': '7.0.0',
+    'Linux 7.0.0-1022-gcp-private-user #1 SMP private-build': '7.0.0',
+    '"Windows 11 Pro" 10.0 (Build 26100)': '10.0.26100',
+    '"Windows 10 Pro" 10.0 (Build 19045)': '10.0.19045',
+    '"Windows private-user" 10.0 (Build 26100)': '10.0.26100',
+  };
+  for (final MapEntry(key: raw, value: version) in osVersions.entries) {
+    test('setup report retains only the numeric version from $raw', () {
+      final report = _report(raw: raw);
+      expect(report.operatingSystemVersion, version);
+      expect(report.toJson()['host'], containsPair('os_version', version));
+      expect(report.toText(), contains('Host: unknown $version / unknown\n'));
+      expect(report.toText(), isNot(contains(raw)));
+      expect(jsonEncode(report.toJson()), isNot(contains('private-user')));
+    });
+  }
+
+  test('OS version rejects incomplete, oversized and multiline values', () {
+    for (final raw in [
+      '26.0 private-user',
+      'Linux 7.0.0-private-user',
+      'Linux 7.0.0private-user #1 SMP',
+      'Linux 7.0.0. #1 SMP',
+      'Linux 7.0.0 ',
+      'Not Linux 7.0.0 #1 SMP',
+      'Linux 7.0.0-priv\nate #1 SMP',
+      'Linux 7.0.0 #1 SMP\nprivate-build',
+      'Linux 7.0.0 #1 SMP\u2028private-build',
+      'Linux 7.0.0 #1 SMP\n',
+      'Linux 7.0.0 ${'x' * 1013}',
+      'Windows 11 Pro 10.0 (Build 26100)',
+      '"" 10.0 (Build 26100)',
+      '"Windows 11\rPro" 10.0 (Build 26100)',
+      '"Windows 11 Pro" 10.0 (Build 26100private-user)',
+      '"Windows 11 Pro" 10.0 (Build 26100) private-user',
+      '"Windows 11 Pro" 10.0 (Build 26100)\n',
+    ]) {
+      expect(normalizeSetupOsVersion(raw), 'unknown', reason: raw);
+    }
+    expect(normalizeSetupOsVersion('Linux 7.0.0 ${'x' * 1012}'), '7.0.0');
   });
 }
