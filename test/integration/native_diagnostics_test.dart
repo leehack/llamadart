@@ -110,6 +110,57 @@ void main() {
     },
   );
 
+  test('a CUDA loader error only names a confirmed missing driver', () async {
+    final file = await compileProbe('PROBE_GGML_CORE');
+    final base = await compileProbe('PROBE_GGML_BASE');
+    for (final (error, code, dependency) in [
+      (
+        'libcuda.so.1: cannot open shared object file: No such file or directory',
+        'CUDA_RUNTIME_MISSING',
+        'libcuda.so.1',
+      ),
+      (
+        'libother.so: cannot open shared object file: No such file or directory',
+        'BACKEND_MODULE_LOAD_FAILED',
+        null,
+      ),
+      (
+        'libcuda.so.1: failed to map segment from shared object',
+        'BACKEND_MODULE_LOAD_FAILED',
+        null,
+      ),
+    ]) {
+      final result = probeNativeDiagnosticDevices(
+        'llama_cpp',
+        NativeDiagnosticTarget(
+          file,
+          file,
+          const [],
+          backendFiles: {
+            'cuda': [file],
+          },
+        ),
+        Abi.linuxX64,
+        primary: null,
+        wrapper: null,
+        ggmlCore: DynamicLibrary.open(file),
+        ggmlBase: DynamicLibrary.open(base),
+        openLibrary: (name) {
+          if (name == 'libcuda.so.1') throw ArgumentError(error);
+          expect(name, file);
+          return DynamicLibrary.open(file);
+        },
+        compiledBackends: [],
+      );
+      expect(
+        result['device_probe'],
+        containsPair('backend_failures', [
+          {'backend': 'cuda', 'code': code, 'missing_dependency': dependency},
+        ]),
+      );
+    }
+  });
+
   test('Vulkan enumeration retries without physical IDs', () async {
     final file = await compileProbe('PROBE_VULKAN_RETRY');
     final result = probeNativeDiagnosticDevices(

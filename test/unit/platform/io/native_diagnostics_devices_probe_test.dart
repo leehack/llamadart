@@ -106,6 +106,87 @@ void main() {
     }
   });
 
+  test('a failed CPU module leaves the default undetermined', () {
+    final result = _llama([_cuda], modules: ['cpu'], load: (_) => false);
+    expect(_probe(result)['status'], 'partial');
+    expect(_selection(result)['backends'], ['unknown']);
+    expect(_selection(result)['devices'], isEmpty);
+    expect(_devices(result).single['selected_by_default'], isFalse);
+    expect(_probe(result)['backend_failures'], [
+      containsPair('backend', 'cpu'),
+    ]);
+  });
+
+  test('a CUDA filter and a Vulkan driver failure both have reasons', () {
+    final result = _llama(
+      [],
+      abi: Abi.linuxX64,
+      modules: ['cuda', 'vulkan'],
+      adapters: () =>
+          const DiagnosticVulkanResult(reason: 'VULKAN_DRIVER_UNAVAILABLE'),
+      environment: {'CUDA_VISIBLE_DEVICES': '-1'},
+    );
+    expect(_selection(result)['backends'], ['cpu']);
+    expect(nativeDiagnosticDeviceReasons(result['device_probe']), [
+      'VULKAN_DRIVER_UNAVAILABLE',
+      'GPU_VISIBILITY_FILTER',
+    ]);
+  });
+
+  test('a Vulkan module failure explains an unregistered hardware adapter', () {
+    final result = _llama(
+      [],
+      abi: Abi.linuxX64,
+      modules: ['vulkan'],
+      load: (_) => false,
+    );
+    expect(_probe(result)['status'], 'partial');
+    expect(_devices(result).single['reason'], 'BACKEND_MODULE_LOAD_FAILED');
+  });
+
+  test('a malformed filter entry stops parsing before later indices', () {
+    final loaded = <String>[];
+    final result = _llama(
+      [_otherVulkan],
+      abi: Abi.linuxX64,
+      modules: ['vulkan'],
+      load: (backend) {
+        loaded.add(backend);
+        return true;
+      },
+      environment: {'GGML_VK_VISIBLE_DEVICES': '0,malformed,99'},
+    );
+    expect(loaded, ['vulkan']);
+    expect(_selection(result)['devices'], ['Vulkan0']);
+    expect(_probe(result)['gpu_reason'], isNull);
+  });
+
+  test('an out-of-range Vulkan index never loads the module', () {
+    for (final adapter in [_hardware, _software]) {
+      _llama(
+        [],
+        abi: Abi.linuxX64,
+        modules: ['vulkan'],
+        load: (backend) => fail('Unexpected module load: $backend'),
+        adapters: () => DiagnosticVulkanResult(devices: [adapter]),
+        environment: {'GGML_VK_VISIBLE_DEVICES': '99'},
+      );
+    }
+  });
+
+  test('invalid registry slots are replaced before entering the report', () {
+    final result = _llama([
+      const GgmlDeviceEntry(
+        name: 'private.example',
+        registry: 'CUDA',
+        type: 1,
+        description: 'NVIDIA L4',
+      ),
+    ]);
+    expect(_devices(result).single['slot'], 'cuda0');
+    expect(_selection(result)['devices'], ['cuda0']);
+  });
+
   test('BLAS failure is independent of GPU usability', () {
     final result = _llama([], modules: ['blas'], load: (_) => false);
     expect(result['gpu_usability'], 'unavailable');

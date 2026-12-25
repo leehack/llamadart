@@ -1010,7 +1010,14 @@ Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
   String? runtime,
   bool probeDevices = false,
   Completer<void>? cancellation,
-  Future<Map<String, Object?>> Function(String)? check,
+  Future<Map<String, Object?>> Function(
+        String runtime, {
+        Duration? timeout,
+        bool probeDevices,
+        Completer<void>? cancellation,
+      })
+      check =
+      runNativeDiagnostic,
   void Function(String)? onStart,
 }) async {
   final results = <Map<String, Object?>>[];
@@ -1020,13 +1027,12 @@ Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
     }
     onStart?.call(name);
     results.add(
-      await (check?.call(name) ??
-          runNativeDiagnostic(
-            name,
-            timeout: probeDevices ? null : const Duration(seconds: 15),
-            probeDevices: probeDevices,
-            cancellation: cancellation,
-          )),
+      await check(
+        name,
+        timeout: probeDevices ? null : const Duration(seconds: 15),
+        probeDevices: probeDevices,
+        cancellation: cancellation,
+      ),
     );
   }
   return results;
@@ -1175,15 +1181,15 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
   ),
   'GPU_VISIBILITY_FILTER': (
     'A device visibility filter hides the GPUs for this backend.',
-    'Clear the reported visibility filter to make those devices available.',
+    'Unset the reported visibility filter to make those devices available.',
   ),
   'VULKAN_FILTER_INDEX_NOT_FOUND': (
     'The Vulkan visibility filter refers to an index that matches no device.',
-    'Clear GGML_VK_VISIBLE_DEVICES or set it to an index the Vulkan loader reports.',
+    'Unset GGML_VK_VISIBLE_DEVICES or set it to an index the Vulkan loader reports.',
   ),
   'VULKAN_ADAPTER_HIDDEN_BY_FILTER': (
     'The Vulkan visibility filter hides this adapter from the runtime.',
-    'Clear GGML_VK_VISIBLE_DEVICES to make the adapter visible.',
+    'Unset GGML_VK_VISIBLE_DEVICES to make the adapter visible.',
   ),
   'VULKAN_NO_HARDWARE_DEVICE': (
     'The Vulkan loader reported no physical devices.',

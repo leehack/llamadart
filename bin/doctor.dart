@@ -20,7 +20,10 @@ Before main, dart run's build hook can prepare/download assets or fail.
 Web/mobile and Flutter app/device/browser validation are outside this scope.
 Exit codes: 0 report/help, 1 report unavailable, 2 check failed, 64 invalid arguments.''';
 
-Future<void> main(List<String> arguments) async {
+Future<void> main(
+  List<String> arguments, {
+  bool Function()? isStderrTerminal,
+}) async {
   if (arguments.length == 1 &&
       const {'--help', '-h'}.contains(arguments.single)) {
     stdout.writeln(_usage);
@@ -77,7 +80,10 @@ Future<void> main(List<String> arguments) async {
         runtime: runtime,
         probeDevices: devices,
         cancellation: signals.isEmpty ? null : interrupt,
-        onStart: devices && stdioType(stderr) == StdioType.terminal
+        onStart:
+            devices &&
+                (isStderrTerminal?.call() ??
+                    stdioType(stderr) == StdioType.terminal)
             ? (runtime) => stderr.writeln(doctorCheckProgressLine(runtime))
             : null,
       );

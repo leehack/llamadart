@@ -9,6 +9,18 @@ import 'package:llamadart/src/platform/io/doctor_check_text.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 import 'package:test/test.dart';
 
+import '../../../../bin/doctor.dart' as doctor;
+
+class _Output implements Stdout {
+  final lines = <String>[];
+
+  @override
+  void writeln([Object? object = '']) => lines.add('$object');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 const _host = 'llamadart 0.36.0 native check: macOS 27.2.1 arm64, Dart 3.13.1';
 const _caveat =
     'This checks that the native libraries load. It does not test a GPU, a model or your app.';
@@ -171,6 +183,73 @@ List<Map<String, Object?>> _deviceGoldenChecks(String os) {
 }
 
 void main() {
+  test('CLI progress requires devices and a terminal on stderr', () async {
+    for (final (devices, terminal, expected) in [
+      (true, true, ['Checking llama.cpp...']),
+      (true, false, <String>[]),
+      (false, true, <String>[]),
+    ]) {
+      final output = _Output();
+      final errors = _Output();
+      final previousExit = exitCode;
+      try {
+        await IOOverrides.runZoned(
+          () => doctor.main([
+            '--check',
+            '--runtime',
+            'llama_cpp',
+            '--json',
+            if (devices) '--devices',
+          ], isStderrTerminal: () => terminal),
+          stdout: () => output,
+          stderr: () => errors,
+        );
+      } finally {
+        exitCode = previousExit;
+      }
+      expect(errors.lines, expected);
+      expect(jsonDecode(output.lines.single), isA<Map>());
+    }
+  });
+
+  test('filter remedies say to unset variables', () {
+    for (final (reason, hint) in [
+      ('GPU_VISIBILITY_FILTER', 'Unset the reported visibility filter'),
+      ('VULKAN_FILTER_INDEX_NOT_FOUND', 'Unset GGML_VK_VISIBLE_DEVICES'),
+      ('VULKAN_ADAPTER_HIDDEN_BY_FILTER', 'Unset GGML_VK_VISIBLE_DEVICES'),
+    ]) {
+      expect(nativeDiagnosticDeviceAdvice[reason]!.$2, startsWith(hint));
+    }
+  });
+
+  test('a failed CPU module is reported separately from GPU availability', () {
+    final check = nativeDiagnosticObservation(
+      'llama_cpp',
+      'SURFACE_OBSERVED',
+      details: nativeDiagnosticDeviceResult(
+        status: 'partial',
+        usability: 'available',
+        selectedBackends: ['unknown'],
+        failures: [
+          {
+            'backend': 'cpu',
+            'code': 'BACKEND_MODULE_LOAD_FAILED',
+            'missing_dependency': null,
+          },
+        ],
+      ),
+    );
+    final report = doctorCheckTextReport(
+      _setup(os: 'linux'),
+      [check],
+      explicitRuntime: true,
+      probeDevices: true,
+    );
+    expect(report, contains('Default: unknown.'));
+    expect(report, contains('cpu: BACKEND_MODULE_LOAD_FAILED.'));
+    expect(report, isNot(contains('GPU: A bundled backend module')));
+  });
+
   test('a BLAS module failure has its own line', () {
     final check = nativeDiagnosticObservation(
       'llama_cpp',

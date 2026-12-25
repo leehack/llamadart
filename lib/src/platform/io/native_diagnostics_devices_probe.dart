@@ -364,7 +364,8 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
   final allowed = decision.devices ?? desired;
   final openClRefused =
       layers > 0 && !decision.refused && allowed.any(isUnsupportedOpenClDevice);
-  final selected = layers <= 0 || decision.refused || openClRefused
+  final cpuFailed = failedModules.contains('cpu');
+  final selected = cpuFailed || layers <= 0 || decision.refused || openClRefused
       ? const <GgmlDeviceEntry>[]
       : allowed;
   String? deviceReason(GgmlDeviceEntry device) {
@@ -436,7 +437,11 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
     absentReason:
         absence ??
         vulkanFilterReason ??
-        (hasVulkan ? null : _vulkanRequirements),
+        (failedModules.contains('vulkan')
+            ? _moduleFailed
+            : hasVulkan
+            ? null
+            : _vulkanRequirements),
     filterIndices: !skipVulkan ? vulkanIndices : null,
     hardwareUsable: null,
   );
@@ -465,10 +470,8 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
       ? _oldVulkan
       : openClRefused
       ? _adreno
-      : filtered
-      ? _visibilityFilter
       : absence ??
-            vulkanFilterReason ??
+            (filtered ? _visibilityFilter : vulkanFilterReason) ??
             (bundledBackends.contains('vulkan') &&
                     !hasVulkan &&
                     gpuFailures.isEmpty
@@ -496,7 +499,7 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
       .toSet()
       .toList();
   return nativeDiagnosticDeviceResult(
-    status: usabilityUnknown ? 'partial' : 'checked',
+    status: cpuFailed || usabilityUnknown ? 'partial' : 'checked',
     usability: hasUsable
         ? (vulkanUnknown &&
                   gpus.every((device) => device.isVulkan && !software(device))
@@ -506,22 +509,24 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
         ? 'unknown'
         : 'unavailable',
     available: available.toList()..sort(),
-    selectedBackends: openClRefused
+    selectedBackends: cpuFailed || openClRefused
         ? ['unknown']
         : selected.isEmpty
         ? ['cpu']
         : selectedBackends,
     selectedSlots: selected.map((device) => slots[device]).nonNulls.toList(),
-    selectionReason: layers <= 0
+    selectionReason: cpuFailed
+        ? null
+        : layers <= 0
         ? _macosCpu
         : openClRefused
         ? _adreno
         : decision.refused
         ? _oldVulkan
         : selected.isEmpty
-        ? gpuReason
+        ? (filtered ? _visibilityFilter : gpuReason)
         : null,
-    modelDependent: true,
+    modelDependent: !cpuFailed,
     gpuReason: gpuReason,
     devices: reported,
     failures: failures,

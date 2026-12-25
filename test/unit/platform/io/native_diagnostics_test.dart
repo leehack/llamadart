@@ -286,6 +286,23 @@ void main() {
     }
 
     expect(isNativeDiagnosticDetails(deviceEffects()), isTrue);
+    Map<String, Object?> unselectedSlot(String slot) => deviceEffects(
+      device: {'slot': slot, 'selected_by_default': false},
+      probe: {
+        'default_selection': {
+          'backends': ['cpu'],
+          'devices': <String>[],
+          'reason': null,
+          'model_dependent': false,
+        },
+      },
+    );
+    expect(isNativeDiagnosticDetails(unselectedSlot('MTL0')), isTrue);
+    expect(
+      isNativeDiagnosticDetails(unselectedSlot('private.example')),
+      isFalse,
+    );
+
     for (final fields in [
       {'name': '/private/device'},
       {'name': 'https://private.example'},
@@ -814,7 +831,7 @@ void main() {
       await runAllNativeDiagnostics(
         probeDevices: true,
         onStart: (runtime) => events.add('start $runtime'),
-        check: (runtime) async {
+        check: (runtime, {cancellation, probeDevices = false, timeout}) async {
           events.add('check $runtime');
           return nativeDiagnosticObservation(runtime, 'ASSET_NOT_DECLARED');
         },
@@ -827,6 +844,50 @@ void main() {
       ]);
     });
 
+    test(
+      'batch passes the 15 second native deadline only for plain checks',
+      () async {
+        for (final devices in [false, true]) {
+          await runAllNativeDiagnostics(
+            runtime: 'llama_cpp',
+            probeDevices: devices,
+            check:
+                (runtime, {cancellation, probeDevices = false, timeout}) async {
+                  expect(probeDevices, devices);
+                  expect(timeout, devices ? null : const Duration(seconds: 15));
+                  return nativeDiagnosticObservation(
+                    runtime,
+                    'ASSET_NOT_DECLARED',
+                  );
+                },
+          );
+        }
+      },
+    );
+
+    test('batch stops before the next runtime when interrupted', () async {
+      final cancellation = Completer<void>();
+      final started = <String>[];
+      await expectLater(
+        runAllNativeDiagnostics(
+          cancellation: cancellation,
+          onStart: started.add,
+          check:
+              (runtime, {cancellation, probeDevices = false, timeout}) async {
+                if (cancellation?.isCompleted == false) {
+                  cancellation!.complete();
+                }
+                return nativeDiagnosticObservation(
+                  runtime,
+                  'ASSET_NOT_DECLARED',
+                );
+              },
+        ),
+        throwsA(isA<NativeDiagnosticInterrupted>()),
+      );
+      expect(started, ['llama_cpp']);
+    });
+
     test('keeps sibling results after child failure and timeout', () async {
       final privateTemp = Directory.systemTemp.createTempSync(
         'diagnostic_batch_',
@@ -834,15 +895,16 @@ void main() {
       addTearDown(() => privateTemp.deleteSync(recursive: true));
       final results = await IOOverrides.runZoned(
         () => runAllNativeDiagnostics(
-          check: (runtime) => switch (runtime) {
-            'llama_cpp' => run('phase-fail'),
-            'litert_lm' => run(
-              'hang',
-              runtime: runtime,
-              timeout: const Duration(milliseconds: 350),
-            ),
-            _ => run('stable-diffusion-success', runtime: runtime),
-          },
+          check: (runtime, {cancellation, probeDevices = false, timeout}) =>
+              switch (runtime) {
+                'llama_cpp' => run('phase-fail'),
+                'litert_lm' => run(
+                  'hang',
+                  runtime: runtime,
+                  timeout: const Duration(milliseconds: 350),
+                ),
+                _ => run('stable-diffusion-success', runtime: runtime),
+              },
         ),
         getSystemTempDirectory: () => privateTemp,
       );
