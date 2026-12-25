@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -252,83 +251,77 @@ class ModelServiceIO implements ModelService {
       _throwIfCancelled(cancelToken, model.filename);
       final storeCancelToken = llama.ModelDownloadCancelToken();
       unawaited(cancelToken.whenCancel.then((_) => storeCancelToken.cancel()));
+      final options = llama.ModelLoadOptions(cancelToken: storeCancelToken);
       final projector = sharedModel.projector;
-      final cachedModel = await store.get(sharedModel.source.cacheKey);
       final cachedProjector = projector == null
           ? null
           : await store.get(projector.cacheKey);
-      final modelNeedsDownload = cachedModel == null;
-      final projectorNeedsDownload =
-          projector != null && cachedProjector == null;
-      final stageCount = math.max(
-        (modelNeedsDownload ? 1 : 0) + (projectorNeedsDownload ? 1 : 0),
-        1,
-      );
       final tracker = ModelDownloadProgressTracker(
         includeMmproj: projector != null,
         providedTotalBytes: model.sizeBytes > 0 ? model.sizeBytes : null,
       );
-      if (cachedModel?.bytes case final bytes?) {
-        tracker.updateModel(bytes, bytes);
-      }
       if (cachedProjector?.bytes case final bytes?) {
         tracker.updateMmproj(bytes, bytes);
       }
-      var downloadingModel = modelNeedsDownload;
-      int? completedModelBytes;
-      final entry = await store.ensure(
-        sharedModel,
-        options: llama.ModelLoadOptions(cancelToken: storeCancelToken),
+
+      var stageCount = 1;
+      var transferredModel = false;
+      void report(
+        ModelDownloadStage stage,
+        llama.ModelDownloadProgress update,
+      ) {
+        final isModel = stage == ModelDownloadStage.model;
+        if (isModel) {
+          tracker.updateModel(update.receivedBytes, update.totalBytes);
+        } else {
+          tracker.updateMmproj(update.receivedBytes, update.totalBytes);
+        }
+        progress.emit(
+          tracker.buildProgress(
+            stage: stage,
+            stageIndex: !isModel && transferredModel ? 2 : 1,
+            stageCount: stageCount,
+            stageDownloadedBytes: update.receivedBytes,
+            stageTotalBytes: update.totalBytes,
+            resumed: false,
+          ),
+        );
+      }
+
+      final textOnly = llama.LlamaModel(sharedModel.source);
+      final base = await store.ensure(
+        textOnly,
+        options: options,
         onProgress: (update) {
-          final received = update.receivedBytes;
-          final total = update.totalBytes;
-          final completed = completedModelBytes;
-          // The final model chunk and file promotion can report the same total.
-          if (projectorNeedsDownload &&
-              completed != null &&
-              (received < completed || total != completed)) {
-            downloadingModel = false;
-          }
-          if (downloadingModel) {
-            tracker.updateModel(received, total);
-            if (total != null && received == total) completedModelBytes = total;
-          } else {
-            tracker.updateMmproj(received, total);
-          }
-          progress.emit(
-            tracker.buildProgress(
-              stage: downloadingModel
-                  ? ModelDownloadStage.model
-                  : ModelDownloadStage.multimodalProjector,
-              stageIndex: downloadingModel || !modelNeedsDownload ? 1 : 2,
-              stageCount: stageCount,
-              stageDownloadedBytes: received,
-              stageTotalBytes: total,
-              resumed: false,
-            ),
-          );
+          transferredModel = true;
+          if (projector != null && cachedProjector == null) stageCount = 2;
+          report(ModelDownloadStage.model, update);
         },
       );
-      if (entry.model.bytes case final bytes?) {
+      if (base.model.bytes case final bytes?) {
         tracker.updateModel(bytes, bytes);
       }
-      if (entry.projector?.bytes case final bytes?) {
-        tracker.updateMmproj(bytes, bytes);
-      }
-      progress.emit(tracker.finalProgress(stageCount: stageCount), force: true);
       if (projector != null) {
+        final entry = await store.ensure(
+          sharedModel,
+          options: options,
+          onProgress: (update) {
+            stageCount = transferredModel ? 2 : 1;
+            report(ModelDownloadStage.multimodalProjector, update);
+          },
+        );
+        if (entry.projector?.bytes case final bytes?) {
+          tracker.updateMmproj(bytes, bytes);
+        }
         try {
-          final textOnly = await _sharedEntry(
-            store,
-            llama.LlamaModel(sharedModel.source),
-          );
-          if (textOnly != null) await store.release(textOnly.id);
+          await store.release(base.id);
         } on FileSystemException {
           // A cleanup failure does not invalidate the completed pair.
         } on llama.ModelCacheEntryInUseException {
           // Release has already dropped the obsolete reference.
         }
       }
+      progress.emit(tracker.finalProgress(stageCount: stageCount), force: true);
       return true;
     });
   }
@@ -1638,32 +1631,44 @@ class ModelServiceIO implements ModelService {
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
     final profile = _sharedProfile(model);
     final localProfile = profile?.catalog ?? model;
     final hasLocal =
         profile != null && await _hasAnyLocalDownload(modelsDir, localProfile);
-    final sharedModel = hasLocal ? null : profile?.model;
+    final sharedModel = !removeAllCopies && hasLocal ? null : profile?.model;
     final store = sharedModel == null ? null : await _sharedStore;
-    if (sharedModel != null && store != null) {
-      final released = await _sharedOperations.synchronized(() async {
+
+    (FileSystemException, StackTrace)? localFailure;
+    if (store == null || removeAllCopies) {
+      for (final source in [
+        localProfile.modelSource,
+        ?localProfile.multimodalProjectorSource,
+      ]) {
+        try {
+          await _deleteCachedAsset(modelsDir, source);
+        } on FileSystemException catch (error, stack) {
+          localFailure ??= (error, stack);
+        }
+      }
+    }
+
+    if (store != null && sharedModel != null) {
+      await _sharedOperations.synchronized(() async {
         final candidates = {
           ModelStore.entryIdFor(sharedModel),
           if (sharedModel.projector != null)
             ModelStore.entryIdFor(llama.LlamaModel(sharedModel.source)),
         };
-        var released = false;
         (Object, StackTrace)? failure;
-        for (final entry in await store.entries()) {
-          if (!candidates.contains(entry.id) ||
-              !entry.references.any(
-                (reference) => reference.appId == store.appId,
-              )) {
-            continue;
-          }
+        // Incomplete entries have references but do not appear in entries().
+        for (final id in candidates) {
           try {
-            await store.release(entry.id);
-            released = true;
+            await store.release(id);
           } catch (error, stack) {
             if (error is! FileSystemException &&
                 error is! llama.ModelCacheEntryInUseException) {
@@ -1675,14 +1680,10 @@ class ModelServiceIO implements ModelService {
         if (failure case (final error, final stack)) {
           Error.throwWithStackTrace(error, stack);
         }
-        return released;
       });
-      if (released) return;
     }
-    await _deleteCachedAsset(modelsDir, localProfile.modelSource);
-    final mmprojSource = localProfile.multimodalProjectorSource;
-    if (mmprojSource != null) {
-      await _deleteCachedAsset(modelsDir, mmprojSource);
+    if (localFailure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
     }
   }
 

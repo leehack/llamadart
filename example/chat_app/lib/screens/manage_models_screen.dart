@@ -1178,9 +1178,9 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       if (!mounted) return;
       final message = switch (error) {
         ModelCacheEntryInUseException() when shared =>
-          'Released ${model.name}, but its files are still in use by another app.',
+          'Could not fully remove ${model.name}. Its files are in use by another app.',
         FileSystemException() when shared =>
-          'Released ${model.name}, but the OS refused to delete its files.',
+          'Could not fully remove ${model.name}. Check folder permissions and retry.',
         _ => 'Could not remove ${model.name}.',
       };
       ScaffoldMessenger.of(
@@ -1334,10 +1334,27 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     _pauseActiveDownloads();
     await _downloadUi.disposeDownloads();
 
+    var unloadFailed = false;
+    try {
+      if (provider.isLoaded) await provider.unloadModel();
+    } catch (_) {
+      unloadFailed = true;
+    }
+    provider.updateModelPath('');
+    provider.updateMmprojPath('');
+
+    var failures = 0;
     final snapshot = List<DownloadableModel>.from(_models);
     for (final model in snapshot) {
-      await _unloadSharedModel(provider, model);
-      await _modelService.deleteModel(_modelsDir ?? '', model);
+      try {
+        await _modelService.deleteModel(
+          _modelsDir ?? '',
+          model,
+          removeAllCopies: true,
+        );
+      } catch (_) {
+        failures++;
+      }
     }
 
     _models
@@ -1351,12 +1368,6 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
 
     await _saveCustomModels();
 
-    if (provider.isLoaded) {
-      await provider.unloadModel();
-    }
-    provider.updateModelPath('');
-    provider.updateMmprojPath('');
-
     if (!mounted) {
       return;
     }
@@ -1366,8 +1377,17 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       _activatingModel = null;
     });
 
+    final message = failures == 0
+        ? 'Removed all models and custom entries.'
+        : 'Could not fully remove $failures ${failures == 1 ? 'model' : 'models'}.';
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Removed all models and custom entries.')),
+      SnackBar(
+        content: Text(
+          unloadFailed
+              ? 'Could not unload the active model. $message'
+              : message,
+        ),
+      ),
     );
   }
 
@@ -1784,12 +1804,14 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                                     color: Theme.of(context).colorScheme.error,
                                   ),
                                   const SizedBox(width: 10),
-                                  Text(
-                                    'Remove all models',
-                                    style: TextStyle(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.error,
+                                  Flexible(
+                                    child: Text(
+                                      'Remove all models',
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
                                     ),
                                   ),
                                 ],

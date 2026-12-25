@@ -326,5 +326,10 @@ abstract class ModelService {
     required Function(dynamic error) onError,
   });
 
-  Future<void> deleteModel(String modelsDir, DownloadableModel model);
+  /// Deletes the local copy first. Bulk removal can also release shared copies.
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  });
 }

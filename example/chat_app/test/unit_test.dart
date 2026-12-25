@@ -3591,7 +3591,11 @@ class _RecordingModelService
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {}
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {}
 }
 
 mixin _RendersChatTemplate on MockLlamaEngine {

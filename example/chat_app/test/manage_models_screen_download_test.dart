@@ -11,7 +11,8 @@ import 'package:llamadart/llamadart.dart'
         LlamaEngineCapabilities,
         LlamaModelException,
         LlamaRuntime,
-        ModelCacheEntryInUseException;
+        ModelCacheEntryInUseException,
+        ModelDownloadTaskStage;
 import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
@@ -1029,18 +1030,30 @@ void main() {
             : TargetPlatform.linux;
         try {
           SharedPreferences.setMockInitialValues({});
+          final model = _remoteModel();
+          final downloadUi = ModelDownloadUiController();
+          addTearDown(downloadUi.dispose);
+          final state = downloadUi.listenableFor(model.filename);
+          final publishedErrors = <String?>[];
+          state.addListener(() {
+            if (state.value.task?.stage == ModelDownloadTaskStage.failed) {
+              publishedErrors.add(state.value.task?.errorMessage);
+            }
+          });
           await _pumpScreen(
             tester,
             modelService: _HoldingModelService(
               downloadError: error,
               downloadsToSharedStore: label != 'generic filesystem error',
             ),
-            models: [_remoteModel()],
+            models: [model],
+            downloadUiController: downloadUi,
           );
           await _tapVisible(tester, find.text('Download'));
           await tester.pumpAndSettle();
           expect(find.text(message), findsOneWidget);
           expect(find.textContaining(secret), findsNothing);
+          expect(publishedErrors, isEmpty);
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
@@ -1053,11 +1066,11 @@ void main() {
           hiddenDetails,
           entryDirectories: [hiddenDetails],
         ),
-        'Released Tiny Test Model, but its files are still in use by another app.',
+        'Could not fully remove Tiny Test Model. Its files are in use by another app.',
       ),
       (
         const FileSystemException('Cannot delete', hiddenDetails),
-        'Released Tiny Test Model, but the OS refused to delete its files.',
+        'Could not fully remove Tiny Test Model. Check folder permissions and retry.',
       ),
     ]) {
       testWidgets(
@@ -1084,6 +1097,56 @@ void main() {
         skip: kIsWeb,
       );
     }
+
+    testWidgets(
+      'remove all requests both copies and refreshes after one model fails',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final first = _remoteModel();
+        final second = _secondRemoteModel();
+        final service = _HoldingModelService(
+          downloadedFiles: {first.filename, second.filename},
+          deleteError: const FileSystemException(
+            'Access denied',
+            hiddenDetails,
+          ),
+          deleteErrorFor: first.filename,
+        );
+        final provider = ChatProvider(
+          chatService: _FailingUnloadChatService(),
+          settingsService: MockSettingsService(),
+          initialSettings: ChatSettings(modelPath: p.absolute(first.filename)),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadModel();
+        expect(provider.isLoaded, isTrue);
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [first, second],
+          provider: provider,
+        );
+        await _tapVisible(tester, find.byTooltip('Model library actions'));
+        await tester.pumpAndSettle();
+        await _tapVisible(tester, find.text('Remove all models'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove all'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(service.allCopyDeletes, [first.filename, second.filename]);
+        expect(
+          find.text(
+            'Could not unload the active model. Could not fully remove 1 model.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining(secret), findsNothing);
+        expect(find.text('Downloaded'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+      },
+      skip: kIsWeb,
+    );
 
     testWidgets('delete refreshes other profiles that share cached assets', (
       tester,
@@ -1458,6 +1521,13 @@ class _DeferredBridgeModelService extends _HoldingModelService
   }
 }
 
+class _FailingUnloadChatService extends MockChatService {
+  @override
+  Future<void> unloadModel() async {
+    throw const FileSystemException('Could not close the model.');
+  }
+}
+
 class _HoldingModelService implements ModelService {
   _HoldingModelService({
     Set<String>? downloadedFiles,
@@ -1468,6 +1538,7 @@ class _HoldingModelService implements ModelService {
     this.downloadsToSharedStore = false,
     this.downloadError,
     this.deleteError,
+    this.deleteErrorFor,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1483,6 +1554,8 @@ class _HoldingModelService implements ModelService {
   final bool downloadsToSharedStore;
   final Object? downloadError;
   final Object? deleteError;
+  final String? deleteErrorFor;
+  final List<String> allCopyDeletes = [];
 
   int downloadCalls = 0;
   int deleteCalls = 0;
@@ -1594,12 +1667,20 @@ class _HoldingModelService implements ModelService {
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
     deleteCalls += 1;
+    if (removeAllCopies) allCopyDeletes.add(model.filename);
+    if (deleteErrorFor == model.filename && deleteError != null) {
+      throw deleteError!;
+    }
     final keys = cachedAssetKeys;
     if (keys == null) {
       downloadedFiles.remove(model.filename);
-      if (deleteError case final error?) throw error;
+      if (deleteErrorFor == null && deleteError != null) throw deleteError!;
       return;
     }
 
