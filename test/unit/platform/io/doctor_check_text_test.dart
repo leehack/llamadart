@@ -171,6 +171,34 @@ List<Map<String, Object?>> _deviceGoldenChecks(String os) {
 }
 
 void main() {
+  test('a BLAS module failure has its own line', () {
+    final check = nativeDiagnosticObservation(
+      'llama_cpp',
+      'SURFACE_OBSERVED',
+      details: nativeDiagnosticDeviceResult(
+        status: 'checked',
+        usability: 'unavailable',
+        selectedBackends: ['cpu'],
+        failures: [
+          {
+            'backend': 'blas',
+            'code': 'BACKEND_MODULE_LOAD_FAILED',
+            'missing_dependency': null,
+          },
+        ],
+      ),
+    );
+    final report = doctorCheckTextReport(
+      _setup(os: 'linux'),
+      [check],
+      explicitRuntime: true,
+      probeDevices: true,
+    );
+    expect(report, contains('blas: BACKEND_MODULE_LOAD_FAILED.'));
+    expect(report, isNot(contains('GPU: A bundled backend module')));
+    expect(report, isNot(contains('Why CPU: A bundled backend module')));
+  });
+
   for (final state in ['1-no-loader', '2-no-icd', '3-llvmpipe']) {
     test('Linux receipt $state qualifies LiteRT-LM GPU advice', () {
       final receipts =
@@ -196,7 +224,14 @@ void main() {
               : 'Backends: cpu, gpu\n',
         ),
       );
-      expect(report.contains('Pass ComputeDevice.gpu'), !unavailable);
+      expect(report, isNot(contains('Pass ComputeDevice.gpu')));
+      final json = doctorCheckJsonReport(_setup(os: 'linux'), [
+        check,
+      ], probeDevices: true);
+      expect(
+        json['remediation'],
+        isNot(contains(containsPair('code', 'PLATFORM_DEFAULT_CPU'))),
+      );
       expect((check['device_probe'] as Map)['available_backends'], [
         'cpu',
         'gpu',

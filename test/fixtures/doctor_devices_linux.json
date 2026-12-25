@@ -64,10 +64,6 @@
       {
         "code": "VULKAN_SOFTWARE_ONLY",
         "hint": "Install the GPU vendor’s hardware Vulkan driver."
-      },
-      {
-        "code": "PLATFORM_DEFAULT_CPU",
-        "hint": "Pass ComputeDevice.gpu to opt into the GPU backend."
       }
     ],
     "native_checks": [

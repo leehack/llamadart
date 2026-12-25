@@ -1011,16 +1011,26 @@ Future<List<Map<String, Object?>>> runAllNativeDiagnostics({
   bool probeDevices = false,
   Completer<void>? cancellation,
   Future<Map<String, Object?>> Function(String)? check,
-}) async => [
-  for (final name in runtime == null ? nativeDiagnosticRuntimes : [runtime])
-    await (check?.call(name) ??
-        runNativeDiagnostic(
-          name,
-          timeout: Duration(seconds: probeDevices ? 20 : 15),
-          probeDevices: probeDevices,
-          cancellation: cancellation,
-        )),
-];
+  void Function(String)? onStart,
+}) async {
+  final results = <Map<String, Object?>>[];
+  for (final name in runtime == null ? nativeDiagnosticRuntimes : [runtime]) {
+    if (cancellation?.isCompleted == true) {
+      throw const NativeDiagnosticInterrupted();
+    }
+    onStart?.call(name);
+    results.add(
+      await (check?.call(name) ??
+          runNativeDiagnostic(
+            name,
+            timeout: probeDevices ? null : const Duration(seconds: 15),
+            probeDevices: probeDevices,
+            cancellation: cancellation,
+          )),
+    );
+  }
+  return results;
+}
 
 /// Applies the all-runtime and explicit-runtime CLI exit policies.
 bool doctorCheckHasFailures(
@@ -1092,7 +1102,8 @@ Map<String, Object?> doctorCheckJsonReport(
           for (final reason in nativeDiagnosticDeviceReasons(
             check['device_probe'],
           ))
-            if (seen.add(reason))
+            if (nativeDiagnosticShowDeviceFix(check, reason) &&
+                seen.add(reason))
               {
                 'code': reason,
                 'hint': nativeDiagnosticDeviceAdvice[reason]!.$2,
@@ -1166,6 +1177,14 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
     'A device visibility filter hides the GPUs for this backend.',
     'Clear the reported visibility filter to make those devices available.',
   ),
+  'VULKAN_FILTER_INDEX_NOT_FOUND': (
+    'The Vulkan visibility filter refers to an index that matches no device.',
+    'Clear GGML_VK_VISIBLE_DEVICES or set it to an index the Vulkan loader reports.',
+  ),
+  'VULKAN_ADAPTER_HIDDEN_BY_FILTER': (
+    'The Vulkan visibility filter hides this adapter from the runtime.',
+    'Clear GGML_VK_VISIBLE_DEVICES to make the adapter visible.',
+  ),
   'VULKAN_NO_HARDWARE_DEVICE': (
     'The Vulkan loader reported no physical devices.',
     'Install a supported GPU driver or use CPU.',
@@ -1237,12 +1256,19 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
 };
 
 final _deviceSlot = RegExp(
-  r'^(?:(?:MTL|Metal|Vulkan(?:Adapter)?|CUDA|HIP|ROCm|OpenCL|GPUOpenCL|CPU|BLAS)[0-9]{1,3}|BLAS)$',
+  r'^(?:(?:MTL|Metal|Vulkan(?:Adapter)?|CUDA|HIP|ROCm|OpenCL|GPUOpenCL|CPU|BLAS)[0-9]{1,3}|BLAS|GPUOpenCL)$',
   caseSensitive: false,
 );
 final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,\[\]-]{0,127}$');
 final _deviceIdentifier = RegExp(
-  r'[0-9a-f]{16,}|[0-9]{10,}|[0-9a-f]{8}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{4}[- ][0-9a-f]{12}',
+  r'[0-9a-f]{16,}|[0-9]{10,}|[0-9a-f]{8}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{12}',
+  caseSensitive: false,
+);
+final _deviceHostname = RegExp(
+  r'\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}\b',
+);
+final _singleDeviceName = RegExp(
+  r'^(?:gfx[0-9a-f]{3,5}|Mali-[A-Z][0-9]+|Adreno[0-9]+|llvmpipe|softpipe|SwiftShader)$',
   caseSensitive: false,
 );
 final _vulkanVersion = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}$');
@@ -1261,7 +1287,9 @@ bool isNativeDiagnosticDeviceName(Object? value) =>
     _matchesEntire(_deviceName, value.replaceAll(' w/ ', ' w ')) &&
     value.trim() == value &&
     !value.contains('  ') &&
-    !_deviceIdentifier.hasMatch(value);
+    !_deviceIdentifier.hasMatch(value) &&
+    !_deviceHostname.hasMatch(value) &&
+    (value.contains(' ') || _matchesEntire(_singleDeviceName, value));
 
 /// Validates a short Vulkan major and minor version.
 bool isNativeDiagnosticVulkanVersion(Object? value) =>
@@ -1452,7 +1480,16 @@ Iterable<String> nativeDiagnosticDeviceReasons(Object? input) sync* {
   if ((input['default_selection'] as Map)['reason'] case final String reason) {
     yield reason;
   }
-  for (final failure in input['backend_failures'] as List) {
-    yield (failure as Map)['code'] as String;
+  for (final failure in (input['backend_failures'] as List).cast<Map>()) {
+    if (failure['backend'] != 'blas' && failure['backend'] != 'cpu') {
+      yield failure['code'] as String;
+    }
   }
 }
+
+/// Suppresses GPU opt-in advice when known driver problems block validation.
+bool nativeDiagnosticShowDeviceFix(Map<String, Object?> check, String reason) =>
+    reason != 'PLATFORM_DEFAULT_CPU' ||
+    check['gpu_usability'] != 'unavailable' &&
+        (check['device_probe'] as Map?)?['gpu_reason'] !=
+            'VULKAN_DRIVER_UNAVAILABLE';

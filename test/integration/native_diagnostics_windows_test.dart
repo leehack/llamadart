@@ -60,10 +60,18 @@ void main() {
       checksWithDevices['llama_cpp'],
       containsPair('code', 'SURFACE_OBSERVED'),
     );
-    expect(
-      checksWithDevices['llama_cpp']['device_probe']['status'],
-      anyOf('checked', 'partial'),
-    );
+    final deviceProbe = checksWithDevices['llama_cpp']['device_probe'] as Map;
+    final failures = (deviceProbe['backend_failures'] as List).cast<Map>();
+    if (failures.any((failure) => failure['code'] == 'VULKAN_LOADER_MISSING') &&
+        !failures.any(
+          (failure) => failure['code'] == 'BACKEND_MODULE_LOAD_FAILED',
+        )) {
+      expect(deviceProbe['status'], 'checked');
+    } else if (deviceProbe['gpu_reason'] == 'VULKAN_DRIVER_UNAVAILABLE') {
+      expect(deviceProbe['status'], 'partial');
+    } else {
+      expect(deviceProbe['status'], anyOf('checked', 'partial'));
+    }
     if (Abi.current() == Abi.windowsX64) {
       expect(
         checksWithDevices['litert_lm'],

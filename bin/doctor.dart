@@ -77,6 +77,9 @@ Future<void> main(List<String> arguments) async {
         runtime: runtime,
         probeDevices: devices,
         cancellation: signals.isEmpty ? null : interrupt,
+        onStart: devices && stderr.hasTerminal
+            ? (runtime) => stderr.writeln(doctorCheckProgressLine(runtime))
+            : null,
       );
       if (interruptedBy != null) throw const NativeDiagnosticInterrupted();
       stdout.writeln(

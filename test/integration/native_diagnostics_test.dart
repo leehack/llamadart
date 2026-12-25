@@ -11,6 +11,8 @@ import 'dart:isolate';
 import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
+import 'package:llamadart/src/platform/io/native_diagnostics_devices_probe.dart';
+import 'package:llamadart/src/platform/io/native_diagnostics_probe.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -64,6 +66,71 @@ void main() {
       ]),
     );
   }
+
+  Future<String> compileProbe(String define) async {
+    final file =
+        '${scratch.path}/$define${Platform.isMacOS ? '.dylib' : '.so'}';
+    final compiler = await Process.run('cc', [
+      Platform.isMacOS ? '-dynamiclib' : '-shared',
+      '-fPIC',
+      '-D$define',
+      '-DPROBE_ADMITTED_COMMIT="$admittedLlamaCppCommit"',
+      'test/fixtures/native_diagnostics_runtime.c',
+      '-o',
+      file,
+    ]);
+    expect(compiler.exitCode, 0, reason: '${compiler.stderr}');
+    return file;
+  }
+
+  test(
+    'caller passes both ggml core and base handles to device diagnostics',
+    () async {
+      final wrapper = await compileProbe('PROBE_SPLIT_PRIMARY');
+      final ggml = await compileProbe('PROBE_GGML_CORE');
+      final base = await compileProbe('PROBE_GGML_BASE');
+      final result = probeNativeDiagnostic(
+        'llama_cpp',
+        NativeDiagnosticTarget(
+          wrapper,
+          wrapper,
+          [base, ggml],
+          files: {'llamadart': wrapper, 'ggml-base': base, 'ggml': ggml},
+        ),
+        probeDevices: true,
+      );
+      expect(result['code'], 'SURFACE_OBSERVED');
+      expect(
+        result['device_probe'],
+        allOf(
+          containsPair('status', 'checked'),
+          containsPair('devices', [containsPair('slot', 'CUDA0')]),
+        ),
+      );
+    },
+  );
+
+  test('Vulkan enumeration retries without physical IDs', () async {
+    final file = await compileProbe('PROBE_VULKAN_RETRY');
+    final result = probeNativeDiagnosticDevices(
+      'litert_lm',
+      NativeDiagnosticTarget(file, file, const []),
+      Abi.linuxX64,
+      primary: null,
+      wrapper: null,
+      ggmlCore: null,
+      openLibrary: (_) => DynamicLibrary.open(file),
+      compiledBackends: [],
+    );
+    expect(result['gpu_usability'], 'available');
+    expect(
+      result['device_probe'],
+      allOf(
+        containsPair('status', 'checked'),
+        containsPair('devices', [containsPair('name', 'NVIDIA L4')]),
+      ),
+    );
+  });
 
   for (final (define, code) in [
     ('', 'SURFACE_OBSERVED'),

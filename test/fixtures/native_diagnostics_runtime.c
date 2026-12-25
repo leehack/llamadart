@@ -1,12 +1,58 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
+#if defined(PROBE_GGML_BASE)
+const char *ggml_backend_reg_name(void *reg) { return "CUDA"; }
+#elif defined(PROBE_GGML_CORE)
+static char device;
+size_t ggml_backend_dev_count(void) { return 1; }
+void *ggml_backend_dev_get(size_t index) { return index == 0 ? &device : NULL; }
+void *ggml_backend_dev_backend_reg(void *dev) { return dev; }
+unsigned int ggml_backend_dev_type(void *dev) { return 1; }
+const char *ggml_backend_dev_name(void *dev) { return "CUDA0"; }
+const char *ggml_backend_dev_description(void *dev) { return "NVIDIA L4"; }
+#elif defined(PROBE_VULKAN_RETRY)
+struct instance_info {
+  uint32_t type;
+  void *next;
+  uint32_t flags;
+  void *application;
+};
+
+int vkEnumerateInstanceVersion(uint32_t *version) {
+  *version = (1u << 22) | (1u << 12);
+  return 0;
+}
+
+int vkCreateInstance(const struct instance_info *info, void *alloc, void **instance) {
+  if (info->application) return -9;
+  *instance = (void *)info;
+  return 0;
+}
+
+int vkEnumeratePhysicalDevices(void *instance, uint32_t *count, void **devices) {
+  *count = 1;
+  if (devices) devices[0] = instance;
+  return 0;
+}
+
+void vkGetPhysicalDeviceProperties(void *dev, uint32_t *properties) {
+  properties[0] = 1u << 22;
+  properties[4] = 2;
+  strcpy((char *)&properties[5], "NVIDIA L4");
+}
+
+void vkDestroyInstance(void *instance, void *alloc) {}
+void *vkGetInstanceProcAddr(void *instance, const char *name) { return NULL; }
+#else
 #ifndef PROBE_ABI
 #define PROBE_ABI 1
 #endif
 
+#ifndef PROBE_SPLIT_PRIMARY
 __attribute__((constructor)) static void startup(void) {
   fprintf(stdout, "PRIVATE_DIAGNOSTIC_TOKEN /Users/private-user/key\n");
   fprintf(stderr, "PRIVATE_DIAGNOSTIC_TOKEN https://private.invalid/?token=SECRET\n");
@@ -26,6 +72,7 @@ __attribute__((constructor)) static void startup(void) {
   sleep(60);
 #endif
 }
+#endif
 
 void llama_model_default_params(void) {}
 void llama_model_load_from_file(void) {}
@@ -50,6 +97,7 @@ const char *llama_dart_build_identity(void) {
 static void abort_at_exit(void) { abort(); }
 #endif
 
+#ifndef PROBE_SPLIT_PRIMARY
 size_t ggml_backend_dev_count(void) {
 #ifdef PROBE_EXIT_ABORT
   atexit(abort_at_exit);
@@ -61,3 +109,5 @@ size_t ggml_backend_dev_count(void) {
 #endif
   return 0;
 }
+#endif
+#endif

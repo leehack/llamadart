@@ -274,8 +274,10 @@ lists in `device_probe.default_selection`. A device whose name is withheld
 still has a slot. The report omits PCI identifiers, UUIDs, paths, raw loader
 output, and environment values. RPC and NPU backends are outside this check.
 
-Each runtime gets a fresh child process and a 20-second deadline, plus
-three seconds for termination and cleanup. The child flushes its report
+Each runtime gets a fresh child process with up to 90 seconds to start,
+then 20 seconds for the check and three seconds for termination and
+cleanup. When stderr is a terminal, the command announces each runtime
+as its check begins. The child flushes its report
 and uses Dart's process exit to skip native static destructors. A crash
 or timeout during device initialization fails that runtime's check and
 exits `2` after the other runtimes finish. A clean probe exits `0` even

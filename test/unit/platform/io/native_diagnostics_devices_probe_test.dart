@@ -84,6 +84,126 @@ List<Map> _devices(Map<String, Object?> details) =>
     (_probe(details)['devices'] as List).cast<Map>();
 
 void main() {
+  test('confirmed loader failures complete the probe even with a filter', () {
+    for (final value in ['', '99', 'invalid', '-1']) {
+      final result = _llama(
+        [],
+        abi: Abi.linuxX64,
+        modules: ['vulkan', 'cuda'],
+        adapters: () => const DiagnosticVulkanResult(
+          reason: 'VULKAN_LOADER_MISSING',
+          missingDependency: 'libvulkan.so.1',
+        ),
+        load: (_) => false,
+        environment: {'GGML_VK_VISIBLE_DEVICES': value},
+      );
+      expect(_probe(result)['status'], 'checked');
+      expect(_selection(result)['reason'], 'VULKAN_LOADER_MISSING');
+      expect(_probe(result)['backend_failures'], [
+        containsPair('code', 'VULKAN_LOADER_MISSING'),
+        containsPair('code', 'CUDA_RUNTIME_MISSING'),
+      ]);
+    }
+  });
+
+  test('BLAS failure is independent of GPU usability', () {
+    final result = _llama([], modules: ['blas'], load: (_) => false);
+    expect(result['gpu_usability'], 'unavailable');
+    expect(_probe(result)['gpu_reason'], 'BACKEND_NOT_BUNDLED');
+    expect(_probe(result)['backend_failures'], [
+      containsPair('backend', 'blas'),
+    ]);
+  });
+
+  test(
+    'Vulkan filter advice requires hardware and distinguishes bad indices',
+    () {
+      const filter = 'GGML_VK_VISIBLE_DEVICES';
+      for (final (adapter, value, reason) in [
+        (
+          const DiagnosticVulkanResult(devices: [_software]),
+          '',
+          'VULKAN_SOFTWARE_ONLY',
+        ),
+        (
+          const DiagnosticVulkanResult(devices: [_software]),
+          '99',
+          'VULKAN_SOFTWARE_ONLY',
+        ),
+        (
+          const DiagnosticVulkanResult(reason: 'VULKAN_DRIVER_UNAVAILABLE'),
+          '',
+          'VULKAN_DRIVER_UNAVAILABLE',
+        ),
+        (
+          const DiagnosticVulkanResult(devices: [_hardware]),
+          '99',
+          'VULKAN_FILTER_INDEX_NOT_FOUND',
+        ),
+      ]) {
+        final result = _llama(
+          [],
+          abi: Abi.linuxX64,
+          modules: ['vulkan'],
+          adapters: () => adapter,
+          environment: {filter: value},
+        );
+        final image = probeStableDiffusionDiagnosticDevices(
+          abi: Abi.linuxX64,
+          enableLogging: () {},
+          count: () => 0,
+          list: () => [],
+          memory: (_) => null,
+          vulkan: () => adapter,
+          environment: {filter: value},
+        );
+        for (final check in [result, image]) {
+          expect(_selection(check)['reason'], reason);
+        }
+      }
+    },
+  );
+
+  test(
+    'an invalid image Vulkan index explains guarded enumeration failure',
+    () {
+      final image = probeStableDiffusionDiagnosticDevices(
+        abi: Abi.linuxX64,
+        enableLogging: () {},
+        count: () => -1,
+        list: () => fail('unguarded enumeration must stay skipped'),
+        memory: (_) => null,
+        vulkan: () => const DiagnosticVulkanResult(devices: [_hardware]),
+        environment: {'GGML_VK_VISIBLE_DEVICES': '99'},
+      );
+      expect(_probe(image)['status'], 'failed');
+      expect(image['gpu_usability'], 'unknown');
+      expect(_probe(image)['gpu_reason'], 'VULKAN_FILTER_INDEX_NOT_FOUND');
+    },
+  );
+
+  test('Vulkan hardware hidden by a software-only filter is annotated', () {
+    const softwareSlot = GgmlDeviceEntry(
+      name: 'Vulkan0',
+      registry: 'Vulkan',
+      description: 'llvmpipe (LLVM 19.1.7, 256 bits)',
+      type: 1,
+    );
+    final result = _llama(
+      [_cuda, softwareSlot],
+      abi: Abi.linuxX64,
+      modules: ['cuda', 'vulkan'],
+      adapters: () =>
+          const DiagnosticVulkanResult(devices: [_hardware, _software]),
+      environment: {'GGML_VK_VISIBLE_DEVICES': '1'},
+    );
+    expect(_devices(result).last, containsPair('slot', 'VulkanAdapter0'));
+    expect(
+      _devices(result).last,
+      containsPair('reason', 'VULKAN_ADAPTER_HIDDEN_BY_FILTER'),
+    );
+  });
+
   test('failed modules and unavailable Vulkan still select CPU', () {
     for (final (module, reason) in [
       ('vulkan', 'VULKAN_DRIVER_UNAVAILABLE'),
@@ -100,13 +220,18 @@ void main() {
       );
       expect(_selection(result)['backends'], ['cpu']);
       expect(_selection(result)['reason'], reason);
-      expect(_probe(result)['status'], 'partial');
+      expect(
+        _probe(result)['status'],
+        module == 'cuda' ? 'checked' : 'partial',
+      );
     }
   });
 
   test('empty visibility filter explains the CPU default for its backend', () {
     for (final (backend, variable, value) in [
       ('vulkan', 'GGML_VK_VISIBLE_DEVICES', ''),
+      ('vulkan', 'GGML_VK_VISIBLE_DEVICES', '-1'),
+      ('hip', 'CUDA_VISIBLE_DEVICES', '-1'),
       ('cuda', 'CUDA_VISIBLE_DEVICES', '-1'),
       ('hip', 'HIP_VISIBLE_DEVICES', ''),
     ]) {
@@ -501,7 +626,41 @@ void main() {
       const GgmlDeviceEntry(name: 'RPC0', type: 1, registry: 'RPC'),
     ]);
     expect(_selection(opencl)['reason'], 'OPENCL_ADRENO_750_REFUSED');
-    expect(_devices(opencl).single['slot'], 'OpenCL0');
+    expect(_devices(opencl).single['slot'], 'GPUOpenCL');
+  });
+
+  test('a filter distinguishes same-name Vulkan cards by loader index', () {
+    const first = LiteRtLmVulkanAdapter(
+      name: 'NVIDIA L4',
+      deviceType: 2,
+      physicalId: 'fixture-first',
+    );
+    const second = LiteRtLmVulkanAdapter(
+      name: 'NVIDIA L4',
+      deviceType: 2,
+      physicalId: 'fixture-second',
+    );
+    final result = _llama(
+      [
+        const GgmlDeviceEntry(
+          name: 'Vulkan0',
+          type: 1,
+          registry: 'Vulkan',
+          description: 'NVIDIA L4',
+        ),
+      ],
+      abi: Abi.linuxX64,
+      modules: ['vulkan'],
+      adapters: () => const DiagnosticVulkanResult(devices: [first, second]),
+      environment: {'GGML_VK_VISIBLE_DEVICES': '1'},
+    );
+    expect(
+      _devices(result).last,
+      allOf(
+        containsPair('slot', 'VulkanAdapter0'),
+        containsPair('reason', 'VULKAN_ADAPTER_HIDDEN_BY_FILTER'),
+      ),
+    );
   });
 
   test('names keep common names without exposing path or identifier forms', () {
@@ -534,6 +693,10 @@ void main() {
       'AMD GPU 1234567890',
       'AMD GPU 550e8400 e29b 41d4 a716 446655440000',
       'Vendor w/../secret',
+      'AMD GPU 550e8400.e29b.41d4.a716.446655440000',
+      'x.local',
+      'Intel GPU gpu.example.org',
+      'GPUSN-A2B4CD9876',
     ]) {
       expect(sanitizeNativeDiagnosticDeviceName(name), isNull);
     }

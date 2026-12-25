@@ -212,6 +212,7 @@ void main() {
       'MTL3',
       'VulkanAdapter12',
       'OpenCL0',
+      'GPUOpenCL',
       'BLAS',
     ]) {
       expect(isNativeDiagnosticDeviceSlot(slot), isTrue, reason: slot);
@@ -711,6 +712,45 @@ void main() {
       expect(result['code'], 'CHILD_FAILED');
       expect(result['phase'], 'open');
     });
+    test(
+      'device probe defaults to 90 seconds to start and 20 to check',
+      () async {
+        final waits = <Duration>[];
+        final result = await runZoned(
+          () => runNativeDiagnostic(
+            'llama_cpp',
+            packageConfig: config,
+            childScript: childScript,
+            probeDevices: true,
+            start: (executable, _) => Process.start(executable, [
+              '--disable-dart-dev',
+              packagesOption,
+              childScript.toFilePath(),
+              'hang',
+            ]),
+          ),
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (duration > const Duration(seconds: 5)) {
+                waits.add(duration);
+                final shortened = waits.length <= 2
+                    ? const Duration(seconds: 3)
+                    : const Duration(milliseconds: 100);
+                return parent.createTimer(zone, shortened, callback);
+              }
+              return parent.createTimer(zone, duration, callback);
+            },
+          ),
+        );
+        expect(result['code'], 'PROBE_TIMEOUT');
+        expect(result['phase'], 'open');
+        expect(
+          waits.map((duration) => (duration.inMilliseconds / 1000).ceil()),
+          [90, 90, 20],
+        );
+      },
+    );
+
     test('slow startup does not use up the native deadline', () async {
       final result = await run(
         'slow-start',
@@ -769,6 +809,24 @@ void main() {
       expect(elapsed.elapsed, lessThan(const Duration(seconds: 3)));
       expect(privateTemp.listSync(), isEmpty);
     });
+    test('each runtime announces its check before starting it', () async {
+      final events = <String>[];
+      await runAllNativeDiagnostics(
+        probeDevices: true,
+        onStart: (runtime) => events.add('start $runtime'),
+        check: (runtime) async {
+          events.add('check $runtime');
+          return nativeDiagnosticObservation(runtime, 'ASSET_NOT_DECLARED');
+        },
+      );
+      expect(events, [
+        for (final runtime in nativeDiagnosticRuntimes) ...[
+          'start $runtime',
+          'check $runtime',
+        ],
+      ]);
+    });
+
     test('keeps sibling results after child failure and timeout', () async {
       final privateTemp = Directory.systemTemp.createTempSync(
         'diagnostic_batch_',

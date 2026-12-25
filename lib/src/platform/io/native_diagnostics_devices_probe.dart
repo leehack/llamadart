@@ -28,6 +28,8 @@ const _failed = 'DEVICE_PROBE_FAILED';
 const _softwareOnly = 'VULKAN_SOFTWARE_ONLY';
 const _softwareSkipped = 'VULKAN_SOFTWARE_ADAPTER_SKIPPED';
 const _visibilityFilter = 'GPU_VISIBILITY_FILTER';
+const _filterIndexMissing = 'VULKAN_FILTER_INDEX_NOT_FOUND';
+const _hiddenVulkanAdapter = 'VULKAN_ADAPTER_HIDDEN_BY_FILTER';
 const _duplicateDevice = 'DUPLICATE_OF_SELECTED_DEVICE';
 const _oldVulkan = 'VULKAN_BELOW_1_2';
 const _noVulkanDevices = 'VULKAN_NO_HARDWARE_DEVICE';
@@ -174,13 +176,15 @@ Map<String, Object?> probeNativeDiagnosticDevices(
   }
 }
 
-Map<String, Object?> _unreadable(Map<String, String> environment) =>
-    nativeDiagnosticDeviceResult(
-      status: 'failed',
-      usability: 'unknown',
-      gpuReason: _failed,
-      filters: _filters(environment),
-    );
+Map<String, Object?> _unreadable(
+  Map<String, String> environment, {
+  String reason = _failed,
+}) => nativeDiagnosticDeviceResult(
+  status: 'failed',
+  usability: 'unknown',
+  gpuReason: reason,
+  filters: _filters(environment),
+);
 
 List<String> _filters(Map<String, String> environment) =>
     nativeDiagnosticDeviceEnvFilters.where(environment.containsKey).toList();
@@ -198,7 +202,6 @@ bool _filterHidesAll(String backend, Map<String, String> environment) {
     return value != null && (value.isEmpty || (int.tryParse(value) ?? 1) <= 0);
   }
   final keys = switch (backend) {
-    'vulkan' => const ['GGML_VK_VISIBLE_DEVICES'],
     'cuda' => const ['CUDA_VISIBLE_DEVICES'],
     'hip' => const [
       'HIP_VISIBLE_DEVICES',
@@ -209,9 +212,41 @@ bool _filterHidesAll(String backend, Map<String, String> environment) {
   };
   return keys.any((key) {
     final value = environment[key]?.trim();
-    return value != null &&
-        (value.isEmpty || key != 'GGML_VK_VISIBLE_DEVICES' && value == '-1');
+    return value != null && (value.isEmpty || value == '-1');
   });
+}
+
+List<int>? _vulkanFilterIndices(Map<String, String> environment) {
+  final value = environment['GGML_VK_VISIBLE_DEVICES']?.trim();
+  if (value == null) return null;
+  if (value == '-1') return const [];
+  // ggml takes the parsed prefix of the filter if it encounters an invalid token.
+  final indices = <int>[];
+  for (final token in value.split(RegExp(r'[,\s]+'))) {
+    if (token.isEmpty) continue;
+    final match = RegExp(r'^[+-]?[0-9]+').stringMatch(token);
+    final index = match == null ? null : int.tryParse(match);
+    if (index == null) break;
+    indices.add(index);
+    if (match!.length != token.length) break;
+  }
+  return indices;
+}
+
+bool _invalidVulkanIndices(List<int>? indices, DiagnosticVulkanResult? result) {
+  final devices = result?.devices;
+  return devices != null &&
+      indices != null &&
+      indices.any((index) => index < 0 || index >= devices.length);
+}
+
+String? _vulkanFilterReason(
+  List<int>? indices,
+  DiagnosticVulkanResult? result,
+) {
+  if (indices == null || result == null || result.absence != null) return null;
+  if (_invalidVulkanIndices(indices, result)) return _filterIndexMissing;
+  return indices.isEmpty ? _visibilityFilter : null;
 }
 
 /// Loads eligible modules and applies llama.cpp model-free placement rules.
@@ -252,12 +287,15 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
       adapters?.loaderVersion != null &&
       adapters!.loaderVersion! < VulkanDeviceFacts.vulkan12;
   final absence = oldLoader ? _oldVulkan : adapters?.absence;
+  final vulkanIndices = _vulkanFilterIndices(environment);
+  final vulkanFilterReason = _vulkanFilterReason(vulkanIndices, adapters);
   final skipVulkan =
+      vulkanFilterReason != null ||
+      _invalidVulkanIndices(vulkanIndices, adapters) ||
       absence != null &&
-      (absence != _softwareOnly ||
-          !environment.containsKey('GGML_VK_VISIBLE_DEVICES'));
+          (absence != _softwareOnly || vulkanIndices?.isNotEmpty != true);
   if (skipVulkan && absence == _loaderMissing) {
-    failure('vulkan', absence, adapters?.missingDependency);
+    failure('vulkan', _loaderMissing, adapters?.missingDependency);
   }
   for (final backend
       in skipVulkan
@@ -397,11 +435,9 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
         .map((entry) => entry.description),
     absentReason:
         absence ??
-        (hasVulkan
-            ? null
-            : _filterHidesAll('vulkan', environment)
-            ? _visibilityFilter
-            : _vulkanRequirements),
+        vulkanFilterReason ??
+        (hasVulkan ? null : _vulkanRequirements),
+    filterIndices: !skipVulkan ? vulkanIndices : null,
     hardwareUsable: null,
   );
 
@@ -417,6 +453,12 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
     ...loaded,
     ...compiledBackends,
   }.any((backend) => _filterHidesAll(backend, environment));
+  final gpuFailures = failures
+      .where(
+        (failure) =>
+            failure['backend'] != 'blas' && failure['backend'] != 'cpu',
+      )
+      .toList();
   final gpuReason = hasUsable
       ? null
       : decision.refused
@@ -426,12 +468,13 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
       : filtered
       ? _visibilityFilter
       : absence ??
+            vulkanFilterReason ??
             (bundledBackends.contains('vulkan') &&
                     !hasVulkan &&
-                    failures.isEmpty
+                    gpuFailures.isEmpty
                 ? _vulkanRequirements
-                : failures.isNotEmpty
-                ? failures.first['code'] as String
+                : gpuFailures.isNotEmpty
+                ? gpuFailures.first['code'] as String
                 : ![...available, ...compiledBackends].any(
                     (backend) =>
                         nativeDiagnosticDeviceModules.contains(backend) &&
@@ -446,15 +489,14 @@ Map<String, Object?> probeLlamaCppDiagnosticDevices({
       facts?.devices == null;
   final usabilityUnknown =
       adapters?.unknown == true ||
-      failures.any((item) => item['code'] == _moduleFailed) ||
+      gpuFailures.any((item) => item['code'] == _moduleFailed) ||
       vulkanUnknown;
-  final incomplete = usabilityUnknown || failures.isNotEmpty;
   final selectedBackends = selected
       .map((device) => _ggmlBackend(device.registry)!)
       .toSet()
       .toList();
   return nativeDiagnosticDeviceResult(
-    status: incomplete ? 'partial' : 'checked',
+    status: usabilityUnknown ? 'partial' : 'checked',
     usability: hasUsable
         ? (vulkanUnknown &&
                   gpus.every((device) => device.isVulkan && !software(device))
@@ -558,19 +600,24 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
 }) {
   enableLogging();
   final gpuCount = count();
+  final onMac = abi == Abi.macosArm64 || abi == Abi.macosX64;
+  final vulkanIndices = _vulkanFilterIndices(environment);
   // The guarded count already tried the upstream list. Retrying an
   // initialization it caught through the unguarded export can abort.
   if (gpuCount < 0 &&
       gpuCount != sd.sd_dart_gpu_status.SD_DART_GPU_NO_BACKEND.value) {
-    return _unreadable(environment);
+    final filterReason = !onMac && vulkanIndices != null
+        ? _vulkanFilterReason(vulkanIndices, vulkan())
+        : null;
+    return _unreadable(environment, reason: filterReason ?? _failed);
   }
   final entries = list();
   final listed = entries
       .where((entry) => isStableDiffusionGpuDeviceName(entry.name))
       .toList();
-  final onMac = abi == Abi.macosArm64 || abi == Abi.macosX64;
   final adapters = gpuCount >= 0 && !onMac ? vulkan() : null;
   final filtered = environment.containsKey('SD_VK_DEVICE');
+  final vulkanFilterReason = _vulkanFilterReason(vulkanIndices, adapters);
   final available = {
     'cpu',
     if (entries.any((entry) => entry.name.toUpperCase() == 'BLAS')) 'blas',
@@ -604,11 +651,10 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
       : incomplete
       ? _failed
       : gpuCount == 0
-      ? (onMac && _filterHidesAll('metal', environment)) ||
-                _filterHidesAll('vulkan', environment) &&
-                    adapters?.devices?.isNotEmpty == true
+      ? onMac && _filterHidesAll('metal', environment)
             ? _visibilityFilter
-            : adapters?.absence ??
+            : vulkanFilterReason ??
+                  adapters?.absence ??
                   (adapters == null ? _noGpu : _vulkanRequirements)
       : null;
   final certainSlot =
@@ -652,6 +698,7 @@ Map<String, Object?> probeStableDiffusionDiagnosticDevices({
     adapters?.devices,
     registered: listed.map((entry) => entry.description),
     absentReason: reason,
+    filterIndices: gpuCount > 0 ? vulkanIndices : null,
     hardwareUsable: false,
   );
   final unknown = incomplete || (gpuCount == 0 && adapters?.unknown == true);
@@ -705,13 +752,16 @@ void _appendVulkanAdapters(
   List<LiteRtLmVulkanAdapter>? adapters, {
   Iterable<String> registered = const [],
   required String? absentReason,
+  List<int>? filterIndices,
   required bool? hardwareUsable,
 }) {
   if (adapters == null) return;
   final registrations = registered.toList();
   final matched = {
     for (final (index, adapter) in adapters.indexed)
-      if (registrations.remove(adapter.name)) index,
+      if ((filterIndices == null || filterIndices.contains(index)) &&
+          registrations.remove(adapter.name))
+        index,
   };
   final seen = {
     for (final index in matched)
@@ -741,6 +791,8 @@ void _appendVulkanAdapters(
             ? softwareOnly
                   ? _softwareOnly
                   : _softwareSkipped
+            : filterIndices != null && !filterIndices.contains(index)
+            ? _hiddenVulkanAdapter
             : absentReason,
       ),
     );

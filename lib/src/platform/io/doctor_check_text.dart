@@ -8,6 +8,10 @@ const _runtimeLabels = {
   'stable_diffusion': 'stable-diffusion',
 };
 
+/// Reports which runtime the terminal user is waiting for.
+String doctorCheckProgressLine(String runtime) =>
+    'Checking ${_runtimeLabels[runtime]}...';
+
 /// Renders the check using only facts already admitted to the report.
 String doctorCheckTextReport(
   LlamaRuntimeSetupReport setup,
@@ -195,7 +199,7 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
   for (final reason in reasons) {
     final (problem, fix) = nativeDiagnosticDeviceAdvice[reason]!;
     yield '    ${cpu && reason == defaults['reason'] ? 'Why CPU' : 'GPU'}: $problem';
-    if (reason != 'PLATFORM_DEFAULT_CPU' || !unavailable) yield '    Fix: $fix';
+    if (nativeDiagnosticShowDeviceFix(check, reason)) yield '    Fix: $fix';
   }
   for (final failure in (probe['backend_failures'] as List).cast<Map>()) {
     final dependency = failure['missing_dependency'];
