@@ -29,7 +29,7 @@ For Flutter apps, use `flutter pub add` instead. Follow the
 [llamadart installation guide](https://llamadart.leehack.com/) for runtime and
 platform setup. Apple apps using Swift Package Manager need the runtime
 companion for their model family at the same minor version as llamadart. For
-a checkout using llamadart 0.37.x, use these commands.
+an app using llamadart 0.37.x, use these commands.
 
 ```bash
 flutter pub add 'llamadart_llama_cpp_flutter:^0.37.0'
