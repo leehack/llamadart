@@ -1924,6 +1924,12 @@ wrong-prediction control.
 `image-local-diffusers-sdxl` verifies the six-file Animagine XL 3.1 export
 and compares public Dart RGB with direct C.
 It requires stable-diffusion-native v0.5.0-3 or later.
+`image-local-diffusers-fp16` verifies active-file digests and compares public
+Dart RGB and signed weight margins with direct C for fp16 and mixed layouts.
+It runs on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan. Desktop
+qualification on Linux and Windows is pending. It requires
+stable-diffusion-native v0.5.0-4 or later. The bundled v0.5.0-3 refuses
+directories that require the fp16 fallback.
 
 ### Bounded image editing
 

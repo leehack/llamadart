@@ -29,11 +29,13 @@ void main() {
   Future<ResolvedLocalDiffusersDirectory> resolve({
     String? path,
     Map<String, String>? identities,
+    bool supportsFp16Variant = false,
     ModelLoadOptions options = ModelLoadOptions.defaults,
     void Function(ModelDownloadProgress)? onProgress,
   }) => resolveLocalDiffusersDirectory(
     LocalDiffusersModel(path ?? root.path, sha256: identities),
     options: options,
+    supportsFp16Variant: supportsFp16Variant,
     onProgress: onProgress,
   );
 
@@ -49,8 +51,10 @@ void main() {
     ),
   );
 
-  Future<Map<String, String>> hashFiles() async => {
-    for (final name in diffusersFiles)
+  Future<Map<String, String>> hashFiles([
+    Iterable<String> paths = diffusersFiles,
+  ]) async => {
+    for (final name in paths)
       name: (await sha256.bind(diffusersFile(root, name).openRead()).single)
           .toString(),
   };
@@ -141,6 +145,46 @@ void main() {
       );
     });
 
+    test(
+      'refuses a Windows path only the fp16 filename makes too long',
+      () async {
+        final base = await root.resolveSymbolicLinks();
+        final name = 'a' * (259 - diffusersUnet.length - base.length - 2);
+        final deep = await Directory(p.join(base, name)).create();
+        await writeDiffusersFixture(deep);
+        final resolved = await resolve(path: deep.path);
+        expect(
+          resolved.weightFiles[ImageModelRole.diffusionModel]!.path.length,
+          259,
+        );
+        await useDiffusersFp16(deep, [diffusersUnet]);
+        await expectLater(
+          resolve(path: deep.path, supportsFp16Variant: true),
+          refused<LlamaModelException>('shorter Windows path'),
+        );
+      },
+    );
+
+    test('does not fall back past a dangling Windows junction', () async {
+      await useDiffusersFp16(root, [diffusersUnet]);
+      final component = p.join(root.path, 'unet');
+      final target = await Directory(p.join(component, 'target')).create();
+      final canonical = p.posix.basename(diffusersUnet);
+      final created = await Process.run('cmd.exe', [
+        '/c',
+        'mklink',
+        '/J',
+        canonical,
+        'target',
+      ], workingDirectory: component);
+      expect(created.exitCode, 0, reason: created.stderr.toString());
+      await target.delete();
+      await expectLater(
+        resolve(supportsFp16Variant: true),
+        refused<LlamaModelException>(diffusersUnet),
+      );
+    });
+
     for (final component in [false, true]) {
       test(
         'refuses an NTFS junction at the ${component ? 'component' : 'root'}',
@@ -209,42 +253,427 @@ void main() {
     });
   }
 
+  group('fp16 Diffusers weights', () {
+    test('normalizes probes and returned fp16 paths before use', () async {
+      await useDiffusersFp16(root, [diffusersUnet]);
+      final resolvedRoot = await root.resolveSymbolicLinks();
+      final overrides = _AliasedRoot(root.path, resolvedRoot);
+      final result = await IOOverrides.runWithIOOverrides(
+        () => resolve(supportsFp16Variant: true),
+        overrides,
+      );
+      final variant = diffusersFp16(diffusersUnet);
+      final expected = p.normalize(p.join(resolvedRoot, variant));
+      expect(result.weightFiles[ImageModelRole.diffusionModel]!.path, expected);
+      expect(overrides.probes, contains(expected));
+      expect(
+        overrides.probes,
+        isNot(contains(p.join(overrides.alias, variant))),
+      );
+    });
+
+    for (final (family, prediction) in [
+      ('SD 1.x', null),
+      ('SDXS (512-DS)', null),
+      ('SD 2.x', 'eps'),
+      ('SD 2.x', 'v'),
+      ('SDXL', null),
+    ]) {
+      test(
+        'admits $family ${prediction ?? ''} with exact fp16 paths',
+        () async {
+          final sdxl = family == 'SDXL';
+          if (sdxl) {
+            await writeSdxlDiffusersFixture(root);
+          } else if (prediction != null) {
+            await writeSd2DiffusersFixture(
+              root,
+              predictionType: prediction == 'v' ? 'v_prediction' : 'epsilon',
+            );
+          } else if (family.startsWith('SDXS')) {
+            await writeDiffusersFixture(root, tiny: true);
+          }
+          final paths = [...diffusersWeights, if (sdxl) diffusersText2];
+          await useDiffusersFp16(root, paths);
+          final active = paths.map(diffusersFp16);
+          final result = await resolve(
+            supportsFp16Variant: true,
+            identities: await hashFiles([
+              diffusersIndex,
+              diffusersScheduler,
+              ...active,
+            ]),
+          );
+          expect(result.expectedModelVersion, family);
+          expect(result.prediction, prediction);
+          expect(
+            result.weightFiles.values.map((file) => file.path),
+            unorderedEquals(
+              active.map((name) => p.normalize(p.join(result.path, name))),
+            ),
+          );
+          expect(
+            result.weightBytes,
+            result.weightFiles.values.fold<int>(
+              0,
+              (sum, file) => sum + file.size,
+            ),
+          );
+          await result.recheck();
+        },
+      );
+    }
+
+    test('loads mixed SDXL with unused canonical UNet shards', () async {
+      await writeSdxlDiffusersFixture(root);
+      await useDiffusersFp16(root, [diffusersUnet]);
+      await diffusersFile(root, '$diffusersUnet.index.json').create();
+      await diffusersFile(
+        root,
+        'unet/diffusion_pytorch_model-00001-of-00002.safetensors',
+      ).create();
+      for (final name in [diffusersVae, diffusersText, diffusersText2]) {
+        await diffusersFile(
+          root,
+          diffusersFp16(name),
+        ).writeAsString('inactive');
+      }
+      final active = [
+        diffusersFp16(diffusersUnet),
+        diffusersVae,
+        diffusersText,
+        diffusersText2,
+      ];
+      final result = await resolve(
+        supportsFp16Variant: true,
+        identities: await hashFiles([
+          diffusersIndex,
+          diffusersScheduler,
+          ...active,
+        ]),
+      );
+      expect(
+        result.weightFiles.values.map((file) => file.path),
+        unorderedEquals(
+          active.map((name) => p.normalize(p.join(result.path, name))),
+        ),
+      );
+    });
+
+    test(
+      'canonical wins and a same-size variant manifest fails admission',
+      () async {
+        final canonical = diffusersFile(root, diffusersUnet);
+        await canonical.copy(
+          diffusersFile(root, diffusersFp16(diffusersUnet)).path,
+        );
+        final manifest = await hashFiles();
+        final result = await resolve(
+          supportsFp16Variant: true,
+          identities: manifest,
+        );
+        expect(
+          result.weightFiles[ImageModelRole.diffusionModel]!.path,
+          p.normalize(p.join(result.path, diffusersUnet)),
+        );
+        final digest = manifest.remove(diffusersUnet)!;
+        manifest[diffusersFp16(diffusersUnet)] = digest;
+        await expectLater(
+          resolve(supportsFp16Variant: true, identities: manifest),
+          refused<LlamaArgumentException>('identities'),
+        );
+      },
+    );
+
+    test(
+      'old runtime refuses fp16 before malformed headers or digest checks',
+      () async {
+        await useDiffusersFp16(root, diffusersWeights);
+        await diffusersFile(
+          root,
+          diffusersFp16(diffusersUnet),
+        ).writeAsString('malformed');
+        final active = [
+          diffusersIndex,
+          diffusersScheduler,
+          ...diffusersWeights.map(diffusersFp16),
+        ];
+        await expectLater(
+          resolve(identities: {for (final path in active) path: '0' * 64}),
+          refused<LlamaUnsupportedException>('v0.5.0-4'),
+        );
+      },
+    );
+
+    for (final kind in [
+      'link',
+      'dangling link',
+      'directory',
+      'malformed file',
+    ]) {
+      test('does not fall back past a canonical $kind', () async {
+        final canonical = diffusersFile(root, diffusersUnet);
+        final variant = await canonical.rename(
+          diffusersFile(root, diffusersFp16(diffusersUnet)).path,
+        );
+        switch (kind) {
+          case 'link':
+            await Link(canonical.path).create(variant.path);
+          case 'dangling link':
+            await Link(canonical.path).create(p.join(parent.path, 'missing'));
+          case 'directory':
+            await Directory(canonical.path).create();
+          case 'malformed file':
+            await canonical.writeAsString('broken');
+        }
+        await expectLater(
+          resolve(supportsFp16Variant: true),
+          refused<LlamaModelException>(diffusersUnet),
+        );
+      });
+    }
+
+    test('does not fall back past a canonical FIFO', () async {
+      final path = diffusersFile(root, diffusersUnet).path;
+      await useDiffusersFp16(root, [diffusersUnet]);
+      final created = await Process.run('mkfifo', [path]);
+      expect(created.exitCode, 0, reason: created.stderr.toString());
+      await expectLater(
+        resolve(supportsFp16Variant: true),
+        refused<LlamaModelException>(diffusersUnet),
+      );
+    }, skip: Platform.isWindows ? 'POSIX named pipe' : null);
+
+    for (final uppercase in [false, if (Platform.isWindows) true]) {
+      test(
+        'refuses a listed canonical UNet when its type lookup fails (uppercase: $uppercase)',
+        () async {
+          final canonical = diffusersFile(root, diffusersUnet);
+          final variant = await canonical.rename(
+            diffusersFile(root, diffusersFp16(diffusersUnet)).path,
+          );
+          await variant.copy(
+            p.join(
+              canonical.parent.path,
+              uppercase
+                  ? p.basename(canonical.path).toUpperCase()
+                  : p.basename(canonical.path),
+            ),
+          );
+          final path = p.normalize(
+            p.join(await root.resolveSymbolicLinks(), diffusersUnet),
+          );
+          await expectLater(
+            IOOverrides.runWithIOOverrides(
+              () => resolve(supportsFp16Variant: true),
+              _UnavailableType(path),
+            ),
+            refused<LlamaModelException>(diffusersUnet),
+          );
+        },
+      );
+    }
+
+    test('rejects a symlink at the selected fp16 path', () async {
+      final canonical = diffusersFile(root, diffusersUnet);
+      final target = await canonical.rename(p.join(parent.path, 'weights'));
+      final variant = diffusersFp16(diffusersUnet);
+      await Link(diffusersFile(root, variant).path).create(target.path);
+      await expectLater(
+        resolve(supportsFp16Variant: true),
+        refused<LlamaModelException>(variant),
+      );
+    });
+
+    for (final (index, unsharded) in [
+      (diffusersUnet, false),
+      (diffusersFp16(diffusersUnet), false),
+      (diffusersFp16(diffusersUnet), true),
+      ('unet/other.safetensors', true),
+    ]) {
+      test('refuses $index shard index (unsharded fp16: $unsharded)', () async {
+        await useDiffusersFp16(root, [diffusersUnet]);
+        if (!unsharded) {
+          await diffusersFile(root, diffusersFp16(diffusersUnet)).delete();
+        }
+        await diffusersFile(root, '$index.index.json').create();
+        await expectLater(
+          resolve(supportsFp16Variant: true),
+          refused<LlamaUnsupportedException>('Sharded'),
+        );
+      });
+    }
+
+    for (final (name, prefix) in [
+      (diffusersText, '1.'),
+      (diffusersText2, '1.'),
+      (diffusersText2, '0.'),
+    ]) {
+      test(
+        'rejects ${prefix}prefixed tensors in ${diffusersFp16(name)}',
+        () async {
+          final tensor = {
+            '${prefix}text_model.embeddings.token_embedding.weight': [1, 1],
+          };
+          await writeSdxlDiffusersFixture(
+            root,
+            text: name == diffusersText ? tensor : const {},
+            text2: name == diffusersText2 ? tensor : const {},
+          );
+          await useDiffusersFp16(root, [name]);
+          await expectLater(
+            resolve(supportsFp16Variant: true),
+            refused<LlamaModelException>(diffusersFp16(name)),
+          );
+        },
+      );
+    }
+
+    test('refuses an fp16 SD 2.x encoder with 24 layers', () async {
+      await writeSd2DiffusersFixture(root, layers: 24);
+      await useDiffusersFp16(root, [diffusersText]);
+      await expectLater(
+        resolve(supportsFp16Variant: true),
+        refused<LlamaUnsupportedException>('23-layer'),
+      );
+    });
+
+    for (final canonicalAdded in [true, false]) {
+      test(
+        'recheck detects ${canonicalAdded ? 'canonical addition' : 'fp16 modification'}',
+        () async {
+          await useDiffusersFp16(root, [diffusersUnet]);
+          final result = await resolve(supportsFp16Variant: true);
+          final variant = diffusersFile(root, diffusersFp16(diffusersUnet));
+          if (canonicalAdded) {
+            await variant.copy(diffusersFile(root, diffusersUnet).path);
+          } else {
+            await variant.writeAsString('changed');
+          }
+          await expectLater(
+            result.recheck(),
+            refused<LlamaModelException>('changed after validation'),
+          );
+        },
+      );
+    }
+
+    for (final family in ['SD 1.x', 'SD 2.x', 'SDXS']) {
+      for (final supportsFp16 in [false, true]) {
+        test(
+          '$family refuses a stray second encoder (fp16: $supportsFp16)',
+          () async {
+            if (family == 'SD 2.x') await writeSd2DiffusersFixture(root);
+            if (family == 'SDXS') await writeDiffusersFixture(root, tiny: true);
+            final stray = diffusersFile(root, diffusersFp16(diffusersText2));
+            await stray.parent.create();
+            await stray.writeAsString('unexpected second encoder');
+            await expectLater(
+              resolve(supportsFp16Variant: supportsFp16),
+              refused<LlamaUnsupportedException>('text_encoder_2'),
+            );
+          },
+        );
+      }
+    }
+
+    for (final family in ['SD 1.x', 'SD 2.x', 'SDXS', 'SDXL']) {
+      test(
+        '$family names the active fp16 VAE with a malformed shape',
+        () async {
+          const wrongDecoder = [1, 3, 1, 1];
+          switch (family) {
+            case 'SD 2.x':
+              await writeSd2DiffusersFixture(
+                root,
+                vae: {'decoder.conv_in.weight': wrongDecoder},
+              );
+            case 'SDXL':
+              await writeSdxlDiffusersFixture(
+                root,
+                vae: {'decoder.conv_in.weight': wrongDecoder},
+              );
+            default:
+              final tiny = family == 'SDXS';
+              await writeDiffusersFixture(root, tiny: tiny);
+              await writeDiffusersWeights(root, diffusersVae, {
+                (tiny ? 'decoder.layers.0.weight' : 'decoder.conv_in.weight'): (
+                  shape: wrongDecoder,
+                  dtype: 'F16',
+                ),
+                if (tiny)
+                  'encoder.layers.0.weight': (
+                    shape: [1, 3, 1, 1],
+                    dtype: 'F16',
+                  ),
+              });
+          }
+          await useDiffusersFp16(root, [diffusersVae]);
+          await expectLater(
+            resolve(supportsFp16Variant: true),
+            refused<LlamaModelException>(diffusersFp16(diffusersVae)),
+          );
+        },
+      );
+    }
+
+    test(
+      'SD 2.x names the active fp16 OpenCLIP file with a malformed shape',
+      () async {
+        await writeSd2DiffusersFixture(
+          root,
+          text: {
+            'text_model.embeddings.position_embedding.weight': [76, 1024],
+          },
+        );
+        await useDiffusersFp16(root, [diffusersText]);
+        await expectLater(
+          resolve(supportsFp16Variant: true),
+          refused<LlamaModelException>(diffusersFp16(diffusersText)),
+        );
+      },
+    );
+  });
+
   group('unsupported Diffusers UNet conditioning', () {
     for (final tensor in [
       'class_embedding.weight',
       'encoder_hid_proj.weight',
     ]) {
       for (final family in ['SD 1.x', 'SD 2.x', 'SDXS', 'SDXL Base']) {
-        test('$family refuses $tensor', () async {
-          switch (family) {
-            case 'SD 2.x':
-              await writeSd2DiffusersFixture(
-                root,
-                unet: {
-                  tensor: [1, 1],
-                },
-              );
-            case 'SDXL Base':
-              await writeSdxlDiffusersFixture(
-                root,
-                unet: {
-                  tensor: [1, 1],
-                },
-              );
-            default:
-              await writeDiffusersFixture(
-                root,
-                tiny: family == 'SDXS',
-                extraUnet: {
-                  tensor: (shape: [1, 1], dtype: 'F16'),
-                },
-              );
-          }
-          await expectLater(
-            resolve(),
-            refused<LlamaUnsupportedException>('UNet conditioning'),
-          );
-        });
+        for (final fp16 in [false, true]) {
+          test('$family refuses $tensor (fp16: $fp16)', () async {
+            switch (family) {
+              case 'SD 2.x':
+                await writeSd2DiffusersFixture(
+                  root,
+                  unet: {
+                    tensor: [1, 1],
+                  },
+                );
+              case 'SDXL Base':
+                await writeSdxlDiffusersFixture(
+                  root,
+                  unet: {
+                    tensor: [1, 1],
+                  },
+                );
+              default:
+                await writeDiffusersFixture(
+                  root,
+                  tiny: family == 'SDXS',
+                  extraUnet: {
+                    tensor: (shape: [1, 1], dtype: 'F16'),
+                  },
+                );
+            }
+            if (fp16) await useDiffusersFp16(root, [diffusersUnet]);
+            await expectLater(
+              resolve(supportsFp16Variant: fp16),
+              refused<LlamaUnsupportedException>('UNet conditioning'),
+            );
+          });
+        }
       }
     }
   });
@@ -643,24 +1072,27 @@ void main() {
       );
     });
 
-    test('requires the canonical second encoder file', () async {
-      await writeSdxlDiffusersFixture(root);
-      final encoder = diffusersFile(root, diffusersText2);
-      await encoder.rename(
-        p.join(encoder.parent.path, 'model.fp16.safetensors'),
-      );
-      await expectLater(
-        resolve(),
-        refused<LlamaUnsupportedException>(diffusersText2),
-      );
-      await File(
-        p.join(encoder.parent.path, 'model.safetensors.index.json'),
-      ).create();
-      await expectLater(
-        resolve(),
-        refused<LlamaUnsupportedException>('Sharded'),
-      );
-    });
+    test(
+      'gates the fp16 second encoder and still refuses its shard index',
+      () async {
+        await writeSdxlDiffusersFixture(root);
+        final encoder = diffusersFile(root, diffusersText2);
+        await encoder.rename(
+          p.join(encoder.parent.path, 'model.fp16.safetensors'),
+        );
+        await expectLater(
+          resolve(),
+          refused<LlamaUnsupportedException>('v0.5.0-4'),
+        );
+        await File(
+          p.join(encoder.parent.path, 'model.fp16.safetensors.index.json'),
+        ).create();
+        await expectLater(
+          resolve(),
+          refused<LlamaUnsupportedException>('Sharded'),
+        );
+      },
+    );
 
     test('rejects symlinks in the second encoder paths', () async {
       await writeSdxlDiffusersFixture(root);
@@ -843,8 +1275,8 @@ void main() {
   }
 
   for (final (file, variant) in [
-    (diffusersUnet, 'unet/diffusion_pytorch_model.fp16.safetensors'),
     (diffusersVae, 'vae/diffusion_pytorch_model.bf16.safetensors'),
+    (diffusersUnet, 'unet/diffusion_pytorch_model.non_ema.safetensors'),
     (diffusersText, 'text_encoder/pytorch_model.bin'),
   ]) {
     test('refuses variant-only $variant', () async {
@@ -1496,6 +1928,52 @@ void main() {
     await Directory(p.join(root.path, 'text_encoder_2')).create();
     await expectLater(result.recheck(), refused<LlamaUnsupportedException>());
   });
+}
+
+final class _AliasedRoot extends IOOverrides {
+  _AliasedRoot(this.root, String canonical)
+    : alias = '$canonical${p.separator}.';
+
+  final String root;
+  final String alias;
+  final probes = <String>[];
+
+  @override
+  Directory createDirectory(String path) =>
+      path == root ? _ResolvedDirectory(alias) : super.createDirectory(path);
+
+  @override
+  Future<FileSystemEntityType> fseGetType(String path, bool followLinks) {
+    probes.add(path);
+    return super.fseGetType(path, followLinks);
+  }
+}
+
+final class _ResolvedDirectory implements Directory {
+  _ResolvedDirectory(this.path);
+
+  @override
+  final String path;
+
+  @override
+  Future<String> resolveSymbolicLinks() async => path;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _UnavailableType extends IOOverrides {
+  _UnavailableType(this.path);
+
+  final String path;
+
+  @override
+  Future<FileSystemEntityType> fseGetType(
+    String path,
+    bool followLinks,
+  ) async => path == this.path
+      ? FileSystemEntityType.notFound
+      : super.fseGetType(path, followLinks);
 }
 
 final class _IndexChangingToken extends ModelDownloadCancelToken {

@@ -33,7 +33,7 @@ Keep the source immutable and use trusted digests to verify its initial contents
 Linux arm64, Windows arm64, macOS x64, Android, iOS and Web are refused
 before filesystem inspection.
 
-The preflight totals the canonical weight files and excludes the index and ignored
+The preflight totals the active weight files and excludes the index and ignored
 siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
 expansion using the same rules as individual files. For the pinned SD 2.x F16 exports, a harmless 49.61 MiB accounting difference comes from the native runtime allocating the unused, missing 24th OpenCLIP layer in F32 (48.05 MiB) and widening some norms and biases to F32.
 
@@ -65,16 +65,62 @@ the runtime runs all 12 layers of an SD 1.x encoder configured for 11.
 The CLIP token embedding table must have 49,408 rows. Textual-inversion
 exports with added tokens fail native metadata validation and are refused
 before native load.
-Synthetic fixtures against the published binary showed that a variant-only or
+Synthetic fixtures against v0.5.0-3 showed that a variant-only or
 sharded VAE is silently skipped during metadata probing, a second encoder
 changes family detection, and a 1024-wide SDXS-09 layout is reported as
-SD 2.x Tiny UNet. The SD 1.x and SDXS routes refuse all three cases. A rank-five Safetensors
+SD 2.x Tiny UNet. The validator refuses layouts that would trigger those outcomes. A rank-five Safetensors
 tensor passed the native header reader; rank six was refused. Layout checks
 require contiguous tensor data, including the end of the payload, and allow
 at most 256 directory entries per required component.
 
 Directory UNets with `class_embedding.*` or `encoder_hid_proj.*` are refused
 because the native directory route does not use those conditioning weights.
+
+## Unsharded fp16 variants
+
+Stable-diffusion-native v0.5.0-4 or later is required when a component
+uses a `.fp16.safetensors` filename. The bundled v0.5.0-3 reports the
+minimum release before inspecting weight headers or hashing any files.
+
+Each component selects its canonical `.safetensors` file first. Only an
+absent canonical directory entry enables the `.fp16.safetensors` fallback.
+Broken canonical files, directories and symlinks, including dangling links,
+are refused. NTFS junctions also prevent fallback. A variant can be mixed with canonical files from other
+components. The validator allows a component's unused canonical shard index
+beside its selected unsharded fp16 weights. It refuses a shard index beside
+selected canonical weights, a root index or an fp16 shard index. The loader
+never reads the unused shards.
+
+Use the exact active relative filenames in the optional SHA-256 map.
+Memory preflight uses those same files, and a canonical file appearing
+after fp16 validation invalidates the selection. SD 1.x, SD 2.x and SDXS
+directories with a second text encoder are refused on all runtime versions,
+including when the directory contains only `text_encoder_2/model.fp16.safetensors`
+for that component.
+
+After the bundled pin moves, run the qualification scenario with a trusted
+JSON digest map for all active files and the extracted version-matched
+native runtime. Use recipe `sd15`, `sdxs`, `sd2` (SD 2.1 v-prediction)
+or `sdxl`. An isolated `TMPDIR` keeps the run separate from other tests.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-fp16 \
+  --model-path "$model" --dry-run
+LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime" \
+  LLAMADART_DIFFUSERS_FP16_MANIFEST="$manifest" \
+  LLAMADART_DIFFUSERS_FP16_RECIPE="$recipe" \
+  dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-fp16 \
+    --model-path "$model"
+```
+
+The scenario checks exact public Dart and direct-C RGB parity and the signed
+weight margin on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan.
+Linux and Windows real-model qualification is pending. SD 2.1 also exercises
+the default flash attention mode on CPU and Metal. Vulkan defaults to off.
+The default margins use the fixtures listed above (Animagine XL for `sdxl`).
+For other pinned exports, set `LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB`
+to the independently measured signed margin. Use separate digest manifests
+for every weight combination.
 
 ## SD 2.x layout
 
@@ -124,9 +170,7 @@ checks image quality by visual inspection.
 SDXL Base adds `text_encoder_2/model.safetensors` to the five required files
 and the optional per-file digest map. It uses `StableDiffusionXLPipeline`,
 a four-channel base UNet, a full `AutoencoderKL`, CLIP-L, and CLIP-G with a
-projection. Both vocabularies have 49,408 entries. The weight filenames
-are fixed for F16, BF16 and F32. A variant-only file such as
-`text_encoder_2/model.fp16.safetensors` cannot replace the canonical file.
+projection. Both vocabularies have 49,408 entries.
 
 The validator refuses the Refiner, Inpaint, Instruct-Pix2Pix, SSD-1B and
 Segmind-Vega layouts. It also refuses incompatible scheduler settings and

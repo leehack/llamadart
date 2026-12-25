@@ -690,6 +690,7 @@ class ImageGenerationEngine
         localDiffusers,
         options: download,
         supportsSdxl: runtime.supportsSdxlDiffusersV1,
+        supportsFp16Variant: runtime.supportsDiffusersFp16V1,
         onProgress: onProgress,
       );
     }

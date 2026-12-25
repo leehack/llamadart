@@ -6,6 +6,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -30,6 +32,10 @@ void main() {
     expect(status['commit'], 'da52b0f');
     expect(status['supportsUpscalerV1'], isTrue);
     expect(status['supportsSdxlDiffusersV1'], isTrue);
+    expect(
+      status['supportsDiffusersFp16V1'],
+      stableDiffusionReleaseAtLeast(stableDiffusionReleaseTag, 'v0.5.0-4'),
+    );
     expect(status['abi'], {
       'steps': 0,
       'flowShift': 4,
@@ -64,6 +70,7 @@ void main() {
       expect(status['available'], isFalse, reason: '$runtimes');
       expect(status['supportsUpscalerV1'], isFalse, reason: '$runtimes');
       expect(status['supportsSdxlDiffusersV1'], isFalse, reason: '$runtimes');
+      expect(status['supportsDiffusersFp16V1'], isFalse, reason: '$runtimes');
       expect(
         status['reason'],
         contains('stable_diffusion runtime is not bundled'),
@@ -117,6 +124,7 @@ void main() {
     'commit': status.commit,
     'supportsUpscalerV1': status.supportsUpscalerV1,
     'supportsSdxlDiffusersV1': status.supportsSdxlDiffusersV1,
+    'supportsDiffusersFp16V1': status.supportsDiffusersFp16V1,
     'devices': [for (final d in status.devices) '${d.name}\t${d.description}'],
     'reason': status.unavailableReason?.message,
     'abi': status.isAvailable

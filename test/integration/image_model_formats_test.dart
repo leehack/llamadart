@@ -295,7 +295,7 @@ void main() {
             ..isLinuxX64 = platform == 'linux'
             ..isWindowsX64 = platform == 'windows'
             ..runtimeCommit = 'da52b0f'
-            ..sdxlReleaseTag = tag;
+            ..diffusersReleaseTag = tag;
           final progress = <ModelDownloadProgress>[];
           await expectLater(
             ImageGenerationEngine.load(
@@ -324,6 +324,78 @@ void main() {
           expect(driver.starts, 0);
         },
       );
+    }
+  }
+
+  for (final (platform, device, backend) in [
+    ('macos', ComputeDevice.cpu, 'CPU'),
+    for (final platform in ['linux', 'windows']) ...[
+      (platform, ComputeDevice.cpu, 'CPU'),
+      (platform, ComputeDevice.gpu, 'Vulkan0'),
+    ],
+  ]) {
+    for (final family in ['SD 1.x', 'SDXS (512-DS)', 'SD 2.x', 'SDXL']) {
+      for (final (tag, fp16, admitted) in [
+        ('v0.5.0-3', false, true),
+        ('v0.5.0-3', true, false),
+        ('v0.5.0-4', true, true),
+      ]) {
+        test(
+          '$family Diffusers admission on $platform $backend with $tag (fp16: $fp16)',
+          () async {
+            switch (family) {
+              case 'SDXL':
+                await writeSdxlDiffusersFixture(directory);
+              case 'SD 2.x':
+                await writeSd2DiffusersFixture(directory);
+              case 'SDXS (512-DS)':
+                await writeDiffusersFixture(directory, tiny: true);
+              default:
+                await writeDiffusersFixture(directory);
+            }
+            if (fp16) {
+              await useDiffusersFp16(directory, [
+                ...diffusersWeights,
+                if (family == 'SDXL') diffusersText2,
+              ]);
+            }
+            driver
+              ..operatingSystemOverride = platform
+              ..isLinuxX64 = platform == 'linux'
+              ..isWindowsX64 = platform == 'windows'
+              ..runtimeCommit = 'da52b0f'
+              ..diffusersReleaseTag = tag
+              ..devices = 'CPU\tRecording runtime\nVulkan0\tRecording Vulkan\n';
+            runtime
+              ..modelVersion = family
+              ..loadsFp8AsF16OnMetal = true;
+            final load = ImageGenerationEngine.load(
+              ImageGenerationModel.localDiffusersDirectory(directory.path),
+              params: ImageModelParams(device: device),
+            );
+            if (admitted) {
+              final engine = await load;
+              addTearDown(engine.dispose);
+              final caps = await engine.capabilities;
+              expect(caps.modelVersion, family);
+              expect(caps.backendName, backend);
+              expect(driver.starts, 1);
+            } else {
+              await expectLater(
+                load,
+                throwsA(
+                  isA<LlamaUnsupportedException>().having(
+                    (error) => error.message,
+                    'native floor',
+                    contains('v0.5.0-4'),
+                  ),
+                ),
+              );
+              expect(driver.starts, 0);
+            }
+          },
+        );
+      }
     }
   }
 
@@ -382,7 +454,7 @@ void main() {
       driver
         ..operatingSystemOverride = 'macos'
         ..runtimeCommit = 'da52b0f'
-        ..sdxlReleaseTag = 'v0.5.0-3'
+        ..diffusersReleaseTag = 'v0.5.0-3'
         ..devices = 'CPU\tRecording runtime\nMTL0\tRecording Metal\n';
       runtime
         ..modelVersion = 'SDXL'
@@ -584,7 +656,7 @@ void main() {
                 ..isLinuxX64 = platform == 'linux'
                 ..isWindowsX64 = platform == 'windows'
                 ..runtimeCommit = 'da52b0f'
-                ..sdxlReleaseTag = 'v0.5.0-3'
+                ..diffusersReleaseTag = 'v0.5.0-3'
                 ..devices =
                     'CPU\tRecording runtime\nVulkan0\tRecording Vulkan\n';
               if (prediction != null) {
@@ -1193,7 +1265,7 @@ final class _RecordingDriver
   String runtimeCommit = 'fixture';
   bool macosX64 = false;
   bool hasUpscalerApi = true;
-  String? sdxlReleaseTag;
+  String? diffusersReleaseTag;
   bool loadsFp8AsF16OnMetal = true;
   String devices = 'CPU\tRecording runtime\n';
   ImageGenerationMemoryBudget? memoryBudget;
@@ -1216,16 +1288,18 @@ final class _RecordingDriver
   @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async {
     probes++;
+    final calls = resolveFakeStableDiffusionExports(
+      (name) => !hasUpscalerApi && name == 'sd_dart_upscale_v1'
+          ? throw ArgumentError.value(name)
+          : Pointer.fromAddress(0x1000),
+      releaseTag: diffusersReleaseTag ?? 'unknown',
+    );
     return StableDiffusionRuntimeStatus.available(
       version: 'recording-runtime',
       commit: runtimeCommit,
       supportsUpscalerV1: hasUpscalerApi,
-      supportsSdxlDiffusersV1:
-          sdxlReleaseTag != null &&
-          resolveFakeStableDiffusionExports(
-            (_) => Pointer.fromAddress(0x1000),
-            releaseTag: sdxlReleaseTag,
-          )!.supportsSdxlDiffusersV1,
+      supportsSdxlDiffusersV1: calls?.supportsSdxlDiffusersV1 ?? false,
+      supportsDiffusersFp16V1: calls?.supportsDiffusersFp16V1 ?? false,
       loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
       devices: parseStableDiffusionDeviceList(devices),
     );

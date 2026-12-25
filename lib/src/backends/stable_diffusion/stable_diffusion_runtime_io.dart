@@ -57,6 +57,9 @@ abstract interface class StableDiffusionNativeApi {
 
   /// Whether the resolved runtime admits SDXL Base directories.
   bool supportsSdxlDiffusersV1();
+
+  /// Whether the selected runtime supports unsharded Diffusers fp16 filenames.
+  bool supportsDiffusersFp16V1();
 }
 
 /// The host operating system, as `Platform.operatingSystem` reports it.
@@ -218,6 +221,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       supportsAysSchedulerGuardV1: api.supportsAysSchedulerGuardV1(),
       supportsUpscalerV1: api.supportsUpscalerV1(),
       supportsSdxlDiffusersV1: api.supportsSdxlDiffusersV1(),
+      supportsDiffusersFp16V1: api.supportsDiffusersFp16V1(),
     );
   } on LlamaUnsupportedException catch (error) {
     return StableDiffusionRuntimeStatus.unavailable(error);
@@ -461,6 +465,10 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
   @override
   bool supportsSdxlDiffusersV1() =>
       resolveCalls()?.supportsSdxlDiffusersV1 ?? false;
+
+  @override
+  bool supportsDiffusersFp16V1() =>
+      resolveCalls()?.supportsDiffusersFp16V1 ?? false;
 
   @override
   bool supportsRequiredLorasV1() {

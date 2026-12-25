@@ -66,6 +66,26 @@ void main() {
       status.throwIfUnavailable();
     });
 
+    test('fp16 Diffusers support is opt-in', () {
+      for (final supported in [false, true]) {
+        final status = StableDiffusionRuntimeStatus.available(
+          version: 'test',
+          commit: 'test',
+          devices: [],
+          supportsDiffusersFp16V1: supported,
+        );
+        expect(status.supportsDiffusersFp16V1, supported);
+      }
+      expect(
+        const StableDiffusionRuntimeStatus.available(
+          version: 'test',
+          commit: 'test',
+          devices: [],
+        ).supportsDiffusersFp16V1,
+        isFalse,
+      );
+    });
+
     test('available status carries explicit Web full-VAE decode support', () {
       const status = StableDiffusionRuntimeStatus.available(
         version: 'test',

@@ -37,21 +37,25 @@ static FILE* open_output(const char* path) {
 #endif
 
 static int run_reference(int argc, char** argv) {
-    if (argc != 7 && argc != 9 && argc != 10) return 2;
+    if (argc != 7 && argc != 9 && argc != 10 && argc != 11) return 2;
     const int width = argc >= 9 ? atoi(argv[7]) : 512;
     const int height = argc >= 9 ? atoi(argv[8]) : 512;
+    const bool flash = argc == 11 && strcmp(argv[10], "diffusion") == 0;
+    if (argc == 11 && !flash && strcmp(argv[10], "off") != 0) return 2;
     if (width <= 0 || height <= 0) return 2;
     sd_set_log_callback(log_message, NULL, false);
     sd_ctx_opt_t* options = sd_ctx_opt_create();
     check(sd_opt_set_string(options, "model_path", argv[1]));
     check(sd_opt_set_string(options, "backend", argv[2]));
-    if (argc == 10) check(sd_opt_set_string(options, "prediction", argv[9]));
+    if (argc == 10 || (argc == 11 && strcmp(argv[9], "auto") != 0)) {
+        check(sd_opt_set_string(options, "prediction", argv[9]));
+    }
     check(sd_opt_set_int(options, "n_threads", 2));
-    check(sd_opt_set_bool(options, "diffusion_flash_attn", false));
+    check(sd_opt_set_bool(options, "diffusion_flash_attn", flash));
     const char* direct_vae = getenv("LLAMADART_DIFFUSERS_REFERENCE_DIRECT_VAE");
     const bool vae_conv_direct = direct_vae != NULL && strcmp(direct_vae, "1") == 0;
     check(sd_opt_set_bool(options, "vae_conv_direct", vae_conv_direct));
-    check(sd_opt_set_string(options, "flash_attn_mode", "off"));
+    check(sd_opt_set_string(options, "flash_attn_mode", flash ? "off,diffusion=on" : "off"));
     check(sd_opt_set_string(options, "conv_direct_mode", vae_conv_direct ? "off,vae=on" : "off"));
     check(sd_opt_set_bool(options, "eager_load", true));
     check(sd_opt_set_bool(options, "auto_fit", true));

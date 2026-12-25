@@ -62,6 +62,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
   LocalDiffusersModel model, {
   required ModelLoadOptions options,
   bool supportsSdxl = true,
+  bool supportsFp16Variant = false,
   ModelDownloadProgressCallback? onProgress,
 }) async {
   void cancelled() {
@@ -104,15 +105,19 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         '$stableDiffusionSdxlDiffusersRelease or later.',
       );
     }
-    final weightPaths = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
-    final identities = await _inspectLayout(root, cancelled, weightPaths);
+    final (identities, weightPaths) = await _inspectLayout(
+      root,
+      cancelled,
+      sdxl: sdxl,
+      supportsFp16Variant: supportsFp16Variant,
+    );
     if (identities[diffusersIndexPath] != indexIdentity) {
       throw _changedFile('index identity');
     }
     final manifest = model.sha256;
-    if (manifest != null && manifest.length != identities.length) {
+    if (manifest != null && !_sameKeys(manifest, identities)) {
       throw LlamaArgumentException(
-        'Diffusers identities must match the canonical files of the pipeline.',
+        'Diffusers identities must match the active files of the pipeline.',
       );
     }
     final predictionType = await _checkScheduler(
@@ -120,17 +125,18 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       identities[diffusersSchedulerPath]!.size,
       allowVelocity: pipeline == _DiffusersPipeline.sd,
     );
-    final weights = <String, Map<String, List<int>>>{};
-    for (final name in weightPaths) {
+    final weights = <ImageModelRole, Map<String, List<int>>>{};
+    for (final MapEntry(key: role, value: name) in weightPaths.entries) {
       cancelled();
-      weights[name] = await _readWeights(
+      weights[role] = await _readWeights(
         root,
         name,
         identities[name]!.size,
+        role: role,
         sdxl: sdxl,
       );
     }
-    final unet = weights[diffusersUnetPath]!;
+    final unet = weights[ImageModelRole.diffusionModel]!;
     if (unet.keys.any(
       (name) =>
           name.startsWith('class_embedding.') ||
@@ -141,8 +147,8 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         'is unsupported.',
       );
     }
-    final vae = weights[diffusersVaePath]!;
-    final text = weights[diffusersTextEncoderPath]!;
+    final vae = weights[ImageModelRole.vae]!;
+    final text = weights[ImageModelRole.clipL]!;
     final token = text['text_model.embeddings.token_embedding.weight'];
     final sd2 =
         pipeline == _DiffusersPipeline.sd &&
@@ -150,10 +156,16 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         token![1] == 1024;
     final bool tiny;
     if (sdxl) {
-      _checkSdxlRecipe(unet, vae, text, weights[diffusersTextEncoder2Path]!);
+      _checkSdxlRecipe(
+        unet,
+        vae,
+        text,
+        weights[ImageModelRole.clipG]!,
+        weightPaths,
+      );
       tiny = false;
     } else if (sd2) {
-      _checkSd2Recipe(unet, vae, text);
+      _checkSd2Recipe(unet, vae, text, weightPaths);
       tiny = false;
     } else {
       if (predictionType != 'epsilon') {
@@ -164,6 +176,7 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         vae,
         text,
         tinyVae: pipeline == _DiffusersPipeline.sdxs,
+        vaePath: weightPaths[ImageModelRole.vae]!,
       );
     }
     final totalBytes = identities.values.fold(
@@ -220,11 +233,8 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
       prediction: sd2 ? (predictionType == 'v_prediction' ? 'v' : 'eps') : null,
       usesTinyAutoencoder: tiny,
       weightFiles: {
-        for (final (i, name) in weightPaths.indexed)
-          _weightRoles[i]: (
-            path: _childPath(root, name),
-            size: identities[name]!.size,
-          ),
+        for (final MapEntry(key: role, value: name) in weightPaths.entries)
+          role: (path: _childPath(root, name), size: identities[name]!.size),
       },
       recheck: () async {
         cancelled();
@@ -234,7 +244,15 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
               'The Diffusers directory changed after validation.',
             );
           }
-          final current = await _inspectLayout(root, cancelled, weightPaths);
+          final (current, _) = await _inspectLayout(
+            root,
+            cancelled,
+            sdxl: sdxl,
+            supportsFp16Variant: supportsFp16Variant,
+          );
+          if (!_sameKeys(current, identities)) {
+            throw _changedFile('active weight paths');
+          }
           for (final name in identities.keys) {
             final before = identities[name]!;
             final after = current[name]!;
@@ -329,11 +347,17 @@ void _checkWindowsNativePathLength(String path) {
   }
 }
 
-Future<Map<String, _FileIdentity>> _inspectLayout(
+bool _sameKeys(Map<String, Object> first, Map<String, Object> second) =>
+    first.length == second.length && first.keys.every(second.containsKey);
+
+Future<(Map<String, _FileIdentity>, Map<ImageModelRole, String>)>
+_inspectLayout(
   String root,
-  void Function() cancelled,
-  List<String> weightPaths,
-) async {
+  void Function() cancelled, {
+  required bool sdxl,
+  required bool supportsFp16Variant,
+}) async {
+  final canonicalPaths = sdxl ? diffusersSdxlWeightPaths : diffusersWeightPaths;
   final ambiguous = await FileSystemEntity.type(
     _childPath(root, 'model.safetensors.index.json'),
     followLinks: false,
@@ -343,7 +367,6 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
       'A Diffusers directory cannot also contain a root checkpoint shard index.',
     );
   }
-  final sdxl = weightPaths == diffusersSdxlWeightPaths;
   for (final name in [if (!sdxl) 'text_encoder_2', 'transformer']) {
     final type = await FileSystemEntity.type(
       _childPath(root, name),
@@ -354,40 +377,44 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
         'A Diffusers component cannot be a symbolic link.',
       );
     }
-    if (type != FileSystemEntityType.notFound) {
-      throw LlamaUnsupportedException(
-        'Diffusers $name components are unsupported.',
-      );
-    }
+    if (type == FileSystemEntityType.notFound) continue;
+    throw LlamaUnsupportedException(
+      'Diffusers $name components are unsupported.',
+    );
   }
   await _componentDirectory(root, 'scheduler');
   final identities = <String, _FileIdentity>{
     diffusersIndexPath: await _fileIdentity(root, diffusersIndexPath),
     diffusersSchedulerPath: await _fileIdentity(root, diffusersSchedulerPath),
   };
-  for (final name in weightPaths) {
+  final weightPaths = <ImageModelRole, String>{};
+  for (final (i, canonical) in canonicalPaths.indexed) {
     cancelled();
-    final directory = p.posix.dirname(name);
-    if (sdxl &&
-        await FileSystemEntity.type(
-              _childPath(root, directory),
-              followLinks: false,
-            ) ==
-            FileSystemEntityType.notFound) {
-      throw LlamaUnsupportedException('Diffusers requires canonical $name.');
+    final directory = p.posix.dirname(canonical);
+    if (sdxl && await _isMissing(root, directory)) {
+      throw LlamaUnsupportedException(
+        'Diffusers requires canonical $canonical.',
+      );
     }
     final component = await _componentDirectory(root, directory);
-    var count = 0;
+    final missingCanonical = await _isMissing(root, canonical);
+    final fp16 = diffusersFp16Path(canonical);
+    final useFp16 = missingCanonical && !await _isMissing(root, fp16);
+    final active = useFp16 ? fp16 : canonical;
+    final canonicalName = p.posix.basename(canonical);
+    final variantPrefix = '${p.posix.basenameWithoutExtension(canonicalName)}.';
+    final unusedIndex = '$canonicalName.index.json';
     var hasVariant = false;
-    await for (final entry in component.list(followLinks: false)) {
-      cancelled();
-      if (++count > _maxComponentEntries) {
-        throw LlamaUnsupportedException(
-          'A Diffusers component has too many files to inspect.',
+    await for (final basename in _componentEntries(component, cancelled)) {
+      // A type lookup can report notFound on error even when the entry exists.
+      final name = basename.toLowerCase();
+      if (useFp16 && (Platform.isWindows ? name : basename) == canonicalName) {
+        throw LlamaModelException(
+          'Cannot inspect the canonical Diffusers file $canonical.',
         );
       }
-      final name = p.basename(entry.path).toLowerCase();
-      if (name.endsWith('.index.json')) {
+      if (name.endsWith('.index.json') &&
+          !(useFp16 && basename == unusedIndex)) {
         throw LlamaUnsupportedException(
           'Sharded Diffusers $directory weights are unsupported.',
         );
@@ -395,25 +422,51 @@ Future<Map<String, _FileIdentity>> _inspectLayout(
       hasVariant |=
           name.endsWith('.fp16.safetensors') ||
           name.endsWith('.bf16.safetensors') ||
-          name.endsWith('.bin');
+          name.endsWith('.bin') ||
+          (name != canonicalName &&
+              name.startsWith(variantPrefix) &&
+              name.endsWith('.safetensors'));
     }
-    if ((hasVariant || sdxl) &&
-        await FileSystemEntity.type(
-              _childPath(root, name),
-              followLinks: false,
-            ) ==
-            FileSystemEntityType.notFound) {
+    if (useFp16 && !supportsFp16Variant) {
       throw LlamaUnsupportedException(
-        sdxl
-            ? 'Diffusers requires canonical $name. Variant-only weights are unsupported.'
-            : 'Diffusers requires canonical $directory Safetensors weights. '
-                  'Variant-only weights are unsupported.',
+        'Local Diffusers directories using .fp16.safetensors weights require '
+        'stable-diffusion-native $stableDiffusionDiffusersFp16Release or later.',
       );
     }
-    identities[name] = await _fileIdentity(root, name);
+    if (!useFp16 && missingCanonical && (hasVariant || sdxl)) {
+      throw LlamaUnsupportedException(
+        sdxl
+            ? 'Diffusers requires canonical $canonical or its fp16 variant. '
+                  'Variant-only weights other than fp16 are unsupported.'
+            : 'Diffusers requires canonical $directory Safetensors weights or their fp16 '
+                  'variant. Variant-only weights other than fp16 are unsupported.',
+      );
+    }
+    identities[active] = await _fileIdentity(root, active);
+    weightPaths[_weightRoles[i]] = active;
   }
-  return identities;
+  return (identities, weightPaths);
 }
+
+Stream<String> _componentEntries(
+  Directory component,
+  void Function() cancelled,
+) async* {
+  var count = 0;
+  await for (final entry in component.list(followLinks: false)) {
+    cancelled();
+    if (++count > _maxComponentEntries) {
+      throw LlamaUnsupportedException(
+        'A Diffusers component has too many files to inspect.',
+      );
+    }
+    yield p.basename(entry.path);
+  }
+}
+
+Future<bool> _isMissing(String root, String name) async =>
+    await FileSystemEntity.type(_childPath(root, name), followLinks: false) ==
+    FileSystemEntityType.notFound;
 
 Future<Directory> _componentDirectory(String root, String name) async {
   final path = _childPath(root, name);
@@ -617,6 +670,7 @@ Future<Map<String, List<int>>> _readWeights(
   String root,
   String name,
   int length, {
+  required ImageModelRole role,
   required bool sdxl,
 }) async {
   final file = await File(_childPath(root, name)).open();
@@ -649,8 +703,8 @@ Future<Map<String, List<int>>> _readWeights(
       if (tensor.isEmpty ||
           _checkpointPrefixes.any(tensor.startsWith) ||
           (sdxl && _sdxlCheckpointPrefixes.any(tensor.startsWith)) ||
-          (name == diffusersTextEncoderPath && tensor.startsWith('1.')) ||
-          (name == diffusersTextEncoder2Path &&
+          (role == ImageModelRole.clipL && tensor.startsWith('1.')) ||
+          (role == ImageModelRole.clipG &&
               (tensor.startsWith('0.') || tensor.startsWith('1.')))) {
         throw _invalidWeights(name, 'invalid tensor name or component prefix');
       }
@@ -733,6 +787,7 @@ bool _checkRecipe(
   Map<String, List<int>> vae,
   Map<String, List<int>> text, {
   required bool tinyVae,
+  required String vaePath,
 }) {
   final convIn = unet['conv_in.weight'];
   final convOut = unet['conv_out.weight'];
@@ -811,8 +866,9 @@ bool _checkRecipe(
       decoder[1] != 4 ||
       (tinyVae &&
           !vae.keys.any((name) => name.startsWith('encoder.layers.')))) {
-    throw LlamaModelException(
-      'The Diffusers VAE layout must match the UNet and include its encoder for SDXS.',
+    throw _invalidWeights(
+      vaePath,
+      'the VAE layout must match the UNet and include its encoder for SDXS',
     );
   }
   return tiny;
@@ -822,6 +878,7 @@ void _checkSd2Recipe(
   Map<String, List<int>> unet,
   Map<String, List<int>> vae,
   Map<String, List<int>> text,
+  Map<ImageModelRole, String> paths,
 ) {
   const baseShapes = {
     'conv_in.weight': [320, 4, 3, 3],
@@ -882,7 +939,10 @@ void _checkSd2Recipe(
   if (_fullVaeShapes.entries.any(
     (entry) => !_hasShape(vae[entry.key], entry.value),
   )) {
-    throw _invalidWeights(diffusersVaePath, 'expected the SD 2.x VAE layout');
+    throw _invalidWeights(
+      paths[ImageModelRole.vae]!,
+      'expected the SD 2.x VAE layout',
+    );
   }
   final token = text['text_model.embeddings.token_embedding.weight']!;
   if (token[0] != 49408) {
@@ -907,7 +967,7 @@ void _checkSd2Recipe(
       ]) ||
       !_hasShape(text['text_model.final_layer_norm.weight'], [1024])) {
     throw _invalidWeights(
-      diffusersTextEncoderPath,
+      paths[ImageModelRole.clipL]!,
       'invalid SD 2.x OpenCLIP layout',
     );
   }
@@ -917,7 +977,7 @@ void _checkSd2Recipe(
       [1024, 1024],
     )) {
       throw _invalidWeights(
-        diffusersTextEncoderPath,
+        paths[ImageModelRole.clipL]!,
         'invalid SD 2.x OpenCLIP layer $layer',
       );
     }
@@ -936,6 +996,7 @@ void _checkSdxlRecipe(
   Map<String, List<int>> vae,
   Map<String, List<int>> clipL,
   Map<String, List<int>> clipG,
+  Map<ImageModelRole, String> paths,
 ) {
   const baseShapes = {
     'conv_in.weight': [320, 4, 3, 3],
@@ -1020,15 +1081,25 @@ void _checkSdxlRecipe(
     (entry) => !_hasShape(vae[entry.key], entry.value),
   )) {
     throw _invalidWeights(
-      diffusersVaePath,
+      paths[ImageModelRole.vae]!,
       'expected the SDXL Base VAE layout',
     );
   }
-  _checkSdxlEncoder(clipL, diffusersTextEncoderPath, width: 768, layers: 12);
-  _checkSdxlEncoder(clipG, diffusersTextEncoder2Path, width: 1280, layers: 32);
+  _checkSdxlEncoder(
+    clipL,
+    paths[ImageModelRole.clipL]!,
+    width: 768,
+    layers: 12,
+  );
+  _checkSdxlEncoder(
+    clipG,
+    paths[ImageModelRole.clipG]!,
+    width: 1280,
+    layers: 32,
+  );
   if (!_hasShape(clipG['text_projection.weight'], [1280, 1280])) {
     throw _invalidWeights(
-      diffusersTextEncoder2Path,
+      paths[ImageModelRole.clipG]!,
       'invalid text_projection.weight',
     );
   }

@@ -136,11 +136,13 @@ Future<Map<String, num>> localDiffusersWeightEvidence(
   LocalDiffusersModel model,
   String nativeLog, {
   required double expectedMarginMiB,
+  bool supportsFp16Variant = false,
 }) async {
   final resolved = await resolveLocalDiffusersDirectory(
     model,
     options: ModelLoadOptions.defaults,
     supportsSdxl: true,
+    supportsFp16Variant: supportsFp16Variant,
   );
   var estimated = resolved.weightBytes;
   for (final MapEntry(key: role, value: file) in resolved.weightFiles.entries) {
