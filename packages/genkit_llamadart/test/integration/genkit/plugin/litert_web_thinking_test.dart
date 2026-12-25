@@ -59,6 +59,27 @@ void main() {
     });
   }
 
+  test('a Web turn with zero tokens fails without exposing details', () async {
+    _installLiteRtPreload(() => prompts++, droppedTurn: true);
+
+    final result = await ai.generate(prompt: 'Hi');
+
+    expect(result.finishReason, FinishReason.failed);
+    expect(result.error?.status, 'UNKNOWN');
+    expect(result.finishMessage, isNot(contains('without processing')));
+    final cause =
+        (result.cause as GenkitException).cause as LlamaDartErrorCause;
+    expect(
+      cause.exception,
+      isA<llama.LlamaInferenceException>().having(
+        (error) => error.message,
+        'message',
+        contains('without processing any tokens'),
+      ),
+    );
+    expect(prompts, 1);
+  });
+
   test('explicit false refuses legacy LiteRT-LM Web chat', () async {
     await expectLater(
       prepared.warmUp<Object?>(
@@ -117,7 +138,10 @@ void main() {
   );
 }
 
-void _installLiteRtPreload(void Function() onPrompt) {
+void _installLiteRtPreload(
+  void Function() onPrompt, {
+  bool droppedTurn = false,
+}) {
   final names = ['LiteRtLmEngine', 'LiteRtLmBackendEnum'];
   final previous = {
     for (final name in names)
@@ -140,6 +164,10 @@ void _installLiteRtPreload(void Function() onPrompt) {
       ((JSObject _) {
         final conversation = JSObject()
           ..setProperty('cancel'.toJS, (() {}).toJS)
+          ..setProperty(
+            'getTokenCount'.toJS,
+            (() => Future.value((droppedTurn ? 0 : 2).toJS).toJS).toJS,
+          )
           ..setProperty('delete'.toJS, (() => Future<void>.value().toJS).toJS)
           ..setProperty(
             'sendMessageStreaming'.toJS,
@@ -156,8 +184,10 @@ void _installLiteRtPreload(void Function() onPrompt) {
                   'read'.toJS,
                   (() {
                     final result = JSObject()
-                      ..setProperty('done'.toJS, sent.toJS);
-                    if (!sent) result.setProperty('value'.toJS, 'ready'.toJS);
+                      ..setProperty('done'.toJS, (sent || droppedTurn).toJS);
+                    if (!sent && !droppedTurn) {
+                      result.setProperty('value'.toJS, 'ready'.toJS);
+                    }
                     sent = true;
                     return Future.value(result).toJS;
                   }).toJS,
