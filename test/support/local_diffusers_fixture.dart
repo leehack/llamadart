@@ -87,6 +87,75 @@ Future<void> writeDiffusersFixture(
   });
 }
 
+Future<void> writeSd2DiffusersFixture(
+  Directory root, {
+  String predictionType = 'epsilon',
+  int layers = 23,
+  bool tinyVae = false,
+  Map<String, List<int>?> unet = const {},
+  Map<String, List<int>?> vae = const {},
+  Map<String, List<int>?> text = const {},
+  Map<String, Object?> index = const {},
+}) async {
+  await diffusersFile(root, diffusersIndex).writeAsString(
+    jsonEncode({
+      '_class_name': 'StableDiffusionPipeline',
+      'unet': ['diffusers', 'UNet2DConditionModel'],
+      'text_encoder': ['transformers', 'CLIPTextModel'],
+      'vae': ['diffusers', tinyVae ? 'AutoencoderTiny' : 'AutoencoderKL'],
+      ...index,
+    }),
+  );
+  await writeDiffusersScheduler(root, {
+    ...diffusersSchedulerConfig,
+    'prediction_type': predictionType,
+  });
+
+  Future<void> weights(String file, Map<String, List<int>?> shapes) =>
+      writeDiffusersWeights(root, file, {
+        for (final MapEntry(key: name, value: shape) in shapes.entries)
+          if (shape != null) name: (shape: shape, dtype: 'F16'),
+      });
+  await weights(diffusersUnet, {
+    'conv_in.weight': [320, 4, 3, 3],
+    'conv_out.weight': [4, 320, 3, 3],
+    'time_embedding.linear_1.weight': [1280, 320],
+    'mid_block.resnets.0.conv1.weight': [1, 1, 3, 3],
+    'mid_block.resnets.1.conv1.weight': [1, 1, 3, 3],
+    'down_blocks.0.attentions.0.proj_in.weight': [320, 320],
+    'down_blocks.0.attentions.0.proj_out.weight': [320, 320],
+    'down_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.weight': [
+      320,
+      1024,
+    ],
+    for (var block = 0; block < 4; block++) ...{
+      'down_blocks.$block.resnets.1.conv2.weight': [1, 1, 3, 3],
+      'up_blocks.$block.resnets.2.conv2.weight': [1, 1, 3, 3],
+    },
+    ...unet,
+  });
+  await weights(diffusersVae, {
+    if (tinyVae) ...{
+      'encoder.layers.0.weight': [1, 3, 1, 1],
+      'decoder.layers.0.weight': [1, 4, 1, 1],
+    } else ...{
+      'decoder.conv_in.weight': [512, 4, 3, 3],
+      'encoder.conv_in.weight': [128, 3, 3, 3],
+      'quant_conv.weight': [8, 8, 1, 1],
+      'post_quant_conv.weight': [4, 4, 1, 1],
+    },
+    ...vae,
+  });
+  await weights(diffusersText, {
+    'text_model.embeddings.token_embedding.weight': [49408, 1024],
+    'text_model.embeddings.position_embedding.weight': [77, 1024],
+    'text_model.final_layer_norm.weight': [1024],
+    for (var layer = 0; layer < layers; layer++)
+      'text_model.encoder.layers.$layer.self_attn.q_proj.weight': [1024, 1024],
+    ...text,
+  });
+}
+
 const diffusersSchedulerConfig = <String, Object?>{
   '_class_name': 'PNDMScheduler',
   'beta_start': 0.00085,

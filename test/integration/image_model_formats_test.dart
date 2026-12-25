@@ -317,6 +317,52 @@ void main() {
     });
   }
 
+  group('SD 2.x Diffusers runtime', () {
+    late ImageGenerationModel model;
+
+    setUp(() {
+      model = ImageGenerationModel.localDiffusersDirectory(directory.path);
+      driver
+        ..operatingSystemOverride = 'macos'
+        ..runtimeCommit = 'da52b0f';
+      runtime.modelVersion = 'SD 2.x';
+    });
+
+    for (final (type, prediction) in [
+      ('epsilon', 'eps'),
+      ('v_prediction', 'v'),
+    ]) {
+      test('loads $type using the native context prediction option', () async {
+        await writeSd2DiffusersFixture(directory, predictionType: type);
+        final engine = await load(model);
+        expect((await engine.capabilities).modelVersion, 'SD 2.x');
+        expect(runtime.loadedFiles, {
+          'model': await directory.resolveSymbolicLinks(),
+        });
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          contains('context prediction $prediction'),
+        );
+        expect(driver.starts, 1);
+      });
+    }
+
+    test(
+      'disposes a context whose reported family differs from SD 2.x',
+      () async {
+        await writeSd2DiffusersFixture(directory);
+        runtime.modelVersion = 'SD 1.x';
+        await expectLater(
+          load(model),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await runtime.flush();
+        expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+      },
+    );
+  });
+
   group('SDXL Diffusers runtime', () {
     late ImageGenerationModel model;
 
@@ -350,6 +396,11 @@ void main() {
         expect(runtime.loadedFiles, {
           'model': await directory.resolveSymbolicLinks(),
         });
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains(startsWith('context prediction '))),
+        );
         for (final request in [
           const TiledImageGenerationRequest(
             prompt: 'fox',
@@ -388,6 +439,11 @@ void main() {
         }
         runtime.modelVersion = family;
         final engine = await load(model);
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains(startsWith('context prediction '))),
+        );
         await expectLater(
           engine.generateImage(
             const LoraImageGenerationRequest(
@@ -753,14 +809,16 @@ void main() {
       },
     );
 
-    for (final tiny in [false, true]) {
+    for (final family in ['SD 1.x', 'SD 2.x', 'SDXS (512-DS)']) {
       test(
-        'refuses unqualified request types for ${tiny ? 'SDXS' : 'SD 1.x'}',
+        'refuses unqualified request types for $family Diffusers directories',
         () async {
-          if (tiny) {
+          if (family == 'SD 2.x') {
+            await writeSd2DiffusersFixture(directory);
+          } else if (family == 'SDXS (512-DS)') {
             await writeDiffusersFixture(directory, tiny: true);
-            runtime.modelVersion = 'SDXS (512-DS)';
           }
+          runtime.modelVersion = family;
           final engine = await load(model);
           final caps = await engine.capabilities;
           expect(caps.supportsImageEditing, isFalse);

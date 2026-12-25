@@ -11,19 +11,17 @@ and its guides are canonical for adapter behavior.
 
 ## Install the published combination
 
-This example uses **genkit_llamadart 3.21.0** and **Genkit 1.0.0** on Dart
-**3.12+**. That adapter release supports `llamadart >=0.21.0 <0.37.0`.
-For new installs with this adapter, use core `0.36.x` and matching Apple
-companions. The adapter source in this repository accepts
-`llamadart >=0.21.0 <0.38.0`, including core 0.37.x.
+This example uses **genkit_llamadart 3.22.0** and **Genkit 1.0.0** on Dart
+**3.12+**. The adapter supports `llamadart >=0.21.0 <0.38.0`.
+Use core `0.37.0` and compatible `0.37.x` Apple companions.
 
 ```bash
-dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.21.0' 'llamadart:0.36.0'
+dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.22.0' 'llamadart:0.37.0'
 ```
 
 For a Flutter app use `flutter pub add`. Apple SwiftPM apps using GGUF also add
-`llamadart_llama_cpp_flutter:0.36.0` directly. A LiteRT-LM app needs its
-matching companion; see [installation](../getting-started/installation).
+`llamadart_llama_cpp_flutter:0.37.0` directly. Apple SwiftPM apps using LiteRT-LM add
+`llamadart_litert_lm_flutter:0.37.0`. See [installation](../getting-started/installation).
 iOS requires 16.4+ and macOS 14.0+. On Windows install the matching Microsoft
 Visual C++ runtime. CPU is the baseline; GPU placement needs its own qualification.
 
@@ -97,6 +95,7 @@ Dispose the prepared handle before shutting down Genkit; disposal is terminal.
 - [Tools and generation settings](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/usage.md): tool loops require a compatible template/model. Strict JSON requires grammar support; strict output combined with tools has additional native llama.cpp limits.
 - [Runtime support](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/runtime-support.md): permission flags do not establish support. Capabilities are probed for the loaded runtime; unsupported/version-skew requests fail actionably.
 - [Retrieval](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/local-retrieval.md) and [embeddings](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/usage.md#multimodal-embeddings): use embedding-specific models and modality probes. Native LiteRT-LM CPU embeddings are distinct from chat and Web support.
+- [Raw-prompt caches](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/prompt-caches.md): compatible native llama.cpp owners can opt into cross-process export and import for single-file GGUF models. Store exports securely because they contain prompt tokens and model state.
 - [Media tasks](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/media-models.md), [model preparation](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/model-preparation.md) and [observability](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/observability.md).
 
 ## Browser setup

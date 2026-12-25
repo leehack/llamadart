@@ -997,6 +997,7 @@ class ImageGenerationEngine
     try {
       final config = ImageGenerationSessionConfig(
         files: files,
+        prediction: diffusers?.prediction,
         requiresIntrinsicTinyDecoderV1: requiresIosTinyDecoder,
         backend: _backendAssignment(switch (params.device) {
           ComputeDevice.cpu => 'cpu',

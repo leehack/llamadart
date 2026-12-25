@@ -1,7 +1,7 @@
 # Local Diffusers directories
 
-`ImageGenerationModel.localDiffusersDirectory` loads SD 1.x, SDXS 512-DS,
-and SDXL Base text-to-image models on macOS arm64 CPU and Metal. SD 1.x and
+`ImageGenerationModel.localDiffusersDirectory` loads SD 1.x, SD 2.x,
+SDXS 512-DS and SDXL Base text-to-image models on macOS arm64 CPU and Metal. SD 1.x, SD 2.x and
 SDXS use the qualified stable-diffusion-native v0.5.0-2 runtime or later.
 SDXL Base requires v0.5.0-3 or later. See the
 [consumer guide](../website/docs/guides/image-generation-advanced.md#local-diffusers-directories)
@@ -16,16 +16,17 @@ siblings. It accounts for F32 convolution weights loaded as F16 and for FP8
 expansion using the same rules as individual files.
 
 Dart checks the JSON index and the required scheduler config. The latter must
-describe epsilon prediction and the native scaled-linear beta schedule
+describe a supported prediction type and the native scaled-linear beta schedule
 (1,000 training timesteps, endpoints 0.00085 and 0.012, no trained beta array
 or zero-terminal-SNR rescaling). Missing fields take the Diffusers defaults
 for the declared scheduler class. The scheduler reader accepts the Python
 JSON tokens `NaN`, `Infinity`, and `-Infinity` as values. Training fields
 still have to match the native schedule. The accepted scheduler class only
 controls admission. The request supplies the sampler. The runtime ignores
-component configs, tokenizer and safety checker files. With
-`num_hidden_layers: 11` in `text_encoder/config.json`, the runtime still
-runs all 12 layers and produces a different image from Diffusers.
+component configs, tokenizer and safety checker files, including
+`num_hidden_layers` in `text_encoder/config.json`. An export that relies on a
+different layer count can produce different images in Diffusers. For example,
+the runtime runs all 12 layers of an SD 1.x encoder configured for 11.
 The CLIP token embedding table must have 49,408 rows. Textual-inversion
 exports with added tokens fail native metadata validation and are refused
 before native load.
@@ -36,6 +37,49 @@ SD 2.x Tiny UNet. The SD 1.x and SDXS routes refuse all three cases. A rank-five
 tensor passed the native header reader; rank six was refused. Layout checks
 require contiguous tensor data, including the end of the payload, and allow
 at most 256 directory entries per required component.
+
+Directory UNets with `class_embedding.*` or `encoder_hid_proj.*` are refused
+because the native directory route does not use those conditioning weights.
+
+## SD 2.x layout
+
+SD 2.x uses the five-file layout and digest map. It requires a four-channel
+UNet with four full residual stages and linear attention projections, a full
+`AutoencoderKL`, and the 23-layer, 1,024-wide OpenCLIP ViT-H/14 export.
+The encoder requires no text projection. The native conditioner stops
+after layer 22 even if the export includes more layers.
+
+Dart sends the scheduler's declared `epsilon` or `v_prediction` to the native
+context as `prediction=eps` or `prediction=v` to avoid the runtime's heuristic.
+An omitted prediction defaults to epsilon. A mislabeled export can pass
+preflight and produce an incorrect image. SD 1.x, SDXS 512-DS and SDXL Base
+continue to require epsilon.
+
+Use the export's native size, such as 512×512 for SD-Turbo or 768×768 for
+Stable Diffusion 2.1 768. The request selects inference sampling settings.
+
+## Reproduce SD 2.x
+
+Use the pinned revisions of [SD-Turbo](https://huggingface.co/stabilityai/sd-turbo/tree/b261bac6fd2cf515557d5d0707481eafa0485ec2)
+and [Stable Diffusion 2.1](https://huggingface.co/sd2-community/stable-diffusion-2-1/tree/bb2154823665391b4fb29b0b9cf82a198964ee05).
+Place the three F16 weights at the canonical filenames and use each revision's
+index and scheduler config. The test contains the five digests for each model.
+Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted published runtime,
+`LLAMADART_DIFFUSERS_SD2_VPRED_DIR` to the Stable Diffusion 2.1 directory, and
+`LLAMADART_DIFFUSERS_SD_TURBO_GGUF` to the F16/Q8_0 single-file control.
+Use an isolated `TMPDIR` on macOS.
+
+```bash
+dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
+  --model-path "$sd_turbo" --dry-run
+dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
+  --model-path "$sd_turbo"
+```
+
+The scenario compares Dart RGB with direct C on CPU and Metal and writes
+image and numeric evidence under `build/image-local-diffusers-sd2`. The
+two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
+checks image quality by visual inspection.
 
 ## SDXL Base layout
 
@@ -66,7 +110,7 @@ The v0.5.0-3 runtime can stream weights from disk on Metal with
 - [SDXS 512-DS DreamShaper](https://huggingface.co/IDKiro/sdxs-512-dreamshaper/tree/76f720262bb051da75666b22c902a78c8e16c763), CreativeML OpenRAIL++-M. The three weight files and index total 1,765,077,631 bytes.
 - [Stable Diffusion v1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/tree/451f4fe16113bff5a5d2269ed5ad43b0592e9a14), CreativeML OpenRAIL-M. Its three weight files and index total 4,265,077,231 bytes. The EMA-only single-file checkpoint is 4,265,146,304 bytes.
 - [SDXS Q8_0 GGUF control](https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/tree/3144d898d61492f8382ffcabec055733fc5b2a0e), CreativeML OpenRAIL++-M, 682,847,200 bytes. The qualification test pins all model SHA-256 digests.
-- [Published macOS arm64 runtime](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2), upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`, archive SHA-256 `e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
+- [Published macOS arm64 runtime used for the SD 1.5 and SDXS measurements below](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2), upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`, archive SHA-256 `e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
 
 ## RGB comparison
 

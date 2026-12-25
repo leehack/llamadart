@@ -55,6 +55,195 @@ void main() {
           .toString(),
   };
 
+  group('unsupported Diffusers UNet conditioning', () {
+    for (final tensor in [
+      'class_embedding.weight',
+      'encoder_hid_proj.weight',
+    ]) {
+      for (final family in ['SD 1.x', 'SD 2.x', 'SDXS', 'SDXL Base']) {
+        test('$family refuses $tensor', () async {
+          switch (family) {
+            case 'SD 2.x':
+              await writeSd2DiffusersFixture(
+                root,
+                unet: {
+                  tensor: [1, 1],
+                },
+              );
+            case 'SDXL Base':
+              await writeSdxlDiffusersFixture(
+                root,
+                unet: {
+                  tensor: [1, 1],
+                },
+              );
+            default:
+              await writeDiffusersFixture(
+                root,
+                tiny: family == 'SDXS',
+                extraUnet: {
+                  tensor: (shape: [1, 1], dtype: 'F16'),
+                },
+              );
+          }
+          await expectLater(
+            resolve(),
+            refused<LlamaUnsupportedException>('UNet conditioning'),
+          );
+        });
+      }
+    }
+  });
+
+  group('SD 2.x', () {
+    for (final prediction in ['epsilon', 'v_prediction']) {
+      test('admits $prediction with 23 OpenCLIP layers', () async {
+        await writeSd2DiffusersFixture(root, predictionType: prediction);
+        final result = await resolve(
+          identities: prediction == 'epsilon' ? await hashFiles() : null,
+        );
+        expect(result.expectedModelVersion, 'SD 2.x');
+        expect(result.prediction, prediction == 'epsilon' ? 'eps' : 'v');
+        expect(result.usesTinyAutoencoder, isFalse);
+        expect(result.weightFiles.keys.toSet(), {
+          ImageModelRole.diffusionModel,
+          ImageModelRole.vae,
+          ImageModelRole.clipL,
+        });
+      });
+    }
+
+    test('defaults an omitted prediction to native epsilon', () async {
+      await writeSd2DiffusersFixture(root);
+      await writeDiffusersScheduler(root);
+      expect((await resolve()).prediction, 'eps');
+    });
+
+    for (final (field, value) in <(String, Object?)>[
+      ('prediction_type', 'sample'),
+      ('prediction_type', 'velocity'),
+      ('prediction_type', 'v'),
+      ('rescale_betas_zero_snr', true),
+    ]) {
+      test('refuses $field $value', () async {
+        await writeSd2DiffusersFixture(root);
+        await writeDiffusersScheduler(root, {
+          ...diffusersSchedulerConfig,
+          field: value,
+        });
+        await expectLater(
+          resolve(),
+          refused<LlamaUnsupportedException>(
+            field == 'prediction_type'
+                ? 'v_prediction for SD 2.x'
+                : 'scheduler $field',
+          ),
+        );
+      });
+    }
+
+    for (final (tensor, shape) in <(String, List<int>?)>[
+      ('down_blocks.0.attentions.0.proj_in.weight', [320, 320, 1, 1]),
+      ('down_blocks.0.attentions.0.proj_out.weight', [320, 320, 1, 1]),
+      ('down_blocks.3.resnets.1.conv2.weight', null),
+      ('up_blocks.3.resnets.2.conv2.weight', null),
+      ('mid_block.resnets.0.conv1.weight', null),
+      ('mid_block.resnets.1.conv1.weight', null),
+      ('conv_out.weight', [4, 321, 3, 3]),
+      ('time_embedding.linear_1.weight', [1280, 321]),
+      ('down_blocks.0.attentions.0.proj_in.weight', null),
+      ('down_blocks.0.attentions.0.proj_out.weight', null),
+      ('down_blocks.4.resnets.0.conv1.weight', [1, 1, 1, 1]),
+      ('time_embedding.cond_proj', [320, 256]),
+      ('time_embedding.cond_proj.weight', [320, 256]),
+      ('edm_vpred.sigma_max', [1]),
+      ('edm_vpred.sigma_min', [1]),
+      ('add_embedding.linear_1.weight', [1280, 2816]),
+      ('conv_in.weight', [320, 8, 3, 3]),
+      ('conv_in.weight', [320, 9, 3, 3]),
+    ]) {
+      test('refuses UNet override $tensor = $shape', () async {
+        await writeSd2DiffusersFixture(root, unet: {tensor: shape});
+        await expectLater(
+          resolve(),
+          refused<LlamaUnsupportedException>('SD 2.x'),
+        );
+      });
+    }
+
+    test('refuses an incompatible VAE decoder shape', () async {
+      await writeSd2DiffusersFixture(
+        root,
+        vae: {
+          'decoder.conv_in.weight': [511, 4, 3, 3],
+        },
+      );
+      await expectLater(resolve(), refused<LlamaModelException>('VAE layout'));
+    });
+
+    for (final (tensor, shape) in <(String, List<int>?)>[
+      ('text_model.encoder.layers.22.self_attn.q_proj.weight', null),
+      ('text_model.embeddings.position_embedding.weight', [76, 1024]),
+      ('text_model.final_layer_norm.weight', [1023]),
+    ]) {
+      test('refuses encoder override $tensor = $shape', () async {
+        await writeSd2DiffusersFixture(root, text: {tensor: shape});
+        await expectLater(resolve(), refused<LlamaModelException>('OpenCLIP'));
+      });
+    }
+
+    test('refuses a 24-layer OpenCLIP export', () async {
+      await writeSd2DiffusersFixture(
+        root,
+        predictionType: 'v_prediction',
+        layers: 24,
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('23-layer OpenCLIP export'),
+      );
+    });
+
+    test('refuses weights beyond OpenCLIP layer 23', () async {
+      await writeSd2DiffusersFixture(
+        root,
+        text: {
+          'text_model.encoder.layers.24.layer_norm1.weight': [1024],
+        },
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('23-layer OpenCLIP export'),
+      );
+    });
+
+    test('refuses an expanded vocabulary', () async {
+      await writeSd2DiffusersFixture(
+        root,
+        text: {
+          'text_model.embeddings.token_embedding.weight': [49409, 1024],
+        },
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('Textual-inversion'),
+      );
+    });
+
+    test('refuses a second encoder', () async {
+      await writeSd2DiffusersFixture(
+        root,
+        index: {
+          'text_encoder_2': ['transformers', 'CLIPTextModel'],
+        },
+      );
+      await expectLater(
+        resolve(),
+        refused<LlamaUnsupportedException>('component schema'),
+      );
+    });
+  });
+
   group('SDXL Base', () {
     test(
       'validates six identities, all four weight roles and recheck',
@@ -763,20 +952,15 @@ void main() {
     );
   });
 
-  for (final tiny in [false, true]) {
-    test('refuses 1024-wide ${tiny ? 'SDXS-09' : 'SD 2.x'}', () async {
-      await writeDiffusersFixture(
-        root,
-        tiny: tiny,
-        textWidth: 1024,
-        unetWidth: 1024,
-      );
-      await expectLater(
-        resolve(),
-        refused<LlamaUnsupportedException>('SDXS 512-DS'),
-      );
-    });
+  test('refuses 1024-wide SDXS-09', () async {
+    await writeSd2DiffusersFixture(root, tinyVae: true);
+    await expectLater(
+      resolve(),
+      refused<LlamaUnsupportedException>('SDXS 512-DS'),
+    );
+  });
 
+  for (final tiny in [false, true]) {
     test(
       'rejects the wrong VAE class for the ${tiny ? 'tiny' : 'full'} UNet',
       () async {
