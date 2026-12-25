@@ -279,17 +279,17 @@ void main() {
           );
           final checkpoint = await generate(fileModel, 'file', fileRaw);
           final comparison = _difference(directory, checkpoint);
-          Map<String, num>? scheduleControl;
+          Map<String, num>? layoutControl;
           if (family == 'sd15' && device == ComputeDevice.gpu) {
             final scratch = await Directory.systemTemp.createTemp(
-              'diff1219-schedule-',
+              'diff1219-layout-',
             );
             addTearDown(() => scratch.delete(recursive: true));
-            final control = '${scratch.path}/sd15-no-alphas.safetensors';
+            final control = '${scratch.path}/sd15-matched-layout.safetensors';
             final python =
                 environment['LLAMADART_DIFFUSERS_PYTHON'] ?? 'python3';
             final prepared = await Process.run(python, [
-              'test/fixtures/prepare_sd15_schedule_control.py',
+              'test/fixtures/prepare_sd15_layout_control.py',
               file,
               control,
             ]);
@@ -299,7 +299,7 @@ void main() {
               reason: localDiffusersReferenceLog(prepared),
             );
             final prefix =
-                '${destination.path}/$family-$name-without-stored-alphas-native';
+                '${destination.path}/$family-$name-matched-layout-native';
             final result = await runLocalDiffusersReference(
               executable,
               runtime!,
@@ -308,8 +308,8 @@ void main() {
             final log = localDiffusersReferenceLog(result);
             await File('$prefix.log').writeAsString(log);
             expect(result.exitCode, 0, reason: log);
-            final withoutStoredAlphas = await File('$prefix.rgb').readAsBytes();
-            scheduleControl = _difference(directory, withoutStoredAlphas);
+            final matchedLayout = await File('$prefix.rgb').readAsBytes();
+            layoutControl = _difference(directory, matchedLayout);
           }
           final metadata = await localDiffusersWeightEvidence(
             LocalDiffusersModel(root),
@@ -358,7 +358,7 @@ void main() {
             ...receipts,
             'checkpointComparison': comparison,
             'weightEstimate': metadata,
-            'checkpointWithoutStoredAlphas': ?scheduleControl,
+            'checkpointWithMatchedLayout': ?layoutControl,
           };
           await File(
             '${destination.path}/$family-$name.json',
@@ -369,12 +369,12 @@ void main() {
             if (name != 'vulkan') {
               expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
             }
-            if (scheduleControl != null) {
+            if (layoutControl != null) {
               expect(
-                scheduleControl['differentChannels'],
+                layoutControl['differentChannels'],
                 0,
                 reason:
-                    'Removing the stored alphas from the native checkpoint must recover directory RGB exactly.',
+                    'The layout-matched SD 1.5 checkpoint must recover directory RGB exactly.',
               );
             }
           } else if (!Platform.isMacOS) {

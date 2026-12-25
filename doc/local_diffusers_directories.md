@@ -219,15 +219,12 @@ channel units.
 
 The Q8_0 SDXS control produces the same recognizable fox composition with
 local detail differences. SDXS directory CPU vs Metal MAE is 0.28860.
-For SD 1.5, the EMA checkpoint carries a 1,000-element `alphas_cumprod`
-tensor and the directory uses the runtime's computed schedule. Renaming only
-that tensor in a Metal checkpoint control made all 786,432 channels match the
-directory exactly. Explicitly supplying the same sigmas alone still gave
-different RGB, consistent with the stored alphas also affecting the
-sigma-to-timestep mapping.
+The SD 1.5 checkpoint stores `alphas_cumprod` and uses four-dimensional VAE
+attention weights. The directory uses the computed schedule and two-dimensional
+attention weights. The control matches both in the checkpoint header.
 On Linux Vulkan, the unmodified checkpoint comparison measured MAE 0.900 and a maximum channel difference of 108.
 The scenario checks exact Dart/direct-C RGB for each layout and exact
-directory RGB against the schedule-matched checkpoint on Metal and Vulkan.
+directory RGB against the layout-matched checkpoint on Metal and Vulkan.
 SD 1.5 directory/checkpoint MAE must be at most 1 on each backend. The maximum
 channel difference must be at most 25 on CPU and Metal. Vulkan records it.
 
@@ -301,12 +298,11 @@ for backend in cpu gpu; do
 done
 ```
 
-For GPU runs, the scenario creates a private checkpoint copy and renames
-`alphas_cumprod` to `alphas_ignored` in its Safetensors header. The names have
-the same byte length, so tensor bytes and offsets stay intact. The scenario
-runs the copy through direct C and saves its RGB and native log beside the
-other results. Set `LLAMADART_DIFFUSERS_PYTHON` to the Python 3 executable if
-`python3` is unavailable on PATH.
+For GPU runs, the scenario copies the checkpoint, renames `alphas_cumprod` to
+`alphas_ignored`, and reshapes eight VAE attention weights from
+`[512,512,1,1]` to `[512,512]` in the header. It keeps the header length and
+tensor data intact, then saves the direct-C RGB and log alongside the other
+results. Set `LLAMADART_DIFFUSERS_PYTHON` if `python3` is unavailable on PATH.
 
 ```bash
 export LLAMADART_DIFFUSERS_SDXS_GGUF="$gguf"
