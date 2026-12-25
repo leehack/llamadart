@@ -95,10 +95,10 @@ void main() {
           expect(result.expectedModelVersion, family);
           expect(result.prediction, prediction);
           expect(
-            result.weightFiles.values.map(
-              (file) => p.relative(file.path, from: result.path),
+            result.weightFiles.values.map((file) => p.normalize(file.path)),
+            unorderedEquals(
+              active.map((name) => p.normalize(p.join(result.path, name))),
             ),
-            unorderedEquals(active),
           );
           expect(
             result.weightBytes,
@@ -141,10 +141,10 @@ void main() {
         ]),
       );
       expect(
-        result.weightFiles.values.map(
-          (file) => p.relative(file.path, from: result.path),
+        result.weightFiles.values.map((file) => p.normalize(file.path)),
+        unorderedEquals(
+          active.map((name) => p.normalize(p.join(result.path, name))),
         ),
-        unorderedEquals(active),
       );
     });
 
