@@ -44,6 +44,7 @@ final class LlamaDartRuntimePool {
     LlamaDartRuntimeFactory? runtimeFactory,
     Iterable<llama.LlamaEngineObserver> observers = const [],
   }) : this._(
+         null,
          model: model,
          maxOwners: maxOwners,
          maxQueuedOperations: maxQueuedOperations,
@@ -56,7 +57,8 @@ final class LlamaDartRuntimePool {
          observers: observers,
        );
 
-  LlamaDartRuntimePool._({
+  LlamaDartRuntimePool._(
+    this._onPromptCachePublished, {
     required LlamaModelDefinition model,
     this.maxOwners = 2,
     this.maxQueuedOperations = 8,
@@ -108,6 +110,7 @@ final class LlamaDartRuntimePool {
   late final LlamaModelDefinition _model;
   late final LlamaDartRuntimeFactory _factory;
   late final bool _usesDefaultRuntime;
+  final void Function(LlamaDartPromptCache)? _onPromptCachePublished;
   final Set<LlamaDartPromptCache> _promptCaches = {};
   int _pendingPromptCaches = 0;
   int _promptCacheBytes = 0;
@@ -134,7 +137,8 @@ final class LlamaDartRuntimePool {
 
   /// Enables byte export and import and requires [enablePromptCache].
   ///
-  /// The native runtime must report its build identity. Exports contain prompt
+  /// Requires a single-file GGUF with readable metadata and a native runtime
+  /// that reports its build identity. Exports contain prompt
   /// token IDs and model state that can reveal the prompt. Import only data
   /// your application stored and protected.
   final bool enablePromptCacheExport;
@@ -197,9 +201,28 @@ final class LlamaDartRuntimePool {
         (_) async {
           if (enablePromptCache) {
             _checkPromptCacheConfiguration();
-            owner._modelIdentity = await promptModelIdentity(_model.modelPath);
           }
-          await runtime.initialize(_model);
+          try {
+            if (enablePromptCache) {
+              owner._modelIdentity = await promptModelIdentity(
+                _model.modelPath,
+              );
+            }
+            await runtime.initialize(_model);
+          } catch (_) {
+            if (enablePromptCacheExport) {
+              throw llama.LlamaUnsupportedException(
+                'Cannot verify the loaded GGUF metadata for prompt cache export.',
+              );
+            }
+            rethrow;
+          }
+          final exportRuntime = enablePromptCacheExport
+              ? owner._promptCacheRuntime()
+              : null;
+          if (exportRuntime != null) {
+            await exportRuntime.verifySingleFilePromptModel();
+          }
           if (enablePromptCache &&
               owner._modelIdentity !=
                   await promptModelIdentity(_model.modelPath)) {
@@ -207,10 +230,8 @@ final class LlamaDartRuntimePool {
               'The cache model changed during loading.',
             );
           }
-          if (enablePromptCacheExport) {
-            owner._stateIdentity = await owner
-                ._promptCacheRuntime()
-                .stateIdentity();
+          if (exportRuntime != null) {
+            owner._stateIdentity = await exportRuntime.stateIdentity();
           }
         },
         cancellation: cancellation,
@@ -259,7 +280,9 @@ LlamaDartRuntimePool createPromptCacheTestPool({
   required bool enablePromptCacheExport,
   required int maxPromptCaches,
   required int maxPromptCacheBytes,
+  void Function(LlamaDartPromptCache)? onPublished,
 }) => LlamaDartRuntimePool._(
+  onPublished,
   model: model,
   engineFactory: engineFactory,
   enablePromptCache: true,

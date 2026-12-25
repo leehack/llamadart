@@ -144,6 +144,81 @@ void main() {
       'restored tokens=$restoredTokens, cold tokens=$coldTokens, exact parity.',
     );
   }, timeout: const Timeout(Duration(minutes: 5)));
+
+  test(
+    'split GGUF refuses export with both original and renamed first shards',
+    () async {
+      final splitter = Platform.environment['LLAMADART_GGUF_SPLIT'];
+      if (Platform.environment['LLAMADART_RUN_PROMPT_CACHE_PROOF'] != '1' ||
+          splitter == null ||
+          splitter.isEmpty) {
+        markTestSkipped(
+          'Set the prompt-cache proof flag and LLAMADART_GGUF_SPLIT.',
+        );
+        return;
+      }
+      final path = await resolveIntegrationModelPath();
+      if (path == null) return;
+      final directory = await Directory.systemTemp.createTemp(
+        'genkit-cache-split-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final split = await Process.run(splitter, [
+        '--split-max-tensors',
+        '96',
+        '--no-tensor-first-split',
+        path,
+        '${directory.path}/model',
+      ]);
+      expect(
+        split.exitCode,
+        0,
+        reason: 'The GGUF fixture must split successfully.',
+      );
+      final shards =
+          (await directory
+                .list()
+                .where((item) => item.path.endsWith('.gguf'))
+                .toList())
+            ..sort((a, b) => a.path.compareTo(b.path));
+      expect(shards.length, greaterThan(1));
+      final first = File(shards.first.path);
+      final second = File(shards[1].path);
+      final firstBytes = await first.readAsBytes();
+      final renamed = await first.copy('${directory.path}/renamed.gguf');
+      final unsupported = throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (error) => error.toString(),
+          'redacted',
+          isNot(contains(directory.path)),
+        ),
+      );
+
+      LlamaDartRuntimePool makePool(String path, {required bool export}) {
+        final pool = LlamaDartRuntimePool(
+          model: crossProcessModel(path),
+          enablePromptCache: true,
+          enablePromptCacheExport: export,
+        );
+        addTearDown(pool.close);
+        return pool;
+      }
+
+      final sameProcess = await makePool(first.path, export: false).open();
+      final cache = await sameProcess.cachePrompt(crossProcessPrompt);
+      expect(cache.tokenCount, greaterThan(0));
+      await sameProcess.close();
+      await expectLater(makePool(first.path, export: true).open(), unsupported);
+      await second.writeAsBytes([1], mode: FileMode.append, flush: true);
+      expect(await first.readAsBytes(), firstBytes);
+      await expectLater(makePool(first.path, export: true).open(), unsupported);
+      await expectLater(
+        makePool(renamed.path, export: true).open(),
+        unsupported,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 }
 
 final class _Observer extends llama.LlamaEngineObserver {

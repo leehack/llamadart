@@ -56,7 +56,11 @@ shared registry and does not populate or consume owner caches.
 
 Set both `enablePromptCache: true` and `enablePromptCacheExport: true` on the
 pools that write and read the cache. Export can run after the creating owner
-closes, as long as the handle and its pool are still live.
+closes, as long as the handle and its pool are still live. Export-enabled
+owners require a single-file GGUF with readable loaded metadata. A
+`split.count` greater than one or unreadable metadata raises
+`LlamaUnsupportedException` before the owner opens. Same-process caches can
+still use split GGUF models with export disabled.
 
 ```dart
 import 'dart:typed_data';
@@ -84,7 +88,9 @@ The `LDPC` v1 envelope binds the cache to an immutable GGUF SHA-256, the
 native runtime build, session format, context capacity and context layout.
 Import checks the outer checksum and lengths, compares the native header and
 token IDs with the envelope, and re-tokenizes the original prompt. Import
-leaves live KV state untouched until `generateFromCache`.
+leaves live KV state untouched until `generateFromCache`. Export and import
+copy and hash the whole state on the calling isolate, so large caches can
+pause that isolate.
 
 Use a serial context (`ModelParams.maxParallelGenerations == 1` on core
 versions with parallel generation) and a native build that reports its
@@ -112,19 +118,20 @@ termination can leave temporary files; the application controls its
 process/temp-storage policy and encryption requirements.
 
 `maxPromptCaches` counts retained handles, in-progress saves and pending
-imports. Import checks the input size before copying at submission. Each
-snapshot is bounded by `maxPromptCacheBytes` plus 1 MiB. The byte budget
-`maxPromptCacheBytes` also bounds retained native state across the pool. It excludes native context
-allocations, temporary files and references held by an active operation after a
+imports. Save and import reserve slots at submission. Import checks the input
+size before copying. Each snapshot is bounded by `maxPromptCacheBytes` plus
+1 MiB. The byte budget `maxPromptCacheBytes` also bounds retained native
+state across the pool. It excludes native context allocations, temporary files
+and references held by an active operation after a
 handle is disposed. The state-file size is checked before reading it into memory;
 the pool quota is checked again immediately before publishing a handle. Dispose
 unused handles; pool close disposes all of them after owner cleanup settles,
 even if cleanup reports a failure. Disposing a handle does not cancel a restore
 already in progress.
 
-Submission-time import refusals leave the owner usable. Queued import
-cancellation releases the snapshot and its reservation without waiting for
-earlier work. Active cancellation waits for evaluation or file
+Submission-time import refusals leave the owner usable. Queued cancellation
+releases the reservation and any import snapshot without waiting for earlier
+work. Active cancellation waits for evaluation or file
 cleanup to settle, publishes no new handle and closes the uncertain owner.
 Native, identity, quota and restore failures also close that owner; valid handles
 and other owners are unchanged. Native state errors are sanitized. Keep raw
@@ -163,3 +170,6 @@ dart test test/integration/genkit/runtime/real_model_prompt_cache_test.dart \
   test/integration/genkit/runtime/real_model_prompt_cache_cross_process_test.dart -j 1
 dart run example/genkit_llamadart_prompt_cache_example.dart
 ```
+
+Set `LLAMADART_GGUF_SPLIT` to the path of `llama-gguf-split` when running
+the cross-process suite to also check real split files.

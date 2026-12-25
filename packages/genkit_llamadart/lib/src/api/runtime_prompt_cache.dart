@@ -77,7 +77,7 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
   ///
   /// Requires [LlamaDartRuntimePool.enablePromptCache], the default native
   /// runtime, state/scoring support, immutable GGUF bytes and no projector/LoRA.
-  /// Runs in the owner's queue; limits and fresh probes precede temporary file
+  /// Reserves a cache slot at submission. Fresh probes precede temporary file
   /// access. A handle is published only after successful evaluation, native save,
   /// bounded read and cleanup. Cancellation/failure publishes no handle and
   /// closes the uncertain owner. Temporary files are deleted before return.
@@ -88,50 +88,36 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
     if (prompt.isEmpty) {
       throw ArgumentError('The raw prompt must not be empty.');
     }
-    return _run((_) async {
-      final runtime = _promptCacheRuntime();
-      final pool = _pool;
-      if (pool._promptCaches.length + pool._pendingPromptCaches >=
-          pool.maxPromptCaches) {
-        throw llama.LlamaStateException(
-          'The prompt cache handle limit is reached.',
-        );
-      }
-      pool._pendingPromptCaches++;
-      try {
-        await _verifyPromptModel();
-        final stateIdentity = _stateIdentity == null
-            ? null
-            : await _currentStateIdentity(runtime);
-        final saved = await withPromptCacheFile((path) async {
-          final tokens = await runtime.savePromptCache(prompt, path);
-          final bytes = await readPromptCache(path, pool.maxPromptCacheBytes);
-          return (tokens, bytes);
-        });
-        _checkCancellation(cancellation);
-        _checkPromptCacheByteBudget(saved.$2.length);
-        final cache = LlamaDartPromptCache._(
-          pool,
-          prompt,
-          _modelIdentity!,
-          stateIdentity,
-          saved.$1,
-          saved.$2,
-        );
-        pool._promptCaches.add(cache);
-        pool._promptCacheBytes += saved.$2.length;
-        return cache;
-      } finally {
-        pool._pendingPromptCaches--;
-      }
+    final admissionError = _submissionError();
+    if (admissionError != null) return Future.error(admissionError);
+    if (cancellation?.isCancelled ?? false) return Future.error(_cancelled());
+    final reservation = _reservePromptCache();
+    if (reservation == null) {
+      return _run((_) async {
+        _promptCacheRuntime();
+        throw _promptCacheQuota();
+      }, cancellation: cancellation);
+    }
+    return _runPromptCache(prompt, reservation, (runtime) async {
+      await _verifyPromptModel();
+      final stateIdentity = _stateIdentity == null
+          ? null
+          : await _currentStateIdentity(runtime);
+      final saved = await withPromptCacheFile((path) async {
+        final tokens = await runtime.savePromptCache(prompt, path);
+        final bytes = await readPromptCache(path, _pool.maxPromptCacheBytes);
+        return (tokens, bytes);
+      });
+      return (tokens: saved.$1, bytes: saved.$2, identity: stateIdentity);
     }, cancellation: cancellation);
   }
 
   /// Verifies and retains a cache for the same [prompt] in this owner's pool.
   ///
-  /// Requires an export-enabled pool, the same immutable GGUF and compatible
-  /// native build, session format and context. Accepted input is copied at
-  /// submission and verified in the owner's queue without loading its KV state.
+  /// Requires an export-enabled pool, the same immutable single-file GGUF with
+  /// readable metadata, and a compatible native build, session format and
+  /// context. Input is copied at submission and verified in the owner's queue
+  /// without loading its KV state.
   /// Invalid input found during verification faults the owner.
   ///
   /// Bytes contain unencrypted prompt token IDs and model state that can reveal
@@ -160,71 +146,92 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
         llama.LlamaStateException('The prompt cache envelope is oversized.'),
       );
     }
-    if (pool._promptCaches.length + pool._pendingPromptCaches >=
-        pool.maxPromptCaches) {
-      return Future.error(
-        llama.LlamaStateException('The prompt cache handle limit is reached.'),
-      );
-    }
+    final reservation = _reservePromptCache();
+    if (reservation == null) return Future.error(_promptCacheQuota());
 
-    pool._pendingPromptCaches++;
-    Uint8List? snapshot;
     try {
-      snapshot = Uint8List.fromList(bytes);
+      reservation.snapshot = Uint8List.fromList(bytes);
     } catch (_) {
-      pool._pendingPromptCaches--;
+      reservation.release();
       return Future.error(
         llama.LlamaStateException('Unable to copy the prompt cache envelope.'),
       );
     }
-    void release() {
-      if (snapshot == null) return;
-      snapshot = null;
-      pool._pendingPromptCaches--;
-    }
 
-    final stopQueuedCancellation = cancellation?.onCancel(release);
+    return _runPromptCache(prompt, reservation, (runtime) async {
+      final envelope = PromptCacheEnvelope.decode(
+        reservation.snapshot!,
+        maxStateBytes: pool.maxPromptCacheBytes,
+      );
+      _checkPromptCacheByteBudget(envelope.stateBytes.length);
+      final currentIdentity = await _currentStateIdentity(runtime);
+      if (!currentIdentity.matches(envelope.identity)) {
+        throw llama.LlamaStateException(
+          'The prompt cache context does not match.',
+        );
+      }
+      await runtime.verifySingleFilePromptModel();
+      await _verifyPromptModel();
+      if (envelope.modelSha256 != _modelIdentity) {
+        throw llama.LlamaStateException(
+          'The prompt cache model does not match.',
+        );
+      }
+      final tokens = await runtime.tokenize(prompt, addSpecial: true);
+      if (!_samePromptTokens(tokens, envelope.tokens)) {
+        throw llama.LlamaStateException(
+          'The raw prompt does not match the cache.',
+        );
+      }
+      return (
+        tokens: envelope.tokens,
+        bytes: envelope.stateBytes,
+        identity: currentIdentity,
+      );
+    }, cancellation: cancellation);
+  }
+
+  _PromptCacheReservation? _reservePromptCache() {
+    final pool = _pool;
+    if (pool._promptCaches.length + pool._pendingPromptCaches >=
+        pool.maxPromptCaches) {
+      return null;
+    }
+    pool._pendingPromptCaches++;
+    return _PromptCacheReservation(pool);
+  }
+
+  Future<LlamaDartPromptCache> _runPromptCache(
+    String prompt,
+    _PromptCacheReservation reservation,
+    Future<
+      ({List<int> tokens, List<int> bytes, llama.LlamaStateIdentity? identity})
+    >
+    Function(LlamaEngineRuntime)
+    prepare, {
+    genkit.CancellationToken? cancellation,
+  }) {
+    final stopQueuedCancellation = cancellation?.onCancel(reservation.release);
     LlamaDartPromptCache? published;
     return _run((_) async {
           stopQueuedCancellation?.call();
-          final runtime = _promptCacheRuntime();
-          final envelope = PromptCacheEnvelope.decode(
-            snapshot!,
-            maxStateBytes: pool.maxPromptCacheBytes,
-          );
-          _checkPromptCacheByteBudget(envelope.stateBytes.length);
-          final currentIdentity = await _currentStateIdentity(runtime);
-          if (!currentIdentity.matches(envelope.identity)) {
-            throw llama.LlamaStateException(
-              'The prompt cache context does not match.',
-            );
-          }
-          await _verifyPromptModel();
-          if (envelope.modelSha256 != _modelIdentity) {
-            throw llama.LlamaStateException(
-              'The prompt cache model does not match.',
-            );
-          }
-          final tokens = await runtime.tokenize(prompt, addSpecial: true);
-          if (!_samePromptTokens(tokens, envelope.tokens)) {
-            throw llama.LlamaStateException(
-              'The raw prompt does not match the cache.',
-            );
-          }
+          final saved = await prepare(_promptCacheRuntime());
           _checkCancellation(cancellation);
-          _checkPromptCacheByteBudget(envelope.stateBytes.length);
+          final size = saved.bytes.length;
+          _checkPromptCacheByteBudget(size);
           final cache = LlamaDartPromptCache._(
-            pool,
+            _pool,
             prompt,
-            envelope.modelSha256,
-            currentIdentity,
-            envelope.tokens,
-            envelope.stateBytes,
+            _modelIdentity!,
+            saved.identity,
+            saved.tokens,
+            saved.bytes,
           );
-          release();
-          pool._promptCaches.add(cache);
-          pool._promptCacheBytes += envelope.stateBytes.length;
+          reservation.release();
+          _pool._promptCaches.add(cache);
+          _pool._promptCacheBytes += size;
           published = cache;
+          _pool._onPromptCachePublished?.call(cache);
           return cache;
         }, cancellation: cancellation)
         .then(
@@ -236,7 +243,7 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
         )
         .whenComplete(() {
           stopQueuedCancellation?.call();
-          release();
+          reservation.release();
         });
   }
 
@@ -339,6 +346,24 @@ extension LlamaDartRuntimePromptCache on LlamaDartRuntimeOwner {
     }
   }
 }
+
+final class _PromptCacheReservation {
+  _PromptCacheReservation(this._pool);
+
+  final LlamaDartRuntimePool _pool;
+  bool _pending = true;
+  Uint8List? snapshot;
+
+  void release() {
+    if (!_pending) return;
+    _pending = false;
+    snapshot = null;
+    _pool._pendingPromptCaches--;
+  }
+}
+
+llama.LlamaStateException _promptCacheQuota() =>
+    llama.LlamaStateException('The prompt cache handle limit is reached.');
 
 llama.LlamaUnsupportedException
 _exportDisabled() => llama.LlamaUnsupportedException(

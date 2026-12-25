@@ -39,6 +39,7 @@ void main() {
     int maxBytes = 1024,
     String? path,
     _Engine Function()? create,
+    void Function(LlamaDartPromptCache)? onPublished,
   }) {
     final pool = internal.createPromptCacheTestPool(
       model: LlamaModelDefinition(
@@ -53,6 +54,7 @@ void main() {
       enablePromptCacheExport: export,
       maxPromptCaches: maxCaches,
       maxPromptCacheBytes: maxBytes,
+      onPublished: onPublished,
     );
     addTearDown(pool.close);
     return pool;
@@ -73,6 +75,197 @@ void main() {
     model = await File('${dir.path}/SECRET.gguf').writeAsString('model bytes');
     engines = [];
   });
+
+  test(
+    'rejects split model metadata regardless of path and later shard',
+    () async {
+      final first = await model.copy(
+        '${model.parent.path}/part-00001-of-00002.gguf',
+      );
+      final other = await first.copy('${model.parent.path}/renamed.gguf');
+      final second = File('${model.parent.path}/part-00002-of-00002.gguf');
+      for (final (path, laterShard) in [
+        (first.path, 'first weights'),
+        (other.path, 'other weights'),
+      ]) {
+        await second.writeAsString(laterShard);
+        await expectLater(
+          pool(
+            path: path,
+            create: () => _Engine()..metadata['split.count'] = '2',
+          ).open(),
+          _unsupported,
+        );
+        expect(engines.last.disposed, isTrue);
+      }
+      final sameProcess = pool(
+        export: false,
+        create: () => _Engine()..metadata['split.count'] = '2',
+      );
+      final owner = await sameProcess.open();
+      expect(await owner.cachePrompt(_prompt), isA<LlamaDartPromptCache>());
+      expect(engines.last.metadataCalls, 0);
+    },
+  );
+
+  test(
+    'accepts single-file metadata with absent or unit split count',
+    () async {
+      for (final count in [null, '1']) {
+        final owner = await pool(
+          create: () {
+            final engine = _Engine();
+            if (count != null) engine.metadata['split.count'] = count;
+            return engine;
+          },
+        ).open();
+        expect((await owner.cachePrompt(_prompt)).exportBytes(), isNotEmpty);
+      }
+    },
+  );
+
+  test('refuses unavailable, incomplete or invalid model metadata', () async {
+    for (final configure in <void Function(_Engine)>[
+      (engine) => engine.metadataError = StateError('/SECRET metadata error'),
+      (engine) => engine.metadata.clear(),
+      (engine) => engine.metadata['split.count'] = 'unknown',
+      (engine) => engine.loadError = StateError('/SECRET load error'),
+    ]) {
+      await expectLater(
+        pool(
+          create: () {
+            final engine = _Engine();
+            configure(engine);
+            return engine;
+          },
+        ).open(),
+        _unsupported,
+      );
+      expect(engines.last.disposed, isTrue);
+    }
+  });
+
+  test('rechecks loaded split metadata on import', () async {
+    final bytes = await capture();
+    final owner = await pool().open();
+    final engine = engines.last..metadata['split.count'] = '2';
+    await expectLater(
+      owner.importPromptCache(bytes, prompt: _prompt),
+      _unsupported,
+    );
+    expect(owner.isClosed, isTrue);
+    expect(engine.loads, 0);
+  });
+
+  test('queued save reserves its slot before a later import', () async {
+    final bytes = await capture();
+    final target = pool(maxCaches: 1);
+    final owner = await target.open();
+    final engine = engines.last;
+    final other = await target.open();
+    final gate = Completer<void>();
+    engine.generationGate = gate.future;
+    final running = owner.generate(_prompt);
+    final saving = owner.cachePrompt(_prompt);
+    try {
+      await expectLater(
+        other.importPromptCache(bytes, prompt: _prompt),
+        _stateError,
+      );
+      expect(owner.isClosed, isFalse);
+    } finally {
+      gate.complete();
+      await running;
+      expect(await saving, isA<LlamaDartPromptCache>());
+    }
+  });
+
+  test('queued save cancellation releases its cache slot', () async {
+    final bytes = await capture();
+    final target = pool(maxCaches: 1);
+    final owner = await target.open();
+    final engine = engines.last;
+    final other = await target.open();
+    final gate = Completer<void>();
+    engine.generationGate = gate.future;
+    final running = owner.generate(_prompt);
+    final controller = genkit.CancellationController();
+    final saving = owner.cachePrompt(_prompt, cancellation: controller.token);
+    final rejected = expectLater(
+      saving,
+      throwsA(isA<genkit.CancelledException>()),
+    );
+    try {
+      await expectLater(
+        other.importPromptCache(bytes, prompt: _prompt),
+        _stateError,
+      );
+      controller.cancel();
+      expect(
+        await other.importPromptCache(bytes, prompt: _prompt),
+        isA<LlamaDartPromptCache>(),
+      );
+    } finally {
+      gate.complete();
+      await running;
+      await rejected;
+    }
+    expect(owner.isClosed, isFalse);
+  });
+
+  for (final importing in [false, true]) {
+    test(
+      'disposes a newly published handle when cancellation wins (import=$importing)',
+      () async {
+        final bytes = await capture();
+        final controller = genkit.CancellationController();
+        LlamaDartPromptCache? published;
+        final target = pool(
+          maxCaches: 1,
+          onPublished: (cache) {
+            if (published == null) {
+              published = cache;
+              controller.cancel();
+            }
+          },
+        );
+        final owner = await target.open();
+        final result = importing
+            ? owner.importPromptCache(
+                bytes,
+                prompt: _prompt,
+                cancellation: controller.token,
+              )
+            : owner.cachePrompt(_prompt, cancellation: controller.token);
+        await expectLater(result, throwsA(isA<genkit.CancelledException>()));
+        expect(published?.isDisposed, isTrue);
+        expect(owner.isClosed, isTrue);
+        final other = await target.open();
+        expect(
+          await other.importPromptCache(bytes, prompt: _prompt),
+          isA<LlamaDartPromptCache>(),
+        );
+      },
+    );
+  }
+
+  test(
+    'refuses an exported handle on a same-pool owner with a different context',
+    () async {
+      var opens = 0;
+      final target = pool(
+        create: () => _Engine()
+          ..identity = opens++ == 0
+              ? fixture.identity
+              : _identity(contextSize: 64),
+      );
+      final first = await target.open();
+      final cache = await first.cachePrompt(_prompt);
+      final replacement = await target.open();
+      await expectLater(replacement.generateFromCache(cache), _stateError);
+      expect(engines.last.loads, 0);
+    },
+  );
 
   test('export opt-in requires in-memory cache opt-in', () {
     expect(
@@ -330,7 +523,7 @@ void main() {
     },
   );
 
-  test('rejects both a different model and a mutated open model', () async {
+  test('rejects a different model digest', () async {
     final bytes = await capture();
     await model.writeAsString('other model');
     final owner = await pool().open();
@@ -338,14 +531,33 @@ void main() {
       owner.importPromptCache(bytes, prompt: _prompt),
       _stateError,
     );
-    final previouslyLoaded = await pool().open();
-    await model.writeAsString('model bytes');
-    await expectLater(
-      previouslyLoaded.importPromptCache(bytes, prompt: _prompt),
-      _stateError,
-    );
-    expect(engines.last.loads, 0);
   });
+
+  test(
+    'rechecks live model file on import even if the envelope digest matches',
+    () async {
+      final bytes = await capture();
+      final owner = await pool().open();
+      final engine = engines.last;
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      engine.checkingIdentity = () {
+        started.complete();
+        return gate.future;
+      };
+      final importing = owner.importPromptCache(bytes, prompt: _prompt);
+      final rejected = expectLater(importing, _stateError);
+      await started.future;
+      try {
+        await model.writeAsString('mutated model');
+      } finally {
+        gate.complete();
+      }
+      await rejected;
+      expect(owner.isClosed, isTrue);
+      expect(engine.loads, 0);
+    },
+  );
 
   test(
     'rechecks remaining byte budget and releases failed reservations',
@@ -409,11 +621,17 @@ llama.LlamaStateIdentity _identity({
 class _Engine implements llama.LlamaEngine {
   llama.LlamaStateIdentity identity = fixture.identity;
   Object? identityError;
+  Object? metadataError;
+  Object? loadError;
+  final metadata = <String, String>{'general.architecture': 'qwen2'};
+  int metadataCalls = 0;
+
   int identityCalls = 0;
   int loads = 0;
   int generationCancels = 0;
   bool disposed = false;
   Future<void>? generationGate;
+  Future<void> Function()? checkingIdentity;
   Future<void> Function()? tokenizing;
 
   @override
@@ -436,11 +654,22 @@ class _Engine implements llama.LlamaEngine {
     llama.ModelParams params = const llama.ModelParams(),
     llama.ModelLoadOptions download = llama.ModelLoadOptions.defaults,
     llama.ModelDownloadProgressCallback? onProgress,
-  }) async {}
+  }) async {
+    if (loadError case final error?) throw error;
+  }
+
+  @override
+  Future<Map<String, String>> getMetadata() async {
+    metadataCalls++;
+    if (metadataError case final error?) throw error;
+    return metadata;
+  }
+
   @override
   Future<llama.LlamaStateIdentity> stateIdentity() async {
     identityCalls++;
     if (identityError case final error?) throw error;
+    await checkingIdentity?.call();
     return identity;
   }
 

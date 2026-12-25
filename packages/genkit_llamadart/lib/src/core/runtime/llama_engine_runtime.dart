@@ -85,6 +85,24 @@ class LlamaEngineRuntime
 
   Future<llama.LlamaStateIdentity> stateIdentity() => _engine.stateIdentity();
 
+  Future<void> verifySingleFilePromptModel() async {
+    final Map<String, String> metadata;
+    try {
+      metadata = await _engine.getMetadata();
+    } catch (_) {
+      throw llama.LlamaUnsupportedException(
+        'Cannot verify the loaded GGUF metadata for prompt cache export.',
+      );
+    }
+    final splitCount = metadata['split.count'];
+    if ((metadata['general.architecture'] ?? '').trim().isEmpty ||
+        (splitCount != null && int.tryParse(splitCount, radix: 10) != 1)) {
+      throw llama.LlamaUnsupportedException(
+        'Prompt cache export requires a single-file GGUF with readable metadata.',
+      );
+    }
+  }
+
   Future<List<int>> savePromptCache(String prompt, String path) async {
     final tokens = await _engine.tokenize(prompt, addSpecial: true);
     final capacity = await _engine.getContextSize();
