@@ -4,7 +4,7 @@
 - **Breaking with llamadart 0.37:** Update exhaustive image sampler and scheduler switches, engine and image fakes, and custom `LiteRtLmModelParams` implementations. See the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
 - Support llamadart 0.37.x in the adapter and DartPad. Compatible native image models gain `dpmpp2mSde`, `heun`, and `resMultistep` samplers and `ays` and `beta` schedulers.
 - With llamadart 0.37, LiteRT-LM Web turns with no output and zero processed tokens fail with Genkit status `UNKNOWN`.
-- Hide runtime details from model, embedder, and scoring errors in Genkit replies, agent snapshots, and telemetry. Unsupported operations report `UNIMPLEMENTED`. Other wrapped failures report `UNKNOWN` (HTTP 500) and skip default retries. Printed errors point to the original cause for local inspection. DartPad shows the original generation diagnostic locally.
+- Hide runtime details from model, embedder, and scoring errors in Genkit replies, agent snapshots, and telemetry. Unsupported operations report `UNIMPLEMENTED`. Other wrapped failures report `UNKNOWN` (HTTP 500). Both previously reported `INTERNAL` with the raw runtime message. Printed errors point to the original cause for local inspection. DartPad shows the original generation diagnostic locally.
 - Update DartPad's WebGPU bridge to keep the model loaded when handling large inputs and detect mismatched workers.
 
 ## 3.21.0 - 2026-12-23
