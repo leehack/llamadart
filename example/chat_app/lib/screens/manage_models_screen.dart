@@ -1335,13 +1335,18 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     await _downloadUi.disposeDownloads();
 
     var unloadFailed = false;
-    try {
-      if (provider.isLoaded) await provider.unloadModel();
-    } catch (_) {
-      unloadFailed = true;
+    Future<void> unloadActiveModel() async {
+      unloadFailed = false;
+      try {
+        if (provider.isLoaded) await provider.unloadModel();
+      } catch (_) {
+        unloadFailed = true;
+      }
+      provider.updateModelPath('');
+      provider.updateMmprojPath('');
     }
-    provider.updateModelPath('');
-    provider.updateMmprojPath('');
+
+    await unloadActiveModel();
 
     var failures = 0;
     final snapshot = List<DownloadableModel>.from(_models);
@@ -1356,6 +1361,8 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
         failures++;
       }
     }
+    // A load that was still running before the deletes may have finished since.
+    await unloadActiveModel();
 
     _models
       ..clear()

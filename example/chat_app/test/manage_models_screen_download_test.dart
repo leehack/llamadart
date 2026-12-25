@@ -1148,6 +1148,42 @@ void main() {
       skip: kIsWeb,
     );
 
+    testWidgets(
+      'remove all unloads a model that finishes loading during the deletes',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final model = _remoteModel();
+        final provider = ChatProvider(
+          chatService: MockChatService(),
+          settingsService: MockSettingsService(),
+          initialSettings: const ChatSettings(),
+        );
+        addTearDown(provider.dispose);
+        final service = _LoadsDuringDeleteModelService(
+          provider,
+          downloadedFiles: {model.filename},
+        );
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+        );
+        await _tapVisible(tester, find.byTooltip('Model library actions'));
+        await tester.pumpAndSettle();
+        await _tapVisible(tester, find.text('Remove all models'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove all'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(service.loadedDuringDelete, isTrue);
+        expect(provider.isLoaded, isFalse);
+        expect(provider.modelPath, isEmpty);
+      },
+      skip: kIsWeb,
+    );
+
     testWidgets('delete refreshes other profiles that share cached assets', (
       tester,
     ) async {
@@ -1518,6 +1554,25 @@ class _DeferredBridgeModelService extends _HoldingModelService
   Future<Set<String>> getDownloadedModels(List<DownloadableModel> models) {
     scans++;
     return super.getDownloadedModels(models);
+  }
+}
+
+class _LoadsDuringDeleteModelService extends _HoldingModelService {
+  _LoadsDuringDeleteModelService(this._provider, {super.downloadedFiles});
+
+  final ChatProvider _provider;
+  bool loadedDuringDelete = false;
+
+  @override
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {
+    _provider.updateModelPath(p.absolute(model.filename));
+    await _provider.loadModel();
+    loadedDuringDelete = _provider.isLoaded;
+    await super.deleteModel(modelsDir, model, removeAllCopies: removeAllCopies);
   }
 }
 
