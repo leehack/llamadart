@@ -790,18 +790,35 @@ void main() {
       }
     }
 
-    // `total params memory size = ...: text_encoders 358.79MB(VRAM),
-    // diffusion_model 1411.02MB(VRAM), vae 159.68MB(VRAM), ...`
     Map<String, String> paramsMemory(List<String> log) {
-      final line = log.lastWhere(
-        (line) => line.contains('total params memory size'),
+      // The planner's requested params backend can differ from where buffers
+      // are prepared under a tight budget. Match actual residency by the
+      // weight size logged for each SD-Turbo component.
+      final allocations = RegExp(
+        r'weight residency prepared params backend buffers '
+        r'\(([\d.]+) MB, \d+ tensors, \d+ blocks, (VRAM|RAM)\) on ',
       );
-      return {
-        for (final match in RegExp(
-          r'(text_encoders|diffusion_model|vae) [\d.]+MB\((VRAM|RAM)\)',
-        ).allMatches(line))
-          match.group(1)!: match.group(2)!,
-      };
+      final memory = <String, String>{};
+      for (final (role, label) in [
+        ('text_encoders', 'Conditioner model'),
+        ('diffusion_model', 'Diffusion model'),
+        ('vae', 'VAE'),
+      ]) {
+        final weights = RegExp('$label weights: ([0-9.]+) MiB');
+        final sizes = log
+            .map(weights.firstMatch)
+            .nonNulls
+            .map((match) => match[1])
+            .toSet();
+        expect(sizes, hasLength(1), reason: '$label weight size');
+        final matches = log
+            .map(allocations.firstMatch)
+            .nonNulls
+            .where((match) => match[1] == sizes.single);
+        expect(matches, hasLength(1), reason: '$label weight residency');
+        memory[role] = matches.single[2]!;
+      }
+      return memory;
     }
 
     // The scheduler logs a buffer for each backend, including CPU scratch
@@ -897,7 +914,10 @@ void main() {
       'auto-fit-off',
       const ImageModelPlacement(autoFit: false),
     );
-    expect(base.log.where((line) => line.contains('auto-fit:')), isNotEmpty);
+    expect(
+      base.log.where((line) => line.contains('auto-fit plan:')),
+      isNotEmpty,
+    );
     expect(unfitted.log.where((line) => line.contains('auto-fit')), isEmpty);
     expect(paramsMemory(ample.log), paramsMemory(base.log));
     expect(paramsMemory(unfitted.log), paramsMemory(base.log));

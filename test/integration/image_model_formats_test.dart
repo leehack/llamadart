@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -280,35 +281,13 @@ void main() {
     );
   });
 
-  test(
-    'the current runtime refuses an SDXL Diffusers directory before load',
-    () async {
+  for (final (tag, supportsSdxl) in [('v0.5.0-2', false), ('v0.5.0-3', true)]) {
+    test('SDXL Diffusers manifest admission on $tag', () async {
       await writeSdxlDiffusersFixture(directory);
       driver
         ..operatingSystemOverride = 'macos'
-        ..runtimeCommit = 'da52b0f';
-      runtime.modelVersion = 'SDXL';
-      await expectLater(
-        load(ImageGenerationModel.localDiffusersDirectory(directory.path)),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'native floor',
-            contains('v0.5.0-3'),
-          ),
-        ),
-      );
-      expect(driver.starts, 0);
-    },
-  );
-
-  test(
-    'SDXL release floor refuses a directory before hashing its manifest',
-    () async {
-      await writeSdxlDiffusersFixture(directory);
-      driver
-        ..operatingSystemOverride = 'macos'
-        ..runtimeCommit = 'da52b0f';
+        ..runtimeCommit = 'da52b0f'
+        ..sdxlReleaseTag = tag;
       final progress = <ModelDownloadProgress>[];
       await expectLater(
         ImageGenerationEngine.load(
@@ -320,17 +299,23 @@ void main() {
           onProgress: progress.add,
         ),
         throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'native floor',
-            contains('v0.5.0-3'),
-          ),
+          supportsSdxl
+              ? isA<LlamaModelException>().having(
+                  (error) => error.message,
+                  'digest error',
+                  contains('SHA-256 mismatch'),
+                )
+              : isA<LlamaUnsupportedException>().having(
+                  (error) => error.message,
+                  'native floor',
+                  contains('v0.5.0-3'),
+                ),
         ),
       );
-      expect(progress, isEmpty);
+      expect(progress, supportsSdxl ? isNotEmpty : isEmpty);
       expect(driver.starts, 0);
-    },
-  );
+    });
+  }
 
   group('SD 2.x Diffusers runtime', () {
     late ImageGenerationModel model;
@@ -387,7 +372,7 @@ void main() {
       driver
         ..operatingSystemOverride = 'macos'
         ..runtimeCommit = 'da52b0f'
-        ..hasSdxlDiffusers = true
+        ..sdxlReleaseTag = 'v0.5.0-3'
         ..devices = 'CPU\tRecording runtime\nMTL0\tRecording Metal\n';
       runtime
         ..modelVersion = 'SDXL'
@@ -451,7 +436,6 @@ void main() {
             diffusersText2,
           ).parent.delete(recursive: true);
           await writeDiffusersFixture(directory, tiny: family != 'SD 1.x');
-          driver.hasSdxlDiffusers = false;
         }
         runtime.modelVersion = family;
         final engine = await load(model);
@@ -909,7 +893,7 @@ final class _RecordingDriver
   String runtimeCommit = 'fixture';
   bool macosX64 = false;
   bool hasUpscalerApi = true;
-  bool hasSdxlDiffusers = false;
+  String? sdxlReleaseTag;
   bool loadsFp8AsF16OnMetal = true;
   String devices = 'CPU\tRecording runtime\n';
   ImageGenerationMemoryBudget? memoryBudget;
@@ -931,7 +915,12 @@ final class _RecordingDriver
         version: 'recording-runtime',
         commit: runtimeCommit,
         supportsUpscalerV1: hasUpscalerApi,
-        supportsSdxlDiffusersV1: hasSdxlDiffusers,
+        supportsSdxlDiffusersV1:
+            sdxlReleaseTag != null &&
+            resolveFakeStableDiffusionExports(
+              (_) => Pointer.fromAddress(0x1000),
+              releaseTag: sdxlReleaseTag,
+            )!.supportsSdxlDiffusersV1,
         loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
         devices: parseStableDiffusionDeviceList(devices),
       );

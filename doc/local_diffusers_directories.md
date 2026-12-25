@@ -102,7 +102,7 @@ overflow. Dart's explicit tiling request remains outside this recipe.
 For F16 Animagine XL 3.1 the preflight is about 8.58 GiB with its working
 memory allowance. The canonical F32 SDXL Base 1.0 files estimate about
 15.69 GiB. Metal's working-set limit is typically smaller than host memory.
-The native repin enables the Metal streaming preflight for v0.5.0-3 with
+The v0.5.0-3 runtime can stream weights from disk on Metal with
 `autoFit: true` and the VAE and text encoders left on Metal.
 
 ## Model and runtime provenance
@@ -110,7 +110,7 @@ The native repin enables the Metal streaming preflight for v0.5.0-3 with
 - [SDXS 512-DS DreamShaper](https://huggingface.co/IDKiro/sdxs-512-dreamshaper/tree/76f720262bb051da75666b22c902a78c8e16c763), CreativeML OpenRAIL++-M. The three weight files and index total 1,765,077,631 bytes.
 - [Stable Diffusion v1.5](https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5/tree/451f4fe16113bff5a5d2269ed5ad43b0592e9a14), CreativeML OpenRAIL-M. Its three weight files and index total 4,265,077,231 bytes. The EMA-only single-file checkpoint is 4,265,146,304 bytes.
 - [SDXS Q8_0 GGUF control](https://huggingface.co/concedo/sdxs-512-tinySDdistilled-GGUF/tree/3144d898d61492f8382ffcabec055733fc5b2a0e), CreativeML OpenRAIL++-M, 682,847,200 bytes. The qualification test pins all model SHA-256 digests.
-- [Published macOS arm64 runtime](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2), upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`, archive SHA-256 `e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
+- [Published macOS arm64 runtime used for the SD 1.5 and SDXS measurements below](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-2), upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`, archive SHA-256 `e331bd5ad89beeb27fdcb19aa3313120f06b835967bdc503854185de8df7f156`.
 
 ## RGB comparison
 
@@ -161,8 +161,8 @@ Metal. It writes evidence
 under `build/image-local-diffusers-sdxl`.
 
 Set `LLAMADART_DIFFUSERS_NATIVE_RUNTIME` to the extracted native runtime
-root containing `lib` and `include`. To qualify a local pre-release library
-before the Dart pin moves, use the pinned VM package:test launcher with
+root containing `lib` and `include`. To qualify a local pre-release library,
+use the pinned VM package:test launcher with
 a prepared native-assets map. Point `package:llamadart/stable_diffusion` to
 the local binary, and set `LLAMADART_DIFFUSERS_LOCAL_RELEASE=v0.5.0-3` for
 the test-only release probe. The direct-C reference links against the

@@ -969,10 +969,9 @@ class ImageGenerationEngine
             memoryDevice == ImageGenerationComputeDevice.metal &&
             (driver.operatingSystem == 'ios' ||
                 driver.operatingSystem == 'macos') &&
-            const {
-              'v0.5.0-1',
-              'v0.5.0-2',
-            }.contains(stableDiffusionReleaseTag) &&
+            stableDiffusionMayStreamWeightsFromDisk(
+              stableDiffusionReleaseTag,
+            ) &&
             _isV2RuntimeSource(runtime) &&
             placement.autoFit &&
             !placement.textEncoderOnCpu &&

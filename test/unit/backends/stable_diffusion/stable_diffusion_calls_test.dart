@@ -110,7 +110,13 @@ void main() {
   });
 
   test('AYS needs the owner release floor and every preview export', () {
-    for (final tag in ['v0.5.0', 'v0.5.0-1', 'v0.5.0-2', 'invalid']) {
+    for (final (tag, supported) in [
+      ('v0.5.0', false),
+      ('v0.5.0-1', true),
+      ('v0.5.0-2', true),
+      ('v0.5.0-3', true),
+      ('invalid', false),
+    ]) {
       for (final missing in [null, ..._previewSymbols]) {
         final calls = resolveFakeStableDiffusionExports(
           (name) => name == missing
@@ -120,7 +126,7 @@ void main() {
         )!;
         expect(
           calls.guardsAysModelFamily,
-          missing == null && (tag == 'v0.5.0-1' || tag == 'v0.5.0-2'),
+          missing == null && supported,
           reason: '$tag without $missing',
         );
       }

@@ -444,7 +444,11 @@ final class StableDiffusionCalls {
         read: function<_ReadPreviewNative>('sd_dart_preview_read').asFunction(),
       ),
     );
-    final upscaler = _releaseAtLeast(releaseTag, stableDiffusionUpscalerRelease)
+    final upscaler =
+        stableDiffusionReleaseAtLeast(
+          releaseTag,
+          stableDiffusionUpscalerRelease,
+        )
         ? optional(
             () => StableDiffusionUpscalerCalls(
               create: function<_CreateUpscalerNative>(
@@ -558,11 +562,15 @@ final class StableDiffusionCalls {
       upscaler: upscaler,
       supportsSdxlDiffusersV1:
           upscaler != null &&
-          _releaseAtLeast(releaseTag, stableDiffusionSdxlDiffusersRelease),
+          stableDiffusionReleaseAtLeast(
+            releaseTag,
+            stableDiffusionSdxlDiffusersRelease,
+          ),
       guardsAysModelFamily:
-          preview != null && _releaseAtLeast(releaseTag, aysGuardNativeRelease),
+          preview != null &&
+          stableDiffusionReleaseAtLeast(releaseTag, aysGuardNativeRelease),
       loadsFp8AsF16OnMetal:
-          _releaseAtLeast(releaseTag, fp8MetalNativeRelease) &&
+          stableDiffusionReleaseAtLeast(releaseTag, fp8MetalNativeRelease) &&
           (optional(() => fp8MetalSymbols.map(symbol).toList()) != null),
     );
   }
@@ -900,28 +908,6 @@ stableDiffusionAbiUnsupported() => LlamaUnsupportedException(
   assetId: _stableDiffusionAsset,
 )
 external void _cancelGeneration(Pointer<sd.sd_ctx_t> context, int mode);
-
-final RegExp _releaseTagPattern = RegExp(
-  r'^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([1-9][0-9]*))?$',
-);
-
-/// Whether stable-diffusion-native release [tag] is [floor] or later; `false`
-/// when either is not a `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-N` tag.
-bool _releaseAtLeast(String tag, String floor) {
-  List<int>? parse(String value) {
-    final match = _releaseTagPattern.firstMatch(value);
-    if (match == null) return null;
-    return [for (var i = 1; i <= 4; i++) int.parse(match.group(i) ?? '0')];
-  }
-
-  final release = parse(tag);
-  final minimum = parse(floor);
-  if (release == null || minimum == null) return false;
-  for (var i = 0; i < release.length; i++) {
-    if (release[i] != minimum[i]) return release[i] > minimum[i];
-  }
-  return true;
-}
 
 @Native<_NewContextNative>(
   symbol: 'sd_dart_ctx_create_v2',

@@ -195,10 +195,12 @@ image-generation preset; no cause for that baseline output is asserted here.
 
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SD 2.x,
 SDXS 512-DS or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal.
-SD 1.x, SD 2.x and SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
-SDXL Base requires v0.5.0-3 or later. The bundled v0.5.0-2 refuses SDXL
-directories until the pin moves. The runtime opens canonical unsharded
+SD 1.x, SD 2.x and SDXS require stable-diffusion-native v0.5.0-2 or later.
+SDXL Base requires v0.5.0-3 or later. The runtime opens canonical unsharded
 Safetensors components in place.
+
+See [fixed-seed output changes](./image-generation#fixed-seed-output-changes)
+when upgrading the native runtime.
 
 - `model_index.json` declares a `StableDiffusionPipeline` with its UNet,
   CLIP text encoder, and compatible VAE. SDXL Base declares
