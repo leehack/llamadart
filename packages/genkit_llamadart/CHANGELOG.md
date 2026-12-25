@@ -1,13 +1,12 @@
-## Unreleased
+## 3.22.0 - 2026-12-25
 
+- **Breaking:** Wrapped runtime errors also match `GenkitException`. Catch a supported core parent first if you rely on it. Exact catches for newer core subtypes can stop matching. Read the original through `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up still throws the original exception.
+- **Breaking with llamadart 0.37:** Update exhaustive image sampler and scheduler switches, engine and image fakes, and custom `LiteRtLmModelParams` implementations. See the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
 - Add opt-in cross-process raw-prompt cache export and import for compatible native llama.cpp owners.
-- Support llamadart 0.37.x in the adapter and its DartPad example.
-- With llamadart 0.37, Genkit image generation accepts three more native samplers and two more schedulers on compatible models.
-- With llamadart 0.37, LiteRT-LM Web turns with no output and zero processed tokens fail with Genkit status `UNKNOWN`. See the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
-- Update the DartPad bridge to keep the model loaded when handling large inputs and detect mismatched workers.
-- Redact llamadart runtime errors from model, embedder and scoring actions in Genkit replies, agent snapshots and telemetry. The adapter reports unsupported operations as `UNIMPLEMENTED` and other wrapped runtime failures as `UNKNOWN` (HTTP 500), which Genkit's default `retry()` policy skips.
-- Wrapped errors match `GenkitException` and the applicable core exception type. An `on GenkitException` clause listed before `on LlamaException` now catches them first. Exact catches for `LlamaOpenVinoUnsupportedException`, `LlamaSpeculativeDecodingUnsupportedException` and other subtypes added after llamadart 0.21.0 stop matching the wrapper. Catch a supported parent and read the original diagnostic and subtype from `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up rethrows the original exception.
-- Printed action exceptions with a retained runtime cause include a fixed hint for local inspection. DartPad shows the full local generation diagnostic, including runtime details.
+- Support llamadart 0.37.x in the adapter and DartPad. Compatible native image models gain `dpmpp2mSde`, `heun`, and `resMultistep` samplers and `ays` and `beta` schedulers.
+- With llamadart 0.37, LiteRT-LM Web turns with no output and zero processed tokens fail with Genkit status `UNKNOWN`.
+- Hide runtime details from model, embedder, and scoring errors in Genkit replies, agent snapshots, and telemetry. Unsupported operations report `UNIMPLEMENTED`. Other wrapped failures report `UNKNOWN` (HTTP 500). Both previously reported `INTERNAL` with the raw runtime message. Printed errors point to the original cause for local inspection. DartPad shows the original generation diagnostic locally.
+- Update DartPad's WebGPU bridge to keep the model loaded when handling large inputs and detect mismatched workers.
 
 ## 3.21.0 - 2026-12-23
 
