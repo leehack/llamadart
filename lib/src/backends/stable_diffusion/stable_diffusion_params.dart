@@ -58,6 +58,9 @@ void applyStableDiffusionContextParams(
       options.setString(key, path);
     }
   }
+  if (config.prediction case final prediction?) {
+    options.setString('prediction', prediction);
+  }
   if (config.backend case final backend?) {
     options.setString('backend', backend);
   }

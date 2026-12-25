@@ -193,9 +193,9 @@ image-generation preset; no cause for that baseline output is asserted here.
 
 ## Local Diffusers directories
 
-Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SDXS 512-DS,
-or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal. SD 1.x and
-SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
+Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SD 2.x,
+SDXS 512-DS or SDXL Base text-to-image pipelines on macOS arm64 CPU or Metal.
+SD 1.x, SD 2.x and SDXS require the qualified stable-diffusion-native v0.5.0-2 runtime or later.
 SDXL Base requires v0.5.0-3 or later. The bundled v0.5.0-2 refuses SDXL
 directories until the pin moves. The runtime opens canonical unsharded
 Safetensors components in place.
@@ -204,7 +204,7 @@ Safetensors components in place.
   CLIP text encoder, and compatible VAE. SDXL Base declares
   `StableDiffusionXLPipeline` with a full VAE and two CLIP text encoders.
 - `scheduler/scheduler_config.json` declares a supported scheduler class and
-  the native epsilon training schedule.
+  a supported prediction type and the native scaled-linear beta schedule.
 - `unet/diffusion_pytorch_model.safetensors`
 - `vae/diffusion_pytorch_model.safetensors`
 - `text_encoder/model.safetensors`
@@ -234,6 +234,9 @@ try {
 }
 ```
 
+Use the export's native dimensions. For example, request 768×768 for a
+768-pixel SD 2.x export.
+
 Keep the directory and its contents unchanged from load through disposal.
 A small window remains between the final file recheck and native load.
 Supply the optional `sha256` map with all five canonical paths (six for SDXL
@@ -245,9 +248,9 @@ from `ModelLoadOptions`. The engine totals the canonical weight files for memory
 preflight and checks the loaded model family.
 
 Root or required component symlinks, shard indexes, `.bin`-only or
-`.fp16.safetensors`-only layouts, LCM, inpainting, SD 2.x, SDXS-09, BK-SDM,
+`.fp16.safetensors`-only layouts, LCM, inpainting, SDXS-09, BK-SDM,
 SDXL Refiner, Instruct-Pix2Pix, SSD-1B, Segmind-Vega, transformer pipelines,
-and EDM or v-prediction configurations are refused before native model load.
+and EDM configurations are refused before native model load.
 Each CLIP token table must have 49,408 rows. Textual-inversion exports with
 added tokens are unsupported. Some v-prediction exports, such as
 `noobai-XL-Vpred-1.0`, can be labelled `epsilon` with no tensor marker. The
@@ -268,15 +271,22 @@ match the native schedule:
 
 The class controls admission. `ImageGenerationRequest.sampler` selects the
 sampler. Dart checks the training schedule
-from `scheduler_config.json` against epsilon prediction and the native
-1,000-step scaled-linear beta schedule (0.00085 to 0.012, without a custom
+from `scheduler_config.json` against the native 1,000-step scaled-linear
+beta schedule (0.00085 to 0.012, without a custom
 beta array or zero-terminal-SNR rescaling). An omitted field takes the
 default for the declared class. The scheduler config accepts Python's bare `NaN`,
 `Infinity`, and `-Infinity` values in ignored inference settings. Training
 fields still have to match the native schedule.
 
+SD 2.x requires linear UNet attention projections, a full VAE and a
+1,024-wide OpenCLIP ViT-H/14 encoder with 23 or 24 layers and no required
+text projection. Dart forwards `epsilon` or `v_prediction` to the runtime
+as `prediction=eps` or `prediction=v`. Use a trusted export because a
+mislabeled scheduler config can produce incorrect images. The SD 1.x,
+SDXS 512-DS and SDXL Base recipes require epsilon.
+
 The runtime uses its built-in tokenizer and ignores the directory's tokenizer,
-safety checker and `text_encoder/config.json`. For an export whose text
+safety checker and `text_encoder/config.json`. For an SD 1.x export whose text
 encoder config sets `num_hidden_layers` to 11, the runtime runs all 12 layers
 and generates a different image from Diffusers.
 

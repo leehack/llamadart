@@ -55,6 +55,7 @@ typedef ResolvedLocalDiffusersDirectory = ({
   String path,
   int weightBytes,
   String expectedModelVersion,
+  String? prediction,
   bool usesTinyAutoencoder,
   Map<ImageModelRole, ({String path, int size})> weightFiles,
   Future<void> Function() recheck,

@@ -172,9 +172,9 @@ description: >-
   every engine using it is disposed. Read `supportsLocalSafetensorsSets` on
   the loaded engine and see `doc/local_image_sets.md` for stability rules.
 - `ImageGenerationModel.localDiffusersDirectory(path, sha256: hashes)` loads
-  SD 1.x, SDXS 512-DS or SDXL Base on macOS arm64 CPU and Metal. SDXL Base
-  requires native v0.5.0-3 or later and targets 1024×1024. The scheduler must
-  match native epsilon training. Each CLIP token table must have 49,408 rows.
+  SD 1.x, SD 2.x (epsilon or v-prediction), SDXS 512-DS or SDXL Base on macOS
+  arm64 CPU and Metal. Use 768×768 for 768-pixel SD 2.x exports. SDXL Base
+  requires native v0.5.0-3 or later and targets 1024×1024. CLIP tables need 49,408 rows.
   Keep the directory immutable through disposal. See [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
 - `ImageGenerationModel(mainSource, components: [...])` takes files from
   `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.

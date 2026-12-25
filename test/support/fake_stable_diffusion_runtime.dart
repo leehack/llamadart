@@ -838,6 +838,9 @@ final class _FakeCalls {
           : 'sd_dart_ctx_create_v2:before-enable',
     );
     final values = _options[options.address]!;
+    if (values['prediction'] case final String prediction) {
+      _record('context prediction $prediction');
+    }
     _ints[_conditioningCacheSize ~/ 4] =
         values['conditioning_cache_size'] as int? ?? 4;
     final modelPath = values['model_path'] as String? ?? '';

@@ -51,7 +51,7 @@ const _sdxlCheckpointPrefixes = [
   'text_encoder_2.',
 ];
 
-enum _DiffusersPipeline { sd1x, sdxs, sdxl }
+enum _DiffusersPipeline { sd, sdxs, sdxl }
 
 typedef _FileIdentity = ({int size, DateTime modified, DateTime changed});
 
@@ -113,7 +113,11 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
         'Diffusers identities must match the canonical files of the pipeline.',
       );
     }
-    await _checkScheduler(root, identities[diffusersSchedulerPath]!.size);
+    final predictionType = await _checkScheduler(
+      root,
+      identities[diffusersSchedulerPath]!.size,
+      allowVelocity: pipeline == _DiffusersPipeline.sd,
+    );
     final weights = <String, Map<String, List<int>>>{};
     for (final name in weightPaths) {
       cancelled();
@@ -127,11 +131,22 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
     final unet = weights[diffusersUnetPath]!;
     final vae = weights[diffusersVaePath]!;
     final text = weights[diffusersTextEncoderPath]!;
+    final token = text['text_model.embeddings.token_embedding.weight'];
+    final sd2 =
+        pipeline == _DiffusersPipeline.sd &&
+        token?.length == 2 &&
+        token![1] == 1024;
     final bool tiny;
     if (sdxl) {
       _checkSdxlRecipe(unet, vae, text, weights[diffusersTextEncoder2Path]!);
       tiny = false;
+    } else if (sd2) {
+      _checkSd2Recipe(unet, vae, text);
+      tiny = false;
     } else {
+      if (predictionType != 'epsilon') {
+        throw _unsupportedPrediction();
+      }
       tiny = _checkRecipe(
         unet,
         vae,
@@ -186,10 +201,11 @@ Future<ResolvedLocalDiffusersDirectory> resolveLocalDiffusersDirectory(
           identities[diffusersIndexPath]!.size -
           identities[diffusersSchedulerPath]!.size,
       expectedModelVersion: switch (pipeline) {
-        _DiffusersPipeline.sd1x => 'SD 1.x',
+        _DiffusersPipeline.sd => sd2 ? 'SD 2.x' : 'SD 1.x',
         _DiffusersPipeline.sdxs => 'SDXS (512-DS)',
         _DiffusersPipeline.sdxl => 'SDXL',
       },
+      prediction: sd2 ? (predictionType == 'v_prediction' ? 'v' : 'eps') : null,
       usesTinyAutoencoder: tiny,
       weightFiles: {
         for (final (i, name) in weightPaths.indexed)
@@ -383,7 +399,11 @@ Future<Map<String, dynamic>> _readConfig(
   }
 }
 
-Future<void> _checkScheduler(String root, int size) async {
+Future<String> _checkScheduler(
+  String root,
+  int size, {
+  required bool allowVelocity,
+}) async {
   final config = await _readConfig(root, diffusersSchedulerPath, size);
   final defaults = _schedulerClasses[config['_class_name']];
   if (defaults == null) {
@@ -392,9 +412,15 @@ Future<void> _checkScheduler(String root, int size) async {
     );
   }
 
-  // The native directory route computes one CompVis epsilon schedule.
+  final predictionType = config.containsKey('prediction_type')
+      ? config['prediction_type']
+      : 'epsilon';
+  if (predictionType is! String ||
+      (predictionType != 'epsilon' &&
+          !(allowVelocity && predictionType == 'v_prediction'))) {
+    throw _unsupportedPrediction();
+  }
   final trainingSchedule = {
-    'prediction_type': (fallback: 'epsilon', native: 'epsilon'),
     'beta_start': (fallback: defaults.betaStart, native: 0.00085),
     'beta_end': (fallback: defaults.betaEnd, native: 0.012),
     'beta_schedule': (fallback: 'linear', native: 'scaled_linear'),
@@ -408,12 +434,16 @@ Future<void> _checkScheduler(String root, int size) async {
     if (value != expected.native ||
         (field == 'num_train_timesteps' && value is! int)) {
       throw LlamaUnsupportedException(
-        'Unsupported Diffusers scheduler $field for the native epsilon '
-        'training schedule.',
+        'Unsupported Diffusers scheduler $field for the native training schedule.',
       );
     }
   }
+  return predictionType;
 }
+
+LlamaUnsupportedException _unsupportedPrediction() => LlamaUnsupportedException(
+  'Unsupported Diffusers scheduler prediction_type for the native epsilon training schedule.',
+);
 
 const _standardBetaEndpoints = (betaStart: 0.0001, betaEnd: 0.02);
 const _sdBetaEndpoints = (betaStart: 0.00085, betaEnd: 0.012);
@@ -453,7 +483,7 @@ Future<_DiffusersPipeline> _readIndex(String root, int size) async {
     );
   }
   if (_classMatches(index['vae'], 'diffusers', 'AutoencoderKL')) {
-    if (!sdxl) return _DiffusersPipeline.sd1x;
+    if (!sdxl) return _DiffusersPipeline.sd;
   } else if (!sdxl &&
       _classMatches(index['vae'], 'diffusers', 'AutoencoderTiny')) {
     return _DiffusersPipeline.sdxs;
@@ -716,6 +746,119 @@ bool _checkRecipe(
   return tiny;
 }
 
+void _checkSd2Recipe(
+  Map<String, List<int>> unet,
+  Map<String, List<int>> vae,
+  Map<String, List<int>> text,
+) {
+  const baseShapes = {
+    'conv_in.weight': [320, 4, 3, 3],
+    'conv_out.weight': [4, 320, 3, 3],
+    'time_embedding.linear_1.weight': [1280, 320],
+  };
+  final extraBlocks = RegExp(r'^(?:down|up)_blocks\.(?![0123]\.)\d+\.');
+  final attention = unet.entries.where(
+    (entry) => entry.key.endsWith('.attn2.to_k.weight'),
+  );
+  if (attention.isEmpty ||
+      attention.any(
+        (entry) => entry.value.length != 2 || entry.value[1] != 1024,
+      )) {
+    throw LlamaModelException(
+      'Diffusers UNet and CLIP text encoder layouts must match.',
+    );
+  }
+  if (baseShapes.entries.any(
+        (entry) => !_hasShape(unet[entry.key], entry.value),
+      ) ||
+      unet['mid_block.resnets.0.conv1.weight']?.length != 4 ||
+      unet['mid_block.resnets.1.conv1.weight']?.length != 4 ||
+      unet.keys.any(extraBlocks.hasMatch) ||
+      unet.keys.any(
+        (name) =>
+            name.startsWith('add_embedding.') ||
+            name == 'time_embedding.cond_proj' ||
+            name.startsWith('time_embedding.cond_proj.') ||
+            name == 'edm_vpred.sigma_max' ||
+            name == 'edm_vpred.sigma_min',
+      )) {
+    throw LlamaUnsupportedException(
+      'Diffusers requires the SD 2.x base text-to-image UNet layout.',
+    );
+  }
+  for (var block = 0; block < 4; block++) {
+    if (unet['down_blocks.$block.resnets.1.conv2.weight']?.length != 4 ||
+        unet['up_blocks.$block.resnets.2.conv2.weight']?.length != 4) {
+      throw LlamaUnsupportedException(
+        'Diffusers requires the full SD 2.x UNet residual layout.',
+      );
+    }
+  }
+  final attentionBlocks = RegExp(r'^(?:down_blocks|mid_block|up_blocks)\.');
+  for (final suffix in ['.proj_in.weight', '.proj_out.weight']) {
+    final projections = unet.entries.where(
+      (entry) => entry.key.endsWith(suffix),
+    );
+    if (!projections.any((entry) => attentionBlocks.hasMatch(entry.key)) ||
+        projections.any((entry) => entry.value.length != 2)) {
+      throw LlamaUnsupportedException(
+        'Diffusers SD 2.x requires linear UNet attention projections.',
+      );
+    }
+  }
+
+  if (_fullVaeShapes.entries.any(
+    (entry) => !_hasShape(vae[entry.key], entry.value),
+  )) {
+    throw _invalidWeights(diffusersVaePath, 'expected the SD 2.x VAE layout');
+  }
+  final token = text['text_model.embeddings.token_embedding.weight']!;
+  if (token[0] != 49408) {
+    throw LlamaUnsupportedException(
+      'Diffusers CLIP token table must have 49,408 rows. '
+      'Textual-inversion exports with added tokens are unsupported.',
+    );
+  }
+  final extraLayers = RegExp(
+    r'^text_model\.encoder\.layers\.(?!(?:[0-9]|1[0-9]|2[0-3])\.)\d+\.',
+  );
+  if (!_hasShape(token, [49408, 1024]) ||
+      !_hasShape(text['text_model.embeddings.position_embedding.weight'], [
+        77,
+        1024,
+      ]) ||
+      !_hasShape(text['text_model.final_layer_norm.weight'], [1024]) ||
+      text.keys.any(extraLayers.hasMatch)) {
+    throw _invalidWeights(
+      diffusersTextEncoderPath,
+      'invalid SD 2.x OpenCLIP layout',
+    );
+  }
+  // Diffusers exports omit the final layer of the native ViT-H/14 encoder.
+  final layers =
+      text.keys.any((name) => name.startsWith('text_model.encoder.layers.23.'))
+      ? 24
+      : 23;
+  for (var layer = 0; layer < layers; layer++) {
+    if (!_hasShape(
+      text['text_model.encoder.layers.$layer.self_attn.q_proj.weight'],
+      [1024, 1024],
+    )) {
+      throw _invalidWeights(
+        diffusersTextEncoderPath,
+        'invalid SD 2.x OpenCLIP layer $layer',
+      );
+    }
+  }
+}
+
+const _fullVaeShapes = {
+  'decoder.conv_in.weight': [512, 4, 3, 3],
+  'encoder.conv_in.weight': [128, 3, 3, 3],
+  'quant_conv.weight': [8, 8, 1, 1],
+  'post_quant_conv.weight': [4, 4, 1, 1],
+};
+
 void _checkSdxlRecipe(
   Map<String, List<int>> unet,
   Map<String, List<int>> vae,
@@ -801,13 +944,7 @@ void _checkSdxlRecipe(
     }
   }
 
-  const vaeShapes = {
-    'decoder.conv_in.weight': [512, 4, 3, 3],
-    'encoder.conv_in.weight': [128, 3, 3, 3],
-    'quant_conv.weight': [8, 8, 1, 1],
-    'post_quant_conv.weight': [4, 4, 1, 1],
-  };
-  if (vaeShapes.entries.any(
+  if (_fullVaeShapes.entries.any(
     (entry) => !_hasShape(vae[entry.key], entry.value),
   )) {
     throw _invalidWeights(

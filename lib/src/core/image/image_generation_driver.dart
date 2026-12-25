@@ -26,6 +26,9 @@ final class ImageGenerationSessionConfig {
   /// default.
   final String? backend;
 
+  /// Explicit native prediction mode for an SD 2.x Diffusers directory.
+  final String? prediction;
+
   /// Per-GPU memory budget in GiB, or `null` for the runtime default.
   final int? maxGpuMemoryGiB;
 
@@ -87,6 +90,7 @@ final class ImageGenerationSessionConfig {
     required this.files,
     required this.backend,
     required this.threads,
+    this.prediction,
     this.conditioningCacheSize,
     this.maxGpuMemoryGiB,
     this.autoFit = true,
