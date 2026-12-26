@@ -15,7 +15,7 @@ to core dependencies or align its version with core or the Apple companions.
 ## Versioning and publication
 
 - It starts at `0.1.0` and moves on its own semantic versions. Its
-  `llamadart` constraint names the core minor it needs, today `^0.37.0`.
+  `llamadart` constraint names the core minor it needs, now `^0.38.0`, which supplies locked partial removal.
 - It is not published and has no release routing: no prep branch pattern,
   tag prefix or publisher workflow. Publication needs maintainer approval and
   its own routing, modeled on the [Genkit package](./genkit-package): a
@@ -49,7 +49,7 @@ core. The selector runs it for package and guide changes, and for every core
 or shared change, which selects the full graph. Package-only changes select
 no core lane. To verify the published floor, copy the package to a temporary
 directory without `pubspec_overrides.yaml`, resolve with Flutter and run the
-same checks using published `llamadart` 0.37.0.
+same checks once `llamadart` 0.38.0 is published.
 
 The Linux Chrome step runs once through
 `tool/ci/supervise_chrome_test.py`, with a three-minute command deadline and
@@ -96,6 +96,3 @@ into place under the entry lock.
 4. **Multi-file sets.** Whether shard sets, such as the Safetensors sets of
    [#1219](https://github.com/leehack/llamadart/issues/1219), become
    multi-file entries the same way.
-5. **Abandoned partial downloads.** Whether `prune` deletes partial downloads
-   no app references. Deleting one safely needs core's entry lock, which core
-   does not export, or a core `prune` option for partial files.
