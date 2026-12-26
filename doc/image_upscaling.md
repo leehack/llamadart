@@ -2,9 +2,9 @@
 
 The Preview API admits ESRGAN on macOS arm64 CPU and Metal. It requires
 the five guarded upscaler exports and a bundled stable-diffusion-native
-release of v0.5.0-2 or later. Linux x64 CPU requires an equivalent local
-run on that platform. MoSR, Web, mobile, Windows and other accelerators
-remain outside the qualified scope.
+release of v0.5.0-2 or later. Linux x64 CPU remains refused after missing
+the 6-block tile-time bound below. MoSR, Web, mobile, Windows and other
+accelerators remain outside the qualified scope.
 
 ## Runtime and model
 
@@ -137,6 +137,40 @@ loads. Short PyTorch and Safetensors payloads, a PyTorch CRC error, random
 bytes, and synthetic diffusion and MoSR gps weights all produced typed
 failures. The tracked handle count returned to its initial value after
 disposal. Both active-upscale subprocesses exited with code 0.
+
+### Linux x64 CPU candidate
+
+Measured on Ubuntu 24.04 on an 8-vCPU Compute Engine C4 VM with an Intel
+Xeon Platinum 8581C. The candidate enabled Linux x64 CPU only. The Dart
+hook and the reference `sd-cli` both loaded the published Linux x64 CPU
+library from [v0.5.0-4](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-4).
+The owner commit was `7f086b6c40699969bc8cd1e6d90c97962ab65ef1`.
+The CLI was built from upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
+The library SHA-256 was
+`a5eb3adc89e1c4c54cdc31e0913f2f69478a51d81a391fd47affe3dd9f4c2b33`.
+The CLI SHA-256 was
+`8dd04c15743979332e1cd32661ebb2d96f17bccbafbe922b205ff5f0e2936070`.
+The qualification checkout set `llamadart_stable_diffusion_backends: [cpu]` under
+`hooks.user_defines.llamadart` to select the CPU archive.
+
+| Check | 6-block | 23-block |
+| --- | ---: | ---: |
+| 128×128 untiled, cold / warm, one thread | 10.669 s / 10.854 s | 34.811 s / 34.719 s |
+| Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.23650 / 20 | 0.86328 / 20 |
+| Largest measured seam-to-interior gradient ratio | 1.06347× | 1.06305× |
+| C exit during active upscale, from the active-tile marker | 0.019 s | 0.018 s |
+
+Both checkpoints produced 256×256 and 640×480 RGB output from the 64×64
+and 160×120 inputs. Visual inspection found no abrupt steps at the tile
+overlaps. Both reported every progress value from 0/6 through 6/6, stopped on
+cancellation, and reproduced identical pixels after reuse and reload. Both
+returned to the initial tracked handle count, refused the swapped MoSR
+checkpoint, and returned typed errors for malformed or corrupt fixtures.
+Both exit probes returned code 0 while running with 64-pixel tiles.
+
+The 6-block result exceeded the 10-second bound on both runs, so Linux x64
+CPU stays refused. The cancellation guidance for larger checkpoints still applies.
 
 ### Cancellation latency
 
