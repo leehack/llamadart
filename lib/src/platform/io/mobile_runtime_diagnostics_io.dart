@@ -580,13 +580,7 @@ MobileSetupLibrary? _loadedLibrary(
   );
 });
 
-final class _PhdrInfo extends Struct {
-  @Uint64()
-  external int address;
-  external Pointer<Utf8> name;
-}
-
-typedef _VisitPhdr = Int Function(Pointer<_PhdrInfo>, Size, Pointer<Void>);
+typedef _VisitPhdr = Int Function(Pointer<Void>, Size, Pointer<Void>);
 
 String? _androidFlutterImage(DynamicLibrary process) {
   const name = 'dl_iterate_phdr';
@@ -598,12 +592,15 @@ String? _androidFlutterImage(DynamicLibrary process) {
       >(name);
   String? image;
   final visit = NativeCallable<_VisitPhdr>.isolateLocal((
-    Pointer<_PhdrInfo> info,
+    Pointer<Void> info,
     int size,
     Pointer<Void> _,
   ) {
-    if (size >= 16 && info.ref.name != nullptr) {
-      final path = info.ref.name.toDartString();
+    if (size >= 16) {
+      // In the 64-bit ABI, dlpi_name follows the pointer-sized dlpi_addr.
+      final name = info.cast<Pointer<Utf8>>()[1];
+      if (name == nullptr) return 0;
+      final path = name.toDartString();
       if (p.posix.basename(path) == 'libflutter.so') {
         image = path;
         return 1;
