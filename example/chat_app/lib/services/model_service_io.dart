@@ -22,7 +22,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     Duration(seconds: 1),
     Duration(seconds: 2),
   ];
-  static const String _hfToken = String.fromEnvironment('HF_TOKEN');
+  static const String _defaultHfToken = String.fromEnvironment('HF_TOKEN');
   static const bool _enableParallelRangeDownloads = bool.fromEnvironment(
     'LLAMADART_CHAT_PARALLEL_DOWNLOAD',
     defaultValue: false,
@@ -33,6 +33,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
   final Future<String?> Function()? _sharedDirectory;
   final Future<Directory> Function() _sharedIntegrityDirectory;
   final List<DownloadableModel> _sharedCatalog;
+  final String _hfToken;
   final Lock _sharedOperations = Lock();
   final Map<String, Lock> _sharedVerificationLocks = {};
   late final Future<ModelStore?> _sharedStore = _openSharedStore();
@@ -50,10 +51,12 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     Future<String?> Function()? sharedDirectory,
     Future<Directory> Function()? sharedIntegrityDirectory,
     List<DownloadableModel>? sharedCatalog,
+    String hfToken = _defaultHfToken,
   }) : _sharedDirectory = sharedDirectory,
        _sharedIntegrityDirectory =
            sharedIntegrityDirectory ?? getApplicationSupportDirectory,
        _sharedCatalog = sharedCatalog ?? DownloadableModel.defaultModels,
+       _hfToken = hfToken,
        _dio =
            dio ??
            Dio(
@@ -259,7 +262,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     final store = await _sharedStore;
     if (store == null) return false;
     final sharedModel = profile.model;
-    return _sharedOperations.synchronized(() async {
+    return _withSharedFileChanges(store, sharedModel, () async {
       if (await _hasAnyLocalDownload(modelsDir, profile.catalog)) return false;
       _throwIfCancelled(cancelToken, model.filename);
       final storeCancelToken = llama.ModelDownloadCancelToken();
@@ -368,6 +371,30 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
       }
       progress.emit(tracker.finalProgress(stageCount: stageCount), force: true);
       return true;
+    });
+  }
+
+  Future<T> _withSharedFileChanges<T>(
+    ModelStore store,
+    llama.LlamaModel model,
+    Future<T> Function() change,
+  ) {
+    return _sharedOperations.synchronized(() {
+      final paths = {
+        _sharedFilePath(store.directory, model.source),
+        if (model.projector case final projector?)
+          _sharedFilePath(store.directory, projector),
+      }.toList()..sort();
+      Future<T> acquire(int index) {
+        if (index == paths.length) return change();
+        final lock = _sharedVerificationLocks.putIfAbsent(
+          paths[index],
+          Lock.new,
+        );
+        return lock.synchronized(() => acquire(index + 1));
+      }
+
+      return acquire(0);
     });
   }
 
@@ -2073,7 +2100,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     }
 
     if (store != null && sharedModel != null) {
-      await _sharedOperations.synchronized(() async {
+      await _withSharedFileChanges(store, sharedModel, () async {
         final candidates = {
           ModelStore.entryIdFor(sharedModel),
           if (sharedModel.projector != null)

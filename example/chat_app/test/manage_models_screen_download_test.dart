@@ -1105,6 +1105,40 @@ void main() {
       );
     }
 
+    testWidgets('a busy model selection does not announce success', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      final service = _HoldingModelService(downloadedFiles: {model.filename});
+      final chat = _HoldingInitializationChatService();
+      final provider = ChatProvider(
+        chatService: chat,
+        settingsService: MockSettingsService(),
+        modelService: service,
+        initialSettings: const ChatSettings(modelPath: 'already-loading.gguf'),
+      );
+      addTearDown(provider.dispose);
+      final loading = provider.loadModel();
+      try {
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+        );
+        expect(chat.started.isCompleted, isTrue);
+        await _tapVisible(tester, find.text('Use this model'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('${model.name} loaded successfully.'), findsNothing);
+        expect(find.text(model.name), findsOneWidget);
+      } finally {
+        chat.finish.complete();
+        await loading;
+      }
+    }, skip: kIsWeb);
+
     testWidgets('failed shared verification refreshes the card for download', (
       tester,
     ) async {
@@ -1668,6 +1702,28 @@ class _LoadsDuringDeleteModelService extends _HoldingModelService {
     await _provider.loadModel();
     loadedDuringDelete = _provider.isLoaded;
     await super.deleteModel(modelsDir, model, removeAllCopies: removeAllCopies);
+  }
+}
+
+class _HoldingInitializationChatService extends MockChatService {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+
+  @override
+  Future<void> init(
+    ChatSettings settings, {
+    void Function(double)? onProgress,
+    bool eagerLoadMultimodalProjector = true,
+    bool eagerWarmUpLiteRtLmRuntime = true,
+  }) async {
+    started.complete();
+    await finish.future;
+    await super.init(
+      settings,
+      onProgress: onProgress,
+      eagerLoadMultimodalProjector: eagerLoadMultimodalProjector,
+      eagerWarmUpLiteRtLmRuntime: eagerWarmUpLiteRtLmRuntime,
+    );
   }
 }
 

@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart' as llama;
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_file_sha256.dart' as core_hash;
 import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
@@ -362,12 +364,17 @@ void main() {
   Directory privateIntegrityDirectory() =>
       Directory(p.join(tempDir.path, 'private'));
 
-  void enableSharedCatalog(DownloadableModel model, {String? directory}) {
+  void enableSharedCatalog(
+    DownloadableModel model, {
+    String? directory,
+    String hfToken = '',
+  }) {
     service = TestModelService(
       tempDir,
       sharedDirectory: () async => directory ?? getSharedDirectory(),
       sharedIntegrityDirectory: () async => privateIntegrityDirectory(),
       sharedCatalog: [model],
+      hfToken: hfToken,
     );
   }
 
@@ -777,6 +784,29 @@ void main() {
   });
 
   test(
+    'a warm shared stamp cannot authorize a redirected payload directory',
+    () async {
+      final model = pinnedPair();
+      enableSharedCatalog(model);
+      expect(await download(model), isNull);
+      final store = await openStore();
+      final entry = (await store.entries()).single;
+      final files = Directory(p.join(store.directory, 'files'));
+      final outside = await files.rename(p.join(tempDir.path, 'outside-cache'));
+      await Link(files.path).create(outside.path);
+
+      await expectLater(
+        (service as SharedPinnedModelVerifier).verifySharedPinnedAssets(
+          modelPath: entry.model.filePath,
+        ),
+        throwsA(isA<SharedModelIntegrityException>()),
+      );
+      expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
     'cache-only verification rejects a file changed after the initial observation',
     () async {
       final model = pinnedPair();
@@ -833,11 +863,72 @@ void main() {
     }
   });
 
+  test('a verified download rejects a different recorded digest', () async {
+    final model = pinnedPair();
+    enableSharedCatalog(model);
+    final source = storeModel(model).source;
+    final store = await openStore();
+    final cacheDir = p.join(
+      store.directory,
+      'files',
+      source.cacheDirectoryName,
+    );
+    final failure = await IOOverrides.runWithIOOverrides(
+      () => download(model),
+      _WrongDigestOverrides(cacheDir),
+    );
+    expect((await store.get(source.cacheKey))?.sha256, '0' * 64);
+    expect(failure, isA<SharedModelIntegrityException>());
+    expect(getRequestCountByPath, {'/model.gguf': 1});
+  });
+
+  test(
+    'a download cannot stamp the model if its state changes during hashing',
+    () async {
+      final model = pinnedPair();
+      enableSharedCatalog(model);
+      var touched = false;
+      final originalHash = core_hash.modelDownloadFileSha256;
+      core_hash.modelDownloadFileSha256 = (input, {cancelToken}) async {
+        final digest = await originalHash(input, cancelToken: cancelToken);
+        if (p.basename(input.path) == 'model.gguf' && !touched) {
+          touched = true;
+          await input.setLastModified(DateTime.utc(2000));
+        }
+        return digest;
+      };
+      addTearDown(() => core_hash.modelDownloadFileSha256 = originalHash);
+
+      expect(await download(model), isNull);
+      expect(touched, isTrue);
+      expect(await privateIntegrityDirectory().exists(), isFalse);
+    },
+  );
+
+  test('projector verification releases its standalone claim', () async {
+    final model = pinnedPair();
+    enableSharedCatalog(model);
+    expect(await download(model), isNull);
+    final store = await openStore();
+    final pair = (await store.entries()).single;
+    await (service as SharedPinnedModelVerifier).verifySharedPinnedAssets(
+      projectorPath: pair.projector!.filePath,
+    );
+    final standalone = ModelStore.entryIdFor(
+      llama.LlamaModel(storeModel(model).projector!),
+    );
+    expect(
+      await Directory(p.join(store.directory, 'entries', standalone)).exists(),
+      isFalse,
+    );
+    expect((await store.entries()).single.id, pair.id);
+  });
+
   test(
     'existing pinned shared files are verified in an HF_TOKEN build',
     () async {
       final model = pinnedPair();
-      enableSharedCatalog(model);
+      enableSharedCatalog(model, hfToken: 'fixture-token');
       final asset = model.modelSource as RemoteModelAssetSource;
       final source = llama.LlamaModel(llama.ModelSource.parse(model.url));
       final store = await openStore();
@@ -1684,6 +1775,122 @@ void main() {
       }
     },
   );
+
+  for (final (peerHoldsFile, removeAllCopies) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    test(
+      'release waits for a shared hash (peer: $peerHoldsFile, all: $removeAllCopies)',
+      () async {
+        final model = pinnedPair();
+        enableSharedCatalog(model);
+        expect(await download(model), isNull);
+        final store = await openStore();
+        final entry = (await store.entries()).single;
+        final file = File(entry.model.filePath);
+        final peer = peerHoldsFile ? await openStore('com.example.peer') : null;
+        await peer?.ensure(storeModel(model));
+        await file.setLastModified(DateTime.utc(2000));
+
+        final hashStarted = Completer<void>();
+        final finishHash = Completer<void>();
+        final originalHash = core_hash.modelDownloadFileSha256;
+        core_hash.modelDownloadFileSha256 = (input, {cancelToken}) async {
+          if (p.equals(input.path, file.path) && !hashStarted.isCompleted) {
+            hashStarted.complete();
+            await finishHash.future;
+          }
+          return originalHash(input, cancelToken: cancelToken);
+        };
+        addTearDown(() => core_hash.modelDownloadFileSha256 = originalHash);
+
+        final verification = (service as SharedPinnedModelVerifier)
+            .verifySharedPinnedAssets(modelPath: file.path)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        Future<Object?>? release;
+        try {
+          await hashStarted.future.timeout(const Duration(seconds: 5));
+          release = service
+              .deleteModel(
+                tempDir.path,
+                model,
+                removeAllCopies: removeAllCopies,
+              )
+              .then<Object?>((_) => null, onError: (Object error) => error);
+          await Future.any<Object?>([
+            release,
+            Future<void>.delayed(const Duration(milliseconds: 200)),
+          ]);
+        } finally {
+          finishHash.complete();
+          await verification;
+          await release;
+        }
+
+        final references = (await store.entries())
+            .expand((entry) => entry.references)
+            .map((reference) => reference.appId);
+        if (peer == null) {
+          expect(await release, isNull);
+          expect(await file.exists(), isFalse);
+          expect(await File(entry.projector!.filePath).exists(), isFalse);
+          expect(await store.entries(), isEmpty);
+        } else {
+          expect(await verification, isNull);
+          expect(await release, isNull);
+          expect(await file.exists(), isTrue);
+          expect(references, [peer.appId]);
+        }
+      },
+    );
+  }
+
+  test('redownload waits for verification of its projector', () async {
+    final model = pinnedPair();
+    enableSharedCatalog(model);
+    expect(await download(model), isNull);
+    final pair = (await (await openStore()).entries()).single;
+    final projector = File(pair.projector!.filePath);
+    await projector.setLastModified(DateTime.utc(2000));
+    final hashingProjector = Completer<void>();
+    final hashingModel = Completer<void>();
+    final finishHash = Completer<void>();
+    final originalHash = core_hash.modelDownloadFileSha256;
+    core_hash.modelDownloadFileSha256 = (input, {cancelToken}) async {
+      if (p.equals(input.path, projector.path) &&
+          !hashingProjector.isCompleted) {
+        hashingProjector.complete();
+        await finishHash.future;
+      }
+      if (p.equals(input.path, pair.model.filePath) &&
+          !hashingModel.isCompleted) {
+        hashingModel.complete();
+      }
+      return originalHash(input, cancelToken: cancelToken);
+    };
+    addTearDown(() => core_hash.modelDownloadFileSha256 = originalHash);
+
+    final verification = (service as SharedPinnedModelVerifier)
+        .verifySharedPinnedAssets(projectorPath: projector.path);
+    Future<Object?>? redownload;
+    try {
+      await hashingProjector.future.timeout(const Duration(seconds: 5));
+      redownload = download(model);
+      await Future.any<void>([
+        hashingModel.future,
+        Future<void>.delayed(const Duration(milliseconds: 200)),
+      ]);
+      expect(hashingModel.isCompleted, isFalse);
+    } finally {
+      finishHash.complete();
+      await verification;
+      expect(await redownload, isNull);
+    }
+    expect(hashingModel.isCompleted, isTrue);
+    expect(getRequestCountByPath, {'/model.gguf': 1, '/mmproj.gguf': 1});
+  });
 
   test('an unusable shared store falls back for both files', () async {
     final model = sharedPair();
@@ -2808,6 +3015,52 @@ void main() {
   });
 }
 
+final class _WrongDigestOverrides extends IOOverrides {
+  _WrongDigestOverrides(this.cacheDir);
+
+  final String cacheDir;
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    final name = p.basename(path);
+    return p.equals(p.dirname(path), cacheDir) &&
+            name.startsWith('metadata.json.') &&
+            name.endsWith('.tmp')
+        ? _WrongDigestFile(file)
+        : file;
+  }
+}
+
+class _WrongDigestFile implements File {
+  _WrongDigestFile(this.file);
+
+  final File file;
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) {
+    final metadata = jsonDecode(contents) as Map<String, dynamic>;
+    metadata['sha256'] = '0' * 64;
+    return file.writeAsString(
+      jsonEncode(metadata),
+      mode: mode,
+      encoding: encoding,
+      flush: flush,
+    );
+  }
+
+  @override
+  Future<File> rename(String newPath) => file.rename(newPath);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class TestModelService extends ModelServiceIO {
   final Directory testDir;
   final Future<void> Function(String?, String?)? afterVerification;
@@ -2818,6 +3071,7 @@ class TestModelService extends ModelServiceIO {
     super.sharedDirectory,
     super.sharedIntegrityDirectory,
     super.sharedCatalog,
+    super.hfToken,
     this.afterVerification,
   });
 
