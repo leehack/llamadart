@@ -197,9 +197,10 @@ final class WebGpuImageBridge {
   static Future<WebGpuImageBridge> obtain() async {
     final constructor = await _findConstructor();
     final shared = _shared;
+    // dart2wasm wraps a JS value anew on every read, so identical() misses.
     if (shared != null &&
         !shared._disposed &&
-        identical(shared._constructor, constructor)) {
+        shared._constructor.strictEquals(constructor).toDart) {
       return shared;
     }
     final version = constructor.getProperty<JSAny?>(
