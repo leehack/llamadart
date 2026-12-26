@@ -109,6 +109,39 @@ final class LlamaWebAdapterLimits {
   }
 }
 
+/// Read-only browser storage observations for the current page.
+final class LlamaWebStorageReport {
+  /// Creates an immutable snapshot of the supplied storage observations.
+  const LlamaWebStorageReport({
+    this.cacheStorage = 'unknown',
+    this.opfs = 'unknown',
+    this.persistence = 'unknown',
+    this.quotaHeadroom = 'unknown',
+  });
+
+  /// Cache Storage exposure as `present`, `unavailable`, or `unknown`.
+  final String cacheStorage;
+
+  /// Origin Private File System access with Web Locks as `available`,
+  /// `unavailable`, or `unknown`.
+  final String opfs;
+
+  /// Existing durability as `persisted`, `best_effort`, or `unknown`.
+  final String persistence;
+
+  /// Estimated free quota as `low` (below 512 MiB), `moderate` (below
+  /// 2 GiB), `sufficient` (at least 2 GiB), or `unknown`.
+  final String quotaHeadroom;
+
+  /// An immutable JSON snapshot containing only coarse observations.
+  Map<String, String> toJson() => Map.unmodifiable({
+    'cache_storage': cacheStorage,
+    'opfs': opfs,
+    'persistence': persistence,
+    'quota_headroom': quotaHeadroom,
+  });
+}
+
 /// A model-free WebGPU and bridge setup snapshot of the current browser page.
 ///
 /// Fallback posture describes the observed browser prerequisites. The loaded
@@ -123,6 +156,12 @@ final class LlamaWebSetupReport {
     required this.adapter,
     required this.shaderF16,
     required this.adapterLimits,
+    required this.wasmCompile,
+    required this.wasmMemory64,
+    required this.workerApi,
+    required this.blobModuleWorker,
+    required this.fallbackAdapter,
+    required this.storage,
     required this.expectedReleaseTag,
     required this.loadedVersion,
     required this.bridgeGlobal,
@@ -157,6 +196,37 @@ final class LlamaWebSetupReport {
 
   /// Selected bounds reported by the default adapter.
   final LlamaWebAdapterLimits adapterLimits;
+
+  /// Minimal Wasm compilation as `allowed`, `blocked_csp`,
+  /// `unavailable`, or `unknown`.
+  final String wasmCompile;
+
+  /// Validation of a minimal memory64 module as `supported`,
+  /// `unsupported`, or `unknown`.
+  final String wasmMemory64;
+
+  /// Worker constructor exposure as `present`, `missing`, or `unknown`.
+  final String workerApi;
+
+  /// Scratch blob module worker startup as `allowed`, `blocked_csp`,
+  /// `blocked`, `not_checked` (no Worker API), or `unknown`.
+  final String blobModuleWorker;
+
+  /// The adapter's fallback indicator as `true`, `false`, or `unknown`.
+  final String fallbackAdapter;
+
+  /// The two buffer limits, classified against 256 MiB as `ok`, `low`,
+  /// or `unknown` when either limit is missing. Model fit is load-specific.
+  String get adapterLimitsStatus {
+    final buffer = adapterLimits.maxBufferSize;
+    final binding = adapterLimits.maxStorageBufferBindingSize;
+    if (buffer == null || binding == null) return 'unknown';
+    const threshold = 256 * 1024 * 1024;
+    return buffer < threshold || binding < threshold ? 'low' : 'ok';
+  }
+
+  /// Cache Storage, OPFS access, persistence and bucketed quota observations.
+  final LlamaWebStorageReport storage;
 
   /// The default bridge assets release tag expected by this package.
   final String expectedReleaseTag;
@@ -209,6 +279,22 @@ final class LlamaWebSetupReport {
           (bridgeCapabilities['supports_core_preflight'] != 'true' ||
               bridgeCapabilities['supports_js_backed_model_staging'] != 'true'))
         'BRIDGE_CAPABILITIES_LIMITED',
+      if (wasmCompile == 'blocked_csp') 'WASM_COMPILE_BLOCKED',
+      if (wasmMemory64 == 'unsupported') 'WASM_MEMORY64_UNSUPPORTED',
+      if (workerApi == 'missing') 'WORKER_UNAVAILABLE',
+      if (blobModuleWorker == 'blocked_csp') 'BLOB_WORKER_CSP_BLOCKED',
+      if (blobModuleWorker == 'blocked') 'BLOB_WORKER_BLOCKED',
+      if (fallbackAdapter == 'true') 'WEBGPU_FALLBACK_ADAPTER',
+      if (adapterLimitsStatus == 'low') 'WEBGPU_LIMITS_LOW',
+      if (loadedVersion != 'unknown' && loadedVersion != expectedReleaseTag)
+        'BRIDGE_VERSION_MISMATCH',
+      if (expectedThreading == 'single_thread_fallback' &&
+          overrides['__llamadartBridgeCoreModuleUrl'] == 'set' &&
+          overrides['__llamadartBridgeCoreModuleUrlSt'] == 'unset')
+        'SINGLE_THREAD_ASSETS_MISSING',
+      if (storage.cacheStorage == 'unavailable') 'CACHE_STORAGE_UNAVAILABLE',
+      if (storage.opfs == 'unavailable') 'OPFS_UNAVAILABLE',
+      if (storage.quotaHeadroom == 'low') 'STORAGE_QUOTA_LOW',
       'NO_MODEL_LOADED',
     ])
       Map<String, String>.unmodifiable({'code': code, 'hint': _hints[code]!}),
@@ -222,13 +308,20 @@ final class LlamaWebSetupReport {
       'secure_context': secureContext,
       'cross_origin_isolated': crossOriginIsolated,
       'shared_wasm_memory': sharedWasmMemory,
+      'wasm_compile': wasmCompile,
+      'wasm_memory64': wasmMemory64,
+      'worker_api': workerApi,
+      'blob_module_worker': blobModuleWorker,
     }),
     'webgpu': Map.unmodifiable({
       'api': webGpuApi,
       'adapter': adapter,
       'shader_f16': shaderF16,
       'limits': adapterLimits.toJson(),
+      'fallback_adapter': fallbackAdapter,
+      'limits_status': adapterLimitsStatus,
     }),
+    'storage': storage.toJson(),
     'bridge': Map.unmodifiable({
       'expected_release_tag': expectedReleaseTag,
       'loaded_version': loadedVersion,
@@ -262,12 +355,16 @@ final class LlamaWebSetupReport {
     return [
       'llamadart web setup report (schema $schemaVersion; core/model not verified)',
       'Context: secure=$secureContext; crossOriginIsolated=$crossOriginIsolated; '
-          'sharedWasmMemory=$sharedWasmMemory',
-      'WebGPU: api=$webGpuApi; adapter=$adapter; shader-f16=$shaderF16',
+          'sharedWasmMemory=$sharedWasmMemory; wasmCompile=$wasmCompile; '
+          'wasmMemory64=$wasmMemory64; workerApi=$workerApi; blobModuleWorker=$blobModuleWorker',
+      'WebGPU: api=$webGpuApi; adapter=$adapter; shader-f16=$shaderF16; '
+          'fallbackAdapter=$fallbackAdapter; limitsStatus=$adapterLimitsStatus',
       'Limits: maxBufferSize=${adapterLimits.maxBufferSize ?? 'unknown'}; '
           'maxStorageBufferBindingSize=${adapterLimits.maxStorageBufferBindingSize ?? 'unknown'}; '
           'maxComputeWorkgroupStorageSize=${adapterLimits.maxComputeWorkgroupStorageSize ?? 'unknown'}; '
           'maxComputeInvocationsPerWorkgroup=${adapterLimits.maxComputeInvocationsPerWorkgroup ?? 'unknown'}',
+      'Storage: cacheStorage=${storage.cacheStorage}; opfs=${storage.opfs}; '
+          'persistence=${storage.persistence}; quotaHeadroom=${storage.quotaHeadroom}',
       'Bridge: expected $expectedReleaseTag; loaded $loadedVersion; '
           'global=$bridgeGlobal; loadError=$bridgeLoadError',
       'Bridge capabilities: corePreflight=${caps['supports_core_preflight']}; '
@@ -288,10 +385,15 @@ final class LlamaWebSetupReport {
 
 /// Collects browser and static WebGPU bridge readiness without loading a model.
 ///
-/// The probe requests an adapter with a short timeout and attempts to post a
-/// scratch shared WebAssembly.Memory. It makes no network requests, starts no
-/// workers and initializes no bridge or Wasm core. Throws
-/// [LlamaUnsupportedException] outside browser Web builds.
+/// The probes request a GPU adapter, test minimal Wasm modules and read storage
+/// capabilities. When Worker is available, the report starts and immediately
+/// terminates a tiny blob module worker. A CSP that forbids blob workers logs
+/// one policy violation and sends it to the page's CSP reporting endpoint if
+/// configured.
+///
+/// The probes make no asset requests, write no storage entries and initialize
+/// no bridge or Wasm core. Throws [LlamaUnsupportedException] outside browser
+/// Web builds.
 Future<LlamaWebSetupReport> collectLlamaWebSetupReport() =>
     platform.collectWebSetupReport();
 
@@ -309,6 +411,12 @@ LlamaWebSetupReport buildWebSetupReport({
   required Map<String, Object?> capabilities,
   required Map<String, Object?> overrides,
   required Map<String, Object?> limits,
+  String wasmCompile = 'unknown',
+  String wasmMemory64 = 'unknown',
+  String workerApi = 'unknown',
+  String blobModuleWorker = 'unknown',
+  bool? fallbackAdapter,
+  LlamaWebStorageReport storage = const LlamaWebStorageReport(),
 }) {
   final singleThread = _singleThreadPolicy(
     overrides[webSetupSingleThreadPolicy],
@@ -342,6 +450,12 @@ LlamaWebSetupReport buildWebSetupReport({
     adapter: adapter.wireValue,
     shaderF16: _probeText(shaderF16, 'supported', 'unsupported'),
     adapterLimits: LlamaWebAdapterLimits._(limits),
+    wasmCompile: wasmCompile,
+    wasmMemory64: wasmMemory64,
+    workerApi: workerApi,
+    blobModuleWorker: blobModuleWorker,
+    fallbackAdapter: _booleanText(fallbackAdapter),
+    storage: storage,
     expectedReleaseTag: normalizeSetupVersion(
       expectedWebBridgeAssetsTag,
       releaseTag: true,
@@ -430,6 +544,30 @@ const _hints = {
       'To preload it, run dart run llamadart:web_setup.',
   'BRIDGE_CAPABILITIES_LIMITED':
       'Loaded bridge lacks modern static capability flags; refresh assets with dart run llamadart:web_setup to match the pinned release.',
+  'WASM_COMPILE_BLOCKED':
+      'The page CSP refused minimal Wasm compilation. Allow Wasm compilation with wasm-unsafe-eval in script-src if appropriate for this app.',
+  'WASM_MEMORY64_UNSUPPORTED':
+      'The browser did not validate a memory64 module. Use a browser with memory64 or a model that fits the wasm32 core.',
+  'WORKER_UNAVAILABLE':
+      'This context lacks a Worker constructor. Use a browser context with Web Workers for worker-backed bridge execution.',
+  'BLOB_WORKER_CSP_BLOCKED':
+      'The page CSP refused the scratch blob worker. This can matter when bridge assets are served from another origin or a direct worker start fails. Serve the bridge assets from the page’s own origin or allow blob: in worker-src.',
+  'BLOB_WORKER_BLOCKED':
+      'The scratch blob worker failed to start. Check Trusted Types for worker URLs. Same-origin assets may help when only blob worker startup fails.',
+  'WEBGPU_FALLBACK_ADAPTER':
+      'The browser reported a fallback WebGPU adapter. Check browser hardware acceleration and GPU drivers if inference is slow.',
+  'WEBGPU_LIMITS_LOW':
+      'The default adapter has a buffer or storage binding limit below 256 MiB. Check the target model on this adapter or try a smaller model.',
+  'BRIDGE_VERSION_MISMATCH':
+      'The loaded wrapper differs from the default pinned release. Run dart run llamadart:web_setup --check or verify your custom bridge pin.',
+  'SINGLE_THREAD_ASSETS_MISSING':
+      'Shared memory is unavailable and the threaded core override has no single-thread counterpart. Run dart run llamadart:web_setup or supply the single-thread core URL.',
+  'CACHE_STORAGE_UNAVAILABLE':
+      'This page does not expose Cache Storage. Check the browser context and site storage settings if models are downloaded again.',
+  'OPFS_UNAVAILABLE':
+      'OPFS or Web Locks are unavailable. Check the browser context and site storage settings before using OPFS-backed model storage.',
+  'STORAGE_QUOTA_LOW':
+      'The browser estimates less than 512 MiB of storage headroom. Free site storage before caching large model files.',
   'NO_MODEL_LOADED':
       'Browser setup checks do not instantiate Wasm cores, verify served files, or run inference; validate with the target model separately.',
 };

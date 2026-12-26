@@ -22,8 +22,9 @@ in the llamadart-getting-started and llamadart-chat-streaming skills.
 Call `collectLlamaWebSetupReport()` on the affected page after bridge bootstrap
 settles. A missing bridge global is expected before an app's lazy
 `bridgeScriptUrl` loader runs.
-It reports adapter and shared Wasm memory prerequisites, static bridge flags,
-fixed remediation hints, and URL override presence. An adapter request that
+It reports Wasm, worker, storage and adapter observations, static bridge flags,
+fixed remediation hints and URL override presence. Storage quota is bucketed.
+The scratch blob worker can trigger a CSP violation on pages that forbid it. An adapter request that
 times out is reported as `adapter: error`. Use `jsonEncode` with
 `toJson()` for schema 1. `loadedVersion` reads the bridge's static `version`
 (`unknown` for a bridge older than `v0.1.97+` or a malformed value); compare it with

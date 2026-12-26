@@ -1,20 +1,14 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:web/web.dart';
-
+import '../../backends/web/web_environment_probes.dart';
 import '../../core/diagnostics/web_setup_report.dart';
-
-@JS('WebAssembly.Memory')
-extension type _WasmMemory._(JSObject _) implements JSObject {
-  external _WasmMemory(JSObject descriptor);
-}
 
 /// Collects browser observations without initializing the inference runtime.
 Future<LlamaWebSetupReport> collectWebSetupReport() async {
   final secureContext = _boolProperty(globalContext, 'isSecureContext');
   final isolated = _boolProperty(globalContext, 'crossOriginIsolated');
-  final shared = _canPostSharedMemory();
+  final shared = _probeSharedMemory();
   final bridge = _property(globalContext, 'LlamaWebGpuBridge');
   final constructor = bridge.isA<JSFunction>() ? bridge as JSFunction : null;
   final loadError =
@@ -28,7 +22,13 @@ Future<LlamaWebSetupReport> collectWebSetupReport() async {
     for (final flag in webSetupBridgeFlags.values)
       flag: _boolProperty(constructor, flag),
   };
+  final wasmCompile = probeWasmCompile();
+  final wasmMemory64 = probeWasmMemory64();
+  final worker = probeBlobModuleWorker();
+  final storageProbe = probeBrowserStorage();
   final (webGpuApi, adapter, handle) = await _requestAdapter();
+  final workerStatus = await worker;
+  final storage = await storageProbe;
   final features = _objectProperty(handle, 'features');
   final limits = _objectProperty(handle, 'limits');
 
@@ -39,6 +39,19 @@ Future<LlamaWebSetupReport> collectWebSetupReport() async {
     webGpuApi: webGpuApi,
     adapter: adapter,
     shaderF16: _hasShaderF16(features),
+    wasmCompile: await wasmCompile,
+    wasmMemory64: wasmMemory64,
+    workerApi: workerStatus.api,
+    blobModuleWorker: workerStatus.blob,
+    fallbackAdapter:
+        _boolProperty(_objectProperty(handle, 'info'), 'isFallbackAdapter') ??
+        _boolProperty(handle, 'isFallbackAdapter'),
+    storage: LlamaWebStorageReport(
+      cacheStorage: storage.cacheStorage,
+      opfs: storage.opfs,
+      persistence: storage.persistence,
+      quotaHeadroom: storage.quotaHeadroom,
+    ),
     bridgePresent: constructor != null,
     bridgeLoadErrorPresent: loadError,
     bridgeVersion: _stringProperty(constructor, 'version'),
@@ -51,24 +64,11 @@ Future<LlamaWebSetupReport> collectWebSetupReport() async {
   );
 }
 
-bool _canPostSharedMemory() {
-  // Posting matches the browser constraint on the bridge's pthread startup.
-  MessageChannel? channel;
+bool? _probeSharedMemory() {
   try {
-    final memory = _WasmMemory(
-      JSObject()
-        ..['initial'] = 1.toJS
-        ..['maximum'] = 1.toJS
-        ..['shared'] = true.toJS,
-    );
-    channel = MessageChannel();
-    channel.port1.postMessage(memory);
-    return true;
+    return canPostSharedWasmMemory();
   } catch (_) {
-    return false;
-  } finally {
-    channel?.port1.close();
-    channel?.port2.close();
+    return null;
   }
 }
 
