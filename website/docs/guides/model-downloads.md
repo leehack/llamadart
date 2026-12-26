@@ -341,6 +341,14 @@ leaves them out of its result. See
 [Locking](#reference-resume-locking-and-cache-metadata) for what counts as in
 use.
 
+For a known source, call `DefaultModelDownloadManager.removePartialDownload`
+with its `cacheKey` to abandon an interrupted download. The method checks
+ownership, skips directories with a completed model, and requires the
+cross-process entry lock. To keep recent partials, pass `maxAge`. An entry
+whose lock is busy or unavailable throws `ModelCacheEntryInUseException`.
+Use this method on native targets. On Web it throws
+`LlamaUnsupportedException`.
+
 ## Large downloads on mobile
 
 - Show progress and a cancel control, download one large GGUF at a time, and

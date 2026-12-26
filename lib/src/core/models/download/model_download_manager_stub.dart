@@ -74,6 +74,13 @@ class DefaultModelDownloadManager extends ThrowingModelDownloadManager {
     throw unsupported('importDownloadedFile');
   }
 
+  /// Non-IO platforms have no file-backed partial downloads to remove.
+  Future<bool> removePartialDownload(
+    String cacheKey, {
+    Duration? maxAge,
+    String? cacheDirectory,
+  }) async => throw unsupported('removePartialDownload');
+
   @override
   Object unsupported(String operation) => LlamaUnsupportedException(
     'Model download manager $operation is not supported on this platform.',

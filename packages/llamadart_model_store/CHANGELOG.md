@@ -10,3 +10,6 @@
   rejects digest conflicts without deleting files another app references.
 - Require `llamadart` 0.37 for cache entries that remain usable after the store
   directory moves.
+- Reclaim unreferenced partial downloads through `release`, `remove`, `clear`,
+  and age-based `prune`. Keep active downloads and unowned legacy partials.
+  Require `llamadart` 0.38 for partial removal under the cache entry lock.

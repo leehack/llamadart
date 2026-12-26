@@ -665,12 +665,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     return lock;
   }
 
-  /// Runs [action] holding [cacheDir]'s isolate and entry locks, without
-  /// waiting for them: returns false, and does not run [action], while
-  /// another caller in any isolate or process holds either.
+  /// Runs [action] under the isolate lock without waiting for either lock.
+  /// The callback receives whether the cross-process lock was acquired.
+  /// Returns false if another caller already holds either lock.
   Future<bool> _tryWithEntryLocks(
     Directory cacheDir,
-    Future<void> Function() action,
+    Future<void> Function(bool hasCrossProcessLock) action,
   ) async {
     final key = _cacheLockKey(cacheDir);
     if (_cacheLocks.containsKey(key)) {
@@ -689,7 +689,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         return false;
       }
       try {
-        await action();
+        await action(lock != null);
       } finally {
         await lock?.release();
       }
@@ -732,6 +732,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (name == path.basename(partFile.path) || attemptPart.hasMatch(name)) {
         parts.add(entity);
       } else if (attemptPartMetadata.hasMatch(name) ||
+          (_partMetadataTempName.hasMatch(name) &&
+              name.toLowerCase() !=
+                  path.basename(finalFile.path).toLowerCase()) ||
           metadataTemp.hasMatch(name) ||
           importCopy.hasMatch(name)) {
         orphanedFiles.add(entity);
@@ -879,11 +882,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// [remove], [prune] and [clear] calls do not report each other's entries,
   /// except across isolates or processes on a file system without file locks.
   ///
-  /// A file the platform refuses to delete for good throws its
-  /// [FileSystemException] and stops the call. On Windows that includes a
-  /// read-only model file, which is not unlinked as it is on other platforms:
-  /// clear its read-only attribute first. A [prune] that throws keeps the
-  /// entries it already removed, but does not return them.
+  /// If the platform refuses a deletion, tries the remaining directories and
+  /// throws the first [FileSystemException]. On Windows, clear a model file's
+  /// read-only attribute before removing it.
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
     final inUse = <String>[];
@@ -895,11 +896,71 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     _throwIfInUse(inUse);
   }
 
+  /// Deletes abandoned partial downloads owned by [cacheKey].
+  ///
+  /// Only removes directories whose metadata proves ownership, whose contents
+  /// are download artifacts, and whose completed file is missing. With
+  /// [maxAge], every file in the directory must be older than that duration.
+  /// Returns whether a directory was removed. An invalid key returns false.
+  ///
+  /// Throws [ModelCacheEntryInUseException] when a matching directory is in
+  /// use or its cross-process lock cannot be acquired.
+  Future<bool> removePartialDownload(
+    String cacheKey, {
+    Duration? maxAge,
+    String? cacheDirectory,
+  }) async {
+    if (!_partialCacheKey.hasMatch(cacheKey)) {
+      return false;
+    }
+    final root = await _resolvedRootDirectory(cacheDirectory);
+    final inUse = <String>[];
+    (FileSystemException, StackTrace)? denied;
+    var removed = false;
+    for (final metadata in await _candidateMetadataFiles(
+      cacheKey,
+      cacheDirectory: root.path,
+    )) {
+      final directory = metadata.parent;
+      if (!path
+          .basename(directory.path)
+          .endsWith('-${cacheKey.substring(0, 12)}')) {
+        continue;
+      }
+      Future<bool> stillRemovable() =>
+          _isRemovablePartial(directory, root, cacheKey, maxAge);
+      if (!await stillRemovable()) {
+        continue;
+      }
+      try {
+        final result = await _removeCacheDirectory(
+          directory,
+          cacheDirectory: root.path,
+          requireCrossProcessLock: true,
+          stillRemovable: stillRemovable,
+        );
+        if (result == _Removal.inUse) {
+          inUse.add(directory.path);
+        } else if (result == _Removal.removed) {
+          removed = true;
+        }
+      } on FileSystemException catch (error, stackTrace) {
+        denied ??= (error, stackTrace);
+      }
+    }
+    if (denied != null) {
+      Error.throwWithStackTrace(denied.$1, denied.$2);
+    }
+    _throwIfInUse(inUse);
+    return removed;
+  }
+
   /// Removes every entry under [cacheDirectory] and keeps its `.locks`
   /// directory.
   ///
   /// Throws [ModelCacheEntryInUseException], after removing the others, when
-  /// an entry is in use; see [remove].
+  /// an entry is in use; see [remove]. Unlike [remove], stops at the first
+  /// deletion the platform refuses.
   @override
   Future<void> clear({String? cacheDirectory}) async {
     final root = _rootDirectory(cacheDirectory);
@@ -937,8 +998,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
     throw ModelCacheEntryInUseException(
       '${entryDirectories.length} model cache '
-      '${entryDirectories.length == 1 ? 'entry is' : 'entries are'} in use '
-      'and ${entryDirectories.length == 1 ? 'was' : 'were'} not removed.',
+      '${entryDirectories.length == 1 ? 'entry was' : 'entries were'} not '
+      'removed because of active use or an unavailable cross-process lock.',
       entryDirectories: entryDirectories,
     );
   }
@@ -1660,7 +1721,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         await response.drain<void>();
       }
       final statusCode = response.statusCode;
-      final responsePartMetadata = _PartMetadata.fromResponse(response);
+      final responsePartMetadata = _PartMetadata.fromResponse(
+        response,
+        source: options.cachePolicy == ModelCachePolicy.noCache ? null : source,
+      );
       final append =
           existingBytes > 0 && statusCode == HttpStatus.partialContent;
       final rangeIgnored = existingBytes > 0 && statusCode == HttpStatus.ok;
@@ -1718,10 +1782,15 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
 
       if (partMetadataFile != null) {
-        await _writePartMetadata(partMetadataFile, responsePartMetadata);
+        final savedMetadata = await _writePartMetadata(
+          partMetadataFile,
+          responsePartMetadata,
+          append: append,
+        );
         // A restart can rewrite a prefix even when the response has a validator.
         attempt.mayRetainProgress =
             options.resume &&
+            savedMetadata &&
             responsePartMetadata.hasValidator &&
             !rangeIgnored &&
             restartDepth == 0;
@@ -1961,7 +2030,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           root,
           requireFile: false,
         );
-        if (snapshot != null && !await File(snapshot.entry.filePath).exists()) {
+        if (snapshot != null &&
+            !await File(snapshot.entry.filePath).exists() &&
+            !await _directoryContainsPartial(entity)) {
           final result = await _removeCacheDirectory(
             entity,
             cacheDirectory: cacheDirectory,
@@ -1976,7 +2047,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
                   current.entry.cacheKey == snapshot.entry.cacheKey &&
                   current.entry.fileName == snapshot.entry.fileName &&
                   current.entry.updatedAt == snapshot.entry.updatedAt &&
-                  !await File(current.entry.filePath).exists();
+                  !await File(current.entry.filePath).exists() &&
+                  !await _directoryContainsPartial(entity);
             },
           );
           if (result == _Removal.removed) {
@@ -1997,6 +2069,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     String? cacheDirectory,
   }) async {
     final root = await _resolvedRootDirectory(cacheDirectory);
+    (FileSystemException, StackTrace)? denied;
     for (final metadataFile in await _candidateMetadataFiles(
       cacheKey,
       cacheDirectory: root.path,
@@ -2016,27 +2089,155 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (snapshot == null || snapshot.entry.cacheKey != cacheKey) {
         continue;
       }
-      final result = await _removeCacheDirectory(
-        metadataFile.parent,
-        cacheDirectory: root.path,
-        stillRemovable: () async {
-          try {
-            final current = await _readManagedEntry(
-              metadataFile,
-              root,
-              requireFile: false,
-            );
-            return current?.entry.cacheKey == cacheKey;
-          } catch (_) {
-            return false;
-          }
-        },
-      );
-      if (result == _Removal.inUse) {
-        inUse.add(metadataFile.parent.path);
+      try {
+        final result = await _removeCacheDirectory(
+          metadataFile.parent,
+          cacheDirectory: root.path,
+          stillRemovable: () async {
+            try {
+              final current = await _readManagedEntry(
+                metadataFile,
+                root,
+                requireFile: false,
+              );
+              return current?.entry.cacheKey == cacheKey;
+            } catch (_) {
+              return false;
+            }
+          },
+        );
+        if (result == _Removal.inUse) {
+          inUse.add(metadataFile.parent.path);
+        }
+      } on FileSystemException catch (error, stackTrace) {
+        denied ??= (error, stackTrace);
       }
     }
+    if (denied != null) {
+      Error.throwWithStackTrace(denied.$1, denied.$2);
+    }
   }
+
+  Future<bool> _isRemovablePartial(
+    Directory directory,
+    Directory root,
+    String cacheKey,
+    Duration? maxAge,
+  ) async {
+    try {
+      final resolved = await _cacheEntryDirectory(directory, root);
+      if (resolved == null) {
+        return false;
+      }
+      final children = await resolved.list(followLinks: false).toList();
+      String? fileName;
+      var hasPart = false;
+      var hasKeyedSidecar = false;
+      var hasMetadata = false;
+      for (final child in children) {
+        if (child is! File ||
+            await FileSystemEntity.type(child.path, followLinks: false) !=
+                FileSystemEntityType.file) {
+          return false;
+        }
+        final name = path.basename(child.path);
+        if (name == _metadataFileName) {
+          final managed = await _readManagedEntry(
+            child,
+            root,
+            requireFile: false,
+          );
+          final entry = managed?.entry;
+          if (entry == null ||
+              entry.cacheKey != cacheKey ||
+              (fileName != null && fileName != entry.fileName)) {
+            return false;
+          }
+          fileName = entry.fileName;
+          hasMetadata = true;
+        } else if (name.endsWith('.part.json')) {
+          final json = jsonDecode(await child.readAsString());
+          if (json is! Map<String, Object?>) {
+            return false;
+          }
+          final key = json['cache_key'];
+          final nameFromSidecar = json['file_name'];
+          if ((json.containsKey('cache_key') && key != cacheKey) ||
+              (json.containsKey('file_name') &&
+                  (nameFromSidecar is! String ||
+                      !_isPartialFileName(nameFromSidecar) ||
+                      (fileName != null && fileName != nameFromSidecar)))) {
+            return false;
+          }
+          if (nameFromSidecar is String) {
+            fileName = nameFromSidecar;
+            if (key == cacheKey) {
+              hasKeyedSidecar = true;
+            }
+          }
+        } else if (name.endsWith('.part')) {
+          hasPart = true;
+        }
+      }
+      if ((!hasKeyedSidecar && !(hasMetadata && hasPart)) ||
+          fileName == null ||
+          !_isPartialFileName(fileName) ||
+          await FileSystemEntity.type(
+                path.join(resolved.path, fileName),
+                followLinks: false,
+              ) !=
+              FileSystemEntityType.notFound) {
+        return false;
+      }
+
+      final stem = RegExp.escape(fileName);
+      final artifact = RegExp(
+        '^(?:'
+        r'metadata\.json(?:\.[0-9a-f]{16}\.tmp)?|'
+        '$stem(?:'
+        r'(?:\.[0-9a-f]{16})?\.part(?:\.json)?|'
+        r'\.verified\.json(?:\.[0-9a-f]{16}\.tmp)?|'
+        r'\.[0-9a-f]{16}\.import|\.replace-[0-9]+\.bak'
+        r'))$',
+      );
+      final cutoff = maxAge == null ? null : DateTime.now().subtract(maxAge);
+      for (final child in children) {
+        final name = path.basename(child.path);
+        if (!artifact.hasMatch(name) && !_partMetadataTempName.hasMatch(name)) {
+          return false;
+        }
+        if (cutoff != null) {
+          final stat = await child.stat();
+          if (stat.type != FileSystemEntityType.file ||
+              !stat.modified.isBefore(cutoff)) {
+            return false;
+          }
+        }
+      }
+      return true;
+    } on FileSystemException {
+      return false;
+    } on FormatException {
+      return false;
+    } on ArgumentError {
+      return false;
+    } on TypeError {
+      return false;
+    }
+  }
+
+  static bool _isPartialFileName(String name) =>
+      name.isNotEmpty &&
+      name != '.' &&
+      name != '..' &&
+      !name.contains(RegExp(r'[/\\:\x00]'));
+
+  Future<bool> _directoryContainsPartial(Directory directory) => directory
+      .list(followLinks: false)
+      .any(
+        (child) =>
+            (child is File || child is Link) && child.path.endsWith('.part'),
+      );
 
   Future<Directory?> _cacheEntryDirectory(
     Directory directory,
@@ -2164,6 +2365,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     Directory directory, {
     String? cacheDirectory,
     Future<bool> Function()? stillRemovable,
+    bool requireCrossProcessLock = false,
   }) async {
     final cacheDirectoryToRemove = await _cacheEntryDirectory(
       directory,
@@ -2181,12 +2383,25 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       return _Removal.skipped;
     }
     var result = _Removal.skipped;
-    Future<void> remove() async {
+    Future<void> remove({bool lockUnavailable = false}) async {
       if (await _cacheEntryDirectory(cacheDirectoryToRemove, root) == null ||
           (stillRemovable != null && !await stillRemovable())) {
         return;
       }
-      result = await _deleteEntryDirectory(cacheDirectoryToRemove);
+      try {
+        if (lockUnavailable &&
+            (requireCrossProcessLock ||
+                await _directoryContainsPartial(cacheDirectoryToRemove))) {
+          result = _Removal.inUse;
+          return;
+        }
+        result = await _deleteEntryDirectory(cacheDirectoryToRemove);
+      } on PathNotFoundException {
+        if (await FileSystemEntity.type(directoryPath, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+          rethrow;
+        }
+      }
     }
 
     // noCache downloads take no entry lock, and a lock file per transient
@@ -2201,7 +2416,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     return _withRemovalLock(Directory(rootPath), () async {
       if (!takesEntryLocks) {
         await remove();
-      } else if (!await _tryWithEntryLocks(cacheDirectoryToRemove, remove)) {
+      } else if (!await _tryWithEntryLocks(
+        cacheDirectoryToRemove,
+        (hasCrossProcessLock) => remove(lockUnavailable: !hasCrossProcessLock),
+      )) {
         return _Removal.inUse;
       }
       return result;
@@ -2214,7 +2432,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   Future<_Removal> _deleteEntryDirectory(Directory directory) async {
     try {
       await for (final entity in directory.list(followLinks: false)) {
-        if (entity is File && path.basename(entity.path) != _metadataFileName) {
+        if (entity is File &&
+            path.basename(entity.path) != _metadataFileName &&
+            !entity.path.endsWith('.part.json')) {
           try {
             await entity.delete();
           } on FileSystemException catch (error) {
@@ -2265,13 +2485,24 @@ final class _DownloadAttempt {
   bool mayRetainProgress = false;
 }
 
+final RegExp _partialCacheKey = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _transientDirectoryName = RegExp(r'-[0-9a-f]{12}-nocache-\d+$');
 
 class _PartMetadata {
-  const _PartMetadata({this.etag, this.lastModified});
+  const _PartMetadata({
+    this.cacheKey,
+    this.fileName,
+    this.etag,
+    this.lastModified,
+  });
 
-  factory _PartMetadata.fromResponse(HttpClientResponse response) {
+  factory _PartMetadata.fromResponse(
+    HttpClientResponse response, {
+    required ModelSource? source,
+  }) {
     return _PartMetadata(
+      cacheKey: source?.cacheKey,
+      fileName: source?.fileName,
       etag: response.headers.value(HttpHeaders.etagHeader),
       lastModified: response.headers.value(HttpHeaders.lastModifiedHeader),
     );
@@ -2284,12 +2515,16 @@ class _PartMetadata {
     );
   }
 
+  final String? cacheKey;
+  final String? fileName;
   final String? etag;
   final String? lastModified;
 
   bool get hasValidator => etag != null || lastModified != null;
 
   Map<String, Object?> toJson() => <String, Object?>{
+    if (cacheKey != null) 'cache_key': cacheKey,
+    if (fileName != null) 'file_name': fileName,
     if (etag != null) 'etag': etag,
     if (lastModified != null) 'last_modified': lastModified,
   };
@@ -2347,12 +2582,55 @@ Future<_PartMetadata?> _readPartMetadata(File file) async {
   }
 }
 
-Future<void> _writePartMetadata(File file, _PartMetadata metadata) async {
-  if (!metadata.hasValidator) {
-    await _deleteIfExists(file);
-    return;
+const _partMetadataTempPrefix = '.part-metadata-';
+final _partMetadataTempName = RegExp(
+  '^${RegExp.escape(_partMetadataTempPrefix)}[0-9a-f]{16}\\.tmp\$',
+);
+
+Future<bool> _writePartMetadata(
+  File file,
+  _PartMetadata metadata, {
+  required bool append,
+}) async {
+  final contents = '${jsonEncode(metadata.toJson())}\n';
+  if (metadata.cacheKey == null) {
+    if (append) {
+      return true;
+    }
+    if (metadata.hasValidator) {
+      await file.writeAsString(contents);
+      return true;
+    } else {
+      await _deleteIfExists(file);
+      return false;
+    }
   }
-  await file.writeAsString('${jsonEncode(metadata.toJson())}\n');
+  String tempName;
+  do {
+    tempName = '$_partMetadataTempPrefix${_newAttemptId()}.tmp';
+  } while (tempName == metadata.fileName?.toLowerCase());
+  final temporary = File(path.join(file.parent.path, tempName));
+  try {
+    await temporary.writeAsString(contents, flush: true);
+    await temporary.rename(file.path);
+    return true;
+  } on FileSystemException {
+    if (append) {
+      // A validated 206 confirms the old validator still describes the bytes.
+      return true;
+    }
+    // Do not write new bytes while an earlier validator can describe them.
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } on PathNotFoundException {
+      // The previous sidecar is already gone.
+    }
+    return false;
+  } finally {
+    await _deleteIfExists(temporary);
+  }
 }
 
 void _throwIfCancelled(ModelLoadOptions options) {

@@ -1839,6 +1839,834 @@ void main() {
       expect(await storeFileNames(), ['model.gguf']);
     });
 
+    group('partial downloads', () {
+      const streamedPrefix = 2 * 1024 * 1024;
+      final streamed = List<int>.generate(2 * streamedPrefix, (i) => i % 251);
+
+      Directory fileDirectory(ModelSource source) =>
+          Directory(p.join(root.path, 'files', source.cacheDirectoryName));
+
+      Directory recordDirectory(LlamaModel model) =>
+          Directory(p.join(root.path, 'entries', ModelStore.entryIdFor(model)));
+
+      File partialFile(ModelSource source, {String? attempt}) => File(
+        p.join(
+          fileDirectory(source).path,
+          '${source.fileName}${attempt == null ? '' : '.$attempt'}.part',
+        ),
+      );
+
+      Future<File> seedPartial(
+        ModelSource source, {
+        bool keyed = true,
+        String? dataAttempt,
+        String? sidecarAttempt,
+        String? etag,
+      }) async {
+        await fileDirectory(source).create(recursive: true);
+        final file = await partialFile(
+          source,
+          attempt: dataAttempt,
+        ).writeAsBytes([1, 2, 3]);
+        if (keyed || etag != null) {
+          await File(
+            '${partialFile(source, attempt: sidecarAttempt).path}.json',
+          ).writeAsString(
+            jsonEncode({
+              if (keyed) 'cache_key': source.cacheKey,
+              if (keyed) 'file_name': source.fileName,
+              'etag': ?etag,
+            }),
+          );
+        }
+        return file;
+      }
+
+      Completer<void> holdBody(String route) {
+        final gate = Completer<void>();
+        server.replace(route, streamed);
+        server.bodyGates[route] = (streamedPrefix, gate.future);
+        addTearDown(() {
+          if (!gate.isCompleted) gate.complete();
+        });
+        return gate;
+      }
+
+      Future<File> waitForPartial(ModelSource source) async {
+        final elapsed = Stopwatch()..start();
+        final directory = fileDirectory(source);
+        while (elapsed.elapsed < const Duration(seconds: 20)) {
+          if (await directory.exists()) {
+            for (final file in directory.listSync().whereType<File>()) {
+              if (file.path.endsWith('.part') &&
+                  await file.length() >= streamedPrefix) {
+                return file;
+              }
+            }
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        throw StateError('Download did not write its first batch.');
+      }
+
+      Future<({Process process, Future<String> stderr})> spawnWriter(
+        LlamaModel model,
+      ) async {
+        final process = await Process.start(_dartExecutable(), [
+          'test/support/download_partial.dart',
+          root.path,
+          'app.a',
+          model.source.url.toString(),
+          if (model.projector case final projector?) projector.url.toString(),
+        ]);
+        final stderr = process.stderr.transform(utf8.decoder).join();
+        final stdout = process.stdout.drain<void>();
+        addTearDown(() async {
+          process.kill(
+            Platform.isWindows ? ProcessSignal.sigterm : ProcessSignal.sigkill,
+          );
+          await process.exitCode;
+          await stdout;
+          await stderr;
+        });
+        return (process: process, stderr: stderr);
+      }
+
+      for (final projector in [false, true]) {
+        test(
+          'release reclaims a killed writer’s ${projector ? 'projector' : 'model'}',
+          () async {
+            final route = projector ? '/mmproj.gguf' : '/model.gguf';
+            holdBody(route);
+            final model = projector ? pair : single(route);
+            ModelStoreEntry? shared;
+            if (projector) {
+              shared = await (await open(
+                'app.b',
+              )).ensure(LlamaModel(pair.source));
+            }
+            final child = await spawnWriter(model);
+            final source = model.projector ?? model.source;
+            final partial = await waitForPartial(source);
+            final sidecar = File('${partial.path}.json');
+            expect(await sidecar.exists(), isTrue);
+            expect(
+              child.process.kill(
+                Platform.isWindows
+                    ? ProcessSignal.sigterm
+                    : ProcessSignal.sigkill,
+              ),
+              isTrue,
+            );
+            expect(await child.process.exitCode, isNot(0));
+
+            await (await open('app.a')).release(ModelStore.entryIdFor(model));
+
+            expect(await partial.exists(), isFalse);
+            expect(await sidecar.exists(), isFalse);
+            expect(await fileDirectory(source).exists(), isFalse);
+            expect(await recordDirectory(model).exists(), isFalse);
+            if (shared != null) {
+              expect(await File(shared.model.filePath).exists(), isTrue);
+            }
+          },
+        );
+      }
+
+      test(
+        'release, remove, clear and age prune preserve an active child',
+        () async {
+          const route = '/model.gguf';
+          final gate = holdBody(route);
+          final model = single(route);
+          final child = await spawnWriter(model);
+          final partial = await waitForPartial(model.source);
+          final store = await open('app.a');
+          final inUse = throwsA(isA<ModelCacheEntryInUseException>());
+          await expectLater(store.release(ModelStore.entryIdFor(model)), inUse);
+          await expectLater(store.remove(model.source.cacheKey), inUse);
+          await expectLater(store.clear(), inUse);
+          expect(await store.prune(maxAge: Duration.zero), isEmpty);
+          expect(await partial.exists(), isTrue);
+
+          gate.complete();
+          final code = await child.process.exitCode;
+          expect(code, 0, reason: await child.stderr);
+          expect(server.requests[route], 1);
+          expect(await store.get(model.source.cacheKey), isNotNull);
+        },
+      );
+
+      test('clear leaves an active noCache download working', () async {
+        const route = '/model.gguf';
+        final gate = holdBody(route);
+        final store = await open('app.a');
+        final source = single(route).source;
+        final active = store.ensureModel(
+          source,
+          options: ModelLoadOptions(
+            cachePolicy: ModelCachePolicy.noCache,
+            maxRetries: 0,
+          ),
+        );
+        addTearDown(() async {
+          if (!gate.isCompleted) gate.complete();
+          await active;
+        });
+        final files = Directory(p.join(root.path, 'files'));
+        final elapsed = Stopwatch()..start();
+        File? part;
+        while (part == null && elapsed.elapsed < const Duration(seconds: 20)) {
+          for (final file
+              in files.listSync(recursive: true).whereType<File>()) {
+            if (file.path.endsWith('.part') &&
+                await file.length() >= streamedPrefix) {
+              part = file;
+              break;
+            }
+          }
+          if (part == null) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        }
+        expect(part, isNotNull);
+        final sidecar = File('${part!.path}.json');
+        final json = jsonDecode(await sidecar.readAsString()) as Map;
+        expect(json, contains('etag'));
+        expect(json, isNot(contains('cache_key')));
+        expect(json, isNot(contains('file_name')));
+        await (await open('app.b')).clear();
+        expect(await part.exists(), isTrue);
+        gate.complete();
+        final entry = await active;
+        expect(await File(entry.filePath).length(), streamed.length);
+        expect(server.requests[route], 1);
+      });
+
+      for (final operation in ['release', 'remove', 'clear']) {
+        for (final foreign in [false, true]) {
+          test(
+            '$operation reclaims stale metadata ${foreign ? 'beside a partial and a foreign file' : 'alone'}',
+            () async {
+              final store = await open('app.a');
+              final model = single('/model.gguf');
+              final entry = await store.ensure(model);
+              await File(entry.model.filePath).delete();
+              final directory = fileDirectory(model.source);
+              if (foreign) {
+                await seedPartial(model.source);
+                await File(
+                  p.join(directory.path, '.DS_Store'),
+                ).writeAsString('finder metadata');
+              }
+
+              switch (operation) {
+                case 'release':
+                  await store.release(entry.id);
+                case 'remove':
+                  await store.remove(entry.model.cacheKey);
+                case 'clear':
+                  await store.clear();
+              }
+
+              expect(await directory.exists(), isFalse);
+            },
+          );
+        }
+      }
+
+      test('clear discovers stale metadata with no store entry', () async {
+        final store = await open('app.a');
+        final source = single('/model.gguf').source;
+        final entry = await DefaultModelDownloadManager(
+          defaultCacheDirectory: p.join(store.directory, 'files'),
+        ).ensureModel(source);
+        await File(entry.filePath).delete();
+
+        await store.clear();
+
+        expect(await fileDirectory(source).exists(), isFalse);
+      });
+
+      test(
+        'clear succeeds beside a peer entry with only stale metadata',
+        () async {
+          final peer = await open('app.b');
+          final model = single('/model.gguf');
+          final entry = await peer.ensure(model);
+          await File(entry.model.filePath).delete();
+          final reference = referenceContents(model);
+
+          await (await open('app.a')).clear();
+
+          expect(referenceContents(model), reference);
+          expect(await metadata(entry.model).exists(), isTrue);
+          expect(
+            await File((await peer.ensure(model)).model.filePath).readAsBytes(),
+            modelBytes,
+          );
+        },
+      );
+
+      test(
+        'prune keeps entry records after an incomplete partial inventory',
+        () async {
+          final store = await open('app.a');
+          final model = single('/model.gguf');
+          server.shortBodies['/model.gguf'] = 1024;
+          await expectLater(
+            store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+            throwsA(isA<LlamaModelException>()),
+          );
+          final systemIO = _SystemIO();
+          final partialDirectory = fileDirectory(model.source);
+          final partialPath = await partialDirectory.resolveSymbolicLinks();
+          final filesPath = p.dirname(partialPath);
+          var refusals = 0;
+
+          await IOOverrides.runZoned(
+            store.prune,
+            createDirectory: (candidate) {
+              final directory = systemIO.createDirectory(candidate);
+              if (!p.equals(candidate, filesPath)) {
+                return directory;
+              }
+              return _AfterListDirectory(
+                directory,
+                onStart: () {},
+                onComplete: () async {},
+                onFailure: () {},
+                mapEntity: (entity) {
+                  if (entity is! Directory ||
+                      !p.equals(entity.path, partialPath)) {
+                    return entity;
+                  }
+                  return _AfterListDirectory(
+                    entity,
+                    onStart: () {
+                      refusals++;
+                      throw FileSystemException('listing refused', entity.path);
+                    },
+                    onComplete: () async {},
+                    onFailure: () {},
+                  );
+                },
+              );
+            },
+          );
+
+          expect(refusals, 1);
+          expect(await recordDirectory(model).exists(), isTrue);
+          await store.release(ModelStore.entryIdFor(model));
+          expect(await partialDirectory.exists(), isFalse);
+        },
+      );
+
+      test(
+        'remove deletes a completed sibling while an active partial stays',
+        () async {
+          const route = '/model.gguf';
+          final store = await open('app.a');
+          ModelSource source(String name) => ModelSource.huggingFace(
+            repoId: 'fixtures/models',
+            filePath: 'model.gguf',
+            fileName: name,
+          ).withResolvedUri(server.url(route));
+          final busy = source('model.gguf');
+          final sibling = source('other.gguf');
+          expect(sibling.cacheKey, busy.cacheKey);
+          final completed = await store.ensureModel(sibling);
+          final gate = holdBody(route);
+          final active = store.ensureModel(busy);
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await active;
+          });
+          final partial = await waitForPartial(busy);
+          final partialDirectory = await partial.parent.resolveSymbolicLinks();
+
+          await expectLater(
+            store.remove(busy.cacheKey),
+            throwsA(
+              isA<ModelCacheEntryInUseException>().having(
+                (error) => error.entryDirectories.map(p.normalize),
+                'entryDirectories',
+                [partialDirectory],
+              ),
+            ),
+          );
+          expect(await File(completed.filePath).exists(), isFalse);
+          expect(await partial.exists(), isTrue);
+
+          gate.complete();
+          expect(await File((await active).filePath).length(), streamed.length);
+        },
+      );
+
+      test(
+        'prune ignores transient directories when retaining entry records',
+        () async {
+          final store = await open('app.a');
+          final model = single('/model.gguf');
+          server.shortBodies['/model.gguf'] = 1024;
+          await expectLater(
+            store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+            throwsA(isA<LlamaModelException>()),
+          );
+          final directory = fileDirectory(model.source);
+          final transient = await directory.rename(
+            '${directory.path}-nocache-123',
+          );
+          expect(await recordDirectory(model).exists(), isTrue);
+
+          expect(await store.prune(), isEmpty);
+          expect(await recordDirectory(model).exists(), isFalse);
+          expect(await transient.exists(), isTrue);
+        },
+      );
+
+      test('a referenced retry survives all prune modes and resumes', () async {
+        const route = '/model.gguf';
+        final owner = await open('app.b');
+        final collector = await open('app.a');
+        final model = single(route);
+        final old = await owner.ensure(model);
+        await File(old.model.filePath).delete();
+        final gate = holdBody(route);
+        final token = ModelDownloadCancelToken();
+        await expectLater(
+          owner.ensure(
+            model,
+            options: ModelLoadOptions(cancelToken: token),
+            onProgress: (_) {
+              token.cancel();
+              if (!gate.isCompleted) gate.complete();
+            },
+          ),
+          throwsA(isA<LlamaStateException>()),
+        );
+        final part = partialFile(model.source);
+        final bytes = await part.length();
+        expect(bytes, inInclusiveRange(1, streamed.length - 1));
+        expect(await collector.prune(), isEmpty);
+        expect(await collector.prune(maxBytes: 0), isEmpty);
+        expect(await collector.prune(maxAge: Duration.zero), isEmpty);
+        expect(await part.length(), bytes);
+
+        server.resumable.add(route);
+        final resumed = await owner.ensure(model);
+        expect(
+          server.requestHeaders.last.value(HttpHeaders.rangeHeader),
+          'bytes=$bytes-',
+        );
+        expect(await File(resumed.model.filePath).readAsBytes(), streamed);
+        expect(resumed.references.single.appId, 'app.b');
+      });
+
+      for (final cancel in [false, true]) {
+        test(
+          '${cancel ? 'cancelled' : 'failed'} unreferenced partial stays resumable through prune',
+          () async {
+            const route = '/model.gguf';
+            final model = single(route);
+            final store = await open('app.a');
+            if (cancel) {
+              final gate = holdBody(route);
+              final token = ModelDownloadCancelToken();
+              await expectLater(
+                store.ensure(
+                  model,
+                  options: ModelLoadOptions(cancelToken: token),
+                  onProgress: (_) {
+                    token.cancel();
+                    if (!gate.isCompleted) gate.complete();
+                  },
+                ),
+                throwsA(isA<LlamaStateException>()),
+              );
+            } else {
+              server.shortBodies[route] = 1024;
+              await expectLater(
+                store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+                throwsA(isA<LlamaModelException>()),
+              );
+            }
+            final part = partialFile(model.source);
+            final bytes = await part.length();
+            expect(referenceFiles(model), isEmpty);
+            expect(await store.prune(), isEmpty);
+            expect(await store.prune(maxBytes: 0), isEmpty);
+            expect(await store.prune(maxAge: const Duration(days: 1)), isEmpty);
+            expect(await recordDirectory(model).exists(), isTrue);
+            expect(await part.length(), bytes);
+
+            server.resumable.add(route);
+            final resumed = await store.ensure(model);
+            expect(
+              server.requestHeaders.last.value(HttpHeaders.rangeHeader),
+              'bytes=$bytes-',
+            );
+            expect(
+              await File(resumed.model.filePath).readAsBytes(),
+              cancel ? streamed : modelBytes,
+            );
+          },
+        );
+      }
+
+      test('prune leaves the entry id available for later release', () async {
+        final model = single('/model.gguf');
+        final store = await open('app.a');
+        server.shortBodies['/model.gguf'] = 1024;
+        await expectLater(
+          store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+          throwsA(isA<LlamaModelException>()),
+        );
+        expect(await store.prune(), isEmpty);
+        expect(await recordDirectory(model).exists(), isTrue);
+        await store.release(ModelStore.entryIdFor(model));
+        expect(await fileDirectory(model.source).exists(), isFalse);
+        expect(await recordDirectory(model).exists(), isFalse);
+      });
+
+      for (final release in [false, true]) {
+        test(
+          'an unmatched sidecar ${release ? 'proves ownership for release' : 'never supplies a validator to retry'}',
+          () async {
+            final model = single('/model.gguf');
+            final store = await open('app.a');
+            server.shortBodies['/model.gguf'] = 1024;
+            await expectLater(
+              store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+              throwsA(isA<LlamaModelException>()),
+            );
+            final part = partialFile(model.source);
+            final sidecar = File('${part.path}.json');
+            // State after moving the bytes, before moving the sidecar.
+            await part.rename(
+              partialFile(model.source, attempt: '0123456789abcdef').path,
+            );
+            expect(await store.prune(), isEmpty);
+            expect(await sidecar.exists(), isTrue);
+            expect(await recordDirectory(model).exists(), isTrue);
+            if (release) {
+              await store.release(ModelStore.entryIdFor(model));
+              expect(await fileDirectory(model.source).exists(), isFalse);
+            } else {
+              server.resumable.add('/model.gguf');
+              final downloaded = await store.ensure(model);
+              expect(
+                server.requestHeaders.last.value(HttpHeaders.rangeHeader),
+                isNull,
+              );
+              expect(
+                await File(downloaded.model.filePath).readAsBytes(),
+                modelBytes,
+              );
+            }
+          },
+        );
+      }
+
+      test(
+        'clear finds orphaned keyed partials, while keeping a peer’s partial',
+        () async {
+          holdBody('/model.gguf');
+          final model = single('/model.gguf');
+          final child = await spawnWriter(model);
+          final partial = await waitForPartial(model.source);
+          child.process.kill(
+            Platform.isWindows ? ProcessSignal.sigterm : ProcessSignal.sigkill,
+          );
+          await child.process.exitCode;
+          final orphan = await seedPartial(single('/other.gguf').source);
+          final collector = await open('app.b');
+
+          await collector.release(ModelStore.entryIdFor(model));
+          expect(await partial.exists(), isTrue);
+          final inUse = throwsA(
+            isA<ModelCacheEntryInUseException>().having(
+              (error) => error.entryDirectories.map(p.normalize).toList(),
+              'entryDirectories',
+              [
+                p.normalize(
+                  await fileDirectory(model.source).resolveSymbolicLinks(),
+                ),
+              ],
+            ),
+          );
+          await expectLater(collector.remove(model.source.cacheKey), inUse);
+          await expectLater(collector.clear(), inUse);
+          expect(await orphan.exists(), isFalse);
+          expect(await collector.prune(maxAge: Duration.zero), isEmpty);
+          expect(await partial.exists(), isTrue);
+        },
+      );
+
+      test(
+        'legacy unkeyed partials stay even when no app holds references',
+        () async {
+          final model = single('/model.gguf');
+          final legacy = await seedPartial(
+            model.source,
+            keyed: false,
+            etag: '"fixture"',
+          );
+          final store = await open('app.a');
+          await store.release(ModelStore.entryIdFor(model));
+          await store.remove(model.source.cacheKey);
+          await store.prune(maxBytes: 0);
+          await store.prune(maxAge: Duration.zero);
+          await store.clear();
+          expect(await legacy.exists(), isTrue);
+        },
+      );
+
+      test(
+        'age prune removes aged partials and retains fresh and referenced ones',
+        () async {
+          final store = await open('app.a');
+          final aged = single('/model.gguf');
+          server.shortBodies['/model.gguf'] = 1024;
+          await expectLater(
+            store.ensure(aged, options: ModelLoadOptions(maxRetries: 0)),
+            throwsA(isA<LlamaModelException>()),
+          );
+          final peer = await open('app.b');
+          final referenced = single('/mmproj.gguf');
+          final complete = await peer.ensure(referenced);
+          await File(complete.model.filePath).delete();
+          final peerPart = await seedPartial(referenced.source);
+          final fresh = await seedPartial(single('/other.gguf').source);
+          final staleSource = ModelSource.url(
+            server.url('/other.gguf', query: {'fixture': 'stale'}),
+          );
+          final stale = await DefaultModelDownloadManager(
+            defaultCacheDirectory: p.join(store.directory, 'files'),
+          ).ensureModel(staleSource);
+          await File(stale.filePath).delete();
+          final stalePart = await seedPartial(
+            staleSource,
+            keyed: false,
+            etag: '"fixture"',
+          );
+          final old = DateTime.now().subtract(const Duration(days: 2));
+          for (final part in [partialFile(aged.source), peerPart, stalePart]) {
+            await part.setLastModified(old);
+            await File('${part.path}.json').setLastModified(old);
+          }
+          await metadata(stale).setLastModified(old);
+
+          expect(await store.prune(maxAge: const Duration(days: 1)), isEmpty);
+          expect(await fileDirectory(staleSource).exists(), isFalse);
+          expect(await fileDirectory(aged.source).exists(), isFalse);
+          expect(await recordDirectory(aged).exists(), isFalse);
+          expect(await peerPart.exists(), isTrue);
+          expect(await fresh.exists(), isTrue);
+        },
+      );
+
+      test('an unreadable referenced entry protects all partials', () async {
+        final store = await open('app.a');
+        final peer = await open('app.b');
+        final entry = await peer.ensure(single('/mmproj.gguf'));
+        await File(
+          p.join(root.path, 'entries', entry.id, 'entry.json'),
+        ).writeAsString('{');
+        final model = single('/model.gguf');
+        final keyed = await seedPartial(model.source);
+        final legacy = await seedPartial(
+          single('/other.gguf').source,
+          keyed: false,
+        );
+        await store.release(ModelStore.entryIdFor(model));
+        await expectLater(
+          store.remove(model.source.cacheKey),
+          throwsA(isA<ModelCacheEntryInUseException>()),
+        );
+        await expectLater(
+          store.clear(),
+          throwsA(isA<ModelCacheEntryInUseException>()),
+        );
+        expect(await store.prune(maxAge: Duration.zero), isEmpty);
+        expect(await keyed.exists(), isTrue);
+        expect(await legacy.exists(), isTrue);
+      });
+
+      test(
+        'a permanent refusal leaves other partials eligible for removal',
+        () async {
+          final store = await open('app.a');
+          final pairEntry = await store.ensure(pair);
+          await File(pairEntry.model.filePath).delete();
+          final refused = await seedPartial(pair.source);
+          final other = await seedPartial(single('/other.gguf').source);
+          expect(
+            (await Process.run('chmod', ['555', refused.parent.path])).exitCode,
+            0,
+          );
+          try {
+            await expectLater(
+              store.release(pairEntry.id),
+              throwsA(isA<FileSystemException>()),
+            );
+            expect(await File(pairEntry.projector!.filePath).exists(), isFalse);
+            await expectLater(
+              store.clear(),
+              throwsA(isA<FileSystemException>()),
+            );
+            await expectLater(
+              store.remove(single('/model.gguf').source.cacheKey),
+              throwsA(isA<FileSystemException>()),
+            );
+            expect(await store.prune(maxAge: Duration.zero), isEmpty);
+            expect(await refused.exists(), isTrue);
+            expect(await other.exists(), isFalse);
+          } finally {
+            expect(
+              (await Process.run('chmod', [
+                '755',
+                refused.parent.path,
+              ])).exitCode,
+              0,
+            );
+          }
+        },
+        skip: Platform.isWindows ? 'POSIX permissions' : false,
+      );
+
+      for (final ageLimit in [false, true]) {
+        test(
+          'evicts a completed model with a same-directory refresh partial ${ageLimit ? 'by age' : 'by size'}',
+          () async {
+            final store = await open('app.a');
+            final model = single('/model.gguf');
+            final file = await DefaultModelDownloadManager(
+              defaultCacheDirectory: p.join(store.directory, 'files'),
+            ).ensureModel(model.source);
+            final partial = await seedPartial(model.source);
+            await age(file);
+
+            final removed = await store.prune(
+              maxAge: ageLimit ? const Duration(days: 1) : null,
+              maxBytes: ageLimit ? null : 0,
+            );
+            expect(removed.map((entry) => entry.cacheKey), [file.cacheKey]);
+            expect(await partial.exists(), isFalse);
+            expect(await File(file.filePath).exists(), isFalse);
+          },
+        );
+      }
+
+      test('an unreadable app reference protects only its keys', () async {
+        final store = await open('app.a');
+        final peer = await open('app.b');
+        final entry = await peer.ensure(pair);
+        await File(entry.model.filePath).delete();
+        final partial = await seedPartial(pair.source);
+        await File(
+          p.join(
+            recordDirectory(pair).path,
+            'refs',
+            referenceFiles(pair).single,
+          ),
+        ).writeAsString('{');
+        final unrelated = await DefaultModelDownloadManager(
+          defaultCacheDirectory: p.join(store.directory, 'files'),
+        ).ensureModel(single('/other.gguf').source);
+
+        final removed = await store.prune(maxBytes: 0);
+        expect(removed.map((file) => file.cacheKey), [unrelated.cacheKey]);
+        expect(await partial.exists(), isTrue);
+        expect(await File(entry.projector!.filePath).exists(), isTrue);
+      });
+
+      test(
+        'prunes empty stale metadata and the peer can recreate it',
+        () async {
+          final peer = await open('app.b');
+          final model = single('/model.gguf');
+          final entry = await peer.ensure(model);
+          await File(entry.model.filePath).delete();
+          final reference = referenceContents(model);
+          final collector = await open('app.a');
+
+          expect((await collector.prune()).map((file) => file.cacheKey), [
+            model.source.cacheKey,
+          ]);
+          expect(await metadata(entry.model).exists(), isFalse);
+          expect(referenceContents(model), reference);
+          final reopened = await peer.ensure(model);
+          expect(await File(reopened.model.filePath).readAsBytes(), modelBytes);
+          expect(reopened.references.single.appId, 'app.b');
+        },
+      );
+
+      test(
+        'prune keeps an unreferenced model that finishes after inventory',
+        () async {
+          const route = '/model.gguf';
+          final model = single(route);
+          final store = await open('app.a');
+          final entry = await store.ensure(model);
+          await File(entry.model.filePath).delete();
+          final files = p.join(store.directory, 'files');
+          final staleMetadata =
+              jsonDecode(await metadata(entry.model).readAsString())
+                  as Map<String, Object?>;
+          for (var i = 0; i < 500; i++) {
+            final key = i.toRadixString(16).padLeft(64, '0');
+            final directory = await Directory(
+              p.join(files, 'stale-$i-${key.substring(0, 12)}'),
+            ).create();
+            await File(
+              p.join(directory.path, 'metadata.json'),
+            ).writeAsString(jsonEncode({...staleMetadata, 'cache_key': key}));
+          }
+
+          final gate = holdBody(route);
+          final active = store.ensure(model);
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await active;
+          });
+          await waitForPartial(model.source);
+          await expectLater(
+            store.release(entry.id),
+            throwsA(isA<ModelCacheEntryInUseException>()),
+          );
+          final systemIO = _SystemIO();
+          var scans = 0;
+          final removed = await IOOverrides.runZoned(
+            () => store.prune(),
+            createDirectory: (path) {
+              final directory = systemIO.createDirectory(path);
+              if (!p.equals(p.normalize(p.absolute(path)), files)) {
+                return directory;
+              }
+              return _AfterListDirectory(
+                directory,
+                onStart: () {},
+                onFailure: () {},
+                onComplete: () async {
+                  if (++scans == 2) {
+                    gate.complete();
+                    await active;
+                  }
+                },
+              );
+            },
+          );
+          expect(gate.isCompleted, isTrue);
+          expect(removed, hasLength(500));
+          expect(
+            await File((await active).model.filePath).length(),
+            streamed.length,
+          );
+        },
+      );
+    });
+
     test('prune drops file metadata whose file is gone', () async {
       final a = await open('app.a');
       final entry = await a.ensure(single('/model.gguf'));
@@ -2016,12 +2844,14 @@ class _AfterListDirectory implements Directory {
     required this.onStart,
     required this.onComplete,
     required this.onFailure,
+    this.mapEntity,
   });
 
   final Directory directory;
   final void Function() onStart;
   final Future<void> Function() onComplete;
   final void Function() onFailure;
+  final FileSystemEntity Function(FileSystemEntity)? mapEntity;
 
   @override
   String get path => directory.path;
@@ -2031,6 +2861,8 @@ class _AfterListDirectory implements Directory {
   Future<bool> exists() => directory.exists();
   @override
   Future<String> resolveSymbolicLinks() => directory.resolveSymbolicLinks();
+  @override
+  String resolveSymbolicLinksSync() => directory.resolveSymbolicLinksSync();
   @override
   Stream<FileSystemEntity> list({
     bool recursive = false,
@@ -2042,7 +2874,7 @@ class _AfterListDirectory implements Directory {
         recursive: recursive,
         followLinks: followLinks,
       )) {
-        yield entity;
+        yield mapEntity?.call(entity) ?? entity;
       }
     } on FileSystemException {
       onFailure();

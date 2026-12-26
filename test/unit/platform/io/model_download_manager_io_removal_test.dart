@@ -52,6 +52,291 @@ void main() {
     }
   }
 
+  group('removing abandoned partials', () {
+    late ModelSource source;
+    late Directory directory;
+    late File part;
+    late File sidecar;
+
+    setUp(() {
+      source = ModelSource.url(
+        Uri.parse('http://127.0.0.1:${server.port}/partial.gguf'),
+      );
+      directory = Directory(path.join(root.path, source.cacheDirectoryName));
+      part = File(path.join(directory.path, '${source.fileName}.part'));
+      sidecar = File('${part.path}.json');
+    });
+
+    Future<void> seed({String? key, bool validatorOnly = false}) async {
+      await directory.create(recursive: true);
+      await part.writeAsBytes([1, 2, 3]);
+      await sidecar.writeAsString(
+        jsonEncode({
+          if (!validatorOnly) 'cache_key': key ?? source.cacheKey,
+          if (!validatorOnly) 'file_name': source.fileName,
+          'etag': '"fixture"',
+        }),
+      );
+    }
+
+    test('removes an exact owner with an orphaned sidecar name', () async {
+      await seed();
+      await sidecar.rename(
+        path.join(
+          directory.path,
+          '${source.fileName}.0123456789abcdef.part.json',
+        ),
+      );
+      expect(await manager.removePartialDownload(source.cacheKey), isTrue);
+      expect(await directory.exists(), isFalse);
+      expect(await manager.removePartialDownload(source.cacheKey), isFalse);
+    });
+
+    test(
+      'ordinary remove does not match a legacy partial by key prefix',
+      () async {
+        final completed = await manager.ensureModel(source);
+        final legacy = await Directory(
+          path.join(root.path, 'legacy-${source.cacheKey.substring(0, 12)}'),
+        ).create();
+        final legacyPart = await File(
+          path.join(legacy.path, 'legacy.gguf.part'),
+        ).writeAsBytes([1, 2, 3]);
+
+        await manager.remove(source.cacheKey);
+        expect(await File(completed.filePath).exists(), isFalse);
+        expect(await legacyPart.readAsBytes(), [1, 2, 3]);
+      },
+    );
+
+    test('ordinary prune keeps a partial alongside stale metadata', () async {
+      final completed = await manager.ensureModel(source);
+      await File(completed.filePath).delete();
+      await seed(validatorOnly: true);
+
+      expect(await manager.prune(), isEmpty);
+      expect(await part.exists(), isTrue);
+      expect(await manager.removePartialDownload(source.cacheKey), isTrue);
+      expect(await directory.exists(), isFalse);
+    });
+
+    test(
+      'ordinary prune rechecks for a partial under the entry lock',
+      () async {
+        final completed = await manager.ensureModel(source);
+        await File(completed.filePath).delete();
+        final original = modelCacheEntryLocker;
+        addTearDown(() => modelCacheEntryLocker = original);
+        modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async {
+          final lock = await original(
+            lockPath,
+            throwIfCancelled: throwIfCancelled,
+          );
+          if (path.basename(lockPath) == '${source.cacheDirectoryName}.lock') {
+            await seed();
+          }
+          return lock;
+        };
+
+        expect(await manager.prune(), isEmpty);
+        expect(await part.exists(), isTrue);
+        expect(await sidecar.exists(), isTrue);
+      },
+    );
+
+    test(
+      'accepts an orphaned short sidecar temp beside an owned partial',
+      () async {
+        await seed();
+        await File(
+          path.join(directory.path, '.part-metadata-0123456789abcdef.tmp'),
+        ).writeAsString('{');
+
+        expect(await manager.removePartialDownload(source.cacheKey), isTrue);
+        expect(await directory.exists(), isFalse);
+      },
+    );
+
+    for (final kind in [
+      'legacy',
+      'wrong key',
+      'conflicting metadata',
+      'malformed metadata',
+      'malformed sidecar',
+      'completed file',
+      'unexpected file',
+      'unrelated sidecar-shaped temp file',
+      'nested directory',
+      'link',
+      'transient directory',
+    ]) {
+      test(
+        'keeps $kind',
+        () async {
+          if (kind == 'conflicting metadata') {
+            final completed = await manager.ensureModel(source);
+            await File(completed.filePath).delete();
+            final metadata = File(path.join(directory.path, 'metadata.json'));
+            final json =
+                jsonDecode(await metadata.readAsString())
+                    as Map<String, Object?>;
+            json['cache_key'] =
+                '${source.cacheKey.substring(0, 63)}'
+                '${source.cacheKey.endsWith('0') ? '1' : '0'}';
+            await metadata.writeAsString(jsonEncode(json));
+          }
+          await seed(
+            validatorOnly: kind == 'legacy',
+            key: kind == 'wrong key'
+                ? '${source.cacheKey.substring(0, 63)}'
+                      '${source.cacheKey.endsWith('0') ? '1' : '0'}'
+                : null,
+          );
+          switch (kind) {
+            case 'malformed metadata':
+              await File(
+                path.join(directory.path, 'metadata.json'),
+              ).writeAsString('{');
+            case 'malformed sidecar':
+              await sidecar.writeAsString('{');
+            case 'completed file':
+              await File(
+                path.join(directory.path, source.fileName),
+              ).writeAsBytes([7]);
+            case 'unexpected file':
+              await File(
+                path.join(directory.path, 'notes.txt'),
+              ).writeAsString('keep');
+            case 'unrelated sidecar-shaped temp file':
+              await File(
+                path.join(
+                  directory.path,
+                  '${source.fileName}.0123456789abcdef.part.json.0123456789abcdef.tmp',
+                ),
+              ).writeAsString('keep');
+            case 'nested directory':
+              await Directory(path.join(directory.path, 'nested')).create();
+            case 'link':
+              await Link(path.join(directory.path, 'link')).create(part.path);
+            case 'transient directory':
+              directory = await directory.rename(
+                '${directory.path}-nocache-123',
+              );
+          }
+          expect(await manager.removePartialDownload(source.cacheKey), isFalse);
+          expect(await directory.exists(), isTrue);
+        },
+        skip: kind == 'link' && Platform.isWindows
+            ? 'Symbolic links need privileges'
+            : false,
+      );
+    }
+
+    test('age compares every file rather than the directory mtime', () async {
+      await seed();
+      const age = Duration(days: 1);
+      final old = DateTime.now().subtract(const Duration(days: 2));
+      await sidecar.setLastModified(old);
+      expect(
+        await manager.removePartialDownload(source.cacheKey, maxAge: age),
+        isFalse,
+      );
+      await part.setLastModified(old);
+      expect(
+        await manager.removePartialDownload(source.cacheKey, maxAge: age),
+        isTrue,
+      );
+    });
+
+    for (final finishDownload in [false, true]) {
+      test(
+        'rechecks ${finishDownload ? 'completion' : 'age'} under the entry lock',
+        () async {
+          await seed();
+          const age = Duration(days: 1);
+          final old = DateTime.now().subtract(const Duration(days: 2));
+          await part.setLastModified(old);
+          await sidecar.setLastModified(old);
+          final original = modelCacheEntryLocker;
+          addTearDown(() => modelCacheEntryLocker = original);
+          modelCacheEntryLocker =
+              (lockPath, {required throwIfCancelled}) async {
+                final lock = await original(
+                  lockPath,
+                  throwIfCancelled: throwIfCancelled,
+                );
+                if (path.basename(lockPath) ==
+                    '${source.cacheDirectoryName}.lock') {
+                  if (finishDownload) {
+                    await File(
+                      path.join(directory.path, source.fileName),
+                    ).writeAsBytes([7]);
+                  } else {
+                    await part.setLastModified(DateTime.now());
+                  }
+                }
+                return lock;
+              };
+
+          expect(
+            await manager.removePartialDownload(source.cacheKey, maxAge: age),
+            isFalse,
+          );
+          expect(await part.exists(), isTrue);
+        },
+      );
+    }
+
+    test(
+      'lockless removal keeps a partial and names the missing lock',
+      () async {
+        await manager.ensureModel(source);
+        await seed();
+        final original = modelCacheEntryLocker;
+        modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async =>
+            null;
+        addTearDown(() => modelCacheEntryLocker = original);
+        final unavailable = throwsA(
+          isA<ModelCacheEntryInUseException>().having(
+            (error) => error.message,
+            'message',
+            contains('cross-process lock'),
+          ),
+        );
+
+        await expectLater(manager.remove(source.cacheKey), unavailable);
+        await expectLater(manager.clear(), unavailable);
+        expect(await part.exists(), isTrue);
+        await part.delete();
+        await sidecar.delete();
+        await manager.remove(source.cacheKey);
+        expect(await directory.exists(), isFalse);
+      },
+    );
+
+    test(
+      'Windows keeps the sidecar when an open partial cannot be deleted',
+      () async {
+        await seed();
+        final handle = await part.open(mode: FileMode.append);
+        try {
+          final inUse = throwsA(isA<ModelCacheEntryInUseException>());
+          await expectLater(
+            manager.removePartialDownload(source.cacheKey),
+            inUse,
+          );
+          await expectLater(manager.clear(), inUse);
+          expect(await part.exists(), isTrue);
+          expect(await sidecar.exists(), isTrue);
+          expect(await manager.prune(maxAge: Duration.zero), isEmpty);
+        } finally {
+          await handle.close();
+        }
+      },
+      testOn: 'windows',
+    );
+  });
+
   test('clears in several processes and this one report no entry in use, '
       'since each takes the removal lock until it finishes deleting', () async {
     for (var round = 0; round < 3; round += 1) {
@@ -333,6 +618,116 @@ void main() {
     expect(removed, hasLength(1));
     expect(await manager.list(), hasLength(2));
   });
+
+  test('ordinary remove tries later directories after a refusal', () async {
+    ModelSource source(String name) => ModelSource.huggingFace(
+      repoId: 'fixtures/models',
+      filePath: 'model.gguf',
+      fileName: name,
+    ).withResolvedUri(Uri.parse('http://127.0.0.1:${server.port}/model.gguf'));
+    final first = await manager.ensureModel(source('one.gguf'));
+    final second = await manager.ensureModel(source('two.gguf'));
+    expect(first.cacheKey, second.cacheKey);
+    final paths = <String>[
+      for (final entry in [first, second])
+        await File(entry.filePath).parent.resolveSymbolicLinks(),
+    ];
+    final overrides = _SystemIO();
+    final visited = <String>[];
+
+    await expectLater(
+      IOOverrides.runZoned(
+        () => manager.remove(first.cacheKey),
+        createDirectory: (candidate) {
+          final directory = overrides.createDirectory(candidate);
+          if (!paths.any(
+            (directoryPath) => path.equals(candidate, directoryPath),
+          )) {
+            return directory;
+          }
+          return _BeforeListDirectory(directory, () async {
+            visited.add(candidate);
+            if (visited.length == 1) {
+              throw FileSystemException('delete refused', candidate);
+            }
+          });
+        },
+      ),
+      throwsA(
+        isA<FileSystemException>().having(
+          (error) => error.message,
+          'message',
+          'delete refused',
+        ),
+      ),
+    );
+    expect(visited, hasLength(2));
+    expect(await Directory(visited.first).exists(), isTrue);
+    expect(await Directory(visited.last).exists(), isFalse);
+  });
+
+  test(
+    'ordinary remove tolerates a directory vanishing before deletion',
+    () async {
+      await populate(1);
+      final entry = (await manager.list()).single;
+      final directoryPath = await File(
+        entry.filePath,
+      ).parent.resolveSymbolicLinks();
+      final overrides = _SystemIO();
+      var vanished = false;
+      await IOOverrides.runZoned(
+        () => manager.remove(entry.cacheKey),
+        createDirectory: (candidate) {
+          final directory = overrides.createDirectory(candidate);
+          if (!path.equals(candidate, directoryPath)) return directory;
+          return _BeforeListDirectory(directory, () async {
+            await directory.delete(recursive: true);
+            vanished = true;
+          });
+        },
+      );
+      expect(vanished, isTrue);
+      expect(await Directory(directoryPath).exists(), isFalse);
+    },
+  );
+}
+
+final class _SystemIO extends IOOverrides {}
+
+final class _BeforeListDirectory implements Directory {
+  _BeforeListDirectory(this.directory, this.beforeList);
+
+  final Directory directory;
+  final Future<void> Function() beforeList;
+
+  @override
+  String get path => directory.path;
+
+  @override
+  Directory get parent => directory.parent;
+
+  @override
+  Future<String> resolveSymbolicLinks() => directory.resolveSymbolicLinks();
+
+  @override
+  String resolveSymbolicLinksSync() => directory.resolveSymbolicLinksSync();
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      directory.delete(recursive: recursive);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) async* {
+    await beforeList();
+    yield* directory.list(recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final Matcher _accessDenied = isA<FileSystemException>().having(
