@@ -830,9 +830,28 @@ jobs:
         run: git ls-files -z -- '*.md' ':(exclude)test/**' | xargs -0 -r rm --
 
       - name: Run Markdown-free suites with deleted Markdown
+        shell: bash
         env:
           LLAMADART_TEST_MODELS_DIR: ${{ github.workspace }}/.dart_tool/test_models
-        run: dart test -p vm -j 1 --exclude-tags local-only ${{ steps.shard.outputs.files }}
+        run: |
+          # A fresh object database also hides the deleted content from Git.
+          snapshot="$(mktemp -d "$RUNNER_TEMP/markdown-free-git.XXXXXX")"
+          git init --quiet --template= "$snapshot"
+          snapshot_git=(git --git-dir="$snapshot/.git" --work-tree="$PWD")
+          {
+            git ls-files -z -- ':!*.md'
+            git ls-files -z -- 'test/*.md'
+          } | "${snapshot_git[@]}" --literal-pathspecs add --force --pathspec-from-file=- --pathspec-file-nul
+          tree=$("${snapshot_git[@]}" write-tree)
+          identity='Markdown-Free Tests <markdown-free@example.invalid> 0 +0000'
+          commit=$(printf 'tree %s\nauthor %s\ncommitter %s\n\nMarkdown-free snapshot\n' \
+            "$tree" "$identity" "$identity" | "${snapshot_git[@]}" hash-object -t commit -w --stdin)
+          "${snapshot_git[@]}" update-ref --no-deref HEAD "$commit"
+
+          mv .git "$snapshot/original"
+          trap 'mv .git "$snapshot/.git"; mv "$snapshot/original" .git' EXIT
+          mv "$snapshot/.git" .git
+          dart test -p vm -j 1 --exclude-tags local-only ${{ steps.shard.outputs.files }}
 
       - name: Check the LiteRT-LM cache canary
         if: ${{ !cancelled() && steps.litert_canary_seed.outcome == 'success' }}
