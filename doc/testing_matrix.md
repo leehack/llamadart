@@ -1939,11 +1939,12 @@ pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### ESRGAN image upscaling
 
-The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal. It
-compares tiled and untiled output with the matching `sd-cli`, checks progress
-and cancellation followed by reuse, refuses a swapped model, and calls C
-exit with an active native upscale. See [Image upscaling](image_upscaling.md)
-for the model, fixture preparation, and measurements.
+The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, and
+Linux x64 CPU. It compares tiled and untiled output with the matching
+`sd-cli`, checks progress and cancellation followed by reuse, and calls C
+exit with an active native upscale. The macOS run also checks reload and
+refuses a swapped model. See [Image upscaling](image_upscaling.md) for the
+models, fixture preparation, and measurements.
 
 ### Bounded ControlNet
 

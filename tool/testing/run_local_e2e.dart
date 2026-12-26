@@ -2164,7 +2164,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-upscaling',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify macOS arm64 ESRGAN upscaling on CPU and Metal against sd-cli.',
+          'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
+          'Metal or Linux x64 CPU.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2185,6 +2186,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'LLAMADART_UPSCALE_BACKEND': context.backend,
             'LLAMADART_UPSCALE_CLI':
                 ?context.environment['LLAMADART_UPSCALE_CLI'],
+            'LLAMADART_UPSCALE_LARGE_MODEL':
+                ?context.environment['LLAMADART_UPSCALE_LARGE_MODEL'],
             'LLAMADART_UPSCALE_MOSR':
                 ?context.environment['LLAMADART_UPSCALE_MOSR'],
             'LLAMADART_UPSCALE_TRUNCATED':
@@ -2196,7 +2199,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-upscaling',
           },
           inheritStdio: true,
-          description: 'ESRGAN CPU and Metal parity, cancellation and exit',
+          description: 'ESRGAN parity, cancellation and exit',
         ),
       ],
     ),

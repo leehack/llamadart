@@ -1,10 +1,12 @@
 # ESRGAN image upscaling qualification
 
-The Preview API admits ESRGAN on macOS arm64 CPU and Metal. It requires
-the five guarded upscaler exports and a bundled stable-diffusion-native
-release of v0.5.0-2 or later. Linux x64 CPU remains refused after missing
-the 6-block tile-time bound below. MoSR, Web, mobile, Windows and other
-accelerators remain outside the qualified scope.
+The Preview API admits ESRGAN on macOS arm64 CPU and Metal, and Linux x64
+CPU. It requires the five guarded upscaler exports and a bundled
+stable-diffusion-native release of v0.5.0-2 or later. Null
+`ImageUpscalerParams.tileSize` selects the host maximum of 128 pixels on
+macOS arm64 or 96 on Linux x64. An explicit value above the host maximum
+within 16–128 produces a `LlamaUnsupportedException`. MoSR, Web, mobile,
+Windows, Linux arm64 and other accelerators remain outside the qualified scope.
 
 ## Runtime and model
 
@@ -87,9 +89,21 @@ TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
   --scenario image-upscaling --model-path "$upscale_model"
 ```
 
-The default runs both backends sequentially and saves RGB PNGs and JSON
-receipts under `build/image-upscaling`. The single-device selections
+The macOS default runs both backends sequentially and saves RGB PNGs and
+JSON receipts under `build/image-upscaling`. The single-device selections
 `--backend cpu` and `--backend metal` omit the cross-device comparison.
+
+On real Linux x64 hardware use the published Linux x64 CPU archive from
+v0.5.0-4. Build the CLI from the corresponding owner and upstream commits
+listed in the Linux measurements. Use `ldd` to verify the CLI resolves
+the published `libstable-diffusion.so`. Set
+`llamadart_stable_diffusion_backends: [cpu]` under
+`hooks.user_defines.llamadart` in `example/basic_app/pubspec.yaml` to select
+the CPU archive for Dart. The default Linux scenario runs only CPU and
+uses the platform tile limit for the tiled checks. For an additional
+23-block run, set `LLAMADART_UPSCALE_LARGE_MODEL=1` and
+`LLAMADART_UPSCALE_OUTPUT` to a separate directory. It reports tile and exit
+timing for that checkpoint.
 
 ## Acceptance criteria
 
@@ -98,8 +112,8 @@ receipts under `build/image-upscaling`. The single-device selections
 | 64×64 untiled and 160×120 tiled input, 4× ESRGAN | RGB bytes match same-device CLI output exactly |
 | Metal against CPU | RGB mean absolute error ≤ 1.0 |
 | Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
-| Largest supported 128×128 tile, 6-block checkpoint, one thread | Cold and warm untiled runs each under 10 seconds |
-| 160×120 at tile size 64 | Monotonic 0/6 through 6/6 |
+| Largest supported tile, 6-block checkpoint, one thread | Cold and warm untiled runs each under 10 seconds |
+| 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS and 0/4 through 4/4 at 96 pixels on Linux |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
 | Replacement and corruption | Swapped MoSR output refused, malformed model and lazy payload failures typed |
@@ -138,7 +152,13 @@ bytes, and synthetic diffusion and MoSR gps weights all produced typed
 failures. The tracked handle count returned to its initial value after
 disposal. Both active-upscale subprocesses exited with code 0.
 
-### Linux x64 CPU candidate
+The macOS default was also checked on the v0.5.0-4 published library against
+the pre-change checkout at `1aca837ccb811fc44941ec3bc1b6185957d688d0`.
+Both default paths progressed through two tiles on a 160×120 input. On
+each of CPU and Metal, the 640×480 RGB bytes were identical between the
+pre-change and 96-pixel Linux candidate trees.
+
+### Linux x64 CPU 128-pixel candidate
 
 Measured on Ubuntu 24.04 on an 8-vCPU Compute Engine C4 VM with an Intel
 Xeon Platinum 8581C. The candidate enabled Linux x64 CPU only. The Dart
@@ -152,6 +172,8 @@ The CLI SHA-256 was
 `8dd04c15743979332e1cd32661ebb2d96f17bccbafbe922b205ff5f0e2936070`.
 The qualification checkout set `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` to select the CPU archive.
+The run used base commit `28b33e08eea321870e7598175a407be18159f1c6`
+with a temporary admission patch, tree `c44aaa8d36a1e8a6fb4411ed676f1fe9e602ff98`.
 
 | Check | 6-block | 23-block |
 | --- | ---: | ---: |
@@ -170,7 +192,29 @@ checkpoint, and returned typed errors for malformed or corrupt fixtures.
 Both exit probes returned code 0 while running with 64-pixel tiles.
 
 The 6-block result exceeded the 10-second bound on both runs, so Linux x64
-CPU stays refused. The cancellation guidance for larger checkpoints still applies.
+CPU does not admit 128-pixel tiles.
+
+### Linux x64 CPU 96-pixel limit
+
+The 96-pixel run used the same C4 machine type, CPU model, published
+library and reference CLI. It was measured on base commit
+`1aca837ccb811fc44941ec3bc1b6185957d688d0` with the qualification patch,
+tree `8c6959e02c9c19712330f57b8699ae90adf01d3b`.
+
+| Check | 6-block | 23-block |
+| --- | ---: | ---: |
+| 96×96 untiled, cold / warm, one thread | 3.979 s / 4.311 s | 12.127 s / 12.265 s |
+| Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.04129 / 8 | 0.22999 / 6 |
+| Largest measured seam-to-interior gradient ratio | 1.13676× | 1.02171× |
+| C exit during the second 96×96 tile, one thread | 0.024 s | 0.027 s |
+
+Both checkpoints emitted every progress value from 0/4 through 4/4,
+cancelled and reused the engine with identical output, and exited with
+code 0 from the active-tile probe. The 6-block run with all engine
+defaults used CPU, followed the same tile plan and produced the same
+RGB bytes. Reload, replaced-model refusal and corrupt-payload handling
+use the earlier Linux evidence.
 
 ### Cancellation latency
 
@@ -179,9 +223,11 @@ audit measured the 23-block `RealESRGAN_x4plus.pth` at 18.6 s on one CPU
 thread, 9.8 s on two threads, 5.1 s on four threads, and 2.5 s with the
 runtime default for one 128×128 tile. Cancellation and disposal can wait
 for that tile. Use a smaller tile with large models on few CPU threads when
-latency matters. The active C-exit measurements above use the 6-block
+latency matters. The macOS active C-exit measurements above use the 6-block
 checkpoint. A 23-block tile on one thread can outlast the native 15-second
-exit wait.
+teardown wait. The Linux wrapper retains its statics through C exit and
+runs no automatic wait or free. Cancellation and disposal still wait for
+the active tile.
 
 The 23-block checkpoint is from the
 [Real-ESRGAN v0.1.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.1.0).
@@ -194,7 +240,8 @@ The optional memory check reserves 256 MiB for runtime and allocator
 overhead, three times the largest observed file size for mapped weights,
 copies and transient residency, and 32 KiB per input tile pixel for
 intermediates. The tile term reserves 512 MiB at the 128×128 limit. It
-rounds up the working-set needs observed in the one-tile CPU runs. The
+reserves 288 MiB at the Linux x64 96×96 limit. The estimates round up the
+working-set needs observed in the one-tile CPU runs. The
 request check adds 24 bytes per final output pixel, equivalent to two
 float32 RGB buffers, to allow for native accumulation, staging and result
 transfer. Metal on unified memory uses the lower of host RAM and the
