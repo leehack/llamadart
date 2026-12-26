@@ -7,7 +7,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart_chat_example/models/chat_settings.dart';
+import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
+import 'package:llamadart_chat_example/services/model_service_base.dart';
 import 'package:llamadart_chat_example/services/model_service_io.dart';
 import 'package:path/path.dart' as p;
 
@@ -193,6 +195,43 @@ void main() {
       expect(provider.isLoaded, isTrue);
     },
   );
+  test('an abandoned app-local check frees the previous engine', () async {
+    final directory = await Directory.systemTemp.createTemp();
+    addTearDown(() => directory.delete(recursive: true));
+    final catalog = DownloadableModel.defaultModels.firstWhere(
+      (model) => model.modelSource is RemoteModelAssetSource,
+    );
+    final gate = _Gate();
+    final service = _LifecycleChatService();
+    final provider = ChatProvider(
+      chatService: service,
+      settingsService: MockSettingsService(),
+      modelService: _LifecycleModelService(
+        null,
+        modelsDirectory: directory.path,
+        appLocalCheck: gate,
+      ),
+      initialSettings: const ChatSettings(modelPath: 'original.gguf'),
+    );
+    addTearDown(() async {
+      provider.dispose();
+      await service.disposed.future;
+    });
+    expect(await provider.loadModel(), ModelLoadResult.loaded);
+    provider.updateModelPath(p.join(directory.path, catalog.filename));
+    final checking = provider.loadModel();
+    try {
+      await gate.entered.future.timeout(const Duration(seconds: 5));
+      provider.updateModelPath('unrequested.gguf');
+    } finally {
+      gate.finish.complete();
+    }
+
+    expect(await checking, ModelLoadResult.skipped);
+    expect(provider.isInitializing, isFalse);
+    expect(provider.isLoaded, isFalse);
+    expect(service.activeModel, isNull);
+  });
 }
 
 class _Gate {
@@ -207,10 +246,33 @@ class _Gate {
 }
 
 class _LifecycleModelService extends ModelServiceIO {
-  _LifecycleModelService(this.gate);
+  _LifecycleModelService(this.gate, {this.modelsDirectory, this.appLocalCheck});
 
   final _Gate? gate;
+  final String? modelsDirectory;
+  final _Gate? appLocalCheck;
   int verificationCalls = 0;
+
+  @override
+  Future<String> getModelsDirectory() async =>
+      modelsDirectory ?? await super.getModelsDirectory();
+
+  @override
+  Future<ModelProfileCacheState> getModelCacheState(
+    DownloadableModel model,
+  ) async {
+    if (appLocalCheck case final check?) {
+      await check.holdOnce();
+      return ModelProfileCacheState(
+        model: ModelAssetCacheState(
+          role: ModelAssetRole.model,
+          label: model.name,
+          isAvailable: true,
+        ),
+      );
+    }
+    return super.getModelCacheState(model);
+  }
 
   @override
   Future<void> verifySharedPinnedAssets({

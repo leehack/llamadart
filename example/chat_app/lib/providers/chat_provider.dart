@@ -37,7 +37,7 @@ class _ModelLoadRequest {
 
   ChatSettings settings;
   final cancellation = CancelToken();
-  bool verifying = true;
+  bool verifying = false;
   bool unloadQueued = false;
 
   bool matches(ChatSettings other) =>
@@ -1445,8 +1445,10 @@ class ChatProvider extends ChangeNotifier {
       if (!ownsLoad()) return ModelLoadResult.skipped;
       await _cancelAndAwaitActiveTextToSpeech();
       if (!ownsLoad()) return ModelLoadResult.skipped;
+      request.verifying = !kIsWeb && !_enableWebModelPrefetch;
       await _preflightManagedCatalogModel();
       if (!ownsLoad()) return ModelLoadResult.skipped;
+      request.verifying = false;
 
       await LlamaLogging.configure(
         level: _settings.logLevel,
@@ -1518,6 +1520,7 @@ class ChatProvider extends ChangeNotifier {
       final loadSettings = request.settings = _settings;
       if (_modelService
           case final model_service.SharedPinnedModelVerifier verifier) {
+        request.verifying = true;
         await verifier.verifySharedPinnedAssets(
           modelPath: loadSettings.modelPath?.trim(),
           projectorPath: loadSettings.mmprojPath?.trim(),
@@ -1684,13 +1687,25 @@ class ChatProvider extends ChangeNotifier {
       _resetRuntimeCapabilities();
       return ModelLoadResult.failed;
     } finally {
+      var cleanupFailed = false;
       try {
-        if (initializingEngine &&
-            !_isDisposed &&
+        if (!_isDisposed &&
             !ownsLoad() &&
-            !request.unloadQueued) {
-          await _chatService.unloadModel();
+            !request.unloadQueued &&
+            (initializingEngine ||
+                (identical(_modelLoad, request) &&
+                    _chatService.engine.isReady))) {
+          final work = engineWork ??= _queueEngineWork();
+          await work.ready;
+          if (!_isDisposed &&
+              !request.unloadQueued &&
+              (initializingEngine || identical(_modelLoad, request))) {
+            await _chatService.unloadModel();
+          }
         }
+      } catch (_) {
+        cleanupFailed = true;
+        _logDart(LlamaLogLevel.warn, 'Could not unload an obsolete model.');
       } finally {
         engineWork?.done.complete();
         if (identical(_modelLoad, request)) {
@@ -1700,10 +1715,14 @@ class ChatProvider extends ChangeNotifier {
             if (request.cancellation.isCancelled ||
                 (request.verifying && !request.matches(_settings))) {
               _loadingProgress = 0.0;
-              _clearLoadedRuntimeState(
-                activeBackend: 'Unloaded',
-                contextLimit: 0,
-              );
+              if (cleanupFailed && _chatService.engine.isReady) {
+                _isLoaded = true;
+              } else {
+                _clearLoadedRuntimeState(
+                  activeBackend: 'Unloaded',
+                  contextLimit: 0,
+                );
+              }
             }
             notifyListeners();
           }
