@@ -1565,10 +1565,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
 
     provider.updateMmprojPath(mmprojPath);
     if (provider.isLoaded) {
-      await provider.loadConfiguredMmproj();
-      if (provider.sharedModelIntegrityError case final message?) {
-        await _showSharedIntegrityError(message);
-      }
+      await _loadConfiguredMmproj(provider);
       return;
     }
 
@@ -1604,6 +1601,13 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Failed to load model: ${provider.error}')),
     );
+  }
+
+  Future<void> _loadConfiguredMmproj(ChatProvider provider) async {
+    await provider.loadConfiguredMmproj();
+    if (provider.sharedModelIntegrityError case final message?) {
+      await _showSharedIntegrityError(message);
+    }
   }
 
   Future<void> _showSharedIntegrityError(String message) async {
@@ -2381,7 +2385,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                               onPressed: provider.isInitializing
                                   ? null
                                   : () => unawaited(
-                                      provider.loadConfiguredMmproj(),
+                                      _loadConfiguredMmproj(provider),
                                     ),
                               icon: const Icon(Icons.visibility_rounded),
                               label: const Text('Load mmproj'),

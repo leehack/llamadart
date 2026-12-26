@@ -1145,6 +1145,55 @@ void main() {
     }, skip: kIsWeb);
 
     testWidgets(
+      'manual Load mmproj shows its shared integrity error and refreshes the card',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final model = _remoteVisionModel();
+        final main = p.absolute(p.join('shared', model.filename));
+        final projector = p.absolute(p.join('shared', model.mmprojFilename!));
+        const message =
+            'The shared projector failed its recorded SHA-256 check.';
+        final service = _HoldingModelService(
+          downloadedFiles: {model.filename},
+          sharedPath: main,
+          sharedProjectorPath: projector,
+          verificationError: SharedModelIntegrityException(message),
+          verificationOnlyForProjector: true,
+        );
+        final engine = MockLlamaEngine();
+        final provider = ChatProvider(
+          chatService: MockChatService(engine: engine),
+          settingsService: MockSettingsService(),
+          modelService: service,
+          initialSettings: ChatSettings(modelPath: main),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadModel();
+        provider.updateMmprojPath(projector);
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+          showModelLibraryInitially: false,
+        );
+        await _tapVisible(tester, find.text('Model parameters'));
+        await tester.pumpAndSettle();
+        final cacheReads = service.cacheReads;
+        await _tapVisible(tester, find.text('Load mmproj'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(engine.loadMultimodalProjectorCalls, 0);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(find.text(message), findsOneWidget);
+        expect(service.downloadedFiles, isEmpty);
+        expect(service.cacheReads, greaterThan(cacheReads));
+      },
+      skip: kIsWeb,
+    );
+
+    testWidgets(
       'remove all requests both copies and refreshes after one model fails',
       (tester) async {
         SharedPreferences.setMockInitialValues({});
@@ -1641,6 +1690,7 @@ class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
     this.deleteError,
     this.deleteErrorFor,
     this.verificationError,
+    this.verificationOnlyForProjector = false,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1658,6 +1708,8 @@ class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
   final Object? deleteError;
   final String? deleteErrorFor;
   final SharedModelIntegrityException? verificationError;
+  final bool verificationOnlyForProjector;
+  int cacheReads = 0;
   final List<String> allCopyDeletes = [];
 
   int downloadCalls = 0;
@@ -1678,7 +1730,9 @@ class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
   Future<void> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
+    CancelToken? cancelToken,
   }) async {
+    if (verificationOnlyForProjector && projectorPath == null) return;
     if (verificationError case final error?) {
       downloadedFiles.clear();
       throw error;
@@ -1696,6 +1750,7 @@ class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
   Future<ModelProfileCacheState> getModelCacheState(
     DownloadableModel model,
   ) async {
+    cacheReads++;
     final mmprojSource = model.multimodalProjectorSource;
     final hasModel = _isAssetAvailable(model, model.modelSource);
     return ModelProfileCacheState(

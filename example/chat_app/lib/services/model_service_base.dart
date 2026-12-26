@@ -341,6 +341,7 @@ abstract interface class SharedPinnedModelVerifier {
   Future<void> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
+    CancelToken? cancelToken,
   });
 }
 
