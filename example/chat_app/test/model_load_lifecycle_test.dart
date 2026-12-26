@@ -275,13 +275,14 @@ class _LifecycleModelService extends ModelServiceIO {
   }
 
   @override
-  Future<void> verifySharedPinnedAssets({
+  Future<String?> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
     CancelToken? cancelToken,
   }) async {
     verificationCalls++;
     await gate?.holdOnce();
+    return null;
   }
 }
 
@@ -315,6 +316,7 @@ class _LifecycleChatService extends MockChatService {
   Future<void> init(
     ChatSettings settings, {
     void Function(double progress)? onProgress,
+    String? liteRtLmCacheDir,
     bool eagerLoadMultimodalProjector = true,
     bool eagerWarmUpLiteRtLmRuntime = true,
   }) => _native(() async {
@@ -323,6 +325,7 @@ class _LifecycleChatService extends MockChatService {
     await super.init(
       settings,
       onProgress: onProgress,
+      liteRtLmCacheDir: liteRtLmCacheDir,
       eagerLoadMultimodalProjector: eagerLoadMultimodalProjector,
       eagerWarmUpLiteRtLmRuntime: eagerWarmUpLiteRtLmRuntime,
     );

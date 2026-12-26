@@ -95,6 +95,11 @@ be created, written or locked, so an app can fall back to its own cache.
   another app references them or they are downloading elsewhere. `prune`
   preserves referenced files and partials. It also drops stale cache metadata
   when the file and partial are both gone.
+- **LiteRT-LM runtime caches.** Set `LiteRtLmModelParams.cacheDir` to an
+  app-specific cache directory when loading a shared `.litertlm` file.
+  LiteRT-LM can otherwise write compiled files beside the model. The Flutter
+  chat example shares its pinned Gemma 4 E2B LiteRT-LM bundle on Linux and
+  Windows and keeps those compiled files in its own cache.
 - **Abandoned partials.** `release`, `remove` and `clear` free unreferenced
   partials whose cache key is recorded, once the cache entry lock is
   available. `prune(maxAge: ...)` also frees them when every file in the
