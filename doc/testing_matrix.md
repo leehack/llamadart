@@ -1933,8 +1933,9 @@ runtimes refuse directories that require the fp16 fallback.
 ### Bounded image editing
 
 `image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
-CPU and Metal. It checks RGB inputs, binary masks, strength, cancellation,
-reuse and reload. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
+CPU and Metal or Linux x64 CPU. It checks RGB inputs, binary masks,
+strength, cancellation, reuse and reload, and calls C exit during a masked
+edit on Linux. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
 pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### ESRGAN image upscaling

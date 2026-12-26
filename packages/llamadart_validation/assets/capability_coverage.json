@@ -1088,7 +1088,7 @@
       "exemption": {
         "id": "bounded-image-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1221",
-        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal. A versioned validation-pack profile and other model families and platforms remain open in #1221."
+        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal and Linux x64 CPU. A versioned validation-pack profile and other model families and platforms remain open in #1221."
       }
     },
     {
