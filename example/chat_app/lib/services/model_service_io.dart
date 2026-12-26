@@ -311,9 +311,9 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
 
       final textOnly = llama.LlamaModel(sharedModel.source);
       final modelPath = _sharedFilePath(store.directory, sharedModel.source);
-      final baseBefore = projector == null && modelPin != null
-          ? await _sharedFileStat(modelPath)
-          : null;
+      final baseBefore = modelPin == null
+          ? null
+          : await _sharedFileStat(modelPath);
       final base = await _ensureShared(
         store,
         textOnly,

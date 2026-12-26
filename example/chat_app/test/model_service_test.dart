@@ -37,6 +37,8 @@ void main() {
   late int chunkedModelResponsesRemaining;
   late Future<void>? modelGetGate;
   late Completer<void>? modelGetStarted;
+  late Future<void>? projectorGetGate;
+  late Completer<void>? projectorGetStarted;
   late Future<void>? modelBodyGate;
   late Future<void>? projectorBodyGate;
   late List<String?> projectorRangeHeaders;
@@ -59,6 +61,8 @@ void main() {
     chunkedModelResponsesRemaining = 0;
     modelGetGate = null;
     modelGetStarted = null;
+    projectorGetGate = null;
+    projectorGetStarted = null;
     modelBodyGate = null;
     projectorBodyGate = null;
     projectorRangeHeaders = [];
@@ -94,6 +98,9 @@ void main() {
             await modelGetGate;
           } else {
             projectorRangeHeaders.add(rangeHeader);
+            final started = projectorGetStarted;
+            if (started != null && !started.isCompleted) started.complete();
+            await projectorGetGate;
             if (projectorUnavailable) {
               request.response.statusCode = HttpStatus.notFound;
               await request.response.close();
@@ -1118,6 +1125,44 @@ void main() {
       },
     );
   }
+
+  test(
+    'first model load completes during its own projector download',
+    () async {
+      final model = pinnedPair();
+      enableSharedCatalog(model);
+      final source = model.modelSource as RemoteModelAssetSource;
+      final entry = await (await openStore()).ensure(
+        llama.LlamaModel(llama.ModelSource.parse(source.url)),
+        options: llama.ModelLoadOptions(sha256: source.sha256),
+      );
+      final engine = MockLlamaEngine();
+      final provider = ChatProvider(
+        chatService: MockChatService(engine: engine),
+        settingsService: MockSettingsService(),
+        modelService: service,
+        initialSettings: ChatSettings(modelPath: entry.model.filePath),
+      );
+      addTearDown(provider.dispose);
+      final started = projectorGetStarted = Completer<void>();
+      final gate = Completer<void>();
+      projectorGetGate = gate.future;
+      final transfer = download(model);
+      Future<void>? loading;
+      try {
+        await started.future.timeout(const Duration(seconds: 5));
+        loading = provider.loadModel();
+        await loading.timeout(const Duration(seconds: 2));
+        expect(gate.isCompleted, isFalse);
+        expect(provider.isLoaded, isTrue);
+        expect(engine.lastLoadedModelPath, entry.model.filePath);
+      } finally {
+        gate.complete();
+        expect(await transfer, isNull);
+        await loading;
+      }
+    },
+  );
 
   for (final action in [
     'temperature',
