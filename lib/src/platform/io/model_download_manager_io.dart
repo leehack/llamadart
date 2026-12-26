@@ -736,6 +736,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         parts.add(entity);
       } else if (attemptPartMetadata.hasMatch(name) ||
           partMetadataTemp.hasMatch(name) ||
+          _partMetadataTempName.hasMatch(name) ||
           metadataTemp.hasMatch(name) ||
           importCopy.hasMatch(name)) {
         orphanedFiles.add(entity);
@@ -1784,10 +1785,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
 
       if (partMetadataFile != null) {
-        await _writePartMetadata(partMetadataFile, responsePartMetadata);
+        final savedMetadata = await _writePartMetadata(
+          partMetadataFile,
+          responsePartMetadata,
+        );
         // A restart can rewrite a prefix even when the response has a validator.
         attempt.mayRetainProgress =
             options.resume &&
+            savedMetadata &&
             responsePartMetadata.hasValidator &&
             !rangeIgnored &&
             restartDepth == 0;
@@ -2066,6 +2071,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     String? cacheDirectory,
   }) async {
     final root = await _resolvedRootDirectory(cacheDirectory);
+    (FileSystemException, StackTrace)? denied;
     for (final metadataFile in await _candidateMetadataFiles(
       cacheKey,
       cacheDirectory: root.path,
@@ -2085,25 +2091,32 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (snapshot == null || snapshot.entry.cacheKey != cacheKey) {
         continue;
       }
-      final result = await _removeCacheDirectory(
-        metadataFile.parent,
-        cacheDirectory: root.path,
-        stillRemovable: () async {
-          try {
-            final current = await _readManagedEntry(
-              metadataFile,
-              root,
-              requireFile: false,
-            );
-            return current?.entry.cacheKey == cacheKey;
-          } catch (_) {
-            return false;
-          }
-        },
-      );
-      if (result == _Removal.inUse) {
-        inUse.add(metadataFile.parent.path);
+      try {
+        final result = await _removeCacheDirectory(
+          metadataFile.parent,
+          cacheDirectory: root.path,
+          stillRemovable: () async {
+            try {
+              final current = await _readManagedEntry(
+                metadataFile,
+                root,
+                requireFile: false,
+              );
+              return current?.entry.cacheKey == cacheKey;
+            } catch (_) {
+              return false;
+            }
+          },
+        );
+        if (result == _Removal.inUse) {
+          inUse.add(metadataFile.parent.path);
+        }
+      } on FileSystemException catch (error, stackTrace) {
+        denied ??= (error, stackTrace);
       }
+    }
+    if (denied != null) {
+      Error.throwWithStackTrace(denied.$1, denied.$2);
     }
   }
 
@@ -2191,7 +2204,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       );
       final cutoff = maxAge == null ? null : DateTime.now().subtract(maxAge);
       for (final child in children) {
-        if (!artifact.hasMatch(path.basename(child.path))) {
+        final name = path.basename(child.path);
+        if (!artifact.hasMatch(name) && !_partMetadataTempName.hasMatch(name)) {
           return false;
         }
         if (cutoff != null) {
@@ -2570,20 +2584,42 @@ Future<_PartMetadata?> _readPartMetadata(File file) async {
   }
 }
 
-Future<void> _writePartMetadata(File file, _PartMetadata metadata) async {
+const _partMetadataTempPrefix = '.part-metadata-';
+final _partMetadataTempName = RegExp(
+  '^${RegExp.escape(_partMetadataTempPrefix)}[0-9a-f]{16}\\.tmp\$',
+);
+
+Future<bool> _writePartMetadata(File file, _PartMetadata metadata) async {
   final contents = '${jsonEncode(metadata.toJson())}\n';
   if (metadata.cacheKey == null) {
     if (metadata.hasValidator) {
       await file.writeAsString(contents);
+      return true;
     } else {
       await _deleteIfExists(file);
+      return false;
     }
-    return;
   }
-  final temporary = File('${file.path}.${_newAttemptId()}.tmp');
+  final temporary = File(
+    path.join(
+      file.parent.path,
+      '$_partMetadataTempPrefix${_newAttemptId()}.tmp',
+    ),
+  );
   try {
     await temporary.writeAsString(contents, flush: true);
     await _replaceFile(temporary, file);
+    return true;
+  } on FileSystemException {
+    // Do not write new bytes while an earlier validator can describe them.
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } on PathNotFoundException {
+      // The previous sidecar is already gone.
+    }
+    return false;
   } finally {
     await _deleteIfExists(temporary);
   }

@@ -120,6 +120,43 @@ void main() {
       expect(await directory.exists(), isFalse);
     });
 
+    test(
+      'ordinary prune rechecks for a partial under the entry lock',
+      () async {
+        final completed = await manager.ensureModel(source);
+        await File(completed.filePath).delete();
+        final original = modelCacheEntryLocker;
+        addTearDown(() => modelCacheEntryLocker = original);
+        modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async {
+          final lock = await original(
+            lockPath,
+            throwIfCancelled: throwIfCancelled,
+          );
+          if (path.basename(lockPath) == '${source.cacheDirectoryName}.lock') {
+            await seed();
+          }
+          return lock;
+        };
+
+        expect(await manager.prune(), isEmpty);
+        expect(await part.exists(), isTrue);
+        expect(await sidecar.exists(), isTrue);
+      },
+    );
+
+    test(
+      'accepts an orphaned short sidecar temp beside an owned partial',
+      () async {
+        await seed();
+        await File(
+          path.join(directory.path, '.part-metadata-0123456789abcdef.tmp'),
+        ).writeAsString('{');
+
+        expect(await manager.removePartialDownload(source.cacheKey), isTrue);
+        expect(await directory.exists(), isFalse);
+      },
+    );
+
     for (final kind in [
       'legacy',
       'wrong key',
@@ -138,10 +175,18 @@ void main() {
           if (kind == 'conflicting metadata') {
             final completed = await manager.ensureModel(source);
             await File(completed.filePath).delete();
+            final metadata = File(path.join(directory.path, 'metadata.json'));
+            final json =
+                jsonDecode(await metadata.readAsString())
+                    as Map<String, Object?>;
+            json['cache_key'] =
+                '${source.cacheKey.substring(0, 63)}'
+                '${source.cacheKey.endsWith('0') ? '1' : '0'}';
+            await metadata.writeAsString(jsonEncode(json));
           }
           await seed(
             validatorOnly: kind == 'legacy',
-            key: kind == 'wrong key' || kind == 'conflicting metadata'
+            key: kind == 'wrong key'
                 ? '${source.cacheKey.substring(0, 63)}'
                       '${source.cacheKey.endsWith('0') ? '1' : '0'}'
                 : null,
