@@ -415,36 +415,40 @@ void main() {
   });
 
   test(
-    'the deletion pass hides Markdown blobs and preserves Git fixture reads',
+    'the deletion pass runs its suites without Markdown blobs and restores Git',
     () {
       final workflow =
           loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
       final steps = (workflow['jobs']['markdown-free-tests']['steps'] as List)
           .cast<Map>();
       String run(String name) =>
-          steps.singleWhere((step) => step['name'] == name)['run'] as String;
+          (steps.singleWhere((step) => step['name'] == name)['run'] as String)
+              .replaceAll(r'${{ steps.shard.outputs.files }}', 'suite.dart');
 
-      final checkout = _tree();
-      final temp = _tree();
-      final probe = run(_deletedMarkdownRun).replaceFirst(
-        _freeSuitesCommand,
-        r'''
-test ! -e README.md
-if git show HEAD:README.md || git cat-file -e "$readme_blob"; then
-  echo 'Deleted Markdown remains readable from Git' >&2
-  exit 1
-fi
-test "$(git show HEAD:test/nested/fixture.md)" = fixture
-test "$(git show HEAD:code.txt)" = code
-''',
-      );
-      final result = Process.runSync(
-        'bash',
-        [
-          '-eo',
-          'pipefail',
-          '-c',
-          r'''
+      // A stand-in on PATH, so that the step has to reach its own command.
+      final bin = _tree();
+      final dart = File('${bin.root.path}/dart')
+        ..writeAsStringSync(r'''
+#!/usr/bin/env bash
+test ! -e README.md || exit 90
+git show HEAD:README.md && exit 91
+git cat-file -e "$README_BLOB" && exit 92
+test "$(git show HEAD:test/nested/fixture.md)" = fixture || exit 93
+test "$(git show HEAD:code.txt)" = code || exit 94
+echo "suites ran: $*"
+exit "$SUITE_EXIT"
+''');
+      Process.runSync('chmod', ['+x', dart.path]);
+
+      for (final suiteExit in [0, 7]) {
+        final checkout = _tree();
+        final result = Process.runSync(
+          'bash',
+          [
+            '-eo',
+            'pipefail',
+            '-c',
+            r'''
 git init --quiet
 git fast-import --quiet <<'EOF'
 commit refs/heads/input
@@ -461,20 +465,32 @@ data 4
 code
 EOF
 git reset --hard --quiet refs/heads/input
-readme_blob=$(git rev-parse HEAD:README.md)
+export README_BLOB=$(git rev-parse HEAD:README.md)
 '''
-              '\n${run(_deleteMarkdown)}\n$probe',
-        ],
-        workingDirectory: checkout.root.path,
-        environment: {'RUNNER_TEMP': temp.root.path},
-      );
-      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-      final original = Process.runSync('git', [
-        'show',
-        'HEAD:README.md',
-      ], workingDirectory: checkout.root.path);
-      expect(original.exitCode, 0, reason: '${original.stderr}');
-      expect(original.stdout, 'docs');
+                '\n${run(_deleteMarkdown)}\n${run(_deletedMarkdownRun)}',
+          ],
+          workingDirectory: checkout.root.path,
+          environment: {
+            'PATH': '${bin.root.path}:${Platform.environment['PATH']}',
+            'RUNNER_TEMP': _tree().root.path,
+            'SUITE_EXIT': '$suiteExit',
+          },
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(
+          result.stdout,
+          contains(
+            'suites ran: test -p vm -j 1 --exclude-tags local-only suite.dart',
+          ),
+          reason: output,
+        );
+        expect(result.exitCode, suiteExit, reason: output);
+        final original = Process.runSync('git', [
+          'show',
+          'HEAD:README.md',
+        ], workingDirectory: checkout.root.path);
+        expect(original.stdout, 'docs', reason: '${original.stderr}');
+      }
     },
     skip: Platform.isWindows ? 'The CI control uses Linux Bash.' : false,
   );
