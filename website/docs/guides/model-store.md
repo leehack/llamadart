@@ -1,18 +1,18 @@
 ---
 title: Share models between apps
 sidebar_label: Shared model store
-description: The separate llamadart_model_store package keeps model and projector files in a directory several apps share, and deletes them only when no app references them. Platform boundaries, behavior and limits.
+description: The separate llamadart_model_store package keeps model and projector files in a directory several apps share and preserves referenced files during cleanup. Platform boundaries, behavior and limits.
 unlisted: true
 ---
 
 `llamadart_model_store` is a separate, independently versioned Flutter
-package. It is not published yet and requires `llamadart` 0.17. Core
+package. It is not published yet and requires `llamadart` 0.37. Core
 behavior does not change for apps that do not use it.
 
 Its `ModelStore` keeps each `LlamaModel`, model and projector together, as one
 entry in a directory every participating app can open, and records which apps
-reference each entry. A file is deleted only when no app references it. Files
-are downloaded, resumed, verified and locked by core's
+reference each entry. Cleanup preserves files with references. Files are
+downloaded, resumed, verified and locked by core's
 `DefaultModelDownloadManager`; see [Downloads and cache](./model-downloads).
 
 ```dart
@@ -31,6 +31,12 @@ final engine = await LlamaEngine.load(entry.toLlamaModel());
 // When the app no longer needs the model:
 await store.release(entry.id);
 ```
+
+Set `ModelLoadOptions.sha256` in `ensure` to pin the model file, and set
+`projectorSha256` to pin its projector. Either pin can be supplied alone.
+Use 64 hexadecimal characters for each digest. A projector digest requires
+a projector. The entry exposes recorded digests as `model.sha256` and
+`projector?.sha256`.
 
 `ModelStore` implements `ModelDownloadManager`, so it also works with
 `ModelDownloadController` and as an engine's download manager through
@@ -66,11 +72,24 @@ be created, written or locked, so an app can fall back to its own cache.
   or entry ids rather than file paths.
 - **References before downloads.** `ensure` records the app's reference
   before downloading, under a store-wide lock that `release`, `remove`,
-  `clear` and `prune` also take. Another app therefore never deletes a file
-  that is downloading for, or was just returned to, an app that references
-  it. A failed or cancelled `ensure` leaves the app's references as they
+  `clear` and `prune` also take. Those cleanup operations preserve files
+  with an active reference while they download and after they are returned.
+  A failed or cancelled `ensure` leaves the app's references as they
   were before the call; overlapping calls of one app count as one, keeping
   the reference when any succeeds. Partial files stay for a retry to resume.
+- **Explicit refresh.** `ModelCachePolicy.refresh` can replace a shared file
+  when it has neither a requested nor a recorded SHA-256 digest.
+- **Digest checks on shared files.** A pinned `ensure` hashes the whole file
+  on cache hits. For a file another app references, `ensure` honors its
+  recorded digest even when the caller omits a pin. A conflict or a cached
+  file that fails verification throws `LlamaModelException` and preserves
+  the file. Use a matching digest or another model source for a pin conflict.
+  If the shared file has no recorded digest, first check yours; if it is
+  correct, the file is corrupt or outdated. In that case, or if the file
+  fails its recorded digest or byte-length check, release the model in the
+  other apps that use it, then load it again. A shared cache hit with a
+  recorded digest hashes the file twice per `ensure`. Every participating app
+  needs the updated store to serialize concurrent digest checks.
 - **Deletes only unreferenced files.** `release` drops this app's reference
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because
@@ -110,9 +129,9 @@ be created, written or locked, so an app can fall back to its own cache.
   isolates are not serialized, so a release in one can delete files a
   concurrent call in the other is about to return. Spellings of the store
   directory through symbolic links resolve to one store.
-- The store lock is held only around metadata updates, and core holds its
-  entry lock during a download. On iOS, finish or cancel downloads in an App
-  Group container before the app is suspended, or iOS terminates it
-  (`0xdead10cc`).
-- References from an app that was uninstalled stay until another app with
-  the user's consent clears them; the store has no policy for that yet.
+- The store takes a store-wide lock for reference operations and per-file
+  locks for verification and downloads. On iOS, finish or cancel downloads
+  in an App Group container before the app is suspended, or iOS terminates
+  it (`0xdead10cc`).
+- References from an uninstalled app stay in the store. The current API
+  can release only the calling app's references.

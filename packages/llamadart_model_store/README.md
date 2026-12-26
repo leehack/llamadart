@@ -5,8 +5,8 @@ able to open the same directory shares: download a GGUF once and reuse it
 across apps, without one app deleting a model another still uses.
 
 - A model and its multimodal projector are one entry.
-- Each app records a reference to the entries it uses. A file is deleted only
-  when no app references it.
+- Each app records a reference to the entries it uses. Cleanup preserves
+  files with references.
 - Files are downloaded, resumed, verified and locked by core's
   `DefaultModelDownloadManager`, so a file becomes visible only once it is
   complete.
@@ -14,7 +14,7 @@ across apps, without one app deleting a model another still uses.
   `ModelDownloadController` and `ModelFileStore(downloadManager: store)`.
 
 This package is versioned independently of core and is not yet published. It
-requires `llamadart` 0.17.
+requires `llamadart` 0.37.
 
 ## Use the store when the app has one, else the app cache
 
@@ -55,7 +55,22 @@ await store.release(ModelStore.entryIdFor(model));
 ```
 
 `entries()` lists complete entries with the apps that reference them, for a
-model-library screen.
+model-library screen. Each file's recorded digest is available as
+`entry.model.sha256` or `entry.projector?.sha256`.
+
+To pin a model and projector independently, pass their expected SHA-256
+digests to `ensure`:
+
+```dart
+await store.ensure(
+  model,
+  options: ModelLoadOptions(sha256: expectedModelSha256),
+  projectorSha256: expectedProjectorSha256,
+);
+```
+
+Either pin may be omitted. Digests use 64 hexadecimal characters, and
+`projectorSha256` requires a model with a projector.
 
 ## Which directory
 
@@ -89,8 +104,14 @@ when it cannot be created, written or locked.
 - `ensureModel` records a single-file entry, so an engine using the store as
   its download manager is protected the same way. Local files and `noCache`
   downloads pass through without a reference.
-- Credentials and `sha256` apply as in `LlamaEngine.load`: credentials are
-  never sent to a second host, and `sha256` needs a model without projector.
+- Credentials are never sent to a second host. A pinned `ensure` hashes the
+  full cached file, including on a cache hit. If a file another app
+  references fails verification or has a conflicting pin, `ensure` throws
+  `LlamaModelException` and preserves the shared file. An omitted pin still
+  honors the digest recorded for a shared file. A shared cache hit with a
+  recorded digest hashes the file twice per `ensure`.
+- An explicit `ModelCachePolicy.refresh` can replace a shared file when it has
+  neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
   the ids of the others. URLs, tokens and headers are never written.
 - Downloads run in the foreground. Background transfers need platform
@@ -106,15 +127,15 @@ when it cannot be created, written or locked.
   If an app update moves it, `entries`, `list` and `get` report retained files
   at their current paths before another `ensure`; release and pruning still
   honor app references. Persist model sources or entry ids, not file paths.
-- On iOS, the store holds a file lock in the App Group container only for
-  the metadata update around a call, and a download holds core's entry lock:
-  finish or cancel downloads before the app is suspended.
+- On iOS, finish or cancel downloads before the app is suspended. Downloads
+  hold per-file locks in the App Group container.
 
 ## Layout
 
 ```
 <directory>/
   store.lock               store-wide lock for reference changes
+  file-locks/<cache key>.lock
   files/                   DefaultModelDownloadManager cache root
   entries/<entry id>/
     entry.json             the entry's file cache keys
@@ -125,6 +146,9 @@ Entry ids derive from the files' `ModelSource.cacheKey`s, so every app and
 platform computes the same id. An entry whose metadata a store version cannot
 read, but which has references, keeps every file: nothing is deleted until it
 is released.
+
+The per-file guard applies to concurrent checks when every participating
+app uses this store version.
 
 See the [shared model store guide](https://llamadart.leehack.com/docs/guides/model-store)
 for the design and its open questions.

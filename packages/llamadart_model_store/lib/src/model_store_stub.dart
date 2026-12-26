@@ -35,6 +35,7 @@ final class ModelStore extends ThrowingModelDownloadManager {
   Future<ModelStoreEntry> ensure(
     LlamaModel model, {
     ModelLoadOptions options = ModelLoadOptions.defaults,
+    String? projectorSha256,
     ModelDownloadProgressCallback? onProgress,
   }) async {
     throw unsupported('ensure');
