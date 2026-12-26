@@ -7,12 +7,230 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:llamadart/src/core/diagnostics/web_setup_report.dart';
+import 'package:llamadart/src/core/image/image_generation_web_policy.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart' as web;
 
 import '../../../support/fake_navigator_gpu.dart';
 
 void main() {
+  test('reports lazy runtime settings without reading URL getters', () async {
+    var reads = 0;
+    JSString privateUrl() {
+      reads++;
+      return 'PRIVATE_MODULE_URL'.toJS;
+    }
+
+    for (final key in [
+      '__llamadartLiteRtLmModuleUrl',
+      '__llamadartImageBridgeModuleUrl',
+      '__llamadartImageBridgeWorkerUrl',
+      '__llamadartImageBridgeCoreModuleUrl',
+      '__llamadartImageBridgeWasmUrl',
+    ]) {
+      _define(globalContext, key, null, getter: privateUrl.toJS);
+    }
+    final output = (await collectLlamaWebSetupReport()).toJson();
+    expect(output['runtimes'], [
+      containsPair('name', 'llama_cpp'),
+      allOf(
+        containsPair('name', 'litert_lm'),
+        containsPair('status', 'unknown'),
+      ),
+      allOf(
+        containsPair('name', 'stable_diffusion'),
+        containsPair('status', 'unknown'),
+      ),
+    ]);
+    expect(reads, 0);
+    expect(jsonEncode(output), isNot(contains('PRIVATE_MODULE_URL')));
+  });
+
+  test(
+    'reads preloads and matching LiteRT-LM enums without runtime calls',
+    () async {
+      var calls = 0;
+      void forbidden() {
+        calls++;
+        throw StateError('runtime activation');
+      }
+
+      final backend = JSObject()
+        ..['CPU'] = 2.toJS
+        ..['GPU'] = 3.toJS;
+      final engine = forbidden.toJS..['create'] = forbidden.toJS;
+      final image = forbidden.toJS
+        ..['imageGenerationApiVersion'] = webGpuImageBridgeApiVersion.toJS
+        ..['supportsFullVaeDecode'] = true.toJS;
+      _define(globalContext, 'fetch', forbidden.toJS);
+      _define(globalContext, 'LiteRtLmEngine', engine);
+      _define(globalContext, 'LlamaWebGpuImageBridge', image);
+      _define(
+        globalContext,
+        'LiteRtLmBackendEnum',
+        JSObject()..['GPU_ARTISAN'] = 5.toJS,
+      );
+      _define(
+        globalContext,
+        '__llamadartLiteRtLmModule',
+        JSObject()
+          ..['Engine'] = engine
+          ..['Backend'] = backend,
+      );
+      final gpu = JSObject()
+        ..['requestAdapter'] = (() => Future.value(
+          JSObject()..['requestDevice'] = forbidden.toJS,
+        ).toJS).toJS;
+      _define(globalContext['navigator'] as JSObject, 'gpu', gpu);
+
+      final report = await collectLlamaWebSetupReport();
+      expect(report.runtimes[1].assets, {
+        'configuration': 'present',
+        'cpu_backend': 'true',
+        'gpu_backend': 'true',
+        'gpu_artisan_backend': 'false',
+      });
+      expect(report.runtimes[2].assets, {
+        'configuration': 'present',
+        'api_compatible': 'true',
+        'full_vae_decode': 'true',
+      });
+      expect(calls, 0);
+
+      _define(
+        globalContext,
+        'LiteRtLmEngine',
+        forbidden.toJS..['create'] = forbidden.toJS,
+      );
+      final replaced = await collectLlamaWebSetupReport();
+      expect(replaced.runtimes[1].assets, {
+        'configuration': 'present',
+        'cpu_backend': 'false',
+        'gpu_backend': 'false',
+        'gpu_artisan_backend': 'true',
+      });
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'LiteRT-LM validates enum IDs and ignores a global enum when its module matches',
+    () async {
+      final engine = JSObject()..['create'] = (() {}).toJS;
+      final module = JSObject()..['Engine'] = engine;
+      _define(globalContext, 'LiteRtLmEngine', engine);
+      _define(globalContext, '__llamadartLiteRtLmModule', module);
+      _define(
+        globalContext,
+        'LiteRtLmBackendEnum',
+        JSObject()
+          ..['CPU'] = 1.toJS
+          ..['GPU'] = 2.toJS,
+      );
+
+      final missing = (await collectLlamaWebSetupReport()).runtimes[1];
+      expect(missing.assets, containsPair('cpu_backend', 'false'));
+      expect(missing.assets, containsPair('gpu_backend', 'false'));
+      module['Backend'] = JSObject()
+        ..['CPU'] = 0.toJS
+        ..['GPU'] = 2.5.toJS
+        ..['GPU_ARTISAN'] = 2147483648.toJS;
+      final invalid = (await collectLlamaWebSetupReport()).runtimes[1];
+      expect(invalid.assets, {
+        'configuration': 'present',
+        'cpu_backend': 'false',
+        'gpu_backend': 'false',
+        'gpu_artisan_backend': 'false',
+      });
+    },
+  );
+
+  test(
+    'unreadable runtime static properties stay unknown without leaking errors',
+    () async {
+      JSString inaccessible() => throw StateError('PRIVATE_RUNTIME_PROPERTY');
+      final engine = (() {}).toJS;
+      _define(engine, 'create', null, getter: inaccessible.toJS);
+      _define(globalContext, 'LiteRtLmEngine', engine);
+      final image = (() {}).toJS;
+      _define(
+        image,
+        'imageGenerationApiVersion',
+        null,
+        getter: inaccessible.toJS,
+      );
+      _define(globalContext, 'LlamaWebGpuImageBridge', image);
+      _define(globalContext, 'crossOriginIsolated', true.toJS);
+      final report = await collectLlamaWebSetupReport();
+      expect(report.runtimes[1].status, 'unknown');
+      expect(
+        report.runtimes[2].assets,
+        containsPair('api_compatible', 'unknown'),
+      );
+      expect(report.toText(), isNot(contains('PRIVATE_RUNTIME_PROPERTY')));
+      expect(
+        jsonEncode(report.toJson()),
+        isNot(contains('PRIVATE_RUNTIME_PROPERTY')),
+      );
+    },
+  );
+
+  test(
+    'malformed LiteRT-LM preload prevents lazy configuration from winning',
+    () async {
+      _define(globalContext, 'LiteRtLmEngine', JSObject());
+      _define(
+        globalContext,
+        '__llamadartLiteRtLmModuleUrl',
+        '/ignored.js'.toJS,
+      );
+      _define(globalContext, 'LlamaWebGpuImageBridge', JSObject());
+      _define(
+        globalContext,
+        '__llamadartImageBridgeModuleUrl',
+        '/ignored.js'.toJS,
+      );
+
+      final report = await collectLlamaWebSetupReport();
+      expect(report.runtimes[1].status, 'blocked');
+      expect(report.runtimes[1].issues.single.code, 'LITERT_LM_ENGINE_INVALID');
+      expect(report.runtimes[2].status, 'unknown');
+      expect(
+        report.runtimes[2].issues.single.code,
+        'IMAGE_BRIDGE_MODULE_UNVERIFIED',
+      );
+    },
+  );
+
+  test('image bridge API refuses missing and mismatched versions', () async {
+    final image = (() {}).toJS;
+    _define(globalContext, 'LlamaWebGpuImageBridge', image);
+
+    final missing = (await collectLlamaWebSetupReport()).runtimes[2];
+    expect(missing.assets, containsPair('api_compatible', 'false'));
+    expect(
+      missing.issues.map((issue) => issue.code),
+      contains('IMAGE_BRIDGE_API_MISMATCH'),
+    );
+
+    image['imageGenerationApiVersion'] = (webGpuImageBridgeApiVersion + 1).toJS;
+    final wrongVersion = (await collectLlamaWebSetupReport()).runtimes[2];
+    expect(wrongVersion.status, 'blocked');
+    expect(
+      wrongVersion.issues.map((issue) => issue.code),
+      contains('IMAGE_BRIDGE_API_MISMATCH'),
+    );
+
+    image['imageGenerationApiVersion'] = webGpuImageBridgeApiVersion.toJS;
+    image['supportsFullVaeDecode'] = 'true'.toJS;
+    final invalidFlag = (await collectLlamaWebSetupReport()).runtimes[2];
+    expect(invalidFlag.assets, containsPair('full_vae_decode', 'false'));
+    expect(
+      invalidFlag.issues.map((issue) => issue.code),
+      contains('IMAGE_BRIDGE_FULL_VAE_UNSUPPORTED'),
+    );
+  });
+
   test(
     'collects schema 1 in Chrome without fetching or creating a bridge',
     () async {

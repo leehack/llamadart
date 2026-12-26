@@ -1,26 +1,54 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
+import '../../backends/litert_lm/litert_lm_backend_web.dart';
 import '../../backends/web/web_environment_probes.dart';
 import '../../core/diagnostics/web_setup_report.dart';
+import '../../core/image/image_generation_web_policy.dart';
+
+const _runtimeUrlOverrides = [
+  liteRtLmWebModuleUrlGlobal,
+  webGpuImageBridgeModuleUrlGlobal,
+  webGpuImageBridgeWorkerUrlGlobal,
+  webGpuImageBridgeCoreUrlGlobal,
+  webGpuImageBridgeWasmUrlGlobal,
+];
 
 /// Collects browser observations without initializing the inference runtime.
 Future<LlamaWebSetupReport> collectWebSetupReport() async {
   final secureContext = _boolProperty(globalContext, 'isSecureContext');
   final isolated = _boolProperty(globalContext, 'crossOriginIsolated');
   final shared = _probeSharedMemory();
-  final bridge = _property(globalContext, 'LlamaWebGpuBridge');
-  final constructor = bridge.isA<JSFunction>() ? bridge as JSFunction : null;
   final loadError =
       _property(globalContext, '__llamadartBridgeLoadError') != null;
+  final (policy, policyReadable) = _readPolicy();
   final overrides = {
-    for (final name in webSetupUrlOverrides)
+    for (final name in [...webSetupUrlOverrides, ..._runtimeUrlOverrides])
       if (globalContext.has(name)) name: true,
-    webSetupSingleThreadPolicy: _readPolicy(),
+    webSetupSingleThreadPolicy: policy,
   };
+  final (llamaAssets, constructor) = _readConstructor(
+    'LlamaWebGpuBridge',
+    lazy:
+        loadError ||
+        globalContext.has(webGpuBridgeModuleUrlGlobal) ||
+        webSetupUrlOverrides.any(overrides.containsKey),
+  );
+  final liteRt = _liteRtAssets(
+    overrides.containsKey(liteRtLmWebModuleUrlGlobal),
+  );
+  final image = _imageAssets(
+    overrides.containsKey(webGpuImageBridgeModuleUrlGlobal),
+  );
+  const corePreflightFlag = 'supportsCorePreflight';
+  final corePreflight = constructor == null
+      ? null
+      : _observed(() => (_boolValue(constructor[corePreflightFlag]),));
   final capabilities = {
     for (final flag in webSetupBridgeFlags.values)
-      flag: _boolProperty(constructor, flag),
+      flag: flag == corePreflightFlag
+          ? corePreflight?.$1
+          : _boolProperty(constructor, flag),
   };
   final wasmCompile = probeWasmCompile();
   final wasmMemory64 = probeWasmMemory64();
@@ -53,6 +81,12 @@ Future<LlamaWebSetupReport> collectWebSetupReport() async {
       quotaHeadroom: storage.quotaHeadroom,
     ),
     bridgePresent: constructor != null,
+    llamaAssets: llamaAssets,
+    llamaCorePreflight: corePreflight == null ? null : corePreflight.$1 == true,
+    singleThreadPolicyReadable: policyReadable,
+    litertLmAssets: liteRt,
+    imageAssets: image,
+    additionalUrlOverrides: _runtimeUrlOverrides,
     bridgeLoadErrorPresent: loadError,
     bridgeVersion: _stringProperty(constructor, 'version'),
     capabilities: capabilities,
@@ -107,12 +141,102 @@ bool? _hasShaderF16(JSObject? features) {
   }
 }
 
-Object? _readPolicy() {
-  final value = _property(globalContext, webSetupSingleThreadPolicy);
-  if (value.isA<JSBoolean>()) return (value as JSBoolean).toDart;
-  if (value.isA<JSString>()) return (value as JSString).toDart;
-  if (value.isA<JSNumber>()) return (value as JSNumber).toDartDouble;
-  return null;
+(Object?, bool) _readPolicy() {
+  try {
+    final value = globalContext[webSetupSingleThreadPolicy];
+    if (value == null) return (null, true);
+    if (value.isA<JSBoolean>()) return ((value as JSBoolean).toDart, true);
+    if (value.isA<JSString>()) return ((value as JSString).toDart, true);
+    if (value.isA<JSNumber>()) return ((value as JSNumber).toDartDouble, true);
+  } catch (_) {
+    return (null, false);
+  }
+  return (null, false);
+}
+
+(WebSetupAssetState, JSObject?) _readConstructor(
+  String global, {
+  required bool lazy,
+  bool liteRt = false,
+  bool lazyOnInvalid = false,
+}) {
+  try {
+    if (!globalContext.has(global)) {
+      return (lazy ? WebSetupAssetState.lazy : WebSetupAssetState.absent, null);
+    }
+    final value = globalContext[global];
+    final valid = liteRt
+        ? value.isA<JSObject>() &&
+              (value as JSObject)['create'].isA<JSFunction>()
+        : value.isA<JSFunction>();
+    if (valid) return (WebSetupAssetState.present, value as JSObject);
+    return (
+      lazy && lazyOnInvalid
+          ? WebSetupAssetState.lazy
+          : WebSetupAssetState.invalid,
+      null,
+    );
+  } catch (_) {
+    return (WebSetupAssetState.unread, null);
+  }
+}
+
+WebSetupLiteRtAssets _liteRtAssets(bool lazy) {
+  final (state, constructor) = _readConstructor(
+    liteRtLmWebEngineGlobal,
+    lazy: lazy,
+    liteRt: true,
+  );
+  if (constructor == null) {
+    return (state: state, cpu: null, gpu: null, artisan: null);
+  }
+  JSObject? backend;
+  try {
+    backend = liteRtLmWebBackendEnum(constructor);
+  } catch (_) {
+    return (state: state, cpu: null, gpu: null, artisan: null);
+  }
+  bool? has(String key) => _observed(
+    () => backend != null && liteRtLmWebBackendId(backend, key) != null,
+  );
+
+  return (
+    state: state,
+    cpu: has('CPU'),
+    gpu: has('GPU'),
+    artisan: has('GPU_ARTISAN'),
+  );
+}
+
+WebSetupImageAssets _imageAssets(bool lazy) {
+  final (state, constructor) = _readConstructor(
+    webGpuImageBridgeGlobal,
+    lazy: lazy,
+    lazyOnInvalid: true,
+  );
+  if (constructor == null) {
+    return (state: state, apiCompatible: null, fullVae: null);
+  }
+  final apiCompatible = _observed(() {
+    final raw = constructor[webGpuImageBridgeApiProperty];
+    return raw.isA<JSNumber>() &&
+        (raw as JSNumber).toDartDouble == webGpuImageBridgeApiVersion;
+  });
+  return (
+    state: state,
+    apiCompatible: apiCompatible,
+    fullVae: _observed(
+      () => _boolValue(constructor[webGpuImageBridgeFullVaeProperty]) == true,
+    ),
+  );
+}
+
+T? _observed<T>(T Function() read) {
+  try {
+    return read();
+  } catch (_) {
+    return null;
+  }
 }
 
 JSAny? _property(JSObject? object, String name) {
@@ -128,10 +252,11 @@ JSObject? _objectProperty(JSObject? object, String name) {
   return value.isA<JSObject>() ? value as JSObject : null;
 }
 
-bool? _boolProperty(JSObject? object, String name) {
-  final value = _property(object, name);
-  return value.isA<JSBoolean>() ? (value as JSBoolean).toDart : null;
-}
+bool? _boolProperty(JSObject? object, String name) =>
+    _boolValue(_property(object, name));
+
+bool? _boolValue(JSAny? value) =>
+    value.isA<JSBoolean>() ? (value as JSBoolean).toDart : null;
 
 String? _stringProperty(JSObject? object, String name) {
   final value = _property(object, name);

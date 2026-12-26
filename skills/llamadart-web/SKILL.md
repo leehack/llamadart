@@ -22,14 +22,14 @@ in the llamadart-getting-started and llamadart-chat-streaming skills.
 Call `collectLlamaWebSetupReport()` on the affected page after bridge bootstrap
 settles. A missing bridge global is expected before an app's lazy
 `bridgeScriptUrl` loader runs.
-It reports Wasm, worker, storage and adapter observations, static bridge flags,
-fixed remediation hints and URL override presence. Storage quota is bucketed.
-The scratch blob worker can trigger a CSP violation on pages that forbid it. An adapter request that
+The report lists browser observations and setup status for llama.cpp, LiteRT-LM
+Web and the image bridge. Storage quota is bucketed, and URL values are private.
+The Wasm and scratch blob worker probes can trigger CSP violations. An adapter request that
 times out is reported as `adapter: error`. Use `jsonEncode` with
 `toJson()` for schema 1. `loadedVersion` reads the bridge's static `version`
 (`unknown` for a bridge older than `v0.1.97+` or a malformed value); compare it with
 `expectedReleaseTag` to spot a stale deployment. Memory mode is unknown.
-Core startup, served files, LiteRT-LM Web and inference remain unchecked.
+`OK` covers observed prerequisites. Core startup, served files and models remain unchecked.
 
 ```dart
 import 'package:llamadart/llamadart.dart';

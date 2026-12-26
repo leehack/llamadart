@@ -6,15 +6,13 @@ import 'dart:typed_data';
 import 'package:web/web.dart' show AbortSignal;
 
 import '../../core/exceptions.dart';
+import '../../core/image/image_generation_web_policy.dart';
 import '../../core/llama_logger.dart';
 import 'image_interop.dart';
 import 'webgpu_decision.dart' show webGpuBridgeErrorText;
 
-/// The bridge assets releases with the image generation entry (a floor).
-const String webGpuImageBridgeMinimumTag = 'v0.1.98+';
-
-/// The only `imageGenerationApiVersion` this llamadart speaks.
-const int webGpuImageBridgeApiVersion = 1;
+export '../../core/image/image_generation_web_policy.dart'
+    show webGpuImageBridgeApiVersion, webGpuImageBridgeMinimumTag;
 
 /// The largest range `readImageModelRange` reads.
 const int webGpuImageBridgeMaxRangeBytes = 16 * 1024 * 1024;
@@ -205,7 +203,7 @@ final class WebGpuImageBridge {
       return shared;
     }
     final version = constructor.getProperty<JSAny?>(
-      'imageGenerationApiVersion'.toJS,
+      webGpuImageBridgeApiProperty.toJS,
     );
     if (_intOf(version) != webGpuImageBridgeApiVersion) {
       throw LlamaUnsupportedException(
@@ -266,7 +264,7 @@ final class WebGpuImageBridge {
     }
     final capabilities = raw as JSObject;
     final version = capabilities.getProperty<JSAny?>(
-      'imageGenerationApiVersion'.toJS,
+      webGpuImageBridgeApiProperty.toJS,
     );
     if (_intOf(version) != webGpuImageBridgeApiVersion) {
       throw _malformed(
@@ -296,7 +294,9 @@ final class WebGpuImageBridge {
     ].whereType<String>().where((part) => part.isNotEmpty).join(' ');
     final supportsFullVaeDecode =
         _isJsTrue(
-          _constructor.getProperty<JSAny?>('supportsFullVaeDecode'.toJS),
+          _constructor.getProperty<JSAny?>(
+            webGpuImageBridgeFullVaeProperty.toJS,
+          ),
         ) &&
         _isJsTrue(capabilities.getProperty<JSAny?>('fullVaeDecode'.toJS));
     return WebGpuImageCapabilities(
@@ -498,10 +498,10 @@ final class WebGpuImageBridge {
 
   static Future<JSFunction> _findConstructor() async {
     final defined = globalContext.getProperty<JSAny?>(
-      'LlamaWebGpuImageBridge'.toJS,
+      webGpuImageBridgeGlobal.toJS,
     );
     if (defined.typeofEquals('function')) return defined as JSFunction;
-    final moduleUrl = _globalString('__llamadartImageBridgeModuleUrl');
+    final moduleUrl = _globalString(webGpuImageBridgeModuleUrlGlobal);
     if (moduleUrl == null) {
       throw LlamaUnsupportedException(
         'Image generation on the web needs the image bridge assets '
@@ -523,7 +523,7 @@ final class WebGpuImageBridge {
         'files.',
       );
     }
-    final exported = module.getProperty<JSAny?>('LlamaWebGpuImageBridge'.toJS);
+    final exported = module.getProperty<JSAny?>(webGpuImageBridgeGlobal.toJS);
     if (!exported.typeofEquals('function')) {
       throw LlamaUnsupportedException(
         'The image generation bridge module does not export '
@@ -538,9 +538,9 @@ final class WebGpuImageBridge {
   static JSObject _config() {
     final config = JSObject();
     for (final (key, global) in [
-      ('workerUrl', '__llamadartImageBridgeWorkerUrl'),
-      ('coreModuleUrl', '__llamadartImageBridgeCoreModuleUrl'),
-      ('wasmUrl', '__llamadartImageBridgeWasmUrl'),
+      ('workerUrl', webGpuImageBridgeWorkerUrlGlobal),
+      ('coreModuleUrl', webGpuImageBridgeCoreUrlGlobal),
+      ('wasmUrl', webGpuImageBridgeWasmUrlGlobal),
     ]) {
       if (_globalString(global) case final url?) config[key] = url.toJS;
     }

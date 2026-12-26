@@ -259,26 +259,23 @@ start bridge workers from a CDN, so serve the assets from your app origin; see
 
 ## Check readiness
 
-Paste this into the browser console of the running app:
+Run the [browser setup report](./diagnose-setup#browser--webgpu-setup-report)
+from the affected app after bridge bootstrap settles:
 
-```js
-const adapter = await navigator.gpu?.requestAdapter();
-console.table({
-  secureContext: window.isSecureContext,
-  crossOriginIsolated: window.crossOriginIsolated,
-  hasAdapter: !!adapter,
-  adapterFeatures: adapter ? [...adapter.features].join(', ') : '',
-  bridgeLoaded: typeof window.LlamaWebGpuBridge === 'function',
-  bridgeLoadError: window.__llamadartBridgeLoadError || '',
-  mem64CoreUrl: window.__llamadartBridgeCoreModuleUrlMem64 || '',
-  workerFallbackReason: window.__llamadartBridgeWorkerFallbackReason || '',
-});
+```dart
+import 'package:llamadart/llamadart.dart';
+
+Future<void> checkWebSetup() async {
+  final report = await collectLlamaWebSetupReport();
+  print(report.toText());
+}
 ```
 
-The page is ready when it is a secure context, `bridgeLoaded` is `true`,
-`bridgeLoadError` is empty, and an adapter exists. Without an adapter, load
-with `gpuLayers: 0` or switch browsers. Large single-file models also need
-`crossOriginIsolated`.
+The llama.cpp row describes the observed GPU and threading prerequisites and
+lists relevant fixes. Use `toJson()` for issue reports. An `OK` row
+covers browser setup. Core startup, served files and models need separate
+verification.
+
 For a first load, use a small quantized GGUF, `contextSize` of `2048` or less,
 and `gpuLayers: 0` to prove CPU loading before raising GPU offload.
 
