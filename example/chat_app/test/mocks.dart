@@ -462,6 +462,7 @@ class MockChatService extends ChatService {
   Future<void> init(
     ChatSettings settings, {
     void Function(double progress)? onProgress,
+    String? liteRtLmCacheDir,
     bool eagerLoadMultimodalProjector = true,
     bool eagerWarmUpLiteRtLmRuntime = true,
   }) async {

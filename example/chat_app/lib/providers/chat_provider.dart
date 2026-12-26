@@ -1518,10 +1518,11 @@ class ChatProvider extends ChangeNotifier {
       }
 
       final loadSettings = request.settings = _settings;
+      String? liteRtLmCacheDir;
       if (_modelService
           case final model_service.SharedPinnedModelVerifier verifier) {
         request.verifying = true;
-        await verifier.verifySharedPinnedAssets(
+        liteRtLmCacheDir = await verifier.verifySharedPinnedAssets(
           modelPath: loadSettings.modelPath?.trim(),
           projectorPath: loadSettings.mmprojPath?.trim(),
           cancelToken: request.cancellation,
@@ -1537,6 +1538,7 @@ class ChatProvider extends ChangeNotifier {
           loadSettings.mmprojPath?.trim().isNotEmpty ?? false;
       await _chatService.init(
         loadSettings,
+        liteRtLmCacheDir: liteRtLmCacheDir,
         eagerLoadMultimodalProjector: eagerLoadMmproj,
         eagerWarmUpLiteRtLmRuntime: !isLiteRtLmLoad,
         onProgress: (progress) {

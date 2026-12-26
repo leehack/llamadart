@@ -338,7 +338,8 @@ abstract class ModelService {
 
 /// Verifies configured shared catalog paths before they reach the engine.
 abstract interface class SharedPinnedModelVerifier {
-  Future<void> verifySharedPinnedAssets({
+  /// Returns the private runtime cache path for a verified shared LiteRT-LM model.
+  Future<String?> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
     CancelToken? cancelToken,

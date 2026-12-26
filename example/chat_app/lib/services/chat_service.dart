@@ -33,6 +33,7 @@ class ChatService {
   /// still be allocated when the app exits.
   Future<void> init(
     ChatSettings settings, {
+    String? liteRtLmCacheDir,
     void Function(double progress)? onProgress,
     bool eagerLoadMultimodalProjector = true,
     bool eagerWarmUpLiteRtLmRuntime = true,
@@ -75,7 +76,7 @@ class ChatService {
       );
     }
 
-    final modelParams = _buildModelParams(settings);
+    final modelParams = _buildModelParams(settings, liteRtLmCacheDir);
 
     try {
       _throwIfDisposed();
@@ -196,7 +197,10 @@ class ChatService {
     }
   }
 
-  ModelParams _buildModelParams(ChatSettings settings) {
+  ModelParams _buildModelParams(
+    ChatSettings settings,
+    String? liteRtLmCacheDir,
+  ) {
     final isAndroidNative =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     final isLiteRtLm = _isLiteRtLmModel(settings.modelPath);
@@ -219,6 +223,7 @@ class ChatService {
           ? 0
           : ModelParams.maxGpuLayers;
       return LiteRtLmModelParams(
+        cacheDir: liteRtLmCacheDir,
         gpuLayers: liteRtLmGpuLayers,
         preferredBackend: settings.preferredBackend,
         contextSize: safeContextSize,
