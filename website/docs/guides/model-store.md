@@ -72,19 +72,23 @@ be created, written or locked, so an app can fall back to its own cache.
   or entry ids rather than file paths.
 - **References before downloads.** `ensure` records the app's reference
   before downloading, under a store-wide lock that `release`, `remove`,
-  `clear` and `prune` also take. Another app therefore never deletes a file
-  that is downloading for, or was just returned to, an app that references
-  it. A failed or cancelled `ensure` leaves the app's references as they
+  `clear` and `prune` also take. Those cleanup operations preserve files
+  with an active reference while they download and after they are returned.
+  A failed or cancelled `ensure` leaves the app's references as they
   were before the call; overlapping calls of one app count as one, keeping
   the reference when any succeeds. Partial files stay for a retry to resume.
+- **Explicit refresh.** `ModelCachePolicy.refresh` can replace a shared file
+  when it has neither a requested nor a recorded SHA-256 digest.
 - **Digest checks on shared files.** A pinned `ensure` hashes the whole file
   on cache hits. For a file another app references, `ensure` honors its
   recorded digest even when the caller omits a pin. A conflict or a cached
   file that fails verification throws `LlamaModelException` and preserves
-  the file. Release the model in the other apps that use it, then load it
-  again. A shared cache hit with a recorded digest hashes the file twice
-  per `ensure`. Every participating app needs the updated store to
-  serialize concurrent digest checks.
+  the file. Use a matching digest or another model source for a pin conflict.
+  If the file fails its recorded digest or byte-length check, release the
+  model in the other apps that use it, then load it again. A shared cache
+  hit with a recorded digest hashes the file twice per `ensure`. Every
+  participating app needs the updated store to serialize concurrent digest
+  checks.
 - **Deletes only unreferenced files.** `release` drops this app's reference
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because

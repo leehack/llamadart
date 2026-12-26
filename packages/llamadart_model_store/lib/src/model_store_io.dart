@@ -190,7 +190,7 @@ final class ModelStore implements ModelDownloadManager {
     ModelSource source,
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
-  ) async {
+  ) {
     final file = File(
       p.join(
         _files.defaultCacheDirectory,
@@ -198,11 +198,6 @@ final class ModelStore implements ModelDownloadManager {
         source.fileName,
       ),
     );
-    if (options.cachePolicy == ModelCachePolicy.cacheOnly &&
-        await FileSystemEntity.type(file.path, followLinks: false) !=
-            FileSystemEntityType.file) {
-      throw LlamaStateException('No cached model is available.');
-    }
     // Core can delete cached bytes on a checksum failure. Other ensures of
     // this file must wait from the reference check through the core call.
     final lock = StoreLock(
@@ -234,6 +229,14 @@ final class ModelStore implements ModelDownloadManager {
       checkCancelled: options.cancelToken == null
           ? null
           : () => _throwIfCancelled(options),
+      beforeFileLock: options.cachePolicy == ModelCachePolicy.cacheOnly
+          ? () async {
+              if (await FileSystemEntity.type(file.path, followLinks: false) !=
+                  FileSystemEntityType.file) {
+                throw LlamaStateException('No cached model is available.');
+              }
+            }
+          : null,
     );
   }
 
@@ -246,6 +249,7 @@ final class ModelStore implements ModelDownloadManager {
     if (type == FileSystemEntityType.notFound) {
       return options;
     }
+    final name = p.basename(file.path);
     final metadata = File(p.join(file.parent.path, 'metadata.json'));
     final metadataType = await FileSystemEntity.type(
       metadata.path,
@@ -253,9 +257,14 @@ final class ModelStore implements ModelDownloadManager {
     );
     if (type != FileSystemEntityType.file ||
         await FileSystemEntity.type(file.parent.path, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        metadataType == FileSystemEntityType.link) {
-      throw _sharedFileError();
+            FileSystemEntityType.directory) {
+      throw _unreadableSharedFile(name);
+    }
+    if (metadataType == FileSystemEntityType.link) {
+      throw LlamaModelException(
+        'The cache metadata for the shared file "$name" is a symbolic link. '
+        'Restore the metadata file, then try again.',
+      );
     }
     final metadataJson = await _readJson(metadata);
     final json = metadataJson?['schema_version'] == 1 ? metadataJson : null;
@@ -269,44 +278,76 @@ final class ModelStore implements ModelDownloadManager {
       json!['sha256'] = normalizedDigest;
     }
     final cached = _decodeCacheMetadata(json);
+    if (cached != null &&
+        (cached.cacheKey != source.cacheKey ||
+            cached.fileName != source.fileName)) {
+      throw LlamaModelException(
+        'The cache metadata for the shared file "$name" identifies a '
+        'different file. Restore the metadata file, then try again.',
+      );
+    }
     final stored = cached?.sha256;
-    final pin = options.sha256 ?? stored;
+    final requested = options.sha256;
+    final pin = stored ?? requested;
     final bytes = cached?.bytes;
     try {
-      if ((cached != null &&
-              (cached.cacheKey != source.cacheKey ||
-                  cached.fileName != source.fileName)) ||
-          (stored != null && stored != pin) ||
-          (bytes != null && await file.length() != bytes)) {
-        throw _sharedFileError();
+      if (bytes != null && await file.length() != bytes) {
+        throw _corruptSharedFile(name, 'byte length');
       }
       if (pin != null) {
         // Core verifies local paths without modifying the file or metadata.
-        await _files.ensureModel(
-          ModelSource.path(file.path),
-          options: ModelLoadOptions(
-            sha256: pin,
-            cancelToken: options.cancelToken,
-          ),
-        );
+        try {
+          await _files.ensureModel(
+            ModelSource.path(file.path),
+            options: ModelLoadOptions(
+              sha256: pin,
+              cancelToken: options.cancelToken,
+            ),
+          );
+        } on LlamaModelException {
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            throw _unreadableSharedFile(name);
+          }
+          throw stored == null
+              ? _sharedPinConflict(name)
+              : _corruptSharedFile(name, 'SHA-256');
+        }
       }
-    } on LlamaModelException {
-      throw _sharedFileError();
+      if (requested != null && requested != pin) {
+        throw _sharedPinConflict(name);
+      }
+      if (repairDigest &&
+          json!['cache_key'] == source.cacheKey &&
+          json['file_name'] == source.fileName) {
+        // Core compares the stored string literally, even when it is invalid.
+        await _writeAtomically(metadata, jsonEncode(json));
+      }
     } on FileSystemException {
-      throw _sharedFileError();
-    }
-    if (repairDigest &&
-        json!['cache_key'] == source.cacheKey &&
-        json['file_name'] == source.fileName) {
-      // Core compares the stored string literally, even when it is invalid.
-      await _writeAtomically(metadata, jsonEncode(json));
+      throw _unreadableSharedFile(name);
+    } on LlamaUnsupportedException {
+      throw _unreadableSharedFile(name);
     }
     return _withSha256(options, pin);
   }
 
-  static LlamaModelException _sharedFileError() => LlamaModelException(
-    'Cannot use a shared cached file safely. Release the model in the other '
-    'apps that use it, then load it again.',
+  static LlamaModelException _unreadableSharedFile(String name) =>
+      LlamaModelException(
+        'Cannot verify the shared file "$name". Check the file and its '
+        'cache metadata, then try again.',
+      );
+
+  static LlamaModelException _corruptSharedFile(String name, String check) =>
+      LlamaModelException(
+        'The shared file "$name" fails its recorded $check check. Release '
+        'the model in the other apps that use it, then load it again.',
+      );
+
+  static LlamaModelException _sharedPinConflict(
+    String name,
+  ) => LlamaModelException(
+    'The requested SHA-256 differs from the shared file "$name". Use a digest '
+    'that matches this file or choose a different model source.',
   );
 
   static ModelCacheEntry? _decodeCacheMetadata(Map<String, Object?>? json) {

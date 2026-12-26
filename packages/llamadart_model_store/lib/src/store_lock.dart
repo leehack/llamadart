@@ -38,10 +38,13 @@ final class StoreLock {
 
   /// Runs [action] while holding the lock, waiting for any other holder.
   /// [checkCancelled] may throw while waiting for another holder.
+  /// [beforeFileLock] runs after earlier calls in this isolate finish, before
+  /// waiting for another process.
   Future<T> run<T>(
     Future<T> Function() action, {
     bool nonBlocking = false,
     void Function()? checkCancelled,
+    Future<void> Function()? beforeFileLock,
   }) async {
     checkCancelled?.call();
     final previous = _tails[path];
@@ -59,6 +62,9 @@ final class StoreLock {
         await _waitForTurn(previous, checkCancelled);
       } else {
         await previous;
+      }
+      if (beforeFileLock != null) {
+        await beforeFileLock();
       }
       final file = await File(path).open(mode: FileMode.append);
       try {

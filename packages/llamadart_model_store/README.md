@@ -110,6 +110,8 @@ when it cannot be created, written or locked.
   `LlamaModelException` and preserves the shared file. An omitted pin still
   honors the digest recorded for a shared file. A shared cache hit with a
   recorded digest hashes the file twice per `ensure`.
+- An explicit `ModelCachePolicy.refresh` can replace a shared file when it has
+  neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
   the ids of the others. URLs, tokens and headers are never written.
 - Downloads run in the foreground. Background transfers need platform

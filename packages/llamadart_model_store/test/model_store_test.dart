@@ -316,7 +316,18 @@ void main() {
 
           await expectLater(
             b.ensure(model, options: ModelLoadOptions(sha256: wrongHash)),
-            throwsA(isA<LlamaModelException>()),
+            throwsA(
+              isA<LlamaModelException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('requested SHA-256 differs from the shared file'),
+                  contains('model.gguf'),
+                  isNot(contains('Release the model')),
+                  isNot(contains(root.path)),
+                ),
+              ),
+            ),
           );
 
           expect(await File(entry.model.filePath).readAsBytes(), modelBytes);
@@ -351,7 +362,20 @@ void main() {
         await file.writeAsBytes(corrupt);
         server.replace('/model.gguf', otherBytes);
 
-        await expectLater(b.ensure(model), throwsA(isA<LlamaModelException>()));
+        await expectLater(
+          b.ensure(model),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('shared file "model.gguf" fails its recorded SHA-256'),
+                contains('Release the model in the other apps'),
+                isNot(contains(root.path)),
+              ),
+            ),
+          ),
+        );
 
         expect(await file.readAsBytes(), corrupt);
         expect(await metadata(entry.model).readAsString(), before);
@@ -479,6 +503,7 @@ void main() {
             'message',
             allOf(
               contains('Release the model in the other apps'),
+              contains('model.gguf'),
               isNot(contains(root.path)),
             ),
           ),
@@ -542,6 +567,92 @@ void main() {
       expect(server.requests['/model.gguf'], 2);
     });
 
+    test('refresh replaces a shared file when neither app pins it', () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final entry = await a.ensure(model);
+      server.replace('/model.gguf', otherBytes);
+
+      await b.ensure(
+        model,
+        options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+      );
+
+      expect(await File(entry.model.filePath).readAsBytes(), otherBytes);
+      expect(referenceFiles(model), hasLength(2));
+      expect(server.requests['/model.gguf'], 2);
+    });
+
+    for (final field in ['cache_key', 'file_name']) {
+      test('keeps a shared file when metadata has a different $field', () async {
+        final model = single('/model.gguf');
+        final a = await open('app.a');
+        final b = await open('app.b');
+        final entry = await a.ensure(model);
+        final sidecar = metadata(entry.model);
+        final json = jsonDecode(await sidecar.readAsString()) as Map;
+        json[field] = field == 'cache_key'
+            ? pair.projector!.cacheKey
+            : 'other.gguf';
+        final before = jsonEncode(json);
+        await sidecar.writeAsString(before);
+        server.replace('/model.gguf', otherBytes);
+
+        await expectLater(
+          b.ensure(model),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              contains(
+                'metadata for the shared file "model.gguf" identifies a different file',
+              ),
+            ),
+          ),
+        );
+
+        expect(await File(entry.model.filePath).readAsBytes(), modelBytes);
+        expect(await sidecar.readAsString(), before);
+        expect(referenceFiles(model), hasLength(1));
+        expect(server.requests['/model.gguf'], 1);
+      });
+    }
+
+    test('keeps a shared file when its metadata is a symbolic link', () async {
+      final model = single('/model.gguf');
+      final a = await open('app.a');
+      final b = await open('app.b');
+      final entry = await a.ensure(model);
+      final sidecar = metadata(entry.model);
+      final target = await Directory(p.join(root.path, 'link-target')).create();
+      final sentinel = await File(
+        p.join(target.path, 'sentinel'),
+      ).writeAsString('keep');
+      await sidecar.delete();
+      final link = await Link(sidecar.path).create(target.path);
+      server.replace('/model.gguf', otherBytes);
+
+      await expectLater(
+        b.ensure(model),
+        throwsA(
+          isA<LlamaModelException>().having(
+            (error) => error.message,
+            'message',
+            contains(
+              'metadata for the shared file "model.gguf" is a symbolic link',
+            ),
+          ),
+        ),
+      );
+
+      expect(await File(entry.model.filePath).readAsBytes(), modelBytes);
+      expect(await link.exists(), isTrue);
+      expect(await sentinel.readAsString(), 'keep');
+      expect(referenceFiles(model), hasLength(1));
+      expect(server.requests['/model.gguf'], 1);
+    });
+
     test(
       'a new pin cannot invalidate a shared file matching only that pin',
       () async {
@@ -559,7 +670,13 @@ void main() {
 
         await expectLater(
           b.ensure(model, options: ModelLoadOptions(sha256: newPin)),
-          throwsA(isA<LlamaModelException>()),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              contains('Release the model in the other apps'),
+            ),
+          ),
         );
 
         expect(await file.readAsBytes(), _corrupt(modelBytes));
@@ -666,6 +783,43 @@ void main() {
       expect(server.requests['/model.gguf'], 1);
     },
   );
+
+  test('cacheOnly waits for an earlier download in the same isolate', () async {
+    final model = single('/model.gguf');
+    final store = await open('app.a');
+    final gate = Completer<void>();
+    server.gates['/model.gguf'] = gate.future;
+    final download = store.ensure(model);
+    final pending = Object();
+    Future<Object>? cached;
+    try {
+      await _waitFor(() => server.requests['/model.gguf'] == 1);
+      cached = store
+          .ensure(
+            model,
+            options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+          )
+          .then<Object>((entry) => entry, onError: (Object error) => error);
+      expect(
+        await cached.timeout(
+          const Duration(milliseconds: 200),
+          onTimeout: () => pending,
+        ),
+        same(pending),
+      );
+    } finally {
+      gate.complete();
+      await download;
+      await cached;
+    }
+    final result = await cached;
+    expect(result, isA<ModelStoreEntry>());
+    expect(
+      (result as ModelStoreEntry).model.filePath,
+      (await download).model.filePath,
+    );
+    expect(server.requests['/model.gguf'], 1);
+  });
 
   for (final cacheOnly in [false, true]) {
     test(
