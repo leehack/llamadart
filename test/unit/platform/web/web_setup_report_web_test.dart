@@ -14,6 +14,82 @@ import 'package:web/web.dart' as web;
 import '../../../support/fake_navigator_gpu.dart';
 
 void main() {
+  for (final key in [
+    '__llamadartBridgeWasmUrl',
+    '__llamadartBridgeModuleUrl',
+  ]) {
+    test('llama.cpp recognizes lazy setup from $key alone', () async {
+      var reads = 0;
+      JSString forbiddenUrl() {
+        reads++;
+        throw StateError('private bridge URL');
+      }
+
+      _define(globalContext, key, null, getter: forbiddenUrl.toJS);
+      final report = await collectLlamaWebSetupReport();
+      final llama = report.runtimes.first;
+      expect(llama.assets['configuration'], 'lazy');
+      expect(llama.status, 'unknown');
+      expect(
+        llama.issues.map((issue) => issue.code),
+        contains('BRIDGE_NOT_LOADED'),
+      );
+      expect(reads, 0);
+    });
+  }
+
+  for (final flag in [webSetupSingleThreadPolicy, 'supportsCorePreflight']) {
+    test(
+      'llama.cpp explains unreadable $flag without inferring failure',
+      () async {
+        _define(globalContext, 'crossOriginIsolated', false.toJS);
+        final wasm = globalContext['WebAssembly'] as JSObject;
+        _define(wasm, 'Memory', null);
+        addTearDown(fakeNavigatorGpu(FakeWebGpu.missing));
+        _define(
+          globalContext,
+          '__llamadartBridgeCoreModuleUrlSt',
+          'unused'.toJS,
+        );
+        final bridge = (() {}).toJS
+          ..['version'] = expectedWebBridgeAssetsTag.toJS
+          ..['supportsCorePreflight'] = true.toJS;
+        _define(globalContext, 'LlamaWebGpuBridge', bridge);
+        var reads = 0;
+        JSAny unreadable() {
+          reads++;
+          throw StateError('private setup property');
+        }
+
+        final policy = flag == webSetupSingleThreadPolicy;
+        _define(
+          policy ? globalContext : bridge,
+          flag,
+          null,
+          getter: unreadable.toJS,
+        );
+        final report = await collectLlamaWebSetupReport();
+        final llama = report.runtimes.first;
+        expect(report.expectedThreading, 'single_thread_fallback');
+        expect(llama.status, 'unknown');
+        expect(llama.threading, policy ? 'unknown' : 'single_thread');
+        expect(
+          llama.issues.map((issue) => issue.code),
+          contains(
+            policy
+                ? 'SINGLE_THREAD_POLICY_UNREADABLE'
+                : 'SINGLE_THREAD_PREFLIGHT_UNREADABLE',
+          ),
+        );
+        expect(reads, 1);
+        expect(
+          jsonEncode(report.toJson()),
+          isNot(contains('private setup property')),
+        );
+      },
+    );
+  }
+
   test('reports lazy runtime settings without reading URL getters', () async {
     var reads = 0;
     JSString privateUrl() {
@@ -196,8 +272,8 @@ void main() {
       expect(report.runtimes[1].issues.single.code, 'LITERT_LM_ENGINE_INVALID');
       expect(report.runtimes[2].status, 'unknown');
       expect(
-        report.runtimes[2].issues.single.code,
-        'IMAGE_BRIDGE_MODULE_UNVERIFIED',
+        report.runtimes[2].issues.map((issue) => issue.code),
+        contains('IMAGE_BRIDGE_MODULE_UNVERIFIED'),
       );
     },
   );

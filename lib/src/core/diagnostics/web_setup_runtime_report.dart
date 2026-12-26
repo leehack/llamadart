@@ -152,7 +152,18 @@ const _blocks = LlamaWebDiagnosticSeverity.blocks;
 const _degrades = LlamaWebDiagnosticSeverity.degrades;
 const _unknown = LlamaWebDiagnosticSeverity.unknown;
 
+const _liteRtWasmCspIssue = (
+  _unknown,
+  'CSP refused Wasm compilation. LiteRT-LM initializes Wasm in this page.',
+  'Check whether the page policy allows Wasm compilation for LiteRT-LM.',
+);
+
 const _runtimeIssues = {
+  'INSECURE_CONTEXT': (
+    _unknown,
+    'This page is not a secure context. The browser can withhold required APIs.',
+    'Serve the app over HTTPS or localhost.',
+  ),
   'WASM_COMPILE_BLOCKED': (
     _unknown,
     'CSP refused Wasm compilation in the page. A separately served worker can have its own policy.',
@@ -172,6 +183,11 @@ const _runtimeIssues = {
     _degrades,
     'The browser granted a fallback adapter.',
     'Check hardware acceleration if GPU performance is poor.',
+  ),
+  'WEBGPU_ADAPTER_UNVERIFIED': (
+    _unknown,
+    'The WebGPU adapter request failed or did not finish.',
+    'Retry the report and check WebGPU availability if the request keeps failing.',
   ),
   'WEBGPU_LIMITS_LOW': (
     _unknown,
@@ -208,6 +224,21 @@ const _runtimeIssues = {
     'This bridge does not expose the required single-thread core preflight.',
     _llamaSetup,
   ),
+  'SINGLE_THREAD_PREFLIGHT_UNREADABLE': (
+    _unknown,
+    'The bridge single-thread preflight flag could not be read.',
+    'Check that the loaded bridge exposes its static preflight support.',
+  ),
+  'SINGLE_THREAD_POLICY_UNREADABLE': (
+    _unknown,
+    'The page single-thread fallback policy could not be read.',
+    'Check that __llamadartBridgeAllowSingleThreadCore is readable and configured as intended.',
+  ),
+  'LLAMA_WORKER_UNAVAILABLE': (
+    _unknown,
+    'The page does not expose Worker. The default threaded llama.cpp core uses it for pthreads.',
+    'Use a browser context that provides the Worker API.',
+  ),
   'NOT_CROSS_ORIGIN_ISOLATED': (
     _degrades,
     'The page requires the single-thread fallback.',
@@ -227,6 +258,11 @@ const _runtimeIssues = {
     _unknown,
     'The loaded wrapper differs from the default bridge pin.',
     'Check the intended custom deployment or rerun dart run llamadart:web_setup.',
+  ),
+  'BRIDGE_VERSION_UNVERIFIED': (
+    _unknown,
+    'The loaded llama.cpp bridge has no readable release tag.',
+    'Check the bridge release or rerun dart run llamadart:web_setup.',
   ),
   'LITERT_LM_ENGINE_INVALID': (
     _blocks,
@@ -261,7 +297,7 @@ const _runtimeIssues = {
   'IMAGE_BRIDGE_MODULE_UNVERIFIED': (
     _unknown,
     'The page configures an image module URL. Its bridge API has not been inspected.',
-    'Collect the report again after the app preloads the module.',
+    'Collect the report again after the module is preloaded or after first using image generation.',
   ),
   'IMAGE_BRIDGE_API_MISMATCH': (
     _blocks,
@@ -301,6 +337,7 @@ const _runtimeIssues = {
 };
 
 LlamaWebRuntimeReport _runtime(
+  LlamaWebSetupReport report,
   String name,
   WebSetupAssetState state,
   Map<String, String> assets, {
@@ -309,8 +346,19 @@ LlamaWebRuntimeReport _runtime(
   bool prerequisitesKnown = false,
   List<String> issueCodes = const [],
 }) {
-  final issues = issueCodes.map((code) {
-    final (severity, problem, fix) = _runtimeIssues[code]!;
+  final codes = [
+    if (state != WebSetupAssetState.absent && report.secureContext == 'false')
+      'INSECURE_CONTEXT',
+    ...issueCodes,
+  ];
+  final issues = codes.map((code) {
+    final (
+      severity,
+      problem,
+      fix,
+    ) = name == 'litert_lm' && code == 'WASM_COMPILE_BLOCKED'
+        ? _liteRtWasmCspIssue
+        : _runtimeIssues[code]!;
     return LlamaWebDiagnosticIssue._(code, severity, problem, fix);
   }).toList();
   final status = switch (state) {
@@ -351,6 +399,7 @@ List<String> _browserIssues(
     'BLOB_WORKER_CSP_BLOCKED',
   if (workerRelevant && report.blobModuleWorker == 'blocked')
     'BLOB_WORKER_BLOCKED',
+  if (report.adapter == 'error') 'WEBGPU_ADAPTER_UNVERIFIED',
   if (compute == 'webgpu_fallback_adapter') 'WEBGPU_FALLBACK_ADAPTER',
   if (compute.startsWith('webgpu') && report.adapterLimitsStatus == 'low')
     'WEBGPU_LIMITS_LOW',
@@ -368,6 +417,7 @@ LlamaWebRuntimeReport _llamaRuntime(
   };
   if (state != WebSetupAssetState.present) {
     return _runtime(
+      report,
       'llama_cpp',
       state,
       assets,
@@ -393,6 +443,7 @@ LlamaWebRuntimeReport _llamaRuntime(
   final singleThreadAssets =
       report.overrides['__llamadartBridgeCoreModuleUrlSt'] == 'set';
   return _runtime(
+    report,
     'llama_cpp',
     state,
     assets,
@@ -410,15 +461,23 @@ LlamaWebRuntimeReport _llamaRuntime(
         report.bridgeLoadError == 'none',
     issueCodes: [
       if (threading == 'unavailable') 'SINGLE_THREAD_OPTED_OUT',
+      if (report.expectedThreading == 'single_thread_fallback' &&
+          !policyReadable)
+        'SINGLE_THREAD_POLICY_UNREADABLE',
       if (singleThread && !singleThreadAssets) 'SINGLE_THREAD_ASSETS_MISSING',
       if (singleThread && corePreflight == false)
         'SINGLE_THREAD_PREFLIGHT_UNAVAILABLE',
+      if (singleThread && corePreflight == null)
+        'SINGLE_THREAD_PREFLIGHT_UNREADABLE',
       if (singleThread && singleThreadAssets && corePreflight == true)
         'NOT_CROSS_ORIGIN_ISOLATED',
+      if (threading == 'threaded' && report.workerApi == 'missing')
+        'LLAMA_WORKER_UNAVAILABLE',
       if (compute == 'wasm_cpu') 'WEBGPU_CPU_FALLBACK',
       if (report.wasmMemory64 == 'unsupported') 'WASM_MEMORY64_UNSUPPORTED',
-      if (report.loadedVersion != 'unknown' &&
-          report.loadedVersion != report.expectedReleaseTag)
+      if (report.loadedVersion == 'unknown')
+        'BRIDGE_VERSION_UNVERIFIED'
+      else if (report.loadedVersion != report.expectedReleaseTag)
         'BRIDGE_VERSION_MISMATCH',
       if (report.bridgeLoadError == 'present') 'BRIDGE_LOAD_ERROR',
       ..._browserIssues(report, compute),
@@ -439,6 +498,7 @@ LlamaWebRuntimeReport _liteRtRuntime(
   };
   if (input.state != WebSetupAssetState.present) {
     return _runtime(
+      report,
       name,
       input.state,
       assets,
@@ -460,6 +520,7 @@ LlamaWebRuntimeReport _liteRtRuntime(
       ? 'unknown'
       : gpu;
   return _runtime(
+    report,
     name,
     input.state,
     assets,
@@ -489,15 +550,28 @@ LlamaWebRuntimeReport _imageRuntime(
     'api_compatible': _booleanText(input.apiCompatible),
     'full_vae_decode': _booleanText(input.fullVae),
   };
+  final gates = [
+    if (report.crossOriginIsolated == 'false')
+      'CROSS_ORIGIN_ISOLATION_REQUIRED',
+    if (report.workerApi == 'missing') 'WORKER_UNAVAILABLE',
+    if (report.storage.opfs == 'unavailable') 'OPFS_UNAVAILABLE',
+    if (report.webGpuApi == 'missing' || report.adapter == 'unavailable')
+      'IMAGE_WEBGPU_UNAVAILABLE',
+    if (report.adapter == 'granted' && report.shaderF16 == 'unsupported')
+      'SHADER_F16_UNSUPPORTED',
+  ];
   if (input.state != WebSetupAssetState.present) {
     return _runtime(
+      report,
       name,
       input.state,
       assets,
       issueCodes: [
         if (input.state == WebSetupAssetState.invalid) 'IMAGE_BRIDGE_INVALID',
-        if (input.state == WebSetupAssetState.lazy)
+        if (input.state == WebSetupAssetState.lazy) ...[
           'IMAGE_BRIDGE_MODULE_UNVERIFIED',
+          ...gates,
+        ],
       ],
     );
   }
@@ -506,6 +580,7 @@ LlamaWebRuntimeReport _imageRuntime(
   final isolated = report.crossOriginIsolated == 'true';
   final worker = report.workerApi == 'present';
   return _runtime(
+    report,
     name,
     input.state,
     assets,
@@ -522,14 +597,7 @@ LlamaWebRuntimeReport _imageRuntime(
         input.fullVae != null,
     issueCodes: [
       if (input.apiCompatible == false) 'IMAGE_BRIDGE_API_MISMATCH',
-      if (report.crossOriginIsolated == 'false')
-        'CROSS_ORIGIN_ISOLATION_REQUIRED',
-      if (report.workerApi == 'missing') 'WORKER_UNAVAILABLE',
-      if (report.storage.opfs == 'unavailable') 'OPFS_UNAVAILABLE',
-      if (report.webGpuApi == 'missing' || report.adapter == 'unavailable')
-        'IMAGE_WEBGPU_UNAVAILABLE',
-      if (report.adapter == 'granted' && report.shaderF16 == 'unsupported')
-        'SHADER_F16_UNSUPPORTED',
+      ...gates,
       if (input.apiCompatible == true && input.fullVae == false)
         'IMAGE_BRIDGE_FULL_VAE_UNSUPPORTED',
       ..._browserIssues(report, gpu),

@@ -78,10 +78,12 @@ To check a load before it runs, see
 
 Call `collectLlamaWebSetupReport()` from the page running your Dart Web or
 Flutter Web app. Run it after your bridge bootstrap settles to inspect the
-static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the bridge
-global was absent when sampled. Apps that configure
-`WebGpuLlamaBackend(bridgeScriptUrl: ...)` can load the bridge on demand, so
-the global may be absent until that loader runs.
+static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the page
+advertises setup but the bridge global was absent when sampled.
+`WebGpuLlamaBackend(bridgeScriptUrl: ...)` and `LiteRtLmBackend(moduleUrl: ...)`
+can load their modules on demand. When those URLs are supplied only as
+constructor arguments and no preload or page configuration is visible, the
+corresponding row shows `NOT SET`.
 
 ```dart
 import 'dart:convert';
@@ -142,6 +144,8 @@ are satisfied. `DEGRADED` indicates a known limitation, such as a
 single-thread or CPU route. `BLOCKED` names a prerequisite the runtime
 requires. `NOT SET` means the page does not expose configuration for that
 runtime. A URL-only lazy configuration or unread prerequisite is `UNKNOWN`.
+For a lazy image bridge, the report also lists any known browser gate. Collect
+again after preloading the module or first using image generation.
 
 The collector inspects preloaded LiteRT-LM Engine and Backend exports and the
 image bridge's static API and full-VAE flags. It checks module URL presence

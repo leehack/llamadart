@@ -3,6 +3,67 @@ import 'package:test/test.dart';
 
 void main() {
   _statusCases();
+  test('Wasm CSP advice reflects where each runtime compiles', () {
+    final report = _report(compile: 'blocked_csp');
+    for (final runtime in report.runtimes) {
+      expect(runtime.status, 'unknown');
+      final issue = runtime.issues.singleWhere(
+        (issue) => issue.code == 'WASM_COMPILE_BLOCKED',
+      );
+      expect(issue.severity, _unknown);
+      if (runtime.name == _lite) {
+        expect(
+          issue.problem,
+          contains('LiteRT-LM initializes Wasm in this page'),
+        );
+        expect(issue.fix, contains('page'));
+        expect(issue.fix, isNot(contains('worker')));
+      } else {
+        expect(issue.problem, contains('separately served worker'));
+      }
+    }
+  });
+
+  test('lazy image bridge lists known gates and when to collect again', () {
+    final image = _runtime(
+      _report(imageState: _lazy, isolated: false, opfs: 'unavailable'),
+      _image,
+    );
+    expect(image.status, 'unknown');
+    expect(image.issues.map((issue) => issue.code), [
+      'IMAGE_BRIDGE_MODULE_UNVERIFIED',
+      'CROSS_ORIGIN_ISOLATION_REQUIRED',
+      'OPFS_UNAVAILABLE',
+    ]);
+    expect(
+      image.issues.first.fix,
+      allOf(
+        contains('module is preloaded'),
+        contains('first using image generation'),
+      ),
+    );
+  });
+
+  test(
+    'insecure origins put HTTPS or localhost first for configured runtimes',
+    () {
+      final report = _report(secure: false, isolated: false, gpu: false);
+      for (final runtime in report.runtimes) {
+        expect(runtime.issues.first.code, 'INSECURE_CONTEXT');
+        expect(
+          runtime.issues.first.fix,
+          'Serve the app over HTTPS or localhost.',
+        );
+      }
+      final absent = _runtime(
+        _report(secure: false, liteState: WebSetupAssetState.absent),
+        _lite,
+      );
+      expect(absent.status, 'not_configured');
+      expect(absent.issues, isEmpty);
+    },
+  );
+
   test(
     'schema 1 includes separate runtime statuses and keeps fallback posture',
     () {
@@ -115,6 +176,7 @@ const _unread = WebSetupAssetState.unread;
 const _invalid = WebSetupAssetState.invalid;
 
 LlamaWebSetupReport _report({
+  bool secure = true,
   bool? isolated = true,
   bool? shared = true,
   bool? gpu = true,
@@ -140,7 +202,7 @@ LlamaWebSetupReport _report({
   bool? apiCompatible = true,
   bool? fullVae = true,
 }) => buildWebSetupReport(
-  secureContext: true,
+  secureContext: secure,
   crossOriginIsolated: isolated,
   sharedWasmMemory: shared,
   webGpuApi: gpu,
@@ -246,6 +308,8 @@ void _statusCases() {
       ),
       _llama,
       'unknown',
+      issue: 'SINGLE_THREAD_PREFLIGHT_UNREADABLE',
+      severity: _unknown,
     ),
     _case(
       'unread single-thread policy stays unknown',
@@ -257,6 +321,8 @@ void _statusCases() {
       ),
       _llama,
       'unknown',
+      issue: 'SINGLE_THREAD_POLICY_UNREADABLE',
+      severity: _unknown,
     ),
     _case(
       'llama.cpp supports a configured single-thread fallback',
@@ -281,6 +347,16 @@ void _statusCases() {
       _llama,
       'unknown',
       compute: 'unknown',
+      issue: 'WEBGPU_ADAPTER_UNVERIFIED',
+      severity: _unknown,
+    ),
+    _case(
+      'a llama.cpp wrapper without version metadata has unknown setup',
+      () => _report(version: 'unknown'),
+      _llama,
+      'unknown',
+      issue: 'BRIDGE_VERSION_UNVERIFIED',
+      severity: _unknown,
     ),
     _case(
       'a mismatched llama.cpp wrapper has unknown setup',
@@ -317,6 +393,14 @@ void _statusCases() {
       () => _report(worker: 'unknown'),
       _llama,
       'unknown',
+    ),
+    _case(
+      'llama.cpp threaded setup explains the missing Worker API',
+      () => _report(worker: 'missing'),
+      _llama,
+      'unknown',
+      issue: 'LLAMA_WORKER_UNAVAILABLE',
+      severity: _unknown,
     ),
     _case(
       'llama.cpp blob refusal leaves the configured route unverified',
@@ -418,6 +502,8 @@ void _statusCases() {
       _lite,
       'unknown',
       compute: 'unknown',
+      issue: 'WEBGPU_ADAPTER_UNVERIFIED',
+      severity: _unknown,
     ),
     _case(
       'LiteRT-LM probe results do not rely on the blob worker check',
@@ -548,6 +634,8 @@ void _statusCases() {
       () => _report(adapter: WebSetupAdapter.error),
       _image,
       'unknown',
+      issue: 'WEBGPU_ADAPTER_UNVERIFIED',
+      severity: _unknown,
     ),
     _case(
       'image bridge unknown OPFS is indeterminate',
