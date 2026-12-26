@@ -1875,7 +1875,7 @@ void main() {
             jsonEncode({
               if (keyed) 'cache_key': source.cacheKey,
               if (keyed) 'file_name': source.fileName,
-              if (etag != null) 'etag': etag,
+              'etag': ?etag,
             }),
           );
         }
@@ -2025,8 +2025,9 @@ void main() {
               break;
             }
           }
-          if (part == null)
+          if (part == null) {
             await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
         }
         expect(part, isNotNull);
         await (await open('app.b')).clear();
@@ -2453,8 +2454,9 @@ void main() {
             () => store.prune(),
             createDirectory: (path) {
               final directory = systemIO.createDirectory(path);
-              if (!p.equals(p.normalize(p.absolute(path)), files))
+              if (!p.equals(p.normalize(p.absolute(path)), files)) {
                 return directory;
+              }
               return _AfterListDirectory(
                 directory,
                 onStart: () {},
