@@ -347,7 +347,7 @@ class ModelCard extends StatelessWidget {
                       ),
                   ],
                 )
-              else if (hasAnyCachedAsset)
+              else if (hasAnyCachedAsset || shared)
                 IconButton(
                   icon: Icon(
                     shared

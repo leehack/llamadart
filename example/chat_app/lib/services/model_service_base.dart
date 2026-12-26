@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:llamadart/llamadart.dart' as llama;
+
 import '../models/downloadable_model.dart';
 import 'model_service_io.dart'
     if (dart.library.js_interop) 'model_service_web.dart';
@@ -332,4 +334,18 @@ abstract class ModelService {
     DownloadableModel model, {
     bool removeAllCopies = false,
   });
+}
+
+/// Verifies configured shared catalog paths before they reach the engine.
+abstract interface class SharedPinnedModelVerifier {
+  Future<void> verifySharedPinnedAssets({
+    String? modelPath,
+    String? projectorPath,
+    CancelToken? cancelToken,
+  });
+}
+
+/// An integrity failure with a message safe to show in the model library.
+class SharedModelIntegrityException extends llama.LlamaModelException {
+  SharedModelIntegrityException(super.message);
 }

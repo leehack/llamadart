@@ -839,6 +839,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
           defaultTargetPlatform == TargetPlatform.windows);
 
   String _sharedDownloadFailureMessage(DownloadableModel model, Object error) {
+    if (error is SharedModelIntegrityException) return error.message;
     if (error is ModelCacheEntryInUseException) {
       return 'Model files are currently in use by another app. Retry once the other operation finishes.';
     }
@@ -1089,6 +1090,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
   }
 
   Future<void> _selectModel(DownloadableModel model) async {
+    if (_activatingModel == model.filename) return;
     if (!kIsWeb && _modelsDir == null) {
       return;
     }
@@ -1138,15 +1140,24 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       _activatingModel = model.filename;
     });
 
-    await provider.loadModel();
+    final result = await provider.loadModel();
 
-    if (!mounted) return;
+    if (!mounted || _activatingModel != model.filename) return;
+    if (result == ModelLoadResult.skipped) {
+      setState(() => _activatingModel = null);
+      return;
+    }
+    final integrityError = provider.sharedModelIntegrityError;
     setState(() {
       _activatingModel = null;
-      _showModelLibrary = false;
+      _showModelLibrary = integrityError != null;
     });
+    if (integrityError != null) {
+      await _showSharedIntegrityError(integrityError);
+      return;
+    }
 
-    if (provider.error == null) {
+    if (result == ModelLoadResult.loaded) {
       final capabilityWarning = _runtimeCapabilityWarning(model, provider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1338,7 +1349,9 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     Future<void> unloadActiveModel() async {
       unloadFailed = false;
       try {
-        if (provider.isLoaded) await provider.unloadModel();
+        if (provider.isLoaded || provider.isInitializing) {
+          await provider.unloadModel();
+        }
       } catch (_) {
         unloadFailed = true;
       }
@@ -1559,7 +1572,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
 
     provider.updateMmprojPath(mmprojPath);
     if (provider.isLoaded) {
-      await provider.loadConfiguredMmproj();
+      await _loadConfiguredMmproj(provider);
       return;
     }
 
@@ -1574,10 +1587,14 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
   }
 
   Future<void> _loadConfiguredModel(ChatProvider provider) async {
-    await provider.loadModel();
-    if (!mounted) return;
+    final result = await provider.loadModel();
+    if (!mounted || result == ModelLoadResult.skipped) return;
+    if (provider.sharedModelIntegrityError case final message?) {
+      await _showSharedIntegrityError(message);
+      return;
+    }
 
-    if (provider.error == null) {
+    if (result == ModelLoadResult.loaded) {
       setState(() {
         _showModelLibrary = false;
       });
@@ -1591,6 +1608,22 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Failed to load model: ${provider.error}')),
     );
+  }
+
+  Future<void> _loadConfiguredMmproj(ChatProvider provider) async {
+    await provider.loadConfiguredMmproj();
+    if (provider.sharedModelIntegrityError case final message?) {
+      await _showSharedIntegrityError(message);
+    }
+  }
+
+  Future<void> _showSharedIntegrityError(String message) async {
+    await _refreshDownloadedModelState();
+    if (!mounted) return;
+    setState(() => _showModelLibrary = true);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -2359,7 +2392,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                               onPressed: provider.isInitializing
                                   ? null
                                   : () => unawaited(
-                                      provider.loadConfiguredMmproj(),
+                                      _loadConfiguredMmproj(provider),
                                     ),
                               icon: const Icon(Icons.visibility_rounded),
                               label: const Text('Load mmproj'),

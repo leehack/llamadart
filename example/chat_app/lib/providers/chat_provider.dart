@@ -30,6 +30,21 @@ import '../services/live_speech_transcription_service.dart';
 import '../services/tool_declaration_service.dart';
 import '../utils/backend_utils.dart';
 
+enum ModelLoadResult { loaded, failed, skipped }
+
+class _ModelLoadRequest {
+  _ModelLoadRequest(this.settings);
+
+  ChatSettings settings;
+  final cancellation = CancelToken();
+  bool verifying = false;
+  bool unloadQueued = false;
+
+  bool matches(ChatSettings other) =>
+      settings.modelPath == other.modelPath &&
+      settings.mmprojPath == other.mmprojPath;
+}
+
 /// The chat app's microphone capture lifecycle.
 enum ChatAudioRecordingState {
   /// No microphone operation is active.
@@ -194,6 +209,11 @@ class ChatProvider extends ChangeNotifier {
   LlamaEngineCapabilities _engineCapabilities = noEngineCapabilities;
   ChatFormat? _detectedChatFormat;
   String? _error;
+  String? _sharedModelIntegrityError;
+  _ModelLoadRequest? _modelLoad;
+  Future<void> _engineWork = Future<void>.value();
+  int _projectorLoadGeneration = 0;
+  CancelToken? _projectorVerification;
   Timer? _settingsSaveDebounce;
   CancelToken? _activeModelPrefetchCancelToken;
   SpeechToTextTask? _activeSpeechToTextTask;
@@ -555,6 +575,7 @@ class ChatProvider extends ChangeNotifier {
   /// The loaded model's runtime, or null before a model loads.
   LlamaRuntime? get activeRuntime => _engineCapabilities.runtime;
   String? get error => _error;
+  String? get sharedModelIntegrityError => _sharedModelIntegrityError;
   double get temperature => _settings.temperature;
   int get topK => _settings.topK;
   double get topP => _settings.topP;
@@ -1326,17 +1347,41 @@ class ChatProvider extends ChangeNotifier {
     return true;
   }
 
-  Future<void> loadModel() async {
-    if (_isDisposed || _isInitializing) return;
+  ({Future<void> ready, Completer<void> done}) _queueEngineWork() {
+    final work = (ready: _engineWork, done: Completer<void>());
+    _engineWork = work.done.future;
+    return work;
+  }
+
+  Future<ModelLoadResult> loadModel() async {
+    if (_isDisposed) return ModelLoadResult.skipped;
+    final pending = _modelLoad;
+    if (pending != null &&
+        (!pending.verifying ||
+            (pending.matches(_settings) &&
+                !pending.cancellation.isCancelled))) {
+      return ModelLoadResult.skipped;
+    }
+
+    _sharedModelIntegrityError = null;
     if (_settings.modelPath == null || _settings.modelPath!.isEmpty) {
       _error = 'Model path not set. Please configure in settings.';
       _syncActiveConversationSnapshot(touchUpdatedAt: false);
       notifyListeners();
-      return;
+      return ModelLoadResult.failed;
     }
 
-    await _cancelAndAwaitAudioRecording();
-    await _cancelAndAwaitActiveTextToSpeech();
+    pending?.cancellation.cancel();
+    final request = _modelLoad = _ModelLoadRequest(_settings);
+    _projectorLoadGeneration++;
+    _projectorVerification?.cancel();
+    bool ownsLoad() =>
+        !_isDisposed &&
+        identical(_modelLoad, request) &&
+        !request.cancellation.isCancelled;
+    bool verifiesCurrentPaths() => ownsLoad() && request.matches(_settings);
+    ({Future<void> ready, Completer<void> done})? engineWork;
+    var initializingEngine = false;
 
     _isInitializing = true;
     _isLoaded = false;
@@ -1356,9 +1401,7 @@ class ChatProvider extends ChangeNotifier {
       String? backendLabel,
       bool forceNotify = false,
     }) {
-      if (_isDisposed) {
-        return;
-      }
+      if (!ownsLoad()) return;
       final double clamped = value.clamp(0.0, 1.0);
       var changed = false;
 
@@ -1398,30 +1441,41 @@ class ChatProvider extends ChangeNotifier {
     updateLoadingUi(0.1);
 
     try {
+      await _cancelAndAwaitAudioRecording();
+      if (!ownsLoad()) return ModelLoadResult.skipped;
+      await _cancelAndAwaitActiveTextToSpeech();
+      if (!ownsLoad()) return ModelLoadResult.skipped;
+      request.verifying = !kIsWeb && !_enableWebModelPrefetch;
       await _preflightManagedCatalogModel();
-      final eagerLoadMmproj =
-          (_settings.mmprojPath?.trim().isNotEmpty ?? false);
+      if (!ownsLoad()) return ModelLoadResult.skipped;
+      request.verifying = false;
 
       await LlamaLogging.configure(
         level: _settings.logLevel,
         nativeLevel: _settings.nativeLogLevel,
       );
-      if (_chatService.engine.isReady) {
-        await _chatService.unloadModel();
-      }
+      if (!ownsLoad()) return ModelLoadResult.skipped;
 
-      // Measure device headroom after unloading the previous model; otherwise
-      // a model switch can make Auto look artificially memory-constrained.
-      if (!_isLiteRtLmModelPath(_settings.modelPath) &&
-          _settings.preferredBackend == GpuBackend.auto &&
-          (_settings.autoTuneModelParams ||
-              _settings.gpuLayers == 32 ||
-              _settings.gpuLayers >= 99)) {
-        try {
-          await estimateDynamicSettings();
-        } catch (e) {
-          _logDart(LlamaLogLevel.warn, "Dynamic estimation failed: $e");
+      final preparation = _queueEngineWork();
+      try {
+        await preparation.ready;
+        if (!ownsLoad()) return ModelLoadResult.skipped;
+        if (_chatService.engine.isReady) {
+          await _chatService.unloadModel();
+          if (!ownsLoad()) return ModelLoadResult.skipped;
         }
+
+        // Measure headroom after unloading the previous model.
+        if (!_isLiteRtLmModelPath(_settings.modelPath) &&
+            _settings.preferredBackend == GpuBackend.auto &&
+            (_settings.autoTuneModelParams ||
+                _settings.gpuLayers == 32 ||
+                _settings.gpuLayers >= 99)) {
+          await estimateDynamicSettings();
+          if (!ownsLoad()) return ModelLoadResult.skipped;
+        }
+      } finally {
+        preparation.done.complete();
       }
       updateLoadingUi(0.14);
 
@@ -1435,6 +1489,7 @@ class ChatProvider extends ChangeNotifier {
       final prefetchedWebModel = await _prefetchWebRemoteModelIfNeeded(
         updateLoadingUi,
       );
+      if (!ownsLoad()) return ModelLoadResult.skipped;
       final modelLoadStart = prefetchedWebModel ? 0.72 : 0.14;
       final modelLoadSpan = prefetchedWebModel ? 0.12 : 0.7;
       const liteRtLmLoadingLabel =
@@ -1459,10 +1514,29 @@ class ChatProvider extends ChangeNotifier {
 
       if (isLiteRtLmLoad) {
         await Future<void>.delayed(Duration.zero);
+        if (!ownsLoad()) return ModelLoadResult.skipped;
       }
 
+      final loadSettings = request.settings = _settings;
+      if (_modelService
+          case final model_service.SharedPinnedModelVerifier verifier) {
+        request.verifying = true;
+        await verifier.verifySharedPinnedAssets(
+          modelPath: loadSettings.modelPath?.trim(),
+          projectorPath: loadSettings.mmprojPath?.trim(),
+          cancelToken: request.cancellation,
+        );
+      }
+      if (!verifiesCurrentPaths()) return ModelLoadResult.skipped;
+      engineWork = _queueEngineWork();
+      await engineWork.ready;
+      if (!verifiesCurrentPaths()) return ModelLoadResult.skipped;
+      request.verifying = false;
+      initializingEngine = true;
+      final eagerLoadMmproj =
+          loadSettings.mmprojPath?.trim().isNotEmpty ?? false;
       await _chatService.init(
-        _settings,
+        loadSettings,
         eagerLoadMultimodalProjector: eagerLoadMmproj,
         eagerWarmUpLiteRtLmRuntime: !isLiteRtLmLoad,
         onProgress: (progress) {
@@ -1485,29 +1559,36 @@ class ChatProvider extends ChangeNotifier {
         },
       );
 
+      if (!ownsLoad()) return ModelLoadResult.skipped;
       updateLoadingUi(0.72);
 
       if (!_chatService.engine.isReady) {
         throw Exception('Engine initialization did not complete.');
       }
 
-      _contextLimit = await _chatService.engine.getContextSize();
+      final contextLimit = await _chatService.engine.getContextSize();
+      final availableBackendInfo = await _getAvailableBackendInfoBestEffort();
+      final activeBackendInfo = await _getBackendInfoBestEffort();
+      final metadata = await _chatService.engine.getMetadata();
+      final runtimeSupportsVision = await _chatService.engine.supportsVision;
+      final runtimeSupportsAudio = await _chatService.engine.supportsAudio;
+      final capabilities = await _chatService.engine.capabilities;
+      final runtimeGpuLayers = await _getResolvedGpuLayersBestEffort();
+      if (!ownsLoad()) return ModelLoadResult.skipped;
+
+      _contextLimit = contextLimit;
       _session = _chatSessionService.createSession(
         engine: _chatService.engine,
         contextSize: _settings.contextSize,
         enforcedContextSize: _contextLimit,
         systemPrompt: _sessionSystemPrompt(),
       );
-      updateLoadingUi(0.8);
-
-      final availableBackendInfo = await _getAvailableBackendInfoBestEffort();
       if (availableBackendInfo != null) {
         _availableDevices = BackendUtils.parseBackendDevices(
           availableBackendInfo,
         );
       }
 
-      final activeBackendInfo = await _getBackendInfoBestEffort();
       final backendInfoForLabel = activeBackendInfo ?? availableBackendInfo;
       if (backendInfoForLabel != null) {
         _activeBackend = BackendUtils.deriveActiveBackendLabel(
@@ -1522,13 +1603,9 @@ class ChatProvider extends ChangeNotifier {
             : _settings.preferredBackend.name.toUpperCase();
       }
 
-      _mmprojLoaded =
-          eagerLoadMmproj && (_settings.mmprojPath?.trim().isNotEmpty ?? false);
-      final metadata = await _chatService.engine.getMetadata();
+      _mmprojLoaded = eagerLoadMmproj;
       final inferredCapabilities = _inferMultimodalCapabilities(metadata);
-      final runtimeSupportsVision = await _chatService.engine.supportsVision;
-      final runtimeSupportsAudio = await _chatService.engine.supportsAudio;
-      _engineCapabilities = await _chatService.engine.capabilities;
+      _engineCapabilities = capabilities;
       final declaredDirectVision =
           _settings.directMediaInput && _settings.modelSupportsVision;
       final declaredDirectAudio =
@@ -1549,8 +1626,7 @@ class ChatProvider extends ChangeNotifier {
         metadata: metadata,
       );
       _runtimeGpuLayers =
-          await _getResolvedGpuLayersBestEffort() ??
-          runtimeDiagnostics.runtimeGpuLayers;
+          runtimeGpuLayers ?? runtimeDiagnostics.runtimeGpuLayers;
       _runtimeThreads = runtimeDiagnostics.runtimeThreads;
       _runtimeThreadPoolSize = runtimeDiagnostics.runtimeThreadPoolSize;
       _runtimeExecution = runtimeDiagnostics.runtimeExecution;
@@ -1589,26 +1665,68 @@ class ChatProvider extends ChangeNotifier {
 
       _addInfoMessage('Model loaded successfully! Ready to chat.');
       _isLoaded = true;
-      _loadedModelPath = _settings.modelPath;
-      _loadedMmprojPath = _settings.mmprojPath;
+      _loadedModelPath = loadSettings.modelPath;
+      _loadedMmprojPath = loadSettings.mmprojPath;
       _restoreSessionFromMessages();
       _syncActiveConversationSnapshot(touchUpdatedAt: false);
       updateLoadingUi(1.0, forceNotify: true);
+      return ownsLoad() ? ModelLoadResult.loaded : ModelLoadResult.skipped;
     } catch (e, stackTrace) {
-      if (_isDisposed) {
-        return;
+      if (!ownsLoad() || (request.verifying && !request.matches(_settings))) {
+        return ModelLoadResult.skipped;
       }
       final displayError = _formatDisplayError(e);
+      if (e is model_service.SharedModelIntegrityException) {
+        _sharedModelIntegrityError = e.message;
+      }
       _logDart(LlamaLogLevel.error, 'Error loading model: $displayError');
       _logDart(LlamaLogLevel.debug, stackTrace.toString());
       _error = displayError;
       _loadedModelPath = null;
       _loadedMmprojPath = null;
       _resetRuntimeCapabilities();
+      return ModelLoadResult.failed;
     } finally {
-      _isInitializing = false;
-      if (!_isDisposed) {
-        notifyListeners();
+      var cleanupFailed = false;
+      try {
+        if (!_isDisposed &&
+            !ownsLoad() &&
+            !request.unloadQueued &&
+            (initializingEngine ||
+                (identical(_modelLoad, request) &&
+                    _chatService.engine.isReady))) {
+          final work = engineWork ??= _queueEngineWork();
+          await work.ready;
+          if (!_isDisposed &&
+              !request.unloadQueued &&
+              (initializingEngine || identical(_modelLoad, request))) {
+            await _chatService.unloadModel();
+          }
+        }
+      } catch (_) {
+        cleanupFailed = true;
+        _logDart(LlamaLogLevel.warn, 'Could not unload an obsolete model.');
+      } finally {
+        engineWork?.done.complete();
+        if (identical(_modelLoad, request)) {
+          _modelLoad = null;
+          _isInitializing = false;
+          if (!_isDisposed) {
+            if (request.cancellation.isCancelled ||
+                (request.verifying && !request.matches(_settings))) {
+              _loadingProgress = 0.0;
+              if (cleanupFailed && _chatService.engine.isReady) {
+                _isLoaded = true;
+              } else {
+                _clearLoadedRuntimeState(
+                  activeBackend: 'Unloaded',
+                  contextLimit: 0,
+                );
+              }
+            }
+            notifyListeners();
+          }
+        }
       }
     }
   }
@@ -4300,9 +4418,17 @@ class ChatProvider extends ChangeNotifier {
   void _updateSettings(ChatSettings newSettings) {
     final declarationsChanged =
         _settings.toolDeclarations != newSettings.toolDeclarations;
-    final modelContextChanged =
+    final loadPathsChanged =
         _settings.modelPath != newSettings.modelPath ||
-        _settings.mmprojPath != newSettings.mmprojPath ||
+        _settings.mmprojPath != newSettings.mmprojPath;
+    if (loadPathsChanged) {
+      if (_modelLoad case final request? when request.verifying) {
+        request.cancellation.cancel();
+      }
+      _projectorVerification?.cancel();
+    }
+    final modelContextChanged =
+        loadPathsChanged ||
         _settings.directMediaInput != newSettings.directMediaInput ||
         _settings.modelSupportsAudio != newSettings.modelSupportsAudio ||
         _settings.modelSupportsSpeechToText !=
@@ -4473,26 +4599,50 @@ class ChatProvider extends ChangeNotifier {
   }
 
   Future<void> unloadModel() async {
-    await _cancelAndAwaitAudioRecording();
-    await _cancelAndAwaitActiveTranscription();
-    await _cancelAndAwaitActiveTextToSpeech();
-    _clearTextToSpeechOutput();
-    stopGeneration();
-    _cancelActiveModelPrefetch();
-    _liveSpeechModelDownloadCancelToken?.cancel(
-      'Live transcription model download cancelled during disposal.',
-    );
-    _liveSpeechModelDownloadCancelToken = null;
-    _session?.reset();
-    _session = null;
-    await _chatService.unloadModel();
-
-    _isInitializing = false;
-    _loadingProgress = 0.0;
-    _error = null;
-    _clearLoadedRuntimeState(activeBackend: 'Unloaded', contextLimit: 0);
-    _syncActiveConversationSnapshot(touchUpdatedAt: false);
-    notifyListeners();
+    final request = _modelLoad;
+    _modelLoad = null;
+    if (request != null) {
+      request.unloadQueued = true;
+      request.cancellation.cancel();
+    }
+    _projectorLoadGeneration++;
+    _projectorVerification?.cancel();
+    final work = _queueEngineWork();
+    var unloaded = false;
+    try {
+      await _cancelAndAwaitAudioRecording();
+      await _cancelAndAwaitActiveTranscription();
+      await _cancelAndAwaitActiveTextToSpeech();
+      if (_isDisposed) return;
+      _clearTextToSpeechOutput();
+      stopGeneration();
+      _cancelActiveModelPrefetch();
+      _liveSpeechModelDownloadCancelToken?.cancel(
+        'Live transcription model download cancelled during unload.',
+      );
+      _liveSpeechModelDownloadCancelToken = null;
+      await work.ready;
+      if (_isDisposed) return;
+      await _chatService.unloadModel();
+      unloaded = true;
+    } finally {
+      await work.ready;
+      work.done.complete();
+      if (_modelLoad == null && !_isDisposed) {
+        _isInitializing = false;
+        _loadingProgress = 0.0;
+        if (unloaded || !_chatService.engine.isReady) {
+          _session?.reset();
+          _session = null;
+          _error = null;
+          _clearLoadedRuntimeState(activeBackend: 'Unloaded', contextLimit: 0);
+        } else {
+          _isLoaded = true;
+        }
+        _syncActiveConversationSnapshot(touchUpdatedAt: false);
+        notifyListeners();
+      }
+    }
   }
 
   void updateModelPath(String path) {
@@ -4710,8 +4860,24 @@ class ChatProvider extends ChangeNotifier {
     required String successMessage,
     required bool restoreSessionMedia,
   }) async {
-    await _cancelAndAwaitAudioRecording();
+    final generation = ++_projectorLoadGeneration;
+    _projectorVerification?.cancel();
+    final modelPath = _settings.modelPath;
     final mmprojPath = (_settings.mmprojPath ?? '').trim();
+    CancelToken? verification;
+    ({Future<void> ready, Completer<void> done})? engineWork;
+    var attached = false;
+    var published = false;
+    bool isCurrent() =>
+        !_isDisposed &&
+        generation == _projectorLoadGeneration &&
+        modelPath == _settings.modelPath &&
+        mmprojPath == (_settings.mmprojPath ?? '').trim() &&
+        verification?.isCancelled != true;
+
+    _sharedModelIntegrityError = null;
+    await _cancelAndAwaitAudioRecording();
+    if (!isCurrent()) return false;
     if (mmprojPath.isEmpty) {
       _addInfoMessage(
         'No mmproj is configured for the active model. Select a multimodal preset or add a matching mmproj first.',
@@ -4727,31 +4893,75 @@ class ChatProvider extends ChangeNotifier {
     }
 
     if (_mmprojLoaded && _loadedMmprojPath == mmprojPath) {
-      _supportsVision = await _chatService.engine.supportsVision;
-      _supportsAudio = await _chatService.engine.supportsAudio;
+      final vision = await _chatService.engine.supportsVision;
+      if (!isCurrent()) return false;
+      final audio = await _chatService.engine.supportsAudio;
+      if (!isCurrent()) return false;
+      _supportsVision = vision;
+      _supportsAudio = audio;
       notifyListeners();
       return true;
     }
 
     try {
+      if (_modelService
+          case final model_service.SharedPinnedModelVerifier verifier) {
+        final token = verification = _projectorVerification = CancelToken();
+        await verifier.verifySharedPinnedAssets(
+          projectorPath: mmprojPath,
+          cancelToken: token,
+        );
+      }
+      if (!isCurrent() || !_isLoaded || _isInitializing) return false;
+      engineWork = _queueEngineWork();
+      await engineWork.ready;
+      if (!isCurrent() || !_isLoaded || _isInitializing) return false;
       await _chatService.loadMultimodalProjector(mmprojPath);
+      attached = true;
+      if (!isCurrent()) return false;
+      final vision = await _chatService.engine.supportsVision;
+      if (!isCurrent()) return false;
+      final audio = await _chatService.engine.supportsAudio;
+      if (!isCurrent()) return false;
       _mmprojLoaded = true;
       _loadedMmprojPath = mmprojPath;
-      _supportsVision = await _chatService.engine.supportsVision;
-      _supportsAudio = await _chatService.engine.supportsAudio;
+      _supportsVision = vision;
+      _supportsAudio = audio;
       if (restoreSessionMedia) {
         _restoreSessionFromMessages();
       }
       _addInfoMessage(successMessage);
+      published = true;
       notifyListeners();
       return true;
     } catch (error) {
-      final text = error.toString();
+      if (!isCurrent()) return false;
+      if (error is model_service.SharedModelIntegrityException) {
+        _sharedModelIntegrityError = error.message;
+      }
+      final text = error is model_service.SharedModelIntegrityException
+          ? error.message
+          : error.toString();
       _addInfoMessage(
         text.startsWith('Exception: ') ? text.substring(11) : text,
       );
       notifyListeners();
       return false;
+    } finally {
+      try {
+        if (attached && !published && !_isDisposed) {
+          await _chatService.unloadMultimodalProjector();
+          _mmprojLoaded = false;
+          _loadedMmprojPath = null;
+        }
+      } catch (_) {
+        _logDart(LlamaLogLevel.warn, 'Could not unload an obsolete projector.');
+      } finally {
+        engineWork?.done.complete();
+        if (identical(_projectorVerification, verification)) {
+          _projectorVerification = null;
+        }
+      }
     }
   }
 
@@ -4815,7 +5025,11 @@ class ChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _modelLoad?.cancellation.cancel();
+    _projectorVerification?.cancel();
     _isDisposed = true;
+    _isInitializing = false;
+    _isLoaded = false;
     unawaited(_audioRecordingInterruptions?.cancel());
     _audioRecordingInterruptions = null;
     _settingsSaveDebounce?.cancel();

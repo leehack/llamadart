@@ -222,6 +222,7 @@ void main() {
       final provider = ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: _HoldingModelService(),
         initialSettings: ChatSettings(modelPath: '/models/${model.filename}'),
       );
       addTearDown(provider.dispose);
@@ -824,6 +825,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(engine: _NoVisionEngine()),
           settingsService: MockSettingsService(),
+          modelService: modelService,
         );
         addTearDown(provider.dispose);
 
@@ -865,6 +867,7 @@ void main() {
       final provider = ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: modelService,
       );
       addTearDown(provider.dispose);
       await _pumpScreen(
@@ -908,6 +911,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(engine: engine),
           settingsService: MockSettingsService(),
+          modelService: modelService,
         );
         addTearDown(provider.dispose);
         await _pumpScreen(
@@ -946,6 +950,7 @@ void main() {
           final provider = ChatProvider(
             chatService: MockChatService(engine: engine),
             settingsService: MockSettingsService(),
+            modelService: modelService,
           );
           final currentModelPath = sharesModel
               ? sharedPath
@@ -1020,6 +1025,13 @@ void main() {
         'generic filesystem error',
         const FileSystemException('I/O error', hiddenDetails),
         'Download failed. Please retry.',
+      ),
+      (
+        'a shared PIN conflict',
+        SharedModelIntegrityException(
+          'The requested SHA-256 differs from the shared file "tiny.gguf".',
+        ),
+        'The requested SHA-256 differs from the shared file "tiny.gguf".',
       ),
     ]) {
       testWidgets('shared download shows safe guidance for $label', (
@@ -1098,6 +1110,128 @@ void main() {
       );
     }
 
+    testWidgets('a busy model selection does not announce success', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      final service = _HoldingModelService(downloadedFiles: {model.filename});
+      final chat = _HoldingInitializationChatService();
+      final provider = ChatProvider(
+        chatService: chat,
+        settingsService: MockSettingsService(),
+        modelService: service,
+        initialSettings: const ChatSettings(modelPath: 'already-loading.gguf'),
+      );
+      addTearDown(provider.dispose);
+      final loading = provider.loadModel();
+      try {
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+        );
+        expect(chat.started.isCompleted, isTrue);
+        await _tapVisible(tester, find.text('Use this model'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('${model.name} loaded successfully.'), findsNothing);
+        expect(find.text(model.name), findsOneWidget);
+      } finally {
+        chat.finish.complete();
+        await loading;
+      }
+    }, skip: kIsWeb);
+
+    testWidgets('failed shared verification refreshes the card for download', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      final modelService = _HoldingModelService(
+        downloadedFiles: {model.filename},
+        sharedPath: p.absolute(p.join('shared', model.filename)),
+        verificationError: SharedModelIntegrityException(
+          'The shared file failed its recorded SHA-256 check.',
+        ),
+      );
+      final engine = MockLlamaEngine();
+      final provider = ChatProvider(
+        chatService: MockChatService(engine: engine),
+        settingsService: MockSettingsService(),
+        modelService: modelService,
+      );
+      addTearDown(provider.dispose);
+      await _pumpScreen(
+        tester,
+        modelService: modelService,
+        models: [model],
+        provider: provider,
+      );
+      await _tapVisible(tester, find.text('Use this model'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(engine.lastLoadedModelPath, isNull);
+      expect(
+        find.text('The shared file failed its recorded SHA-256 check.'),
+        findsOneWidget,
+      );
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Use this model'), findsNothing);
+      expect(find.byTooltip('Release shared model'), findsOneWidget);
+    }, skip: kIsWeb);
+
+    testWidgets(
+      'manual Load mmproj shows its shared integrity error and refreshes the card',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final model = _remoteVisionModel();
+        final main = p.absolute(p.join('shared', model.filename));
+        final projector = p.absolute(p.join('shared', model.mmprojFilename!));
+        const message =
+            'The shared projector failed its recorded SHA-256 check.';
+        final service = _HoldingModelService(
+          downloadedFiles: {model.filename},
+          sharedPath: main,
+          sharedProjectorPath: projector,
+          verificationError: SharedModelIntegrityException(message),
+          verificationOnlyForProjector: true,
+        );
+        final engine = MockLlamaEngine();
+        final provider = ChatProvider(
+          chatService: MockChatService(engine: engine),
+          settingsService: MockSettingsService(),
+          modelService: service,
+          initialSettings: ChatSettings(modelPath: main),
+        );
+        addTearDown(provider.dispose);
+        await provider.loadModel();
+        provider.updateMmprojPath(projector);
+        await _pumpScreen(
+          tester,
+          modelService: service,
+          models: [model],
+          provider: provider,
+          showModelLibraryInitially: false,
+        );
+        await _tapVisible(tester, find.text('Model parameters'));
+        await tester.pumpAndSettle();
+        final cacheReads = service.cacheReads;
+        await _tapVisible(tester, find.text('Load mmproj'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(engine.loadMultimodalProjectorCalls, 0);
+        expect(find.byType(SnackBar), findsOneWidget);
+        expect(find.text(message), findsOneWidget);
+        expect(service.downloadedFiles, isEmpty);
+        expect(service.cacheReads, greaterThan(cacheReads));
+      },
+      skip: kIsWeb,
+    );
+
     testWidgets(
       'remove all requests both copies and refreshes after one model fails',
       (tester) async {
@@ -1115,6 +1249,7 @@ void main() {
         final provider = ChatProvider(
           chatService: _FailingUnloadChatService(),
           settingsService: MockSettingsService(),
+          modelService: service,
           initialSettings: ChatSettings(modelPath: p.absolute(first.filename)),
         );
         addTearDown(provider.dispose);
@@ -1156,6 +1291,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(),
           settingsService: MockSettingsService(),
+          modelService: _HoldingModelService(),
           initialSettings: const ChatSettings(),
         );
         addTearDown(provider.dispose);
@@ -1472,6 +1608,7 @@ Future<void> _pumpScreen(
       ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: modelService,
       );
   if (provider == null) {
     addTearDown(effectiveProvider.dispose);
@@ -1576,6 +1713,28 @@ class _LoadsDuringDeleteModelService extends _HoldingModelService {
   }
 }
 
+class _HoldingInitializationChatService extends MockChatService {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+
+  @override
+  Future<void> init(
+    ChatSettings settings, {
+    void Function(double)? onProgress,
+    bool eagerLoadMultimodalProjector = true,
+    bool eagerWarmUpLiteRtLmRuntime = true,
+  }) async {
+    started.complete();
+    await finish.future;
+    await super.init(
+      settings,
+      onProgress: onProgress,
+      eagerLoadMultimodalProjector: eagerLoadMultimodalProjector,
+      eagerWarmUpLiteRtLmRuntime: eagerWarmUpLiteRtLmRuntime,
+    );
+  }
+}
+
 class _FailingUnloadChatService extends MockChatService {
   @override
   Future<void> unloadModel() async {
@@ -1583,7 +1742,7 @@ class _FailingUnloadChatService extends MockChatService {
   }
 }
 
-class _HoldingModelService implements ModelService {
+class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
   _HoldingModelService({
     Set<String>? downloadedFiles,
     Set<String>? cachedAssetKeys,
@@ -1594,6 +1753,8 @@ class _HoldingModelService implements ModelService {
     this.downloadError,
     this.deleteError,
     this.deleteErrorFor,
+    this.verificationError,
+    this.verificationOnlyForProjector = false,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1610,6 +1771,9 @@ class _HoldingModelService implements ModelService {
   final Object? downloadError;
   final Object? deleteError;
   final String? deleteErrorFor;
+  final SharedModelIntegrityException? verificationError;
+  final bool verificationOnlyForProjector;
+  int cacheReads = 0;
   final List<String> allCopyDeletes = [];
 
   int downloadCalls = 0;
@@ -1627,6 +1791,19 @@ class _HoldingModelService implements ModelService {
       await modelsDirectoryFuture ?? '/models';
 
   @override
+  Future<void> verifySharedPinnedAssets({
+    String? modelPath,
+    String? projectorPath,
+    CancelToken? cancelToken,
+  }) async {
+    if (verificationOnlyForProjector && projectorPath == null) return;
+    if (verificationError case final error?) {
+      downloadedFiles.clear();
+      throw error;
+    }
+  }
+
+  @override
   Future<Set<String>> getDownloadedModels(
     List<DownloadableModel> models,
   ) async {
@@ -1637,6 +1814,7 @@ class _HoldingModelService implements ModelService {
   Future<ModelProfileCacheState> getModelCacheState(
     DownloadableModel model,
   ) async {
+    cacheReads++;
     final mmprojSource = model.multimodalProjectorSource;
     final hasModel = _isAssetAvailable(model, model.modelSource);
     return ModelProfileCacheState(
@@ -1644,7 +1822,7 @@ class _HoldingModelService implements ModelService {
         role: ModelAssetRole.model,
         label: model.modelSource.displayName,
         isAvailable: hasModel,
-        sharedPath: hasModel ? sharedPath : null,
+        sharedPath: hasModel || verificationError != null ? sharedPath : null,
         downloadsToSharedStore: downloadsToSharedStore,
         referencingApps: hasModel && sharedPath != null
             ? const ['com.example.chat', 'com.example.peer']
