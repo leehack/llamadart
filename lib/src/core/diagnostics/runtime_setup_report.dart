@@ -3,13 +3,20 @@ import 'runtime_setup_report_stub.dart'
     if (dart.library.io) '../../platform/io/runtime_setup_report_io.dart'
     as platform;
 
-/// A pinned publication policy for one runtime, never evidence of native loading.
+part 'runtime_setup_mobile_report.dart';
+
+/// A runtime publication policy and, on mobile, its setup observations.
 final class LlamaRuntimeSetupRuntime {
   LlamaRuntimeSetupRuntime._(
     this.name,
     this.expectedReleaseTag,
-    this.publication,
-  );
+    this.publication, {
+    MobileRuntimeObservation? mobile,
+    List<LlamaRuntimeSetupIssue> issues = const [],
+  }) : _mobile = mobile,
+       issues = List.unmodifiable(issues);
+
+  final MobileRuntimeObservation? _mobile;
 
   /// Runtime family identifier.
   final String name;
@@ -20,7 +27,34 @@ final class LlamaRuntimeSetupRuntime {
   /// `published`, `unavailable`, or `unknown` for the host OS/ABI.
   final String publication;
 
-  /// A stable, immutable JSON-compatible snapshot.
+  /// Core load and ABI result. Desktop metadata leaves it `not_checked`.
+  String get status => _mobileStatus(_mobile, issues);
+
+  /// Stable machine-readable outcome of the core load and ABI checks.
+  String get loadCode => _mobile?.code ?? 'NOT_CHECKED';
+
+  /// Observed native library packaging, or `unknown` if it could not be read.
+  String get packaging => _mobile?.packaging ?? 'not_checked';
+
+  /// Default backend policy for an admitted runtime, where known.
+  String? get defaultBackend => _mobile?.defaultBackend;
+
+  /// Backend modules observed in extracted Android native libraries.
+  List<String> get bundledBackends => _mobile?.bundledBackends ?? const [];
+
+  /// GPU usability is unknown unless policy rules out that route.
+  String get gpuUsability => _mobile?.gpuUsability ?? 'not_checked';
+
+  /// First supported packaged Android llama.cpp CPU variant, if checked.
+  String? get cpuVariant => _mobile?.cpuVariant;
+
+  /// The admitted LiteRT-LM C API version, if checked.
+  String? get cApiVersion => _mobile?.cApiVersion;
+
+  /// Fixed setup findings and remediation.
+  final List<LlamaRuntimeSetupIssue> issues;
+
+  /// A stable, immutable publication-policy snapshot.
   Map<String, Object> toJson() => Map<String, Object>.unmodifiable({
     'name': name,
     'expected_release_tag': expectedReleaseTag,
@@ -30,11 +64,10 @@ final class LlamaRuntimeSetupRuntime {
   });
 }
 
-/// A bounded, model-free desktop setup snapshot.
+/// A bounded, model-free setup snapshot for the current Dart process.
 ///
-/// Publication policy does not establish which assets a consuming app emitted
-/// or loaded. No engine, native library, GPU or model is initialized. This is
-/// the current Dart process, not validation of a Flutter app, device or browser.
+/// Desktop reports contain publication metadata. Android and iOS reports
+/// include native library and ABI observations and default-backend policies.
 final class LlamaRuntimeSetupReport {
   LlamaRuntimeSetupReport._({
     required this.operatingSystem,
@@ -44,6 +77,9 @@ final class LlamaRuntimeSetupReport {
     required this.packageVersion,
     required List<LlamaRuntimeSetupRuntime> runtimes,
     required Map<String, bool> overrides,
+    required this.scope,
+    required this.isSimulator,
+    required this.androidApiLevel,
   }) : runtimes = List.unmodifiable(runtimes),
        overrides = Map.unmodifiable(overrides);
 
@@ -52,6 +88,15 @@ final class LlamaRuntimeSetupReport {
 
   /// Normalized host OS, or `unknown`.
   final String operatingSystem;
+
+  /// `desktop_process_setup` or `mobile_app_setup`.
+  final String scope;
+
+  /// Whether the app is running on an iOS simulator, or null elsewhere.
+  final bool? isSimulator;
+
+  /// Android's API level when known, or null elsewhere.
+  final int? androidApiLevel;
 
   /// Numeric OS version, including the Windows build number when available.
   ///
@@ -77,14 +122,17 @@ final class LlamaRuntimeSetupReport {
   /// A stable, deeply immutable JSON-compatible snapshot.
   Map<String, Object> toJson() => Map<String, Object>.unmodifiable({
     'schema_version': schemaVersion,
-    'scope': 'desktop_process_setup',
-    'host': Map<String, Object>.unmodifiable({
+    'scope': scope,
+    'host': Map<String, Object?>.unmodifiable({
       'os': operatingSystem,
       'os_version': operatingSystemVersion,
       'architecture': architecture,
       'dart_version': dartVersion,
       'llamadart_version': packageVersion,
       'flutter_version': 'unknown',
+      if (isSimulator case final simulator?)
+        'environment': simulator ? 'simulator' : 'device',
+      if (operatingSystem == 'android') 'android_api_level': androidApiLevel,
     }),
     'publication_policy': List<Map<String, Object>>.unmodifiable(
       runtimes.map((runtime) => runtime.toJson()),
@@ -93,51 +141,59 @@ final class LlamaRuntimeSetupReport {
       for (final entry in overrides.entries)
         entry.key: entry.value ? 'set' : 'unset',
     }),
-    'observations': const <String, String>{
-      'emitted_libraries': 'not_checked',
-      'selected_backend': 'unknown',
-      'selected_gpu': 'unknown',
-      'gpu_usability': 'not_checked',
-      'model_capabilities': 'not_checked',
-      'inference': 'not_checked',
-      'flutter_app_device_browser': 'not_checked',
-    },
-    'remediation': const <Map<String, String>>[
-      {
-        'code': 'POLICY_ONLY',
-        'hint':
-            'Published bundle policy is not proof of emitted or loaded assets; custom overrides can differ.',
-      },
-      {
-        'code': 'RUNTIME_UNCHECKED',
-        'hint':
-            'Validate the intended app with its model and backend separately.',
-      },
-    ],
+    if (scope == 'mobile_app_setup')
+      'runtime_checks': List.unmodifiable(runtimes.map(_mobileCheckJson)),
+    'observations': scope == 'mobile_app_setup'
+        ? _mobileObservations
+        : const <String, String>{
+            'emitted_libraries': 'not_checked',
+            'selected_backend': 'unknown',
+            'selected_gpu': 'unknown',
+            'gpu_usability': 'not_checked',
+            'model_capabilities': 'not_checked',
+            'inference': 'not_checked',
+            'flutter_app_device_browser': 'not_checked',
+          },
+    'remediation': scope == 'mobile_app_setup'
+        ? _mobileRemediation(runtimes)
+        : const <Map<String, String>>[
+            {
+              'code': 'POLICY_ONLY',
+              'hint':
+                  'Published bundle policy is not proof of emitted or loaded assets; custom overrides can differ.',
+            },
+            {
+              'code': 'RUNTIME_UNCHECKED',
+              'hint':
+                  'Validate the intended app with its model and backend separately.',
+            },
+          ],
   });
 
   /// Concise human-readable output using only the report's sanitized fields.
-  String toText() => [
-    'llamadart setup report (schema $schemaVersion; runtime not verified)',
-    'Host: $operatingSystem $operatingSystemVersion / $architecture',
-    'Dart: $dartVersion; llamadart: $packageVersion; Flutter: unknown',
-    for (final runtime in runtimes)
-      '${runtime.name}: expected ${runtime.expectedReleaseTag}; publication ${runtime.publication}; native loading not_checked',
-    for (final entry in overrides.entries)
-      '${entry.key}: ${entry.value ? 'set' : 'unset'}',
-    'Backend: unknown; GPU, emitted libraries, model and inference: not_checked',
-    'POLICY_ONLY: Custom overrides can differ from pinned publication policy.',
-    'RUNTIME_UNCHECKED: Validate the intended app/model/backend separately.',
-  ].join('\n');
+  String toText() => scope == 'mobile_app_setup'
+      ? _mobileText(this)
+      : [
+          'llamadart setup report (schema $schemaVersion; runtime not verified)',
+          'Host: $operatingSystem $operatingSystemVersion / $architecture',
+          'Dart: $dartVersion; llamadart: $packageVersion; Flutter: unknown',
+          for (final runtime in runtimes)
+            '${runtime.name}: expected ${runtime.expectedReleaseTag}; publication ${runtime.publication}; native loading not_checked',
+          for (final entry in overrides.entries)
+            '${entry.key}: ${entry.value ? 'set' : 'unset'}',
+          'Backend: unknown; GPU, emitted libraries, model and inference: not_checked',
+          'POLICY_ONLY: Custom overrides can differ from pinned publication policy.',
+          'RUNTIME_UNCHECKED: Validate the intended app/model/backend separately.',
+        ].join('\n');
 }
 
-/// Collects a model-free setup report on macOS, Linux or Windows desktop.
+/// Collects a model-free setup report on desktop, Android or iOS.
 ///
-/// Throws [LlamaUnsupportedException] on mobile, Web or other runtimes; use
-/// app/device/browser validation there. Metadata reads are bounded. The
-/// collector does not use the network, launch commands, resolve native assets
-/// or initialize native libraries. `dart run` can still run a build hook before
-/// this function starts, preparing/downloading assets or failing before main.
+/// Desktop reports contain host and publication metadata. Mobile reports
+/// check core library loading, ABI and packaging without initializing GPU
+/// backends or opening a model. Use the Web setup report in a browser.
+/// Throws [LlamaUnsupportedException] on Web and unsupported native hosts.
+/// A Dart build hook may prepare native assets before this function starts.
 Future<LlamaRuntimeSetupReport> collectLlamaRuntimeSetupReport() =>
     platform.collectRuntimeSetupReport();
 
@@ -151,8 +207,12 @@ LlamaRuntimeSetupReport buildRuntimeSetupReport({
   required String packageVersion,
   required List<({String name, String tag, String publication})> policies,
   required Map<String, String> environment,
+  List<MobileRuntimeObservation>? mobileChecks,
+  bool? isSimulator,
+  int? androidApiLevel,
 }) => LlamaRuntimeSetupReport._(
-  operatingSystem: const {'macos', 'linux', 'windows'}.contains(os)
+  operatingSystem:
+      const {'macos', 'linux', 'windows', 'android', 'ios'}.contains(os)
       ? os
       : 'unknown',
   operatingSystemVersion: normalizeSetupOsVersion(osVersion),
@@ -161,8 +221,17 @@ LlamaRuntimeSetupReport buildRuntimeSetupReport({
       : 'unknown',
   dartVersion: normalizeSetupVersion(dartVersion),
   packageVersion: normalizeSetupVersion(packageVersion),
+  scope: mobileChecks == null ? 'desktop_process_setup' : 'mobile_app_setup',
+  isSimulator: os == 'ios' ? isSimulator : null,
+  androidApiLevel:
+      os == 'android' &&
+          androidApiLevel != null &&
+          androidApiLevel >= 21 &&
+          androidApiLevel <= 99
+      ? androidApiLevel
+      : null,
   runtimes: [
-    for (final policy in policies)
+    for (final (index, policy) in policies.indexed)
       LlamaRuntimeSetupRuntime._(
         const {
               'llama_cpp',
@@ -175,6 +244,10 @@ LlamaRuntimeSetupReport buildRuntimeSetupReport({
         const {'published', 'unavailable'}.contains(policy.publication)
             ? policy.publication
             : 'unknown',
+        mobile: mobileChecks?[index],
+        issues: mobileChecks == null
+            ? const []
+            : _mobileIssues(mobileChecks[index], os, policy.name),
       ),
   ],
   overrides: {

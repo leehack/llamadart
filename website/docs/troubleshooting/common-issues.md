@@ -49,7 +49,12 @@ metadata. The draft GGUF has incompatible metadata; see
 
 ## Native library won't load
 
-Run `dart run llamadart:doctor --check` for a model-free native load check.
+On Android or iOS, run [`collectLlamaRuntimeSetupReport()`](../platforms/diagnose-setup#mobile-setup-report)
+inside the affected app. Check the runtime's load code and packaging, then use
+the listed fix. The report also shows CPU policy, including the llama.cpp
+default on Android and on the iOS simulator.
+
+On desktop, run `dart run llamadart:doctor --check` for a model-free native load check.
 Use `--runtime llama_cpp`, `--runtime litert_lm` or `--runtime stable_diffusion`
 to check just one runtime. The isolated check reports fixed loader, symbol and
 ABI outcomes without exposing native output or local paths.

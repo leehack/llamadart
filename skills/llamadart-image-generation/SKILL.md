@@ -129,7 +129,7 @@ description: >-
   reference, sides multiples of 64, at most 1024x1024; crop and resize it
   first. Headers cannot tell Kontext from FLUX.1 [dev]; other models,
   devices and platforms throw `LlamaUnsupportedException`.
-- Gate UI on `await ImageGenerationEngine.checkRuntime()` (no model; background isolate): show progress, then `unsupportedReason` when `isSupported` is false.
+- Use `collectLlamaRuntimeSetupReport()` for Android or iOS image-library setup. Gate image UI on `await ImageGenerationEngine.checkRuntime()`; show progress, then `unsupportedReason` when `isSupported` is false.
   `ImageGenerationEngine.load` throws `LlamaUnsupportedException` in the same cases; there is no synchronous image probe.
 - Native Linux Vulkan hosts can opt into backend SPI `probeLinuxVulkanUnavailableReason()` before runtime initialization; run it off the UI isolate.
   A reason indicates an unavailable loader or instance, or an empty device list; software devices are accepted.

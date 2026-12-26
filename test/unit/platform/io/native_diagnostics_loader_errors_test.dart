@@ -126,6 +126,59 @@ void main() {
     });
   }
 
+  test('Android errors retain only allowlisted linker evidence', () {
+    const artifact = 'libllamadart.so';
+    for (final (error, code, dependency) in [
+      (
+        'dlopen failed: library "libOpenCL.so" is not accessible for the '
+            'namespace "PRIVATE_NAMESPACE"',
+        'LINKER_NAMESPACE_BLOCKED',
+        'libopencl.so',
+      ),
+      (
+        'dlopen failed: library "libOpenCL.so" not found',
+        'DEPENDENCY_UNAVAILABLE',
+        'libopencl.so',
+      ),
+      (
+        'dlopen failed: library "libusername_canary.so" not found',
+        'DEPENDENCY_UNAVAILABLE',
+        'other',
+      ),
+      (
+        'dlopen failed: "/data/app/PRIVATE/libllamadart.so" is 32-bit instead of 64-bit',
+        'BINARY_INCOMPATIBLE',
+        null,
+      ),
+      (
+        'dlopen failed: library "libllamadart.so" not found',
+        'NOT_INSTALLED',
+        null,
+      ),
+    ]) {
+      final result = classifyNativeLoaderFailure(
+        error,
+        os: 'android',
+        artifact: artifact,
+      );
+      expect(result.code, code, reason: error);
+      expect(result.dependency, dependency);
+    }
+  });
+
+  test('iOS reports a device signing refusal from dyld', () {
+    const artifact = '/tmp/private/App.app/Frameworks/llama.framework/llama';
+    expect(
+      classifyNativeLoaderFailure(
+        "dlopen($artifact, 0x0001): tried: '$artifact' "
+        '(library load disallowed by system policy)',
+        os: 'ios',
+        artifact: artifact,
+      ).code,
+      'CODESIGN_OR_POLICY_BLOCKED',
+    );
+  });
+
   test('names and other unknown detail do not emit data or trigger advice', () {
     for (final keyword in [
       'quarantine',

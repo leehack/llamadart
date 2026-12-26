@@ -9,10 +9,12 @@ import '../../core/diagnostics/runtime_setup_report.dart';
 import '../../core/exceptions.dart';
 import '../../hook/native_bundle_config.dart';
 import '../../hook/native_release_pins.dart';
+import 'mobile_runtime_diagnostics_io.dart';
 
-/// Collects host metadata without touching a native runtime or subprocess.
+/// Collects native process setup observations.
 Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
-  requireDesktopSetupHost(Platform.operatingSystem);
+  final mobile = Platform.isAndroid || Platform.isIOS;
+  if (!mobile) requireDesktopSetupHost(Platform.operatingSystem);
   Uri? library;
   try {
     library = await Isolate.resolvePackageUri(
@@ -21,17 +23,19 @@ Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
   } on Exception {
     // AOT executables may not retain source-package metadata.
   }
+  final packageVersion = await readSetupPackageVersion(library);
+  if (mobile) return collectMobileRuntimeSetupReport(packageVersion);
   return buildDesktopSetupReport(
     os: Platform.operatingSystem,
     osVersion: Platform.operatingSystemVersion,
     abi: Abi.current().toString(),
     dartVersion: Platform.version,
-    packageVersion: await readSetupPackageVersion(library),
+    packageVersion: packageVersion,
     environment: Platform.environment,
   );
 }
 
-/// Mobile IO is intentionally outside this first desktop report contract.
+/// Validates a host for the desktop metadata path.
 void requireDesktopSetupHost(String os) {
   if (!const {'macos', 'linux', 'windows'}.contains(os)) {
     throw LlamaUnsupportedException(

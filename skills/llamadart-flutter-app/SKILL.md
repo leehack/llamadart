@@ -142,7 +142,11 @@ or shipping runtimes the app does not use.
   `flutter pub get`, raise only the generated package floor, then build with
   `--no-pub`. Repeat after regeneration; preserve Runner's 14.0+ target and
   companion manifests, native URLs and checksums.
-- Platform setup the package cannot do:
+- In an Android or iOS app, use
+  `debugPrint((await collectLlamaRuntimeSetupReport()).toText())` before loading
+  a model. Check the core load code, ABI, packaging and default CPU policy.
+  GPU usability stays unknown where it depends on a driver or model.
+- Platform setup:
   - iOS deployment target 16.4+ (`IPHONEOS_DEPLOYMENT_TARGET`, and
     `platform :ios, '16.4'` in a CocoaPods Podfile); macOS 14.0+
     (`MACOSX_DEPLOYMENT_TARGET`).
@@ -151,21 +155,16 @@ or shipping runtimes the app does not use.
     `DebugProfile.entitlements` and `Release.entitlements`.
   - Android release builds need the `INTERNET` permission in
     `AndroidManifest.xml`.
-  - Windows: llama.cpp, LiteRT-LM and the opt-in `stable_diffusion` runtime
-    bundle their required Visual C++ runtime DLLs.
-  - Web needs the WebGPU bridge script in `web/index.html`; the package does
-    not inject it (`dart run llamadart:web_setup` adds it). LiteRT-LM Web history
+  - Windows bundles the required Visual C++ runtime DLLs.
+  - Add the WebGPU bridge to `web/index.html` with `dart run llamadart:web_setup`. LiteRT-LM Web history
     uses `LlamaBackend.withTextHistory()`. For WebGPU media, use a compatible bundle,
     `LiteRtLmModelParams.enableVision` or `.enableAudio`, and `@litert-lm/core@0.21.0` or later.
 - Apple SwiftPM linking uses the companion packages:
   `llamadart_llama_cpp_flutter` (llama.cpp XCFrameworks),
   `llamadart_litert_lm_flutter` (LiteRT-LM iOS and macOS XCFrameworks) and
   `llamadart_stable_diffusion_flutter` (image generation). Use the companion
-  version the llamadart README pairs with your core version. The build
-  verifies the companion's runtime pin and fails on a mismatch; fix the
-  version and rerun `flutter pub get`. Flutter macOS LiteRT-LM needs the
-  LiteRT-LM companion to put the runtime in the app bundle; without it a
-  sandboxed or distributed macOS app cannot load LiteRT-LM.
+  version paired with your core version and rerun `flutter pub get` after a
+  pin mismatch. The LiteRT-LM companion bundles LiteRT-LM in the macOS app.
 - LiteRT-LM on iOS: 16.4 is the declared deployment floor, not a tested one.
   On devices it has run only on iOS 18.3.2 to 26.5.2 (iPhone 16 Pro, 17 Pro
   and SE 3), so test older iOS versions and iPads before supporting them.
