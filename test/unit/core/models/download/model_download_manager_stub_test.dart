@@ -38,6 +38,20 @@ void main() {
       );
     });
 
+    test('throws unsupported exception for removePartialDownload', () async {
+      const manager = DefaultModelDownloadManager();
+      await expectLater(
+        manager.removePartialDownload('a' * 64),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('removePartialDownload'),
+          ),
+        ),
+      );
+    });
+
     test('keeps globalCacheDirectory but still throws', () async {
       DefaultModelDownloadManager.globalCacheDirectory = '/app/models';
       addTearDown(

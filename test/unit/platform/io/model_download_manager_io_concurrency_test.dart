@@ -195,6 +195,47 @@ void main() {
     expect(leftovers(), isEmpty);
   });
 
+  test(
+    'lockless cleanup keeps a partial being written by another process',
+    () async {
+      const checkpoint = _batchBytes + 32 * 1024;
+      server
+        ..payload = _modelPayload(2 * _batchBytes)
+        ..holdAtOverrides[1] = checkpoint;
+      final original = modelCacheEntryLocker;
+      modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async =>
+          null;
+      addTearDown(() => modelCacheEntryLocker = original);
+      final child = await _Child.spawn(childSnapshot, [
+        root.path,
+        server.uri.toString(),
+        _fileName,
+        '$checkpoint',
+        'lockless',
+      ]);
+      await server.firstResponseHeld;
+      await child.progress;
+      final partial = inFlightPart();
+      expect(await partial.length(), _batchBytes);
+
+      final remover = DefaultModelDownloadManager(
+        defaultCacheDirectory: root.path,
+      );
+      final inUse = throwsA(isA<ModelCacheEntryInUseException>());
+      await expectLater(
+        remover.removePartialDownload(source().cacheKey),
+        inUse,
+      );
+      await expectLater(remover.clear(), inUse);
+      expect(await partial.exists(), isTrue);
+
+      server.release();
+      final result = await child.done;
+      expect(result['sha256'], server.sha256Digest);
+      expect(server.requestCount, 1);
+    },
+  );
+
   group('in one process', () {
     late DefaultModelDownloadManager manager;
 
@@ -595,6 +636,29 @@ void main() {
       expect(Directory(missingRoot).existsSync(), isFalse);
     });
 
+    test('records a partial owner with a resume validator', () async {
+      server.shortBodies.add(1);
+      await expectLater(
+        manager.ensureModel(source(), options: ModelLoadOptions(maxRetries: 0)),
+        throwsA(isA<LlamaModelException>()),
+      );
+
+      final sidecar = File(
+        path.join(entryDirectory().path, '$_fileName.part.json'),
+      );
+      expect(jsonDecode(await sidecar.readAsString()), {
+        'cache_key': source().cacheKey,
+        'file_name': _fileName,
+        'etag': server.etag,
+      });
+      final bytes = await File(
+        path.join(entryDirectory().path, '$_fileName.part'),
+      ).length();
+      final entry = await manager.ensureModel(source());
+      expect(server.ranges, [null, 'bytes=$bytes-']);
+      expect(await File(entry.filePath).readAsBytes(), server.payload);
+    });
+
     test('without file locks, a failed attempt without a validator drops '
         'a stale one left at <file>.part.json', () async {
       final previousLocker = modelCacheEntryLocker;
@@ -620,7 +684,10 @@ void main() {
         File(path.join(directory.path, '$_fileName.part')).existsSync(),
         isTrue,
       );
-      expect(staleValidator.existsSync(), isFalse);
+      expect(jsonDecode(await staleValidator.readAsString()), {
+        'cache_key': source().cacheKey,
+        'file_name': _fileName,
+      });
     });
 
     test('without file locks it warns once, downloads into its own attempt '

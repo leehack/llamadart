@@ -130,9 +130,9 @@ or shipping runtimes the app does not use.
   `userSelected(...)`, `appGroup(...)`) take a cross-process file lock per
   entry, so a second caller waits and reuses the download. Processes on
   llamadart 0.16 or older do not take the lock; sharing a root with them can
-  repeat a download, never corrupt the entry. `remove` and `clear` skip
-  entries in use there and then throw `ModelCacheEntryInUseException`;
-  `prune` skips them.
+  repeat downloads. Use `DefaultModelDownloadManager.removePartialDownload`
+  with a known cache key to abandon a partial under the entry lock.
+  `remove` and `clear` report busy entries; `prune` skips them.
   In an iOS App Group container, finish or cancel a download (or hold a
   background task) before the app is suspended: iOS kills apps suspended while
   holding a lock there (`0xdead10cc`).

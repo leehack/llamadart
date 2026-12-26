@@ -6,8 +6,7 @@ unlisted: true
 ---
 
 `llamadart_model_store` is a separate, independently versioned Flutter
-package. It is not published yet and requires `llamadart` 0.37. Core
-behavior does not change for apps that do not use it.
+package. It is not published yet and requires `llamadart` 0.38.
 
 Its `ModelStore` keeps each `LlamaModel`, model and projector together, as one
 entry in a directory every participating app can open, and records which apps
@@ -94,8 +93,16 @@ be created, written or locked, so an app can fall back to its own cache.
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because
   another app references them or they are downloading elsewhere. `prune`
-  never deletes a referenced file; it also drops file metadata whose file is
-  gone, but leaves partial downloads.
+  preserves referenced files and partials. It also drops stale cache metadata
+  when the file and partial are both gone.
+- **Abandoned partials.** `release`, `remove` and `clear` free unreferenced
+  partials whose cache key is recorded, once the cache entry lock is
+  available. `prune(maxAge: ...)` also frees them when every file in the
+  directory is older than the limit. A size-only prune keeps resumable
+  partials whose completed file is missing. Cleanup keeps partials without
+  a recorded cache key, including during `clear`. Retry the download to
+  upgrade or complete it, or delete the partial by hand when no app sharing
+  the store is running.
 - **Refused deletes.** A file the OS refuses to delete for good, such as one
   in a read-only directory, stays intact and reusable. `release`, `remove`
   and `clear` delete everything else and then throw that
