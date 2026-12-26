@@ -57,32 +57,31 @@ typedef MobileSetupHost = ({
 });
 
 /// Collects mobile observations away from the app's UI isolate.
-Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport(
-  String packageVersion,
-) => Isolate.run(() {
-  final os = Platform.operatingSystem;
-  final process = DynamicLibrary.process();
-  return buildMobileSetupReport((
-    os: os,
-    osVersion: Platform.operatingSystemVersion,
-    abi: Abi.current(),
-    dartVersion: Platform.version.split(' ').first,
-    isIosSimulator: isIosSimulatorProcess(),
-    frameworksDirectory: p.posix.join(
-      p.posix.dirname(Platform.resolvedExecutable),
-      'Frameworks',
-    ),
-    environment: Platform.environment,
-    androidProperty: (name) => _androidProperty(process, name),
-    cpuInfo: () => _readText('/proc/cpuinfo'),
-    procMaps: () => _readText('/proc/self/maps'),
-    listFiles: _listFiles,
-    fileExists: (file) => File(file).existsSync(),
-    openAndroid: (name) => _FfiLibrary(DynamicLibrary.open(name), process),
-    processLibrary: () => _FfiLibrary(process, process, owned: false),
-    loadedFramework: (file) => _loadedFramework(process, file),
-  ), packageVersion: packageVersion);
-});
+Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
+    Isolate.run(() {
+      final os = Platform.operatingSystem;
+      final process = DynamicLibrary.process();
+      return buildMobileSetupReport((
+        os: os,
+        osVersion: Platform.operatingSystemVersion,
+        abi: Abi.current(),
+        dartVersion: Platform.version.split(' ').first,
+        isIosSimulator: isIosSimulatorProcess(),
+        frameworksDirectory: p.posix.join(
+          p.posix.dirname(Platform.resolvedExecutable),
+          'Frameworks',
+        ),
+        environment: Platform.environment,
+        androidProperty: (name) => _androidProperty(process, name),
+        cpuInfo: () => _readText('/proc/cpuinfo'),
+        procMaps: () => _readText('/proc/self/maps'),
+        listFiles: _listFiles,
+        fileExists: (file) => File(file).existsSync(),
+        openAndroid: (name) => _FfiLibrary(DynamicLibrary.open(name), process),
+        processLibrary: () => _FfiLibrary(process, process, owned: false),
+        loadedFramework: (file) => _loadedFramework(process, file),
+      ), packageVersion: 'unknown');
+    });
 
 const _runtimes =
     <

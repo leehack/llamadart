@@ -13,8 +13,10 @@ import 'mobile_runtime_diagnostics_io.dart';
 
 /// Collects native process setup observations.
 Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
-  final mobile = Platform.isAndroid || Platform.isIOS;
-  if (!mobile) requireDesktopSetupHost(Platform.operatingSystem);
+  if (Platform.isAndroid || Platform.isIOS) {
+    return collectMobileRuntimeSetupReport();
+  }
+  requireDesktopSetupHost(Platform.operatingSystem);
   Uri? library;
   try {
     library = await Isolate.resolvePackageUri(
@@ -24,7 +26,6 @@ Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
     // AOT executables may not retain source-package metadata.
   }
   final packageVersion = await readSetupPackageVersion(library);
-  if (mobile) return collectMobileRuntimeSetupReport(packageVersion);
   return buildDesktopSetupReport(
     os: Platform.operatingSystem,
     osVersion: Platform.operatingSystemVersion,
