@@ -119,25 +119,14 @@ void main() {
         ('eps', epsilon, _epsilonHashes, 512, 1, 1, true),
     ]) {
       final name = 'sd2-$prediction-$backend${defaults ? '-defaults' : ''}';
-      test('$name matches direct C', () async {
-        final native = await reference(
-          name: '$name-native',
-          source: source!,
-          backend: backend,
-          size: size,
-          steps: steps,
-          cfg: cfg,
-          prediction: prediction,
-          directVae: defaults,
-        );
-        final weightEvidence = await localDiffusersWeightEvidence(
-          LocalDiffusersModel(source),
-          await File('$output/$name-native.log').readAsString(),
-          expectedMarginMiB: -49.61,
-        );
+
+      Future<Uint8List> generateDirectory({
+        Uint8List? native,
+        Map<String, num>? weightEvidence,
+      }) async {
         final load = Stopwatch()..start();
         final engine = await ImageGenerationEngine.load(
-          ImageGenerationModel.localDiffusersDirectory(source, sha256: hashes),
+          ImageGenerationModel.localDiffusersDirectory(source!, sha256: hashes),
           params: ImageModelParams(
             device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
             threads: 2,
@@ -146,7 +135,6 @@ void main() {
           ),
         );
         load.stop();
-        late Uint8List pixels;
         try {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'SD 2.x');
@@ -166,57 +154,155 @@ void main() {
             ),
           )).images.single;
           generation.stop();
-
-          pixels = image.pixels;
-          final (mae, maxDiff) = _difference(pixels, native);
-          final rgb = sha256.convert(image.pixels).toString();
-          final directC = sha256.convert(native).toString();
-          await File('$output/$name.png').writeAsBytes(image.toPng());
-          await receipt(name, {
-            'prediction': prediction,
-            'backend': capabilities.backendName,
-            'runtimeVersion': capabilities.runtimeVersion,
-            'family': capabilities.modelVersion,
-            'size': size,
-            'steps': steps,
-            'appDefaultOptions': defaults,
-            'weightEstimate': weightEvidence,
-            'loadMillis': load.elapsedMilliseconds,
-            'generateMillis': generation.elapsedMilliseconds,
-            'rgbSha256': rgb,
-            'directCRgbSha256': directC,
-            'mae': mae,
-            'maxDiff': maxDiff,
-          });
           expect((image.width, image.height, image.channels), (size, size, 3));
-          expect(rgb, directC);
-          expect((mae, maxDiff), (0.0, 0));
+
+          if (native != null) {
+            final (mae, maxDiff) = _difference(image.pixels, native);
+            final rgb = sha256.convert(image.pixels).toString();
+            final directC = sha256.convert(native).toString();
+            await File('$output/$name.png').writeAsBytes(image.toPng());
+            await receipt(name, {
+              'prediction': prediction,
+              'backend': capabilities.backendName,
+              'runtimeVersion': capabilities.runtimeVersion,
+              'family': capabilities.modelVersion,
+              'size': size,
+              'steps': steps,
+              'appDefaultOptions': defaults,
+              'weightEstimate': weightEvidence!,
+              'loadMillis': load.elapsedMilliseconds,
+              'generateMillis': generation.elapsedMilliseconds,
+              'rgbSha256': rgb,
+              'directCRgbSha256': directC,
+              'mae': mae,
+              'maxDiff': maxDiff,
+            });
+            expect(rgb, directC);
+            expect((mae, maxDiff), (0.0, 0));
+          }
+          return image.pixels;
         } finally {
           await engine.dispose();
         }
-        if (!defaults && (!Platform.isMacOS || gpu) && prediction == 'eps') {
-          final control = File(gguf!);
-          expect(
-            (await sha256.bind(control.openRead()).single).toString(),
-            'd50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580',
-          );
-          final checkpoint = await reference(
-            name: '$name-gguf',
-            source: control.path,
-            backend: backend,
-            size: size,
-            steps: steps,
-            cfg: cfg,
-            prediction: prediction,
-          );
-          final (mae, maxDiff) = _difference(pixels, checkpoint);
+      }
+
+      Future<Uint8List> directoryReference() => reference(
+        name: '$name-native',
+        source: source!,
+        backend: backend,
+        size: size,
+        steps: steps,
+        cfg: cfg,
+        prediction: prediction,
+        directVae: defaults,
+      );
+
+      Future<Uint8List> compareDirectoryWithNative([
+        Uint8List? reference,
+      ]) async {
+        final native = reference ?? await directoryReference();
+        final weightEvidence = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(source!),
+          await File('$output/$name-native.log').readAsString(),
+          expectedMarginMiB: -49.61,
+        );
+        return generateDirectory(
+          native: native,
+          weightEvidence: weightEvidence,
+        );
+      }
+
+      Future<(double, int)> compareGguf(Uint8List pixels) async {
+        final control = File(gguf!);
+        expect(
+          (await sha256.bind(control.openRead()).single).toString(),
+          'd50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580',
+        );
+        final checkpoint = await reference(
+          name: '$name-gguf',
+          source: control.path,
+          backend: backend,
+          size: size,
+          steps: steps,
+          cfg: cfg,
+          prediction: prediction,
+        );
+        return _difference(pixels, checkpoint);
+      }
+
+      if (!Platform.isMacOS && !gpu && prediction == 'eps') {
+        group(name, () {
+          Uint8List? nativeDirectory;
+          String? directoryRgbSha256;
+          ({double mae, int maxDiff, String directoryRgbSha256})? ggufEvidence;
+
+          test('prepares the direct-C directory oracle', () async {
+            nativeDirectory = await directoryReference();
+          }, skip: skip);
+
+          test('directory matches direct C', () async {
+            final native = nativeDirectory;
+            expect(
+              native,
+              isNotNull,
+              reason: '$name requires its direct-C directory oracle',
+            );
+            final pixels = await compareDirectoryWithNative(native!);
+            directoryRgbSha256 = sha256.convert(pixels).toString();
+          }, skip: skip);
+
+          test('GGUF control', () async {
+            final directory = await generateDirectory();
+            final (mae, maxDiff) = await compareGguf(directory);
+            expect(mae, lessThan(8.0));
+            ggufEvidence = (
+              mae: mae,
+              maxDiff: maxDiff,
+              directoryRgbSha256: sha256.convert(directory).toString(),
+            );
+          }, skip: skip);
+
+          if (!missing) {
+            tearDownAll(() async {
+              final directory = directoryRgbSha256;
+              final control = ggufEvidence;
+              expect(
+                directory,
+                isNotNull,
+                reason: '$name requires the exact directory case',
+              );
+              expect(
+                control,
+                isNotNull,
+                reason: '$name requires the GGUF case',
+              );
+              expect(
+                control!.directoryRgbSha256,
+                directory,
+                reason: 'The two $name cases must use the same directory RGB',
+              );
+              await receipt('$name-gguf', {
+                'mae': control.mae,
+                'maxDiff': control.maxDiff,
+                'directoryRgbSha256': control.directoryRgbSha256,
+              });
+            });
+          }
+        });
+        continue;
+      }
+
+      test('$name matches direct C', () async {
+        final pixels = await compareDirectoryWithNative();
+        if (!defaults && gpu && prediction == 'eps') {
+          final (mae, maxDiff) = await compareGguf(pixels);
           await receipt('$name-gguf', {'mae': mae, 'maxDiff': maxDiff});
           expect(mae, lessThan(8.0));
         }
         if (gpu && prediction == 'v') {
           final wrong = await reference(
             name: '$name-wrong-prediction',
-            source: source,
+            source: source!,
             backend: backend,
             size: size,
             steps: steps,

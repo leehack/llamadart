@@ -150,256 +150,397 @@ void main() {
       (localDiffusersGpu, ComputeDevice.gpu),
     ]) {
       if (backend != null && backend != 'auto' && backend != name) continue;
-      test(
-        '$family Diffusers and native reference on $name',
-        () async {
-          final cDevice = name == 'cpu' ? 'cpu' : 'gpu';
-          final loadAverage = Platform.isWindows
-              ? null
-              : ((await Process.run('uptime', [])).stdout as String).trim();
-          final root = '$models/$dirName';
-          final file = family == 'sdxs' ? sdxsGguf! : '$root/$_sd15File';
-          if (!Platform.isMacOS) {
-            await Directory(references!).create(recursive: true);
-            for (final (source, id) in [
-              (root, dirReference),
-              (file, fileReference),
-            ]) {
-              final prefix = '$references/diff1219-$id-native-$cDevice';
-              final result = await runLocalDiffusersReference(
-                executable,
-                runtime!,
-                [source, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
-              );
-              final log = localDiffusersReferenceLog(result);
-              await File('$prefix.log').writeAsString(log);
-              expect(result.exitCode, 0, reason: log);
-            }
-          }
-          final fileSha = family == 'sdxs' ? _sdxsSha : _sd15Sha;
-          final fileModel = ImageGenerationModel(ModelSource.path(file));
-          final dirRaw = await File(
-            '$references/diff1219-$dirReference-native-$cDevice.rgb',
-          ).readAsBytes();
-          final fileRaw = await File(
-            '$references/diff1219-$fileReference-native-$cDevice.rgb',
-          ).readAsBytes();
-          final destination = Directory(output!);
-          await destination.create(recursive: true);
-          final request = ImageGenerationRequest(
-            prompt: _prompt,
-            width: 512,
-            height: 512,
-            steps: steps,
-            guidanceScale: cfg,
-            seed: 42,
-            sampler: ImageGenerationSampler.euler,
-            scheduler: ImageGenerationScheduler.discrete,
-          );
-          final params = ImageModelParams(
-            device: device,
-            threads: 2,
-            flashAttention: false,
-            vaeDirectConvolution: false,
-          );
-          final receipts = <String, Object?>{};
+      final root = '$models/$dirName';
+      final file = family == 'sdxs' ? sdxsGguf : '$root/$_sd15File';
+      final fileSha = family == 'sdxs' ? _sdxsSha : _sd15Sha;
+      final caseName = '$family-$name';
+      final cDevice = name == 'cpu' ? 'cpu' : 'gpu';
+      final directoryPrefix =
+          '$references/diff1219-$dirReference-native-$cDevice';
+      final checkpointPrefix =
+          '$references/diff1219-$fileReference-native-$cDevice';
+      final request = ImageGenerationRequest(
+        prompt: _prompt,
+        width: 512,
+        height: 512,
+        steps: steps,
+        guidanceScale: cfg,
+        seed: 42,
+        sampler: ImageGenerationSampler.euler,
+        scheduler: ImageGenerationScheduler.discrete,
+      );
+      final params = ImageModelParams(
+        device: device,
+        threads: 2,
+        flashAttention: false,
+        vaeDirectConvolution: false,
+      );
+      final skip = missing
+          ? 'Run image-local-diffusers with both model pairs and direct-C references.'
+          : null;
 
-          Future<Uint8List> generate(
-            ImageGenerationModel model,
-            String layout,
-            Uint8List reference,
-          ) async {
-            final progress = <ModelDownloadProgress>[];
-            final timer = Stopwatch()..start();
-            final engine = await ImageGenerationEngine.load(
-              model,
-              params: params,
-              onProgress: progress.add,
-              download: layout == 'file'
-                  ? ModelLoadOptions(sha256: fileSha)
-                  : ModelLoadOptions.defaults,
-            );
-            final loadMillis = timer.elapsedMilliseconds;
-            try {
-              final capabilities = await engine.capabilities;
-              expect(capabilities.modelVersion, expected);
-              expect(capabilities.backendName, localDiffusersDeviceName(name));
-              expect(
-                capabilities.supportsLocalDiffusersDirectories,
-                layout == 'directory',
-              );
-              if (layout == 'directory') {
-                final byteCounts = [
-                  for (final path in hashes.keys)
-                    await File('$root/$path').length(),
-                ];
-                expect(
-                  progress.last.receivedBytes,
-                  byteCounts.reduce((a, b) => a + b),
-                );
-                expect(progress.last.receivedBytes, progress.last.totalBytes);
-              }
-              final generation = Stopwatch()..start();
-              final image = (await engine.generateImage(request)).images.single;
-              final generateMillis = generation.elapsedMilliseconds;
-              expect(
-                (image.width, image.height, image.channels),
-                (512, 512, 3),
-              );
-              expect(image.pixels.toSet().length, greaterThan(32));
-              final rgbSha = sha256.convert(image.pixels).toString();
-              final referenceSha = sha256.convert(reference).toString();
-              final parity = _difference(image.pixels, reference);
-              receipts[layout] = {
-                'backend': capabilities.backendName,
-                'runtimeVersion': capabilities.runtimeVersion,
-                'family': capabilities.modelVersion,
-                'loadMillis': loadMillis,
-                'generateMillis': generateMillis,
-                'rgbSha256': rgbSha,
-                'directCRgbSha256': referenceSha,
-                ...parity,
-              };
-              await File(
-                '${destination.path}/$family-$name-$layout.png',
-              ).writeAsBytes(image.toPng());
-              await File(
-                '${destination.path}/$family-$name-$layout.rgb',
-              ).writeAsBytes(image.pixels);
-              return image.pixels;
-            } finally {
-              await engine.dispose();
-            }
-          }
+      Future<String?> readLoadAverage() async => Platform.isWindows
+          ? null
+          : ((await Process.run('uptime', [])).stdout as String).trim();
 
-          final directory = await generate(
-            ImageGenerationModel.localDiffusersDirectory(root, sha256: hashes),
-            'directory',
-            dirRaw,
+      Future<Uint8List> nativeReference(String source, String prefix) async {
+        if (!Platform.isMacOS) {
+          await Directory(references!).create(recursive: true);
+          final result = await runLocalDiffusersReference(
+            executable,
+            runtime!,
+            [source, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
           );
-          final checkpoint = await generate(fileModel, 'file', fileRaw);
-          final comparison = _difference(directory, checkpoint);
-          Map<String, num>? layoutControl;
-          if (family == 'sd15' && device == ComputeDevice.gpu) {
-            final scratch = await Directory.systemTemp.createTemp(
-              'diff1219-layout-',
-            );
-            addTearDown(() => scratch.delete(recursive: true));
-            final control = '${scratch.path}/sd15-matched-layout.safetensors';
-            final python =
-                environment['LLAMADART_DIFFUSERS_PYTHON'] ?? 'python3';
-            final prepared = await Process.run(python, [
-              'test/fixtures/prepare_sd15_layout_control.py',
-              file,
-              control,
-            ]);
+          final log = localDiffusersReferenceLog(result);
+          await File('$prefix.log').writeAsString(log);
+          expect(result.exitCode, 0, reason: log);
+        }
+        return File('$prefix.rgb').readAsBytes();
+      }
+
+      Future<({Uint8List pixels, Map<String, Object?> receipt})> generate(
+        String layout,
+        Uint8List? reference,
+      ) async {
+        final isDirectory = layout == 'directory';
+        final model = isDirectory
+            ? ImageGenerationModel.localDiffusersDirectory(root, sha256: hashes)
+            : ImageGenerationModel(ModelSource.path(file!));
+        final progress = <ModelDownloadProgress>[];
+        final timer = Stopwatch()..start();
+        final engine = await ImageGenerationEngine.load(
+          model,
+          params: params,
+          onProgress: progress.add,
+          download: isDirectory
+              ? ModelLoadOptions.defaults
+              : ModelLoadOptions(sha256: fileSha),
+        );
+        final loadMillis = timer.elapsedMilliseconds;
+        try {
+          final capabilities = await engine.capabilities;
+          expect(capabilities.modelVersion, expected);
+          expect(capabilities.backendName, localDiffusersDeviceName(name));
+          expect(capabilities.supportsLocalDiffusersDirectories, isDirectory);
+          if (isDirectory) {
+            final byteCounts = [
+              for (final path in hashes.keys)
+                await File('$root/$path').length(),
+            ];
             expect(
-              prepared.exitCode,
-              0,
-              reason: localDiffusersReferenceLog(prepared),
+              progress.last.receivedBytes,
+              byteCounts.reduce((a, b) => a + b),
             );
-            final prefix =
-                '${destination.path}/$family-$name-matched-layout-native';
-            final result = await runLocalDiffusersReference(
-              executable,
-              runtime!,
-              [control, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
-            );
-            final log = localDiffusersReferenceLog(result);
-            await File('$prefix.log').writeAsString(log);
-            expect(result.exitCode, 0, reason: log);
-            final matchedLayout = await File('$prefix.rgb').readAsBytes();
-            layoutControl = _difference(directory, matchedLayout);
+            expect(progress.last.receivedBytes, progress.last.totalBytes);
           }
-          final metadata = await localDiffusersWeightEvidence(
-            LocalDiffusersModel(root),
+          final generation = Stopwatch()..start();
+          final image = (await engine.generateImage(request)).images.single;
+          final generateMillis = generation.elapsedMilliseconds;
+          expect((image.width, image.height, image.channels), (512, 512, 3));
+          expect(image.pixels.toSet().length, greaterThan(32));
+          final receipt = <String, Object?>{
+            'backend': capabilities.backendName,
+            'runtimeVersion': capabilities.runtimeVersion,
+            'family': capabilities.modelVersion,
+            'loadMillis': loadMillis,
+            'generateMillis': generateMillis,
+            'rgbSha256': sha256.convert(image.pixels).toString(),
+          };
+          if (reference != null) {
+            receipt['directCRgbSha256'] = sha256.convert(reference).toString();
+            receipt.addAll(_difference(image.pixels, reference));
+            await Directory(output!).create(recursive: true);
             await File(
-              '$references/diff1219-$dirReference-native-$cDevice.log',
-            ).readAsString(),
+              '$output/$caseName-$layout.png',
+            ).writeAsBytes(image.toPng());
+            await File(
+              '$output/$caseName-$layout.rgb',
+            ).writeAsBytes(image.pixels);
+          }
+          return (pixels: image.pixels, receipt: receipt);
+        } finally {
+          await engine.dispose();
+        }
+      }
+
+      Future<Map<String, num>> directoryWeights() async =>
+          localDiffusersWeightEvidence(
+            LocalDiffusersModel(root),
+            await File('$directoryPrefix.log').readAsString(),
             expectedMarginMiB: family == 'sdxs' ? 0.07 : 0.13,
           );
-          if (family == 'sd15') {
-            final cached = await File(file).length();
-            final singleEstimate =
-                cached -
-                await imageModelF32ConvolutionSavedBytes(
-                  (offset, length) =>
-                      readStableDiffusionFileRange(file, offset, length),
-                  fileBytes: cached,
-                );
-            final singleNative = localDiffusersNativeWeightBytes(
-              await File(
-                '$references/diff1219-$fileReference-native-$cDevice.log',
-              ).readAsString(),
+
+      Future<num> checkpointWeightMargin() async {
+        final cached = await File(file!).length();
+        final singleEstimate =
+            cached -
+            await imageModelF32ConvolutionSavedBytes(
+              (offset, length) =>
+                  readStableDiffusionFileRange(file, offset, length),
+              fileBytes: cached,
             );
-            final singleMargin = singleEstimate - singleNative;
-            expect(singleMargin, greaterThanOrEqualTo(0));
-            expect(
-              metadata['weightMarginBytes'],
-              lessThanOrEqualTo(singleMargin + (1 << 15)),
-            );
-            metadata['singleFileWeightMarginBytes'] = singleMargin;
+        final singleNative = localDiffusersNativeWeightBytes(
+          await File('$checkpointPrefix.log').readAsString(),
+        );
+        final margin = singleEstimate - singleNative;
+        expect(margin, greaterThanOrEqualTo(0));
+        return margin;
+      }
+
+      void checkDirectoryWeightMargin(
+        Map<String, num> weights,
+        num fileMargin,
+      ) {
+        expect(
+          weights['weightMarginBytes'],
+          lessThanOrEqualTo(fileMargin + (1 << 15)),
+        );
+        weights['singleFileWeightMarginBytes'] = fileMargin;
+      }
+
+      Future<void> writeReceipt({
+        required Map<String, Object?> directoryReceipt,
+        required Map<String, Object?> fileReceipt,
+        required Map<String, num> comparison,
+        required Map<String, num> weights,
+        String? loadAverage,
+        Map<String, num>? layoutControl,
+        String? regeneratedDirectorySha256,
+      }) async {
+        final receipt = {
+          'loadAverage': ?loadAverage,
+          'settings': {
+            'width': 512,
+            'height': 512,
+            'seed': 42,
+            'steps': steps,
+            'cfg': cfg,
+            'sampler': 'euler',
+            'scheduler': 'discrete',
+            'threads': 2,
+            'prompt': _prompt,
+          },
+          'directoryIdentities': hashes,
+          'checkpointIdentity': fileSha,
+          'directory': directoryReceipt,
+          'file': fileReceipt,
+          'checkpointComparison': comparison,
+          'weightEstimate': weights,
+          'checkpointWithMatchedLayout': ?layoutControl,
+          'regeneratedDirectoryRgbSha256': ?regeneratedDirectorySha256,
+        };
+        await File(
+          '$output/$caseName.json',
+        ).writeAsString(const JsonEncoder.withIndent('  ').convert(receipt));
+        print('$family $name ${jsonEncode(receipt)}');
+      }
+
+      void expectDirectoryParity(Map<String, Object?> receipt) {
+        expect(
+          receipt['differentChannels'],
+          0,
+          reason:
+              'Public directory load must match the independent native output',
+        );
+      }
+
+      void expectFileParity(Map<String, Object?> receipt) {
+        expect(
+          receipt['differentChannels'],
+          0,
+          reason:
+              'Public checkpoint load must match the independent native control',
+        );
+      }
+
+      void expectLayoutTolerance(Map<String, num> comparison) {
+        if (family == 'sd15') {
+          expect(comparison['meanAbsoluteError'], lessThanOrEqualTo(1.0));
+          if (name != 'vulkan') {
+            expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
           }
-          final receipt = {
-            'loadAverage': ?loadAverage,
-            'settings': {
-              'width': 512,
-              'height': 512,
-              'seed': 42,
-              'steps': steps,
-              'cfg': cfg,
-              'sampler': 'euler',
-              'scheduler': 'discrete',
-              'threads': 2,
-              'prompt': _prompt,
-            },
-            'directoryIdentities': hashes,
-            'checkpointIdentity': fileSha,
-            ...receipts,
-            'checkpointComparison': comparison,
-            'weightEstimate': metadata,
-            'checkpointWithMatchedLayout': ?layoutControl,
-          };
-          await File(
-            '${destination.path}/$family-$name.json',
-          ).writeAsString(const JsonEncoder.withIndent('  ').convert(receipt));
-          print('$family $name ${jsonEncode(receipt)}');
-          if (family == 'sd15') {
-            expect(comparison['meanAbsoluteError'], lessThanOrEqualTo(1.0));
-            if (name != 'vulkan') {
-              expect(comparison['maxAbsoluteError'], lessThanOrEqualTo(25));
-            }
-            if (layoutControl != null) {
-              expect(
-                layoutControl['differentChannels'],
-                0,
-                reason:
-                    'The layout-matched SD 1.5 checkpoint must recover directory RGB exactly.',
+        } else if (!Platform.isMacOS) {
+          expect(comparison['meanAbsoluteError'], lessThan(8.0));
+        }
+      }
+
+      if (family == 'sd15' && name == 'cpu') {
+        group('sd15 CPU', () {
+          const timeout = Timeout(Duration(minutes: 55));
+          Uint8List? nativeCheckpoint;
+          ({
+            Map<String, Object?> receipt,
+            Map<String, num> weights,
+            String? loadAverage,
+          })?
+          directoryEvidence;
+          ({
+            Map<String, Object?> receipt,
+            Map<String, num> comparison,
+            num weightMargin,
+            String regeneratedDirectorySha256,
+          })?
+          fileEvidence;
+
+          test(
+            'directory matches direct C',
+            () async {
+              final loadAverage = await readLoadAverage();
+              final directory = await generate(
+                'directory',
+                await nativeReference(root, directoryPrefix),
               );
-            }
-          } else if (!Platform.isMacOS) {
-            expect(comparison['meanAbsoluteError'], lessThan(8.0));
+              expectDirectoryParity(directory.receipt);
+              directoryEvidence = (
+                receipt: directory.receipt,
+                weights: await directoryWeights(),
+                loadAverage: loadAverage,
+              );
+            },
+            timeout: timeout,
+            skip: skip,
+          );
+
+          test(
+            'prepares the direct-C checkpoint oracle',
+            () async {
+              nativeCheckpoint = await nativeReference(file!, checkpointPrefix);
+            },
+            timeout: timeout,
+            skip: skip,
+          );
+
+          test(
+            'checkpoint matches direct C and directory',
+            () async {
+              final native = nativeCheckpoint;
+              expect(
+                native,
+                isNotNull,
+                reason:
+                    'SD 1.5 CPU qualification requires its direct-C checkpoint oracle',
+              );
+              final checkpoint = await generate('file', native!);
+              expectFileParity(checkpoint.receipt);
+              // Regenerate the directory RGB so this case needs no prior image.
+              final directory = await generate('directory', null);
+              final comparison = _difference(
+                directory.pixels,
+                checkpoint.pixels,
+              );
+              expectLayoutTolerance(comparison);
+              fileEvidence = (
+                receipt: checkpoint.receipt,
+                comparison: comparison,
+                weightMargin: await checkpointWeightMargin(),
+                regeneratedDirectorySha256:
+                    directory.receipt['rgbSha256']! as String,
+              );
+            },
+            timeout: timeout,
+            skip: skip,
+          );
+
+          if (!missing) {
+            tearDownAll(() async {
+              final directory = directoryEvidence;
+              final checkpoint = fileEvidence;
+              expect(
+                directory,
+                isNotNull,
+                reason: 'SD 1.5 CPU qualification requires the directory case',
+              );
+              expect(
+                checkpoint,
+                isNotNull,
+                reason: 'SD 1.5 CPU qualification requires the checkpoint case',
+              );
+              expect(
+                checkpoint!.regeneratedDirectorySha256,
+                directory!.receipt['rgbSha256'],
+                reason:
+                    'The two SD 1.5 CPU cases must use the same directory RGB',
+              );
+              checkDirectoryWeightMargin(
+                directory.weights,
+                checkpoint.weightMargin,
+              );
+              await writeReceipt(
+                directoryReceipt: directory.receipt,
+                fileReceipt: checkpoint.receipt,
+                comparison: checkpoint.comparison,
+                weights: directory.weights,
+                loadAverage: directory.loadAverage,
+                regeneratedDirectorySha256:
+                    checkpoint.regeneratedDirectorySha256,
+              );
+            });
           }
+        });
+        continue;
+      }
+
+      test('$family Diffusers and native reference on $name', () async {
+        final loadAverage = await readLoadAverage();
+        final dirRaw = await nativeReference(root, directoryPrefix);
+        final fileRaw = await nativeReference(file!, checkpointPrefix);
+        final directory = await generate('directory', dirRaw);
+        final checkpoint = await generate('file', fileRaw);
+        final comparison = _difference(directory.pixels, checkpoint.pixels);
+        Map<String, num>? layoutControl;
+        if (family == 'sd15' && device == ComputeDevice.gpu) {
+          final scratch = await Directory.systemTemp.createTemp(
+            'diff1219-layout-',
+          );
+          addTearDown(() => scratch.delete(recursive: true));
+          final control = '${scratch.path}/sd15-matched-layout.safetensors';
+          final python = environment['LLAMADART_DIFFUSERS_PYTHON'] ?? 'python3';
+          final prepared = await Process.run(python, [
+            'test/fixtures/prepare_sd15_layout_control.py',
+            file,
+            control,
+          ]);
           expect(
-            _difference(directory, dirRaw)['differentChannels'],
+            prepared.exitCode,
+            0,
+            reason: localDiffusersReferenceLog(prepared),
+          );
+          final prefix = '$output/$caseName-matched-layout-native';
+          final result = await runLocalDiffusersReference(
+            executable,
+            runtime!,
+            [control, cDevice, '$steps', '$cfg', _prompt, '$prefix.rgb'],
+          );
+          final log = localDiffusersReferenceLog(result);
+          await File('$prefix.log').writeAsString(log);
+          expect(result.exitCode, 0, reason: log);
+          final matchedLayout = await File('$prefix.rgb').readAsBytes();
+          layoutControl = _difference(directory.pixels, matchedLayout);
+        }
+        final metadata = await directoryWeights();
+        if (family == 'sd15') {
+          checkDirectoryWeightMargin(metadata, await checkpointWeightMargin());
+        }
+        await writeReceipt(
+          directoryReceipt: directory.receipt,
+          fileReceipt: checkpoint.receipt,
+          comparison: comparison,
+          weights: metadata,
+          loadAverage: loadAverage,
+          layoutControl: layoutControl,
+        );
+        expectLayoutTolerance(comparison);
+        if (layoutControl != null) {
+          expect(
+            layoutControl['differentChannels'],
             0,
             reason:
-                'Public directory load must match the independent native output',
+                'The layout-matched SD 1.5 checkpoint must recover directory RGB exactly.',
           );
-          expect(
-            _difference(checkpoint, fileRaw)['differentChannels'],
-            0,
-            reason:
-                'Public checkpoint load must match the independent native control',
-          );
-        },
-        timeout: family == 'sd15' && name == 'cpu'
-            ? const Timeout(Duration(minutes: 55))
-            : null,
-        skip: missing
-            ? 'Run the image-local-diffusers scenario with both model pairs and direct-C references.'
-            : null,
-      );
+        }
+        expectDirectoryParity(directory.receipt);
+        expectFileParity(checkpoint.receipt);
+      }, skip: skip);
     }
   }
 }

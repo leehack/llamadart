@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
@@ -112,176 +113,216 @@ void main() {
     final sd2 = recipe == 'sd2';
     final sdxl = recipe == 'sdxl';
     for (final defaultFlash in [false, if (sd2 && backend != 'vulkan') true]) {
-      test(
-        '$recipeLabel fp16 RGB parity on $backend (default flash: $defaultFlash)',
-        () async {
-          final size = metal && sdxl
-              ? 1024
-              : metal && sd2
-              ? 768
-              : 512;
-          final steps = switch (recipe) {
-            'sd15' => 8,
-            'sdxs' => 1,
-            _ => metal ? 20 : 2,
-          };
-          final cfg = recipe == 'sdxs' ? 1.0 : 7.0;
-          const prompt = 'A red fox in autumn leaves, natural light';
-          final name = '$recipe-$backend-fa${defaultFlash ? 1 : 0}-$identity';
-          final relative = '$output/$name';
-          final params = ImageModelParams(
-            device: device,
-            threads: 2,
-            flashAttention: defaultFlash ? null : false,
-            vaeDirectConvolution: false,
-          );
-          final request = ImageGenerationRequest(
-            prompt: prompt,
-            width: size,
-            height: size,
-            steps: steps,
-            guidanceScale: cfg,
-            seed: 42,
-            sampler: ImageGenerationSampler.euler,
-            scheduler: ImageGenerationScheduler.discrete,
-          );
-
-          Future<(GeneratedImage, ImageGenerationCapabilities)> generate(
-            String directory,
-            Map<String, String> digests,
-          ) async {
-            final engine = await ImageGenerationEngine.load(
-              ImageGenerationModel.localDiffusersDirectory(
-                directory,
-                sha256: digests,
-              ),
-              params: params,
-            );
-            try {
-              final capabilities = await engine.capabilities;
-              expect(capabilities.modelVersion, families[recipe]);
-              expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-              expect(
-                capabilities.backendName,
-                localDiffusersDeviceName(backend),
-              );
-              final image = (await engine.generateImage(request)).images.single;
-              expect(
-                (image.width, image.height, image.channels),
-                (size, size, 3),
-              );
-              return (image, capabilities);
-            } finally {
-              await engine.dispose();
-            }
-          }
-
-          final (image, capabilities) = await generate(root!, hashes);
-          final pixels = image.pixels;
-          await File('$relative.png').writeAsBytes(image.toPng());
-          String? canonicalRgb;
-          if (canonical != null) {
-            final (control, _) = await generate(canonical, {
-              for (final MapEntry(key: name, value: digest) in hashes.entries)
-                name.replaceFirst(
-                  RegExp(r'\.fp16\.safetensors$'),
-                  '.safetensors',
-                ): digest,
-            });
-            canonicalRgb = sha256.convert(control.pixels).toString();
-          }
-
-          final raw = '$relative-native.rgb';
-          final reference =
-              await runLocalDiffusersReference(executable, runtime!, [
-                root,
-                gpu ? 'gpu' : 'cpu',
-                '$steps',
-                '$cfg',
-                prompt,
-                raw,
-                '$size',
-                '$size',
-                sd2 ? 'v' : 'auto',
-                defaultFlash ? 'diffusion' : 'off',
-              ]);
-          final log = localDiffusersReferenceLog(
-            reference,
-          ).replaceAll(root, '<model>').replaceAll(runtime, '<runtime>');
-          await File('$relative-native.log').writeAsString(log);
-          expect(reference.exitCode, 0, reason: log);
-          expect(
-            LineSplitter.split(reference.stdout.toString()),
-            anyElement(endsWith(' family=${families[recipe]}')),
-          );
-          final referencePixels = await File(raw).readAsBytes();
-          expect(referencePixels, hasLength(pixels.length));
-
-          var sum = 0;
-          var squares = 0;
-          var zero = 0;
-          var saturated = 0;
-          var delta = 0;
-          var maxDiff = 0;
-          for (var i = 0; i < pixels.length; i++) {
-            final pixel = pixels[i];
-            sum += pixel;
-            squares += pixel * pixel;
-            if (pixel == 0) zero++;
-            if (pixel == 255) saturated++;
-            final difference = (pixel - referencePixels[i]).abs();
-            delta += difference;
-            maxDiff = max(maxDiff, difference);
-          }
-          final mean = sum / pixels.length;
-          final std = sqrt(squares / pixels.length - mean * mean);
-          final zeroFraction = zero / pixels.length;
-          final saturatedFraction = saturated / pixels.length;
-          final mae = delta / pixels.length;
-          final rgb = sha256.convert(pixels).toString();
-          final cRgb = sha256.convert(referencePixels).toString();
-          final weightEvidence = await localDiffusersWeightEvidence(
-            LocalDiffusersModel(root, sha256: hashes),
-            log,
-            expectedMarginMiB: expectedMarginMiB,
-            supportsFp16Variant: true,
-          );
-          final receipt = jsonEncode({
-            ...weightEvidence,
-            'release': stableDiffusionReleaseTag,
-            'runtimeVersion': capabilities.runtimeVersion,
-            'reference': reference.stdout.toString().trim(),
-            'referenceLibrarySha256': referenceLibrarySha256,
-            'family': capabilities.modelVersion,
-            'backend': capabilities.backendName,
-            'size': size,
-            'steps': steps,
-            'defaultFlashAttention': defaultFlash,
-            'modelSha256': hashes,
-            'rgbSha256': rgb,
-            'directCRgbSha256': cRgb,
-            'canonicalRgbSha256': ?canonicalRgb,
-            'mae': mae,
-            'maxDiff': maxDiff,
-            'std': std,
-            'zeroFraction': zeroFraction,
-            'saturatedFraction': saturatedFraction,
-          });
-          await File('$relative.json').writeAsString('$receipt\n');
-          expect(rgb, cRgb);
-          if (canonicalRgb != null) expect(rgb, canonicalRgb);
-          expect((mae, maxDiff), (0.0, 0));
-          expect(pixels.toSet().length, greaterThan(32));
-          if (metal && (sd2 || sdxl)) {
-            expect(std, greaterThan(20));
-            expect(saturatedFraction, lessThan(sd2 ? 0.05 : 0.5));
-            if (sd2) expect(zeroFraction, lessThan(0.05));
-          }
-        },
-        skip: configured
-            ? null
-            : 'Run image-local-diffusers-fp16 with pinned files.',
+      final caseName =
+          '$recipeLabel fp16 RGB parity on $backend (default flash: $defaultFlash)';
+      final skip = configured
+          ? null
+          : 'Run image-local-diffusers-fp16 with pinned files.';
+      final size = metal && sdxl
+          ? 1024
+          : metal && sd2
+          ? 768
+          : 512;
+      final steps = switch (recipe) {
+        'sd15' => 8,
+        'sdxs' => 1,
+        _ => metal ? 20 : 2,
+      };
+      final cfg = recipe == 'sdxs' ? 1.0 : 7.0;
+      const prompt = 'A red fox in autumn leaves, natural light';
+      String outputPrefix() =>
+          '$output/$recipe-$backend-fa${defaultFlash ? 1 : 0}-$identity';
+      final params = ImageModelParams(
+        device: device,
+        threads: 2,
+        flashAttention: defaultFlash ? null : false,
+        vaeDirectConvolution: false,
       );
+      final request = ImageGenerationRequest(
+        prompt: prompt,
+        width: size,
+        height: size,
+        steps: steps,
+        guidanceScale: cfg,
+        seed: 42,
+        sampler: ImageGenerationSampler.euler,
+        scheduler: ImageGenerationScheduler.discrete,
+      );
+
+      Future<(GeneratedImage, ImageGenerationCapabilities)> generate(
+        String directory,
+        Map<String, String> digests,
+      ) async {
+        final engine = await ImageGenerationEngine.load(
+          ImageGenerationModel.localDiffusersDirectory(
+            directory,
+            sha256: digests,
+          ),
+          params: params,
+        );
+        try {
+          final capabilities = await engine.capabilities;
+          expect(capabilities.modelVersion, families[recipe]);
+          expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
+          expect(capabilities.backendName, localDiffusersDeviceName(backend));
+          final image = (await engine.generateImage(request)).images.single;
+          expect((image.width, image.height, image.channels), (size, size, 3));
+          return (image, capabilities);
+        } finally {
+          await engine.dispose();
+        }
+      }
+
+      Future<String> canonicalOracle() async {
+        final (control, _) = await generate(canonical!, {
+          for (final MapEntry(key: name, value: digest) in hashes.entries)
+            name.replaceFirst(RegExp(r'\.fp16\.safetensors$'), '.safetensors'):
+                digest,
+        });
+        return sha256.convert(control.pixels).toString();
+      }
+
+      Future<(Uint8List, String, String)> nativeOracle() async {
+        final relative = outputPrefix();
+        final raw = '$relative-native.rgb';
+        final reference =
+            await runLocalDiffusersReference(executable, runtime!, [
+              root!,
+              gpu ? 'gpu' : 'cpu',
+              '$steps',
+              '$cfg',
+              prompt,
+              raw,
+              '$size',
+              '$size',
+              sd2 ? 'v' : 'auto',
+              defaultFlash ? 'diffusion' : 'off',
+            ]);
+        final log = localDiffusersReferenceLog(
+          reference,
+        ).replaceAll(root, '<model>').replaceAll(runtime, '<runtime>');
+        await File('$relative-native.log').writeAsString(log);
+        expect(reference.exitCode, 0, reason: log);
+        expect(
+          LineSplitter.split(reference.stdout.toString()),
+          anyElement(endsWith(' family=${families[recipe]}')),
+        );
+        return (
+          await File(raw).readAsBytes(),
+          log,
+          reference.stdout.toString(),
+        );
+      }
+
+      Future<void> compare({
+        (Uint8List, String, String)? native,
+        String? canonicalRgb,
+      }) async {
+        final relative = outputPrefix();
+        final (image, capabilities) = await generate(root!, hashes);
+        final pixels = image.pixels;
+        await File('$relative.png').writeAsBytes(image.toPng());
+        if (canonical != null) canonicalRgb ??= await canonicalOracle();
+        final (referencePixels, log, nativeOutput) =
+            native ?? await nativeOracle();
+        expect(referencePixels, hasLength(pixels.length));
+
+        var sum = 0;
+        var squares = 0;
+        var zero = 0;
+        var saturated = 0;
+        var delta = 0;
+        var maxDiff = 0;
+        for (var i = 0; i < pixels.length; i++) {
+          final pixel = pixels[i];
+          sum += pixel;
+          squares += pixel * pixel;
+          if (pixel == 0) zero++;
+          if (pixel == 255) saturated++;
+          final difference = (pixel - referencePixels[i]).abs();
+          delta += difference;
+          maxDiff = max(maxDiff, difference);
+        }
+        final mean = sum / pixels.length;
+        final std = sqrt(squares / pixels.length - mean * mean);
+        final zeroFraction = zero / pixels.length;
+        final saturatedFraction = saturated / pixels.length;
+        final mae = delta / pixels.length;
+        final rgb = sha256.convert(pixels).toString();
+        final cRgb = sha256.convert(referencePixels).toString();
+        final weightEvidence = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(root, sha256: hashes),
+          log,
+          expectedMarginMiB: expectedMarginMiB,
+          supportsFp16Variant: true,
+        );
+        final receipt = jsonEncode({
+          ...weightEvidence,
+          'release': stableDiffusionReleaseTag,
+          'runtimeVersion': capabilities.runtimeVersion,
+          'reference': nativeOutput.trim(),
+          'referenceLibrarySha256': referenceLibrarySha256,
+          'family': capabilities.modelVersion,
+          'backend': capabilities.backendName,
+          'size': size,
+          'steps': steps,
+          'defaultFlashAttention': defaultFlash,
+          'modelSha256': hashes,
+          'rgbSha256': rgb,
+          'directCRgbSha256': cRgb,
+          'canonicalRgbSha256': ?canonicalRgb,
+          'mae': mae,
+          'maxDiff': maxDiff,
+          'std': std,
+          'zeroFraction': zeroFraction,
+          'saturatedFraction': saturatedFraction,
+        });
+        await File('$relative.json').writeAsString('$receipt\n');
+        expect(rgb, cRgb);
+        if (canonicalRgb != null) expect(rgb, canonicalRgb);
+        expect((mae, maxDiff), (0.0, 0));
+        expect(pixels.toSet().length, greaterThan(32));
+        if (metal && (sd2 || sdxl)) {
+          expect(std, greaterThan(20));
+          expect(saturatedFraction, lessThan(sd2 ? 0.05 : 0.5));
+          if (sd2) expect(zeroFraction, lessThan(0.05));
+        }
+      }
+
+      if (sd2 && backend == 'cpu' && canonical != null) {
+        group(caseName, () {
+          (Uint8List, String, String)? native;
+          String? canonicalRgb;
+          var compared = false;
+          test('prepares the direct-C oracle', () async {
+            native = await nativeOracle();
+          }, skip: skip);
+          test('prepares the canonical RGB oracle', () async {
+            canonicalRgb = await canonicalOracle();
+          }, skip: skip);
+          test('compares both layouts and direct C', () async {
+            expect(native, isNotNull, reason: 'Requires the direct-C oracle');
+            expect(
+              canonicalRgb,
+              isNotNull,
+              reason: 'Requires the canonical oracle',
+            );
+            await compare(native: native, canonicalRgb: canonicalRgb);
+            compared = true;
+          }, skip: skip);
+          if (configured) {
+            tearDownAll(() {
+              expect(
+                compared,
+                isTrue,
+                reason: 'Requires both layout comparisons',
+              );
+            });
+          }
+        });
+      } else {
+        test(caseName, () => compare(), skip: skip);
+      }
     }
   }
 }

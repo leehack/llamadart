@@ -124,7 +124,9 @@ for every weight combination.
 
 Set `LLAMADART_DIFFUSERS_FP16_CANONICAL` to a directory with identical
 weights at canonical filenames to check exact Dart RGB parity against it.
-The test derives its digest keys from the supplied manifest.
+The test derives its digest keys from the supplied manifest. For SD 2.1 CPU,
+the canonical and direct-C oracles and the mixed-layout comparison each have
+a 20-minute limit. The comparison requires both oracles from the same run.
 
 ## SD 2.x layout
 
@@ -166,8 +168,11 @@ app's default flash attention and direct VAE convolution settings with
 direct C. The scenario compares Dart RGB with direct C on CPU and the host
 GPU backend and writes
 image and numeric evidence under `build/image-local-diffusers-sd2`. The
-two-step SD 2.1 CPU case checks RGB parity. The 20-step Metal case also
-checks image quality by visual inspection.
+Linux and Windows SD-Turbo CPU tests give the direct C directory oracle,
+Dart RGB parity, and GGUF comparison separate 20-minute limits. The GGUF
+comparison regenerates the Dart directory image and checks its RGB digest
+against the parity case. The two-step SD 2.1 CPU case checks RGB parity.
+The 20-step Metal case also checks image quality by visual inspection.
 
 ## SDXL Base layout
 
@@ -227,6 +232,11 @@ The scenario checks exact Dart/direct-C RGB for each layout and exact
 directory RGB against the layout-matched checkpoint on Metal and Vulkan.
 SD 1.5 directory/checkpoint MAE must be at most 1 on each backend. The maximum
 channel difference must be at most 25 on CPU and Metal. Vulkan records it.
+The SD 1.5 CPU scenario gives its directory comparison, direct-C checkpoint
+reference, and checkpoint comparison 55 minutes each. The checkpoint comparison
+regenerates the directory image for the tolerance check. The combined receipt
+requires both exact direct-C comparisons and the same directory RGB from both
+comparisons.
 
 The directory estimates were 2,788.58 MiB for SD 1.5 and 1,324.90 MiB for
 SDXS. The runtime reported 2,788.45 MiB and 1,324.83 MiB, respectively. The
@@ -244,7 +254,9 @@ Use the canonical files from
 [Animagine XL 3.1 revision 483f0c32](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b).
 The scenario verifies all six SHA-256 digests and compares public Dart RGB
 with direct C at 512×512 and two steps on CPU and at 1024×1024 and 20 steps on
-the host GPU backend. Set `LLAMADART_DIFFUSERS_SDXL_F32_DIR` to the
+the host GPU backend. On CPU, the direct-C oracle and Dart comparison each
+have a 20-minute limit and must complete in the same run.
+Set `LLAMADART_DIFFUSERS_SDXL_F32_DIR` to the
 [pinned canonical SDXL Base 1.0 F32 files](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/tree/462165984030d82259a11f4367a4eed129e94a7b)
 to also check F32 weight accounting in a one-step, 64×64 native run.
 It writes evidence

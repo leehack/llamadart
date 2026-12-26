@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
@@ -77,111 +78,143 @@ void main() {
     if (requested != null && requested != 'auto' && requested != backend) {
       continue;
     }
-    test(
-      'SDXL Base Diffusers matches direct C on $backend',
-      () async {
-        expectLocalDiffusersHost();
-        if (env.containsKey('LLAMADART_DIFFUSERS_LOCAL_RELEASE')) {
-          debugImageGenerationDriverOverride = createImageGenerationDriver(
-            probe: _probeLocalRelease,
-          );
-          addTearDown(() => debugImageGenerationDriverOverride = null);
-        }
-        final destination = await Directory(output!).create(recursive: true);
-        final executable = await compileLocalDiffusersReference(
-          runtime!,
-          '${destination.path}/local-diffusers-reference',
-        );
-        const prompt = 'A red fox in autumn leaves, natural light';
-        final steps = backend == 'cpu' ? 2 : 20;
-        const cfg = 7.0;
-        final rawPath = '${destination.path}/sdxl-$backend-native.rgb';
-        final reference =
-            await runLocalDiffusersReference(executable, runtime, [
-              root!,
-              backend == 'cpu' ? 'cpu' : 'gpu',
-              '$steps',
-              '$cfg',
-              prompt,
-              rawPath,
-              '$size',
-              '$size',
-            ]);
-        final log = localDiffusersReferenceLog(reference);
-        await File(
-          '${destination.path}/sdxl-$backend-native.log',
-        ).writeAsString(log);
-        expect(reference.exitCode, 0, reason: log);
-        expect(reference.stdout, contains('family=SDXL'));
-        final weightEvidence = await localDiffusersWeightEvidence(
-          LocalDiffusersModel(root),
-          log,
-          expectedMarginMiB: -7.50,
-        );
+    const prompt = 'A red fox in autumn leaves, natural light';
+    final steps = backend == 'cpu' ? 2 : 20;
+    const cfg = 7.0;
+    final skip = missing
+        ? 'Run image-local-diffusers-sdxl with the pinned Animagine directory.'
+        : null;
 
-        final load = Stopwatch()..start();
-        final engine = await ImageGenerationEngine.load(
-          ImageGenerationModel.localDiffusersDirectory(root, sha256: _hashes),
-          params: ImageModelParams(
-            device: device,
-            threads: 2,
-            flashAttention: false,
-            vaeDirectConvolution: false,
-          ),
+    Future<(Uint8List, Map<String, num>)> prepareOracle() async {
+      expectLocalDiffusersHost();
+      final destination = await Directory(output!).create(recursive: true);
+      final executable = await compileLocalDiffusersReference(
+        runtime!,
+        '${destination.path}/local-diffusers-reference',
+      );
+      final rawPath = '${destination.path}/sdxl-$backend-native.rgb';
+      final reference = await runLocalDiffusersReference(executable, runtime, [
+        root!,
+        backend == 'cpu' ? 'cpu' : 'gpu',
+        '$steps',
+        '$cfg',
+        prompt,
+        rawPath,
+        '$size',
+        '$size',
+      ]);
+      final log = localDiffusersReferenceLog(reference);
+      await File(
+        '${destination.path}/sdxl-$backend-native.log',
+      ).writeAsString(log);
+      expect(reference.exitCode, 0, reason: log);
+      expect(reference.stdout, contains('family=SDXL'));
+      final weightEvidence = await localDiffusersWeightEvidence(
+        LocalDiffusersModel(root),
+        log,
+        expectedMarginMiB: -7.50,
+      );
+
+      return (await File(rawPath).readAsBytes(), weightEvidence);
+    }
+
+    Future<void> compare((Uint8List, Map<String, num>) oracle) async {
+      final (native, weightEvidence) = oracle;
+      expectLocalDiffusersHost();
+      if (env.containsKey('LLAMADART_DIFFUSERS_LOCAL_RELEASE')) {
+        debugImageGenerationDriverOverride = createImageGenerationDriver(
+          probe: _probeLocalRelease,
         );
-        load.stop();
-        try {
-          final capabilities = await engine.capabilities;
-          expect(capabilities.modelVersion, 'SDXL');
-          expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-          expect(capabilities.backendName, localDiffusersDeviceName(backend));
-          final generate = Stopwatch()..start();
-          final image = (await engine.generateImage(
-            ImageGenerationRequest(
-              prompt: prompt,
-              width: size,
-              height: size,
-              steps: steps,
-              guidanceScale: cfg,
-              seed: 42,
-              sampler: ImageGenerationSampler.euler,
-              scheduler: ImageGenerationScheduler.discrete,
-            ),
-          )).images.single;
-          generate.stop();
-          expect((image.width, image.height, image.channels), (size, size, 3));
-          expect(image.pixels.toSet().length, greaterThan(32));
-          final native = await File(rawPath).readAsBytes();
-          final dartHash = sha256.convert(image.pixels).toString();
-          final nativeHash = sha256.convert(native).toString();
-          final receipt = jsonEncode({
-            'backend': capabilities.backendName,
-            'runtimeVersion': capabilities.runtimeVersion,
-            'family': capabilities.modelVersion,
-            'size': size,
-            'steps': steps,
-            'weightEstimate': weightEvidence,
-            'loadMillis': load.elapsedMilliseconds,
-            'generateMillis': generate.elapsedMilliseconds,
-            'rgbSha256': dartHash,
-            'directCRgbSha256': nativeHash,
+        addTearDown(() => debugImageGenerationDriverOverride = null);
+      }
+      final destination = await Directory(output!).create(recursive: true);
+      final load = Stopwatch()..start();
+      final engine = await ImageGenerationEngine.load(
+        ImageGenerationModel.localDiffusersDirectory(root!, sha256: _hashes),
+        params: ImageModelParams(
+          device: device,
+          threads: 2,
+          flashAttention: false,
+          vaeDirectConvolution: false,
+        ),
+      );
+      load.stop();
+      try {
+        final capabilities = await engine.capabilities;
+        expect(capabilities.modelVersion, 'SDXL');
+        expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
+        expect(capabilities.backendName, localDiffusersDeviceName(backend));
+        final generate = Stopwatch()..start();
+        final image = (await engine.generateImage(
+          ImageGenerationRequest(
+            prompt: prompt,
+            width: size,
+            height: size,
+            steps: steps,
+            guidanceScale: cfg,
+            seed: 42,
+            sampler: ImageGenerationSampler.euler,
+            scheduler: ImageGenerationScheduler.discrete,
+          ),
+        )).images.single;
+        generate.stop();
+        expect((image.width, image.height, image.channels), (size, size, 3));
+        expect(image.pixels.toSet().length, greaterThan(32));
+        final dartHash = sha256.convert(image.pixels).toString();
+        final nativeHash = sha256.convert(native).toString();
+        final receipt = jsonEncode({
+          'backend': capabilities.backendName,
+          'runtimeVersion': capabilities.runtimeVersion,
+          'family': capabilities.modelVersion,
+          'size': size,
+          'steps': steps,
+          'weightEstimate': weightEvidence,
+          'loadMillis': load.elapsedMilliseconds,
+          'generateMillis': generate.elapsedMilliseconds,
+          'rgbSha256': dartHash,
+          'directCRgbSha256': nativeHash,
+        });
+        print(receipt);
+        await File(
+          '${destination.path}/sdxl-$backend.json',
+        ).writeAsString(receipt);
+        await File(
+          '${destination.path}/sdxl-$backend.png',
+        ).writeAsBytes(image.toPng());
+        expect(dartHash, nativeHash);
+      } finally {
+        await engine.dispose();
+      }
+    }
+
+    if (backend == 'cpu') {
+      group('SDXL Base Diffusers on CPU', () {
+        (Uint8List, Map<String, num>)? oracle;
+        var compared = false;
+        test('prepares the direct-C oracle', () async {
+          oracle = await prepareOracle();
+        }, skip: skip);
+        test('matches direct C', () async {
+          final prepared = oracle;
+          expect(prepared, isNotNull, reason: 'Requires the direct-C oracle');
+          await compare(prepared!);
+          compared = true;
+        }, skip: skip);
+        if (!missing) {
+          tearDownAll(() {
+            expect(
+              compared,
+              isTrue,
+              reason: 'Requires the Dart/direct-C comparison',
+            );
           });
-          print(receipt);
-          await File(
-            '${destination.path}/sdxl-$backend.json',
-          ).writeAsString(receipt);
-          await File(
-            '${destination.path}/sdxl-$backend.png',
-          ).writeAsBytes(image.toPng());
-          expect(dartHash, nativeHash);
-        } finally {
-          await engine.dispose();
         }
-      },
-      skip: missing
-          ? 'Run image-local-diffusers-sdxl with the pinned Animagine directory.'
-          : false,
-    );
+      });
+    } else {
+      test('SDXL Base Diffusers matches direct C on $backend', () async {
+        await compare(await prepareOracle());
+      }, skip: skip);
+    }
     if (f32Root != null && f32Root.isNotEmpty) {
       test('SDXL Base F32 canonical weight accounting on $backend', () async {
         expectLocalDiffusersHost();
