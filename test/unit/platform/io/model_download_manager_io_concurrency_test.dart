@@ -792,6 +792,31 @@ void main() {
       },
     );
 
+    test(
+      'a model named like a sidecar temp survives a failed refresh',
+      () async {
+        final namedLikeTemp = ModelSource.url(
+          server.uri,
+          fileName: '.part-metadata-0123456789abcdef.tmp',
+        );
+        server.release();
+        final entry = await manager.ensureModel(namedLikeTemp);
+        server.shortBodies.add(2);
+
+        await expectLater(
+          manager.ensureModel(
+            namedLikeTemp,
+            options: ModelLoadOptions(
+              cachePolicy: ModelCachePolicy.refresh,
+              maxRetries: 0,
+            ),
+          ),
+          throwsA(isA<LlamaModelException>()),
+        );
+        expect(await File(entry.filePath).readAsBytes(), server.payload);
+      },
+    );
+
     test('records a partial owner with a resume validator', () async {
       server.shortBodies.add(1);
       await expectLater(

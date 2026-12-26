@@ -736,7 +736,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         parts.add(entity);
       } else if (attemptPartMetadata.hasMatch(name) ||
           partMetadataTemp.hasMatch(name) ||
-          _partMetadataTempName.hasMatch(name) ||
+          (_partMetadataTempName.hasMatch(name) &&
+              name.toLowerCase() !=
+                  path.basename(finalFile.path).toLowerCase()) ||
           metadataTemp.hasMatch(name) ||
           importCopy.hasMatch(name)) {
         orphanedFiles.add(entity);
@@ -2600,12 +2602,11 @@ Future<bool> _writePartMetadata(File file, _PartMetadata metadata) async {
       return false;
     }
   }
-  final temporary = File(
-    path.join(
-      file.parent.path,
-      '$_partMetadataTempPrefix${_newAttemptId()}.tmp',
-    ),
-  );
+  String tempName;
+  do {
+    tempName = '$_partMetadataTempPrefix${_newAttemptId()}.tmp';
+  } while (tempName == metadata.fileName?.toLowerCase());
+  final temporary = File(path.join(file.parent.path, tempName));
   try {
     await temporary.writeAsString(contents, flush: true);
     await _replaceFile(temporary, file);
