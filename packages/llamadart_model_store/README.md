@@ -14,7 +14,7 @@ across apps, without one app deleting a model another still uses.
   `ModelDownloadController` and `ModelFileStore(downloadManager: store)`.
 
 This package is versioned independently of core and is not yet published. It
-requires `llamadart` 0.37.
+requires `llamadart` 0.38.
 
 ## Use the store when the app has one, else the app cache
 
@@ -92,15 +92,22 @@ when it cannot be created, written or locked.
   count as one, keeping the reference when any succeeds. Downloaded and
   partial files stay for a retry to resume.
 - `release`, `remove` and `clear` drop this app's references, then delete
-  files no app references. Files another app references, or that are
-  downloading elsewhere, stay, and the call throws
+  files and partial downloads no app references when ownership is known.
+  Files another app references, or that are downloading elsewhere, stay,
+  and the call throws
   `ModelCacheEntryInUseException` naming them (`release` keeps another
   entry's files silently). A file the OS refuses to delete, such as one in a
   read-only directory, stays intact and reusable; the call deletes the rest
   and then throws that `FileSystemException`.
 - `prune` deletes only unreferenced files, by age then by size, and file
-  metadata whose file is gone. It skips files in use or that the OS refuses
-  to delete, and partial downloads stay.
+  metadata whose file is gone. With `maxAge`, it also deletes an unreferenced
+  partial when every file in its directory is older than the limit. A byte
+  budget alone keeps resumable partials whose completed file is missing.
+- Cleanup keeps partials with no recorded cache key, including during
+  `clear`. Retry the download to upgrade or complete it, or delete the
+  partial by hand while no app sharing the store is running. Cleanup also
+  keeps a partial beside an unrelated file when the directory has no
+  completed-entry metadata.
 - `ensureModel` records a single-file entry, so an engine using the store as
   its download manager is protected the same way. Local files and `noCache`
   downloads pass through without a reference.

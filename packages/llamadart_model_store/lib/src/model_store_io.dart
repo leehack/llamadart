@@ -16,6 +16,7 @@ const String _entryFileName = 'entry.json';
 const String _referencesDirectoryName = 'refs';
 final RegExp _entryIdPattern = RegExp(r'^[0-9a-f]{64}$');
 final RegExp _sha256Pattern = RegExp(r'^[0-9a-fA-F]{64}$');
+final RegExp _transientDirectory = RegExp(r'-[0-9a-f]{12}-nocache-[0-9]+$');
 
 /// A model library that every app able to open the same directory shares.
 ///
@@ -542,12 +543,9 @@ final class ModelStore implements ModelDownloadManager {
       for (final record in records) {
         await _dropReference(record.id);
       }
-      await _collect(
-        <String>{for (final record in records) record.id},
-        orphans: <String>{
-          for (final file in await _files.list()) file.cacheKey,
-        },
-      );
+      await _collect(<String>{
+        for (final record in records) record.id,
+      }, clearOrphans: true);
     });
   }
 
@@ -560,7 +558,9 @@ final class ModelStore implements ModelDownloadManager {
   /// without references and file metadata whose file is gone. Skips files
   /// downloading elsewhere and files the OS refuses to delete, and leaves
   /// them out of the result, so one such file does not stop the rest.
-  /// Partial downloads stay. Throws
+  /// With [maxAge], also deletes unreferenced partials with proven ownership
+  /// whose files are all older than that duration. Those partials do not
+  /// appear in the result. Other partials stay. Throws
   /// [LlamaUnsupportedException] for a [cacheDirectory].
   @override
   Future<List<ModelCacheEntry>> prune({
@@ -571,11 +571,6 @@ final class ModelStore implements ModelDownloadManager {
     _rejectCacheDirectory(cacheDirectory);
     return _lock.run(() async {
       final records = await _readEntries();
-      for (final record in records) {
-        if (record.references.isEmpty) {
-          await _deleteEntryDirectory(record.id);
-        }
-      }
       if (records.any((record) => record.protectsUnknownFiles)) {
         return const <ModelCacheEntry>[];
       }
@@ -613,14 +608,105 @@ final class ModelStore implements ModelDownloadManager {
         removed.add(file);
         total -= length;
       }
-      // Entries whose model file was deleted behind the store's back.
+      final unreferenced = records.where((record) => record.references.isEmpty);
       try {
+        if (maxAge != null || unreferenced.isNotEmpty) {
+          await _prunePartials(unreferenced, referenced, maxAge);
+        }
         removed.addAll(await _files.prune());
       } on FileSystemException {
-        // Left for a later prune, as a refused file above is.
+        // Leave files or entries we cannot inspect for a later prune.
       }
       return removed;
     });
+  }
+
+  Future<void> _prunePartials(
+    Iterable<_EntryRecord> unreferenced,
+    Set<String> referenced,
+    Duration? maxAge,
+  ) async {
+    final partials = await _readPartialInventory();
+    if (maxAge != null) {
+      for (final key in partials.paths.keys) {
+        if (referenced.contains(key)) {
+          continue;
+        }
+        try {
+          await _files.removePartialDownload(key, maxAge: maxAge);
+        } on ModelCacheEntryInUseException {
+          // Leave it for a later prune.
+        } on FileSystemException {
+          // Leave it for a later prune.
+        }
+      }
+    }
+    if (!partials.complete) {
+      return;
+    }
+    final remaining = <String>{};
+    for (final candidate in partials.paths.entries) {
+      for (final path in candidate.value) {
+        if (await Directory(path).exists()) {
+          remaining.add(candidate.key);
+          break;
+        }
+      }
+    }
+    for (final record in unreferenced) {
+      if (!(record.cacheKeys?.any(remaining.contains) ?? false)) {
+        await _deleteEntryDirectory(record.id);
+      }
+    }
+  }
+
+  Future<_PartialInventory> _readPartialInventory({
+    bool includeStaleMetadata = false,
+  }) async {
+    final inventory = _PartialInventory();
+    final root = Directory(_files.defaultCacheDirectory);
+    await for (final directory in root.list(followLinks: false)) {
+      if (directory is! Directory ||
+          p.basename(directory.path) == '.locks' ||
+          _transientDirectory.hasMatch(p.basename(directory.path))) {
+        continue;
+      }
+      try {
+        final files = (await directory.list(followLinks: false).toList())
+            .whereType<File>();
+        final hasPart = files.any((file) => file.path.endsWith('.part'));
+        for (final file in files) {
+          final sidecar = file.path.endsWith('.part.json');
+          if (!sidecar &&
+              !((hasPart || includeStaleMetadata) &&
+                  p.basename(file.path) == 'metadata.json')) {
+            continue;
+          }
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final Map<String, Object?>? json;
+          try {
+            final decoded = jsonDecode(await file.readAsString());
+            json = decoded is Map<String, Object?> ? decoded : null;
+          } on FormatException {
+            continue;
+          }
+          final key = json?['cache_key'];
+          if (key is String && _entryIdPattern.hasMatch(key)) {
+            if (sidecar || hasPart) {
+              (inventory.paths[key] ??= <String>{}).add(directory.path);
+            } else {
+              inventory.metadataOnlyKeys.add(key);
+            }
+          }
+        }
+      } on FileSystemException {
+        inventory.complete = false;
+      }
+    }
+    return inventory;
   }
 
   void _checkEnsureArguments(
@@ -767,6 +853,7 @@ final class ModelStore implements ModelDownloadManager {
   Future<void> _collect(
     Set<String> candidates, {
     Set<String> orphans = const <String>{},
+    bool clearOrphans = false,
   }) async {
     final records = await _readEntries();
     final unreferenced = <String>{...orphans};
@@ -779,24 +866,63 @@ final class ModelStore implements ModelDownloadManager {
         await _deleteEntryDirectory(record.id);
       }
     }
-    if (records.any((record) => record.protectsUnknownFiles)) {
-      referenced.addAll(unreferenced);
-    }
-    final kept = <String>[];
-    for (final cacheKey in orphans.intersection(referenced)) {
-      final file = await _files.get(cacheKey);
-      if (file != null) {
-        kept.add(p.dirname(file.filePath));
+    (FileSystemException, StackTrace)? denied;
+    final requested = <String>{...orphans};
+    final protectsUnknownFiles = records.any(
+      (record) => record.protectsUnknownFiles,
+    );
+    if (clearOrphans) {
+      try {
+        requested.addAll((await _files.list()).map((entry) => entry.cacheKey));
+      } on FileSystemException catch (error, stackTrace) {
+        denied = (error, stackTrace);
       }
     }
-    (FileSystemException, StackTrace)? denied;
-    for (final cacheKey in unreferenced.difference(referenced)) {
+    _PartialInventory? partials;
+    if (clearOrphans ||
+        requested.any(referenced.contains) ||
+        (requested.isNotEmpty && protectsUnknownFiles)) {
       try {
-        await _files.remove(cacheKey);
-      } on ModelCacheEntryInUseException catch (error) {
-        kept.addAll(error.entryDirectories);
+        partials = await _readPartialInventory(
+          includeStaleMetadata: clearOrphans,
+        );
+        if (clearOrphans) {
+          requested.addAll(partials.paths.keys);
+          unreferenced.addAll(partials.metadataOnlyKeys);
+        }
       } on FileSystemException catch (error, stackTrace) {
         denied ??= (error, stackTrace);
+      }
+    }
+    unreferenced.addAll(requested);
+    if (protectsUnknownFiles) {
+      referenced.addAll(unreferenced);
+    }
+    final kept = <String>{};
+    for (final cacheKey in requested.intersection(referenced)) {
+      kept.addAll(partials?.paths[cacheKey] ?? const <String>{});
+      try {
+        final file = await _files.get(cacheKey);
+        if (file != null) {
+          kept.add(p.dirname(file.filePath));
+        }
+      } on FileSystemException catch (error, stackTrace) {
+        denied ??= (error, stackTrace);
+      }
+    }
+    final removals = <Future<void> Function(String)>[
+      _files.removePartialDownload,
+      _files.remove,
+    ];
+    for (final cacheKey in unreferenced.difference(referenced)) {
+      for (final remove in removals) {
+        try {
+          await remove(cacheKey);
+        } on ModelCacheEntryInUseException catch (error) {
+          kept.addAll(error.entryDirectories);
+        } on FileSystemException catch (error, stackTrace) {
+          denied ??= (error, stackTrace);
+        }
       }
     }
     if (denied != null) {
@@ -805,10 +931,9 @@ final class ModelStore implements ModelDownloadManager {
     if (kept.isNotEmpty) {
       throw ModelCacheEntryInUseException(
         '${kept.length} model store '
-        '${kept.length == 1 ? 'file is' : 'files are'} referenced by another '
-        'app or downloading elsewhere and '
-        '${kept.length == 1 ? 'was' : 'were'} not removed.',
-        entryDirectories: kept,
+        '${kept.length == 1 ? 'file was' : 'files were'} not removed because '
+        'of an app reference, active use, or an unavailable cache lock.',
+        entryDirectories: kept.toList(),
       );
     }
   }
@@ -950,6 +1075,12 @@ final class ModelStore implements ModelDownloadManager {
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
   }
+}
+
+final class _PartialInventory {
+  final paths = <String, Set<String>>{};
+  final metadataOnlyKeys = <String>{};
+  bool complete = true;
 }
 
 /// This isolate's `ensure` calls in flight for one reference file.

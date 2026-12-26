@@ -195,6 +195,47 @@ void main() {
     expect(leftovers(), isEmpty);
   });
 
+  test(
+    'lockless cleanup keeps a partial being written by another process',
+    () async {
+      const checkpoint = _batchBytes + 32 * 1024;
+      server
+        ..payload = _modelPayload(2 * _batchBytes)
+        ..holdAtOverrides[1] = checkpoint;
+      final original = modelCacheEntryLocker;
+      modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async =>
+          null;
+      addTearDown(() => modelCacheEntryLocker = original);
+      final child = await _Child.spawn(childSnapshot, [
+        root.path,
+        server.uri.toString(),
+        _fileName,
+        '$checkpoint',
+        'lockless',
+      ]);
+      await server.firstResponseHeld;
+      await child.progress;
+      final partial = inFlightPart();
+      expect(await partial.length(), _batchBytes);
+
+      final remover = DefaultModelDownloadManager(
+        defaultCacheDirectory: root.path,
+      );
+      final inUse = throwsA(isA<ModelCacheEntryInUseException>());
+      await expectLater(
+        remover.removePartialDownload(source().cacheKey),
+        inUse,
+      );
+      await expectLater(remover.clear(), inUse);
+      expect(await partial.exists(), isTrue);
+
+      server.release();
+      final result = await child.done;
+      expect(result['sha256'], server.sha256Digest);
+      expect(server.requestCount, 1);
+    },
+  );
+
   group('in one process', () {
     late DefaultModelDownloadManager manager;
 
@@ -573,10 +614,17 @@ void main() {
       final directory = entryDirectory()..createSync(recursive: true);
       final foreign = File(path.join(directory.path, 'metadata.json.tmp'))
         ..writeAsStringSync('foreign');
+      final unrelated = File(
+        path.join(
+          directory.path,
+          '$_fileName.0123456789abcdef.part.json.0123456789abcdef.tmp',
+        ),
+      )..writeAsStringSync('unrelated');
 
       await manager.ensureModel(source());
 
       expect(foreign.readAsStringSync(), 'foreign');
+      expect(unrelated.readAsStringSync(), 'unrelated');
     });
 
     test('a cacheOnly miss creates no lock directory', () async {
@@ -593,6 +641,321 @@ void main() {
         throwsA(isA<LlamaStateException>()),
       );
       expect(Directory(missingRoot).existsSync(), isFalse);
+    });
+
+    for (final withValidator in [false, true]) {
+      for (final length in [208, 228, 233]) {
+        test(
+          'downloads a $length-byte filename with validator=$withValidator',
+          () async {
+            if (!withValidator) server.etag = null;
+            server.release();
+            final name = '${'a' * (length - 5)}.gguf';
+            final longName = ModelSource.url(server.uri, fileName: name);
+            Map<String, Object?>? sidecar;
+            final entry = await manager.ensureModel(
+              longName,
+              options: ModelLoadOptions(maxRetries: 0),
+              onProgress: (_) {
+                final directory = Directory(
+                  path.join(root.path, longName.cacheDirectoryName),
+                );
+                final files = directory.listSync().whereType<File>().where(
+                  (file) => file.path.endsWith('.part.json'),
+                );
+                if (files.isNotEmpty) {
+                  sidecar =
+                      jsonDecode(files.single.readAsStringSync())
+                          as Map<String, Object?>;
+                }
+              },
+            );
+
+            expect(path.basename(entry.filePath), name);
+            expect(await File(entry.filePath).readAsBytes(), server.payload);
+            expect(
+              sidecar,
+              length == 233
+                  ? isNull
+                  : containsPair('cache_key', longName.cacheKey),
+            );
+          },
+          testOn: '!windows',
+        );
+      }
+    }
+
+    for (final mode in [
+      'resume',
+      'remove',
+      'legacy',
+      'append refusal',
+      'rename refusal',
+    ]) {
+      test(
+        'a refused sidecar rewrite during a 206 preserves the $mode partial',
+        () async {
+          final directory = entryDirectory()..createSync(recursive: true);
+          final partial = File(path.join(directory.path, '$_fileName.part'));
+          final prefix = server.payload.sublist(0, 1000);
+          await partial.writeAsBytes(prefix);
+          final sidecar = File('${partial.path}.json');
+          final validator = jsonEncode({
+            if (mode != 'legacy') 'cache_key': source().cacheKey,
+            if (mode != 'legacy') 'file_name': _fileName,
+            'etag': server.etag,
+          });
+          await sidecar.writeAsString(validator);
+          server.release();
+          final token = ModelDownloadCancelToken();
+          final refuseAppend = mode == 'append refusal';
+          final system = IOOverrides.current ?? _SystemIO();
+
+          await expectLater(
+            IOOverrides.runZoned(
+              () => manager.ensureModel(
+                source(),
+                options: ModelLoadOptions(maxRetries: 0, cancelToken: token),
+                onProgress: (_) => token.cancel(),
+              ),
+              createFile: (filePath) {
+                final file = system.createFile(filePath);
+                final name = path.basename(filePath);
+                if (name.startsWith('.part-metadata-')) {
+                  return _SidecarIoFault(
+                    file,
+                    refuseRename: mode == 'rename refusal',
+                  );
+                }
+                if (refuseAppend &&
+                    name.endsWith('.part') &&
+                    name != path.basename(partial.path)) {
+                  return _SidecarIoFault(file, refuseAppend: true);
+                }
+                return file;
+              },
+            ),
+            throwsA(
+              refuseAppend
+                  ? isA<LlamaModelException>().having(
+                      (error) => error.toString(),
+                      'error',
+                      contains('append refused'),
+                    )
+                  : isA<LlamaStateException>(),
+            ),
+          );
+
+          final retained = await partial.length();
+          expect(retained, refuseAppend ? 1000 : greaterThan(1000));
+          expect(await sidecar.readAsString(), validator);
+          if (mode == 'remove') {
+            expect(
+              await manager.removePartialDownload(source().cacheKey),
+              isTrue,
+            );
+            expect(await directory.exists(), isFalse);
+            return;
+          }
+          if (mode == 'legacy') {
+            expect(
+              await manager.removePartialDownload(source().cacheKey),
+              isFalse,
+            );
+            expect(await sidecar.readAsString(), validator);
+          }
+          final entry = await manager.ensureModel(source());
+          expect(await File(entry.filePath).readAsBytes(), server.payload);
+          expect(server.ranges, ['bytes=1000-', 'bytes=$retained-']);
+          expect(server.ifRanges, [server.etag, server.etag]);
+        },
+      );
+    }
+
+    test(
+      'a fresh download without saved metadata does not reset its retry budget',
+      () async {
+        final system = IOOverrides.current ?? _SystemIO();
+        server
+          ..shortBodies.addAll([1, 2])
+          ..release();
+        final firstPayload = server.payload;
+        await expectLater(
+          IOOverrides.runZoned(
+            () => manager.ensureModel(
+              source(),
+              options: ModelLoadOptions(maxRetries: 1),
+              onProgress: (_) {
+                if (server.requestCount == 1) {
+                  server.payload = [...firstPayload, ...firstPayload];
+                }
+              },
+            ),
+            createFile: (filePath) {
+              final file = system.createFile(filePath);
+              return path.basename(filePath).startsWith('.part-metadata-')
+                  ? _SidecarIoFault(file)
+                  : file;
+            },
+          ),
+          throwsA(isA<LlamaModelException>()),
+        );
+        expect(server.ranges, [null, null]);
+        expect(leftovers(), ['$_fileName.part']);
+      },
+    );
+
+    test(
+      'a byte-zero restart cleans a failed staging file and drops the old validator',
+      () async {
+        final directory = entryDirectory()..createSync(recursive: true);
+        final partial = File(path.join(directory.path, '$_fileName.part'));
+        await partial.writeAsBytes(server.payload.sublist(0, 1000));
+        final sidecar = File('${partial.path}.json');
+        final oldEtag = server.etag;
+        await sidecar.writeAsString(jsonEncode({'etag': oldEtag}));
+        server
+          ..etag = null
+          ..release();
+        final token = ModelDownloadCancelToken();
+        final system = IOOverrides.current ?? _SystemIO();
+        await expectLater(
+          IOOverrides.runZoned(
+            () => manager.ensureModel(
+              source(),
+              options: ModelLoadOptions(maxRetries: 0, cancelToken: token),
+              onProgress: (_) => token.cancel(),
+            ),
+            createFile: (filePath) {
+              final file = system.createFile(filePath);
+              return path.basename(filePath).startsWith('.part-metadata-')
+                  ? _SidecarIoFault(file, leaveTemp: true)
+                  : file;
+            },
+          ),
+          throwsA(isA<LlamaStateException>()),
+        );
+        expect(await partial.length(), greaterThan(1000));
+        expect(leftovers(), ['$_fileName.part']);
+
+        final entry = await manager.ensureModel(source());
+        expect(await File(entry.filePath).readAsBytes(), server.payload);
+        expect(server.ranges, ['bytes=1000-', null]);
+        expect(server.ifRanges, [oldEtag, null]);
+      },
+    );
+
+    test(
+      'a restart refuses new bytes if an old sidecar cannot be deleted',
+      () async {
+        final directory = entryDirectory()..createSync(recursive: true);
+        final partial = File(path.join(directory.path, '$_fileName.part'));
+        await partial.writeAsBytes(server.payload.sublist(0, 1000));
+        final sidecar = File('${partial.path}.json');
+        final validator = jsonEncode({'etag': server.etag});
+        await sidecar.writeAsString(validator);
+        server
+          ..etag = null
+          ..release();
+        final system = IOOverrides.current ?? _SystemIO();
+        var received = false;
+
+        await expectLater(
+          IOOverrides.runZoned(
+            () => manager.ensureModel(
+              source(),
+              options: ModelLoadOptions(maxRetries: 0),
+              onProgress: (_) => received = true,
+            ),
+            createFile: (filePath) {
+              final file = system.createFile(filePath);
+              final name = path.basename(filePath);
+              if (name.startsWith('.part-metadata-')) {
+                return _SidecarIoFault(file);
+              }
+              if (name.endsWith('.part.json') &&
+                  name != path.basename(sidecar.path)) {
+                return _SidecarIoFault(file, refuseDelete: true);
+              }
+              return file;
+            },
+          ),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.toString(),
+              'error',
+              contains('sidecar deletion refused'),
+            ),
+          ),
+        );
+
+        expect(received, isFalse);
+        expect(await manager.get(source().cacheKey), isNull);
+      },
+    );
+
+    test(
+      'retry cleans a short orphaned sidecar temp under the entry lock',
+      () async {
+        final directory = entryDirectory()..createSync(recursive: true);
+        final orphan = File(
+          path.join(directory.path, '.part-metadata-0123456789abcdef.tmp'),
+        )..writeAsStringSync('{');
+        server.release();
+
+        final entry = await manager.ensureModel(source());
+
+        expect(await orphan.exists(), isFalse);
+        expect(await File(entry.filePath).readAsBytes(), server.payload);
+      },
+    );
+
+    test(
+      'a model named like a sidecar temp survives a failed refresh',
+      () async {
+        final namedLikeTemp = ModelSource.url(
+          server.uri,
+          fileName: '.part-metadata-0123456789abcdef.tmp',
+        );
+        server.release();
+        final entry = await manager.ensureModel(namedLikeTemp);
+        server.shortBodies.add(2);
+
+        await expectLater(
+          manager.ensureModel(
+            namedLikeTemp,
+            options: ModelLoadOptions(
+              cachePolicy: ModelCachePolicy.refresh,
+              maxRetries: 0,
+            ),
+          ),
+          throwsA(isA<LlamaModelException>()),
+        );
+        expect(await File(entry.filePath).readAsBytes(), server.payload);
+      },
+    );
+
+    test('records a partial owner with a resume validator', () async {
+      server.shortBodies.add(1);
+      await expectLater(
+        manager.ensureModel(source(), options: ModelLoadOptions(maxRetries: 0)),
+        throwsA(isA<LlamaModelException>()),
+      );
+
+      final sidecar = File(
+        path.join(entryDirectory().path, '$_fileName.part.json'),
+      );
+      expect(jsonDecode(await sidecar.readAsString()), {
+        'cache_key': source().cacheKey,
+        'file_name': _fileName,
+        'etag': server.etag,
+      });
+      final bytes = await File(
+        path.join(entryDirectory().path, '$_fileName.part'),
+      ).length();
+      final entry = await manager.ensureModel(source());
+      expect(server.ranges, [null, 'bytes=$bytes-']);
+      expect(await File(entry.filePath).readAsBytes(), server.payload);
     });
 
     test('without file locks, a failed attempt without a validator drops '
@@ -620,7 +983,10 @@ void main() {
         File(path.join(directory.path, '$_fileName.part')).existsSync(),
         isTrue,
       );
-      expect(staleValidator.existsSync(), isFalse);
+      expect(jsonDecode(await staleValidator.readAsString()), {
+        'cache_key': source().cacheKey,
+        'file_name': _fileName,
+      });
     });
 
     test('without file locks it warns once, downloads into its own attempt '
@@ -1286,6 +1652,88 @@ void main() {
   });
 }
 
+final class _SystemIO extends IOOverrides {}
+
+final class _SidecarIoFault implements File {
+  _SidecarIoFault(
+    this._file, {
+    this.refuseDelete = false,
+    this.refuseAppend = false,
+    this.leaveTemp = false,
+    this.refuseRename = false,
+  });
+
+  final File _file;
+  final bool refuseDelete;
+  final bool refuseAppend;
+  final bool leaveTemp;
+  final bool refuseRename;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Directory get parent => _file.parent;
+
+  @override
+  Future<bool> exists() => _file.exists();
+
+  @override
+  Future<int> length() => _file.length();
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    if (refuseDelete) {
+      throw FileSystemException('sidecar deletion refused', path);
+    }
+    return _file.delete(recursive: recursive);
+  }
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async {
+    if (refuseAppend && mode == FileMode.append) {
+      throw FileSystemException('append refused', path);
+    }
+    return _file.open(mode: mode);
+  }
+
+  @override
+  Future<File> rename(String newPath) async {
+    if (refuseRename) {
+      throw FileSystemException('sidecar replacement refused', path);
+    }
+    return _file.rename(newPath);
+  }
+
+  @override
+  Future<String> readAsString({Encoding encoding = utf8}) =>
+      _file.readAsString(encoding: encoding);
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) async {
+    if (refuseRename) {
+      return _file.writeAsString(
+        contents,
+        mode: mode,
+        encoding: encoding,
+        flush: flush,
+      );
+    }
+    if (leaveTemp) {
+      await _file.writeAsString('{');
+    }
+    throw FileSystemException('sidecar write refused', path);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Answers the first `exists()` check of [_path] with false, as if another
 /// process wrote the file just after it.
 final class _FirstExistsCheckMisses extends IOOverrides {
@@ -1507,6 +1955,7 @@ class _HoldingServer {
   List<int> payload = _modelPayload(256 * 1024);
   String? etag = '"holding-v1"';
   final List<String?> ranges = <String?>[];
+  final List<String?> ifRanges = <String?>[];
   final Map<int, Completer<void>> _held = <int, Completer<void>>{};
   final Map<int, Completer<void>> _released = <int, Completer<void>>{};
   final Map<int, Completer<void>> _arrivals = <int, Completer<void>>{};
@@ -1606,6 +2055,8 @@ class _HoldingServer {
     try {
       final range = request.headers.value(HttpHeaders.rangeHeader);
       ranges.add(range);
+      final ifRange = request.headers.value(HttpHeaders.ifRangeHeader);
+      ifRanges.add(ifRange);
       if (holdHeaders.contains(number)) {
         (_headersHeld[number] ??= Completer<void>()).complete();
         if (_releasedAll) {
@@ -1635,9 +2086,7 @@ class _HoldingServer {
       }
       final body = payloadOverrides[number] ?? payload;
       var start = 0;
-      if (range != null &&
-          currentEtag != null &&
-          request.headers.value(HttpHeaders.ifRangeHeader) == currentEtag) {
+      if (range != null && currentEtag != null && ifRange == currentEtag) {
         start = int.parse(range.substring('bytes='.length).split('-').first);
         response.statusCode = HttpStatus.partialContent;
         response.headers.set(
