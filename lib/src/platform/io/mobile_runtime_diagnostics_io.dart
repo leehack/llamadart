@@ -66,11 +66,12 @@ Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
       final process = DynamicLibrary.process();
       final maps = Platform.isAndroid ? _readText('/proc/self/maps') : null;
       final abi = Abi.current();
-      final android64 = abi == Abi.androidArm64 || abi == Abi.androidX64;
       final inventory = AndroidSetupLibraryInventory(
         maps,
         abi,
-        flutterImage: android64 ? _androidFlutterImage(process) : null,
+        processName: Platform.isAndroid
+            ? _readText('/proc/self/cmdline')
+            : null,
       );
       return buildMobileSetupReport((
         os: os,
@@ -579,42 +580,6 @@ MobileSetupLibrary? _loadedLibrary(
     process: process,
   );
 });
-
-typedef _VisitPhdr = Int Function(Pointer<Void>, Size, Pointer<Void>);
-
-String? _androidFlutterImage(DynamicLibrary process) {
-  const name = 'dl_iterate_phdr';
-  if (!process.providesSymbol(name)) return null;
-  final iterate = process
-      .lookupFunction<
-        Int Function(Pointer<NativeFunction<_VisitPhdr>>, Pointer<Void>),
-        int Function(Pointer<NativeFunction<_VisitPhdr>>, Pointer<Void>)
-      >(name);
-  String? image;
-  final visit = NativeCallable<_VisitPhdr>.isolateLocal((
-    Pointer<Void> info,
-    int size,
-    Pointer<Void> _,
-  ) {
-    if (size >= 16) {
-      // In the 64-bit ABI, dlpi_name follows the pointer-sized dlpi_addr.
-      final name = info.cast<Pointer<Utf8>>()[1];
-      if (name == nullptr) return 0;
-      final path = name.toDartString();
-      if (p.posix.basename(path) == 'libflutter.so') {
-        image = path;
-        return 1;
-      }
-    }
-    return 0;
-  }, exceptionalReturn: 0);
-  try {
-    iterate(visit.nativeFunction, nullptr);
-    return image;
-  } finally {
-    visit.close();
-  }
-}
 
 final class _DlInfo extends Struct {
   external Pointer<Utf8> file;

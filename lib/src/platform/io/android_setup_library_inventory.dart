@@ -16,11 +16,11 @@ typedef _Entry = ({
 
 /// Discovers installed Android libraries without asking the linker to load them.
 final class AndroidSetupLibraryInventory {
-  /// Resolves the app installation enclosing the Flutter runtime.
+  /// Resolves the app installation from its mapped APKs and process name.
   AndroidSetupLibraryInventory(
     String? maps,
     Abi abi, {
-    String? flutterImage,
+    String? processName,
     String? appDirectory,
   }) {
     final layout = switch (abi) {
@@ -29,28 +29,8 @@ final class AndroidSetupLibraryInventory {
       _ => null,
     };
     if (layout == null) return;
-    maps ??= '';
-    flutterImage ??= RegExp(
-      r' (/data/app/[^\n]+/libflutter\.so)$',
-      multiLine: true,
-    ).firstMatch(maps)?[1];
-    final appDirectories = {
-      for (final match in RegExp(
-        r' (/data/app/[^\n!]*?)/[^/\n]+\.apk(?:!/[^\n]*)?(?: \(deleted\))?$',
-        multiLine: true,
-      ).allMatches(maps))
-        match[1]!,
-    };
-    // With ambiguous app namespaces there is no safe cold path to certify.
     final root =
-        appDirectory ??
-        (flutterImage != null && flutterImage.startsWith('/data/app/')
-            ? flutterImage.contains('!/')
-                  ? p.dirname(flutterImage.split('!/').first)
-                  : p.dirname(p.dirname(p.dirname(flutterImage)))
-            : appDirectories.length == 1
-            ? appDirectories.single
-            : null);
+        appDirectory ?? androidMappedAppDirectory(maps ?? '', processName);
     if (root == null) return;
     final native = Directory(p.join(root, 'lib', layout.extracted));
     if (native.existsSync()) {
@@ -160,4 +140,25 @@ final class AndroidSetupLibraryInventory {
 
   /// Packaging observed from the app files, even if a load is unchecked.
   String? packaging(String name) => _entries[name]?.packaging;
+}
+
+/// Resolves the current app even if instrumentation maps a second app's APK.
+String? androidMappedAppDirectory(String maps, String? processName) {
+  final roots = {
+    for (final match in RegExp(
+      r' (/data/app/[^\n!]*?)/[^/\n]+\.apk(?:!/[^\n]*)?(?: \(deleted\))?$',
+      multiLine: true,
+    ).allMatches(maps))
+      match[1]!,
+  };
+  final package = processName?.split('\u0000').first.split(':').first;
+  if (package != null && RegExp(r'^[a-zA-Z0-9_.]+$').hasMatch(package)) {
+    final matching = roots.where((root) {
+      final name = p.posix.basename(root);
+      return name == package || name.startsWith('$package-');
+    }).toList();
+    if (matching.length == 1) return matching.single;
+    return null;
+  }
+  return roots.length == 1 ? roots.single : null;
 }

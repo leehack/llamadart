@@ -56,6 +56,23 @@ void main() {
     },
   );
 
+  test(
+    'selects the app from mixed APK maps without exposing the package name',
+    () {
+      const app = '/data/app/~~token/com.example.app-token';
+      const test = '/data/app/~~token/com.example.app.test-token';
+      const maps =
+          '0000-0001 r--p 000 00:00 1 $test/base.apk\n'
+          '0001-0002 r--p 000 00:00 2 $app/base.apk';
+      expect(
+        androidMappedAppDirectory(maps, 'com.example.app:worker\u0000'),
+        app,
+      );
+      expect(androidMappedAppDirectory(maps, 'com.other.app'), isNull);
+      expect(androidMappedAppDirectory(maps, null), isNull);
+    },
+  );
+
   test('verifies extracted dependencies, rejecting an unsafe sidecar', () {
     final lib = Directory('${directory.path}/lib/arm64')
       ..createSync(recursive: true);
