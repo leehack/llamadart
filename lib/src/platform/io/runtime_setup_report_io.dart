@@ -12,11 +12,16 @@ import '../../hook/native_release_pins.dart';
 import 'mobile_runtime_diagnostics_io.dart';
 
 /// Collects native process setup observations.
-Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
-  if (Platform.isAndroid || Platform.isIOS) {
-    return collectMobileRuntimeSetupReport();
+Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport({
+  String? operatingSystem,
+  Future<LlamaRuntimeSetupReport> Function() collectMobile =
+      collectMobileRuntimeSetupReport,
+}) async {
+  final os = operatingSystem ?? Platform.operatingSystem;
+  if (os == 'android' || os == 'ios') {
+    return collectMobile();
   }
-  requireDesktopSetupHost(Platform.operatingSystem);
+  requireDesktopSetupHost(os);
   Uri? library;
   try {
     library = await Isolate.resolvePackageUri(
@@ -27,7 +32,7 @@ Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport() async {
   }
   final packageVersion = await readSetupPackageVersion(library);
   return buildDesktopSetupReport(
-    os: Platform.operatingSystem,
+    os: os,
     osVersion: Platform.operatingSystemVersion,
     abi: Abi.current().toString(),
     dartVersion: Platform.version,

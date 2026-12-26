@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:ffi';
 
+import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/mobile_runtime_diagnostics_io.dart';
@@ -21,7 +22,8 @@ void main() {
       expect(image.loadCode, 'CPU_ISA_UNSUPPORTED');
       expect(image.status, 'blocked');
       expect(host.opened, isNot(contains('libstable-diffusion.so')));
-      expect(host.opened, containsAll(['libllamadart.so', 'libLiteRtLm.so']));
+      expect(host.opened, contains('libllamadart.so'));
+      expect(host.opened, isNot(contains('libLiteRtLm.so')));
     },
   );
 
@@ -68,7 +70,6 @@ void main() {
         'libllamadart.so',
         '$_privateDir/libggml-cpu-android_armv9.2_2.so',
         '$_privateDir/libggml-cpu-android_armv8.6_1.so',
-        'libLiteRtLm.so',
         'libstable-diffusion.so',
       ]);
       expect(host.closed, [
@@ -92,11 +93,7 @@ void main() {
     expect(llama.bundledBackends, isEmpty);
     expect(_codes(llama), contains('ANDROID_JNILIBS_NOT_EXTRACTED'));
     expect(_codes(lite), contains('NPU_EXTRACTION_DISABLED'));
-    expect(host.opened, [
-      'libllamadart.so',
-      'libLiteRtLm.so',
-      'libstable-diffusion.so',
-    ]);
+    expect(host.opened, ['libllamadart.so', 'libstable-diffusion.so']);
   });
 
   test('Proc maps fallback requires an identified runtime mapping', () {
@@ -185,6 +182,8 @@ void main() {
       }
       expect(simulator.opened, isEmpty);
       expect(device.opened, isEmpty);
+      expect(simulator.closed, isEmpty);
+      expect(device.closed, isEmpty);
     },
   );
 
@@ -212,6 +211,88 @@ void main() {
     expect(image.status, 'not_installed');
     expect(host.opened, isEmpty);
     expect(host.closed, ['$_privateFrameworks/LiteRtLm.framework/LiteRtLm']);
+  });
+
+  test('Android never cold-opens LiteRT-LM even when a path is supplied', () {
+    final host = _Fixture.android()..liteResident = false;
+    final runtime = host.collect().runtimes[1];
+    expect(runtime.loadCode, 'NOT_CHECKED');
+    expect(runtime.packaging, 'extracted_jnilibs');
+    expect(
+      runtime.issues.single.problem,
+      contains('only after the app loads it'),
+    );
+    expect(host.opened, isNot(contains('libLiteRtLm.so')));
+  });
+
+  test('unchecked Android closure never reaches the ordinary loader', () {
+    final host = _Fixture.android()
+      ..unsafe = {'libllamadart.so', 'libstable-diffusion.so'};
+    final [llama, _, image] = host.collect().runtimes;
+    expect(llama.loadCode, 'NOT_CHECKED');
+    expect(image.loadCode, 'NOT_CHECKED');
+    expect(host.opened, isEmpty);
+  });
+
+  test('iOS recognizes both native-assets framework spellings', () {
+    final host = _Fixture.ios()
+      ..inProcess = false
+      ..frameworks = {'llamadart', 'stable-diffusion'};
+    final [llama, _, image] = host.collect().runtimes;
+    for (final runtime in [llama, image]) {
+      expect(runtime.loadCode, 'SURFACE_OBSERVED');
+      expect(runtime.packaging, 'embedded_framework');
+    }
+    expect(host.closed, [
+      '$_privateFrameworks/llamadart.framework/llamadart',
+      '$_privateFrameworks/stable-diffusion.framework/stable-diffusion',
+    ]);
+  });
+
+  test(
+    'resident image acquisition cannot cold-load and releases its handle',
+    () {
+      final closed = <int>[];
+      final handle = Pointer<Void>.fromAddress(128);
+      for (final (android, flags) in [(true, 0x5), (false, 0x11)]) {
+        var present = false;
+        MobileSetupLibrary? probe() => openResidentMobileImage(
+          'framework',
+          android: android,
+          open: (_, mode) {
+            expect(mode, flags);
+            return present ? handle : nullptr;
+          },
+          lookup: (_, _) => nullptr,
+          close: (owned) => closed.add(owned.address),
+          process: DynamicLibrary.process(),
+        );
+        expect(probe(), isNull);
+        present = true;
+        probe()!.close();
+      }
+      expect(closed, [128, 128]);
+    },
+  );
+
+  test('TTS and both LiteRT-LM stream markers reject incompatible ABIs', () {
+    for (final (marker, runtime) in [
+      ('llama_dart_tts_api_version', 0),
+      ('stream_proxy_callback_abi_version', 1),
+      ('stream_proxy_finish_reason_abi_version', 1),
+    ]) {
+      final host = _Fixture.android()..markerOverrides = {marker: -1};
+      expect(host.collect().runtimes[runtime].loadCode, 'ABI_UNKNOWN');
+    }
+  });
+
+  test('raw native identities must contain printable ASCII', () {
+    final valid = 'stable release'.toNativeUtf8();
+    final invalid = 'valid\u001bidentity'.toNativeUtf8();
+    addTearDown(() => calloc.free(valid));
+    addTearDown(() => calloc.free(invalid));
+    expect(readMobileProbeIdentity(valid), 'stable release');
+    expect(readMobileProbeIdentity(invalid), isNull);
   });
 
   test('refused or mismatched runtimes report only bounded loader facts', () {
@@ -276,6 +357,9 @@ final class _Fixture {
   Abi abi;
   bool simulator = false;
   bool inProcess = true;
+  bool liteResident = true;
+  Set<String> unsafe = {};
+  Map<String, int> markerOverrides = {};
   Set<String> frameworks = {};
   Set<String> inactiveFrameworks = {};
   String? androidPath = '$_privateDir/';
@@ -327,9 +411,22 @@ final class _Fixture {
       if (errors[name] case final error?) throw ArgumentError(error);
       return _Library(this, name);
     },
+    androidColdPath: (name) => unsafe.contains(name)
+        ? null
+        : name.startsWith('libggml-cpu')
+        ? '$_privateDir/$name'
+        : name,
+    androidPackaging: (_) => androidPath == null
+        ? null
+        : androidPath!.contains('!/')
+        ? 'apk_backed'
+        : 'extracted_jnilibs',
     processLibrary: () => _Library(this, '<process>'),
-    loadedFramework: (path) =>
-        frameworks.contains(path.split('/').last) ? _Library(this, path) : null,
+    loadedLibrary: (path) =>
+        frameworks.contains(path.split('/').last) ||
+            (path == 'libLiteRtLm.so' && liteResident)
+        ? _Library(this, path)
+        : null,
   ), packageVersion: '0.37.0');
 }
 
@@ -346,6 +443,7 @@ final class _Library implements MobileSetupLibrary {
   @override
   int readMarker(String symbol) {
     fixture.invoked.add(symbol);
+    if (fixture.markerOverrides[symbol] case final value?) return value;
     return switch (symbol) {
       'ggml_backend_score' => name.contains('9.2_2') ? 0 : 100,
       'stream_proxy_callback_abi_version' => 2,
@@ -377,6 +475,6 @@ final class _Library implements MobileSetupLibrary {
 
   @override
   void close() {
-    if (name != '<process>') fixture.closed.add(name);
+    fixture.closed.add(name);
   }
 }

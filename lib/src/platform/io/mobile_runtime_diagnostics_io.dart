@@ -13,6 +13,7 @@ import '../../core/diagnostics/runtime_setup_report.dart';
 import '../../core/exceptions.dart';
 import '../../hook/native_bundle_config.dart';
 import '../../hook/native_release_pins.dart';
+import 'android_setup_library_inventory.dart';
 import 'ios_simulator.dart';
 import 'native_diagnostics_loader_errors.dart';
 
@@ -51,9 +52,11 @@ typedef MobileSetupHost = ({
   String? Function() procMaps,
   List<String>? Function(String directory) listFiles,
   bool Function(String path) fileExists,
-  MobileSetupLibrary Function(String name) openAndroid,
+  MobileSetupLibrary Function(String path) openAndroid,
+  String? Function(String name) androidColdPath,
+  String? Function(String name) androidPackaging,
   MobileSetupLibrary Function() processLibrary,
-  MobileSetupLibrary? Function(String path) loadedFramework,
+  MobileSetupLibrary? Function(String path) loadedLibrary,
 });
 
 /// Collects mobile observations away from the app's UI isolate.
@@ -61,10 +64,18 @@ Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
     Isolate.run(() {
       final os = Platform.operatingSystem;
       final process = DynamicLibrary.process();
+      final maps = Platform.isAndroid ? _readText('/proc/self/maps') : null;
+      final abi = Abi.current();
+      final android64 = abi == Abi.androidArm64 || abi == Abi.androidX64;
+      final inventory = AndroidSetupLibraryInventory(
+        maps,
+        abi,
+        flutterImage: android64 ? _androidFlutterImage(process) : null,
+      );
       return buildMobileSetupReport((
         os: os,
         osVersion: Platform.operatingSystemVersion,
-        abi: Abi.current(),
+        abi: abi,
         dartVersion: Platform.version.split(' ').first,
         isIosSimulator: isIosSimulatorProcess(),
         frameworksDirectory: p.posix.join(
@@ -74,12 +85,15 @@ Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
         environment: Platform.environment,
         androidProperty: (name) => _androidProperty(process, name),
         cpuInfo: () => _readText('/proc/cpuinfo'),
-        procMaps: () => _readText('/proc/self/maps'),
+        procMaps: () => maps,
         listFiles: _listFiles,
         fileExists: (file) => File(file).existsSync(),
-        openAndroid: (name) => _FfiLibrary(DynamicLibrary.open(name), process),
-        processLibrary: () => _FfiLibrary(process, process, owned: false),
-        loadedFramework: (file) => _loadedFramework(process, file),
+        openAndroid: (file) => _openAndroidLibrary(process, file),
+        androidColdPath: inventory.coldPath,
+        androidPackaging: inventory.packaging,
+        processLibrary: () => _FfiLibrary(_lookup(process), process, null),
+        loadedLibrary: (file) =>
+            _loadedLibrary(process, file, android: os == 'android'),
       ), packageVersion: 'unknown');
     });
 
@@ -89,7 +103,7 @@ const _runtimes =
         String name,
         String tag,
         String android,
-        String apple,
+        List<String> apple,
         List<String> symbols,
       })
     >[
@@ -97,7 +111,7 @@ const _runtimes =
         name: 'llama_cpp',
         tag: llamaCppTag,
         android: 'libllamadart.so',
-        apple: 'llama',
+        apple: LlamaCppLibraryCandidates.appleWrapperFrameworkNames,
         symbols: [
           'llama_dart_build_identity',
           'llama_dart_tts_api_version',
@@ -112,7 +126,7 @@ const _runtimes =
         name: 'litert_lm',
         tag: liteRtLmReleaseTag,
         android: 'libLiteRtLm.so',
-        apple: 'LiteRtLm',
+        apple: ['LiteRtLm', 'litert_lm'],
         symbols: [
           'litert_lm_get_api_version',
           'litert_lm_engine_create',
@@ -127,7 +141,7 @@ const _runtimes =
         name: 'stable_diffusion',
         tag: stableDiffusionReleaseTag,
         android: 'libstable-diffusion.so',
-        apple: 'stable_diffusion',
+        apple: ['stable_diffusion', 'stable-diffusion'],
         symbols: [
           'sd_commit',
           'sd_version',
@@ -143,7 +157,7 @@ typedef _Runtime = ({
   String name,
   String tag,
   String android,
-  String apple,
+  List<String> apple,
   List<String> symbols,
 });
 
@@ -245,20 +259,33 @@ MobileRuntimeObservation _probe(
     return _observation('CPU_ISA_UNSUPPORTED', gpu: 'unavailable');
   }
   MobileSetupLibrary? library;
+  var ownsReference = true;
   var packaging = 'unknown';
   String? directory;
   var artifact = runtime.android;
   try {
     if (android) {
-      library = host.openAndroid(artifact);
+      final installed = host.androidPackaging(artifact);
+      library = host.loadedLibrary(artifact);
+      if (library == null) {
+        final coldPath = runtime.name == 'litert_lm'
+            ? null
+            : host.androidColdPath(artifact);
+        if (coldPath == null) {
+          return _observation('NOT_CHECKED', packaging: installed ?? 'unknown');
+        }
+        artifact = coldPath;
+        library = host.openAndroid(artifact);
+      }
+      packaging = installed ?? packaging;
       final fromSymbol = library.pathOf(runtime.symbols.first);
       final loadedPath =
-          fromSymbol ?? _mappedRuntimePath(host.procMaps(), artifact);
+          fromSymbol ?? _mappedRuntimePath(host.procMaps(), runtime.android);
       if (loadedPath?.contains('!/') ?? false) {
         packaging = 'apk_backed';
       } else if (loadedPath != null &&
           p.posix.isAbsolute(loadedPath) &&
-          p.posix.basename(loadedPath) == artifact) {
+          p.posix.basename(loadedPath) == runtime.android) {
         packaging = 'extracted_jnilibs';
         directory = p.posix.dirname(loadedPath);
       }
@@ -266,16 +293,22 @@ MobileRuntimeObservation _probe(
       final process = host.processLibrary();
       if (process.hasSymbol(runtime.symbols.first)) {
         library = process;
+        ownsReference = false;
         packaging = 'in_process';
       } else {
-        artifact = p.posix.join(
-          host.frameworksDirectory,
-          '${runtime.apple}.framework',
-          runtime.apple,
-        );
-        library = host.loadedFramework(artifact);
+        var present = false;
+        for (final name in runtime.apple) {
+          artifact = p.posix.join(
+            host.frameworksDirectory,
+            '$name.framework',
+            name,
+          );
+          library = host.loadedLibrary(artifact);
+          if (library != null) break;
+          present |= host.fileExists(artifact);
+        }
         if (library == null) {
-          return host.fileExists(artifact)
+          return present
               ? _observation('NOT_CHECKED', packaging: 'embedded_framework')
               : _observation('NOT_INSTALLED', packaging: 'not_installed');
         }
@@ -374,7 +407,7 @@ MobileRuntimeObservation _probe(
       dependency: failure.dependency,
     );
   } finally {
-    library?.close();
+    if (ownsReference) library?.close();
   }
 }
 
@@ -393,7 +426,13 @@ String? _cpuVariant(
   for (final name in candidates.backend('cpu').where(files.contains)) {
     MobileSetupLibrary? library;
     try {
-      library = host.openAndroid(p.posix.join(directory, name));
+      final candidate = p.posix.join(directory, name);
+      library = host.loadedLibrary(candidate);
+      if (library == null) {
+        final safePath = host.androidColdPath(name);
+        if (safePath != candidate) continue;
+        library = host.openAndroid(candidate);
+      }
       if (library.hasSymbol('ggml_backend_score') &&
           library.readMarker('ggml_backend_score') > 0) {
         return name == 'libggml-cpu.so'
@@ -483,30 +522,102 @@ String? _androidProperty(DynamicLibrary process, String name) => using((arena) {
   return length > 0 && length < 92 ? value.toDartString(length: length) : null;
 });
 
-MobileSetupLibrary? _loadedFramework(
+Pointer<Void> Function(String) _lookup(DynamicLibrary library) =>
+    (symbol) =>
+        library.providesSymbol(symbol) ? library.lookup<Void>(symbol) : nullptr;
+
+MobileSetupLibrary _openAndroidLibrary(DynamicLibrary process, String file) {
+  final library = DynamicLibrary.open(file);
+  return _FfiLibrary(_lookup(library), process, library.close);
+}
+
+/// Acquires an owned reference with RTLD_NOLOAD. A missing image returns null.
+MobileSetupLibrary? openResidentMobileImage(
+  String file, {
+  required bool android,
+  required Pointer<Void> Function(String, int) open,
+  required Pointer<Void> Function(Pointer<Void>, String) lookup,
+  required void Function(Pointer<Void>) close,
+  required DynamicLibrary process,
+}) {
+  // Bionic and Darwin assign different bits to RTLD_NOLOAD.
+  final handle = open(file, android ? 0x1 | 0x4 : 0x1 | 0x10);
+  if (handle == nullptr) return null;
+  return _FfiLibrary(
+    (symbol) => lookup(handle, symbol),
+    process,
+    () => close(handle),
+  );
+}
+
+MobileSetupLibrary? _loadedLibrary(
   DynamicLibrary process,
-  String file,
-) => using((arena) {
+  String file, {
+  required bool android,
+}) => using((arena) {
   final open = process
       .lookupFunction<
         Pointer<Void> Function(Pointer<Utf8>, Int),
         Pointer<Void> Function(Pointer<Utf8>, int)
       >('dlopen');
+  final lookup = process
+      .lookupFunction<
+        Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>),
+        Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>)
+      >('dlsym');
   final close = process
       .lookupFunction<Int Function(Pointer<Void>), int Function(Pointer<Void>)>(
         'dlclose',
       );
-  // On Darwin RTLD_NOLOAD takes a reference only to an already loaded image.
-  // Hold that reference across Dart's open: a cold iOS llama load runs setenv.
-  const rtldLazyNoLoad = 0x1 | 0x10;
-  final loaded = open(file.toNativeUtf8(allocator: arena), rtldLazyNoLoad);
-  if (loaded == nullptr) return null;
-  try {
-    return _FfiLibrary(DynamicLibrary.open(file), process);
-  } finally {
-    close(loaded);
-  }
+  return openResidentMobileImage(
+    file,
+    android: android,
+    open: (path, flags) => open(path.toNativeUtf8(allocator: arena), flags),
+    lookup: (handle, name) =>
+        using((arena) => lookup(handle, name.toNativeUtf8(allocator: arena))),
+    close: close,
+    process: process,
+  );
 });
+
+final class _PhdrInfo extends Struct {
+  @Uint64()
+  external int address;
+  external Pointer<Utf8> name;
+}
+
+typedef _VisitPhdr = Int Function(Pointer<_PhdrInfo>, Size, Pointer<Void>);
+
+String? _androidFlutterImage(DynamicLibrary process) {
+  const name = 'dl_iterate_phdr';
+  if (!process.providesSymbol(name)) return null;
+  final iterate = process
+      .lookupFunction<
+        Int Function(Pointer<NativeFunction<_VisitPhdr>>, Pointer<Void>),
+        int Function(Pointer<NativeFunction<_VisitPhdr>>, Pointer<Void>)
+      >(name);
+  String? image;
+  final visit = NativeCallable<_VisitPhdr>.isolateLocal((
+    Pointer<_PhdrInfo> info,
+    int size,
+    Pointer<Void> _,
+  ) {
+    if (size >= 16 && info.ref.name != nullptr) {
+      final path = info.ref.name.toDartString();
+      if (p.posix.basename(path) == 'libflutter.so') {
+        image = path;
+        return 1;
+      }
+    }
+    return 0;
+  }, exceptionalReturn: 0);
+  try {
+    iterate(visit.nativeFunction, nullptr);
+    return image;
+  } finally {
+    visit.close();
+  }
+}
 
 final class _DlInfo extends Struct {
   external Pointer<Utf8> file;
@@ -516,40 +627,35 @@ final class _DlInfo extends Struct {
 }
 
 final class _FfiLibrary implements MobileSetupLibrary {
-  _FfiLibrary(this.library, this.process, {this.owned = true});
+  _FfiLibrary(this.lookup, this.process, this.release);
 
-  final DynamicLibrary library;
+  final Pointer<Void> Function(String) lookup;
   final DynamicLibrary process;
-  final bool owned;
+  final void Function()? release;
 
   @override
-  bool hasSymbol(String symbol) => library.providesSymbol(symbol);
+  bool hasSymbol(String symbol) => lookup(symbol) != nullptr;
 
   @override
   int readMarker(String symbol) => switch (symbol) {
-    'llama_dart_tts_api_version' =>
-      library.lookupFunction<Uint32 Function(), int Function()>(symbol)(),
-    _ => library.lookupFunction<Int32 Function(), int Function()>(symbol)(),
+    'llama_dart_tts_api_version' => lookup(
+      symbol,
+    ).cast<NativeFunction<Uint32 Function()>>().asFunction<int Function()>()(),
+    _ => lookup(
+      symbol,
+    ).cast<NativeFunction<Int32 Function()>>().asFunction<int Function()>()(),
   };
 
   @override
-  String? readIdentity(String symbol) {
-    final identity = library
-        .lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>(
-          symbol,
-        )();
-    if (identity == nullptr) return null;
-    final bytes = identity.cast<Uint8>();
-    for (var i = 0; i < 1024; i++) {
-      if (bytes[i] == 0) return identity.toDartString(length: i);
-      if (bytes[i] < 32 || bytes[i] > 126) return null;
-    }
-    return null;
-  }
+  String? readIdentity(String symbol) => readMobileProbeIdentity(
+    lookup(symbol)
+        .cast<NativeFunction<Pointer<Utf8> Function()>>()
+        .asFunction<Pointer<Utf8> Function()>()(),
+  );
 
   @override
   ({int major, int minor, int patch})? liteRtVersion() =>
-      readLiteRtLmCApiVersion(library);
+      readLiteRtLmCApiVersionAt(lookup('litert_lm_get_api_version'));
 
   @override
   String? pathOf(String symbol) => using((arena) {
@@ -560,14 +666,23 @@ final class _FfiLibrary implements MobileSetupLibrary {
           int Function(Pointer<Void>, Pointer<_DlInfo>)
         >('dladdr');
     final info = arena<_DlInfo>();
-    final result = dladdr(library.lookup<Void>(symbol), info);
+    final result = dladdr(lookup(symbol), info);
     return result == 0 || info.ref.file == nullptr
         ? null
         : info.ref.file.toDartString();
   });
 
   @override
-  void close() {
-    if (owned) library.close();
+  void close() => release?.call();
+}
+
+/// Copies only a bounded printable native identity into Dart.
+String? readMobileProbeIdentity(Pointer<Utf8> identity) {
+  if (identity == nullptr) return null;
+  final bytes = identity.cast<Uint8>();
+  for (var i = 0; i < 1024; i++) {
+    if (bytes[i] == 0) return identity.toDartString(length: i);
+    if (bytes[i] < 32 || bytes[i] > 126) return null;
   }
+  return null;
 }

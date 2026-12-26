@@ -16,6 +16,9 @@ void main() {
       expect(json['host'], containsPair('environment', 'simulator'));
       expect(json['host'], isNot(contains('android_api_level')));
       expect(json['observations'], containsPair('inference', 'not_checked'));
+      final policy = (json['publication_policy'] as List).single as Map;
+      expect(policy, isNot(contains('native_loading')));
+      expect(policy, isNot(contains('loaded_version')));
       final runtimeChecks = json['runtime_checks'] as List;
       expect(
         runtimeChecks.single,

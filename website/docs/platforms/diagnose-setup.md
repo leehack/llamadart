@@ -73,7 +73,9 @@ see [Check a load before it runs](../guides/backend-selection#check-a-load-befor
 ## Mobile setup report
 
 Call `collectLlamaRuntimeSetupReport()` inside the Android or iOS app whose
-setup you want to inspect. Run it before creating an engine or loading a model.
+setup you want to inspect. This call now returns a native report on Android
+and iOS, where earlier versions threw `LlamaUnsupportedException`. Run it before
+creating an engine or loading a model.
 
 ```dart
 import 'package:flutter/foundation.dart';
@@ -92,8 +94,10 @@ load and ABI result, observed packaging, default backend policy when known,
 and fixed findings with remediation. It excludes library paths, raw loader
 messages and device identifiers.
 
-- On Android, the report can open bundled core libraries and check fixed ABI
-  exports. It checks Arm CPU features before opening Stable Diffusion.
+- On Android, the report opens a bundled core only when its ELF dependency
+  closure is safe to unload. LiteRT-LM is inspected only if already loaded.
+  An unloaded LiteRT-LM can still be identified from app packaging. The report
+  checks Arm CPU features before opening Stable Diffusion.
   With extracted native libraries it can also see bundled llama.cpp sidecars
   and read the supported CPU variant. llama.cpp defaults to CPU, and the
   pinned Android Stable Diffusion build is CPU-only.

@@ -59,8 +59,10 @@ final class LlamaRuntimeSetupRuntime {
     'name': name,
     'expected_release_tag': expectedReleaseTag,
     'publication': publication,
-    'loaded_version': 'unknown',
-    'native_loading': 'not_checked',
+    if (_mobile == null) ...{
+      'loaded_version': 'unknown',
+      'native_loading': 'not_checked',
+    },
   });
 }
 
@@ -123,7 +125,7 @@ final class LlamaRuntimeSetupReport {
   Map<String, Object> toJson() => Map<String, Object>.unmodifiable({
     'schema_version': schemaVersion,
     'scope': scope,
-    'host': Map<String, Object?>.unmodifiable({
+    'host': Map<String, Object>.unmodifiable({
       'os': operatingSystem,
       'os_version': operatingSystemVersion,
       'architecture': architecture,
@@ -132,7 +134,7 @@ final class LlamaRuntimeSetupReport {
       'flutter_version': 'unknown',
       if (isSimulator case final simulator?)
         'environment': simulator ? 'simulator' : 'device',
-      if (operatingSystem == 'android') 'android_api_level': androidApiLevel,
+      'android_api_level': ?androidApiLevel,
     }),
     'publication_policy': List<Map<String, Object>>.unmodifiable(
       runtimes.map((runtime) => runtime.toJson()),

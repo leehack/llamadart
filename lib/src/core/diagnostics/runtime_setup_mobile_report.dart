@@ -105,10 +105,12 @@ List<LlamaRuntimeSetupIssue> _mobileIssues(
           'The required Armv8.2 dot-product and FP16 features could not be confirmed.',
           'Use an Android arm64 device that reports asimddp, fphp and asimdhp on every core.',
         ),
-        'NOT_CHECKED' => const LlamaRuntimeSetupIssue._(
+        'NOT_CHECKED' => LlamaRuntimeSetupIssue._(
           'NOT_CHECKED',
           unknown,
-          'Loading this runtime was left unchecked.',
+          os == 'android' && runtime == 'litert_lm'
+              ? 'LiteRT-LM is checked only after the app loads it. Opening it here would leave it in the process.'
+              : 'This runtime was not already loaded or cleared for a temporary load.',
           'Verify the bundled runtime and its dependencies in the app build.',
         ),
         'SYMBOL_MISSING' ||

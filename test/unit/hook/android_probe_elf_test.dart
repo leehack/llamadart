@@ -1,0 +1,50 @@
+@TestOn('vm')
+library;
+
+import 'dart:io';
+
+import 'package:llamadart/src/hook/android_probe_elf.dart';
+import 'package:test/test.dart';
+
+import '../../support/android_probe_elf_fixture.dart';
+
+void main() {
+  late Directory directory;
+  setUp(() => directory = Directory.systemTemp.createTempSync());
+  tearDown(() => directory.deleteSync(recursive: true));
+
+  test(
+    'a pinned dependency gaining GLOBAL or NODELETE fails the build check',
+    () {
+      final core = File('${directory.path}/libllamadart.so')
+        ..writeAsBytesSync(androidProbeElfFixture(dependency: 'libprivate.so'));
+      final private = File('${directory.path}/libprivate.so')
+        ..writeAsBytesSync(androidProbeElfFixture());
+      final files = {
+        'libllamadart.so': core.path,
+        'libprivate.so': private.path,
+      };
+      expect(() => verifyAndroidProbeLibraries(files), returnsNormally);
+      for (final flag in [2, 8]) {
+        private.writeAsBytesSync(androidProbeElfFixture(flags1: flag));
+        expect(readAndroidProbeElf(private.path)?.unloadable, isFalse);
+        expect(() => verifyAndroidProbeLibraries(files), throwsStateError);
+      }
+      private.writeAsBytesSync(androidProbeElfFixture(flags: 0x10));
+      expect(() => verifyAndroidProbeLibraries(files), throwsStateError);
+    },
+  );
+
+  test(
+    'an incomplete ELF or missing private dependency admits no cold probe',
+    () {
+      final core = File('${directory.path}/libllamadart.so')
+        ..writeAsBytesSync(androidProbeElfFixture(dependency: 'libprivate.so'));
+      expect(readAndroidProbeElf(core.path, length: 250), isNull);
+      expect(
+        () => verifyAndroidProbeLibraries({'libllamadart.so': core.path}),
+        throwsStateError,
+      );
+    },
+  );
+}
