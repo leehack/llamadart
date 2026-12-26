@@ -695,7 +695,11 @@ final class ModelStore implements ModelDownloadManager {
           }
           final key = json?['cache_key'];
           if (key is String && _entryIdPattern.hasMatch(key)) {
-            (inventory.paths[key] ??= <String>{}).add(directory.path);
+            if (sidecar || hasPart) {
+              (inventory.paths[key] ??= <String>{}).add(directory.path);
+            } else {
+              inventory.metadataOnlyKeys.add(key);
+            }
           }
         }
       } on FileSystemException {
@@ -884,6 +888,7 @@ final class ModelStore implements ModelDownloadManager {
         );
         if (clearOrphans) {
           requested.addAll(partials.paths.keys);
+          unreferenced.addAll(partials.metadataOnlyKeys);
         }
       } on FileSystemException catch (error, stackTrace) {
         denied ??= (error, stackTrace);
@@ -1074,6 +1079,7 @@ final class ModelStore implements ModelDownloadManager {
 
 final class _PartialInventory {
   final paths = <String, Set<String>>{};
+  final metadataOnlyKeys = <String>{};
   bool complete = true;
 }
 

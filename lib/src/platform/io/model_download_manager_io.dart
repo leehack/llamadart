@@ -718,9 +718,6 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final attemptPartMetadata = RegExp(
       '^$fileName\\.[0-9a-f]{16}\\.part\\.json\$',
     );
-    final partMetadataTemp = RegExp(
-      '^$fileName(?:\\.[0-9a-f]{16})?\\.part\\.json\\.[0-9a-f]{16}\\.tmp\$',
-    );
     final metadataTemp = RegExp(
       '^${RegExp.escape(_metadataFileName)}\\.[0-9a-f]{16}\\.tmp\$',
     );
@@ -735,7 +732,6 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (name == path.basename(partFile.path) || attemptPart.hasMatch(name)) {
         parts.add(entity);
       } else if (attemptPartMetadata.hasMatch(name) ||
-          partMetadataTemp.hasMatch(name) ||
           (_partMetadataTempName.hasMatch(name) &&
               name.toLowerCase() !=
                   path.basename(finalFile.path).toLowerCase()) ||
@@ -886,11 +882,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// [remove], [prune] and [clear] calls do not report each other's entries,
   /// except across isolates or processes on a file system without file locks.
   ///
-  /// A file the platform refuses to delete for good throws its
-  /// [FileSystemException] and stops the call. On Windows that includes a
-  /// read-only model file, which is not unlinked as it is on other platforms:
-  /// clear its read-only attribute first. A [prune] that throws keeps the
-  /// entries it already removed, but does not return them.
+  /// If the platform refuses a deletion, tries the remaining directories and
+  /// throws the first [FileSystemException]. On Windows, clear a model file's
+  /// read-only attribute before removing it.
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
     final inUse = <String>[];
@@ -1790,6 +1784,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         final savedMetadata = await _writePartMetadata(
           partMetadataFile,
           responsePartMetadata,
+          append: append,
         );
         // A restart can rewrite a prefix even when the response has a validator.
         attempt.mayRetainProgress =
@@ -2199,7 +2194,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         '^(?:'
         r'metadata\.json(?:\.[0-9a-f]{16}\.tmp)?|'
         '$stem(?:'
-        r'(?:\.[0-9a-f]{16})?\.part(?:\.json(?:\.[0-9a-f]{16}\.tmp)?)?|'
+        r'(?:\.[0-9a-f]{16})?\.part(?:\.json)?|'
         r'\.verified\.json(?:\.[0-9a-f]{16}\.tmp)?|'
         r'\.[0-9a-f]{16}\.import|\.replace-[0-9]+\.bak'
         r'))$',
@@ -2591,9 +2586,16 @@ final _partMetadataTempName = RegExp(
   '^${RegExp.escape(_partMetadataTempPrefix)}[0-9a-f]{16}\\.tmp\$',
 );
 
-Future<bool> _writePartMetadata(File file, _PartMetadata metadata) async {
+Future<bool> _writePartMetadata(
+  File file,
+  _PartMetadata metadata, {
+  required bool append,
+}) async {
   final contents = '${jsonEncode(metadata.toJson())}\n';
   if (metadata.cacheKey == null) {
+    if (append) {
+      return true;
+    }
     if (metadata.hasValidator) {
       await file.writeAsString(contents);
       return true;
@@ -2609,9 +2611,13 @@ Future<bool> _writePartMetadata(File file, _PartMetadata metadata) async {
   final temporary = File(path.join(file.parent.path, tempName));
   try {
     await temporary.writeAsString(contents, flush: true);
-    await _replaceFile(temporary, file);
+    await temporary.rename(file.path);
     return true;
   } on FileSystemException {
+    if (append) {
+      // A validated 206 confirms the old validator still describes the bytes.
+      return true;
+    }
     // Do not write new bytes while an earlier validator can describe them.
     try {
       if (await file.exists()) {

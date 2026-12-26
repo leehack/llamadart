@@ -2089,6 +2089,79 @@ void main() {
       });
 
       test(
+        'clear succeeds beside a peer entry with only stale metadata',
+        () async {
+          final peer = await open('app.b');
+          final model = single('/model.gguf');
+          final entry = await peer.ensure(model);
+          await File(entry.model.filePath).delete();
+          final reference = referenceContents(model);
+
+          await (await open('app.a')).clear();
+
+          expect(referenceContents(model), reference);
+          expect(await metadata(entry.model).exists(), isTrue);
+          expect(
+            await File((await peer.ensure(model)).model.filePath).readAsBytes(),
+            modelBytes,
+          );
+        },
+      );
+
+      test(
+        'prune keeps entry records after an incomplete partial inventory',
+        () async {
+          final store = await open('app.a');
+          final model = single('/model.gguf');
+          server.shortBodies['/model.gguf'] = 1024;
+          await expectLater(
+            store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+            throwsA(isA<LlamaModelException>()),
+          );
+          final systemIO = _SystemIO();
+          final partialDirectory = fileDirectory(model.source);
+          final filesPath = p.dirname(partialDirectory.path);
+          var refusals = 0;
+
+          await IOOverrides.runZoned(
+            store.prune,
+            createDirectory: (candidate) {
+              final directory = systemIO.createDirectory(candidate);
+              if (!p.equals(candidate, filesPath)) {
+                return directory;
+              }
+              return _AfterListDirectory(
+                directory,
+                onStart: () {},
+                onComplete: () async {},
+                onFailure: () {},
+                mapEntity: (entity) {
+                  if (entity is! Directory ||
+                      !p.equals(entity.path, partialDirectory.path)) {
+                    return entity;
+                  }
+                  return _AfterListDirectory(
+                    entity,
+                    onStart: () {
+                      refusals++;
+                      throw FileSystemException('listing refused', entity.path);
+                    },
+                    onComplete: () async {},
+                    onFailure: () {},
+                  );
+                },
+              );
+            },
+          );
+
+          expect(refusals, 1);
+          expect(await recordDirectory(model).exists(), isTrue);
+          await store.release(ModelStore.entryIdFor(model));
+          expect(await partialDirectory.exists(), isFalse);
+        },
+      );
+
+      test(
         'remove deletes a completed sibling while an active partial stays',
         () async {
           const route = '/model.gguf';
@@ -2769,12 +2842,14 @@ class _AfterListDirectory implements Directory {
     required this.onStart,
     required this.onComplete,
     required this.onFailure,
+    this.mapEntity,
   });
 
   final Directory directory;
   final void Function() onStart;
   final Future<void> Function() onComplete;
   final void Function() onFailure;
+  final FileSystemEntity Function(FileSystemEntity)? mapEntity;
 
   @override
   String get path => directory.path;
@@ -2797,7 +2872,7 @@ class _AfterListDirectory implements Directory {
         recursive: recursive,
         followLinks: followLinks,
       )) {
-        yield entity;
+        yield mapEntity?.call(entity) ?? entity;
       }
     } on FileSystemException {
       onFailure();

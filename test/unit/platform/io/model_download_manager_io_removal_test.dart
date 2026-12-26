@@ -165,6 +165,7 @@ void main() {
       'malformed sidecar',
       'completed file',
       'unexpected file',
+      'unrelated sidecar-shaped temp file',
       'nested directory',
       'link',
       'transient directory',
@@ -205,6 +206,13 @@ void main() {
             case 'unexpected file':
               await File(
                 path.join(directory.path, 'notes.txt'),
+              ).writeAsString('keep');
+            case 'unrelated sidecar-shaped temp file':
+              await File(
+                path.join(
+                  directory.path,
+                  '${source.fileName}.0123456789abcdef.part.json.0123456789abcdef.tmp',
+                ),
               ).writeAsString('keep');
             case 'nested directory':
               await Directory(path.join(directory.path, 'nested')).create();
@@ -610,6 +618,116 @@ void main() {
     expect(removed, hasLength(1));
     expect(await manager.list(), hasLength(2));
   });
+
+  test('ordinary remove tries later directories after a refusal', () async {
+    ModelSource source(String name) => ModelSource.huggingFace(
+      repoId: 'fixtures/models',
+      filePath: 'model.gguf',
+      fileName: name,
+    ).withResolvedUri(Uri.parse('http://127.0.0.1:${server.port}/model.gguf'));
+    final first = await manager.ensureModel(source('one.gguf'));
+    final second = await manager.ensureModel(source('two.gguf'));
+    expect(first.cacheKey, second.cacheKey);
+    final paths = <String>[
+      for (final entry in [first, second])
+        await File(entry.filePath).parent.resolveSymbolicLinks(),
+    ];
+    final overrides = _SystemIO();
+    final visited = <String>[];
+
+    await expectLater(
+      IOOverrides.runZoned(
+        () => manager.remove(first.cacheKey),
+        createDirectory: (candidate) {
+          final directory = overrides.createDirectory(candidate);
+          if (!paths.any(
+            (directoryPath) => path.equals(candidate, directoryPath),
+          )) {
+            return directory;
+          }
+          return _BeforeListDirectory(directory, () async {
+            visited.add(candidate);
+            if (visited.length == 1) {
+              throw FileSystemException('delete refused', candidate);
+            }
+          });
+        },
+      ),
+      throwsA(
+        isA<FileSystemException>().having(
+          (error) => error.message,
+          'message',
+          'delete refused',
+        ),
+      ),
+    );
+    expect(visited, hasLength(2));
+    expect(await Directory(visited.first).exists(), isTrue);
+    expect(await Directory(visited.last).exists(), isFalse);
+  });
+
+  test(
+    'ordinary remove tolerates a directory vanishing before deletion',
+    () async {
+      await populate(1);
+      final entry = (await manager.list()).single;
+      final directoryPath = await File(
+        entry.filePath,
+      ).parent.resolveSymbolicLinks();
+      final overrides = _SystemIO();
+      var vanished = false;
+      await IOOverrides.runZoned(
+        () => manager.remove(entry.cacheKey),
+        createDirectory: (candidate) {
+          final directory = overrides.createDirectory(candidate);
+          if (!path.equals(candidate, directoryPath)) return directory;
+          return _BeforeListDirectory(directory, () async {
+            await directory.delete(recursive: true);
+            vanished = true;
+          });
+        },
+      );
+      expect(vanished, isTrue);
+      expect(await Directory(directoryPath).exists(), isFalse);
+    },
+  );
+}
+
+final class _SystemIO extends IOOverrides {}
+
+final class _BeforeListDirectory implements Directory {
+  _BeforeListDirectory(this.directory, this.beforeList);
+
+  final Directory directory;
+  final Future<void> Function() beforeList;
+
+  @override
+  String get path => directory.path;
+
+  @override
+  Directory get parent => directory.parent;
+
+  @override
+  Future<String> resolveSymbolicLinks() => directory.resolveSymbolicLinks();
+
+  @override
+  String resolveSymbolicLinksSync() => directory.resolveSymbolicLinksSync();
+
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) =>
+      directory.delete(recursive: recursive);
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) async* {
+    await beforeList();
+    yield* directory.list(recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final Matcher _accessDenied = isA<FileSystemException>().having(
