@@ -13,7 +13,7 @@ import 'package:synchronized/synchronized.dart';
 import '../models/downloadable_model.dart';
 import 'model_service_base.dart';
 
-class ModelServiceIO implements ModelService {
+class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
   static const String _appId = 'com.example.llamadart_chat_example';
   static const int _integrityStampVersion = 1;
   static const int _downloadProvenanceVersion = 2;
@@ -31,6 +31,7 @@ class ModelServiceIO implements ModelService {
   static const int _parallelMaxParts = 4;
 
   final Future<String?> Function()? _sharedDirectory;
+  final Future<Directory> Function() _sharedIntegrityDirectory;
   final List<DownloadableModel> _sharedCatalog;
   final Lock _sharedOperations = Lock();
   late final Future<ModelStore?> _sharedStore = _openSharedStore();
@@ -39,14 +40,18 @@ class ModelServiceIO implements ModelService {
   final Future<String> Function(File file, CancelToken? cancelToken)
   _fileSha256;
   final Map<String, _VerifiedRemoteAsset> _verifiedRemoteAssets = {};
+  final Set<String> _failedSharedVerification = {};
 
   ModelServiceIO({
     Future<String> Function(File file, CancelToken? cancelToken)? fileSha256,
     Dio? dio,
     List<Duration>? retryDelays,
     Future<String?> Function()? sharedDirectory,
+    Future<Directory> Function()? sharedIntegrityDirectory,
     List<DownloadableModel>? sharedCatalog,
   }) : _sharedDirectory = sharedDirectory,
+       _sharedIntegrityDirectory =
+           sharedIntegrityDirectory ?? getApplicationSupportDirectory,
        _sharedCatalog = sharedCatalog ?? DownloadableModel.defaultModels,
        _dio =
            dio ??
@@ -167,9 +172,12 @@ class ModelServiceIO implements ModelService {
   }
 
   ({DownloadableModel catalog, llama.LlamaModel model})? _sharedProfile(
-    DownloadableModel model,
-  ) {
-    if (_sharedDirectory == null || _hfToken.trim().isNotEmpty) return null;
+    DownloadableModel model, {
+    bool loading = false,
+  }) {
+    if (_sharedDirectory == null || (!loading && _hfToken.trim().isNotEmpty)) {
+      return null;
+    }
     final source = model.modelSource;
     final mmproj = model.multimodalProjectorSource;
     final catalog = _sharedCatalog.where((entry) {
@@ -199,14 +207,18 @@ class ModelServiceIO implements ModelService {
       a is RemoteModelAssetSource &&
       b is RemoteModelAssetSource &&
       a.url == b.url &&
-      a.filename == b.filename;
+      a.filename == b.filename &&
+      _pin(a) == _pin(b);
+
+  static String? _pin(ModelAssetSource? source) =>
+      source is RemoteModelAssetSource
+      ? source.sha256?.trim().toLowerCase()
+      : null;
 
   llama.ModelSource? _sharedRemote(ModelAssetSource source) {
     if (source is! RemoteModelAssetSource ||
         source.headers?.isNotEmpty == true ||
         llama.hasPersistentCacheSensitiveUrlParts(source.url) ||
-        // Shared inventory does not revalidate a catalog digest on read.
-        source.sha256 != null ||
         llama.ModelFormat.fromPath(source.filename) != llama.ModelFormat.gguf) {
       return null;
     }
@@ -251,7 +263,12 @@ class ModelServiceIO implements ModelService {
       _throwIfCancelled(cancelToken, model.filename);
       final storeCancelToken = llama.ModelDownloadCancelToken();
       unawaited(cancelToken.whenCancel.then((_) => storeCancelToken.cancel()));
-      final options = llama.ModelLoadOptions(cancelToken: storeCancelToken);
+      final modelPin = _pin(profile.catalog.modelSource);
+      final projectorPin = _pin(model.multimodalProjectorSource);
+      final options = llama.ModelLoadOptions(
+        sha256: modelPin,
+        cancelToken: storeCancelToken,
+      );
       final projector = sharedModel.projector;
       final cachedProjector = projector == null
           ? null
@@ -289,7 +306,8 @@ class ModelServiceIO implements ModelService {
       }
 
       final textOnly = llama.LlamaModel(sharedModel.source);
-      final base = await store.ensure(
+      final base = await _ensureShared(
+        store,
         textOnly,
         options: options,
         onProgress: (update) {
@@ -301,10 +319,17 @@ class ModelServiceIO implements ModelService {
       if (base.model.bytes case final bytes?) {
         tracker.updateModel(bytes, bytes);
       }
+      await _confirmSharedDownload(
+        store,
+        base.model,
+        profile.catalog.modelSource,
+      );
       if (projector != null) {
-        final entry = await store.ensure(
+        final entry = await _ensureShared(
+          store,
           sharedModel,
           options: options,
+          projectorSha256: projectorPin,
           onProgress: (update) {
             stageCount = transferredModel ? 2 : 1;
             report(ModelDownloadStage.multimodalProjector, update);
@@ -313,17 +338,326 @@ class ModelServiceIO implements ModelService {
         if (entry.projector?.bytes case final bytes?) {
           tracker.updateMmproj(bytes, bytes);
         }
-        try {
-          await store.release(base.id);
-        } on FileSystemException {
-          // A cleanup failure does not invalidate the completed pair.
-        } on llama.ModelCacheEntryInUseException {
-          // Release has already dropped the obsolete reference.
-        }
+        await _confirmSharedDownload(
+          store,
+          entry.projector!,
+          profile.catalog.multimodalProjectorSource,
+        );
+        await _releaseSupersededReference(store, base.id);
       }
       progress.emit(tracker.finalProgress(stageCount: stageCount), force: true);
       return true;
     });
+  }
+
+  Future<void> _releaseSupersededReference(ModelStore store, String id) async {
+    try {
+      await store.release(id);
+    } on FileSystemException {
+      // A cleanup failure does not invalidate the completed pair.
+    } on llama.ModelCacheEntryInUseException {
+      // Release has already dropped the obsolete reference.
+    }
+  }
+
+  Future<ModelStoreEntry> _ensureShared(
+    ModelStore store,
+    llama.LlamaModel model, {
+    required llama.ModelLoadOptions options,
+    String? projectorSha256,
+    llama.ModelDownloadProgressCallback? onProgress,
+  }) async {
+    try {
+      return await store.ensure(
+        model,
+        options: options,
+        projectorSha256: projectorSha256,
+        onProgress: onProgress,
+      );
+    } on llama.LlamaModelException catch (error) {
+      // Store integrity messages name catalog files. Other failures may carry
+      // local paths or transport details and use the screen's generic copy.
+      final message = error.message;
+      if (message.startsWith('The shared file "') ||
+          message.startsWith(
+            'The requested SHA-256 differs from the shared file "',
+          ) ||
+          message.startsWith('The cache metadata for the shared file "') ||
+          message.startsWith('Cannot verify the shared file "') ||
+          message.startsWith('Checksum mismatch for ')) {
+        throw SharedModelIntegrityException(message);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _confirmSharedDownload(
+    ModelStore store,
+    llama.ModelCacheEntry entry,
+    ModelAssetSource? source,
+  ) async {
+    final pin = _pin(source);
+    if (pin == null) return;
+    final recorded = await store.get(entry.cacheKey);
+    if (!_matchesRecordedPin(recorded, pin)) {
+      throw SharedModelIntegrityException(
+        'The shared file "${entry.fileName}" could not record its expected SHA-256. Check the cache permissions and retry.',
+      );
+    }
+    if (source is RemoteModelAssetSource &&
+        source.sizeBytes != null &&
+        recorded!.bytes != source.sizeBytes) {
+      throw SharedModelIntegrityException(
+        'The shared file "${entry.fileName}" has an unexpected size. Check the catalog and try again.',
+      );
+    }
+    _failedSharedVerification.remove(entry.filePath);
+  }
+
+  static bool _matchesRecordedPin(llama.ModelCacheEntry? entry, String? pin) =>
+      entry != null && (pin == null || entry.sha256 == pin);
+
+  bool _sharedAssetAvailable(
+    llama.ModelCacheEntry? entry,
+    ModelAssetSource? source,
+  ) {
+    if (entry == null || !_matchesRecordedPin(entry, _pin(source))) {
+      return false;
+    }
+    if (source is RemoteModelAssetSource &&
+        _pin(source) != null &&
+        source.sizeBytes != null &&
+        entry.bytes != source.sizeBytes) {
+      return false;
+    }
+    return !_failedSharedVerification.contains(entry.filePath);
+  }
+
+  @override
+  Future<void> verifySharedPinnedAssets({
+    String? modelPath,
+    String? projectorPath,
+  }) async {
+    final paths = [
+      for (final path in [?modelPath, ?projectorPath])
+        if (p.isAbsolute(path)) p.normalize(path),
+    ];
+    if (paths.isEmpty) return;
+    final configured = await _sharedDirectory?.call();
+    if (configured == null) return;
+    final directory = Directory(p.normalize(p.absolute(configured)));
+    String root = directory.path;
+    try {
+      root = await directory.resolveSymbolicLinks();
+    } on FileSystemException {
+      // A missing store must still reject a saved path inside its root.
+    }
+    final filesRoot = p.join(root, 'files');
+    final unrecognized = paths
+        .where((path) => p.equals(p.dirname(p.dirname(path)), filesRoot))
+        .toList();
+    if (unrecognized.isEmpty) return;
+
+    final pinnedFilenames = <String>[];
+    final profilesToVerify =
+        <
+          ({DownloadableModel catalog, llama.LlamaModel model, bool projector})
+        >[];
+    for (final catalog in _sharedCatalog) {
+      final mainPin = _pin(catalog.modelSource);
+      final projectorPin = _pin(catalog.multimodalProjectorSource);
+      final model = _sharedProfile(catalog, loading: true)?.model;
+      if (model == null) continue;
+      final projector = model.projector;
+      final mainPath = _sharedFilePath(root, model.source);
+      final pairedPath = projector == null
+          ? null
+          : _sharedFilePath(root, projector);
+      unrecognized.removeWhere(
+        (path) =>
+            p.equals(path, mainPath) ||
+            (pairedPath != null && p.equals(path, pairedPath)),
+      );
+      if (mainPin != null) pinnedFilenames.add(model.source.fileName);
+      if (projectorPin != null && projector != null) {
+        pinnedFilenames.add(projector.fileName);
+      }
+      final verifyMain =
+          mainPin != null && paths.any((path) => p.equals(path, mainPath));
+      final verifyProjector =
+          projectorPin != null &&
+          pairedPath != null &&
+          paths.any((path) => p.equals(path, pairedPath));
+      if (verifyMain || verifyProjector) {
+        profilesToVerify.add((
+          catalog: catalog,
+          model: model,
+          projector: verifyProjector,
+        ));
+      }
+    }
+    // A catalog revision changes its cache key even if the filename is stable.
+    if (unrecognized.any(
+      (path) => pinnedFilenames.any(
+        (filename) => p.equals(p.basename(path), filename),
+      ),
+    )) {
+      throw _sharedLoadMiss();
+    }
+    if (profilesToVerify.isEmpty) return;
+    final store = await _sharedStore;
+    if (store == null) throw _sharedLoadMiss();
+    await _sharedOperations.synchronized(() async {
+      for (final profile in profilesToVerify) {
+        await _verifySharedPinnedProfile(
+          store,
+          profile.catalog,
+          profile.model,
+          verifyProjector: profile.projector,
+        );
+      }
+    });
+  }
+
+  String _sharedFilePath(String root, llama.ModelSource source) =>
+      p.join(root, 'files', source.cacheDirectoryName, source.fileName);
+
+  SharedModelIntegrityException
+  _sharedLoadMiss() => SharedModelIntegrityException(
+    'The shared model files could not be verified. Open Manage models and download them again.',
+  );
+
+  Future<void> _verifySharedPinnedProfile(
+    ModelStore store,
+    DownloadableModel catalog,
+    llama.LlamaModel model, {
+    required bool verifyProjector,
+  }) async {
+    final requested = verifyProjector ? model : llama.LlamaModel(model.source);
+    final requestedId = ModelStore.entryIdFor(requested);
+    final mainSource = catalog.modelSource as RemoteModelAssetSource;
+    final projectorSource = catalog.multimodalProjectorSource;
+    final files = [
+      if (_pin(mainSource) case final pin?)
+        (remote: model.source, asset: mainSource, pin: pin),
+      if (verifyProjector && projectorSource is RemoteModelAssetSource)
+        (
+          remote: model.projector!,
+          asset: projectorSource,
+          pin: _pin(projectorSource)!,
+        ),
+    ];
+    final pending =
+        <
+          ({
+            String path,
+            File? stamp,
+            FileStat stat,
+            RemoteModelAssetSource asset,
+            String pin,
+          })
+        >[];
+    var temporary = false;
+    var ensured = false;
+    try {
+      final held =
+          await _sharedEntry(store, requested) ??
+          (!verifyProjector && model.projector != null
+              ? await _sharedEntry(store, model)
+              : null);
+      if (held == null) throw _sharedLoadMiss();
+      temporary = held.id != requestedId;
+      for (final file in files) {
+        final path = _sharedFilePath(store.directory, file.remote);
+        final cached = file.remote == model.source
+            ? held.model
+            : held.projector;
+        final stat = await File(path).stat();
+        final stamp = await _privateSharedStamp(path);
+        if (cached != null &&
+            p.equals(path, cached.filePath) &&
+            await FileSystemEntity.type(path, followLinks: false) ==
+                FileSystemEntityType.file &&
+            (file.asset.sizeBytes == null ||
+                stat.size == file.asset.sizeBytes) &&
+            _matchesRecordedPin(cached, file.pin) &&
+            await _hasIntegrityStamp(path, stamp, stat, file.asset, file.pin)) {
+          _failedSharedVerification.remove(path);
+          continue;
+        }
+        pending.add((
+          path: path,
+          stamp: stamp,
+          stat: stat,
+          asset: file.asset,
+          pin: file.pin,
+        ));
+      }
+      if (pending.isEmpty) return;
+
+      final verified = await _ensureShared(
+        store,
+        requested,
+        options: llama.ModelLoadOptions(
+          cachePolicy: llama.ModelCachePolicy.cacheOnly,
+          sha256: _pin(mainSource),
+        ),
+        projectorSha256: verifyProjector ? _pin(projectorSource) : null,
+      );
+      ensured = true;
+      for (final file in pending) {
+        final stat = await File(file.path).stat();
+        final entry = p.equals(file.path, verified.model.filePath)
+            ? verified.model
+            : verified.projector;
+        if (!_matchesRecordedPin(entry, file.pin) ||
+            !p.equals(file.path, entry!.filePath) ||
+            !_sameFileState(file.stat, stat) ||
+            await FileSystemEntity.type(file.path, followLinks: false) !=
+                FileSystemEntityType.file ||
+            (file.asset.sizeBytes != null &&
+                stat.size != file.asset.sizeBytes)) {
+          throw _sharedLoadMiss();
+        }
+        await _rememberVerifiedAsset(
+          file.path,
+          file.stamp,
+          file.asset,
+          stat,
+          file.pin,
+        );
+        _failedSharedVerification.remove(file.path);
+      }
+    } catch (error) {
+      for (final file in pending) {
+        _failedSharedVerification.add(file.path);
+      }
+      if (error is SharedModelIntegrityException) rethrow;
+      if (error is llama.LlamaStateException &&
+          error.message.startsWith('No cached model is available')) {
+        throw SharedModelIntegrityException(
+          '${error.message} Open Manage models and download it again.',
+        );
+      }
+      throw _sharedLoadMiss();
+    } finally {
+      if (temporary && ensured) {
+        // A text-only check of a paired entry must not keep a second claim.
+        await _releaseSupersededReference(store, requestedId);
+      }
+    }
+  }
+
+  Future<File?> _privateSharedStamp(String path) async {
+    try {
+      final directory = await _sharedIntegrityDirectory();
+      final key = sha256.convert(utf8.encode(path));
+      return File(
+        p.join(directory.path, 'shared-model-integrity', '$key.json'),
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<bool> _hasAnyLocalDownload(
@@ -546,7 +880,9 @@ class ModelServiceIO implements ModelService {
       model: ModelAssetCacheState(
         role: ModelAssetRole.model,
         label: modelSource.displayName,
-        isAvailable: localAvailable || sharedEntry != null,
+        isAvailable:
+            localAvailable ||
+            _sharedAssetAvailable(sharedEntry?.model, modelSource),
         sharedPath: sharedEntry?.model.filePath,
         downloadsToSharedStore: store != null,
         referencingApps: references,
@@ -556,7 +892,9 @@ class ModelServiceIO implements ModelService {
           : ModelAssetCacheState(
               role: ModelAssetRole.multimodalProjector,
               label: mmprojSource.displayName,
-              isAvailable: localProjectorAvailable || sharedProjector != null,
+              isAvailable:
+                  localProjectorAvailable ||
+                  _sharedAssetAvailable(sharedProjector, mmprojSource),
               sharedPath: sharedProjector?.filePath,
               downloadsToSharedStore: store != null,
               referencingApps: sharedProjector == null ? const [] : references,
@@ -637,14 +975,14 @@ class ModelServiceIO implements ModelService {
       return false;
     }
 
-    final cached = _verifiedRemoteAssets[file.path];
-    if (cached != null && cached.matches(stat, source, expectedSha256)) {
-      return true;
-    }
-
-    final persisted = await _readVerifiedRemoteAsset(file.path);
-    if (persisted != null && persisted.matches(stat, source, expectedSha256)) {
-      _verifiedRemoteAssets[file.path] = persisted;
+    final stamp = _integrityStampFile(file.path);
+    if (await _hasIntegrityStamp(
+      file.path,
+      stamp,
+      stat,
+      source,
+      expectedSha256,
+    )) {
       return true;
     }
 
@@ -666,16 +1004,50 @@ class ModelServiceIO implements ModelService {
       await _clearVerifiedRemoteAsset(file.path);
       return false;
     }
+    await _rememberVerifiedAsset(
+      file.path,
+      stamp,
+      source,
+      verifiedStat,
+      actualSha256,
+    );
+    return true;
+  }
+
+  Future<bool> _hasIntegrityStamp(
+    String path,
+    File? stamp,
+    FileStat stat,
+    RemoteModelAssetSource source,
+    String pin,
+  ) async {
+    final cached = _verifiedRemoteAssets[path];
+    if (cached != null && cached.matches(stat, source, pin)) return true;
+    if (stamp == null) return false;
+    final persisted = await _readVerifiedRemoteAsset(stamp);
+    if (persisted == null || !persisted.matches(stat, source, pin)) {
+      return false;
+    }
+    _verifiedRemoteAssets[path] = persisted;
+    return true;
+  }
+
+  Future<void> _rememberVerifiedAsset(
+    String path,
+    File? stamp,
+    RemoteModelAssetSource source,
+    FileStat verifiedStat,
+    String digest,
+  ) async {
     final verified = _VerifiedRemoteAsset(
       sourceCacheKey: source.cacheKey,
       size: verifiedStat.size,
       modifiedMicros: verifiedStat.modified.microsecondsSinceEpoch,
       changedMicros: verifiedStat.changed.microsecondsSinceEpoch,
-      sha256: actualSha256,
+      sha256: digest,
     );
-    _verifiedRemoteAssets[file.path] = verified;
-    await _persistVerifiedRemoteAsset(file.path, verified);
-    return true;
+    _verifiedRemoteAssets[path] = verified;
+    if (stamp != null) await _persistVerifiedRemoteAsset(stamp, verified);
   }
 
   bool _sameFileState(FileStat first, FileStat second) {
@@ -688,8 +1060,8 @@ class ModelServiceIO implements ModelService {
     return File('$path.llamadart-integrity.json');
   }
 
-  Future<_VerifiedRemoteAsset?> _readVerifiedRemoteAsset(String path) async {
-    final stamp = await _readJsonMap(_integrityStampFile(path));
+  Future<_VerifiedRemoteAsset?> _readVerifiedRemoteAsset(File file) async {
+    final stamp = await _readJsonMap(file);
     if (stamp == null || stamp['version'] != _integrityStampVersion) {
       return null;
     }
@@ -701,11 +1073,12 @@ class ModelServiceIO implements ModelService {
   }
 
   Future<void> _persistVerifiedRemoteAsset(
-    String path,
+    File file,
     _VerifiedRemoteAsset verified,
   ) async {
     try {
-      await _writeJsonAtomically(_integrityStampFile(path), {
+      await file.parent.create(recursive: true);
+      await _writeJsonAtomically(file, {
         'version': _integrityStampVersion,
         ...verified.toJson(),
       });

@@ -194,6 +194,7 @@ class ChatProvider extends ChangeNotifier {
   LlamaEngineCapabilities _engineCapabilities = noEngineCapabilities;
   ChatFormat? _detectedChatFormat;
   String? _error;
+  String? _sharedModelIntegrityError;
   Timer? _settingsSaveDebounce;
   CancelToken? _activeModelPrefetchCancelToken;
   SpeechToTextTask? _activeSpeechToTextTask;
@@ -555,6 +556,7 @@ class ChatProvider extends ChangeNotifier {
   /// The loaded model's runtime, or null before a model loads.
   LlamaRuntime? get activeRuntime => _engineCapabilities.runtime;
   String? get error => _error;
+  String? get sharedModelIntegrityError => _sharedModelIntegrityError;
   double get temperature => _settings.temperature;
   int get topK => _settings.topK;
   double get topP => _settings.topP;
@@ -1328,6 +1330,7 @@ class ChatProvider extends ChangeNotifier {
 
   Future<void> loadModel() async {
     if (_isDisposed || _isInitializing) return;
+    _sharedModelIntegrityError = null;
     if (_settings.modelPath == null || _settings.modelPath!.isEmpty) {
       _error = 'Model path not set. Please configure in settings.';
       _syncActiveConversationSnapshot(touchUpdatedAt: false);
@@ -1399,8 +1402,6 @@ class ChatProvider extends ChangeNotifier {
 
     try {
       await _preflightManagedCatalogModel();
-      final eagerLoadMmproj =
-          (_settings.mmprojPath?.trim().isNotEmpty ?? false);
 
       await LlamaLogging.configure(
         level: _settings.logLevel,
@@ -1461,8 +1462,18 @@ class ChatProvider extends ChangeNotifier {
         await Future<void>.delayed(Duration.zero);
       }
 
+      final loadSettings = _settings;
+      if (_modelService
+          case final model_service.SharedPinnedModelVerifier verifier) {
+        await verifier.verifySharedPinnedAssets(
+          modelPath: loadSettings.modelPath?.trim(),
+          projectorPath: loadSettings.mmprojPath?.trim(),
+        );
+      }
+      final eagerLoadMmproj =
+          loadSettings.mmprojPath?.trim().isNotEmpty ?? false;
       await _chatService.init(
-        _settings,
+        loadSettings,
         eagerLoadMultimodalProjector: eagerLoadMmproj,
         eagerWarmUpLiteRtLmRuntime: !isLiteRtLmLoad,
         onProgress: (progress) {
@@ -1589,8 +1600,8 @@ class ChatProvider extends ChangeNotifier {
 
       _addInfoMessage('Model loaded successfully! Ready to chat.');
       _isLoaded = true;
-      _loadedModelPath = _settings.modelPath;
-      _loadedMmprojPath = _settings.mmprojPath;
+      _loadedModelPath = loadSettings.modelPath;
+      _loadedMmprojPath = loadSettings.mmprojPath;
       _restoreSessionFromMessages();
       _syncActiveConversationSnapshot(touchUpdatedAt: false);
       updateLoadingUi(1.0, forceNotify: true);
@@ -1599,6 +1610,9 @@ class ChatProvider extends ChangeNotifier {
         return;
       }
       final displayError = _formatDisplayError(e);
+      if (e is model_service.SharedModelIntegrityException) {
+        _sharedModelIntegrityError = e.message;
+      }
       _logDart(LlamaLogLevel.error, 'Error loading model: $displayError');
       _logDart(LlamaLogLevel.debug, stackTrace.toString());
       _error = displayError;
@@ -4710,6 +4724,7 @@ class ChatProvider extends ChangeNotifier {
     required String successMessage,
     required bool restoreSessionMedia,
   }) async {
+    _sharedModelIntegrityError = null;
     await _cancelAndAwaitAudioRecording();
     final mmprojPath = (_settings.mmprojPath ?? '').trim();
     if (mmprojPath.isEmpty) {
@@ -4734,6 +4749,10 @@ class ChatProvider extends ChangeNotifier {
     }
 
     try {
+      if (_modelService
+          case final model_service.SharedPinnedModelVerifier verifier) {
+        await verifier.verifySharedPinnedAssets(projectorPath: mmprojPath);
+      }
       await _chatService.loadMultimodalProjector(mmprojPath);
       _mmprojLoaded = true;
       _loadedMmprojPath = mmprojPath;
@@ -4746,7 +4765,12 @@ class ChatProvider extends ChangeNotifier {
       notifyListeners();
       return true;
     } catch (error) {
-      final text = error.toString();
+      if (error is model_service.SharedModelIntegrityException) {
+        _sharedModelIntegrityError = error.message;
+      }
+      final text = error is model_service.SharedModelIntegrityException
+          ? error.message
+          : error.toString();
       _addInfoMessage(
         text.startsWith('Exception: ') ? text.substring(11) : text,
       );

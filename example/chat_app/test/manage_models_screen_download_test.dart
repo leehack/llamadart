@@ -1021,6 +1021,13 @@ void main() {
         const FileSystemException('I/O error', hiddenDetails),
         'Download failed. Please retry.',
       ),
+      (
+        'a shared PIN conflict',
+        SharedModelIntegrityException(
+          'The requested SHA-256 differs from the shared file "tiny.gguf".',
+        ),
+        'The requested SHA-256 differs from the shared file "tiny.gguf".',
+      ),
     ]) {
       testWidgets('shared download shows safe guidance for $label', (
         tester,
@@ -1097,6 +1104,45 @@ void main() {
         skip: kIsWeb,
       );
     }
+
+    testWidgets('failed shared verification refreshes the card for download', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final model = _remoteModel();
+      final modelService = _HoldingModelService(
+        downloadedFiles: {model.filename},
+        sharedPath: p.absolute(p.join('shared', model.filename)),
+        verificationError: SharedModelIntegrityException(
+          'The shared file failed its recorded SHA-256 check.',
+        ),
+      );
+      final engine = MockLlamaEngine();
+      final provider = ChatProvider(
+        chatService: MockChatService(engine: engine),
+        settingsService: MockSettingsService(),
+        modelService: modelService,
+      );
+      addTearDown(provider.dispose);
+      await _pumpScreen(
+        tester,
+        modelService: modelService,
+        models: [model],
+        provider: provider,
+      );
+      await _tapVisible(tester, find.text('Use this model'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(engine.lastLoadedModelPath, isNull);
+      expect(
+        find.text('The shared file failed its recorded SHA-256 check.'),
+        findsOneWidget,
+      );
+      expect(find.text('Download'), findsOneWidget);
+      expect(find.text('Use this model'), findsNothing);
+      expect(find.byTooltip('Release shared model'), findsOneWidget);
+    }, skip: kIsWeb);
 
     testWidgets(
       'remove all requests both copies and refreshes after one model fails',
@@ -1583,7 +1629,7 @@ class _FailingUnloadChatService extends MockChatService {
   }
 }
 
-class _HoldingModelService implements ModelService {
+class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
   _HoldingModelService({
     Set<String>? downloadedFiles,
     Set<String>? cachedAssetKeys,
@@ -1594,6 +1640,7 @@ class _HoldingModelService implements ModelService {
     this.downloadError,
     this.deleteError,
     this.deleteErrorFor,
+    this.verificationError,
   }) : downloadedFiles = downloadedFiles ?? <String>{},
        cachedAssetKeys = cachedAssetKeys?.toSet();
 
@@ -1610,6 +1657,7 @@ class _HoldingModelService implements ModelService {
   final Object? downloadError;
   final Object? deleteError;
   final String? deleteErrorFor;
+  final SharedModelIntegrityException? verificationError;
   final List<String> allCopyDeletes = [];
 
   int downloadCalls = 0;
@@ -1625,6 +1673,17 @@ class _HoldingModelService implements ModelService {
   @override
   Future<String> getModelsDirectory() async =>
       await modelsDirectoryFuture ?? '/models';
+
+  @override
+  Future<void> verifySharedPinnedAssets({
+    String? modelPath,
+    String? projectorPath,
+  }) async {
+    if (verificationError case final error?) {
+      downloadedFiles.clear();
+      throw error;
+    }
+  }
 
   @override
   Future<Set<String>> getDownloadedModels(
@@ -1644,7 +1703,7 @@ class _HoldingModelService implements ModelService {
         role: ModelAssetRole.model,
         label: model.modelSource.displayName,
         isAvailable: hasModel,
-        sharedPath: hasModel ? sharedPath : null,
+        sharedPath: hasModel || verificationError != null ? sharedPath : null,
         downloadsToSharedStore: downloadsToSharedStore,
         referencingApps: hasModel && sharedPath != null
             ? const ['com.example.chat', 'com.example.peer']

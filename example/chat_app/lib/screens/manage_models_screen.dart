@@ -839,6 +839,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
           defaultTargetPlatform == TargetPlatform.windows);
 
   String _sharedDownloadFailureMessage(DownloadableModel model, Object error) {
+    if (error is SharedModelIntegrityException) return error.message;
     if (error is ModelCacheEntryInUseException) {
       return 'Model files are currently in use by another app. Retry once the other operation finishes.';
     }
@@ -1141,10 +1142,15 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     await provider.loadModel();
 
     if (!mounted) return;
+    final integrityError = provider.sharedModelIntegrityError;
     setState(() {
       _activatingModel = null;
-      _showModelLibrary = false;
+      _showModelLibrary = integrityError != null;
     });
+    if (integrityError != null) {
+      await _showSharedIntegrityError(integrityError);
+      return;
+    }
 
     if (provider.error == null) {
       final capabilityWarning = _runtimeCapabilityWarning(model, provider);
@@ -1560,6 +1566,9 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     provider.updateMmprojPath(mmprojPath);
     if (provider.isLoaded) {
       await provider.loadConfiguredMmproj();
+      if (provider.sharedModelIntegrityError case final message?) {
+        await _showSharedIntegrityError(message);
+      }
       return;
     }
 
@@ -1576,6 +1585,10 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
   Future<void> _loadConfiguredModel(ChatProvider provider) async {
     await provider.loadModel();
     if (!mounted) return;
+    if (provider.sharedModelIntegrityError case final message?) {
+      await _showSharedIntegrityError(message);
+      return;
+    }
 
     if (provider.error == null) {
       setState(() {
@@ -1591,6 +1604,15 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Failed to load model: ${provider.error}')),
     );
+  }
+
+  Future<void> _showSharedIntegrityError(String message) async {
+    await _refreshDownloadedModelState();
+    if (!mounted) return;
+    setState(() => _showModelLibrary = true);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

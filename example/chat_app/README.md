@@ -126,17 +126,18 @@ flutter test --run-skipped -t local-only \
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or
    the settings control in the top bar to open the model library.
-   - On Linux and Windows, seven public GGUF presets use the per-user shared
+   - On Linux and Windows, ten public GGUF presets use the per-user shared
      model store for new downloads when the app can open it. This includes
-     FunctionGemma 270M and the Qwen3.5, Qwen3.6, and four Gemma 4 presets
-     with unpinned model and projector files.
+     the SHA-256-pinned Qwen3-ASR, Qwen3-TTS, and Gemma 4 E2B model/projector
+     pairs. The app verifies pinned shared files before loading them and
+     remembers the result in its own support directory. A load never starts
+     a shared download.
      The `model-store` directory sits beside the standard `llamadart/models`
      directory. The card lists the apps referencing the entry. **Release shared
      model** drops this app's reference. The model and projector stay available
      to other apps that reference them.
    - A model or projector file or partial download in the app cache keeps the
-     whole preset in that cache. Digest-pinned Qwen3-ASR, Qwen3-TTS, and
-     Gemma 4 E2B presets, LiteRT-LM, and custom or credentialed downloads also
+     whole preset in that cache. LiteRT-LM and custom or credentialed downloads also
      use the app cache, as do Apple and Android builds and desktops without a
      usable shared directory. Web builds use browser caches scoped to the
      site's origin. Shared downloads run in the foreground with single-stream
