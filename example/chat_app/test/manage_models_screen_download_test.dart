@@ -222,6 +222,7 @@ void main() {
       final provider = ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: _HoldingModelService(),
         initialSettings: ChatSettings(modelPath: '/models/${model.filename}'),
       );
       addTearDown(provider.dispose);
@@ -824,6 +825,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(engine: _NoVisionEngine()),
           settingsService: MockSettingsService(),
+          modelService: modelService,
         );
         addTearDown(provider.dispose);
 
@@ -865,6 +867,7 @@ void main() {
       final provider = ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: modelService,
       );
       addTearDown(provider.dispose);
       await _pumpScreen(
@@ -908,6 +911,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(engine: engine),
           settingsService: MockSettingsService(),
+          modelService: modelService,
         );
         addTearDown(provider.dispose);
         await _pumpScreen(
@@ -946,6 +950,7 @@ void main() {
           final provider = ChatProvider(
             chatService: MockChatService(engine: engine),
             settingsService: MockSettingsService(),
+            modelService: modelService,
           );
           final currentModelPath = sharesModel
               ? sharedPath
@@ -1244,6 +1249,7 @@ void main() {
         final provider = ChatProvider(
           chatService: _FailingUnloadChatService(),
           settingsService: MockSettingsService(),
+          modelService: service,
           initialSettings: ChatSettings(modelPath: p.absolute(first.filename)),
         );
         addTearDown(provider.dispose);
@@ -1285,6 +1291,7 @@ void main() {
         final provider = ChatProvider(
           chatService: MockChatService(),
           settingsService: MockSettingsService(),
+          modelService: _HoldingModelService(),
           initialSettings: const ChatSettings(),
         );
         addTearDown(provider.dispose);
@@ -1601,6 +1608,7 @@ Future<void> _pumpScreen(
       ChatProvider(
         chatService: MockChatService(),
         settingsService: MockSettingsService(),
+        modelService: modelService,
       );
   if (provider == null) {
     addTearDown(effectiveProvider.dispose);
