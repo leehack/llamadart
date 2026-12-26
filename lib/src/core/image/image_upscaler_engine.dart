@@ -40,6 +40,9 @@ final class ImageUpscalerCapabilities implements EngineCapabilities {
   /// The latest confirmed model scale, from load or a successful upscale.
   final int? scale;
 
+  /// The largest accepted input tile edge in pixels, or null if unsupported.
+  final int? maxTileSize;
+
   /// Whether active tasks accept cooperative cancellation.
   bool get supportsCancellation => isSupported;
 
@@ -54,6 +57,7 @@ final class ImageUpscalerCapabilities implements EngineCapabilities {
     this.runtimeVersion,
     this.architecture,
     this.scale,
+    this.maxTileSize,
   });
 }
 
@@ -100,7 +104,8 @@ final class ImageUpscaleTask {
   }
 }
 
-/// Preview on-device ESRGAN upscaling on macOS arm64 with CPU or Metal.
+/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, and
+/// Linux x64 CPU.
 ///
 /// This engine owns its own model and runs one request at a time. Bundle the
 /// opt-in stable_diffusion runtime before calling [load].
@@ -126,6 +131,14 @@ final class ImageUpscalerEngine
   ImageUpscaleTask? _activeTask;
   Future<void>? _disposal;
 
+  static const _esrganTargets = {
+    'macos-arm64': (
+      devices: {ComputeDevice.cpu, ComputeDevice.gpu},
+      maxTileSize: 128,
+    ),
+    'linux-x64': (devices: {ComputeDevice.cpu}, maxTileSize: 96),
+  };
+
   static ImageUpscalerDriver get _platform =>
       debugImageUpscalerDriverOverride ?? platform.createImageUpscalerDriver();
 
@@ -147,20 +160,24 @@ final class ImageUpscalerEngine
     ImageUpscalerDriver driver,
     ComputeDevice device,
   ) async {
-    if (driver.target != 'macos-arm64' || device == ComputeDevice.npu) {
+    final target = _esrganTargets[driver.target];
+    if (target == null ||
+        (device != ComputeDevice.auto && !target.devices.contains(device))) {
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} with ${device.name} is unavailable. '
-        'ESRGAN requires macOS arm64 CPU or Metal.',
+        'ESRGAN requires macOS arm64 CPU or Metal, or Linux x64 CPU.',
       );
     }
     final status = await driver.probe();
     status.throwIfUnavailable();
     if (!status.supportsUpscalerV1) throw stableDiffusionUpscalerUnsupported();
     final names = List<String>.unmodifiable(status.devices.map((d) => d.name));
-    final metal = names.where((raw) {
-      final name = raw.toLowerCase();
-      return name.startsWith('mtl') || name.startsWith('metal');
-    }).firstOrNull;
+    final metal = target.devices.contains(ComputeDevice.gpu)
+        ? names.where((raw) {
+            final name = raw.toLowerCase();
+            return name.startsWith('mtl') || name.startsWith('metal');
+          }).firstOrNull
+        : null;
     if (device == ComputeDevice.gpu && metal == null) {
       throw LlamaUnsupportedException(
         'Image upscaling on macOS arm64 requires a Metal GPU when '
@@ -172,6 +189,7 @@ final class ImageUpscalerEngine
       backendName: device == ComputeDevice.cpu ? 'cpu' : metal ?? 'cpu',
       deviceNames: names,
       runtimeVersion: status.version,
+      maxTileSize: target.maxTileSize,
     );
   }
 
@@ -189,15 +207,16 @@ final class ImageUpscalerEngine
         'Upscaler threads must be 0 (runtime default) or in 1..4096.',
       );
     }
-    if (params.tileSize < 16 || params.tileSize > 128) {
+    final requestedTileSize = params.tileSize;
+    if (requestedTileSize != null &&
+        (requestedTileSize < 16 || requestedTileSize > 128)) {
       throw LlamaImageGenerationException(
         'Upscaler tileSize must be in 16..128.',
       );
     }
     if (params.directConvolution) {
       throw LlamaUnsupportedException(
-        'Direct convolution for image upscaling is unqualified on macOS '
-        'arm64 CPU and Metal.',
+        'Direct convolution is unqualified for ESRGAN image upscaling.',
       );
     }
     if (model.source.format != null ||
@@ -215,6 +234,14 @@ final class ImageUpscalerEngine
     }
     final driver = _platform;
     final runtime = await _probe(driver, params.device);
+    final maxTileSize = runtime.maxTileSize!;
+    final tileSize = requestedTileSize ?? maxTileSize;
+    if (tileSize > maxTileSize) {
+      throw LlamaUnsupportedException(
+        'Image upscaling on ${driver.target} supports tileSize up to '
+        '$maxTileSize pixels (requested $tileSize).',
+      );
+    }
     final path = await driver.resolveFile(
       source,
       store ?? ModelFileStore(),
@@ -232,12 +259,22 @@ final class ImageUpscalerEngine
     if (params.checkMemory) {
       _checkBudget(
         'load the upscaler',
-        _residentBytes(weights, params.tileSize),
+        _residentBytes(weights, tileSize),
         weights,
         driver.budget(metal: backend != 'cpu'),
       );
     }
-    final session = await driver.start(path, backend, params);
+    final session = await driver.start(
+      path,
+      backend,
+      ImageUpscalerParams(
+        device: params.device,
+        threads: params.threads,
+        tileSize: tileSize,
+        directConvolution: params.directConvolution,
+        checkMemory: params.checkMemory,
+      ),
+    );
     try {
       requireEsrganUpscaler(session.info);
       return ImageUpscalerEngine._(
@@ -249,9 +286,10 @@ final class ImageUpscalerEngine
           runtimeVersion: runtime.runtimeVersion,
           architecture: session.info.architecture,
           scale: session.info.scale,
+          maxTileSize: maxTileSize,
         ),
         path,
-        params.tileSize,
+        tileSize,
         weights,
         driver,
         params.checkMemory,
@@ -354,6 +392,7 @@ final class ImageUpscalerEngine
           runtimeVersion: _capabilities.runtimeVersion,
           architecture: info.architecture,
           scale: info.scale,
+          maxTileSize: _capabilities.maxTileSize,
         );
       }
       if (task._cancelled || result == null) {

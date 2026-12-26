@@ -23,7 +23,7 @@ void main() {
     worker = await StableDiffusionUpscalerWorker.start(
       'weights',
       'cpu',
-      const ImageUpscalerParams(),
+      const ImageUpscalerParams(tileSize: 128),
       resolveCalls: runtime.resolver,
     );
     addTearDown(worker.dispose);
@@ -178,7 +178,7 @@ void main() {
         StableDiffusionUpscalerWorker.start(
           path,
           'cpu',
-          const ImageUpscalerParams(),
+          const ImageUpscalerParams(tileSize: 128),
           logLevel: LlamaLogLevel.info,
           resolveCalls: runtime.resolver,
           createReplyPort: (handler, name) =>

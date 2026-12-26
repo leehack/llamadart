@@ -247,8 +247,8 @@ In the browser console, `window.LlamaWebGpuBridge` should exist and
 ### Load fails only on web, or WebGPU falls back to CPU
 
 1. Run [`collectLlamaWebSetupReport()`](../platforms/diagnose-setup#browser--webgpu-setup-report)
-   in the affected page to check the secure context, default adapter, features,
-   limits and static bridge capabilities. For a missing bridge global,
+   in the affected page to check browser prerequisites and the llama.cpp
+   setup status. Follow any problem and fix shown for that runtime. For a missing bridge global,
    collect again after bootstrap settles or after the app's lazy
    `bridgeScriptUrl` loader runs. Check current GPU drivers if the browser
    cannot grant a usable adapter.

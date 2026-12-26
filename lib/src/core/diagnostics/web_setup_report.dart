@@ -1,8 +1,11 @@
 import '../exceptions.dart';
+import '../image/image_generation_web_policy.dart';
 import 'runtime_setup_report.dart';
 import 'web_setup_report_stub.dart'
     if (dart.library.js_interop) '../../platform/web/web_setup_report_web.dart'
     as platform;
+
+part 'web_setup_runtime_report.dart';
 
 /// The bridge assets tag this package expects when vendoring default assets.
 const String expectedWebBridgeAssetsTag = 'v0.1.116';
@@ -170,8 +173,27 @@ final class LlamaWebSetupReport {
     required Map<String, String> overrides,
     required this.expectedCompute,
     required this.expectedThreading,
+    required WebSetupAssetState llamaAssets,
+    required bool? llamaCorePreflight,
+    required bool singleThreadPolicyReadable,
+    required WebSetupLiteRtAssets litertLmAssets,
+    required WebSetupImageAssets imageAssets,
   }) : bridgeCapabilities = Map.unmodifiable(bridgeCapabilities),
-       overrides = Map.unmodifiable(overrides);
+       overrides = Map.unmodifiable(overrides) {
+    runtimes = List.unmodifiable([
+      _llamaRuntime(
+        this,
+        llamaAssets,
+        llamaCorePreflight,
+        singleThreadPolicyReadable,
+      ),
+      _liteRtRuntime(this, litertLmAssets),
+      _imageRuntime(this, imageAssets),
+    ]);
+  }
+
+  /// Static setup status for llama.cpp, LiteRT-LM Web and the Web image bridge.
+  late final List<LlamaWebRuntimeReport> runtimes;
 
   /// Version of the JSON report contract.
   int get schemaVersion => 1;
@@ -339,10 +361,13 @@ final class LlamaWebSetupReport {
       'core_preflight': 'not_checked',
       'vendored_assets': 'not_checked',
       'litert_lm_web': 'not_checked',
+      'litert_lm_web_assets': 'static_only',
+      'image_bridge': 'static_only',
       'model_capabilities': 'not_checked',
       'inference': 'not_checked',
     },
     'remediation': remediation,
+    'runtimes': List.unmodifiable(runtimes.map((runtime) => runtime.toJson())),
   });
 
   /// Human-readable output using only the report's sanitized fields.
@@ -353,7 +378,7 @@ final class LlamaWebSetupReport {
         .join(', ');
     final caps = bridgeCapabilities;
     return [
-      'llamadart web setup report (schema $schemaVersion; core/model not verified)',
+      'llamadart web setup report (schema $schemaVersion; core, served files and models not verified)',
       'Context: secure=$secureContext; crossOriginIsolated=$crossOriginIsolated; '
           'sharedWasmMemory=$sharedWasmMemory; wasmCompile=$wasmCompile; '
           'wasmMemory64=$wasmMemory64; workerApi=$workerApi; blobModuleWorker=$blobModuleWorker',
@@ -377,7 +402,10 @@ final class LlamaWebSetupReport {
           'memory=$expectedMemoryMode',
       'Overrides set: ${overridesSet.isEmpty ? 'none' : overridesSet}; '
           'allowSingleThreadCore=${overrides[webSetupSingleThreadPolicy]}',
-      'Unchecked: core preflight, vendored assets, LiteRT-LM Web, model capabilities, inference',
+      '',
+      for (final runtime in runtimes) ...runtime._textLines(),
+      '',
+      'Unchecked: core preflight, served assets, model capabilities, inference',
       for (final entry in remediation) '${entry['code']}: ${entry['hint']}',
     ].join('\n');
   }
@@ -417,6 +445,21 @@ LlamaWebSetupReport buildWebSetupReport({
   String blobModuleWorker = 'unknown',
   bool? fallbackAdapter,
   LlamaWebStorageReport storage = const LlamaWebStorageReport(),
+  WebSetupAssetState? llamaAssets,
+  bool? llamaCorePreflight,
+  bool singleThreadPolicyReadable = true,
+  WebSetupLiteRtAssets litertLmAssets = (
+    state: WebSetupAssetState.absent,
+    cpu: null,
+    gpu: null,
+    artisan: null,
+  ),
+  WebSetupImageAssets imageAssets = (
+    state: WebSetupAssetState.absent,
+    apiCompatible: null,
+    fullVae: null,
+  ),
+  Iterable<String> additionalUrlOverrides = const [],
 }) {
   final singleThread = _singleThreadPolicy(
     overrides[webSetupSingleThreadPolicy],
@@ -471,7 +514,18 @@ LlamaWebSetupReport buildWebSetupReport({
       for (final name in webSetupUrlOverrides)
         name: overrides.containsKey(name) ? 'set' : 'unset',
       webSetupSingleThreadPolicy: singleThread,
+      for (final name in additionalUrlOverrides)
+        name: overrides.containsKey(name) ? 'set' : 'unset',
     },
+    llamaAssets:
+        llamaAssets ??
+        (bridgePresent
+            ? WebSetupAssetState.present
+            : WebSetupAssetState.absent),
+    llamaCorePreflight: llamaCorePreflight,
+    singleThreadPolicyReadable: singleThreadPolicyReadable,
+    litertLmAssets: litertLmAssets,
+    imageAssets: imageAssets,
     expectedCompute: compute,
     expectedThreading: threading,
   );

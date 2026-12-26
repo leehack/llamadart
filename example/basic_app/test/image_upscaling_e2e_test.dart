@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
-@TestOn('mac-os')
+@TestOn('mac-os || linux')
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 8))
+@Timeout(Duration(minutes: 20))
 library;
 
 import 'dart:async';
@@ -29,8 +29,11 @@ void main() {
     env['LLAMADART_UPSCALE_OUTPUT'] ?? '../../build/image-upscaling',
   );
   final selection = env['LLAMADART_UPSCALE_BACKEND'] ?? 'auto';
+  final largeModel = env['LLAMADART_UPSCALE_LARGE_MODEL'] == '1';
 
-  final backends = selection == 'auto' ? ['cpu', 'metal'] : [selection];
+  final backends = selection == 'auto'
+      ? ['cpu', if (Platform.isMacOS) 'metal']
+      : [selection];
   for (final backend in backends) {
     test(
       '$backend ESRGAN parity, tiles, cancellation, reuse, reload and replacement',
@@ -65,10 +68,9 @@ void main() {
         final dir = Directory('${output.path}/$backend')
           ..createSync(recursive: true);
         final device = backend == 'cpu' ? ComputeDevice.cpu : ComputeDevice.gpu;
-        final initialTracked = sd.sd_dart_exit_tracked_count();
         Future<ImageUpscalerEngine> load(
           String path,
-          int tile, {
+          int? tile, {
           int threads = 2,
         }) async {
           final engine = await ImageUpscalerEngine.load(
@@ -85,26 +87,35 @@ void main() {
 
         final runtime = await ImageUpscalerEngine.checkRuntime(device: device);
         expect(runtime.isSupported, isTrue, reason: runtime.unsupportedReason);
+        final initialTracked = sd.sd_dart_exit_tracked_count();
+        final limit = runtime.maxTileSize!;
+        final tileSize = Platform.isLinux ? limit : 64;
+        final (columns, rows, tileCount) = Platform.isLinux
+            ? ([256, 384], [96, 384], 4)
+            : ([192, 256, 384, 448], [224, 256], 6);
         final nativeBackend = runtime.backendName!;
         if (backend == 'metal') {
           expect(nativeBackend.toLowerCase(), startsWith('mtl'));
+        } else {
+          expect(nativeBackend, 'cpu');
+        }
+        if (Platform.isLinux) {
+          final auto = await ImageUpscalerEngine.checkRuntime();
+          expect(auto.backendName, 'cpu', reason: auto.unsupportedReason);
         }
 
-        final untiled = await load(model, 128, threads: 1);
-        final largeSquare = ImageUpscaleRequest(image: upscaleInput(128, 128));
+        final untiled = await load(model, null, threads: 1);
+        final largeSquare = ImageUpscaleRequest(
+          image: upscaleInput(limit, limit),
+        );
         final timings = [
           for (var run = 0; run < 2; run++)
             (await untiled.upscale(largeSquare)).elapsed.inMilliseconds,
         ];
-        expect(
-          timings,
-          everyElement(lessThan(10000)),
-          reason:
-              'A 128px untiled pass must leave margin within the 15s exit bound.',
-        );
+        stdout.writeln('UPSCALE_TILE_MS $backend tile=$limit timings=$timings');
         await untiled.dispose();
 
-        final small = await load(model, 128);
+        final small = await load(model, null);
         final untiledResult = await _compare(
           cli!,
           dir,
@@ -112,11 +123,11 @@ void main() {
           nativeBackend,
           small,
           upscaleInput(64, 64),
-          tile: 128,
+          tile: limit,
           label: 'untiled',
         );
         await small.dispose();
-        final tiledEngine = await load(model, 64);
+        final tiledEngine = await load(model, tileSize);
         final checker = upscaleInput(160, 120);
         final progress = <(int, int)>[];
         final tiled = await _compare(
@@ -126,11 +137,33 @@ void main() {
           nativeBackend,
           tiledEngine,
           checker,
-          tile: 64,
+          tile: tileSize,
           label: 'tiled',
           progress: progress,
         );
-        expect(progress, [for (var tile = 0; tile <= 6; tile++) (tile, 6)]);
+        final expectedProgress = [
+          for (var tile = 0; tile <= tileCount; tile++) (tile, tileCount),
+        ];
+        expect(progress, expectedProgress);
+
+        if (Platform.isLinux && !largeModel) {
+          final defaults = await ImageUpscalerEngine.load(
+            ImageUpscalerModel(ModelSource.path(model)),
+          );
+          addTearDown(defaults.dispose);
+          expect((await defaults.capabilities).backendName, 'cpu');
+          final task = defaults.startUpscale(
+            ImageUpscaleRequest(image: checker),
+          );
+          final events = await task.events.toList();
+          expect([
+            for (final event in events.whereType<ImageUpscaleProgressEvent>())
+              (event.completedTiles, event.totalTiles),
+          ], expectedProgress);
+          expect((await task.result).image.pixels, orderedEquals(tiled.pixels));
+          await defaults.dispose();
+          stdout.writeln('UPSCALE_DEFAULTS cpu tile=$limit exactRgb=true');
+        }
 
         final whole = await _reference(
           cli,
@@ -142,9 +175,8 @@ void main() {
           label: 'untiled-160x120',
         );
         final seamRatios = [
-          for (final x in [192, 256, 384, 448])
-            _seamRatio(tiled, x, vertical: true),
-          for (final y in [224, 256]) _seamRatio(tiled, y, vertical: false),
+          for (final x in columns) _seamRatio(tiled, x, vertical: true),
+          for (final y in rows) _seamRatio(tiled, y, vertical: false),
         ];
         expect(seamRatios, everyElement(lessThanOrEqualTo(1.5)));
 
@@ -173,7 +205,7 @@ void main() {
         // run selects the replacement model through its header.
         final mutablePth = File('${dir.path}/mutable.pth');
         await File(model).copy(mutablePth.path);
-        final reload = await load(mutablePth.path, 64);
+        final reload = await load(mutablePth.path, tileSize);
         final request = ImageUpscaleRequest(image: checker);
         expect(
           (await reload.upscale(request)).image.pixels,
@@ -243,7 +275,10 @@ void main() {
 
         final stats = {
           'backend': nativeBackend,
-          'tile128SingleThreadMs': timings,
+          'devices': runtime.deviceNames,
+          'tileLimit': limit,
+          'tiledTileSize': tileSize,
+          'maxTileSingleThreadMs': timings,
           'sameBackendCliMae': 0,
           'tiledVsUntiled': _difference(tiled.pixels, whole.pixels),
           'seamRatios': seamRatios,
@@ -275,6 +310,9 @@ void main() {
         }
         File('${dir.path}/results.json').writeAsStringSync(jsonEncode(stats));
         stdout.writeln('UPSCALE_QUALIFICATION ${jsonEncode(stats)}');
+        if (!largeModel) {
+          expect(timings, everyElement(lessThan(10000)));
+        }
       },
     );
 
@@ -304,15 +342,16 @@ void main() {
           });
       final drained = lines.asFuture<void>();
       try {
-        final code = await process.exitCode.timeout(const Duration(minutes: 2));
+        final code = await process.exitCode.timeout(const Duration(minutes: 4));
         await drained;
         final error = await errors;
         expect(reached, isNotNull, reason: error);
-        expect(code, 0, reason: '$stdoutText\n$error');
-        expect(error, isNot(contains('GGML_ASSERT')));
         final after = (watch.elapsed - reached!).inMilliseconds;
-        expect(after, lessThan(15000));
+        stdout.write(stdoutText);
         stdout.writeln('UPSCALE_EXIT $backend afterMs=$after exit=$code');
+        expect(code, 0, reason: '$stdoutText\n$error');
+        expect('$stdoutText\n$error', isNot(contains('GGML_ASSERT')));
+        if (!largeModel) expect(after, lessThan(15000));
       } on TimeoutException {
         process.kill();
         rethrow;

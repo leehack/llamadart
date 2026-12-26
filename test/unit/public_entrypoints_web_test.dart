@@ -20,6 +20,16 @@ void main() {
     () async {
       final app.LlamaWebSetupReport report = await app
           .collectLlamaWebSetupReport();
+      final app.LlamaWebRuntimeReport runtime = report.runtimes.first;
+      final List<app.LlamaWebDiagnosticIssue> issues = runtime.issues;
+      expect(
+        issues.every(
+          (issue) =>
+              app.LlamaWebDiagnosticSeverity.values.contains(issue.severity),
+        ),
+        isTrue,
+      );
+
       final app.LlamaWebStorageReport storage = report.storage;
       expect(report.schemaVersion, 1);
       expect(storage.toJson(), report.toJson()['storage']);

@@ -179,6 +179,8 @@ void main() {
           'core_preflight',
           'vendored_assets',
           'litert_lm_web',
+          'litert_lm_web_assets',
+          'image_bridge',
           'model_capabilities',
           'inference',
         ],
@@ -188,6 +190,7 @@ void main() {
         'scope',
         ...keys.keys,
         'remediation',
+        'runtimes',
       ]);
       expect(output['schema_version'], 1);
       expect(output['scope'], 'web_browser_setup');
@@ -212,10 +215,15 @@ void main() {
         'supports_safari_adaptive_gpu',
         'supports_caller_model_source',
       ]);
-      expect(
-        (output['observations'] as Map).values,
-        everyElement('not_checked'),
-      );
+      expect(output['observations'], {
+        'core_preflight': 'not_checked',
+        'vendored_assets': 'not_checked',
+        'litert_lm_web': 'not_checked',
+        'litert_lm_web_assets': 'static_only',
+        'image_bridge': 'static_only',
+        'model_capabilities': 'not_checked',
+        'inference': 'not_checked',
+      });
       expect((output['remediation'] as List).single.keys, ['code', 'hint']);
     },
   );

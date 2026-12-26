@@ -36,6 +36,18 @@ import 'litert_lm_sampler_params.dart';
 import 'litert_lm_speculative_options.dart';
 import 'litert_lm_templates.dart';
 
+/// Global used to scope engine readiness and preloads.
+const liteRtLmWebEngineGlobal = 'LiteRtLmEngine';
+
+/// Global enum used with a preloaded engine.
+const liteRtLmWebBackendGlobal = 'LiteRtLmBackendEnum';
+
+/// Loaded module namespace used when its Engine still matches the global.
+const liteRtLmWebModuleGlobal = '__llamadartLiteRtLmModule';
+
+/// Optional module URL global consulted before waiting for a preload.
+const liteRtLmWebModuleUrlGlobal = '__llamadartLiteRtLmModuleUrl';
+
 /// Web LiteRT-LM backend for `.litertlm` models.
 ///
 /// This backend wraps the official `@litert-lm/core` browser API. Apps can
@@ -329,8 +341,10 @@ class LiteRtLmBackend
     final backendValue = _backendValueFromEnum(constructor, backend);
     final backendEnum = media == null
         ? null
-        : _runtimeEnum(constructor, 'Backend', 'LiteRtLmBackendEnum');
-    final gpu = backendEnum == null ? null : _readBackendId(backendEnum, 'GPU');
+        : liteRtLmWebBackendEnum(constructor);
+    final gpu = backendEnum == null
+        ? null
+        : liteRtLmWebBackendId(backendEnum, 'GPU');
     if (media != null && gpu == null) {
       throw LlamaUnsupportedException(
         'LiteRT-LM Web $modality needs Backend.GPU from @litert-lm/core. '
@@ -457,8 +471,8 @@ class LiteRtLmBackend
             'or use a drafter-bearing bundle with @litert-lm/core 0.20.0 or later.',
           );
         }
-        final gpu = _runtimeEnum(constructor, 'Backend', 'LiteRtLmBackendEnum');
-        final gpuValue = gpu == null ? null : _readBackendId(gpu, 'GPU');
+        final gpu = liteRtLmWebBackendEnum(constructor);
+        final gpuValue = gpu == null ? null : liteRtLmWebBackendId(gpu, 'GPU');
         if (gpuValue == null || _reportedBackendValue(_engine!) != gpuValue) {
           throw LlamaUnsupportedException(
             'LiteRT-LM Web MTP (loadMtp) requires the runtime to resolve '
@@ -952,9 +966,9 @@ class LiteRtLmBackend
   }
 
   Future<_LiteRtLmEngineConstructor> _ensureEngineConstructor() async {
-    if (!globalContext.has('LiteRtLmEngine')) {
+    if (!globalContext.has(liteRtLmWebEngineGlobal)) {
       final moduleUrl =
-          _moduleUrl ?? _getGlobalString('__llamadartLiteRtLmModuleUrl');
+          _moduleUrl ?? _getGlobalString(liteRtLmWebModuleUrlGlobal);
       if (moduleUrl != null && moduleUrl.isNotEmpty) {
         await _loadModuleScript(moduleUrl);
       } else {
@@ -962,7 +976,7 @@ class LiteRtLmBackend
       }
     }
 
-    final raw = globalContext.getProperty('LiteRtLmEngine'.toJS);
+    final raw = globalContext.getProperty(liteRtLmWebEngineGlobal.toJS);
     if (raw != null && raw.isA<JSObject>()) {
       return _LiteRtLmEngineConstructor._(raw as JSObject);
     }
@@ -976,7 +990,7 @@ class LiteRtLmBackend
   }
 
   Future<void> _loadModuleScript(String moduleUrl) async {
-    if (globalContext.has('LiteRtLmEngine')) {
+    if (globalContext.has(liteRtLmWebEngineGlobal)) {
       return;
     }
 
@@ -1008,9 +1022,9 @@ class LiteRtLmBackend
         '''
       import(${jsonEncode(moduleUrl)}).then(mod => {
         if (mod?.Engine) {
-          window.LiteRtLmEngine = mod.Engine;
+          window.$liteRtLmWebEngineGlobal = mod.Engine;
         }
-        window.__llamadartLiteRtLmModule = mod;
+        window.$liteRtLmWebModuleGlobal = mod;
         if (window.$callbackName) {
           window.$callbackName(null);
         }
@@ -1045,7 +1059,7 @@ class LiteRtLmBackend
   Future<void> _waitForPreloadedEngine() async {
     final deadline = DateTime.now().add(_readyTimeout);
     while (DateTime.now().isBefore(deadline)) {
-      if (globalContext.has('LiteRtLmEngine')) {
+      if (globalContext.has(liteRtLmWebEngineGlobal)) {
         return;
       }
       await Future<void>.delayed(_enginePollInterval);
@@ -1075,7 +1089,7 @@ class LiteRtLmBackend
       settings.setProperty('backend'.toJS, cpuBackend.toJS);
     }
 
-    final module = _runtimeModuleFor(constructor);
+    final module = _liteRtLmWebRuntimeModule(constructor);
     final usesFlatConfig =
         module != null &&
         _hasMethod(module, 'fillWasmEngineSettingsFromEngineConfig');
@@ -2184,7 +2198,7 @@ class LiteRtLmBackend
     try {
       final settings = engine.getProperty<JSAny?>('settings'.toJS);
       if (settings == null || !settings.isA<JSObject>()) return null;
-      return _readBackendId(settings as JSObject, 'backend');
+      return liteRtLmWebBackendId(settings as JSObject, 'backend');
     } catch (_) {
       return null;
     }
@@ -2203,8 +2217,8 @@ class LiteRtLmBackend
       // The audio executor can omit its activation type. The audio-only
       // config never sends maxNumImages, which 0.20.0 reports only nested.
       return settings != null &&
-          _readBackendId(settings, 'audioBackend') == gpu &&
-          _readEnumValue(settings, 'maxNumImages') != null;
+          liteRtLmWebBackendId(settings, 'audioBackend') == gpu &&
+          _liteRtLmWebEnumValue(settings, 'maxNumImages') != null;
     } catch (_) {
       return false;
     }
@@ -2218,22 +2232,22 @@ class LiteRtLmBackend
     try {
       final settings = engine.getProperty<JSObject?>('settings'.toJS);
       if (settings == null ||
-          _readBackendId(settings, 'visionBackend') != gpu) {
+          liteRtLmWebBackendId(settings, 'visionBackend') != gpu) {
         return false;
       }
       // Engine.create can copy the input config. This field comes from the
       // resolved vision executor settings and is never in our input config.
-      if (_readEnumValue(settings, 'visionActivationDataType') == null) {
+      if (_liteRtLmWebEnumValue(settings, 'visionActivationDataType') == null) {
         return false;
       }
       // 0.20.0 reports capacity only under mainExecutorSettings and can
       // silently drop an image decode failure from its streaming result.
-      final capacity = _readEnumValue(settings, 'maxNumImages');
+      final capacity = _liteRtLmWebEnumValue(settings, 'maxNumImages');
       return capacity != null &&
           capacity > 0 &&
           (params.maxNumImages == null || capacity == params.maxNumImages) &&
           (params.maxVisionTokensPerImage == null ||
-              _readEnumValue(settings, 'maxVisionTokensPerImage') ==
+              _liteRtLmWebEnumValue(settings, 'maxVisionTokensPerImage') ==
                   params.maxVisionTokensPerImage);
     } catch (_) {
       return false;
@@ -2244,28 +2258,24 @@ class LiteRtLmBackend
     _LiteRtLmEngineConstructor constructor,
     String backend,
   ) {
-    final backendEnum = _runtimeEnum(
-      constructor,
-      'Backend',
-      'LiteRtLmBackendEnum',
-    );
+    final backendEnum = liteRtLmWebBackendEnum(constructor);
     if (backendEnum == null) return null;
     return backend == 'cpu'
-        ? _readBackendId(backendEnum, 'CPU')
-        : _readBackendId(backendEnum, 'GPU_ARTISAN') ??
-              _readBackendId(backendEnum, 'GPU');
+        ? liteRtLmWebBackendId(backendEnum, 'CPU')
+        : liteRtLmWebBackendId(backendEnum, 'GPU_ARTISAN') ??
+              liteRtLmWebBackendId(backendEnum, 'GPU');
   }
 
   ({int on, int off}) _readSpeculativeModes(
     _LiteRtLmEngineConstructor constructor,
   ) {
-    final modes = _runtimeEnum(
+    final modes = _liteRtLmWebRuntimeEnum(
       constructor,
       'SpeculativeDecodingMode',
       'LiteRtLmSpeculativeDecodingMode',
     );
-    final on = modes == null ? null : _readEnumValue(modes, 'ON');
-    final off = modes == null ? null : _readEnumValue(modes, 'OFF');
+    final on = modes == null ? null : _liteRtLmWebEnumValue(modes, 'ON');
+    final off = modes == null ? null : _liteRtLmWebEnumValue(modes, 'OFF');
     if (on == null || off == null || on == off) {
       throw LlamaUnsupportedException(
         'LiteRT-LM Web MTP (loadMtp) requires SpeculativeDecodingMode from '
@@ -2277,51 +2287,11 @@ class LiteRtLmBackend
     return (on: on, off: off);
   }
 
-  JSObject? _runtimeEnum(
-    _LiteRtLmEngineConstructor constructor,
-    String export,
-    String global,
-  ) {
-    final module = _runtimeModuleFor(constructor);
-    final raw = module != null
-        ? module.getProperty<JSAny?>(export.toJS)
-        : globalContext.getProperty<JSAny?>(global.toJS);
-    return raw != null && raw.isA<JSObject>() ? raw as JSObject : null;
-  }
-
-  JSObject? _runtimeModuleFor(_LiteRtLmEngineConstructor constructor) {
-    final module = globalContext.getProperty('__llamadartLiteRtLmModule'.toJS);
-    if (module == null || !module.isA<JSObject>()) return null;
-    final loadedModule = module as JSObject;
-    // The module namespace can outlive its Engine global if an app replaces it.
-    return constructor
-            .strictEquals(loadedModule.getProperty('Engine'.toJS))
-            .toDart
-        ? loadedModule
-        : null;
-  }
-
   static void _setSpeculativeMode(JSObject settings, int mode) {
     settings.setProperty(
       'speculativeDecodingConfig'.toJS,
       JSObject()..setProperty('mode'.toJS, mode.toJS),
     );
-  }
-
-  int? _readBackendId(JSObject object, String key) {
-    final id = _readEnumValue(object, key);
-    return id == 0 ? null : id;
-  }
-
-  int? _readEnumValue(JSObject object, String key) {
-    final value = object.getProperty<JSAny?>(key.toJS);
-    if (value == null || !value.isA<JSNumber>()) return null;
-    final number = (value as JSNumber).toDartDouble;
-    if (!(number >= 0 && number <= 0x7fffffff) ||
-        number != number.truncateToDouble()) {
-      return null;
-    }
-    return number.toInt();
   }
 
   int _defaultSamplerSeed() {
@@ -2766,6 +2736,51 @@ extension type _LiteRtLmConsoleGuard._(JSObject _) implements JSObject {
 @JS()
 extension type _LiteRtLmEngineConstructor._(JSObject _) implements JSObject {
   external JSPromise<_LiteRtLmWebEngine> create(JSObject settings);
+}
+
+/// Returns the Backend enum the runtime uses for this exact constructor.
+JSObject? liteRtLmWebBackendEnum(JSObject constructor) =>
+    _liteRtLmWebRuntimeEnum(constructor, 'Backend', liteRtLmWebBackendGlobal);
+
+JSObject? _liteRtLmWebRuntimeEnum(
+  JSObject constructor,
+  String export,
+  String global,
+) {
+  final module = _liteRtLmWebRuntimeModule(constructor);
+  final raw = module != null
+      ? module.getProperty<JSAny?>(export.toJS)
+      : globalContext.getProperty<JSAny?>(global.toJS);
+  return raw != null && raw.isA<JSObject>() ? raw as JSObject : null;
+}
+
+JSObject? _liteRtLmWebRuntimeModule(JSObject constructor) {
+  final module = globalContext.getProperty(liteRtLmWebModuleGlobal.toJS);
+  if (module == null || !module.isA<JSObject>()) return null;
+  final loadedModule = module as JSObject;
+  // The module namespace can outlive its Engine global if an app replaces it.
+  return constructor
+          .strictEquals(loadedModule.getProperty('Engine'.toJS))
+          .toDart
+      ? loadedModule
+      : null;
+}
+
+/// Reads a nonzero Backend enum ID the runtime accepts.
+int? liteRtLmWebBackendId(JSObject object, String key) {
+  final id = _liteRtLmWebEnumValue(object, key);
+  return id == 0 ? null : id;
+}
+
+int? _liteRtLmWebEnumValue(JSObject object, String key) {
+  final value = object.getProperty<JSAny?>(key.toJS);
+  if (value == null || !value.isA<JSNumber>()) return null;
+  final number = (value as JSNumber).toDartDouble;
+  if (!(number >= 0 && number <= 0x7fffffff) ||
+      number != number.truncateToDouble()) {
+    return null;
+  }
+  return number.toInt();
 }
 
 bool _hasMethod(JSObject object, String name) =>

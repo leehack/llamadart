@@ -10,6 +10,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/exceptions.dart';
+import '../core/image/image_generation_web_policy.dart';
 
 /// The asset repository that publishes the pinned bridge release.
 const String webBridgeAssetsRepository = 'leehack/llama-web-bridge-assets';
@@ -711,13 +712,13 @@ String _indentedSnippet(
 }
 
 const String _imageUrlsPlaceholder = '{{IMAGE_URLS}}';
-const String _imageModuleGlobal = 'window.__llamadartImageBridgeModuleUrl';
+const String _imageModuleGlobal = 'window.$webGpuImageBridgeModuleUrlGlobal';
 
 const List<String> _imageBootstrapLines = <String>[
-  "    window.__llamadartImageBridgeModuleUrl = asset('llama_webgpu_image_bridge.js');",
-  "    window.__llamadartImageBridgeWorkerUrl = asset('llama_webgpu_image_bridge_worker.js');",
-  "    window.__llamadartImageBridgeCoreModuleUrl = asset('sd_webgpu_core.js');",
-  "    window.__llamadartImageBridgeWasmUrl = asset('sd_webgpu_core.wasm');",
+  "    window.$webGpuImageBridgeModuleUrlGlobal = asset('llama_webgpu_image_bridge.js');",
+  "    window.$webGpuImageBridgeWorkerUrlGlobal = asset('llama_webgpu_image_bridge_worker.js');",
+  "    window.$webGpuImageBridgeCoreUrlGlobal = asset('sd_webgpu_core.js');",
+  "    window.$webGpuImageBridgeWasmUrlGlobal = asset('sd_webgpu_core.wasm');",
 ];
 
 // The `v` query keeps browsers from reusing a previous release's cached files.
