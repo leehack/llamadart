@@ -78,8 +78,8 @@ description: >-
   seamless-textures recipe and `doc/image_seamless_textures.md` for evidence.
 - For image editing, check `(await engine.capabilities).supportsImageEditing`.
   Load a single SD 1.x or SD 2.x checkpoint with an embedded full VAE on
-  macOS CPU or Metal or Linux x64 CPU. Select `ComputeDevice.cpu` on Linux
-  when Vulkan is available. Other families, tiny decoders, overrides, tiling and
+  macOS CPU or Metal or Linux x64 with `ComputeDevice.cpu`. SD 1.5 and SD-Turbo
+  are measured. Other families, tiny decoders, component overrides, tiling and
   circular axes throw `LlamaUnsupportedException`.
   Construct `ImageEditingPixels.rgb` from decoded row-major RGB bytes (no
   alpha) and pass it to `ImageEditingRequest(initialImage: ..., strength: 0.75,

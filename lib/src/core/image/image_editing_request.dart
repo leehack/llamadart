@@ -175,8 +175,8 @@ void validateImageEditingRecipe(
     throw LlamaUnsupportedException(
       'Image editing is unavailable for $family on $runtime. Use the '
       'qualified stable_diffusion runtime on macOS CPU or Metal or on Linux '
-      'x64 CPU with an SD 1.x or SD 2.x checkpoint with an embedded '
-      'full VAE. Image editing '
+      'x64 CPU (ComputeDevice.cpu) with an SD 1.x or SD 2.x checkpoint with '
+      'an embedded full VAE. Image editing '
       'requires a single checkpoint and does not combine with LoRA, '
       'VAE tiling, circular axes, hires fix, ControlNet, references or previews.',
     );

@@ -4560,6 +4560,14 @@ dev_dependencies:
         );
         expect(missing.exitCode, 64);
         expect(missing.stderr, contains('--model-path <sd15-or-sd-turbo>'));
+        final vulkan = await runLocalE2e(
+          [...args, '--model-path', '/model.gguf', '--backend', 'vulkan'],
+          projectRoot: '/repo',
+          environment: {'LLAMADART_IMAGE_EDITING_CLI': '/reference/sd-cli'},
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(vulkan.exitCode, 64);
+        expect(vulkan.stderr, contains('--backend must be auto, cpu or metal'));
         final ready = await runLocalE2e(
           [...args, '--model-path', '/model.gguf', '--backend', 'cpu'],
           projectRoot: '/repo',

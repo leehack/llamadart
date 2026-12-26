@@ -35,7 +35,7 @@ Future<void> main(List<String> arguments) async {
       throw LlamaUnsupportedException(
         'Image editing is unavailable for ${caps.modelVersion ?? 'this model'} '
         'on ${caps.backendName}. Use an SD 1.x or SD 2.x checkpoint with an '
-        'embedded full VAE on macOS CPU or Metal or on Linux x64 CPU.',
+        'embedded full VAE on macOS CPU or Metal or on Linux x64 with --cpu.',
       );
     }
     final result = await engine.generateImage(

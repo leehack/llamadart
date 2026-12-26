@@ -561,7 +561,13 @@ void main() {
         expect(capabilities.supportsImageEditing, isFalse);
         await expectLater(
           engine.generate(edit()),
-          throwsA(isA<LlamaUnsupportedException>()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('ComputeDevice.cpu'),
+            ),
+          ),
         );
         expect(driver.session.requests, isEmpty);
       },

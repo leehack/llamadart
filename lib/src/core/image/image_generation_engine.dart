@@ -1444,7 +1444,7 @@ class ImageGenerationEngine
         '$_host with $_backendName. Use the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
         'checkpoint with embedded full VAE on macOS CPU or Metal or on '
-        'Linux x64 CPU.',
+        'Linux x64 CPU (ComputeDevice.cpu).',
       );
     }
     if (resolved.vaeTiling != null &&
