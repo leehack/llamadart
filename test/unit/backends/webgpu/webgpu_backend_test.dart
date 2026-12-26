@@ -8781,7 +8781,7 @@ void main() {
 
       final retainedResponse = await window.fetch(lastMmprojPath!.toJS).toDart;
       expect(retainedResponse.ok, isTrue);
-      expect(await retainedResponse.text().toDart, 'cached projector');
+      expect((await retainedResponse.text().toDart).toDart, 'cached projector');
 
       await backend.multimodalContextFree(mmHandle!);
       await expectLater(

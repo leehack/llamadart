@@ -454,7 +454,7 @@
       ],
       "exemption": {
         "id": "web-setup-report",
-        "reason": "VM and Chrome tests cover schema, typed native refusal, real and simulated browser APIs (including Wasm, worker cleanup and read-only storage), fallback posture and redaction. This report initializes no bridge core and provides no model-backed or GPU hardware qualification. WebGPU inference has separate validation profiles.",
+        "reason": "VM and Chrome tests cover schema, typed native refusal, real and simulated browser APIs (including Wasm, worker cleanup and read-only storage), passive per-runtime setup classification, fallback posture and redaction. This report initializes no bridge core and provides no model-backed or GPU hardware qualification. WebGPU inference has separate validation profiles.",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },

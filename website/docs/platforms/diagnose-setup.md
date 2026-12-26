@@ -79,9 +79,12 @@ To check a load before it runs, see
 Call `collectLlamaWebSetupReport()` from the page running your Dart Web or
 Flutter Web app. Run it after your bridge bootstrap settles to inspect the
 static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the bridge
-global was absent when sampled. Apps that configure
-`WebGpuLlamaBackend(bridgeScriptUrl: ...)` can load the bridge on demand, so
-the global may be absent until that loader runs.
+global was absent when sampled. The llama.cpp row lists it only when the page
+advertises setup; otherwise the row shows `NOT SET`.
+`WebGpuLlamaBackend(bridgeScriptUrl: ...)` and `LiteRtLmBackend(moduleUrl: ...)`
+can load their modules on demand. When those URLs are supplied only as
+constructor arguments and no preload or page configuration is visible, the
+corresponding row shows `NOT SET`.
 
 ```dart
 import 'dart:convert';
@@ -128,15 +131,27 @@ headroom bucket. Storage checks write no entries and request no persistence.
 
 When Worker is available, a call starts and immediately terminates one tiny
 `blob:` module worker. A CSP that forbids it logs one policy violation and sends
-it to the page's CSP reporting endpoint if configured. The minimal Wasm compile
-reports `blocked_csp` only when the browser delivers a matching policy
+it to the page's CSP reporting endpoint if configured. The minimal Wasm
+compile can also log a CSP violation and send it to that endpoint. The report
+records `blocked_csp` for Wasm only when the browser delivers a matching
 violation event. In WebKit 26.6 testing, CSP blocked Wasm compilation without
 delivering that event, so the result was `unknown`. The worker
 result is an environment observation. It matters when bridge assets come from
 another origin or a direct worker start fails. A worker timeout is `unknown`.
 
-The collector makes no asset requests and initializes no Wasm core. Served
-assets, LiteRT-LM Web, model capabilities and inference remain unchecked. Run
+The text report has a status and any problem and fix for llama.cpp, LiteRT-LM
+Web and the Web image bridge. `OK` means the observed setup prerequisites
+are satisfied. `DEGRADED` indicates a known limitation, such as a
+single-thread or CPU route. `BLOCKED` names a prerequisite the runtime
+requires. `NOT SET` means the page does not expose configuration for that
+runtime. A URL-only lazy configuration or unread prerequisite is `UNKNOWN`.
+For a lazy image bridge, the report also lists any known browser gate. Collect
+again after preloading the module or first using image generation.
+
+The collector inspects preloaded LiteRT-LM Engine and Backend exports and the
+image bridge's static API and full-VAE flags. It checks module URL presence
+without reading the values. It makes no asset requests or engine calls. Core
+startup, served files, model capabilities and inference remain unchecked. Run
 `dart run llamadart:web_setup --check` on desktop to verify local assets and
 test the target model separately. The Web collector throws
 `LlamaUnsupportedException` on native platforms. Probe results depend on the

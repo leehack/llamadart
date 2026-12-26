@@ -9,6 +9,33 @@ import 'image_model_placement.dart';
 import 'local_diffusers_model.dart';
 import 'local_image_set_model.dart';
 
+/// The bridge assets releases with the image generation entry (a floor).
+const String webGpuImageBridgeMinimumTag = 'v0.1.98+';
+
+/// The only image bridge API version this package accepts.
+const int webGpuImageBridgeApiVersion = 1;
+
+/// Global used for a preloaded image bridge constructor.
+const webGpuImageBridgeGlobal = 'LlamaWebGpuImageBridge';
+
+/// Static property compared with the bundled image API version.
+const webGpuImageBridgeApiProperty = 'imageGenerationApiVersion';
+
+/// Static capability required alongside the runtime full-VAE flag.
+const webGpuImageBridgeFullVaeProperty = 'supportsFullVaeDecode';
+
+/// Module URL global consulted for a lazily loaded image bridge.
+const webGpuImageBridgeModuleUrlGlobal = '__llamadartImageBridgeModuleUrl';
+
+/// Override global for the image worker entrypoint.
+const webGpuImageBridgeWorkerUrlGlobal = '__llamadartImageBridgeWorkerUrl';
+
+/// Override global for the image core loader.
+const webGpuImageBridgeCoreUrlGlobal = '__llamadartImageBridgeCoreModuleUrl';
+
+/// Override global for the image core Wasm binary.
+const webGpuImageBridgeWasmUrlGlobal = '__llamadartImageBridgeWasmUrl';
+
 /// The bridge asset release floor for the full-VAE decode capability.
 const String webGpuImageFullVaeMinimumTag = 'v0.1.100+';
 
