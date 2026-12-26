@@ -20,7 +20,9 @@ void main() {
     () async {
       final app.LlamaWebSetupReport report = await app
           .collectLlamaWebSetupReport();
+      final app.LlamaWebStorageReport storage = report.storage;
       expect(report.schemaVersion, 1);
+      expect(storage.toJson(), report.toJson()['storage']);
     },
   );
 

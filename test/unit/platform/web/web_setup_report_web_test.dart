@@ -8,6 +8,7 @@ import 'dart:js_interop_unsafe';
 
 import 'package:llamadart/src/core/diagnostics/web_setup_report.dart';
 import 'package:test/test.dart';
+import 'package:web/web.dart' as web;
 
 import '../../../support/fake_navigator_gpu.dart';
 
@@ -27,6 +28,40 @@ void main() {
       expect(report.toJson()['scope'], 'web_browser_setup');
       expect(report.schemaVersion, 1);
       expect(sideEffects, 0);
+    },
+  );
+
+  test(
+    'real Chrome observes Wasm, workers and storage without adding entries',
+    () async {
+      final cacheBefore = (await web.window.caches.keys().toDart).toDart;
+      final directory = await web.window.navigator.storage
+          .getDirectory()
+          .toDart;
+      Future<List<String>> entries() async {
+        final iterator = directory.callMethod<JSObject>('keys'.toJS);
+        final result = <String>[];
+        while (true) {
+          final next = await iterator
+              .callMethod<JSPromise<JSObject>>('next'.toJS)
+              .toDart;
+          if ((next['done'] as JSBoolean).toDart) return result;
+          result.add((next['value'] as JSString).toDart);
+        }
+      }
+
+      final entriesBefore = await entries();
+      final report = await collectLlamaWebSetupReport();
+      final output = report.toJson();
+      expect(jsonDecode(jsonEncode(output)), output);
+      expect(output['context'], containsPair('secure_context', 'true'));
+      expect(output['context'], containsPair('wasm_compile', 'allowed'));
+      expect(output['context'], containsPair('worker_api', 'present'));
+      expect(output['context'], containsPair('blob_module_worker', 'allowed'));
+      expect(output['storage'], containsPair('cache_storage', 'present'));
+      expect(output['storage'], containsPair('opfs', 'available'));
+      expect((await web.window.caches.keys().toDart).toDart, cacheBefore);
+      expect(await entries(), entriesBefore);
     },
   );
 
@@ -129,6 +164,51 @@ void main() {
         if (!supported) {
           expect(report.toText(), contains('SHADER_F16_UNSUPPORTED'));
         }
+      },
+    );
+  }
+
+  for (final (modern, legacy, expected) in [
+    (true, false, 'true'),
+    (false, true, 'false'),
+    (null, true, 'true'),
+    (null, null, 'unknown'),
+  ]) {
+    test(
+      'reads only the fallback bit on a WebGPU adapter ($modern, $legacy)',
+      () async {
+        var identityReads = 0;
+        JSAny identity() {
+          identityReads++;
+          throw StateError('PRIVATE_ADAPTER_IDENTITY');
+        }
+
+        final info = JSObject()..['isFallbackAdapter'] = modern?.toJS;
+        for (final name in [
+          'vendor',
+          'architecture',
+          'device',
+          'description',
+        ]) {
+          _define(info, name, null, getter: identity.toJS);
+        }
+        final adapter = JSObject()
+          ..['info'] = info
+          ..['isFallbackAdapter'] = legacy?.toJS;
+        _define(
+          globalContext['navigator'] as JSObject,
+          'gpu',
+          JSObject()
+            ..['requestAdapter'] = (() => Future.value(adapter).toJS).toJS,
+        );
+
+        final report = await collectLlamaWebSetupReport();
+        expect(report.fallbackAdapter, expected);
+        expect(
+          report.toText().contains('WEBGPU_FALLBACK_ADAPTER:'),
+          expected == 'true',
+        );
+        expect(identityReads, 0);
       },
     );
   }

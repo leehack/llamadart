@@ -238,6 +238,7 @@ const _appNames = <String>{
   'collectLlamaWebSetupReport',
   'LlamaWebSetupReport',
   'LlamaWebAdapterLimits',
+  'LlamaWebStorageReport',
   'probeLiteRtLmNpuDispatch',
   'probeLlamaCppHexagon',
   'probeLlamaCppOpenVino',
