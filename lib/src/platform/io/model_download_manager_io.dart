@@ -959,7 +959,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// directory.
   ///
   /// Throws [ModelCacheEntryInUseException], after removing the others, when
-  /// an entry is in use; see [remove].
+  /// an entry is in use; see [remove]. Unlike [remove], stops at the first
+  /// deletion the platform refuses.
   @override
   Future<void> clear({String? cacheDirectory}) async {
     final root = _rootDirectory(cacheDirectory);

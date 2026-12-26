@@ -2120,7 +2120,8 @@ void main() {
           );
           final systemIO = _SystemIO();
           final partialDirectory = fileDirectory(model.source);
-          final filesPath = p.dirname(partialDirectory.path);
+          final partialPath = await partialDirectory.resolveSymbolicLinks();
+          final filesPath = p.dirname(partialPath);
           var refusals = 0;
 
           await IOOverrides.runZoned(
@@ -2137,7 +2138,7 @@ void main() {
                 onFailure: () {},
                 mapEntity: (entity) {
                   if (entity is! Directory ||
-                      !p.equals(entity.path, partialDirectory.path)) {
+                      !p.equals(entity.path, partialPath)) {
                     return entity;
                   }
                   return _AfterListDirectory(
@@ -2182,6 +2183,7 @@ void main() {
             await active;
           });
           final partial = await waitForPartial(busy);
+          final partialDirectory = await partial.parent.resolveSymbolicLinks();
 
           await expectLater(
             store.remove(busy.cacheKey),
@@ -2189,7 +2191,7 @@ void main() {
               isA<ModelCacheEntryInUseException>().having(
                 (error) => error.entryDirectories.map(p.normalize),
                 'entryDirectories',
-                [p.normalize(partial.parent.path)],
+                [partialDirectory],
               ),
             ),
           );
