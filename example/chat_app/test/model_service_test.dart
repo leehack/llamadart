@@ -14,6 +14,7 @@ import 'package:llamadart/src/platform/io/model_file_sha256.dart' as core_hash;
 import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
+import 'package:llamadart_chat_example/services/chat_service.dart';
 import 'package:llamadart_chat_example/services/model_download_controller_adapter.dart';
 import 'package:llamadart_chat_example/services/model_service_base.dart';
 import 'package:llamadart_chat_example/services/model_service_io.dart';
@@ -77,6 +78,7 @@ void main() {
     server.listen((HttpRequest request) async {
       final path = request.uri.path;
       if (path == '/model.gguf' ||
+          path == '/gemma.litertlm' ||
           path == '/mmproj.gguf' ||
           path == '/other.gguf') {
         final payload = path == '/mmproj.gguf' ? mmprojData : testData;
@@ -169,9 +171,9 @@ void main() {
             request.response.statusCode = HttpStatus.ok;
           }
 
-          final bodyGate = path == '/model.gguf'
-              ? modelBodyGate
-              : projectorBodyGate;
+          final bodyGate = path == '/mmproj.gguf'
+              ? projectorBodyGate
+              : modelBodyGate;
           if (!isPartial && bodyGate != null) {
             final split = payloadSize ~/ 2;
             try {
@@ -366,6 +368,26 @@ void main() {
     supportsVision: true,
   );
 
+  DownloadableModel liteRtLmModel({
+    bool pinned = true,
+    bool paired = false,
+    String filename = 'gemma.litertlm',
+    String urlPath = 'gemma.litertlm',
+  }) => DownloadableModel.fromSources(
+    name: 'LiteRT-LM fixture',
+    description: 'Test',
+    modelSource: RemoteModelAssetSource(
+      url: '$baseUrl/$urlPath',
+      filename: filename,
+      sizeBytes: testDataSize,
+      sha256: pinned ? sha256.convert(testData).toString() : null,
+    ),
+    multimodalProjectorSource: paired
+        ? pinnedPair().multimodalProjectorSource
+        : null,
+    sizeBytes: testDataSize,
+  );
+
   String getSharedDirectory() => p.join(tempDir.path, 'shared');
 
   Directory privateIntegrityDirectory() =>
@@ -387,46 +409,52 @@ void main() {
 
   llama.LlamaModel storeModel(DownloadableModel model) => llama.LlamaModel(
     llama.ModelSource.parse(model.url),
-    projector: llama.ModelSource.parse(model.mmprojUrl!),
+    projector: model.mmprojUrl == null
+        ? null
+        : llama.ModelSource.parse(model.mmprojUrl!),
   );
 
   Future<ModelStore> openStore([String appId = chatAppId]) =>
       ModelStore.open(directory: getSharedDirectory(), appId: appId);
 
-  test('shared routing covers the ten public GGUF catalog presets', () async {
-    service = TestModelService(
-      tempDir,
-      sharedDirectory: () async => getSharedDirectory(),
-    );
-    final shared = <String>[];
-    for (final model in DownloadableModel.defaultModels) {
-      final state = await service.getModelCacheState(model);
-      if (state.model.downloadsToSharedStore) shared.add(model.name);
-      if (state.multimodalProjector case final projector?) {
-        expect(
-          projector.downloadsToSharedStore,
-          state.model.downloadsToSharedStore,
-          reason: model.name,
-        );
+  test(
+    'shared routing covers all eleven public native catalog presets',
+    () async {
+      service = TestModelService(
+        tempDir,
+        sharedDirectory: () async => getSharedDirectory(),
+      );
+      final shared = <String>[];
+      for (final model in DownloadableModel.defaultModels) {
+        final state = await service.getModelCacheState(model);
+        if (state.model.downloadsToSharedStore) shared.add(model.name);
+        if (state.multimodalProjector case final projector?) {
+          expect(
+            projector.downloadsToSharedStore,
+            state.model.downloadsToSharedStore,
+            reason: model.name,
+          );
+        }
       }
-    }
-    expect(
-      shared,
-      unorderedEquals([
-        'FunctionGemma 270M',
-        'Qwen3.5 0.8B Instruct',
-        'Qwen3-ASR 0.6B',
-        'Qwen3-TTS 1.7B Base',
-        'Gemma 4 E2B it',
-        'Gemma 4 E4B it',
-        'Gemma 4 12B it',
-        'Gemma 4 26B A4B it',
-        'Gemma 4 31B it',
-        'Qwen3.6 35B A3B',
-      ]),
-    );
-    expect(getRequestCountByPath, isEmpty);
-  });
+      expect(
+        shared,
+        unorderedEquals([
+          'FunctionGemma 270M',
+          'Qwen3.5 0.8B Instruct',
+          'Qwen3-ASR 0.6B',
+          'Qwen3-TTS 1.7B Base',
+          'Gemma 4 E2B it',
+          'Gemma 4 E2B LiteRT-LM',
+          'Gemma 4 E4B it',
+          'Gemma 4 12B it',
+          'Gemma 4 26B A4B it',
+          'Gemma 4 31B it',
+          'Qwen3.6 35B A3B',
+        ]),
+      );
+      expect(getRequestCountByPath, isEmpty);
+    },
+  );
 
   Future<Object?> download(
     DownloadableModel model, {
@@ -445,6 +473,204 @@ void main() {
     );
     return error;
   }
+
+  test(
+    'LiteRT-LM sharing requires a pinned, single-file catalog model',
+    () async {
+      final eligible = liteRtLmModel();
+      for (final unsupported in [
+        liteRtLmModel(pinned: false),
+        liteRtLmModel(paired: true),
+        liteRtLmModel(urlPath: 'model.gguf'),
+        liteRtLmModel(filename: 'gemma-other.litertlm'),
+      ]) {
+        enableSharedCatalog(unsupported);
+        final state = await service.getModelCacheState(unsupported);
+        expect(
+          state.model.downloadsToSharedStore,
+          isFalse,
+          reason: unsupported.url,
+        );
+      }
+      enableSharedCatalog(pinnedPair());
+      expect(
+        (await service.getModelCacheState(
+          eligible,
+        )).model.downloadsToSharedStore,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'LiteRT-LM local copy takes precedence and deletion preserves peers',
+    () async {
+      final model = liteRtLmModel();
+      enableSharedCatalog(model);
+      final peer = await openStore('com.example.peer');
+      final entry = await peer.ensure(storeModel(model));
+      await File(
+        entry.model.filePath,
+      ).copy(p.join(tempDir.path, model.filename));
+      expect(await download(model), isNull);
+      final local = await service.getModelCacheState(model);
+      expect(local.model.isAvailable, isTrue);
+      expect(local.model.sharedPath, isNull);
+      expect((await peer.entries()).single.references.single.appId, peer.appId);
+
+      await service.deleteModel(tempDir.path, model);
+      expect(
+        await File(p.join(tempDir.path, model.filename)).exists(),
+        isFalse,
+      );
+      expect(await download(model), isNull);
+      expect(
+        (await service.getModelCacheState(model)).model.sharedPath,
+        entry.model.filePath,
+      );
+      await service.deleteModel(tempDir.path, model);
+      expect(await File(entry.model.filePath).exists(), isTrue);
+      expect((await peer.entries()).single.references.single.appId, peer.appId);
+      expect(getRequestCountByPath, {'/gemma.litertlm': 1});
+      await peer.release(entry.id);
+      expect(await File(entry.model.filePath).exists(), isFalse);
+    },
+  );
+
+  test('LiteRT-LM with an HF token downloads into the local cache', () async {
+    final model = liteRtLmModel();
+    enableSharedCatalog(model, hfToken: 'fixture-token');
+    expect(await download(model), isNull);
+    expect(
+      await File(p.join(tempDir.path, model.filename)).readAsBytes(),
+      testData,
+    );
+    expect(await Directory(getSharedDirectory()).exists(), isFalse);
+    expect(getRequestCountByPath, {'/gemma.litertlm': 1});
+  });
+
+  test(
+    'LiteRT-LM uses the private runtime cache only for shared loads',
+    () async {
+      final model = liteRtLmModel();
+      final cache = Directory(p.join(tempDir.path, 'app-cache'));
+      service = TestModelService(
+        tempDir,
+        sharedDirectory: () async => getSharedDirectory(),
+        sharedIntegrityDirectory: () async => privateIntegrityDirectory(),
+        applicationCacheDirectory: () async => cache,
+        sharedCatalog: [model],
+      );
+      expect(await download(model), isNull);
+      final store = await openStore();
+      final entry = (await store.entries()).single;
+      final source = storeModel(model).source;
+      expect(
+        entry.model.sha256,
+        (model.modelSource as RemoteModelAssetSource).sha256,
+      );
+      expect(entry.projector, isNull);
+      final engine = MockLlamaEngine();
+      final provider = ChatProvider(
+        chatService: ChatService(engine: engine),
+        settingsService: MockSettingsService(),
+        modelService: service,
+        initialSettings: ChatSettings(modelPath: entry.model.filePath),
+      );
+      addTearDown(provider.dispose);
+
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(
+        engine.lastModelParams?.liteRtLmCacheDir,
+        p.join(cache.path, 'litert-lm', source.cacheKey),
+      );
+      final peer = await openStore('com.example.peer');
+      await peer.ensure(
+        storeModel(model),
+        options: llama.ModelLoadOptions(sha256: entry.model.sha256),
+      );
+      await peer.release(entry.id);
+      await peer.prune(maxAge: Duration.zero);
+      expect(await File(entry.model.filePath).exists(), isTrue);
+      expect(engine.isReady, isTrue);
+
+      final local = p.join(tempDir.path, model.filename);
+      await File(entry.model.filePath).copy(local);
+      provider.updateModelPath(local);
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(engine.lastModelParams?.liteRtLmCacheDir, isNull);
+      expect(getRequestCountByPath, {'/gemma.litertlm': 1});
+    },
+  );
+
+  test(
+    'LiteRT-LM reports an unavailable app cache without exposing paths',
+    () async {
+      final model = liteRtLmModel();
+      final modelService = TestModelService(
+        tempDir,
+        sharedDirectory: () async => getSharedDirectory(),
+        sharedIntegrityDirectory: () async => privateIntegrityDirectory(),
+        applicationCacheDirectory: () async =>
+            throw FileSystemException('Permission denied', tempDir.path),
+        sharedCatalog: [model],
+      );
+      service = modelService;
+      expect(await download(model), isNull);
+      final entry = (await (await openStore()).entries()).single;
+
+      await expectLater(
+        modelService.verifySharedPinnedAssets(modelPath: entry.model.filePath),
+        throwsA(
+          isA<llama.LlamaStateException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('The app cache is unavailable for LiteRT-LM'),
+              isNot(contains(tempDir.path)),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'LiteRT-LM refuses a corrupt shared bundle before engine load',
+    () async {
+      final model = liteRtLmModel();
+      enableSharedCatalog(model);
+      final source = model.modelSource as RemoteModelAssetSource;
+      final peer = await openStore('com.example.peer');
+      final entry = await peer.ensure(
+        storeModel(model),
+        options: llama.ModelLoadOptions(sha256: source.sha256),
+      );
+      expect(await download(model), isNull);
+      final file = File(entry.model.filePath);
+      final corrupt = [testData.first ^ 1, ...testData.skip(1)];
+      await file.writeAsBytes(corrupt, flush: true);
+      await file.setLastModified(DateTime.utc(2000));
+      final engine = MockLlamaEngine();
+      final provider = ChatProvider(
+        chatService: ChatService(engine: engine),
+        settingsService: MockSettingsService(),
+        modelService: service,
+        initialSettings: ChatSettings(modelPath: file.path),
+      );
+      addTearDown(provider.dispose);
+
+      expect(await provider.loadModel(), ModelLoadResult.failed);
+      expect(
+        provider.sharedModelIntegrityError,
+        contains('fails its recorded SHA-256 check'),
+      );
+      expect(provider.error, isNot(contains(tempDir.path)));
+      expect(engine.lastLoadedModelPath, isNull);
+      expect(await file.readAsBytes(), corrupt);
+      expect(getRequestCountByPath, {'/gemma.litertlm': 1});
+    },
+  );
 
   test(
     'pinned shared download adopts a peer pair without another transfer',
@@ -1670,47 +1896,57 @@ void main() {
     },
   );
 
-  test(
-    'interrupted shared download drops its reference and resumes with Range',
-    () async {
-      final model = sharedPair();
-      enableSharedCatalog(model);
-      final store = await openStore();
-      final cancelToken = CancelToken();
-      modelBodyGate = cancelToken.whenCancel;
-      final error = await download(
-        model,
-        cancelToken: cancelToken,
-        onDetail: (step) {
-          if (step.stageDownloadedBytes > 0 &&
-              step.stageDownloadedBytes < testDataSize) {
-            cancelToken.cancel();
-          }
-        },
-      );
-      modelBodyGate = null;
-      expect(error, isA<llama.LlamaException>());
-      final entryDirectory = Directory(
-        p.join(
-          getSharedDirectory(),
-          'entries',
-          ModelStore.entryIdFor(llama.LlamaModel(storeModel(model).source)),
-        ),
-      );
-      final refs = Directory(p.join(entryDirectory.path, 'refs'));
-      expect(await refs.exists() ? await refs.list().toList() : [], isEmpty);
-      expect(await store.entries(), isEmpty);
-      expect(
-        await File(p.join(tempDir.path, '${model.filename}.download')).exists(),
-        isFalse,
-      );
+  for (final (label, createModel) in [
+    ('GGUF', sharedPair),
+    ('LiteRT-LM', liteRtLmModel),
+  ]) {
+    test(
+      'interrupted shared $label download drops its reference and resumes with Range',
+      () async {
+        final model = createModel();
+        enableSharedCatalog(model);
+        final store = await openStore();
+        final cancelToken = CancelToken();
+        modelBodyGate = cancelToken.whenCancel;
+        final error = await download(
+          model,
+          cancelToken: cancelToken,
+          onDetail: (step) {
+            if (step.stageDownloadedBytes > 0 &&
+                step.stageDownloadedBytes < testDataSize) {
+              cancelToken.cancel();
+            }
+          },
+        );
+        modelBodyGate = null;
+        expect(error, isA<llama.LlamaException>());
+        final entryDirectory = Directory(
+          p.join(
+            getSharedDirectory(),
+            'entries',
+            ModelStore.entryIdFor(llama.LlamaModel(storeModel(model).source)),
+          ),
+        );
+        final refs = Directory(p.join(entryDirectory.path, 'refs'));
+        expect(await refs.exists() ? await refs.list().toList() : [], isEmpty);
+        expect(await store.entries(), isEmpty);
+        expect(
+          await File(
+            p.join(tempDir.path, '${model.filename}.download'),
+          ).exists(),
+          isFalse,
+        );
 
-      expect(await download(model), isNull);
-      expect(modelRangeHeaders, [null, matches(RegExp(r'^bytes=[1-9]\d*-$'))]);
-      final completed = (await store.entries()).single;
-      expect(await File(completed.model.filePath).readAsBytes(), testData);
-    },
-  );
+        expect(await download(model), isNull);
+        expect(modelRangeHeaders, [
+          null,
+          matches(RegExp(r'^bytes=[1-9]\d*-$')),
+        ]);
+        final completed = (await store.entries()).single;
+        expect(await File(completed.model.filePath).readAsBytes(), testData);
+      },
+    );
+  }
 
   test('concurrent apps download one copy of each file', () async {
     final model = sharedPair();
@@ -3123,23 +3359,25 @@ class TestModelService extends ModelServiceIO {
     super.retryDelays,
     super.sharedDirectory,
     super.sharedIntegrityDirectory,
+    super.applicationCacheDirectory,
     super.sharedCatalog,
     super.hfToken,
     this.afterVerification,
   });
 
   @override
-  Future<void> verifySharedPinnedAssets({
+  Future<String?> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
     CancelToken? cancelToken,
   }) async {
-    await super.verifySharedPinnedAssets(
+    final cacheDir = await super.verifySharedPinnedAssets(
       modelPath: modelPath,
       projectorPath: projectorPath,
       cancelToken: cancelToken,
     );
     await afterVerification?.call(modelPath, projectorPath);
+    return cacheDir;
   }
 
   @override
