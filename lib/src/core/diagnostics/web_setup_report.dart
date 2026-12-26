@@ -553,7 +553,7 @@ const _hints = {
   'BLOB_WORKER_CSP_BLOCKED':
       'The page CSP refused the scratch blob worker. This can matter when bridge assets are served from another origin or a direct worker start fails. Serve the bridge assets from the page’s own origin or allow blob: in worker-src.',
   'BLOB_WORKER_BLOCKED':
-      'The scratch blob worker failed to start. This can matter when bridge assets are served from another origin or a direct worker start fails. Serve bridge assets from the page’s own origin.',
+      'The scratch blob worker failed to start. Check Trusted Types for worker URLs. Same-origin assets may help when only blob worker startup fails.',
   'WEBGPU_FALLBACK_ADAPTER':
       'The browser reported a fallback WebGPU adapter. Check browser hardware acceleration and GPU drivers if inference is slow.',
   'WEBGPU_LIMITS_LOW':

@@ -21,6 +21,11 @@ void main() {
     ('error', 'blocked', 1),
     ('enforce', 'blocked_csp', 1),
     ('report', 'blocked', 1),
+    ('wrong-uri', 'blocked', 1),
+    ('wrong-directive', 'blocked', 1),
+    ('exact-url', 'blocked_csp', 1),
+    ('unrelated-enforce', 'allowed', 1),
+    ('late-message', 'blocked', 1),
     ('throw', 'blocked', 0),
     ('hang', 'unknown', 1),
     ('unexpected', 'unknown', 1),
@@ -32,22 +37,7 @@ void main() {
         final created = <String>[];
         final revoked = <String>[];
         var terminated = 0;
-        var added = 0;
-        var removed = 0;
-        final add = globalContext['addEventListener'] as JSFunction;
-        final remove = globalContext['removeEventListener'] as JSFunction;
-        void forwardAdd(JSString name, JSFunction listener) {
-          if (name.toDart == 'securitypolicyviolation') added++;
-          add.callAsFunction(globalContext, name, listener);
-        }
-
-        void forwardRemove(JSString name, JSFunction listener) {
-          if (name.toDart == 'securitypolicyviolation') removed++;
-          remove.callAsFunction(globalContext, name, listener);
-        }
-
-        _define(globalContext, 'addEventListener', forwardAdd.toJS);
-        _define(globalContext, 'removeEventListener', forwardRemove.toJS);
+        final (:added, :removed) = _trackCspListeners();
         _define(
           urlApi,
           'createObjectURL',
@@ -73,7 +63,8 @@ void main() {
         expect(created, hasLength(1));
         expect(revoked, created);
         expect(terminated, terminates);
-        expect((added, removed), (1, 1));
+        expect(added, hasLength(1));
+        expect(removed.single.strictEquals(added.single).toDart, isTrue);
       },
       timeout: Timeout(Duration(seconds: 5)),
     );
@@ -86,6 +77,22 @@ void main() {
     expect(report.blobModuleWorker, 'not_checked');
     expect(report.toText(), contains('WORKER_UNAVAILABLE:'));
   });
+
+  test(
+    'worker failure without observed CSP suggests possible causes',
+    () async {
+      _define(
+        globalContext,
+        'Worker',
+        _workerConstructor('error', (() {}).toJS),
+      );
+      final report = await collectLlamaWebSetupReport();
+      expect(report.blobModuleWorker, 'blocked');
+      expect(report.toText(), contains('BLOB_WORKER_BLOCKED:'));
+      expect(report.toText(), contains('Check Trusted Types for worker URLs'));
+      expect(report.toText(), contains('Same-origin assets may help'));
+    },
+  );
 
   test(
     'worker refusal leaves fallback posture and override reads unchanged',
@@ -174,6 +181,77 @@ void main() {
     _define(wasm(), 'compile', ((JSAny _) => _pending()).toJS);
     expect(await probeWasmCompile(), 'unknown');
   }, timeout: Timeout(Duration(seconds: 5)));
+
+  test(
+    'non-CSP Wasm rejection stays unknown and removes its listener',
+    () async {
+      final (:added, :removed) = _trackCspListeners();
+      _define(
+        wasm(),
+        'compile',
+        ((JSAny _) {
+          _violate('inline', 'script-src');
+          return _reject();
+        }).toJS,
+      );
+
+      expect(await probeWasmCompile(), 'unknown');
+      expect(added, hasLength(1));
+      expect(removed.single.strictEquals(added.single).toDart, isTrue);
+    },
+    timeout: Timeout(Duration(seconds: 5)),
+  );
+
+  test('a pending Wasm compile does not delay the other probes', () async {
+    final compile = Completer<JSObject>();
+    final started = <String>{};
+    _define(
+      wasm(),
+      'compile',
+      ((JSAny _) {
+        started.add('wasm');
+        return compile.future.toJS;
+      }).toJS,
+    );
+    final worker = _workerConstructor('message', (() {}).toJS);
+    _define(
+      globalContext,
+      'Worker',
+      null,
+      getter: (() {
+        started.add('worker');
+        return worker;
+      }).toJS,
+    );
+    _define(
+      navigator(),
+      'gpu',
+      JSObject()
+        ..['requestAdapter'] = (() {
+          started.add('adapter');
+          return Future<JSAny?>.value(null).toJS;
+        }).toJS,
+    );
+    _define(
+      navigator(),
+      'storage',
+      JSObject()
+        ..['estimate'] = (() {
+          started.add('storage');
+          return Future<JSAny?>.value(null).toJS;
+        }).toJS,
+    );
+
+    final report = collectLlamaWebSetupReport();
+    try {
+      await Future<void>.delayed(Duration.zero);
+      expect(started, {'wasm', 'worker', 'adapter', 'storage'});
+    } finally {
+      compile.complete(JSObject());
+      await report;
+    }
+    expect((await report).wasmCompile, 'allowed');
+  });
 
   test(
     'storage failures are independent and never request persistence',
@@ -341,13 +419,20 @@ return function Worker(url, options) {
     if (behavior === 'message' || behavior === 'unexpected') {
       this.onmessage(new MessageEvent('message', {data: behavior === 'message' ? 0 : 'unexpected'}));
     }
-    if (['error', 'enforce', 'report'].includes(behavior)) {
+    if (['error', 'enforce', 'report', 'wrong-uri', 'wrong-directive',
+         'exact-url', 'late-message'].includes(behavior)) {
       this.onerror(new Event('error'));
-      if (behavior !== 'error') dispatchEvent(new SecurityPolicyViolationEvent(
-        'securitypolicyviolation', {
-          blockedURI: 'blob', effectiveDirective: 'worker-src',
-          disposition: behavior,
-        }));
+    }
+    if (['enforce', 'report', 'wrong-uri', 'wrong-directive',
+         'exact-url', 'unrelated-enforce'].includes(behavior)) {
+      dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation', {
+        blockedURI: behavior === 'exact-url' ? url : behavior === 'wrong-uri' ? 'inline' : 'blob',
+        effectiveDirective: behavior === 'wrong-directive' ? 'script-src' : 'worker-src',
+        disposition: behavior === 'report' ? 'report' : 'enforce',
+      }));
+    }
+    if (behavior === 'unrelated-enforce' || behavior === 'late-message') {
+      setTimeout(() => this.onmessage(new MessageEvent('message', {data: 0})), 0);
     }
   }, 0);
 };
@@ -355,6 +440,26 @@ return function Worker(url, options) {
         .toJS,
   );
   return factory.callAsFunction(null, behavior.toJS, terminate) as JSFunction;
+}
+
+({List<JSFunction> added, List<JSFunction> removed}) _trackCspListeners() {
+  final added = <JSFunction>[];
+  final removed = <JSFunction>[];
+  final add = globalContext['addEventListener'] as JSFunction;
+  final remove = globalContext['removeEventListener'] as JSFunction;
+  void forwardAdd(JSString name, JSFunction listener) {
+    if (name.toDart == 'securitypolicyviolation') added.add(listener);
+    add.callAsFunction(globalContext, name, listener);
+  }
+
+  void forwardRemove(JSString name, JSFunction listener) {
+    if (name.toDart == 'securitypolicyviolation') removed.add(listener);
+    remove.callAsFunction(globalContext, name, listener);
+  }
+
+  _define(globalContext, 'addEventListener', forwardAdd.toJS);
+  _define(globalContext, 'removeEventListener', forwardRemove.toJS);
+  return (added: added, removed: removed);
 }
 
 void _define(JSObject target, String name, JSAny? value, {JSFunction? getter}) {

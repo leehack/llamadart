@@ -20,6 +20,7 @@ void main() {
     },
     Map<String, Object?> overrides = const {},
     Map<String, Object?> limits = const {},
+    LlamaWebStorageReport storage = const LlamaWebStorageReport(),
   }) => buildWebSetupReport(
     secureContext: secure,
     crossOriginIsolated: isolated,
@@ -33,6 +34,7 @@ void main() {
     capabilities: capabilities,
     overrides: overrides,
     limits: limits,
+    storage: storage,
   );
 
   test('only observed adapter limits and bridge versions produce hints', () {
@@ -63,6 +65,36 @@ void main() {
     expect(
       withLimit(threshold).toJson()['webgpu'],
       containsPair('limits_status', 'ok'),
+    );
+  });
+
+  test('a small maxBufferSize alone marks adapter limits low', () {
+    const threshold = 256 * 1024 * 1024;
+    final smallBuffer = report(
+      limits: {
+        'maxBufferSize': threshold - 1,
+        'maxStorageBufferBindingSize': threshold,
+      },
+    );
+    expect(smallBuffer.adapterLimitsStatus, 'low');
+    expect(smallBuffer.toText(), contains('WEBGPU_LIMITS_LOW:'));
+  });
+
+  test('text includes all four storage observations', () {
+    final result = report(
+      storage: const LlamaWebStorageReport(
+        cacheStorage: 'present',
+        opfs: 'available',
+        persistence: 'best_effort',
+        quotaHeadroom: 'moderate',
+      ),
+    );
+    expect(
+      result.toText().split('\n'),
+      contains(
+        'Storage: cacheStorage=present; opfs=available; '
+        'persistence=best_effort; quotaHeadroom=moderate',
+      ),
     );
   });
 

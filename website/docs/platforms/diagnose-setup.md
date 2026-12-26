@@ -129,7 +129,9 @@ headroom bucket. Storage checks write no entries and request no persistence.
 When Worker is available, a call starts and immediately terminates one tiny
 `blob:` module worker. A CSP that forbids it logs one policy violation and sends
 it to the page's CSP reporting endpoint if configured. The minimal Wasm compile
-can also trigger a violation when CSP forbids Wasm compilation. The worker
+reports `blocked_csp` only when the browser delivers a matching policy
+violation event. In WebKit 26.6 testing, CSP blocked Wasm compilation without
+delivering that event, so the result was `unknown`. The worker
 result is an environment observation. It matters when bridge assets come from
 another origin or a direct worker start fails. A worker timeout is `unknown`.
 
