@@ -275,9 +275,10 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
 [Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal. It requires
-`stable-diffusion-native` v0.5.0-2 or later with all five upscaler exports. Web, mobile, Windows, Linux,
-other macOS targets and other accelerator backends are unavailable.
+ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile), and
+Linux x64 CPU (96-pixel maximum tile). It requires `stable-diffusion-native`
+v0.5.0-2 or later with all five upscaler exports. Web, mobile, Windows, Linux
+arm64, macOS x64 and other accelerator backends are unavailable.
 
 ## Features by runtime
 

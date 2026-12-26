@@ -16,12 +16,12 @@ void main() {
         defaults,
         'weights',
         'cpu',
-        const ImageUpscalerParams(),
+        const ImageUpscalerParams(tileSize: 96),
       );
       expect(defaults.values, {
         'model_path': 'weights',
         'backend': 'cpu',
-        'tile_size': 128,
+        'tile_size': 96,
         'conv_direct': false,
       });
       final explicit = RecordingStableDiffusionOptions();

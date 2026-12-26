@@ -1168,6 +1168,7 @@
         "capability:ImageUpscalerCapabilities.backendName",
         "capability:ImageUpscalerCapabilities.deviceNames",
         "capability:ImageUpscalerCapabilities.isSupported",
+        "capability:ImageUpscalerCapabilities.maxTileSize",
         "capability:ImageUpscalerCapabilities.runtimeVersion",
         "capability:ImageUpscalerCapabilities.scale",
         "capability:ImageUpscalerCapabilities.supportsCancellation",
@@ -1184,7 +1185,7 @@
       "exemption": {
         "id": "esrgan-image-upscaling",
         "issue": "https://github.com/leehack/llamadart/issues/1069",
-        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal. A versioned validation-pack profile is not yet defined."
+        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal, and Linux x64 CPU. A versioned validation-pack profile is not yet defined."
       }
     },
     {
