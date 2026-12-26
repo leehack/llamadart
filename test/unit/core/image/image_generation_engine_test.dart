@@ -2605,9 +2605,12 @@ void main() {
 
       final first = ImageGenerationEngine.checkRuntime();
       final second = ImageGenerationEngine.checkRuntime();
+      final failedChecks = Future.wait([
+        expectLater(first, throwsA(same(driver.probeError))),
+        expectLater(second, throwsA(same(driver.probeError))),
+      ]);
       gate.complete();
-      await expectLater(first, throwsA(same(driver.probeError)));
-      await expectLater(second, throwsA(same(driver.probeError)));
+      await failedChecks;
       expect(driver.backgroundProbes, 1);
 
       driver
@@ -5657,29 +5660,36 @@ void main() {
       final first = await load(_sdxs());
       final second = await load(_sdxs());
       final gate = driver.session.gate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
 
-      final running = first.generate(const ImageGenerationRequest(prompt: 'a'));
+      final running = await first.generate(
+        const ImageGenerationRequest(prompt: 'a'),
+      );
 
-      for (final start in [
-        first.generate(const ImageGenerationRequest(prompt: 'b')),
-        second.generate(const ImageGenerationRequest(prompt: 'c')),
-      ]) {
-        await expectLater(
-          start,
-          throwsA(
-            isA<LlamaStateException>().having(
-              (error) => error.message,
-              'message',
-              contains('process-wide callback'),
-            ),
-          ),
-        );
-      }
+      final busy = throwsA(
+        isA<LlamaStateException>().having(
+          (error) => error.message,
+          'message',
+          contains('process-wide callback'),
+        ),
+      );
+      await Future.wait([
+        expectLater(
+          first.generate(const ImageGenerationRequest(prompt: 'b')),
+          busy,
+        ),
+        expectLater(
+          second.generate(const ImageGenerationRequest(prompt: 'c')),
+          busy,
+        ),
+      ]);
       await expectLater(load(_sdxs()), throwsA(isA<LlamaStateException>()));
 
       gate.complete();
       expect(
-        (await (await running).done).state,
+        (await running.done).state,
         ImageGenerationCompletionState.completed,
       );
       driver.session.gate = null;
