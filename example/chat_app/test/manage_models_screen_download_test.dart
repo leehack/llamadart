@@ -1721,6 +1721,7 @@ class _HoldingInitializationChatService extends MockChatService {
   Future<void> init(
     ChatSettings settings, {
     void Function(double)? onProgress,
+    String? liteRtLmCacheDir,
     bool eagerLoadMultimodalProjector = true,
     bool eagerWarmUpLiteRtLmRuntime = true,
   }) async {
@@ -1729,6 +1730,7 @@ class _HoldingInitializationChatService extends MockChatService {
     await super.init(
       settings,
       onProgress: onProgress,
+      liteRtLmCacheDir: liteRtLmCacheDir,
       eagerLoadMultimodalProjector: eagerLoadMultimodalProjector,
       eagerWarmUpLiteRtLmRuntime: eagerWarmUpLiteRtLmRuntime,
     );
@@ -1791,16 +1793,17 @@ class _HoldingModelService implements ModelService, SharedPinnedModelVerifier {
       await modelsDirectoryFuture ?? '/models';
 
   @override
-  Future<void> verifySharedPinnedAssets({
+  Future<String?> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
     CancelToken? cancelToken,
   }) async {
-    if (verificationOnlyForProjector && projectorPath == null) return;
+    if (verificationOnlyForProjector && projectorPath == null) return null;
     if (verificationError case final error?) {
       downloadedFiles.clear();
       throw error;
     }
+    return null;
   }
 
   @override

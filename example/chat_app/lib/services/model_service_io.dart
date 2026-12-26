@@ -32,6 +32,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
 
   final Future<String?> Function()? _sharedDirectory;
   final Future<Directory> Function() _sharedIntegrityDirectory;
+  final Future<Directory> Function() _applicationCacheDirectory;
   final List<DownloadableModel> _sharedCatalog;
   final String _hfToken;
   final Lock _sharedOperations = Lock();
@@ -50,11 +51,14 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     List<Duration>? retryDelays,
     Future<String?> Function()? sharedDirectory,
     Future<Directory> Function()? sharedIntegrityDirectory,
+    Future<Directory> Function()? applicationCacheDirectory,
     List<DownloadableModel>? sharedCatalog,
     String hfToken = _defaultHfToken,
   }) : _sharedDirectory = sharedDirectory,
        _sharedIntegrityDirectory =
            sharedIntegrityDirectory ?? getApplicationSupportDirectory,
+       _applicationCacheDirectory =
+           applicationCacheDirectory ?? getApplicationCacheDirectory,
        _sharedCatalog = sharedCatalog ?? DownloadableModel.defaultModels,
        _hfToken = hfToken,
        _dio =
@@ -153,14 +157,14 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
 
   Future<String> _defaultModelsDirectory() async {
     if (Platform.isAndroid || Platform.isIOS) {
-      final dir = await getApplicationCacheDirectory();
+      final dir = await _applicationCacheDirectory();
       return p.join(dir.path, 'models');
     }
 
     try {
       return llama.DefaultModelDownloadManager.auto().defaultCacheDirectory;
     } catch (_) {
-      final dir = await getApplicationCacheDirectory();
+      final dir = await _applicationCacheDirectory();
       return p.join(dir.path, 'models');
     }
   }
@@ -189,13 +193,16 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
           (mmproj == null ||
               _sameRemoteAsset(entry.multimodalProjectorSource, mmproj));
     }).firstOrNull;
-    if (catalog == null || _sharedRemote(catalog.modelSource) == null) {
+    if (catalog == null) return null;
+    final catalogProjector = catalog.multimodalProjectorSource;
+    final allowLiteRtLm = catalogProjector == null;
+    if (_sharedRemote(catalog.modelSource, allowLiteRtLm: allowLiteRtLm) ==
+        null) {
       return null;
     }
-    final remote = _sharedRemote(source);
+    final remote = _sharedRemote(source, allowLiteRtLm: allowLiteRtLm);
     if (remote == null || remote.fileName != source.displayName) return null;
 
-    final catalogProjector = catalog.multimodalProjectorSource;
     if (catalogProjector != null && _sharedRemote(catalogProjector) == null) {
       return null;
     }
@@ -219,18 +226,26 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
       ? source.sha256?.trim().toLowerCase()
       : null;
 
-  llama.ModelSource? _sharedRemote(ModelAssetSource source) {
+  llama.ModelSource? _sharedRemote(
+    ModelAssetSource source, {
+    bool allowLiteRtLm = false,
+  }) {
     if (source is! RemoteModelAssetSource ||
         source.headers?.isNotEmpty == true ||
-        llama.hasPersistentCacheSensitiveUrlParts(source.url) ||
-        llama.ModelFormat.fromPath(source.filename) != llama.ModelFormat.gguf) {
+        llama.hasPersistentCacheSensitiveUrlParts(source.url)) {
+      return null;
+    }
+    final format = llama.ModelFormat.fromPath(source.filename);
+    if (format != llama.ModelFormat.gguf &&
+        !(allowLiteRtLm &&
+            format == llama.ModelFormat.liteRtLm &&
+            _pin(source)?.isNotEmpty == true)) {
       return null;
     }
     final remote = llama.ModelSource.parse(source.url);
     // Projector filenames in the flat app cache are prefixed to avoid collisions.
     return remote.isRemote &&
-            llama.ModelFormat.fromPath(remote.fileName) ==
-                llama.ModelFormat.gguf
+            llama.ModelFormat.fromPath(remote.fileName) == format
         ? remote
         : null;
   }
@@ -488,7 +503,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
   }
 
   @override
-  Future<void> verifySharedPinnedAssets({
+  Future<String?> verifySharedPinnedAssets({
     String? modelPath,
     String? projectorPath,
     CancelToken? cancelToken,
@@ -497,9 +512,9 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
       for (final path in [?modelPath, ?projectorPath])
         if (p.isAbsolute(path)) path,
     ];
-    if (configuredPaths.isEmpty) return;
+    if (configuredPaths.isEmpty) return null;
     final configured = await _sharedDirectory?.call();
-    if (configured == null) return;
+    if (configured == null) return null;
     final configuredRoot = p.normalize(p.absolute(configured));
     final root = await _resolvePath(Directory(configuredRoot));
     final filesRoot = p.join(root, 'files');
@@ -521,7 +536,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
         paths.add(resolved);
       }
     }
-    if (paths.isEmpty) return;
+    if (paths.isEmpty) return null;
 
     final unrecognized = [...paths];
     final pinnedFilenames = <String>[];
@@ -574,7 +589,7 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
     )) {
       throw _sharedLoadMiss();
     }
-    if (assets.isEmpty) return;
+    if (assets.isEmpty) return null;
     final store = await _sharedStore;
     if (store == null) throw _sharedLoadMiss();
     final token = llama.ModelDownloadCancelToken();
@@ -590,6 +605,23 @@ class ModelServiceIO implements ModelService, SharedPinnedModelVerifier {
         file.source,
         isProjector: file.isProjector,
         cancelToken: token,
+      );
+    }
+    final liteRtLm = assets.where((file) {
+      return !file.isProjector &&
+          llama.ModelFormat.fromPath(file.remote.fileName) ==
+              llama.ModelFormat.liteRtLm;
+    }).firstOrNull;
+    if (liteRtLm == null) return null;
+
+    // Native LiteRT-LM writes next to the weights without an explicit cache.
+    try {
+      final directory = await _applicationCacheDirectory();
+      return p.join(directory.path, 'litert-lm', liteRtLm.remote.cacheKey);
+    } catch (_) {
+      throw llama.LlamaStateException(
+        'The app cache is unavailable for LiteRT-LM. Make its cache directory '
+        'writable and load the model again.',
       );
     }
   }
