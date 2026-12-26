@@ -272,7 +272,7 @@ const _runtimeIssues = {
   'LITERT_LM_MODULE_UNVERIFIED': (
     _unknown,
     'The page configures a module URL. Its Engine and Backend exports have not been inspected.',
-    'Collect the report again after the app preloads the module.',
+    'Collect the report again after the module is preloaded or first used.',
   ),
   'LITERT_LM_BACKEND_ENUM_MISSING': (
     _degrades,

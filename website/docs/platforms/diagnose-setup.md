@@ -78,8 +78,9 @@ To check a load before it runs, see
 
 Call `collectLlamaWebSetupReport()` from the page running your Dart Web or
 Flutter Web app. Run it after your bridge bootstrap settles to inspect the
-static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the page
-advertises setup but the bridge global was absent when sampled.
+static capabilities of the loaded bridge. `BRIDGE_NOT_LOADED` means the bridge
+global was absent when sampled. The llama.cpp row lists it only when the page
+advertises setup; otherwise the row shows `NOT SET`.
 `WebGpuLlamaBackend(bridgeScriptUrl: ...)` and `LiteRtLmBackend(moduleUrl: ...)`
 can load their modules on demand. When those URLs are supplied only as
 constructor arguments and no preload or page configuration is visible, the
