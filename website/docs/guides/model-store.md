@@ -84,11 +84,12 @@ be created, written or locked, so an app can fall back to its own cache.
   recorded digest even when the caller omits a pin. A conflict or a cached
   file that fails verification throws `LlamaModelException` and preserves
   the file. Use a matching digest or another model source for a pin conflict.
-  If the file fails its recorded digest or byte-length check, release the
-  model in the other apps that use it, then load it again. A shared cache
-  hit with a recorded digest hashes the file twice per `ensure`. Every
-  participating app needs the updated store to serialize concurrent digest
-  checks.
+  If the shared file has no recorded digest, first check yours; if it is
+  correct, the file is corrupt or outdated. In that case, or if the file
+  fails its recorded digest or byte-length check, release the model in the
+  other apps that use it, then load it again. A shared cache hit with a
+  recorded digest hashes the file twice per `ensure`. Every participating app
+  needs the updated store to serialize concurrent digest checks.
 - **Deletes only unreferenced files.** `release` drops this app's reference
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because

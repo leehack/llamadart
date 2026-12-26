@@ -310,7 +310,7 @@ final class ModelStore implements ModelDownloadManager {
             throw _unreadableSharedFile(name);
           }
           throw stored == null
-              ? _sharedPinConflict(name)
+              ? _unverifiedSharedPinConflict(name)
               : _corruptSharedFile(name, 'SHA-256');
         }
       }
@@ -348,6 +348,16 @@ final class ModelStore implements ModelDownloadManager {
   ) => LlamaModelException(
     'The requested SHA-256 differs from the shared file "$name". Use a digest '
     'that matches this file or choose a different model source.',
+  );
+
+  /// Without a recorded digest, a wrong pin and a corrupt file look the same.
+  static LlamaModelException _unverifiedSharedPinConflict(
+    String name,
+  ) => LlamaModelException(
+    'The requested SHA-256 differs from the shared file "$name", which has no '
+    'recorded digest. Check the requested digest. If it is correct, the file '
+    'is corrupt or outdated: release the model in the other apps that use it, '
+    'then load it again.',
   );
 
   static ModelCacheEntry? _decodeCacheMetadata(Map<String, Object?>? json) {

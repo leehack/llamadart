@@ -323,7 +323,12 @@ void main() {
                 allOf(
                   contains('requested SHA-256 differs from the shared file'),
                   contains('model.gguf'),
-                  isNot(contains('Release the model')),
+                  pinned
+                      ? isNot(contains('release the model'))
+                      : contains(
+                          'If it is correct, the file is corrupt or outdated: '
+                          'release the model in the other apps',
+                        ),
                   isNot(contains(root.path)),
                 ),
               ),
