@@ -51,6 +51,9 @@ export 'src/core/diagnostics/web_setup_report.dart'
         LlamaWebSetupReport,
         LlamaWebAdapterLimits,
         LlamaWebStorageReport,
+        LlamaWebRuntimeReport,
+        LlamaWebDiagnosticIssue,
+        LlamaWebDiagnosticSeverity,
         collectLlamaWebSetupReport;
 
 // Engine & Chat

@@ -847,7 +847,7 @@ class WebGpuLlamaBackend
 
   String _buildBridgeUnavailableMessage(String? loadError) {
     final source = _getGlobalString('__llamadartBridgeAssetSource');
-    final moduleUrl = _getGlobalString('__llamadartBridgeModuleUrl');
+    final moduleUrl = _getGlobalString(webGpuBridgeModuleUrlGlobal);
 
     final locationParts = <String>[];
     if (source != null) {
@@ -909,7 +909,7 @@ class WebGpuLlamaBackend
       _bridgeScriptUrl,
       _bridgeWorkerUrl,
       if (!singleThread) _bridgeWasmUrl,
-      _getGlobalString('__llamadartBridgeModuleUrl'),
+      _getGlobalString(webGpuBridgeModuleUrlGlobal),
       _getGlobalString('__llamadartBridgeAssetSource'),
       _getGlobalString('__llamadartBridgeWorkerUrl'),
       _getGlobalString('__llamadartBridgeCoreModuleUrl$suffix'),
@@ -1446,7 +1446,7 @@ class WebGpuLlamaBackend
     final loweredText = text.toLowerCase();
     if (text.contains('JSPI not supported by current environment')) {
       final source = _getGlobalString('__llamadartBridgeAssetSource');
-      final moduleUrl = _getGlobalString('__llamadartBridgeModuleUrl');
+      final moduleUrl = _getGlobalString(webGpuBridgeModuleUrlGlobal);
 
       final location = <String>[];
       if (source != null) {

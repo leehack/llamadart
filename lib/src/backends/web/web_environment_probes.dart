@@ -5,6 +5,9 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart';
 
+/// Global for the facade module URL recorded by bridge bootstrap.
+const webGpuBridgeModuleUrlGlobal = '__llamadartBridgeModuleUrl';
+
 const _browserProbeTimeout = Duration(seconds: 2);
 const _workerProbeTimeout = Duration(milliseconds: 1500);
 
