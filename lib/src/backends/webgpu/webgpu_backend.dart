@@ -36,6 +36,7 @@ import '../../core/template/resolved_thinking_budget.dart';
 import '../../core/template/tool_call_grammar_utils.dart';
 import '../backend.dart';
 import '../model_params_loras.dart';
+import '../web/web_environment_probes.dart';
 import '../web/webgpu_adapter_probe.dart';
 import 'interop.dart';
 import 'webgpu_caller_source.dart';
@@ -50,11 +51,6 @@ import 'webgpu_url.dart';
 
 @JS('Object.keys')
 external JSArray _objectKeys(JSObject obj);
-
-@JS('WebAssembly.Memory')
-extension type _WasmMemory._(JSObject _) implements JSObject {
-  external _WasmMemory(JSObject descriptor);
-}
 
 /// Optional `createCompletion` options the loaded bridge core applies, as its
 /// `getCompletionCapabilities()` reports them.
@@ -989,27 +985,6 @@ class WebGpuLlamaBackend
     return isolated.isA<JSBoolean>() && !(isolated as JSBoolean).toDart;
   }
 
-  bool _canPostSharedMemory() {
-    // Pthread startup posts a shared WebAssembly.Memory to a worker.
-    MessageChannel? channel;
-    try {
-      final memory = _WasmMemory(
-        JSObject()
-          ..['initial'] = 1.toJS
-          ..['maximum'] = 1.toJS
-          ..['shared'] = true.toJS,
-      );
-      channel = MessageChannel();
-      channel.port1.postMessage(memory);
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      channel?.port1.close();
-      channel?.port2.close();
-    }
-  }
-
   void _warnAboutSingleThreadCore() {
     if (globalContext.has(_singleThreadCoreWarningFlag)) return;
     globalContext[_singleThreadCoreWarningFlag] = true.toJS;
@@ -1912,7 +1887,8 @@ class WebGpuLlamaBackend
               if (!signal.aborted) onProgress(progress);
             },
     );
-    final allowSingleThreadCore = _isNonIsolatedPage && !_canPostSharedMemory();
+    final allowSingleThreadCore =
+        _isNonIsolatedPage && !canPostSharedWasmMemory();
     final explicitSelection = _getGlobalOptionalBool(_singleThreadCoreFlag);
     if (allowSingleThreadCore && explicitSelection == false) {
       throw webGpuCrossOriginIsolationRequired();
