@@ -1082,7 +1082,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'ESRGAN on macOS arm64 CPU and Metal: sd-cli pixel parity, tiling, cancellation, reuse, model replacement, reload and active process exit',
+        'ESRGAN on macOS arm64 CPU and Metal or Linux x64 CPU: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <esrgan.pth>',
     useWhen:

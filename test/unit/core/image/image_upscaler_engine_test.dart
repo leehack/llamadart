@@ -16,9 +16,9 @@ void main() {
   });
   tearDown(() => debugImageUpscalerDriverOverride = null);
 
-  test(
-    'older or incomplete native runtime refuses before file resolution',
-    () async {
+  for (final target in ['macos-arm64', 'linux-x64']) {
+    test('$target refuses an older or incomplete native runtime', () async {
+      driver.target = target;
       driver.supportsV1 = false;
       final caps = await ImageUpscalerEngine.checkRuntime();
       expect(caps.isSupported, isFalse);
@@ -26,22 +26,176 @@ void main() {
       expect(caps.supportsCancellation, isFalse);
       await expectLater(ImageUpscalerEngine.load(model), throwsA(unsupported));
       expect(driver.resolves, 0);
+    });
+  }
+
+  test(
+    'preserves an unavailable runtime reason before resolving weights',
+    () async {
+      driver.target = 'linux-x64';
+      const reason = 'The installed runtime requires the Vulkan loader.';
+      driver.unavailable = LlamaUnsupportedException(reason);
+      final caps = await ImageUpscalerEngine.checkRuntime();
+      expect(caps.isSupported, isFalse);
+      expect(caps.unsupportedReason, reason);
+      await expectLater(
+        ImageUpscalerEngine.load(model),
+        throwsA(
+          unsupported.having((error) => error.message, 'message', reason),
+        ),
+      );
+      expect(driver.resolves, 0);
+      expect(driver.starts, 0);
     },
   );
 
-  test(
-    'admits only macOS arm64 CPU or Metal and enforces explicit GPU',
-    () async {
-      expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'MTL0');
-      expect(
-        (await ImageUpscalerEngine.checkRuntime(
-          device: ComputeDevice.cpu,
-        )).backendName,
-        'cpu',
+  test('macOS arm64 auto prefers Metal and falls back to CPU', () async {
+    expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'MTL0');
+    expect(
+      (await ImageUpscalerEngine.checkRuntime(
+        device: ComputeDevice.gpu,
+      )).backendName,
+      'MTL0',
+    );
+    expect(
+      (await ImageUpscalerEngine.checkRuntime(
+        device: ComputeDevice.cpu,
+      )).backendName,
+      'cpu',
+    );
+    driver.devices = ['CPU', 'Vulkan0'];
+    expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'cpu');
+    for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
+        ),
+        throwsA(unsupported),
       );
-      driver.devices = ['CPU', 'Vulkan0'];
-      expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'cpu');
-      for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
+    }
+    expect(driver.resolves, 0);
+  });
+
+  test('Linux x64 runs ESRGAN on CPU, including auto', () async {
+    driver.target = 'linux-x64';
+    driver.devices = ['CPU', 'Vulkan0', 'MTL0'];
+    expect((await ImageUpscalerEngine.checkRuntime()).maxTileSize, 96);
+    for (final device in [ComputeDevice.auto, ComputeDevice.cpu]) {
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(device: device),
+      );
+      addTearDown(engine.dispose);
+      final caps = await engine.capabilities;
+      expect(caps.backendName, 'cpu');
+      expect(caps.architecture, 'esrgan');
+      expect(caps.maxTileSize, 96);
+      expect(driver.startedBackend, 'cpu');
+      expect(driver.startedTileSize, 96);
+    }
+  });
+
+  test(
+    'Linux x64 rejects a tile larger than its limit before resolution',
+    () async {
+      driver.target = 'linux-x64';
+      for (final tile in [97, 128]) {
+        await expectLater(
+          ImageUpscalerEngine.load(
+            model,
+            params: ImageUpscalerParams(tileSize: tile),
+          ),
+          throwsA(
+            unsupported.having(
+              (error) => error.message,
+              'message',
+              allOf(contains('linux-x64'), contains('96')),
+            ),
+          ),
+        );
+      }
+      expect(driver.resolves, 0);
+      expect(driver.starts, 0);
+    },
+  );
+
+  test('resolves the Linux tile before both memory checks', () async {
+    driver.target = 'linux-x64';
+    final resident =
+        256 * 1024 * 1024 + driver.weightBytes * 3 + 96 * 96 * 32768;
+    driver.bytes = resident - 1;
+    await expectLater(
+      ImageUpscalerEngine.load(model),
+      throwsA(
+        isA<LlamaImageMemoryException>().having(
+          (error) => error.requiredBytes,
+          'requiredBytes',
+          resident,
+        ),
+      ),
+    );
+    driver.bytes = resident;
+    final engine = await ImageUpscalerEngine.load(model);
+    addTearDown(engine.dispose);
+    expect(driver.startedTileSize, 96);
+    expect(
+      () => engine.startUpscale(_request(1, 1)),
+      throwsA(
+        isA<LlamaImageMemoryException>().having(
+          (error) => error.requiredBytes,
+          'requiredBytes',
+          resident + 4 * 4 * 24,
+        ),
+      ),
+    );
+  });
+
+  test('macOS uses 128 by default and passes through explicit tiles', () async {
+    for (final (params, expected) in [
+      (const ImageUpscalerParams(), 128),
+      (const ImageUpscalerParams(tileSize: 16), 16),
+      (const ImageUpscalerParams(tileSize: 128), 128),
+    ]) {
+      final engine = await ImageUpscalerEngine.load(model, params: params);
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).maxTileSize, 128);
+      expect(driver.startedTileSize, expected);
+    }
+  });
+
+  test('Linux x64 refuses explicit GPU and NPU before resolution', () async {
+    driver.target = 'linux-x64';
+    driver.devices = ['CPU', 'Vulkan0'];
+    for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
+      final reason = (await ImageUpscalerEngine.checkRuntime(
+        device: device,
+      )).unsupportedReason;
+      expect(reason, allOf(contains('linux-x64'), contains(device.name)));
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
+        ),
+        throwsA(unsupported),
+      );
+    }
+    expect(driver.resolves, 0);
+  });
+
+  for (final target in [
+    'linux-arm64',
+    'macos-x64',
+    'android-arm64',
+    'ios-arm64',
+    'ios-arm64-sim',
+    'ios-x64-sim',
+    'windows-x64',
+    'web',
+  ]) {
+    test('$target refuses all upscaler devices before resolution', () async {
+      driver.target = target;
+      for (final device in ComputeDevice.values) {
         await expectLater(
           ImageUpscalerEngine.load(
             model,
@@ -50,22 +204,9 @@ void main() {
           throwsA(unsupported),
         );
       }
-      for (final target in [
-        'linux-x64',
-        'macos-x64',
-        'android-arm64',
-        'ios-arm64',
-        'windows-x64',
-      ]) {
-        driver.target = target;
-        await expectLater(
-          ImageUpscalerEngine.load(model),
-          throwsA(unsupported),
-        );
-      }
       expect(driver.resolves, 0);
-    },
-  );
+    });
+  }
 
   test(
     'refuses invalid params, explicit format and direct convolution',
@@ -106,6 +247,7 @@ void main() {
         model,
         params: ImageUpscalerParams(threads: threads),
       );
+      expect(driver.startedThreads, threads);
       await engine.dispose();
     }
     expect(driver.resolves, 3);
@@ -177,6 +319,7 @@ void main() {
       driver.session.complete();
       expect((await task.result).scale, 4);
       expect((await engine.capabilities).scale, 4);
+      expect((await engine.capabilities).maxTileSize, 128);
       expect(
         () => engine.startUpscale(_request(65, 1, repeats: 4)),
         throwsA(isA<LlamaImageGenerationException>()),
@@ -190,9 +333,9 @@ void main() {
     },
   );
 
-  test(
-    'closes the native session when the loaded family is unqualified',
-    () async {
+  for (final target in ['macos-arm64', 'linux-x64']) {
+    test('$target closes the session when it detects MoSR', () async {
+      driver.target = target;
       driver.session.info = (architecture: 'mosr', scale: 4);
       await expectLater(
         ImageUpscalerEngine.load(model),
@@ -201,8 +344,8 @@ void main() {
         ),
       );
       expect(driver.session.disposals, 1);
-    },
-  );
+    });
+  }
 
   test(
     'accounts for a larger replacement weight file before dispatch',
@@ -254,9 +397,17 @@ void main() {
       params: const ImageUpscalerParams(tileSize: 16),
     );
     addTearDown(engine.dispose);
+    final resident =
+        256 * 1024 * 1024 + driver.weightBytes * 3 + 16 * 16 * 32768;
     expect(
       () => engine.startUpscale(_request(256, 256, repeats: 2)),
-      throwsA(isA<LlamaImageMemoryException>()),
+      throwsA(
+        isA<LlamaImageMemoryException>().having(
+          (error) => error.requiredBytes,
+          'requiredBytes',
+          resident + 4096 * 4096 * 24,
+        ),
+      ),
     );
     expect(driver.session.runs, 0);
   });
@@ -343,18 +494,25 @@ final class _Driver implements ImageUpscalerDriver {
 
   @override
   String target = 'macos-arm64';
+  String? startedBackend;
+  int? startedTileSize;
+  int? startedThreads;
+  LlamaUnsupportedException? unavailable;
 
   @override
-  Future<StableDiffusionRuntimeStatus> probe() async =>
-      StableDiffusionRuntimeStatus.available(
-        version: 'test',
-        commit: 'test',
-        supportsUpscalerV1: supportsV1,
-        devices: [
-          for (final name in devices)
-            StableDiffusionDevice(name: name, description: name),
-        ],
-      );
+  Future<StableDiffusionRuntimeStatus> probe() async {
+    final reason = unavailable;
+    if (reason != null) return StableDiffusionRuntimeStatus.unavailable(reason);
+    return StableDiffusionRuntimeStatus.available(
+      version: 'test',
+      commit: 'test',
+      supportsUpscalerV1: supportsV1,
+      devices: [
+        for (final name in devices)
+          StableDiffusionDevice(name: name, description: name),
+      ],
+    );
+  }
 
   @override
   Future<String> resolveFile(
@@ -382,6 +540,9 @@ final class _Driver implements ImageUpscalerDriver {
     ImageUpscalerParams params,
   ) async {
     starts++;
+    startedBackend = backend;
+    startedTileSize = params.tileSize;
+    startedThreads = params.threads;
     return session;
   }
 }

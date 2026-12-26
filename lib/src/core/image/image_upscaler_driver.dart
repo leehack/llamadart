@@ -36,7 +36,7 @@ abstract interface class ImageUpscalerDriver {
   /// Returns the host or Metal budget.
   ImageUpscalerMemoryBudget? budget({required bool metal});
 
-  /// Creates a session with the selected device.
+  /// Creates a session with the selected device and an explicit tile size.
   Future<ImageUpscalerSession> start(
     String path,
     String backend,
@@ -67,7 +67,7 @@ void requireEsrganUpscaler(ImageUpscalerInfo info) {
   if (info.architecture != 'esrgan' || info.scale <= 0) {
     final family = info.architecture.isEmpty ? 'unknown' : info.architecture;
     throw LlamaUnsupportedException(
-      'Image upscaling on macOS arm64 requires ESRGAN with a known scale '
+      'Image upscaling requires ESRGAN with a known scale '
       '(detected ${family == 'esrgan' && info.scale <= 0 ? 'unknown scale' : family}).',
     );
   }
