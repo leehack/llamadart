@@ -4549,7 +4549,7 @@ dev_dependencies:
     );
 
     test(
-      'image editing requires a checkpoint and selects the maintained CPU and Metal suite',
+      'image editing requires a checkpoint and forwards the selected backend',
       () async {
         const args = ['--scenario', 'image-editing', '--dry-run'];
         final missing = await runLocalE2e(
@@ -4561,7 +4561,7 @@ dev_dependencies:
         expect(missing.exitCode, 64);
         expect(missing.stderr, contains('--model-path <sd15-or-sd-turbo>'));
         final ready = await runLocalE2e(
-          [...args, '--model-path', '/model.gguf'],
+          [...args, '--model-path', '/model.gguf', '--backend', 'cpu'],
           projectRoot: '/repo',
           environment: {'LLAMADART_IMAGE_EDITING_CLI': '/reference/sd-cli'},
           displayShell: LocalE2eDisplayShell.posix,
@@ -4577,6 +4577,7 @@ dev_dependencies:
           contains('LLAMADART_IMAGE_EDITING_CLI=/reference/sd-cli'),
         );
         expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
+        expect(ready.stdout, contains('LLAMADART_IMAGE_EDITING_BACKEND=cpu'));
       },
     );
 

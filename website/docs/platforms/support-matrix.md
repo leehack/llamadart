@@ -91,7 +91,8 @@ file can replace an absent canonical component on v0.5.0-4 or later. Older
 runtimes refuse directories that require that fallback.
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
-Metal. SD 1.5 and SD-Turbo were measured on macOS arm64.
+Metal and on Linux x64 CPU. SD 1.5 and SD-Turbo were measured on
+macOS arm64 and Linux x64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
 stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors
