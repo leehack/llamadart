@@ -43,6 +43,8 @@ const _shardSelection = 'Select shard test files';
 const _nodeWarmup = 'Load Node for tooling fixtures';
 const _modelDirectoryEnv = 'LLAMADART_TEST_MODELS_DIR';
 const _trackedMarkdown = "git ls-files -z -- '*.md' ':(exclude)test/**'";
+const _deleteMarkdown = 'Delete tracked Markdown outside test';
+const _deletedMarkdownRun = 'Run Markdown-free suites with deleted Markdown';
 const _freeSuiteSteps = <String, String>{
   'Overwrite tracked Markdown outside test':
       '$_trackedMarkdown | while IFS= read -r -d \'\' path; do\n'
@@ -52,9 +54,8 @@ const _freeSuiteSteps = <String, String>{
       r'"$path"'
       '\ndone\n',
   'Run Markdown-free suites with overwritten Markdown': _freeSuitesCommand,
-  'Delete tracked Markdown outside test':
-      '$_trackedMarkdown | xargs -0 -r rm --',
-  'Run Markdown-free suites with deleted Markdown': _freeSuitesCommand,
+  _deleteMarkdown: '$_trackedMarkdown | xargs -0 -r rm --',
+  _deletedMarkdownRun: _freeSuitesCommand,
 };
 
 void expectMarkdownFreeJob(Map job, Map linuxVm) {
@@ -132,8 +133,13 @@ void expectMarkdownFreeJob(Map job, Map linuxVm) {
   for (final step in passes) {
     final name = step['name'];
     expect(step.containsKey('if'), isFalse, reason: '$name');
-    expect(step['run'], _freeSuiteSteps[name], reason: '$name');
-    if (step['run'] == _freeSuitesCommand) {
+    if (name == _deletedMarkdownRun) {
+      expect(step['run'], endsWith('\n$_freeSuitesCommand\n'), reason: '$name');
+      expect(step['shell'], 'bash', reason: '$name');
+    } else {
+      expect(step['run'], _freeSuiteSteps[name], reason: '$name');
+    }
+    if (_freeSuiteSteps[name] == _freeSuitesCommand) {
       expect(step['env'], {
         _modelDirectoryEnv: r'${{ github.workspace }}/.dart_tool/test_models',
       }, reason: '$name');
@@ -407,6 +413,71 @@ void main() {
       jobs['test-linux-vm'] as Map,
     );
   });
+
+  test(
+    'the deletion pass hides Markdown blobs and preserves Git fixture reads',
+    () {
+      final workflow =
+          loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+      final steps = (workflow['jobs']['markdown-free-tests']['steps'] as List)
+          .cast<Map>();
+      String run(String name) =>
+          steps.singleWhere((step) => step['name'] == name)['run'] as String;
+
+      final checkout = _tree();
+      final temp = _tree();
+      final probe = run(_deletedMarkdownRun).replaceFirst(
+        _freeSuitesCommand,
+        r'''
+test ! -e README.md
+if git show HEAD:README.md || git cat-file -e "$readme_blob"; then
+  echo 'Deleted Markdown remains readable from Git' >&2
+  exit 1
+fi
+test "$(git show HEAD:test/nested/fixture.md)" = fixture
+test "$(git show HEAD:code.txt)" = code
+''',
+      );
+      final result = Process.runSync(
+        'bash',
+        [
+          '-eo',
+          'pipefail',
+          '-c',
+          r'''
+git init --quiet
+git fast-import --quiet <<'EOF'
+commit refs/heads/input
+committer Fixture <fixture@example.invalid> 0 +0000
+data 0
+M 100644 inline README.md
+data 4
+docs
+M 100644 inline test/nested/fixture.md
+data 7
+fixture
+M 100644 inline code.txt
+data 4
+code
+EOF
+git reset --hard --quiet refs/heads/input
+readme_blob=$(git rev-parse HEAD:README.md)
+'''
+              '\n${run(_deleteMarkdown)}\n$probe',
+        ],
+        workingDirectory: checkout.root.path,
+        environment: {'RUNNER_TEMP': temp.root.path},
+      );
+      expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
+      final original = Process.runSync('git', [
+        'show',
+        'HEAD:README.md',
+      ], workingDirectory: checkout.root.path);
+      expect(original.exitCode, 0, reason: '${original.stderr}');
+      expect(original.stdout, 'docs');
+    },
+    skip: Platform.isWindows ? 'The CI control uses Linux Bash.' : false,
+  );
 
   const templateConsumers = {
     'markdown-free-tests': 'Overwrite tracked Markdown outside test',
