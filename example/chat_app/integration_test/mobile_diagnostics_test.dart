@@ -58,21 +58,29 @@ void main() {
         isNot(contains('available')),
       );
       data['setup_report'] = report.toJson();
+      await _writeEvidence(binding, data);
     }
 
     data['cpu_load'] = modelAsset.isEmpty
         ? 'not_run'
         : await _loadCpuModel(modelAsset);
-    final output = jsonEncode(data);
-    binding.reportData = data;
-    debugPrintSynchronously('LLAMADART_MOBILE_SETUP $output');
-    final base = Platform.isAndroid
-        ? (await getExternalStorageDirectory())!
-        : await getApplicationDocumentsDirectory();
-    final directory = Directory('${base.path}/validation/runs/mobile-setup');
-    await directory.create(recursive: true);
-    await File('${directory.path}/mobile-setup.json').writeAsString(output);
+    await _writeEvidence(binding, data);
   });
+}
+
+Future<void> _writeEvidence(
+  IntegrationTestWidgetsFlutterBinding binding,
+  Map<String, Object?> data,
+) async {
+  final output = jsonEncode(data);
+  binding.reportData = data;
+  debugPrintSynchronously('LLAMADART_MOBILE_SETUP $output');
+  final base = Platform.isAndroid
+      ? (await getExternalStorageDirectory())!
+      : await getApplicationDocumentsDirectory();
+  final directory = Directory('${base.path}/validation/runs/mobile-setup');
+  await directory.create(recursive: true);
+  await File('${directory.path}/mobile-setup.json').writeAsString(output);
 }
 
 Future<Map<String, Object?>> _loadCpuModel(String asset) async {
@@ -96,11 +104,16 @@ Future<Map<String, Object?>> _loadCpuModel(String asset) async {
     );
     final backend = (await engine.getBackendName()).toLowerCase();
     final gpuLayers = await engine.getResolvedGpuLayers();
-    final tokens = await engine.tokenize('Mobile setup parity');
+    final state = await engine.stateIdentity();
     expect(backend, 'cpu');
     expect(gpuLayers, 0);
-    expect(tokens, isNotEmpty);
-    return {'backend': backend, 'gpu_layers': gpuLayers, 'tokens': tokens};
+    expect(state.contextSize, greaterThan(0));
+    return {
+      'backend': backend,
+      'gpu_layers': gpuLayers,
+      'context_size': state.contextSize,
+      'context_configuration': state.contextConfigDigest,
+    };
   } finally {
     await engine.dispose();
     await directory.delete(recursive: true);
