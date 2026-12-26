@@ -1583,7 +1583,7 @@ void main() {
   );
 
   test(
-    'restart releases interrupted projector entries and later resumes the partial',
+    'deleting a model after restart also removes its interrupted projector',
     () async {
       final model = sharedPair();
       enableSharedCatalog(model);
@@ -1633,6 +1633,17 @@ void main() {
       final state = await service.getModelCacheState(model);
       expect(state.model.sharedPath, text.model.filePath);
       expect(state.hasPartialAssets, isTrue);
+      final payloadRoot = Directory(p.join(store.directory, 'files'));
+      final partialBeforeDelete =
+          (await payloadRoot.list(recursive: true).toList())
+              .whereType<File>()
+              .singleWhere(
+                (file) => p.basename(file.path) == 'mmproj.gguf.part',
+              );
+      expect(
+        await partialBeforeDelete.length(),
+        inInclusiveRange(1, mmprojDataSize ~/ 2),
+      );
 
       await service.deleteModel(tempDir.path, model);
 
@@ -1648,12 +1659,9 @@ void main() {
                 p.basename(file.path).endsWith('.gguf') ||
                 p.basename(file.path).endsWith('.part'),
           );
-      expect(payloads, hasLength(1));
-      expect(p.basename(payloads.single.path), 'mmproj.gguf.part');
-      final partialLength = await payloads.single.length();
-      expect(partialLength, inInclusiveRange(1, mmprojDataSize ~/ 2));
+      expect(payloads, isEmpty);
       expect(await download(model), isNull);
-      expect(projectorRangeHeaders, [null, 'bytes=$partialLength-']);
+      expect(projectorRangeHeaders, [null, null]);
       final completed = (await store.entries()).single;
       expect(
         await File(completed.projector!.filePath).readAsBytes(),
