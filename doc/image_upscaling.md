@@ -93,10 +93,13 @@ The macOS default runs both backends sequentially and saves RGB PNGs and
 JSON receipts under `build/image-upscaling`. The single-device selections
 `--backend cpu` and `--backend metal` omit the cross-device comparison.
 
-On real Linux x64 hardware use the published Linux x64 CPU archive from
-v0.5.0-4. Build the CLI from the corresponding owner and upstream commits
-listed in the Linux measurements. Use `ldd` to verify the CLI resolves
-the published `libstable-diffusion.so`. Set
+On real Linux x64 hardware use the published
+`stable-diffusion-native-runtime-linux-x64-v0.5.0-4.tar.gz` CPU archive or
+the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-4.tar.gz`
+archive with the Vulkan loader installed. Build the CLI from the
+corresponding owner and upstream commits listed in the Linux measurements.
+Use `ldd` to verify the CLI resolves the same published
+`libstable-diffusion.so` as Dart. To select the CPU archive, set
 `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` in `example/basic_app/pubspec.yaml` to select
 the CPU archive for Dart. The default Linux scenario runs only CPU and
@@ -112,7 +115,7 @@ timing for that checkpoint.
 | 64×64 untiled and 160×120 tiled input, 4× ESRGAN | RGB bytes match same-device CLI output exactly |
 | Metal against CPU | RGB mean absolute error ≤ 1.0 |
 | Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
-| Largest supported tile, 6-block checkpoint, one thread | Cold and warm untiled runs each under 10 seconds |
+| Largest supported tile, 6-block checkpoint, one thread | First and subsequent untiled runs each under 10 seconds |
 | 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS and 0/4 through 4/4 at 96 pixels on Linux |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
@@ -120,6 +123,9 @@ timing for that checkpoint.
 | Active process exit | Exit code 0 in under 15 seconds from the active-tile marker, no ggml assertion |
 
 ## Measurements
+
+Cold denotes the first upscale after engine load. The runs used the
+normal OS disk cache.
 
 Measured on an Apple M4 Max running macOS 27.2.1 using the published
 macOS arm64 archive downloaded by the hook. The archive SHA-256 was
@@ -215,6 +221,31 @@ code 0 from the active-tile probe. The 6-block run with all engine
 defaults used CPU, followed the same tile plan and produced the same
 RGB bytes. Reload, replaced-model refusal and corrupt-payload handling
 use the earlier Linux evidence.
+
+The slower of the two 6-block runs with the CPU archive took 4.311 s on
+the Xeon Platinum 8581C. At the same workload, a core more than about
+2.3 times slower could exceed 10 s. Set a smaller `tileSize` to reduce
+work per tile on slower CPUs.
+
+### Linux x64 CPU with the default Vulkan archive
+
+On another Ubuntu 24.04 C4 VM with an Intel Xeon Platinum 8581C, the
+default v0.5.0-4 Vulkan archive returned the typed missing-loader refusal
+for both `auto` and `cpu` before `libvulkan1` was installed. With the loader
+and Mesa's lavapipe ICD configured, both requests selected CPU. The
+runtime reported only the CPU device. Hardware GPUs were untested.
+
+Dart and the reference `sd-cli` loaded the same published
+`libstable-diffusion.so` with SHA-256
+`fd1378659cd7fc057723c08fc7a3ee67e863ccf7c00042a540a02b6350fc1471`.
+The 6-block 96×96 one-thread runs took 3.868 s and 4.109 s. The untiled
+and tiled outputs matched the CPU CLI exactly. The largest seam ratio
+was 1.13676× and progress reported 0/4 through 4/4. Cancellation, reuse,
+reload, swapped-model refusal, corrupt-payload refusal and disposal
+passed. Active C exit returned code 0 in 0.027 s during a 96-pixel tile
+on one thread. This run used `7744273b842f4215cc04bb85bbb7757c1d154d71`
+plus the Linux lifecycle scenario coverage, tree
+`afc29beb4eb4563837c066c891c1d208b30dc424`.
 
 ### Cancellation latency
 

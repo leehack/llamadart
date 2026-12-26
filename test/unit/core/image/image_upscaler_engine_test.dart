@@ -29,6 +29,26 @@ void main() {
     });
   }
 
+  test(
+    'preserves an unavailable runtime reason before resolving weights',
+    () async {
+      driver.target = 'linux-x64';
+      const reason = 'The installed runtime requires the Vulkan loader.';
+      driver.unavailable = LlamaUnsupportedException(reason);
+      final caps = await ImageUpscalerEngine.checkRuntime();
+      expect(caps.isSupported, isFalse);
+      expect(caps.unsupportedReason, reason);
+      await expectLater(
+        ImageUpscalerEngine.load(model),
+        throwsA(
+          unsupported.having((error) => error.message, 'message', reason),
+        ),
+      );
+      expect(driver.resolves, 0);
+      expect(driver.starts, 0);
+    },
+  );
+
   test('macOS arm64 auto prefers Metal and falls back to CPU', () async {
     expect((await ImageUpscalerEngine.checkRuntime()).backendName, 'MTL0');
     expect(
@@ -227,6 +247,7 @@ void main() {
         model,
         params: ImageUpscalerParams(threads: threads),
       );
+      expect(driver.startedThreads, threads);
       await engine.dispose();
     }
     expect(driver.resolves, 3);
@@ -376,9 +397,17 @@ void main() {
       params: const ImageUpscalerParams(tileSize: 16),
     );
     addTearDown(engine.dispose);
+    final resident =
+        256 * 1024 * 1024 + driver.weightBytes * 3 + 16 * 16 * 32768;
     expect(
       () => engine.startUpscale(_request(256, 256, repeats: 2)),
-      throwsA(isA<LlamaImageMemoryException>()),
+      throwsA(
+        isA<LlamaImageMemoryException>().having(
+          (error) => error.requiredBytes,
+          'requiredBytes',
+          resident + 4096 * 4096 * 24,
+        ),
+      ),
     );
     expect(driver.session.runs, 0);
   });
@@ -467,18 +496,23 @@ final class _Driver implements ImageUpscalerDriver {
   String target = 'macos-arm64';
   String? startedBackend;
   int? startedTileSize;
+  int? startedThreads;
+  LlamaUnsupportedException? unavailable;
 
   @override
-  Future<StableDiffusionRuntimeStatus> probe() async =>
-      StableDiffusionRuntimeStatus.available(
-        version: 'test',
-        commit: 'test',
-        supportsUpscalerV1: supportsV1,
-        devices: [
-          for (final name in devices)
-            StableDiffusionDevice(name: name, description: name),
-        ],
-      );
+  Future<StableDiffusionRuntimeStatus> probe() async {
+    final reason = unavailable;
+    if (reason != null) return StableDiffusionRuntimeStatus.unavailable(reason);
+    return StableDiffusionRuntimeStatus.available(
+      version: 'test',
+      commit: 'test',
+      supportsUpscalerV1: supportsV1,
+      devices: [
+        for (final name in devices)
+          StableDiffusionDevice(name: name, description: name),
+      ],
+    );
+  }
 
   @override
   Future<String> resolveFile(
@@ -508,6 +542,7 @@ final class _Driver implements ImageUpscalerDriver {
     starts++;
     startedBackend = backend;
     startedTileSize = params.tileSize;
+    startedThreads = params.threads;
     return session;
   }
 }

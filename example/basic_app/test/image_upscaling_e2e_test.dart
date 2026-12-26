@@ -49,24 +49,22 @@ void main() {
           isNotNull,
           reason: 'Set LLAMADART_UPSCALE_CLI to the matching sd-cli.',
         );
-        if (Platform.isMacOS) {
-          expect(
-            mosr,
-            isNotNull,
-            reason: 'Set LLAMADART_UPSCALE_MOSR to the synthetic MoSR fixture.',
-          );
-          expect(
-            truncated,
-            isNotNull,
-            reason:
-                'Set LLAMADART_UPSCALE_TRUNCATED to the corrupt-payload fixture.',
-          );
-          expect(
-            crcError,
-            isNotNull,
-            reason: 'Set LLAMADART_UPSCALE_CRC_ERROR to the CRC-error fixture.',
-          );
-        }
+        expect(
+          mosr,
+          isNotNull,
+          reason: 'Set LLAMADART_UPSCALE_MOSR to the synthetic MoSR fixture.',
+        );
+        expect(
+          truncated,
+          isNotNull,
+          reason:
+              'Set LLAMADART_UPSCALE_TRUNCATED to the corrupt-payload fixture.',
+        );
+        expect(
+          crcError,
+          isNotNull,
+          reason: 'Set LLAMADART_UPSCALE_CRC_ERROR to the CRC-error fixture.',
+        );
         final dir = Directory('${output.path}/$backend')
           ..createSync(recursive: true);
         final device = backend == 'cpu' ? ComputeDevice.cpu : ComputeDevice.gpu;
@@ -98,6 +96,12 @@ void main() {
         final nativeBackend = runtime.backendName!;
         if (backend == 'metal') {
           expect(nativeBackend.toLowerCase(), startsWith('mtl'));
+        } else {
+          expect(nativeBackend, 'cpu');
+        }
+        if (Platform.isLinux) {
+          final auto = await ImageUpscalerEngine.checkRuntime();
+          expect(auto.backendName, 'cpu', reason: auto.unsupportedReason);
         }
 
         final untiled = await load(model, null, threads: 1);
@@ -196,86 +200,82 @@ void main() {
         expect((await tiledEngine.capabilities).isSupported, isFalse);
         expect(sd.sd_dart_exit_tracked_count(), initialTracked);
 
-        if (Platform.isMacOS) {
-          final mutable = File('${dir.path}/mutable.safetensors');
-          // Replace the source atomically after a successful call so the next
-          // run selects the replacement model through its header.
-          final mutablePth = File('${dir.path}/mutable.pth');
-          await File(model).copy(mutablePth.path);
-          final reload = await load(mutablePth.path, tileSize);
-          final request = ImageUpscaleRequest(image: checker);
-          expect(
-            (await reload.upscale(request)).image.pixels,
-            orderedEquals(tiled.pixels),
-          );
-          await File(mosr!).copy(mutable.path);
-          await mutable.rename(mutablePth.path);
+        final mutable = File('${dir.path}/mutable.safetensors');
+        // Replace the source atomically after a successful call so the next
+        // run selects the replacement model through its header.
+        final mutablePth = File('${dir.path}/mutable.pth');
+        await File(model).copy(mutablePth.path);
+        final reload = await load(mutablePth.path, tileSize);
+        final request = ImageUpscaleRequest(image: checker);
+        expect(
+          (await reload.upscale(request)).image.pixels,
+          orderedEquals(tiled.pixels),
+        );
+        await File(mosr!).copy(mutable.path);
+        await mutable.rename(mutablePth.path);
+        await expectLater(
+          reload.upscale(request),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'family',
+              contains('mosr'),
+            ),
+          ),
+        );
+        await reload.dispose();
+        final broken = await load(crcError!, 64);
+        await expectLater(
+          broken.upscale(ImageUpscaleRequest(image: upscaleInput(16, 16))),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+        await broken.dispose();
+
+        final fixtureDir = File(mosr).parent.path;
+        Future<void> tryTruncated(String path) async {
+          final engine = await load(path, 64);
+          try {
+            await engine.upscale(
+              ImageUpscaleRequest(image: upscaleInput(16, 16)),
+            );
+          } finally {
+            await engine.dispose();
+          }
+        }
+
+        for (final fixture in [
+          truncated!,
+          '$fixtureDir/truncated.safetensors',
+        ]) {
           await expectLater(
-            reload.upscale(request),
+            tryTruncated(fixture),
             throwsA(
-              isA<LlamaUnsupportedException>().having(
-                (error) => error.message,
-                'family',
-                contains('mosr'),
-              ),
+              anyOf(isA<LlamaModelException>(), isA<LlamaInferenceException>()),
             ),
           );
-          await reload.dispose();
-          final broken = await load(crcError!, 64);
-          await expectLater(
-            broken.upscale(ImageUpscaleRequest(image: upscaleInput(16, 16))),
-            throwsA(isA<LlamaInferenceException>()),
-          );
-          await broken.dispose();
-
-          final fixtureDir = File(mosr).parent.path;
-          Future<void> tryTruncated(String path) async {
-            final engine = await load(path, 64);
-            try {
-              await engine.upscale(
-                ImageUpscaleRequest(image: upscaleInput(16, 16)),
-              );
-            } finally {
-              await engine.dispose();
-            }
-          }
-
-          for (final fixture in [
-            truncated!,
-            '$fixtureDir/truncated.safetensors',
-          ]) {
-            await expectLater(
-              tryTruncated(fixture),
-              throwsA(
-                anyOf(
-                  isA<LlamaModelException>(),
-                  isA<LlamaInferenceException>(),
-                ),
-              ),
-            );
-          }
-
-          final junk = File('${dir.path}/invalid.pth')
-            ..writeAsStringSync('invalid weights');
-          for (final (path, type) in [
-            (junk.path, isA<LlamaModelException>()),
-            ('$fixtureDir/diffusion.safetensors', isA<LlamaModelException>()),
-            ('$fixtureDir/mosr-gps.safetensors', isA<LlamaModelException>()),
-            (mosr, isA<LlamaUnsupportedException>()),
-          ]) {
-            await expectLater(
-              ImageUpscalerEngine.load(
-                ImageUpscalerModel(ModelSource.path(path)),
-                params: ImageUpscalerParams(device: device, tileSize: 64),
-              ),
-              throwsA(type),
-            );
-          }
-          expect(sd.sd_dart_exit_tracked_count(), initialTracked);
         }
+
+        final junk = File('${dir.path}/invalid.pth')
+          ..writeAsStringSync('invalid weights');
+        for (final (path, type) in [
+          (junk.path, isA<LlamaModelException>()),
+          ('$fixtureDir/diffusion.safetensors', isA<LlamaModelException>()),
+          ('$fixtureDir/mosr-gps.safetensors', isA<LlamaModelException>()),
+          (mosr, isA<LlamaUnsupportedException>()),
+        ]) {
+          await expectLater(
+            ImageUpscalerEngine.load(
+              ImageUpscalerModel(ModelSource.path(path)),
+              params: ImageUpscalerParams(device: device, tileSize: 64),
+            ),
+            throwsA(type),
+          );
+        }
+        expect(sd.sd_dart_exit_tracked_count(), initialTracked);
 
         final stats = {
           'backend': nativeBackend,
+          'devices': runtime.deviceNames,
           'tileLimit': limit,
           'tiledTileSize': tileSize,
           'maxTileSingleThreadMs': timings,
@@ -285,9 +285,9 @@ void main() {
           'progress': progress.map((p) => [p.$1, p.$2]).toList(),
           'cancelled': true,
           'reused': true,
-          if (Platform.isMacOS) 'reloaded': true,
-          if (Platform.isMacOS) 'swappedFamilyRefused': true,
-          if (Platform.isMacOS) 'lazyPayloadFailure': true,
+          'reloaded': true,
+          'swappedFamilyRefused': true,
+          'lazyPayloadFailure': true,
           'outputs': [
             untiledResult.width,
             untiledResult.height,

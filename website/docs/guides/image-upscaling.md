@@ -13,7 +13,8 @@ Call `ImageUpscalerEngine.checkRuntime(device: ...)` to check support before
 resolving weights. On macOS arm64, `ComputeDevice.auto` selects Metal when
 available and CPU otherwise. On Linux x64, `auto` selects CPU even when a
 GPU is present. An explicit `ComputeDevice.gpu` requires macOS arm64 and Metal.
-On Linux without the Vulkan loader, set
+The default Linux x64 bundle requires the Vulkan loader even for CPU requests.
+On Linux without the loader, set
 `hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` to `[cpu]`
 in the app's pubspec to bundle the CPU runtime.
 
@@ -58,6 +59,11 @@ Read `maxTileSize` from the capabilities before setting an explicit value
 between 16 and the host maximum. An explicit value above the host maximum
 throws `LlamaUnsupportedException` within the API's 16–128 range. Threads are
 1–4096, or zero to use the runtime default.
+
+The slower 96-pixel, one-thread run with the 6-block checkpoint and CPU
+archive took 4.311 s on an Intel Xeon Platinum 8581C. A core more than
+about 2.3 times slower could exceed 10 s. Use a smaller tile on slower
+CPUs to reduce the work per tile.
 
 Use `startUpscale` for a cancellable task with a single-subscription
 `events` stream and a `done` future. Tiled passes emit tile counts from zero
