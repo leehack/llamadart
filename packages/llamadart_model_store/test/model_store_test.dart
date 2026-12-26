@@ -2030,13 +2030,125 @@ void main() {
           }
         }
         expect(part, isNotNull);
+        final sidecar = File('${part!.path}.json');
+        final json = jsonDecode(await sidecar.readAsString()) as Map;
+        expect(json, contains('etag'));
+        expect(json, isNot(contains('cache_key')));
+        expect(json, isNot(contains('file_name')));
         await (await open('app.b')).clear();
-        expect(await part!.exists(), isTrue);
+        expect(await part.exists(), isTrue);
         gate.complete();
         final entry = await active;
         expect(await File(entry.filePath).length(), streamed.length);
         expect(server.requests[route], 1);
       });
+
+      for (final operation in ['release', 'remove', 'clear']) {
+        for (final foreign in [false, true]) {
+          test(
+            '$operation reclaims stale metadata ${foreign ? 'beside a partial and a foreign file' : 'alone'}',
+            () async {
+              final store = await open('app.a');
+              final model = single('/model.gguf');
+              final entry = await store.ensure(model);
+              await File(entry.model.filePath).delete();
+              final directory = fileDirectory(model.source);
+              if (foreign) {
+                await seedPartial(model.source);
+                await File(
+                  p.join(directory.path, '.DS_Store'),
+                ).writeAsString('finder metadata');
+              }
+
+              switch (operation) {
+                case 'release':
+                  await store.release(entry.id);
+                case 'remove':
+                  await store.remove(entry.model.cacheKey);
+                case 'clear':
+                  await store.clear();
+              }
+
+              expect(await directory.exists(), isFalse);
+            },
+          );
+        }
+      }
+
+      test('clear discovers stale metadata with no store entry', () async {
+        final store = await open('app.a');
+        final source = single('/model.gguf').source;
+        final entry = await DefaultModelDownloadManager(
+          defaultCacheDirectory: p.join(store.directory, 'files'),
+        ).ensureModel(source);
+        await File(entry.filePath).delete();
+
+        await store.clear();
+
+        expect(await fileDirectory(source).exists(), isFalse);
+      });
+
+      test(
+        'remove deletes a completed sibling while an active partial stays',
+        () async {
+          const route = '/model.gguf';
+          final store = await open('app.a');
+          ModelSource source(String name) => ModelSource.huggingFace(
+            repoId: 'fixtures/models',
+            filePath: 'model.gguf',
+            fileName: name,
+          ).withResolvedUri(server.url(route));
+          final busy = source('model.gguf');
+          final sibling = source('other.gguf');
+          expect(sibling.cacheKey, busy.cacheKey);
+          final completed = await store.ensureModel(sibling);
+          final gate = holdBody(route);
+          final active = store.ensureModel(busy);
+          addTearDown(() async {
+            if (!gate.isCompleted) gate.complete();
+            await active;
+          });
+          final partial = await waitForPartial(busy);
+
+          await expectLater(
+            store.remove(busy.cacheKey),
+            throwsA(
+              isA<ModelCacheEntryInUseException>().having(
+                (error) => error.entryDirectories.map(p.normalize),
+                'entryDirectories',
+                [p.normalize(partial.parent.path)],
+              ),
+            ),
+          );
+          expect(await File(completed.filePath).exists(), isFalse);
+          expect(await partial.exists(), isTrue);
+
+          gate.complete();
+          expect(await File((await active).filePath).length(), streamed.length);
+        },
+      );
+
+      test(
+        'prune ignores transient directories when retaining entry records',
+        () async {
+          final store = await open('app.a');
+          final model = single('/model.gguf');
+          server.shortBodies['/model.gguf'] = 1024;
+          await expectLater(
+            store.ensure(model, options: ModelLoadOptions(maxRetries: 0)),
+            throwsA(isA<LlamaModelException>()),
+          );
+          final directory = fileDirectory(model.source);
+          final transient = await directory.rename(
+            '${directory.path}-nocache-123',
+          );
+          expect(await recordDirectory(model).exists(), isTrue);
+
+          expect(await store.prune(), isEmpty);
+          expect(await recordDirectory(model).exists(), isFalse);
+          expect(await transient.exists(), isTrue);
+        },
+      );
 
       test('a referenced retry survives all prune modes and resumes', () async {
         const route = '/model.gguf';

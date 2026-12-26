@@ -105,7 +105,9 @@ when it cannot be created, written or locked.
   budget alone keeps resumable partials whose completed file is missing.
 - Cleanup keeps partials with no recorded cache key, including during
   `clear`. Retry the download to upgrade or complete it, or delete the
-  partial by hand while no app sharing the store is running.
+  partial by hand while no app sharing the store is running. Cleanup also
+  keeps a partial beside an unrelated file when the directory has no
+  completed-entry metadata.
 - `ensureModel` records a single-file entry, so an engine using the store as
   its download manager is protected the same way. Local files and `noCache`
   downloads pass through without a reference.

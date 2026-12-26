@@ -102,7 +102,8 @@ be created, written or locked, so an app can fall back to its own cache.
   partials whose completed file is missing. Cleanup keeps partials without
   a recorded cache key, including during `clear`. Retry the download to
   upgrade or complete it, or delete the partial by hand when no app sharing
-  the store is running.
+  the store is running. Cleanup also keeps a partial beside an unrelated
+  file when the directory has no completed-entry metadata.
 - **Refused deletes.** A file the OS refuses to delete for good, such as one
   in a read-only directory, stays intact and reusable. `release`, `remove`
   and `clear` delete everything else and then throw that

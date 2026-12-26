@@ -660,7 +660,9 @@ final class ModelStore implements ModelDownloadManager {
     }
   }
 
-  Future<_PartialInventory> _readPartialInventory() async {
+  Future<_PartialInventory> _readPartialInventory({
+    bool includeStaleMetadata = false,
+  }) async {
     final inventory = _PartialInventory();
     final root = Directory(_files.defaultCacheDirectory);
     await for (final directory in root.list(followLinks: false)) {
@@ -676,7 +678,8 @@ final class ModelStore implements ModelDownloadManager {
         for (final file in files) {
           final sidecar = file.path.endsWith('.part.json');
           if (!sidecar &&
-              !(hasPart && p.basename(file.path) == 'metadata.json')) {
+              !((hasPart || includeStaleMetadata) &&
+                  p.basename(file.path) == 'metadata.json')) {
             continue;
           }
           if (await FileSystemEntity.type(file.path, followLinks: false) !=
@@ -876,7 +879,9 @@ final class ModelStore implements ModelDownloadManager {
         requested.any(referenced.contains) ||
         (requested.isNotEmpty && protectsUnknownFiles)) {
       try {
-        partials = await _readPartialInventory();
+        partials = await _readPartialInventory(
+          includeStaleMetadata: clearOrphans,
+        );
         if (clearOrphans) {
           requested.addAll(partials.paths.keys);
         }
@@ -900,16 +905,19 @@ final class ModelStore implements ModelDownloadManager {
         denied ??= (error, stackTrace);
       }
     }
+    final removals = <Future<void> Function(String)>[
+      _files.removePartialDownload,
+      _files.remove,
+    ];
     for (final cacheKey in unreferenced.difference(referenced)) {
-      try {
-        await _files.removePartialDownload(cacheKey);
-        if (await _files.get(cacheKey) != null) {
-          await _files.remove(cacheKey);
+      for (final remove in removals) {
+        try {
+          await remove(cacheKey);
+        } on ModelCacheEntryInUseException catch (error) {
+          kept.addAll(error.entryDirectories);
+        } on FileSystemException catch (error, stackTrace) {
+          denied ??= (error, stackTrace);
         }
-      } on ModelCacheEntryInUseException catch (error) {
-        kept.addAll(error.entryDirectories);
-      } on FileSystemException catch (error, stackTrace) {
-        denied ??= (error, stackTrace);
       }
     }
     if (denied != null) {
