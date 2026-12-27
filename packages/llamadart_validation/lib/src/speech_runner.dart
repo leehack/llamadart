@@ -207,6 +207,7 @@ class PublicSpeechValidationAdapter
     this.audioSeconds,
     this.audioPath,
     this.reference,
+    this.threads,
     this.text = 'Hello from llamadart. The answer is forty two.',
     LlamaEngine Function()? createEngine,
     Stopwatch Function() newStopwatch = Stopwatch.new,
@@ -221,6 +222,7 @@ class PublicSpeechValidationAdapter
   final double? audioSeconds;
   final String? audioPath;
   final String? reference;
+  final int? threads;
   final String text;
   final Future<void> Function(Uint8List) saveAudio;
   final LlamaEngine Function() _createEngine;
@@ -262,7 +264,7 @@ class PublicSpeechValidationAdapter
 
   Future<void> _loadInto(LlamaEngine engine, {int contextSize = 4096}) async {
     await LlamaLogging.configure(level: LlamaLogLevel.info);
-    final threads = pack == 'stt' || pack == 'tts' ? 0 : 2;
+    final threadCount = threads ?? (pack == 'stt' || pack == 'tts' ? 0 : 2);
     await engine.setModel(
       LlamaModel(
         ModelSource.path(model),
@@ -272,8 +274,8 @@ class PublicSpeechValidationAdapter
         contextSize: contextSize,
         preferredBackend: backend,
         gpuLayers: backend == GpuBackend.cpu ? 0 : 99,
-        numberOfThreads: threads,
-        numberOfThreadsBatch: threads,
+        numberOfThreads: threadCount,
+        numberOfThreadsBatch: threadCount,
       ),
     );
     observedRuntime = {
@@ -1155,7 +1157,8 @@ Map<String, Object?> _teardownOutcome(Map<String, Object?> result) {
 bool _finiteNonNegative(Object? value) =>
     value is num && value.isFinite && value >= 0;
 
-Map<String, Object?> _decodeCancelOutcome(Map<String, Object?> result) {
+/// Recomputes the decode-cancellation predicate from the raw probe timings.
+Map<String, Object?> speechDecodeCancelOutcome(Map<String, Object?> result) {
   Map<String, Object?> notRun(
     String reason, [
     Map<String, Object?> derived = const {},
@@ -1702,6 +1705,10 @@ Future<Map<String, Object?>> runSpeechValidation(
           return {
             ...await adapter.execute(),
             'immediate_cancel_latency_ms': immediate['cancel_latency_ms'],
+            'immediate_cancel_after_ms': immediate['cancel_after_ms'],
+            'cancel_immediate': immediate['cancel_immediate'],
+            'immediate_cancelled': immediate['cancelled'],
+            'cancelled': cancelled['cancelled'],
             'cancel_latency_ms': cancelled['cancel_latency_ms'],
             'cancel_after_ms': cancelled['cancel_after_ms'],
             'cancel_in_flight': cancelled['cancel_in_flight'],
@@ -1785,7 +1792,7 @@ Future<Map<String, Object?>> runSpeechValidation(
         await check(
           'decode_cancel',
           () async =>
-              _decodeCancelOutcome(await interrupts.executeDecodeCancel()),
+              speechDecodeCancelOutcome(await interrupts.executeDecodeCancel()),
         );
         await check(
           'interrupt_memory_bound',

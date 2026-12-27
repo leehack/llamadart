@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/runtime_environment.dart';
-import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
@@ -39,56 +37,19 @@ Future<void> main(List<String> args) async {
     final lock =
         jsonDecode(File(p.join(assets, 'litert-asr.json')).readAsStringSync())
             as Map<String, dynamic>;
-    final preparation = <String, Object?>{};
-    for (final name in speechLockedArtifacts['litert-asr']!) {
-      final file = File(
-        options[name] ?? (throw ArgumentError('--$name required')),
-      );
-      final bytes = await file.length();
-      final digest = (await sha256.bind(file.openRead()).first).toString();
-      if (bytes != lock[name]['bytes'] || digest != lock[name]['sha256']) {
-        throw FormatException('Locked $name mismatch');
-      }
-      preparation[name] = {'sha256': digest, 'bytes': bytes, 'verified': true};
-    }
-    final fixture = lock['fixture'] as Map<String, dynamic>;
-    final wav = await File(
-      p.join(assets, fixture['filename'] as String),
-    ).readAsBytes();
-    if (wav.length != fixture['bytes'] ||
-        sha256.convert(wav).toString() != fixture['sha256']) {
-      throw const FormatException('Fixture mismatch');
-    }
-    final result = await runSpeechValidation(
-      PublicDedicatedSpeechAdapter(
-        model: SpeechToTextModel(
-          ModelSource.path(options['model']!),
-          tokenizer: ModelSource.path(options['tokenizer']!),
-          adapter: const LiteRtLmAsrAdapter(
-            LiteRtLmAsrModelPreset.moonshineTiny,
-          ),
-        ),
-        wav: wav,
-        reference: fixture['reference'] as String,
-      ),
-      checkCapabilities: true,
-      operatingSystem: Platform.operatingSystem,
-      backend: 'cpu',
+    final result = await runLockedSpeechPack(
+      lock,
+      backend: GpuBackend.cpu,
+      cache: Directory.current,
+      output: output,
+      requireSuppliedPaths: true,
+      suppliedPaths: {
+        for (final role in speechLockedArtifacts['litert-asr']!)
+          role: ?options[role],
+      },
+      fixtureFile: File(p.join(assets, lock['fixture']['filename'] as String)),
     );
-    result.addAll({
-      'pack': 'litert-asr',
-      'backend': 'cpu',
-      'model_lock': lock,
-      'model_lock_hash': jsonHash(lock),
-      'preparation': preparation,
-      'os': Platform.operatingSystem,
-      'sample_rate_hz': 16000,
-      'pcm_push_samples': 1600,
-    });
     final report = File(p.join(output.path, 'speech-results.json'));
-    await report.writeAsString(
-      '${const JsonEncoder.withIndent('  ').convert(result)}\n',
-    );
     stdout.writeln('Speech report: ${report.path}');
     final capabilityProblems = verifySpeechCapabilityJournal(
       jsonDecode(await report.readAsString()) as Map<String, Object?>,

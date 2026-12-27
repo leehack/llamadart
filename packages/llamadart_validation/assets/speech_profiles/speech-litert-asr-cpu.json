@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "speech-litert-asr-cpu",
+  "runtime": "speech",
+  "pack": "litert-asr",
+  "backend": "cpu"
+}

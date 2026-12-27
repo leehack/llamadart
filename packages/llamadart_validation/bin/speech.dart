@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/io.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/runtime_environment.dart';
-import 'package:llamadart_validation/src/speech_edge_fixtures.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:path/path.dart' as p;
 
@@ -52,116 +50,28 @@ Future<void> main(List<String> args) async {
     final lock =
         jsonDecode(File(p.join(assets.path, '$pack.json')).readAsStringSync())
             as Map<String, dynamic>;
-    final prepared = <String, ({String path, Map<String, dynamic> evidence})>{};
-    for (final name in ['model', 'projector']) {
-      final profile = ValidationProfile.fromJson({
-        'schema_version': 1,
-        'id': 'speech-$pack-$name',
-        'runtime': 'gguf',
-        'backend': backend.name,
-        'model': lock[name],
-        'context_size': 4096,
-        'max_tokens': 512,
-      });
-      prepared[name] = await prepareModel(
-        profile,
-        Directory(
-          options['cache'] ??
-              p.join(
-                Directory.current.path,
-                '.dart_tool',
-                'validation',
-                'model-cache',
-              ),
-        ),
-        suppliedPath: options[name],
-      );
-    }
-    final fixture = isTranscription
-        ? lock['fixture'] as Map<String, dynamic>
-        : null;
-    final audio = fixture == null
-        ? null
-        : await File(
-            p.join(assets.path, fixture['filename'] as String),
-          ).readAsBytes();
-    if (audio != null &&
-        (audio.length != fixture!['bytes'] ||
-            sha256.convert(audio).toString() != fixture['sha256'])) {
-      throw const FormatException('Speech fixture lock mismatch');
-    }
-    var outputIndex = 0;
-    final adapter = PublicSpeechValidationAdapter(
-      model: prepared['model']!.path,
-      projector: prepared['projector']!.path,
+    final fixture = lock['fixture'] as Map<String, dynamic>?;
+    final result = await runLockedSpeechPack(
+      lock,
       backend: backend,
-      pack: pack,
-      audio: audio,
-      audioSeconds: audio == null ? null : speechFixtureSeconds(audio),
-      audioPath: fixture == null
+      cache: Directory(
+        options['cache'] ??
+            p.join(
+              Directory.current.path,
+              '.dart_tool',
+              'validation',
+              'model-cache',
+            ),
+      ),
+      output: output,
+      suppliedPaths: {
+        for (final role in speechLockedArtifacts[pack]!) role: ?options[role],
+      },
+      fixtureFile: fixture == null
           ? null
-          : p.join(assets.path, fixture['filename'] as String),
-      reference: fixture?['reference'] as String?,
-      saveAudio: (bytes) async {
-        await File(
-          p.join(output!.path, 'speech-${outputIndex++}.wav'),
-        ).writeAsBytes(bytes);
-      },
+          : File(p.join(assets.path, fixture['filename'] as String)),
     );
-    final edgeFixtures = audio != null && pack == 'stt'
-        ? buildSpeechEdgeFixtures(audio)
-        : const <SpeechEdgeFixture>[];
-    final result = await runSpeechValidation(
-      adapter,
-      checkBytes: isTranscription,
-      edgeFixtures: edgeFixtures,
-      checkTranscriptLimits: pack == 'stt',
-      checkSynthesisInterrupts: pack == 'tts',
-      checkCapabilities: true,
-      operatingSystem: Platform.operatingSystem,
-      backend: backend.name,
-    );
-    result.addAll({
-      'edge_fixtures': [
-        for (final fixture in edgeFixtures)
-          {
-            'id': fixture.id,
-            'bytes': fixture.bytes.length,
-            'sha256': sha256.convert(fixture.bytes).toString(),
-            'sample_rate_hz': fixture.sampleRateHz,
-            'channels': fixture.channelCount,
-            'audio_seconds': fixture.seconds,
-            'contract': fixture.contract.name,
-            'reference_repeats': fixture.referenceRepeats,
-            'rationale': fixture.rationale,
-          },
-      ],
-      'pack': pack,
-      'requested_backend': backend.name,
-      'accelerator_execution_verified': false,
-      'runtime_observations': adapter.observedRuntime,
-      'os': Platform.operatingSystem,
-      'dart': Platform.version,
-      'model_lock': lock,
-      'model_lock_hash': jsonHash(lock),
-      'preparation': {
-        for (final entry in prepared.entries) entry.key: entry.value.evidence,
-      },
-      'config': {
-        'context_size': 4096,
-        'stt_max_tokens': 512,
-        'tts_seed': 1,
-        'tts_max_frames': 384,
-        'stt_truncation_context_size': speechTruncationContextSize,
-        'tts_decode_cancel_frame_cap': speechDecodeCancelFrameCap,
-        'tts_text': 'Hello from llamadart. The answer is forty two.',
-        'language': 'English',
-      },
-    });
     final report = File(p.join(output.path, 'speech-results.json'));
-    await report.writeAsString(
-      '${const JsonEncoder.withIndent('  ').convert(result)}\n',
-    );
     stdout.writeln('Speech report: ${report.path}');
     final capabilityProblems = verifySpeechCapabilityJournal(
       jsonDecode(await report.readAsString()) as Map<String, Object?>,
