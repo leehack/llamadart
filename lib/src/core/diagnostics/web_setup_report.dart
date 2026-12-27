@@ -180,7 +180,7 @@ final class LlamaWebSetupReport {
     required WebSetupImageAssets imageAssets,
   }) : bridgeCapabilities = Map.unmodifiable(bridgeCapabilities),
        overrides = Map.unmodifiable(overrides) {
-    runtimes = List.unmodifiable([
+    _runtimes = List.unmodifiable([
       _llamaRuntime(
         this,
         llamaAssets,
@@ -192,8 +192,10 @@ final class LlamaWebSetupReport {
     ]);
   }
 
+  late final List<LlamaWebRuntimeReport> _runtimes;
+
   /// Static setup status for llama.cpp, LiteRT-LM Web and the Web image bridge.
-  late final List<LlamaWebRuntimeReport> runtimes;
+  List<LlamaWebRuntimeReport> get runtimes => _runtimes;
 
   /// Version of the JSON report contract.
   int get schemaVersion => 1;
