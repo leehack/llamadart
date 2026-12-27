@@ -447,8 +447,12 @@ Keep a Mixture-of-Experts GGUF's experts in host memory and cache the recently
 used ones on a CUDA or Metal GPU (native llama.cpp only). A budget on Vulkan,
 other backends or tensor split throws `LlamaUnsupportedException`, as do both
 fields on the Web and LiteRT-LM; `cpuMoeLayers` alone runs on any backend.
-On Metal the cache only adds copies. On Windows CUDA a budget larger than the
-free dedicated memory can spill into shared memory and slow generation:
+Tested on Metal and one CUDA GPU (8 GiB RTX 2080 on Windows). On Metal with
+unified memory, caching adds copies within system memory. Multi-GPU is untested.
+On that CUDA host, the cache helped when large enough to avoid excessive
+copies and with roughly 600 MiB or more of VRAM free at peak. Small budgets
+slowed generation. An oversized budget spilled into Windows shared GPU memory
+and more than halved throughput. Compare throughput with the cache off.
 
 ```dart
 import 'package:llamadart/llamadart.dart';
