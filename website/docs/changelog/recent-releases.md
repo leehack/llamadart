@@ -32,7 +32,7 @@ validate against the exact release tag notes.
 - Browser setup reports show per-runtime status, Wasm and worker checks, WebGPU adapter limits and read-only storage observations. Dart-to-Wasm apps reuse the Web image bridge.
 - Document a Qwen Image 2.1 Turbo custom-sigma recipe measured on Linux x64 Vulkan with an NVIDIA L4.
 - Set KV cache types, CPU MoE layer count and MoE GPU cache budget in the native llama.cpp benchmark tools.
-- Document that `ModelParams.moeCacheBytes` can slow generation on Windows CUDA when the budget exceeds free GPU memory.
+- Document measured `ModelParams.moeCacheBytes` sizing on an 8 GiB RTX 2080 with Windows CUDA. A sufficiently large cache helped with roughly 600 MiB or more of VRAM free at peak. Small budgets and spills into shared GPU memory slowed generation.
 - Keep default WebGPU bridge assets at `v0.1.116` (unchanged from 0.37.0).
 
 Runtime baseline: native llama.cpp `v1.2.0-3` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-4` and stable-diffusion uses `v0.5.0-6`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
