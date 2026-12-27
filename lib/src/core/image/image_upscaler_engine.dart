@@ -107,6 +107,9 @@ final class ImageUpscaleTask {
 /// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, and
 /// Windows x64 and Linux x64 CPU and Vulkan.
 ///
+/// PixelShuffle MoSR requires stable-diffusion-native v0.5.0-5 or later and
+/// macOS arm64 CPU or Metal.
+///
 /// This engine owns its own model and runs one request at a time. Bundle the
 /// opt-in stable_diffusion runtime before calling [load].
 final class ImageUpscalerEngine
@@ -173,7 +176,7 @@ final class ImageUpscalerEngine
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} with ${device.name} is unavailable. '
         'ESRGAN requires macOS arm64 CPU or Metal, or Windows x64 or Linux '
-        'x64 CPU or Vulkan.',
+        'x64 CPU or Vulkan. PixelShuffle MoSR requires macOS arm64 CPU or Metal.',
       );
     }
     final status = await driver.probe();
@@ -233,7 +236,7 @@ final class ImageUpscalerEngine
     }
     if (params.directConvolution) {
       throw LlamaUnsupportedException(
-        'Direct convolution is unqualified for ESRGAN image upscaling.',
+        'Direct convolution is unqualified for image upscaling.',
       );
     }
     if (model.source.format != null ||
@@ -293,7 +296,7 @@ final class ImageUpscalerEngine
       ),
     );
     try {
-      requireEsrganUpscaler(session.info);
+      requireSupportedUpscaler(session.info, driver.target);
       return ImageUpscalerEngine._(
         session,
         ImageUpscalerCapabilities._(

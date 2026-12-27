@@ -1097,9 +1097,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and Linux x64 CPU and Vulkan: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
+        'ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and Linux x64 CPU and Vulkan. PixelShuffle MoSR on macOS arm64 CPU and Metal: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
     command:
-        'dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <esrgan.pth>',
+        'LLAMADART_UPSCALE_FAMILY=<esrgan-or-mosr> dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <weights.pth>',
     useWhen:
         'ImageUpscalerEngine, guarded upscaler ABI, supported upscaler family or lifecycle changes.',
   ),

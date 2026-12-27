@@ -2183,8 +2183,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-upscaling',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
-          'Metal, and Windows x64 and Linux x64 CPU and Vulkan.',
+          'Qualify ESRGAN and PixelShuffle MoSR upscaling against sd-cli. '
+          'MoSR qualification uses macOS arm64 CPU and Metal.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2202,6 +2202,10 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_UPSCALE_MODEL': context.modelPath!,
+            'LLAMADART_UPSCALE_FAMILY':
+                ?context.environment['LLAMADART_UPSCALE_FAMILY'],
+            'LLAMADART_UPSCALE_ESRGAN':
+                ?context.environment['LLAMADART_UPSCALE_ESRGAN'],
             'LLAMADART_UPSCALE_BACKEND': context.backend,
             'LLAMADART_UPSCALE_CLI':
                 ?context.environment['LLAMADART_UPSCALE_CLI'],
@@ -2218,7 +2222,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-upscaling',
           },
           inheritStdio: true,
-          description: 'ESRGAN parity, cancellation and exit',
+          description: 'Upscaling parity, cancellation and exit',
         ),
       ],
     ),
@@ -5758,7 +5762,7 @@ Future<LocalE2eResult> runLocalE2e(
     if (parsed.modelPath == null) {
       return const LocalE2eResult(
         64,
-        stderr: '--model-path <esrgan.pth> is required for image-upscaling.\n',
+        stderr: '--model-path <weights.pth> is required for image-upscaling.\n',
       );
     }
     if (!const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {

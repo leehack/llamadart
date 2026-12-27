@@ -4,6 +4,8 @@ library;
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/image/image_upscaler_driver.dart';
+import 'package:llamadart/src/core/image/image_upscaler_driver_stub.dart'
+    as stub;
 import 'package:test/test.dart';
 
 void main() {
@@ -22,6 +24,26 @@ void main() {
     expect(status.unsupportedReason, contains('Web'));
     await expectLater(ImageUpscalerEngine.load(model), throwsA(webRefusal));
   });
+
+  test(
+    'browser driver explains the PixelShuffle MoSR platform limit',
+    () async {
+      final status = await stub.createImageUpscalerDriver().probe();
+      expect(
+        status.throwIfUnavailable,
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('Web'),
+              contains('PixelShuffle MoSR requires macOS arm64 CPU or Metal.'),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   test('refuses before calling the browser file resolver', () async {
     debugImageUpscalerDriverOverride = _FailingWebDriver();

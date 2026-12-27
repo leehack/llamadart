@@ -286,11 +286,13 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
-[Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
-and CPU and Vulkan on Windows x64 (80) and Linux x64 (96). It requires `stable-diffusion-native`
-v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
-arm64, macOS x64 and other accelerator backends are unavailable.
+[Image upscaling (Preview)](../guides/image-upscaling) supports ESRGAN on
+macOS arm64 CPU and Metal (128-pixel maximum tile) and on Windows x64
+(80) and Linux x64 (96) CPU and Vulkan. ESRGAN requires stable-diffusion-native
+v0.5.0-2 or later with the five upscaler exports. PixelShuffle MoSR is available
+on macOS arm64 CPU and Metal (128-pixel maximum tile) with stable-diffusion-native
+v0.5.0-5 or later. Web, mobile, Linux arm64, macOS x64 and other accelerators
+are unavailable.
 
 ## Features by runtime
 

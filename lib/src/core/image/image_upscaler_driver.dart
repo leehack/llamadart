@@ -62,13 +62,24 @@ abstract interface class ImageUpscalerSession {
   Future<void> dispose();
 }
 
-/// Refuses a model that cannot be used in this engine.
-void requireEsrganUpscaler(ImageUpscalerInfo info) {
-  if (info.architecture != 'esrgan' || info.scale <= 0) {
-    final family = info.architecture.isEmpty ? 'unknown' : info.architecture;
+/// Refuses a model family or scale outside the target's supported scope.
+void requireSupportedUpscaler(ImageUpscalerInfo info, String target) {
+  final family = info.architecture;
+  if (family != 'esrgan' && family != 'mosr') {
     throw LlamaUnsupportedException(
-      'Image upscaling requires ESRGAN with a known scale '
-      '(detected ${family == 'esrgan' && info.scale <= 0 ? 'unknown scale' : family}).',
+      'Image upscaling on $target does not support the '
+      '${family.isEmpty ? 'unknown' : family} model family.',
+    );
+  }
+  if (family == 'mosr' && target != 'macos-arm64') {
+    throw LlamaUnsupportedException(
+      'PixelShuffle MoSR upscaling on $target is unavailable. '
+      'MoSR requires macOS arm64 CPU or Metal.',
+    );
+  }
+  if (info.scale <= 0) {
+    throw LlamaUnsupportedException(
+      'Image upscaling on $target requires a known scale for $family.',
     );
   }
 }

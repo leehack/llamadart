@@ -103,6 +103,47 @@ void main() {
     },
   );
 
+  test(
+    'a MoSR worker accepts matching weights and refuses an ESRGAN swap',
+    () async {
+      await worker.dispose();
+      runtime.upscaleModel(scale: 4, mosr: true);
+      worker = await StableDiffusionUpscalerWorker.start(
+        'weights',
+        'cpu',
+        const ImageUpscalerParams(tileSize: 128),
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+
+      expect(worker.info.architecture, 'mosr');
+      expect((await worker.upscale(request, (_) {}))?.image.width, 12);
+      runtime.upscaleModel(scale: 2);
+      await expectLater(
+        worker.upscale(request, (_) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'families',
+            allOf(contains('mosr'), contains('esrgan')),
+          ),
+        ),
+      );
+      expect(worker.info, (architecture: 'mosr', scale: 4));
+      await runtime.flush();
+      expect(runtime.calls('worker'), contains('sd_result_free+held'));
+    },
+  );
+
+  test('refuses a refreshed result with an unknown scale', () async {
+    runtime.upscaleModel(scale: 0);
+    await expectLater(
+      worker.upscale(request, (_) {}),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(worker.info.scale, 4);
+  });
+
   test('discards a native result arriving after cancellation', () async {
     runtime
       ..upscaleIgnoresCancel = true
@@ -115,22 +156,31 @@ void main() {
     expect(runtime.calls('worker'), contains('sd_result_free+held'));
   });
 
-  test(
-    'refuses wrong result dimensions even when the byte count matches',
-    () async {
-      runtime.upscaleWrongResultWidth = true;
-      await expectLater(
-        worker.upscale(request, (_) {}),
-        throwsA(
-          isA<LlamaInferenceException>().having(
-            (error) => error.message,
-            'message',
-            contains('dimensions'),
-          ),
-        ),
-      );
-    },
+  final inconsistentResult = throwsA(
+    isA<LlamaInferenceException>().having(
+      (error) => error.message,
+      'message',
+      contains('dimensions'),
+    ),
   );
+  for (final (axis, dimension) in [
+    (0, 'channel count'),
+    (1, 'width'),
+    (2, 'height'),
+  ]) {
+    test(
+      'refuses wrong result $dimension when the byte count matches',
+      () async {
+        runtime.upscaleWrongResultAxis = axis;
+        await expectLater(worker.upscale(request, (_) {}), inconsistentResult);
+      },
+    );
+  }
+
+  test('refuses wrong result byte size when dimensions match', () async {
+    runtime.badResultSize = true;
+    await expectLater(worker.upscale(request, (_) {}), inconsistentResult);
+  });
 
   for (final outcome in ['success', 'error', 'cancel']) {
     test('releases the input tensor and options on $outcome', () async {

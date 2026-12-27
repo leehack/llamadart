@@ -185,7 +185,7 @@ Pick targeted rows based on the touched surface:
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
 | ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
-| Image upscaling API, ESRGAN admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
+| Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
 | Custom sigma validation, admission or native transport | `image-custom-sigmas` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
 | Web image generation driver, the image bridge pin or `web_setup --image` | `web-image-generation` (WebGPU, SDXS GGUF, optional SD-Turbo GGUF and TAESD) |
@@ -1942,14 +1942,15 @@ strength, cancellation, reuse and reload, and calls C exit during a masked
 edit on Windows and Linux. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
 pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
-### ESRGAN image upscaling
+### Image upscaling
 
 The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, and
-Windows x64 and Linux x64 CPU and Vulkan. It compares tiled and untiled output with the matching
-`sd-cli`, checks progress and cancellation followed by reuse, and calls C
-exit with an active native upscale. Every platform checks reload and
-refuses swapped or corrupt weights. See [Image upscaling](image_upscaling.md) for the
-models, fixture preparation, and measurements.
+Windows x64 and Linux x64 CPU and Vulkan. Set `LLAMADART_UPSCALE_FAMILY=mosr`
+to qualify a 4× PixelShuffle MoSR checkpoint on macOS arm64 CPU and Metal.
+It compares tiled and untiled output with the matching `sd-cli`, checks
+progress, cancellation, reuse and reload, and calls C exit during a native
+upscale. It also checks typed refusals for swapped or corrupt weights. See
+[Image upscaling](image_upscaling.md) for the models, fixtures and measurements.
 
 ### Bounded ControlNet
 
