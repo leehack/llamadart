@@ -286,8 +286,9 @@ digests.
 | `v0.20.1` | NOT_RUN. Superseded as core default; a device run is pending. | `v0.20.1`, `libLiteRtLm.so` SHA-256 `1ba578180cf6ead62387b55342d840d5b7e4c1c8855042aef3eaae56cb7d658d` |
 
 The December 4, 2026 maintainer decision advanced the core default to
-`v0.20.1`. Its rebuilds through `v0.20.1-5` and the `v0.20.2` release followed. The
-The `v0.21.0-1` through `v0.21.0-4` arm64 archives contain only `libLiteRtLm.so` and `libwebgpu_dawn.so`.
+`v0.20.1`. Its rebuilds through `v0.20.1-5` and the `v0.20.2` release followed.
+The `v0.21.0-1` through `v0.21.0-4` arm64 archives contain only `libLiteRtLm.so`
+and `libwebgpu_dawn.so`.
 Admission lets a run start. The last qualified artifact stays `v0.20.0-2`
 until a passing run is recorded for an admitted artifact.
 
