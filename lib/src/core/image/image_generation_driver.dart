@@ -6,6 +6,7 @@ import '../models/model_file_store.dart';
 import '../models/model_load_options.dart';
 import '../models/model_source.dart';
 import 'generated_image.dart';
+import 'image_control_net_request.dart';
 import 'image_editing_request.dart';
 import 'image_generation_events.dart';
 import 'image_generation_model.dart';
@@ -47,13 +48,15 @@ final class ImageGenerationSessionConfig {
   final bool vaeTilingRecipeVerified;
 
   /// Header, runtime and host evidence for image editing with a full-VAE
-  /// SD 1.x or SD 2.x checkpoint on macOS CPU or Metal, Windows x64
-  /// CPU or Vulkan, or Linux x64 CPU.
+  /// SD 1.x or SD 2.x checkpoint on macOS CPU or Metal, or
+  /// Windows x64 or Linux x64 CPU or Vulkan.
   final bool imageEditingRecipeVerified;
 
-  /// Header, runtime and host evidence for the macOS CPU SD 1.x ControlNet
-  /// recipe.
+  /// Header, runtime and host evidence for a qualified ControlNet recipe.
   final bool controlNetRecipeVerified;
+
+  /// Accepted types for the loaded Union, or empty for ordinary ControlNet.
+  final Set<ImageControlNetType> controlNetUnionTypes;
 
   /// Header, runtime, host and device evidence for the macOS CPU or Metal
   /// SD 1.x and 2.x full-VAE hires-fix recipe.
@@ -99,6 +102,7 @@ final class ImageGenerationSessionConfig {
     this.vaeTilingRecipeVerified = false,
     this.imageEditingRecipeVerified = false,
     this.controlNetRecipeVerified = false,
+    this.controlNetUnionTypes = const {},
     this.hiresFixRecipeVerified = false,
     this.referenceEditingRecipeVerified = false,
     this.flashAttention = false,
@@ -172,6 +176,9 @@ final class ImageGenerationSessionRequest {
   /// ControlNet strength for [controlImage], otherwise unused.
   final double? controlStrength;
 
+  /// Union's task selector, omitted for a non-Union ControlNet.
+  final ImageControlNetType? controlType;
+
   /// Second, refining pass, or `null` for one pass.
   final ImageGenerationSessionHiresFix? hiresFix;
 
@@ -212,6 +219,7 @@ final class ImageGenerationSessionRequest {
     this.strength,
     this.controlImage,
     this.controlStrength,
+    this.controlType,
     this.hiresFix,
     this.references,
     this.referenceRecipe,

@@ -77,79 +77,69 @@ void main() {
     expect(driver.resolves, 0);
   });
 
-  test('Linux x64 runs ESRGAN on CPU, including auto', () async {
-    driver.target = 'linux-x64';
-    driver.devices = ['CPU', 'Vulkan0', 'MTL0'];
-    expect((await ImageUpscalerEngine.checkRuntime()).maxTileSize, 96);
-    for (final device in [ComputeDevice.auto, ComputeDevice.cpu]) {
-      final engine = await ImageUpscalerEngine.load(
-        model,
-        params: ImageUpscalerParams(device: device),
-      );
-      addTearDown(engine.dispose);
-      final caps = await engine.capabilities;
-      expect(caps.backendName, 'cpu');
-      expect(caps.architecture, 'esrgan');
-      expect(caps.maxTileSize, 96);
-      expect(driver.startedBackend, 'cpu');
-      expect(driver.startedTileSize, 96);
-    }
-  });
+  for (final (target, tile) in [('linux-x64', 96), ('windows-x64', 80)]) {
+    test(
+      '$target runs ESRGAN on CPU by default and Vulkan on request',
+      () async {
+        driver
+          ..target = target
+          ..devices = ['MTL0', 'CPU', 'Vulkan0', 'Vulkan1']
+          ..metalBytes = 1;
+        for (final (device, backend) in [
+          (ComputeDevice.auto, 'cpu'),
+          (ComputeDevice.cpu, 'cpu'),
+          (ComputeDevice.gpu, 'Vulkan0'),
+        ]) {
+          final engine = await ImageUpscalerEngine.load(
+            model,
+            params: ImageUpscalerParams(device: device),
+          );
+          addTearDown(engine.dispose);
+          expect(
+            (await ImageUpscalerEngine.checkRuntime(
+              device: device,
+            )).maxTileSize,
+            tile,
+          );
+          final caps = await engine.capabilities;
+          expect(caps.backendName, backend);
+          expect(caps.architecture, 'esrgan');
+          expect(caps.maxTileSize, tile);
+          expect(driver.startedBackend, backend);
+          expect(driver.startedTileSize, tile);
+          // Only Metal backends read the Metal budget, which is too small here.
+          final task = engine.startUpscale(_request(4, 4));
+          driver.session.complete();
+          await task.result;
+        }
+      },
+    );
 
-  test(
-    'Windows x64 runs ESRGAN on CPU by default and Vulkan on request',
-    () async {
+    test('$target refuses a missing Vulkan GPU and NPUs', () async {
       driver
-        ..target = 'windows-x64'
-        ..devices = ['MTL0', 'CPU', 'Vulkan0', 'Vulkan1']
-        ..metalBytes = 1;
-      for (final (device, backend) in [
-        (ComputeDevice.auto, 'cpu'),
-        (ComputeDevice.cpu, 'cpu'),
-        (ComputeDevice.gpu, 'Vulkan0'),
+        ..target = target
+        ..devices = ['CPU', 'MTL0', 'CUDA0'];
+      for (final (device, reason) in [
+        (ComputeDevice.gpu, 'Vulkan'),
+        (ComputeDevice.npu, 'npu'),
       ]) {
-        final engine = await ImageUpscalerEngine.load(
-          model,
-          params: ImageUpscalerParams(device: device),
+        final caps = await ImageUpscalerEngine.checkRuntime(device: device);
+        expect(caps.isSupported, isFalse);
+        expect(
+          caps.unsupportedReason,
+          allOf(contains(target), contains(reason)),
         );
-        addTearDown(engine.dispose);
-        final caps = await engine.capabilities;
-        expect(caps.backendName, backend);
-        expect(caps.maxTileSize, 80);
-        expect(driver.startedBackend, backend);
-        expect(driver.startedTileSize, 80);
-        // Only Metal backends read the Metal budget, which is too small here.
-        final task = engine.startUpscale(_request(4, 4));
-        driver.session.complete();
-        await task.result;
+        await expectLater(
+          ImageUpscalerEngine.load(
+            model,
+            params: ImageUpscalerParams(device: device),
+          ),
+          throwsA(unsupported),
+        );
       }
-    },
-  );
-
-  test('Windows x64 refuses a missing Vulkan GPU and NPUs', () async {
-    driver
-      ..target = 'windows-x64'
-      ..devices = ['CPU', 'MTL0'];
-    for (final (device, reason) in [
-      (ComputeDevice.gpu, 'Vulkan'),
-      (ComputeDevice.npu, 'npu'),
-    ]) {
-      final caps = await ImageUpscalerEngine.checkRuntime(device: device);
-      expect(caps.isSupported, isFalse);
-      expect(
-        caps.unsupportedReason,
-        allOf(contains('windows-x64'), contains(reason)),
-      );
-      await expectLater(
-        ImageUpscalerEngine.load(
-          model,
-          params: ImageUpscalerParams(device: device),
-        ),
-        throwsA(unsupported),
-      );
-    }
-    expect(driver.resolves, 0);
-  });
+      expect(driver.resolves, 0);
+    });
+  }
 
   test(
     'desktop x64 rejects a tile larger than its limit before resolution',
@@ -181,20 +171,27 @@ void main() {
   );
 
   test('resolves the Linux tile before both memory checks', () async {
-    driver.target = 'linux-x64';
+    driver
+      ..target = 'linux-x64'
+      ..devices = ['CPU', 'Vulkan0'];
     final resident =
         256 * 1024 * 1024 + driver.weightBytes * 3 + 96 * 96 * 32768;
     driver.bytes = resident - 1;
-    await expectLater(
-      ImageUpscalerEngine.load(model),
-      throwsA(
-        isA<LlamaImageMemoryException>().having(
-          (error) => error.requiredBytes,
-          'requiredBytes',
-          resident,
+    for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
         ),
-      ),
-    );
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.requiredBytes,
+            'requiredBytes',
+            resident,
+          ),
+        ),
+      );
+    }
     driver.bytes = resident;
     final engine = await ImageUpscalerEngine.load(model);
     addTearDown(engine.dispose);
@@ -222,25 +219,6 @@ void main() {
       expect((await engine.capabilities).maxTileSize, 128);
       expect(driver.startedTileSize, expected);
     }
-  });
-
-  test('Linux x64 refuses explicit GPU and NPU before resolution', () async {
-    driver.target = 'linux-x64';
-    driver.devices = ['CPU', 'Vulkan0'];
-    for (final device in [ComputeDevice.gpu, ComputeDevice.npu]) {
-      final reason = (await ImageUpscalerEngine.checkRuntime(
-        device: device,
-      )).unsupportedReason;
-      expect(reason, allOf(contains('linux-x64'), contains(device.name)));
-      await expectLater(
-        ImageUpscalerEngine.load(
-          model,
-          params: ImageUpscalerParams(device: device),
-        ),
-        throwsA(unsupported),
-      );
-    }
-    expect(driver.resolves, 0);
   });
 
   for (final target in [

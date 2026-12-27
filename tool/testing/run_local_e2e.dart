@@ -2148,7 +2148,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and '
-          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
+          'Metal, and Windows x64 and Linux x64 CPU and Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2184,7 +2184,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
-          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
+          'Metal, and Windows x64 and Linux x64 CPU and Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2249,6 +2249,47 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-controlnet',
           },
           description: 'Bounded SD 1.x ControlNet CPU qualification',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-controlnet-sdxl-union',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify six-type SDXL ControlNet Union on macOS arm64: Canny, '
+          'wrong-type control, sd-cli parity, cancellation, reload and Metal exit.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            '-j',
+            '1',
+            '-r',
+            'expanded',
+            'test/image_controlnet_union_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_SDXL_MODEL': context.modelPath!,
+            'LLAMADART_SDXL_CONTROLNET_UNION':
+                context.environment['LLAMADART_SDXL_CONTROLNET_UNION']!,
+            'LLAMADART_CONTROLNET_UNION_CLI':
+                context.environment['LLAMADART_CONTROLNET_UNION_CLI']!,
+            'LLAMADART_CONTROLNET_UNION_BACKEND': context.backend,
+            'LLAMADART_CONTROLNET_UNION_CANNY_ONLY':
+                ?context.environment['LLAMADART_CONTROLNET_UNION_CANNY_ONLY'],
+            'LLAMADART_CONTROLNET_UNION_OUTPUT':
+                context.environment['LLAMADART_CONTROLNET_UNION_OUTPUT'] ??
+                '${context.projectRoot}/build/image-controlnet-sdxl-union',
+          },
+          inheritStdio: true,
+          description: 'SDXL ControlNet Union RGB parity, lifecycle and exit',
         ),
       ],
     ),
@@ -5741,6 +5782,21 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path <sd15-checkpoint> and LLAMADART_SD15_CONTROLNET are '
           'required for image-controlnet; see doc/image_controlnet.md.\n',
     );
+  }
+  if (scenario.name == 'image-controlnet-sdxl-union') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        env['LLAMADART_SDXL_CONTROLNET_UNION']?.trim().isNotEmpty != true ||
+        env['LLAMADART_CONTROLNET_UNION_CLI']?.trim().isNotEmpty != true ||
+        !const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <sdxl-base>, LLAMADART_SDXL_CONTROLNET_UNION, '
+            'LLAMADART_CONTROLNET_UNION_CLI and --backend auto|cpu|metal are '
+            'required for image-controlnet-sdxl-union; see doc/image_controlnet.md.\n',
+      );
+    }
   }
   if (scenario.name == 'image-lora' &&
       (parsed.modelPath == null ||

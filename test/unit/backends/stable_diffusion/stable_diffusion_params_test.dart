@@ -4,6 +4,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_params.dart';
+import 'package:llamadart/src/core/image/image_control_net_request.dart';
 import 'package:llamadart/src/core/image/image_editing_request.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_model.dart';
@@ -162,6 +163,51 @@ void main() {
       'sample.method': 'euler',
     });
   });
+
+  test(
+    'writes the exact native Union selector and leaves an unset type out',
+    () {
+      final rgb = ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3),
+      );
+      const wireNames = {
+        ImageControlNetType.openpose: 'openpose',
+        ImageControlNetType.depth: 'depth',
+        ImageControlNetType.scribble: 'scribble',
+        ImageControlNetType.canny: 'canny',
+        ImageControlNetType.normal: 'normal',
+        ImageControlNetType.segment: 'segment',
+        null: null,
+      };
+      expect(
+        ImageControlNetType.values,
+        unorderedEquals(wireNames.keys.nonNulls),
+      );
+      for (final MapEntry(key: type, value: wire) in wireNames.entries) {
+        final options = RecordingStableDiffusionOptions();
+        applyStableDiffusionGenerationParams(
+          options,
+          ImageGenerationSessionRequest(
+            prompt: '',
+            negativePrompt: '',
+            width: 64,
+            height: 64,
+            steps: 1,
+            guidanceScale: 1,
+            seed: 0,
+            count: 1,
+            controlImage: rgb,
+            controlStrength: 1,
+            controlType: type,
+          ),
+        );
+        expect(options.values['control_type'], wire);
+        expect(options.values.containsKey('control_type'), wire != null);
+      }
+    },
+  );
 
   test('writes the typed image options and uses explicit hires dimensions', () {
     final options = RecordingStableDiffusionOptions();

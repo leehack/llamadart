@@ -4,8 +4,8 @@ description: Upscale RGB images with ESRGAN on macOS arm64, Windows x64 and Linu
 ---
 
 `ImageUpscalerEngine` upscales an existing RGB image with caller-supplied
-ESRGAN weights. It is a Preview on macOS arm64 CPU and Metal, Windows x64
-CPU and Vulkan, and Linux x64 CPU. It requires all five upscaler exports from `stable-diffusion-native`
+ESRGAN weights. It is a Preview on macOS arm64 CPU and Metal, and Windows x64
+and Linux x64 CPU and Vulkan. It requires all five upscaler exports from `stable-diffusion-native`
 v0.5.0-2 or later.
 
 [Bundle the opt-in stable_diffusion runtime](./image-generation#bundle-the-runtime).
@@ -13,7 +13,7 @@ Call `ImageUpscalerEngine.checkRuntime(device: ...)` to check support before
 resolving weights. On macOS arm64, `ComputeDevice.auto` selects Metal when
 available and CPU otherwise. On Windows x64 and Linux x64, `auto` selects CPU
 even when a GPU is present. An explicit `ComputeDevice.gpu` selects Metal on
-macOS arm64 or Vulkan on Windows x64, and is refused on Linux.
+macOS arm64 or Vulkan on Windows x64 and Linux x64.
 The default Linux x64 bundle requires the Vulkan loader even for CPU requests.
 On Linux without the loader, set
 `hooks.user_defines.llamadart.llamadart_stable_diffusion_backends` to `[cpu]`
@@ -55,7 +55,7 @@ corrupt. Decode your input to interleaved RGB before constructing
 multiplies both axes. Output must fit within 16,384 pixels per axis and
 67,108,864 pixels in total. The engine estimates memory for the weights,
 tile workspace and output, except on Windows, where no memory budget is
-available. Leave `ImageUpscalerParams.tileSize` null to use
+available. On Linux it covers system memory only, also with a Vulkan GPU. Leave `ImageUpscalerParams.tileSize` null to use
 the host maximum of 128 pixels on macOS arm64, 96 on Linux x64 or 80 on
 Windows x64.
 Read `maxTileSize` from the capabilities before setting an explicit value
@@ -76,11 +76,13 @@ interrupted, so cancelling or disposing can take as long as one tile.
 A 128-pixel tile took about 19 seconds on one CPU thread with a large
 ESRGAN model on an M4 Max. Use a smaller tile to shorten the wait.
 Each engine runs one task at a time. Await `dispose()` to cancel
-the active task and release the worker. A GPU failure can also invalidate overlapping image work on
+the active task and release the worker before a native host calls C `exit()`;
+see [Exiting with a model loaded](./model-lifecycle#exiting-with-a-model-loaded)
+for Linux Vulkan. A GPU failure can also invalidate overlapping image work on
 the same runtime. Dispose and reload any session that reports such a
 failure.
 
-Browser and mobile runtimes, Linux arm64, macOS x64, Linux GPU requests, NPUs and direct convolution throw `LlamaUnsupportedException`.
+Browser and mobile runtimes, Linux arm64, macOS x64, NPUs and direct convolution throw `LlamaUnsupportedException`.
 The engine also throws this error when native metadata identifies an
 unqualified family such as PixelShuffle MoSR. A checkpoint the native
 runtime cannot load, such as MoSR gps or dys, produces a `LlamaModelException`.

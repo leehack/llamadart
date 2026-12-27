@@ -522,12 +522,12 @@ void main() {
         (ComputeDevice.gpu, 'Vulkan0'),
         (ComputeDevice.auto, 'Vulkan0'),
       ]) {
-        test(
-          'Windows x64 admits $family editing with ${device.name}',
-          () async {
+        for (final os in ['linux', 'windows']) {
+          test('$os x64 admits $family editing with ${device.name}', () async {
             driver
-              ..operatingSystem = 'windows'
-              ..isWindowsX64 = true
+              ..operatingSystem = os
+              ..isLinuxX64 = os == 'linux'
+              ..isWindowsX64 = os == 'windows'
               ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
             driver.session.modelVersion = family;
             final engine = await load(
@@ -539,20 +539,23 @@ void main() {
             expect(capabilities.supportsImageEditing, isTrue);
             await engine.generateImage(edit());
             expect(driver.session.requests.single.strength, 0.5);
-          },
-        );
+          });
+        }
       }
     }
 
     for (final (os, isX64, backend, commit, family) in [
       ('linux', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('linux', false, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('windows', false, 'CPU', 'da52b0f', 'SD 1.x'),
       ('windows', false, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('windows', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
       ('windows', true, 'CPU', 'be48649', 'SD 1.x'),
       ('windows', true, 'Vulkan0', 'unknown', 'SD 2.x'),
       ('windows', true, 'Vulkan0', 'da52b0f', 'SDXL'),
-      ('linux', true, 'Vulkan0', 'da52b0f', 'SD 2.x'),
+      ('linux', true, 'Vulkan0', 'be48649', 'SD 1.x'),
+      ('linux', true, 'Vulkan0', 'unknown', 'SD 2.x'),
+      ('linux', true, 'Vulkan0', 'da52b0f', 'SDXL'),
       ('linux', true, 'MTL0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CPU', 'be48649', 'SD 1.x'),
@@ -581,31 +584,6 @@ void main() {
         expect(driver.session.requests, isEmpty);
       });
     }
-
-    test(
-      'Linux x64 automatic Vulkan stays selected and refuses editing',
-      () async {
-        driver
-          ..operatingSystem = 'linux'
-          ..isLinuxX64 = true
-          ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
-        final engine = await load(ImageGenerationModel(_local(_model)));
-        final capabilities = await engine.capabilities;
-        expect(capabilities.backendName, 'Vulkan0');
-        expect(capabilities.supportsImageEditing, isFalse);
-        await expectLater(
-          engine.generate(edit()),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('ComputeDevice.cpu'),
-            ),
-          ),
-        );
-        expect(driver.session.requests, isEmpty);
-      },
-    );
 
     test(
       'owned editing inputs survive resolution and ordinary requests reset',
@@ -2057,6 +2035,7 @@ void main() {
     );
     ControlNetImageGenerationRequest control({
       double strength = 0.6,
+      ImageControlNetType? type,
       ImageEditingPixels? image,
     }) => ControlNetImageGenerationRequest(
       prompt: 'a house',
@@ -2069,8 +2048,185 @@ void main() {
               pixels: Uint8List(128 * 64 * 3)..[23] = 201,
             ),
         strength: strength,
+        type: type,
       ),
       steps: 4,
+    );
+
+    const base = '/models/sdxl-base.safetensors';
+    const union = '/models/union.safetensors';
+    setUp(() {
+      driver
+        ..sizes[base] = 6 * _gib
+        ..sizes[union] = 2 * _gib
+        ..headers[base] = ImageModelHeaders.sdxlBase()
+        ..headers[union] = ImageModelHeaders.sdxlUnion();
+    });
+
+    for (final device in [
+      ComputeDevice.auto,
+      ComputeDevice.gpu,
+      ComputeDevice.cpu,
+    ]) {
+      test(
+        'SDXL Union exposes and forwards supported types on $device',
+        () async {
+          driver.session.modelVersion = 'SDXL';
+          final engine = await load(
+            _controlNetModel(base: base, control: union),
+            params: ImageModelParams(device: device),
+          );
+          final capabilities = await engine.capabilities;
+          expect(capabilities.supportsControlNet, isTrue);
+          expect(
+            capabilities.supportedControlNetTypes,
+            unorderedEquals(ImageControlNetType.values),
+          );
+          await expectLater(
+            engine.generateImage(control()),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.session.requests, isEmpty);
+          await engine.generateImage(control(type: ImageControlNetType.canny));
+          expect(
+            driver.session.requests.single.controlType,
+            ImageControlNetType.canny,
+          );
+          driver.session.modelVersion = 'SDXL Inpaint';
+          expect((await engine.capabilities).supportedControlNetTypes, isEmpty);
+          await expectLater(
+            engine.generateImage(control(type: ImageControlNetType.canny)),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          driver.session.modelVersion = 'SDXL';
+          await engine.dispose();
+          expect((await engine.capabilities).supportedControlNetTypes, isEmpty);
+        },
+      );
+    }
+
+    for (final (host, x64, legacy, device) in [
+      ('macos', true, false, ComputeDevice.cpu),
+      ('macos', false, true, ComputeDevice.gpu),
+      ('linux', true, false, ComputeDevice.cpu),
+      ('linux', true, false, ComputeDevice.gpu),
+      ('windows', true, false, ComputeDevice.cpu),
+      ('ios', false, false, ComputeDevice.cpu),
+      ('android', false, false, ComputeDevice.cpu),
+      ('web', false, false, ComputeDevice.cpu),
+    ]) {
+      test(
+        'Union refuses $host x64=$x64 legacy=$legacy $device before worker start',
+        () async {
+          driver
+            ..operatingSystem = host
+            ..isMacosX64 = x64 && host == 'macos'
+            ..isLinuxX64 = x64 && host == 'linux'
+            ..isWindowsX64 = x64 && host == 'windows'
+            ..status = _available(
+              host == 'macos'
+                  ? 'MTL0\tApple M4\nCPU\tCPU\n'
+                  : 'Vulkan0\tGPU\nCPU\tCPU\n',
+              commit: legacy ? 'be48649' : 'da52b0f',
+            );
+          await expectLater(
+            load(
+              _controlNetModel(base: base, control: union),
+              params: ImageModelParams(device: device),
+            ),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.started, isEmpty);
+        },
+      );
+    }
+
+    test(
+      'Union rejects other checkpoints and extra files before worker start',
+      () async {
+        for (final model in [
+          _controlNetModel(base: _sd15, control: union),
+          _controlNetModel(base: base, control: _canny),
+          _controlNetModel(base: base, control: _diffusersCanny),
+          _controlNetModel(
+            base: base,
+            control: union,
+            extra: [ImageModelComponent.auto(_local(_taesd))],
+          ),
+          ImageGenerationModel(
+            _local(base),
+            components: [
+              ImageModelComponent(
+                _local('/models/control.pth'),
+                role: ImageModelRole.controlNet,
+              ),
+            ],
+          ),
+        ]) {
+          driver.sizes['/models/control.pth'] = 700 << 20;
+          await expectLater(
+            load(model),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+        expect(driver.started, isEmpty);
+      },
+    );
+
+    test(
+      'names a recognized ProMax regardless of the paired checkpoint or extras',
+      () async {
+        driver.headers[union] = ImageModelHeaders.sdxlUnion(types: 8);
+        for (final model in [
+          _controlNetModel(base: _sd15, control: union),
+          _controlNetModel(
+            base: base,
+            control: union,
+            extra: [ImageModelComponent.auto(_local(_taesd))],
+          ),
+          _controlNetModel(base: base, control: union),
+        ]) {
+          await expectLater(
+            load(model),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('ProMax'),
+              ),
+            ),
+          );
+        }
+        expect(driver.started, isEmpty);
+      },
+    );
+
+    test(
+      'Union verifies the native family and ControlNet probe, then disposes on mismatch',
+      () async {
+        for (final (version, probe) in [
+          ('SDXL Inpaint', true),
+          ('SD 1.x', true),
+          ('SDXL', false),
+        ]) {
+          driver = _FakeDriver()
+            ..sizes[base] = 6 * _gib
+            ..sizes[union] = 2 * _gib
+            ..headers[base] = ImageModelHeaders.sdxlBase()
+            ..headers[union] = ImageModelHeaders.sdxlUnion();
+          downloads = _FakeDownloads(driver);
+          debugImageGenerationDriverOverride = driver;
+          driver.session
+            ..modelVersion = version
+            ..supportsControlNet = probe;
+          await expectLater(
+            load(_controlNetModel(base: base, control: union)),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.started, hasLength(1));
+          expect(driver.session.disposed, isTrue);
+        }
+      },
     );
 
     test('a header-verified ControlNet loads with the model and requests map '
@@ -2089,6 +2245,12 @@ void main() {
       final capabilities = await engine.capabilities;
       expect(capabilities.supportsControlNet, isTrue);
       expect(capabilities.supportsImageEditing, isFalse);
+      expect(capabilities.supportedControlNetTypes, isEmpty);
+      await expectLater(
+        engine.generateImage(control(type: ImageControlNetType.canny)),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(driver.session.requests, isEmpty);
       await engine.generateImage(control());
       final mapped = driver.session.requests.single;
       expect(mapped.controlImage!.pixels[23], 201);

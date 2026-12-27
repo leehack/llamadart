@@ -17,6 +17,7 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_image_w
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/image/generated_image.dart';
+import 'package:llamadart/src/core/image/image_control_net_request.dart';
 import 'package:llamadart/src/core/image/image_editing_request.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/image/image_generation_events.dart';
@@ -1749,19 +1750,164 @@ void main() {
         threads: 1,
         controlNetRecipeVerified: true,
       );
-      ImageGenerationSessionRequest controlRequest(ImageEditingPixels image) =>
-          ImageGenerationSessionRequest(
-            prompt: 'a house',
-            negativePrompt: '',
-            width: 64,
-            height: 64,
-            steps: 4,
-            guidanceScale: 7,
-            seed: 42,
-            count: 1,
-            controlImage: image,
-            controlStrength: 1.5,
+      final unionConfig = ImageGenerationSessionConfig(
+        files: controlConfig.files,
+        backend: 'gpu',
+        threads: 1,
+        flashAttention: true,
+        controlNetRecipeVerified: true,
+        controlNetUnionTypes: ImageControlNetType.values.toSet(),
+      );
+
+      ImageEditingPixels map() => ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3),
+      );
+
+      ImageGenerationSessionRequest controlRequest(
+        ImageEditingPixels image, {
+        ImageControlNetType? type,
+      }) => ImageGenerationSessionRequest(
+        prompt: 'a house',
+        negativePrompt: '',
+        width: 64,
+        height: 64,
+        steps: 4,
+        guidanceScale: 7,
+        seed: 42,
+        count: 1,
+        controlImage: image,
+        controlStrength: 1.5,
+        controlType: type,
+      );
+
+      test(
+        'Union selector reaches native options and is reset for ordinary requests',
+        () async {
+          runtime.modelVersion = 'SDXL';
+          final worker = await start(config: unionConfig);
+          expect(worker.supportsControlNet, isTrue);
+          for (final (type, name) in [
+            (ImageControlNetType.canny, 'canny'),
+            (ImageControlNetType.openpose, 'openpose'),
+          ]) {
+            expect(
+              await worker.generate(
+                controlRequest(map(), type: type),
+                (_, _) {},
+              ),
+              isNotEmpty,
+            );
+            expect(runtime.controlTypeSnapshot(), name);
+            expect(runtime.controlTypeSnapshot(afterHold: true), name);
+          }
+          expect(await worker.generate(_request(), (_, _) {}), isNotEmpty);
+          expect(runtime.controlTypeSnapshot(), isNull);
+        },
+      );
+
+      test(
+        'ordinary SD 1.x refuses a selector before calling generate',
+        () async {
+          runtime.modelVersion = 'SD 1.x';
+          final worker = await start(config: controlConfig);
+          await runtime.flush();
+          runtime.clearCalls();
+          await expectLater(
+            worker.generate(
+              controlRequest(map(), type: ImageControlNetType.canny),
+              (_, _) {},
+            ),
+            throwsA(isA<LlamaUnsupportedException>()),
           );
+          await runtime.flush();
+          expect(
+            runtime.calls('worker'),
+            isNot(contains(startsWith('sd_dart_generate_image_v2'))),
+          );
+          expect(
+            await worker.generate(controlRequest(map()), (_, _) {}),
+            isNotEmpty,
+          );
+          expect(runtime.controlTypeSnapshot(), isNull);
+        },
+      );
+
+      test('Union rejects absent type and maps native type failures', () async {
+        runtime.modelVersion = 'SDXL';
+        final worker = await start(config: unionConfig);
+        await runtime.flush();
+        runtime.clearCalls();
+        await expectLater(
+          worker.generate(controlRequest(map()), (_, _) {}),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains(startsWith('sd_dart_generate_image_v2'))),
+        );
+        final request = controlRequest(map(), type: ImageControlNetType.canny);
+        runtime.rejectControlType = true;
+        await expectLater(
+          worker.generate(request, (_, _) {}),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('control_type'),
+            ),
+          ),
+        );
+        runtime.rejectControlType = false;
+        for (final message in [
+          'invalid type for this ControlNet',
+          'this ControlNet is a union model and needs a control type',
+          "control type 'tile' is not supported by this ControlNet Union",
+        ]) {
+          runtime.generationErrors = '$message /models/private-path';
+          await expectLater(
+            worker.generate(request, (_, _) {}),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                isNot(contains('/models/private-path')),
+              ),
+            ),
+          );
+        }
+        runtime.generationErrors = null;
+        expect(await worker.generate(request, (_, _) {}), isNotEmpty);
+      });
+
+      test(
+        'Union rejects output after a native refresh to SDXL Inpaint',
+        () async {
+          runtime.modelVersion = 'SDXL';
+          final worker = await start(config: unionConfig);
+          runtime.holdStart = true;
+          final generation = worker.generate(
+            controlRequest(map(), type: ImageControlNetType.canny),
+            (_, _) {},
+          );
+          await runtime.imageInputHeld();
+          runtime
+            ..modelVersion = 'SDXL Inpaint'
+            ..holdStart = false;
+          await expectLater(
+            generation,
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        },
+      );
+
+      test('an Inpaint load cannot report Union capability', () async {
+        runtime.modelVersion = 'SDXL Inpaint';
+        final worker = await start(config: unionConfig);
+        expect(worker.supportsControlNet, isFalse);
+      });
 
       test('control input survives worker transport, held cancellation and '
           'reset, after the load proves the ControlNet', () async {

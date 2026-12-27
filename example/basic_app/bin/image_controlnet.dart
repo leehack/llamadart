@@ -6,9 +6,10 @@ import 'package:llamadart/llamadart.dart';
 /// Run: dart run bin/image_controlnet.dart /path/to/sd15.safetensors
 /// /path/to/control_sd15_canny.safetensors output.png
 Future<void> main(List<String> arguments) async {
-  if (arguments.length != 3) {
+  final union = arguments.length == 4 && arguments.last == 'canny';
+  if (arguments.length != 3 && !union) {
     stderr.writeln(
-      'Usage: image_controlnet.dart CHECKPOINT CANNY_CONTROLNET OUTPUT.png',
+      'Usage: image_controlnet.dart CHECKPOINT CONTROLNET OUTPUT.png [canny]',
     );
     exitCode = 64;
     return;
@@ -18,23 +19,35 @@ Future<void> main(List<String> arguments) async {
       ModelSource.path(arguments[0]),
       components: [ImageModelComponent.auto(ModelSource.path(arguments[1]))],
     ),
-    params: const ImageModelParams(
-      device: ComputeDevice.cpu,
-      threads: 4,
-      flashAttention: false,
-      vaeDirectConvolution: false,
-    ),
+    params: union
+        ? const ImageModelParams()
+        : const ImageModelParams(
+            device: ComputeDevice.cpu,
+            threads: 4,
+            flashAttention: false,
+            vaeDirectConvolution: false,
+          ),
   );
   try {
-    if (!(await engine.capabilities).supportsControlNet) {
+    final caps = await engine.capabilities;
+    if (!caps.supportsControlNet ||
+        (union &&
+            !caps.supportedControlNetTypes.contains(
+              ImageControlNetType.canny,
+            ))) {
       throw LlamaUnsupportedException(
-        'Use the macOS CPU SD 1.x ControlNet recipe.',
+        'Use an original SD 1.x ControlNet, or pass canny with an SDXL '
+        'Base checkpoint and a six-type Union model.',
       );
     }
     final result = await engine.generateImage(
       ControlNetImageGenerationRequest(
         prompt: 'a small wooden house in a green meadow, photograph',
-        control: ImageControlNetCondition(image: houseEdges(), strength: 1),
+        control: ImageControlNetCondition(
+          image: houseEdges(),
+          strength: 1,
+          type: union ? ImageControlNetType.canny : null,
+        ),
         steps: 20,
         guidanceScale: 7,
         seed: 42,

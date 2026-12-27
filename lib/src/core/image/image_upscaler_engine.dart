@@ -104,8 +104,8 @@ final class ImageUpscaleTask {
   }
 }
 
-/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, Windows
-/// x64 CPU and Vulkan, and Linux x64 CPU.
+/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, and
+/// Windows x64 and Linux x64 CPU and Vulkan.
 ///
 /// This engine owns its own model and runs one request at a time. Bundle the
 /// opt-in stable_diffusion runtime before calling [load].
@@ -140,7 +140,10 @@ final class ImageUpscalerEngine
       devices: {ComputeDevice.cpu, ComputeDevice.gpu},
       maxTileSize: 80,
     ),
-    'linux-x64': (devices: {ComputeDevice.cpu}, maxTileSize: 96),
+    'linux-x64': (
+      devices: {ComputeDevice.cpu, ComputeDevice.gpu},
+      maxTileSize: 96,
+    ),
   };
 
   static ImageUpscalerDriver get _platform =>
@@ -169,19 +172,19 @@ final class ImageUpscalerEngine
         (device != ComputeDevice.auto && !target.devices.contains(device))) {
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} with ${device.name} is unavailable. '
-        'ESRGAN requires macOS arm64 CPU or Metal, Windows x64 CPU or Vulkan, '
-        'or Linux x64 CPU.',
+        'ESRGAN requires macOS arm64 CPU or Metal, or Windows x64 or Linux '
+        'x64 CPU or Vulkan.',
       );
     }
     final status = await driver.probe();
     status.throwIfUnavailable();
     if (!status.supportsUpscalerV1) throw stableDiffusionUpscalerUnsupported();
     final names = List<String>.unmodifiable(status.devices.map((d) => d.name));
-    final windows = driver.target == 'windows-x64';
+    final vulkan = driver.target != 'macos-arm64';
     final gpu = target.devices.contains(ComputeDevice.gpu)
         ? names
               .where(
-                (name) => windows
+                (name) => vulkan
                     ? name.toLowerCase().startsWith('vulkan')
                     : _isMetal(name),
               )
@@ -190,7 +193,7 @@ final class ImageUpscalerEngine
     if (device == ComputeDevice.gpu && gpu == null) {
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} requires a '
-        '${windows ? 'Vulkan' : 'Metal'} GPU when ComputeDevice.gpu is '
+        '${vulkan ? 'Vulkan' : 'Metal'} GPU when ComputeDevice.gpu is '
         'requested, but the runtime reports none.',
       );
     }
@@ -198,7 +201,7 @@ final class ImageUpscalerEngine
       isSupported: true,
       backendName:
           device == ComputeDevice.cpu ||
-              (windows && device == ComputeDevice.auto)
+              (vulkan && device == ComputeDevice.auto)
           ? 'cpu'
           : gpu ?? 'cpu',
       deviceNames: names,
@@ -433,6 +436,10 @@ final class ImageUpscalerEngine
   /// Cancels the active task, waits for it to stop, and frees the model.
   /// An active tile runs to completion before the worker can stop. Use a
   /// smaller tile for faster disposal with a large model on a few CPU threads.
+  ///
+  /// Await disposal before a native host calls C `exit()`. On Linux Vulkan,
+  /// stable-diffusion-native v0.5.0-5 waits for guarded GPU work at exit after
+  /// driver discovery. Exiting during the first discovery can crash or hang.
   @override
   Future<void> dispose() {
     final existing = _disposal;

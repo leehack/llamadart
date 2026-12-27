@@ -79,8 +79,11 @@ The Metal run used 768x768 at 24 steps.
 [Qwen Image 2.1 Turbo text-to-image](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
 (Vulkan) and once at 512×512 on CPU.
+[ControlNet](../guides/image-generation-advanced#controlnet) supports SD 1.x
+on macOS CPU, and SDXL Base with one six-type Union and an explicit control
+type on macOS arm64 Metal or CPU.
 Per-platform requirements, validated
-models, memory figures and the bounded recipes for tiling, editing, ControlNet,
+models, memory figures and the bounded recipes for tiling, editing,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
@@ -99,7 +102,7 @@ canonical component can use its unsharded `.fp16.safetensors` file.
 
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
-Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. SD 1.5 and SD-Turbo
+Metal, and Windows x64 and Linux x64 CPU and Vulkan. SD 1.5 and SD-Turbo
 were measured on macOS arm64, Windows x64 and Linux x64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
@@ -285,7 +288,7 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 
 [Image upscaling (Preview)](../guides/image-upscaling) is a separate
 ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
-Windows x64 CPU and Vulkan (80) and Linux x64 CPU (96). It requires `stable-diffusion-native`
+and CPU and Vulkan on Windows x64 (80) and Linux x64 (96). It requires `stable-diffusion-native`
 v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
 arm64, macOS x64 and other accelerator backends are unavailable.
 
