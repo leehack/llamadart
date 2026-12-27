@@ -1936,15 +1936,15 @@ canonical filenames through Dart.
 ### Bounded image editing
 
 `image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
-CPU and Metal, Windows x64 CPU and Vulkan, or Linux x64 CPU. It checks RGB inputs, binary masks,
+CPU and Metal, or Windows x64 or Linux x64 CPU and Vulkan. It checks RGB inputs, binary masks,
 strength, cancellation, reuse and reload, and calls C exit during a masked
 edit on Windows and Linux. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
 pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### ESRGAN image upscaling
 
-The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, Windows
-x64 CPU and Vulkan, and Linux x64 CPU. It compares tiled and untiled output with the matching
+The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, and
+Windows x64 and Linux x64 CPU and Vulkan. It compares tiled and untiled output with the matching
 `sd-cli`, checks progress and cancellation followed by reuse, and calls C
 exit with an active native upscale. Every platform checks reload and
 refuses swapped or corrupt weights. See [Image upscaling](image_upscaling.md) for the

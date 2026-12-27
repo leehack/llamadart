@@ -7,9 +7,9 @@ description: Upscale RGB images with llamadart's Preview ESRGAN engine on macOS 
 
 Bundle the opt-in `stable_diffusion` runtime in the app's pubspec. ESRGAN
 requires stable-diffusion-native v0.5.0-2 or later on macOS arm64 CPU or
-Metal, Windows x64 CPU or Vulkan, or Linux x64 CPU. Call `ImageUpscalerEngine.checkRuntime` before
+Metal, or Windows x64 or Linux x64 CPU or Vulkan. Call `ImageUpscalerEngine.checkRuntime` before
 resolving model files. `ComputeDevice.auto` uses CPU on Windows
-and Linux x64. Pass `ComputeDevice.gpu` for Vulkan on Windows.
+and Linux x64. Pass `ComputeDevice.gpu` for Vulkan.
 Use a caller-supplied single weight file with `ModelSource.format` unset.
 
 ```dart
@@ -38,8 +38,8 @@ Windows x64.
 Read `maxTileSize` from the capabilities before choosing an explicit tile
 of at least 16 pixels. The engine rejects an explicit tile above the limit.
 Model payloads are read on first use, so handle a typed inference failure
-even after a successful load. Web, mobile, Linux arm64, Linux GPU
-requests, macOS x64, non-ESRGAN models, NPUs and direct convolution are refused.
+even after a successful load. Web, mobile, Linux arm64,
+macOS x64, non-ESRGAN models, NPUs and direct convolution are refused.
 
 Use `startUpscale` for tile progress and cancellation. Each tiled pass
 reports its own tile counts. Untiled passes do not emit tile progress, and

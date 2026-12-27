@@ -1,7 +1,7 @@
 # ESRGAN image upscaling qualification
 
-The Preview API admits ESRGAN on macOS arm64 CPU and Metal, Windows x64 CPU
-and Vulkan, and Linux x64 CPU. It requires the five guarded upscaler exports and a bundled
+The Preview API admits ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and
+Linux x64 CPU and Vulkan. It requires the five guarded upscaler exports and a bundled
 stable-diffusion-native release of v0.5.0-2 or later. Null
 `ImageUpscalerParams.tileSize` selects the host maximum of 128 pixels on
 macOS arm64, 96 on Linux x64 or 80 on Windows x64. An explicit value above the host maximum
@@ -102,8 +102,8 @@ Use `ldd` to verify the CLI resolves the same published
 `libstable-diffusion.so` as Dart. To select the CPU archive, set
 `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` in `example/basic_app/pubspec.yaml` to select
-the CPU archive for Dart. The default Linux scenario runs only CPU and
-uses the platform tile limit for the tiled checks. For an additional
+the CPU archive for Dart. The Linux scenario runs the CPU unless
+`--backend vulkan` is passed, and uses the platform tile limit for the tiled checks. For an additional
 23-block run, set `LLAMADART_UPSCALE_LARGE_MODEL=1` and
 `LLAMADART_UPSCALE_OUTPUT` to a separate directory. It reports tile and exit
 timing for that checkpoint.
@@ -246,6 +246,27 @@ passed. Active C exit returned code 0 in 0.027 s during a 96-pixel tile
 on one thread. This run used `7744273b842f4215cc04bb85bbb7757c1d154d71`
 plus the Linux lifecycle scenario coverage, tree
 `afc29beb4eb4563837c066c891c1d208b30dc424`.
+
+### Linux x64 Vulkan
+
+Measured on Ubuntu 24.04 on a `g2-standard-16` Compute Engine VM with an NVIDIA
+L4, driver 580.196.07, an Intel Xeon at 2.20 GHz and the published v0.5.0-5
+Vulkan archive, whose `libstable-diffusion.so` SHA-256 was
+`2bf0bef69367f57f648a4c60a4725b2ce7acfff94f596015061c9e04adedd405`. Dart and
+`sd-cli` loaded that library.
+
+| Check | Vulkan, 6-block | Vulkan, 23-block | CPU, 6-block |
+| --- | ---: | ---: | ---: |
+| 96×96 untiled, cold / warm, one thread | 1.784 s / 0.054 s | 0.470 s / 0.149 s | 9.387 s / 9.283 s |
+| Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.08521 / 8 | 0.29729 / 7 | 0.04129 / 8 |
+| Largest measured seam-to-interior gradient ratio | 1.13853× | 1.05789× | 1.13676× |
+| C exit during an active 96×96 tile, one thread | 0.131 s | 0.124 s | 0.097 s |
+
+Every run reported 0/4 through 4/4, cancelled, reused and reloaded with
+identical output, and refused the swapped and corrupt checkpoints. `auto`
+selects the CPU. On this slower CPU a 96-pixel tile stays only just within the
+10-second bound. The memory check covers system memory, not GPU memory.
 
 ### Windows x64
 

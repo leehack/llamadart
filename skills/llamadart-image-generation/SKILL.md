@@ -18,7 +18,7 @@ description: >-
   experimental and may change. It is separate from `LlamaEngine`. It runs
   stable-diffusion.cpp through the opt-in `stable_diffusion` native runtime.
   Bounded image-to-image and binary-mask editing use `ImageEditingRequest`
-  on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU with an SD 1.x or SD 2.x full-VAE checkpoint. A bounded
+  on macOS CPU or Metal, and Windows x64 or Linux x64 CPU or Vulkan with an SD 1.x or SD 2.x full-VAE checkpoint. A bounded
   SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on macOS CPU.
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.

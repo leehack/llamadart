@@ -7,11 +7,10 @@ the inputs and keeps them alive through cancellation. The output matches the
 input dimensions, which must be multiples of 64 from 64 through 2048.
 
 The recipe is a single SD 1.x or SD 2.x checkpoint with an embedded full VAE
-on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU. Select `ComputeDevice.cpu` when a
-Linux runtime reports Vulkan. The measured checkpoints are SD 1.5 and
-SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, inpaint/Pix2Pix checkpoints,
-tiny decoders, split components, Linux Vulkan, Linux and Windows arm64, other operating systems
-and Web are outside the recipe. The macOS x64 runtime and resolutions other
+on macOS CPU or Metal, and Windows x64 or Linux x64 CPU or Vulkan. The
+measured checkpoints are SD 1.5 and SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, inpaint/Pix2Pix checkpoints,
+tiny decoders, split components, Linux and Windows arm64, other operating
+systems and Web are outside the recipe. The macOS x64 runtime and resolutions other
 than the measured square inputs were unmeasured.
 
 ## Reproduce
@@ -56,7 +55,7 @@ output RGB hashes, parity differences, wall times and peak RSS. Dart RSS is
 sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
 
-On Linux x64 the scenario selects CPU. Use the published v0.5.0-5 Linux x64
+On Linux x64 pass `--backend cpu` or `--backend vulkan`; `auto` runs the CPU. Use the published v0.5.0-5 Linux x64
 Vulkan archive with the Vulkan loader installed. Verify the CLI library with
 `ldd` and compare the library's SHA-256 with the digest in the test's JSON.
 For a CPU-only build, set `llamadart_stable_diffusion_backends: [cpu]` under
@@ -166,22 +165,26 @@ the CPU beside Vulkan was not measured. Cancellation, reset, reuse and reload
 passed. By default the library leaves flash attention off on Vulkan, so the CLI
 comparison does the same.
 
-## Linux x64 Vulkan refusal
+## Linux x64 Vulkan results
 
-A candidate gate admitted the same two checkpoints on an NVIDIA L4 using
-driver 580.196.07 and the v0.5.0-4 Vulkan archive. The headless host used the
-NVIDIA EGL ICD. Dart and `sd-cli` loaded the same published shared library.
-[NVIDIA headless ICD instructions](https://download.nvidia.com/XFree86/Linux-x86_64/580.196.07/README/installedcomponents.html)
+Measured on an NVIDIA L4 with driver 580.196.07, a 16-vCPU Intel Xeon at
+2.20 GHz, Ubuntu 24.04, Dart 3.13.1 and the published v0.5.0-5 Vulkan
+archive. The headless host used the
+[NVIDIA EGL ICD](https://download.nvidia.com/XFree86/Linux-x86_64/580.196.07/README/installedcomponents.html).
+Dart and `sd-cli` loaded the same `libstable-diffusion.so`, SHA-256
+`2bf0bef69367f57f648a4c60a4725b2ce7acfff94f596015061c9e04adedd405`.
 
-| Checkpoint | Size | Exact RGB pairs | Mask MAE, edit / preserve | Active C exit |
+| Checkpoint | Size | Exact RGB pairs | Default mask MAE, edit / preserve | Active C exit |
 | --- | --- | --- | --- | --- |
-| SD-Turbo | 512×512 | 15 | 21.45 / 1.14 | Code −6 after 1,376 ms |
-| SD 1.5 | 512×512 | 13 | 9.12 / 0.83 | Code −6 after 1,433 ms |
+| SD-Turbo | 512×512 | 12 | 21.45 / 1.14 | Code 0 in 389 ms |
+| SD 1.5 | 512×512 | 12 | 9.12 / 0.83 | Code 0 in 499 ms |
 
-Both processes reported a segmentation fault in the image worker after C
-`exit()` was called during masked sampling on v0.5.0-4. The final Dart gate
-refused an SD-Turbo editing request on the same L4 before starting a task.
-Linux Vulkan editing still throws `LlamaUnsupportedException`, including
-automatic device selection. Native v0.5.0-5 fixes the driver teardown race
-once driver discovery has completed. See [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models)
-for the scope and remaining discovery-time limit.
+An SD-Turbo edit took 0.8–2.4 s and an SD 1.5 edit 2.1–3.3 s, after a first
+text-to-image request that took 15.9 s. Cancellation, reset, reuse and reload
+passed. Placing the VAE or text encoder on the CPU beside Vulkan was not
+measured, nor were AMD and Intel GPUs.
+
+With v0.5.0-4 the same edits matched `sd-cli`, but C `exit()` during sampling
+crashed inside the NVIDIA driver, so editing needs v0.5.0-5 here. An exit
+during the first driver discovery can still crash or hang. See
+[image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
