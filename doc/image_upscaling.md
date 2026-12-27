@@ -94,10 +94,10 @@ JSON receipts under `build/image-upscaling`. The single-device selections
 `--backend cpu` and `--backend metal` omit the cross-device comparison.
 
 On real Linux x64 hardware use the published
-`stable-diffusion-native-runtime-linux-x64-v0.5.0-4.tar.gz` CPU archive or
-the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-4.tar.gz`
+`stable-diffusion-native-runtime-linux-x64-v0.5.0-5.tar.gz` CPU archive or
+the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-5.tar.gz`
 archive with the Vulkan loader installed. Build the CLI from the
-corresponding owner and upstream commits listed in the Linux measurements.
+owner release commit and upstream revision in the matching release manifest.
 Use `ldd` to verify the CLI resolves the same published
 `libstable-diffusion.so` as Dart. To select the CPU archive, set
 `llamadart_stable_diffusion_backends: [cpu]` under
@@ -283,9 +283,10 @@ runtime default for one 128×128 tile. Cancellation and disposal can wait
 for that tile. Use a smaller tile with large models on few CPU threads when
 latency matters. The macOS active C-exit measurements above use the 6-block
 checkpoint. A 23-block tile on one thread can outlast the native 15-second
-teardown wait. The Linux wrapper retains its statics through C exit and
-runs no automatic wait or free. Cancellation and disposal still wait for
-the active tile.
+teardown wait. The Linux wrapper retains its statics through C exit. The
+Linux v0.5.0-5 exit handler waits for guarded GPU work after driver discovery.
+The Linux x64 CPU upscaler continues to rely on cancellation and disposal,
+which wait for the active tile.
 
 The 23-block checkpoint is from the
 [Real-ESRGAN v0.1.0 release](https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.1.0).

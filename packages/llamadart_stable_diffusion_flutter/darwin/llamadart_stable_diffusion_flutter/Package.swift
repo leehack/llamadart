@@ -4,7 +4,7 @@ import PackageDescription
 
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let artifactsRoot = packageRoot.appendingPathComponent("Artifacts")
-let stableDiffusionTag = "v0.5.0-4"
+let stableDiffusionTag = "v0.5.0-5"
 
 func localArtifactPath(_ name: String) -> String? {
     let path = artifactsRoot.appendingPathComponent(name).path
@@ -47,7 +47,7 @@ let package = Package(
             repository: "leehack/stable-diffusion-native",
             artifactName: "stable-diffusion-native-apple-xcframework-\(stableDiffusionTag).zip",
             tag: stableDiffusionTag,
-            checksum: "7eef2d0a507d8d565db30ce98a62912275ca6af9713059322388243286e37cb3"
+            checksum: "98bdc7fac2c9b94e1aa1f6c4b89ed128ef6a4e794aabe4f2e732574710b61b11"
         ),
         .target(
             name: "llamadart_stable_diffusion_flutter",

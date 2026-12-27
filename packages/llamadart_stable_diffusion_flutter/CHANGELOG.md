@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Updated Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.5.0-4`.
+- Updated Apple SwiftPM native pin to `leehack/stable-diffusion-native@v0.5.0-5`.
 
 ## 0.37.0
 

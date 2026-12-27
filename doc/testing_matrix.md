@@ -695,7 +695,8 @@ dart run tool/testing/run_local_e2e.dart --scenario text-to-speech-models-smoke
 # disabled/default/one-entry conditioning-cache pixel parity, hits, eviction,
 # cancellation/reuse and reload on CPU and the automatic device; the
 # runtime's reason in the error of a rejected load, the runtime's messages in
-# the log handler, and on macOS the runtime's GPU memory figure.
+# the log handler, one-step Karras on SDXS, and on macOS the runtime's GPU
+# memory figure.
 dart run tool/testing/run_local_e2e.dart --scenario image-generation-smoke \
   --model-path /path/to/sdxs-512-tinySDdistilled_Q8_0.gguf
 
@@ -1179,8 +1180,9 @@ exit before C `exit`, requiring `IMAGE_PROBE_HOST_SHUTDOWN_COMPLETE` and zero
 tracked image contexts. Generation uses two steps at 256×256 so shutdown is
 bounded on the CPU. Use `--backend cpu` or `--backend vulkan`; both-runtime
 coverage additionally needs `IMAGE_EXIT_GGUF`. Raw live-isolate exits remain
-diagnostic and are excluded from Linux qualification. Batch progress checks
-still run on both platforms.
+diagnostic. The native v0.5.0-5 Linux Vulkan fix and first-discovery limit
+are recorded in [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
+Batch progress checks still run on both platforms.
 
 On macOS, this row runs in `example/basic_app`, which opts into the
 stable_diffusion runtime. It runs

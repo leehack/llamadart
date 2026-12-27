@@ -405,6 +405,28 @@ void main() {
       },
     );
 
+    test('one-step Karras generates a nonuniform image', () async {
+      final result = await engine.generateImage(
+        const ImageGenerationRequest(
+          prompt: 'a red fox in autumn leaves',
+          width: 256,
+          height: 256,
+          steps: 1,
+          scheduler: ImageGenerationScheduler.karras,
+          guidanceScale: 1,
+          seed: 42,
+        ),
+      );
+
+      final image = result.images.single;
+      expect((image.width, image.height, image.channels), (256, 256, 3));
+      expect(image.pixels.toSet().length, greaterThan(64));
+      expect(
+        (await engine.capabilities).backendName,
+        Platform.isMacOS ? startsWith('MTL') : isNotEmpty,
+      );
+    });
+
     test('the same seed reproduces the same pixels', () async {
       Future<List<int>> run(int seed) async => (await engine.generateImage(
         ImageGenerationRequest(
