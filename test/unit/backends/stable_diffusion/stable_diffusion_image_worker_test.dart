@@ -683,6 +683,28 @@ void main() {
     previewRecipeVerified: true,
   );
 
+  test('preview generation exposes native out-of-memory status', () async {
+    final runtime = FakeStableDiffusionRuntime()
+      ..previewEnabled = true
+      ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      previewConfig,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    await expectLater(
+      worker.generateWithPreview(
+        _request(preview: const ImagePreviewOptions(interval: 2)),
+        (_, _) {},
+        wantsPreview: () => false,
+        onPreview: (_) {},
+        setPreviewPoll: (_) {},
+      ),
+      throwsA(isA<LlamaImageOutOfMemoryException>()),
+    );
+  });
+
   test(
     'preview polling follows demand, delivers owned bytes and stops on cancel',
     () async {
@@ -1316,6 +1338,35 @@ void main() {
           vaeDirectConvolution: backend == 'cpu',
         );
 
+    Future<void> expectOutOfMemory(
+      StableDiffusionImageWorker worker,
+      ImageGenerationSessionRequest request,
+    ) async {
+      runtime.requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+      await expectLater(
+        worker.generate(request, (_, _) {}),
+        throwsA(isA<LlamaImageOutOfMemoryException>()),
+      );
+    }
+
+    test(
+      'generation exposes native out-of-memory status and can retry',
+      () async {
+        final worker = await loaded();
+        await expectOutOfMemory(worker, _request());
+        runtime.requestStatus = sd.sd_status_t.SD_STATUS_GENERATION_FAILED;
+        expect(await worker.generate(_request(), (_, _) {}), isNull);
+        runtime.requestStatus = sd.sd_status_t.SD_STATUS_OK;
+        expect(await worker.generate(_request(), (_, _) {}), hasLength(1));
+      },
+    );
+
+    test('image editing exposes native out-of-memory status', () async {
+      runtime.modelVersion = 'SD 1.x';
+      final worker = await start(config: editingConfig('cpu'));
+      await expectOutOfMemory(worker, edit());
+    });
+
     for (final family in [
       'SD 1.x',
       'SD 2.x',
@@ -1560,6 +1611,12 @@ void main() {
         scale: .5,
       );
 
+      test('required LoRA exposes native out-of-memory status', () async {
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(config: loraConfig);
+        await expectOutOfMemory(worker, loraRequest([lcm]));
+      });
+
       test('adapters go through the required-LoRA call, other requests '
           'through the plain one', () async {
         runtime.modelVersion = 'SD 1.x';
@@ -1781,6 +1838,12 @@ void main() {
         controlStrength: 1.5,
         controlType: type,
       );
+
+      test('ControlNet exposes native out-of-memory status', () async {
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(config: controlConfig);
+        await expectOutOfMemory(worker, controlRequest(map()));
+      });
 
       test(
         'Union selector reaches native options and is reset for ordinary requests',
@@ -2087,6 +2150,21 @@ void main() {
         ].fold<int>(0, (a, b) => a + b),
       ];
 
+      test('reference editing exposes native out-of-memory status', () async {
+        runtime.modelVersion = 'Flux';
+        final worker = await start(config: referenceConfig);
+        await expectOutOfMemory(
+          worker,
+          referenceRequest([
+            ImageEditingPixels.rgb(
+              width: 64,
+              height: 128,
+              pixels: Uint8List(64 * 128 * 3),
+            ),
+          ]),
+        );
+      });
+
       test('the reference and preset reach the guarded generation and stay '
           'owned through a held cancel, and an ordinary request after it '
           'has none', () async {
@@ -2221,6 +2299,12 @@ void main() {
           upscaler: ImageHiresUpscaler.latent,
         ),
       );
+
+      test('hires fix exposes native out-of-memory status', () async {
+        runtime.modelVersion = 'SD 1.x';
+        final worker = await start(config: hiresConfig);
+        await expectOutOfMemory(worker, hiresRequest());
+      });
 
       test('the pass reaches the guarded generation, both passes report '
           'progress, and an ordinary request after it has none', () async {

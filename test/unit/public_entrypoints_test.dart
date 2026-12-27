@@ -205,6 +205,7 @@ const _appNames = <String>{
   'LlamaImageGenerationException',
   'LlamaImageLoraException',
   'LlamaImageMemoryException',
+  'LlamaImageOutOfMemoryException',
   'LlamaInfillContextChunk',
   'LlamaInfillOperation',
   'LlamaInfillPattern',

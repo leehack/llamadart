@@ -535,6 +535,14 @@ final class StableDiffusionImageWorker
           'four simultaneous preview generations. Try again when one ends.',
         );
       }
+      if (reply.outOfMemory) {
+        if (_cancelRequested) return null;
+        throw LlamaImageOutOfMemoryException(
+          'The native runtime ran out of memory generating the image. '
+          'Try smaller output dimensions or a lower-memory model or settings. '
+          'If the failure persists, dispose the engine and reload the model.',
+        );
+      }
       if (reply.loraRefused) {
         throw stableDiffusionLoraRefused(reply.refusedLora);
       }
@@ -946,6 +954,7 @@ final class _Generated {
   final List<_ImagePayload>? images;
   final bool backendFailed;
   final bool previewBusy;
+  final bool outOfMemory;
   final bool controlNetFailed;
   final bool loraRefused;
   final String? refusedLora;
@@ -955,6 +964,7 @@ final class _Generated {
     this.images, {
     this.backendFailed = false,
     this.previewBusy = false,
+    this.outOfMemory = false,
     this.controlNetFailed = false,
     this.loraRefused = false,
     this.refusedLora,
@@ -1215,6 +1225,7 @@ _Generated _generate(
         return _Generated(
           null,
           backendFailed: backendFailed,
+          outOfMemory: status == sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY.value,
           controlNetFailed: controlNetFailed,
           loraRefused: loraRefused,
           refusedLora: loraRefused

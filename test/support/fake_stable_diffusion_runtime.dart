@@ -171,7 +171,8 @@ const _upscaleFamily = _missingSigmaSetter + 1;
 const _upscaleScale = _upscaleFamily + 1;
 const _upscaleIgnoresCancel = _upscaleScale + 1;
 const _upscaleWrongResultAxis = _upscaleIgnoresCancel + 1;
-const _stateBytes = _upscaleWrongResultAxis + 1;
+const _requestStatus = _upscaleWrongResultAxis + 1;
+const _stateBytes = _requestStatus + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -230,6 +231,10 @@ final class FakeStableDiffusionRuntime {
 
   /// Makes ordinary native generation return BUSY.
   /// Signals the native refusal status when a generation error is set.
+  /// Overrides the status returned by generation and upscaling.
+  set requestStatus(sd.sd_status_t status) =>
+      _state[_requestStatus] = status.value;
+
   set generationUnsupported(bool value) =>
       _state[_generationUnsupported] = value ? 1 : 0;
 
@@ -1208,6 +1213,8 @@ final class _FakeCalls {
     if (_state[_cancelled] != 0 && _state[_upscaleIgnoresCancel] == 0) {
       return 10;
     }
+    final status = _state[_requestStatus];
+    if (status != 0) return status;
     final errorLength = _ints[_generationErrorLength ~/ 4];
     if (errorLength >= 0) {
       _ints[_lastErrorLength ~/ 4] = errorLength;
@@ -1370,6 +1377,8 @@ final class _FakeCalls {
     if (_state[_throwInGenerate] != 0) {
       throw _GenerationFailure(this);
     }
+    final status = _state[_requestStatus];
+    if (status != 0) return status;
     final errorLength = _ints[_generationErrorLength ~/ 4];
     if (errorLength >= 0) {
       final errors = (_state + _generationError).asTypedList(errorLength);

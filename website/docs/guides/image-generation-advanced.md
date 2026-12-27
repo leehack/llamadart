@@ -583,8 +583,10 @@ pass's own step total, then decoding follows. Cancelling stops the
 generation before the next step of either pass, or between them, and returns
 no images: a cancelled or failed second pass never returns first-pass images.
 The second pass needs the memory and time of an ordinary generation at the
-final size. When the runtime returns images that do not have the final size,
-the task fails with `LlamaInferenceException`. Run
+final size. An explicit native out-of-memory status fails the task with
+`LlamaImageOutOfMemoryException`. Reduce the final dimensions or turn off
+hires fix before retrying. When the runtime returns images that do not have
+the final size, the task fails with `LlamaInferenceException`. Run
 `example/basic_app/bin/image_hires_fix.dart` with a local checkpoint.
 
 ## Reference image editing

@@ -101,7 +101,7 @@ class LlamaContextException extends LlamaException {
   LlamaContextException(super.message, [super.details]);
 }
 
-/// Exception thrown during text generation or tokenization.
+/// Exception thrown during inference or tokenization.
 class LlamaInferenceException extends LlamaException {
   /// Creates a new [LlamaInferenceException].
   LlamaInferenceException(super.message, [super.details]);
@@ -126,6 +126,18 @@ class LlamaEmbeddingInputTooLongException extends LlamaInferenceException {
 
   /// Complete input size in tokens or expanded rows, when the runtime knows it.
   final int? actualTokens;
+}
+
+/// The native runtime reported an allocation failure while generating or
+/// upscaling an image.
+///
+/// Unlike a [LlamaImageMemoryException] raised by a memory check, this error
+/// carries no byte estimate or budget. The engine keeps the model loaded.
+/// Retry with a smaller image or lower-memory settings. If failures persist,
+/// dispose the engine and reload the model.
+class LlamaImageOutOfMemoryException extends LlamaInferenceException {
+  /// Creates an error with advice for recovering from the failed request.
+  LlamaImageOutOfMemoryException(super.message);
 }
 
 /// An image generation that failed because a LoRA adapter it named applied

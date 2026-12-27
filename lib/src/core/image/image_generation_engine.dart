@@ -1283,6 +1283,8 @@ class ImageGenerationEngine
   /// takes effect before the runtime's next sampling step or before decoding,
   /// so the task can run up to one more step before it reports
   /// [ImageGenerationCompletionState.cancelled]. [dispose] cancels the task.
+  /// A native out-of-memory status fails the task with
+  /// [LlamaImageOutOfMemoryException].
   ///
   /// A [PreviewImageGenerationRequest] delivers provisional RGB frames on
   /// [ImageGenerationTask.previews]. It requires

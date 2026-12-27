@@ -270,8 +270,8 @@ description: >-
   memory for refusal and warn when the resident estimate exceeds the budget.
   The native planner decides which weights can stream from disk.
   See [Memory check](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check)
-  for platform budgets and Vulkan rules. SD-Turbo usually loads on 8 GB Android
-  phones without a loaded chat model. Offer SDXS on 6 GB phones.
+  for platform budgets and Vulkan rules.
+- Native generation or upscale OOM status throws `LlamaImageOutOfMemoryException` (a `LlamaInferenceException`). Retry with smaller dimensions or lower-memory settings. Dispose and reload if failures persist.
 - `ImageModelParams(device: ComputeDevice.auto | cpu | gpu, threads: 0)`.
   `gpu` without a GPU (Android, CPU builds) and `npu` throw
   `LlamaUnsupportedException`. `auto` uses the CPU on macOS x86_64.

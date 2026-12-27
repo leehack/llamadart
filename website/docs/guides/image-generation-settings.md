@@ -39,7 +39,9 @@ returns the images, or throws the failure, or `LlamaStateException` when the
 task is cancelled; `task.done` reports the same outcome as an
 `ImageGenerationCompletion` and never throws.
 `engine.generateImage(request)` is the one-call form of
-`(await engine.generate(request)).result`.
+`(await engine.generate(request)).result`. A native out-of-memory status
+fails the task with `LlamaImageOutOfMemoryException`, which
+`task.result` throws.
 
 - Width and height are multiples of 8 from 64 to 2048, and default to 512.
   Use the model's native size: 512x512 for SDXS and SD-Turbo, 1024x1024 for

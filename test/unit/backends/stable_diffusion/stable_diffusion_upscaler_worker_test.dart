@@ -5,6 +5,8 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
+    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_upscaler_worker.dart';
 import 'package:test/test.dart';
 
@@ -257,6 +259,36 @@ void main() {
       expect(log.join('\n'), isNot(contains(path)));
       expect(lifecycle, ['exit', 'close']);
       expect(runtime.calls('worker'), contains('sd_opt_free'));
+    },
+  );
+
+  test('upscale exposes native out-of-memory status and can retry', () async {
+    runtime.requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+    await expectLater(
+      worker.upscale(request, (_) {}),
+      throwsA(
+        isA<LlamaImageOutOfMemoryException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('smaller'), contains('tile size'), contains('reload')),
+        ),
+      ),
+    );
+    runtime.requestStatus = sd.sd_status_t.SD_STATUS_OK;
+    expect(await worker.upscale(request, (_) {}), isNotNull);
+  });
+
+  test(
+    'cancellation wins over a native upscale out-of-memory status',
+    () async {
+      runtime
+        ..upscaleIgnoresCancel = true
+        ..pauseAfter = 0
+        ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+      final pending = worker.upscale(request, (_) {});
+      await runtime.waitForUpscale();
+      worker.cancel();
+      expect(await pending, isNull);
     },
   );
 
