@@ -123,6 +123,17 @@ flutter test --run-skipped -t local-only \
   integration_test/model_cache_mmproj_e2e_test.dart -d <device>
 ```
 
+To collect the model-free default and opt-in GPU reports on a physical Android
+or iOS test device, run:
+
+```bash
+flutter test --run-skipped -t local-only \
+  integration_test/mobile_device_diagnostics_test.dart -d <device>
+```
+
+The test prints both reports and includes their JSON snapshots in its test data.
+To exercise Metal enumeration, include the Stable Diffusion runtime in the iOS build.
+
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or
    the settings control in the top bar to open the model library.

@@ -146,24 +146,30 @@ String? readGgmlVersion({Pointer<Char> Function()? call}) {
 final class VulkanDeviceProbe {
   /// The probe listed [devices].
   const VulkanDeviceProbe.devices(List<VulkanDeviceFacts> this.devices)
-    : unavailableReason = null;
+    : unavailableReason = null,
+      failureStatus = null;
 
   /// The probe could not list the devices, for [unavailableReason].
-  const VulkanDeviceProbe.unavailable(String this.unavailableReason)
-    : devices = null;
+  const VulkanDeviceProbe.unavailable(
+    String this.unavailableReason, {
+    this.failureStatus,
+  }) : devices = null;
 
   /// The devices in ggml-vulkan's order, or `null` when they are unknown.
   final List<VulkanDeviceFacts>? devices;
 
   /// Why [devices] is `null`.
   final String? unavailableReason;
+
+  /// Native status when an enumeration call failed.
+  final int? failureStatus;
 }
 
 /// libllamadart's Vulkan device facts, resolved from one library.
 ///
 /// Reading them makes the Vulkan loader load the system's GPU drivers into
 /// the process, and a driver that crashes there cannot be caught. Probe only
-/// while the Vulkan backend is in use or about to be.
+/// for Vulkan startup or an explicit Vulkan diagnostic request.
 ///
 /// Windows bundles export the functions from `llamadart.dll` rather than the
 /// default `llama.dll` asset, so [tryResolve] resolves `@Native` declarations
@@ -235,12 +241,18 @@ final class VulkanDeviceInfoApi {
   getDeviceInfo;
 
   /// Lists the devices; unavailable when the loader cannot be queried or a
-  /// device cannot be described.
-  VulkanDeviceProbe probe() {
+  /// device cannot be described or the count exceeds [maxDevices].
+  VulkanDeviceProbe probe({int? maxDevices}) {
     final count = getDeviceCount();
     if (count < 0) {
       return VulkanDeviceProbe.unavailable(
         'llama_dart_vulkan_get_device_count returned ${_statusName(count)}',
+        failureStatus: count,
+      );
+    }
+    if (maxDevices != null && count > maxDevices) {
+      return const VulkanDeviceProbe.unavailable(
+        'Unexpected Vulkan device count',
       );
     }
     final info = calloc<llama_dart_vulkan_device_info>();
@@ -253,6 +265,7 @@ final class VulkanDeviceInfoApi {
           return VulkanDeviceProbe.unavailable(
             'llama_dart_vulkan_get_device_info($index) returned '
             '${_statusName(status)}',
+            failureStatus: status,
           );
         }
         devices.add(

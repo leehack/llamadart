@@ -97,13 +97,15 @@ messages and device identifiers.
 - On Android, the report opens a bundled core only when its ELF dependency
   closure is safe to unload. LiteRT-LM is inspected only if already loaded.
   An unloaded LiteRT-LM can still be identified from app packaging.
-  `NOT_INSTALLED` means a complete app inventory found no library for that
-  runtime. `NOT_CHECKED` can mean the inventory was incomplete or a temporary
+  `NOT_INSTALLED` means the runtime was neither loaded nor found in a complete
+  app inventory. `NOT_CHECKED` can mean the inventory was incomplete or a temporary
   load was unsafe. An installed Stable Diffusion runtime goes through the
   Arm CPU feature check before any load.
-  With extracted native libraries it can also see bundled llama.cpp sidecars
-  and read the supported CPU variant. llama.cpp defaults to CPU, and the
-  pinned Android Stable Diffusion build is CPU-only.
+  The report observes bundled llama.cpp sidecars in APKs and extracted native
+  libraries. The list contains only modules it could find. It reports the CPU
+  variant as `unknown` when a CPU module may be present but its score cannot be
+  read, including APK-backed builds. llama.cpp defaults to CPU, and the pinned
+  Android Stable Diffusion build is CPU-only.
 - On iOS, the report inspects already linked or loaded runtime images. An
   embedded framework that has not loaded remains unchecked. llama.cpp uses
   CPU on the simulator and prefers Metal on physical iOS devices.
@@ -111,10 +113,40 @@ messages and device identifiers.
   visible Android NPU dispatch prerequisites. Dispatcher loadability and GPU
   usability remain unknown.
 
-A `ready` row means the core load and ABI checks passed. The report
-leaves backend registration, GPU drivers, vendor libraries, model loading and
-inference outside the check. See [#124](https://github.com/leehack/llamadart/issues/124)
-for device-probe follow-up. On Web use [the browser setup report](#browser--webgpu-setup-report).
+A `ready` row means the core load and ABI checks passed. The default call
+starts no GPU driver. On Web use [the browser setup report](#browser--webgpu-setup-report).
+
+### Opt-in mobile device probe
+
+For GPU troubleshooting, call `collectLlamaRuntimeSetupReport(probeDevices: true)`
+before model loading. The probe may initialize a GPU driver in the app process.
+A native driver error can terminate the app. Reserve the probe for a deliberate
+diagnostic action. It opens no model and performs no inference.
+
+- **Android llama.cpp:** the wrapper reports selected Vulkan adapter facts,
+  API and loader versions, and known driver or GPU policy refusals. An empty
+  result means no Vulkan device usable by llama.cpp was found. It cannot tell
+  whether driver support is missing, Vulkan is software-only, or the probe
+  excluded a device. The runtime's GPU usability remains unknown if OpenCL may
+  still be available. The per-device `usable` field describes Vulkan only.
+  Supported Adreno GPUs can opt into OpenCL. The OpenCL route excludes Adreno
+  750, Mali and PowerVR. The probe leaves ggml Vulkan, OpenCL, Hexagon and RPC
+  sidecars untouched.
+- **Physical iOS Stable Diffusion:** the installed, loaded image runtime
+  reports Metal slots and memory where available. The simulator skips this
+  query. On physical iOS, the bundled llama.cpp runtime lacks a safe Metal
+  enumeration API and reports GPU usability as unknown.
+- **LiteRT-LM:** GPU usability remains unknown. The report creates no LiteRT-LM
+  engine. Android Stable Diffusion remains CPU-only.
+
+The `mobile_app_device_setup` scope adds a `devices` list under each
+`runtime_checks` entry. Each entry includes a probe-local slot, a sanitized
+name when allowed, backend, device type, and known eligibility. A usable device
+has passed the observed setup checks. Test actual GPU startup and model fit
+separately. Desktop callers receive `LlamaUnsupportedException` for this
+option. Use `dart run llamadart:doctor --check --devices` on desktop.
+
+Further device diagnostics are tracked in [#124](https://github.com/leehack/llamadart/issues/124).
 
 ## Browser / WebGPU setup report
 

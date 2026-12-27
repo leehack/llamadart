@@ -54,11 +54,14 @@ inside the affected app. Check the runtime's load code and packaging, then use
 the listed fix. The report also shows CPU policy, including the llama.cpp
 default on Android and on the iOS simulator.
 
-On Android, `NOT_INSTALLED` means the app inventory was read and the runtime
-was absent. Stable Diffusion is opt-in. If you need it, add
+On Android, `NOT_INSTALLED` means the runtime was absent from the loaded libraries
+and the complete app inventory. Stable Diffusion is opt-in. If you need it, add
 `stable_diffusion` to `llamadart_native_runtimes` and rebuild. When the app
 inventory cannot establish whether a library is present, the report can
 return `NOT_CHECKED` with unknown packaging.
+
+For GPU troubleshooting, use the [opt-in mobile device probe](../platforms/diagnose-setup#opt-in-mobile-device-probe)
+to check Android llama.cpp Vulkan or physical iOS Stable Diffusion Metal.
 
 On desktop, run `dart run llamadart:doctor --check` for a model-free native load check.
 Use `--runtime llama_cpp`, `--runtime litert_lm` or `--runtime stable_diffusion`

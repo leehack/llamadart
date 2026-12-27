@@ -319,7 +319,8 @@ A failed `GGML_ASSERT` still aborts: the barrier catches exceptions only.
 API versions and subgroup size. Reading them makes the Vulkan loader load
 the system's GPU drivers, so the service reads them once, and only where
 ggml-vulkan has registered a device: for a load that selects one, and for an
-Android Vulkan context.
+Android Vulkan context. The opt-in Android setup report also calls the wrapper
+from a short-lived isolate. It enumerates Vulkan without registering ggml-vulkan.
 
 The list follows ggml-vulkan's order but is not always its list: the two can
 differ for a device below Vulkan 1.2 beside other GPUs and with more than 16
@@ -748,9 +749,9 @@ stand-in:
   `sd_dart_log_dropped` and `sd_dart_last_error` (`v0.2.0-2`): see "Image
   log".
 - `sd_dart_gpu_device_count` and `sd_dart_gpu_device_memory` (`v0.2.0-2`)
-  read the memory of every GPU for the memory check of Vulkan GPUs. They run
-  in a short-lived isolate of their own (`readStableDiffusionGpuMemory`), not
-  in a worker.
+  report Vulkan GPU memory (`readStableDiffusionGpuMemory`) and supply Metal
+  device facts to the opt-in setup report on physical iOS. Both run in
+  short-lived isolates outside the image worker.
 - The worker reads result tensors before freeing their result; the options own
   references to any input tensors set on them. The ControlNet registry and
   model-family queries run during the post-load settle period. After a
@@ -808,10 +809,11 @@ when it reports a backend failure.
 - A device query (`sd_dart_gpu_device_count`, `sd_dart_gpu_device_memory`)
   in flight is waited for like a load, up to 15 seconds, also when nothing
   is tracked: it reads ggml's device registry, which C `exit` destroys.
-  llamadart makes the queries only for Vulkan GPUs, on Linux and Windows,
-  where teardown runs only when a
-  native host calls it. The probe's `sd_list_devices`, which initializes the
-  devices first, is upstream's function and is not waited for.
+  The queries run for Vulkan on Linux and Windows and for Metal in the
+  physical iOS setup report. A first Metal query can compile shader libraries
+  and outlast the 15-second wait. Teardown then frees nothing and C `exit`
+  proceeds while the query can still be reading the registry. The separate
+  runtime probe's upstream `sd_list_devices` is outside the device-query guard.
 - The log reads (`sd_dart_log_read`, `sd_dart_log_dropped`,
   `sd_dart_last_error`) are not calls in flight and need no wait: they touch
   no context and stay valid during and after teardown. Each can wait up to
@@ -906,12 +908,16 @@ reads them:
   logs: in the runtime probe before `sd_list_devices`, in the isolate that
   asks a GPU for its memory before the query, and in
   `StableDiffusionImageWorker.start` on the calling isolate before the worker
-  is spawned. The first registration is not synchronized, and none of the
-  three runs beside a load, a generation or a device query of the same
-  isolate. The recorder is registered at every log level, because
+  is spawned. The native wrapper serializes callers to `sd_dart_log_enable`.
+  Registration must finish before a load, generation or device query because
+  the upstream log callbacks are unsynchronized. The recorder is registered at
+  every log level, because
   `sd_dart_last_error` is empty without it; at `LlamaLogLevel.none` the level
   is `SD_LOG_ERROR + 1`, which records nothing. Once it is registered, ggml's
   messages no longer go to stderr.
+- The opt-in iOS setup report calls `sd_dart_log_enable` on the resident
+  image runtime before its first device query. It leaves the process log
+  level at its current setting and supplies no Dart callback.
 - The level is the stricter of `LlamaLogging.level` and
   `LlamaLogging.nativeLevel` when the load starts
   (`imageRuntimeLogLevel`), since a message reaches the app through

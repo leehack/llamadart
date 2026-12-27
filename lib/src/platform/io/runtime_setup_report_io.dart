@@ -14,14 +14,21 @@ import 'mobile_runtime_diagnostics_io.dart';
 /// Collects native process setup observations.
 Future<LlamaRuntimeSetupReport> collectRuntimeSetupReport({
   String? operatingSystem,
-  Future<LlamaRuntimeSetupReport> Function() collectMobile =
+  bool probeDevices = false,
+  Future<LlamaRuntimeSetupReport> Function({bool probeDevices}) collectMobile =
       collectMobileRuntimeSetupReport,
 }) async {
   final os = operatingSystem ?? Platform.operatingSystem;
   if (os == 'android' || os == 'ios') {
-    return collectMobile();
+    return collectMobile(probeDevices: probeDevices);
   }
   requireDesktopSetupHost(os);
+  if (probeDevices) {
+    throw LlamaUnsupportedException(
+      'In-process GPU device probes require an Android or iOS app. '
+      'On desktop run dart run llamadart:doctor --check --devices.',
+    );
+  }
   Uri? library;
   try {
     library = await Isolate.resolvePackageUri(

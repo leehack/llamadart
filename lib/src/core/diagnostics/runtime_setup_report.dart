@@ -41,13 +41,17 @@ final class LlamaRuntimeSetupRuntime {
   /// Default backend policy for an admitted runtime, where known.
   String? get defaultBackend => _mobile?.defaultBackend;
 
-  /// Backend modules observed in extracted Android native libraries.
+  /// Backend modules observed in the Android app inventory or native directory.
   List<String> get bundledBackends => _mobile?.bundledBackends ?? const [];
 
-  /// GPU usability is unknown unless policy rules out that route.
+  /// Observed GPU route eligibility, or `unknown` when it cannot be checked.
   String get gpuUsability => _mobile?.gpuUsability ?? 'not_checked';
 
-  /// First supported packaged Android llama.cpp CPU variant, if checked.
+  /// Model-free GPU observations from an opt-in mobile device probe.
+  List<LlamaRuntimeSetupDevice> get devices => _mobile?.devices ?? const [];
+
+  /// First supported Android llama.cpp CPU variant among the checked modules.
+  /// `unknown` means the variant could not be verified.
   String? get cpuVariant => _mobile?.cpuVariant;
 
   /// The admitted LiteRT-LM C API version, if checked.
@@ -93,8 +97,10 @@ final class LlamaRuntimeSetupReport {
   /// Normalized host OS, or `unknown`.
   final String operatingSystem;
 
-  /// `desktop_process_setup` or `mobile_app_setup`.
+  /// `desktop_process_setup`, `mobile_app_setup`, or `mobile_app_device_setup`.
   final String scope;
+
+  bool get _mobile => scope != 'desktop_process_setup';
 
   /// Whether the app is running on an iOS simulator, or null elsewhere.
   final bool? isSimulator;
@@ -145,9 +151,12 @@ final class LlamaRuntimeSetupReport {
       for (final entry in overrides.entries)
         entry.key: entry.value ? 'set' : 'unset',
     }),
-    if (scope == 'mobile_app_setup')
-      'runtime_checks': List.unmodifiable(runtimes.map(_mobileCheckJson)),
-    'observations': scope == 'mobile_app_setup'
+    if (_mobile)
+      'runtime_checks': List.unmodifiable([
+        for (final runtime in runtimes)
+          _mobileCheckJson(runtime, scope == 'mobile_app_device_setup'),
+      ]),
+    'observations': _mobile
         ? _mobileObservations
         : const <String, String>{
             'emitted_libraries': 'not_checked',
@@ -158,7 +167,7 @@ final class LlamaRuntimeSetupReport {
             'inference': 'not_checked',
             'flutter_app_device_browser': 'not_checked',
           },
-    'remediation': scope == 'mobile_app_setup'
+    'remediation': _mobile
         ? _mobileRemediation(runtimes)
         : const <Map<String, String>>[
             {
@@ -175,7 +184,7 @@ final class LlamaRuntimeSetupReport {
   });
 
   /// Concise human-readable output using only the report's sanitized fields.
-  String toText() => scope == 'mobile_app_setup'
+  String toText() => _mobile
       ? _mobileText(this)
       : [
           'llamadart setup report (schema $schemaVersion; runtime not verified)',
@@ -195,11 +204,15 @@ final class LlamaRuntimeSetupReport {
 ///
 /// Desktop reports contain host and publication metadata. Mobile reports
 /// check core library loading, ABI and packaging without initializing GPU
-/// backends or opening a model. Use the Web setup report in a browser.
+/// drivers by default. Set [probeDevices] in a mobile app to opt into Vulkan
+/// observation on Android or Stable Diffusion Metal observation on physical
+/// iOS. This may start a GPU driver in the app process. No model is opened.
+/// On desktop use `dart run llamadart:doctor --check --devices` instead.
 /// Throws [LlamaUnsupportedException] on Web and unsupported native hosts.
 /// A Dart build hook may prepare native assets before this function starts.
-Future<LlamaRuntimeSetupReport> collectLlamaRuntimeSetupReport() =>
-    platform.collectRuntimeSetupReport();
+Future<LlamaRuntimeSetupReport> collectLlamaRuntimeSetupReport({
+  bool probeDevices = false,
+}) => platform.collectRuntimeSetupReport(probeDevices: probeDevices);
 
 /// Internal construction boundary, outside the app export. Raw host metadata is
 /// normalized before it can enter either renderer.
@@ -214,6 +227,7 @@ LlamaRuntimeSetupReport buildRuntimeSetupReport({
   List<MobileRuntimeObservation>? mobileChecks,
   bool? isSimulator,
   int? androidApiLevel,
+  bool probeDevices = false,
 }) => LlamaRuntimeSetupReport._(
   operatingSystem:
       const {'macos', 'linux', 'windows', 'android', 'ios'}.contains(os)
@@ -225,7 +239,11 @@ LlamaRuntimeSetupReport buildRuntimeSetupReport({
       : 'unknown',
   dartVersion: normalizeSetupVersion(dartVersion),
   packageVersion: normalizeSetupVersion(packageVersion),
-  scope: mobileChecks == null ? 'desktop_process_setup' : 'mobile_app_setup',
+  scope: mobileChecks == null
+      ? 'desktop_process_setup'
+      : probeDevices
+      ? 'mobile_app_device_setup'
+      : 'mobile_app_setup',
   isSimulator: os == 'ios' ? isSimulator : null,
   androidApiLevel:
       os == 'android' &&
@@ -296,3 +314,57 @@ String normalizeSetupOsVersion(String value) {
   ).firstMatch(value);
   return match?.end == value.length ? match!.group(1)! : 'unknown';
 }
+
+final _deviceSlot = RegExp(
+  r'^(?:(?:MTL|Metal|Vulkan(?:Adapter)?|CUDA|HIP|ROCm|OpenCL|GPUOpenCL|CPU|BLAS)[0-9]{1,3}|BLAS|GPUOpenCL)$',
+  caseSensitive: false,
+);
+final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,\[\]-]{0,127}$');
+final _deviceIdentifier = RegExp(
+  r'[0-9a-f]{16,}|[0-9]{10,}|[0-9a-f]{8}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{12}',
+  caseSensitive: false,
+);
+final _deviceHostname = RegExp(
+  r'\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}\b',
+);
+final _singleDeviceName = RegExp(
+  r'^(?:gfx[0-9a-f]{3,5}|Mali-[A-Z][0-9]+|Adreno[0-9]+|llvmpipe|softpipe|SwiftShader)$',
+  caseSensitive: false,
+);
+final _vulkanVersion = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}$');
+
+bool _matchesEntire(RegExp expression, Object? value) =>
+    value is String && expression.firstMatch(value)?.end == value.length;
+
+/// Validates a device slot before it crosses the diagnostic boundary.
+bool isNativeDiagnosticDeviceSlot(Object? value) =>
+    _matchesEntire(_deviceSlot, value);
+
+/// Allows printable device names without paths or identifying values.
+bool isNativeDiagnosticDeviceName(Object? value) =>
+    value is String &&
+    value.length <= 128 &&
+    _matchesEntire(_deviceName, value.replaceAll(' w/ ', ' w ')) &&
+    value.trim() == value &&
+    !value.contains('  ') &&
+    !_deviceIdentifier.hasMatch(value) &&
+    !_deviceHostname.hasMatch(value) &&
+    (value.contains(' ') || _matchesEntire(_singleDeviceName, value));
+
+/// Normalizes and validates a device description for a diagnostic report.
+String? sanitizeNativeDiagnosticDeviceName(String? value) {
+  final normalized = value
+      ?.trim()
+      .replaceAll('™', '(TM)')
+      .replaceAll('®', '(R)')
+      .replaceAll(RegExp(' +'), ' ');
+  return isNativeDiagnosticDeviceName(normalized) ? normalized : null;
+}
+
+/// Validates a short Vulkan major and minor version.
+bool isNativeDiagnosticVulkanVersion(Object? value) =>
+    _matchesEntire(_vulkanVersion, value);
+
+/// Drops unreported or invalid driver memory readings.
+int? nativeDiagnosticMemoryBytes(int value) =>
+    value > 0 && value <= 1 << 50 ? value : null;
