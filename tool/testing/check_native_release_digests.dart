@@ -24,6 +24,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart';
 import 'package:llamadart/src/core/engine/llama_cpp_openvino_report.dart';
+import 'package:llamadart/src/hook/android_probe_elf.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/hook/openvino_sidecar_manifest.dart';
@@ -49,10 +50,49 @@ const int maxGitHubReleaseBytes = 1024 * 1024;
 
 const _maxOpenVinoArchiveBytes = 64 * 1024 * 1024;
 const _openVinoArchiveFlag = '--openvino-archive';
+const _androidArchivesFlag = '--android-archives';
 const _stableDiffusionFp8PatchFlag = '--stable-diffusion-fp8-patch';
 const _stableDiffusionFp8PatchPath = 'patches/fp8_metal_f16_load.patch';
 final _githubSha256Digest = RegExp(r'^sha256:[0-9a-f]{64}$');
 final _openVinoLibraryName = RegExp(r'^libopenvino\.so\.[0-9]+(?:\.[0-9]+)*$');
+
+/// Checks the Android diagnostic load guard against a digest-verified archive.
+void verifyAndroidProbeArchive(
+  List<int> bytes,
+  String expectedSha256,
+  String primaryLibrary,
+) {
+  if (sha256.convert(bytes).toString() != expectedSha256) {
+    throw const FormatException(
+      'Android archive SHA-256 does not match the pin.',
+    );
+  }
+  final archive = TarDecoder().decodeBytes(gzip.decode(bytes), verify: true);
+  final scratch = Directory.systemTemp.createTempSync('android-probe-pin-');
+  try {
+    final files = <String, String>{};
+    for (final entry in archive.files) {
+      final name = entry.name.split('/').last;
+      if (!entry.isFile ||
+          entry.isSymbolicLink ||
+          !RegExp(r'^lib[A-Za-z0-9_.+-]+\.so$').hasMatch(name)) {
+        continue;
+      }
+      if (files.containsKey(name)) {
+        throw FormatException('Duplicate Android library $name.');
+      }
+      final file = File.fromUri(scratch.uri.resolve(name))
+        ..writeAsBytesSync(entry.content);
+      files[name] = file.path;
+    }
+    if (!files.containsKey(primaryLibrary)) {
+      throw FormatException('Android archive lacks $primaryLibrary.');
+    }
+    verifyAndroidProbeLibraries(files);
+  } finally {
+    scratch.deleteSync(recursive: true);
+  }
+}
 
 /// Returns the OpenVINO library name after checking the archive digest and
 /// comparing the listing with the hook, resolver and synthetic fixture.
@@ -399,6 +439,7 @@ Map<String, String>? _parseLocalSources(List<String> args) {
   final flags = {
     for (final check in _checks) check.flag,
     _openVinoArchiveFlag,
+    _androidArchivesFlag,
     _stableDiffusionFp8PatchFlag,
   };
   final paths = <String, String>{};
@@ -421,6 +462,7 @@ Map<String, String>? _parseLocalSources(List<String> args) {
 /// the first non-empty `GH_TOKEN` or `GITHUB_TOKEN` in [environment] (the
 /// process environment by default), for the GitHub API read only.
 /// [checkOpenVinoDownload] replaces the remote archive check in offline tests.
+/// [checkAndroidDownload] replaces the Android archive check in offline tests.
 ///
 /// Tests call this in-process: a child `dart run` re-bundles native assets
 /// that the test VM holds open, which Windows refuses to overwrite.
@@ -431,6 +473,8 @@ Future<int> run(
   Future<String> Function(Uri url, {String? token})? fetch,
   Future<String> Function(Uri url, String expectedSha256)?
   checkOpenVinoDownload,
+  Future<void> Function(Uri url, String expectedSha256, String primaryLibrary)?
+  checkAndroidDownload,
   Map<String, String>? environment,
 }) async {
   out ??= stdout;
@@ -440,7 +484,8 @@ Future<int> run(
     err.writeln(
       'Usage: dart run tool/testing/check_native_release_digests.dart '
       '${_checks.map((check) => '[${check.flag} <path>]').join(' ')} '
-      '[$_openVinoArchiveFlag <path>] [$_stableDiffusionFp8PatchFlag <path>]',
+      '[$_openVinoArchiveFlag <path>] [$_androidArchivesFlag <directory>] '
+      '[$_stableDiffusionFp8PatchFlag <path>]',
     );
     return 64;
   }
@@ -499,6 +544,48 @@ Future<int> run(
   }
   if (readFailed || mismatched) return 1;
 
+  final androidArchivesPath = localSources[_androidArchivesFlag];
+  for (final (check, primary) in [
+    (_checks.first, 'libllamadart.so'),
+    (
+      _checks.firstWhere(
+        (check) => check.repository == stableDiffusionReleaseRepository,
+      ),
+      'libstable-diffusion.so',
+    ),
+  ]) {
+    for (final entry in check.pins.entries.where(
+      (entry) => const {'android-arm64', 'android-x64'}.contains(entry.key),
+    )) {
+      final filename =
+          '${check.archivePrefix}-${entry.key}-${check.tag}.tar.gz';
+      final url = Uri.parse(
+        'https://github.com/${check.repository}/releases/download/${check.tag}/$filename',
+      );
+      try {
+        if (androidArchivesPath == null) {
+          await (checkAndroidDownload ?? _checkAndroidDownload)(
+            url,
+            entry.value,
+            primary,
+          );
+        } else {
+          final bytes = await File.fromUri(
+            Directory(androidArchivesPath).absolute.uri.resolve(filename),
+          ).readAsBytes();
+          verifyAndroidProbeArchive(bytes, entry.value, primary);
+        }
+        out.writeln('$filename passed the Android diagnostic ELF guard.');
+      } on Exception catch (error) {
+        err.writeln('Could not verify $filename: $error');
+        return 1;
+      } on StateError catch (error) {
+        err.writeln('Could not verify $filename: ${error.message}');
+        return 1;
+      }
+    }
+  }
+
   for (final spec in llamaCppBackendSidecarSpecs) {
     if (spec.backend != 'openvino' || spec.bundle != 'linux-x64') continue;
     final filename = 'llamadart-native-${spec.archive}-$llamaCppTag.tar.gz';
@@ -546,6 +633,19 @@ Future<int> run(
     return 1;
   }
   return 0;
+}
+
+Future<void> _checkAndroidDownload(
+  Uri url,
+  String expectedSha256,
+  String primary,
+) async {
+  final bytes = await _fetchBytes(
+    url,
+    maxBytes: 256 * 1024 * 1024,
+    timeout: const Duration(minutes: 2),
+  );
+  verifyAndroidProbeArchive(bytes, expectedSha256, primary);
 }
 
 Future<String> _checkOpenVinoDownload(Uri url, String expectedSha256) async =>

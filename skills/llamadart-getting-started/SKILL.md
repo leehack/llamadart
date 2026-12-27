@@ -40,20 +40,16 @@ interface does not establish backend/model support; read `await engine.capabilit
   `LlamaUnsupportedException` with `ComputeDevice.gpu` and triggers a CPU
   retry when the GPU was selected automatically.
 
-- For a model-free macOS/Linux/Windows setup snapshot, use
-  `dart run llamadart:doctor [--json]` or
-  `await collectLlamaRuntimeSetupReport()`. The OS version is numeric when
-  recognized. Linux reports the kernel version and Windows includes the build
-  number. The report also includes pinned publication policy and set/unset
-  native override names. Exit 0 means a report was produced;
-  loading, emitted assets, GPU/backend and model capabilities remain unchecked.
-  The collector performs no native initialization or network work, but `dart run`
-  can prepare/download native assets or fail in its build hook before main.
-  Web/mobile throw `LlamaUnsupportedException`; a Dart CLI report does not
-  validate a Flutter app/device/browser. Keep `web_setup --check` as separate
-  offline asset advice and use loaded-model capabilities for feature decisions.
-  On Web, use `collectLlamaWebSetupReport()` for the model-free browser
-  and WebGPU bridge snapshot. See the llamadart-web skill.
+- For model-free setup, call `collectLlamaRuntimeSetupReport()`. On desktop,
+  `dart run llamadart:doctor [--json]` reports the same publication metadata.
+  Exit 0 means the report was produced. The CLI build hook may download assets.
+  On Android and iOS call the API inside the affected app to check core library
+  loading, ABI, packaging and default CPU or GPU policy. GPU usability stays
+  unknown when it depends on a driver or model. Use `toJson()` for support
+  exports or `toText()` for a readable summary. Both omit native paths and raw
+  loader text. See the llamadart-flutter-app skill for mobile setup.
+  On Web, use `collectLlamaWebSetupReport()` for the browser and WebGPU bridge,
+  and keep `web_setup --check` for offline asset advice.
 
 - On Linux x64, a consumer can add `openvino` to the
   `llamadart_native_backends.platforms.linux-x64` list under

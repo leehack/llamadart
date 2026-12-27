@@ -336,6 +336,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'CI does not check it.',
   ),
   TestMatrixRow(
+    id: 'mobile-runtime-setup',
+    tier: 'platform',
+    mode: 'Flutter integration test on a simulator or physical device',
+    covers:
+        'model-free Android and iOS setup report, with an optional CPU '
+        'fixture after the report and a separate no-report control process',
+    command:
+        'cd example/chat_app && flutter test '
+        'integration_test/mobile_diagnostics_test.dart -d <device>',
+    useWhen:
+        'When changing mobile runtime reporting or loader admission. '
+        'Run with MOBILE_SETUP_CPU_ASSET and again with MOBILE_SETUP_CONTROL=true '
+        'in a fresh app process to compare CPU output and context placement.',
+  ),
+  TestMatrixRow(
     id: 'high-risk-exact-head-independent-qa',
     tier: 'high-risk',
     mode: 'pre-mark-ready review',

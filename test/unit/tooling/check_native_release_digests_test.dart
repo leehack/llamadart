@@ -13,6 +13,7 @@ import 'package:test/test.dart';
 import '../../../tool/testing/check_native_release_digests.dart';
 import '../../../tool/testing/check_native_release_digests.dart'
     as check_native_release_digests;
+import '../../support/android_probe_elf_fixture.dart';
 import '../../support/openvino_sidecar_fixture.dart';
 
 String sums(
@@ -74,6 +75,39 @@ diff --git a/src/model/model_runtime.cpp b/src/model/model_runtime.cpp
 ''';
 
 void main() {
+  test(
+    'the archive check rejects a pinned image library that cannot unload',
+    () {
+      const name = 'libstable-diffusion.so';
+      List<int> archive(int flags) => gzip.encode(
+        TarEncoder().encode(
+          Archive()..addFile(
+            ArchiveFile.bytes(name, androidProbeElfFixture(flags1: flags)),
+          ),
+        ),
+      );
+      final safe = archive(0);
+      verifyAndroidProbeArchive(safe, sha256.convert(safe).toString(), name);
+      final unsafe = archive(2);
+      expect(
+        () => verifyAndroidProbeArchive(
+          unsafe,
+          sha256.convert(unsafe).toString(),
+          name,
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => verifyAndroidProbeArchive(
+          unsafe,
+          sha256.convert(safe).toString(),
+          name,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
   final linux = 'a' * 64;
   final mac = 'b' * 64;
   final pinned = {'linux-x64': linux, 'macos-arm64': mac};
@@ -247,6 +281,7 @@ void main() {
     late List<Uri> fetched;
     late Map<String, String?> tokens;
     late List<(Uri, String)> checkedOpenVinoDownloads;
+    late List<(String, String)> checkedAndroidDownloads;
 
     const llamaCppSumsUrl =
         'https://github.com/leehack/llamadart-native/releases/download/'
@@ -276,12 +311,22 @@ void main() {
       return openVinoLibrary;
     }
 
+    Future<void> checkAndroidDownload(
+      Uri url,
+      String digest,
+      String primary,
+    ) async {
+      checkedAndroidDownloads.add((url.pathSegments.last, primary));
+      expect(digest, matches(RegExp(r'^[0-9a-f]{64}$')));
+    }
+
     Future<int> runCli([List<String> args = const []]) => run(
       args,
       out: out,
       err: err,
       fetch: fetch,
       checkOpenVinoDownload: checkOpenVinoDownload,
+      checkAndroidDownload: checkAndroidDownload,
       environment: const {},
     );
 
@@ -292,6 +337,7 @@ void main() {
       fetched = [];
       tokens = {};
       checkedOpenVinoDownloads = [];
+      checkedAndroidDownloads = [];
       bodies = {
         llamaCppSumsUrl: sums(llamaCppPins),
         stableDiffusionSumsUrl: stableDiffusionSums(stableDiffusionPins),
@@ -307,6 +353,23 @@ void main() {
 
     test('passes for the committed pins of every runtime', () async {
       expect(await runCli(), 0, reason: '$err');
+      expect(
+        checkedAndroidDownloads,
+        unorderedEquals([
+          (
+            'llamadart-native-android-arm64-$llamaCppTag.tar.gz',
+            'libllamadart.so',
+          ),
+          (
+            'llamadart-native-android-x64-$llamaCppTag.tar.gz',
+            'libllamadart.so',
+          ),
+          (
+            'stable-diffusion-native-runtime-android-arm64-$stableDiffusionReleaseTag.tar.gz',
+            'libstable-diffusion.so',
+          ),
+        ]),
+      );
       expect(err.toString(), isEmpty);
       expect(
         out.toString(),
@@ -486,6 +549,7 @@ void main() {
             err: err,
             fetch: fetch,
             checkOpenVinoDownload: checkOpenVinoDownload,
+            checkAndroidDownload: checkAndroidDownload,
             environment: environment,
           );
           expect(code, 0, reason: '$environment');

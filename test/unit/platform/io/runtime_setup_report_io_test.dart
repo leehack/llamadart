@@ -97,6 +97,21 @@ void main() {
   });
 
   test(
+    'the IO collector dispatches Android and iOS before desktop metadata',
+    () async {
+      final expected = _host('macos', 'macos_arm64');
+      for (final os in ['android', 'ios']) {
+        final report = await collectRuntimeSetupReport(
+          operatingSystem: os,
+          collectMobile: () async => expected,
+        );
+        expect(report, same(expected));
+      }
+      expect(expected.toJson()['host'], isA<Map<String, Object>>());
+    },
+  );
+
+  test(
     'collector resolves this package version from the package URI',
     () async {
       final library = await Isolate.resolvePackageUri(

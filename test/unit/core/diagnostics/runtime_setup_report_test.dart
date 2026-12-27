@@ -23,6 +23,23 @@ LlamaRuntimeSetupReport _report({String raw = '1.2.3'}) =>
     );
 
 void main() {
+  test('setup metadata recognizes Android and iOS hosts', () {
+    for (final os in ['android', 'ios']) {
+      expect(
+        buildRuntimeSetupReport(
+          os: os,
+          osVersion: '16.4',
+          architecture: 'arm64',
+          dartVersion: '3.13.1',
+          packageVersion: '0.37.0',
+          policies: [],
+          environment: {},
+        ).operatingSystem,
+        os,
+      );
+    }
+  });
+
   test('stable schema separates pinned publication and unchecked runtime', () {
     final report = _report();
     final json = report.toJson();

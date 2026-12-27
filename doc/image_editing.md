@@ -159,9 +159,9 @@ Model and output paths contained Korean and accented characters.
 | SD 1.5 | Vulkan, NVIDIA L4 | 12 | 9.16 / 0.82 | Code 0 in 357 ms |
 
 CPU edits were 256×256 and Vulkan edits 512×512. On the 2.80 GHz CPU with four
-threads an SD-Turbo edit took 28–34 s and an SD 1.5 edit 46–70 s. On the L4,
-once its shaders were cached, they took 1.4–2.5 s and 2.8–4.7 s; the first
-Vulkan edit on the machine took 66 s. Cancellation, reset, reuse and reload
+threads an SD-Turbo edit took 28–34 s and an SD 1.5 edit 46–70 s. On the L4
+they took 1.4–2.5 s and 2.8–4.7 s, after a first Vulkan edit on the new machine
+that took 66 s. Cancellation, reset, reuse and reload
 passed. By default the library leaves flash attention off on Vulkan, so the CLI
 comparison does the same.
 

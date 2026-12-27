@@ -47,8 +47,10 @@ conditioning. CompVis noise is `latent + sigma * noise` and flow noise is
 `runtime/denoiser.hpp:1266` and `:1359`. Prediction selection and family time
 conversions are in `dgl/models/denoising_parameterization.cpp:53–108,160–175`.
 Source inspection establishes admission. The three real checkpoints above
-establish macOS arm64 parity. Qwen Image 2.1 Turbo remains open in
-[#1070](https://github.com/leehack/llamadart/issues/1070).
+establish macOS arm64 parity. The [Qwen Image 2.1 Turbo recipe](image_qwen_turbo.md)
+was measured on Linux x64 with an NVIDIA L4 (Vulkan) and one 512×512 CPU
+run. Dart and the CLI matched every RGB byte in the two same-library
+controls. The clean upstream CLI build differed numerically.
 
 | Runtime family names | Initial noise | Native conditioning evidence |
 | --- | --- | --- |
