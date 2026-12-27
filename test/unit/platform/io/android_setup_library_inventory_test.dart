@@ -77,6 +77,53 @@ void main() {
     expect(read().isComplete, isFalse);
   });
 
+  test('an unreadable extracted directory cannot establish absence', () {
+    if (Process.runSync('id', ['-u']).stdout.toString().trim() == '0') {
+      markTestSkipped('Root can list unreadable directories');
+      return;
+    }
+    File(hostPath('base.apk')).writeAsBytesSync(storedLibrary());
+    final native = Directory(hostPath('lib/arm64'))
+      ..createSync(recursive: true);
+    expect(Process.runSync('chmod', ['000', native.path]).exitCode, 0);
+    try {
+      expect(read().isComplete, isFalse);
+    } finally {
+      expect(Process.runSync('chmod', ['700', native.path]).exitCode, 0);
+    }
+  }, skip: Platform.isWindows);
+
+  test('an extracted non-file library entry cannot establish absence', () {
+    File(hostPath('base.apk')).writeAsBytesSync(storedLibrary());
+    Directory(hostPath('lib/arm64/libodd.so')).createSync(recursive: true);
+    expect(read().isComplete, isFalse);
+  });
+
+  test('an invalid local ZIP header cannot establish absence', () {
+    final zip = storedLibrary();
+    ByteData.sublistView(zip).setUint32(0, 0, Endian.little);
+    File(hostPath('base.apk')).writeAsBytesSync(zip);
+    final inventory = read();
+    expect(inventory.isComplete, isFalse);
+    expect(inventory.packaging('libllamadart.so'), 'apk_backed');
+    expect(inventory.coldPath('libllamadart.so'), isNull);
+  });
+
+  test('a ZIP central directory overlapping the end record is incomplete', () {
+    final zip = storedLibrary();
+    final fields = ByteData.sublistView(zip);
+    final offset = fields.getUint32(zip.length - 6, Endian.little);
+    fields.setUint32(
+      zip.length - 10,
+      zip.length - 22 - offset + 1,
+      Endian.little,
+    );
+    File(hostPath('base.apk')).writeAsBytesSync(zip);
+    final inventory = read();
+    expect(inventory.isComplete, isFalse);
+    expect(inventory.packaging('libllamadart.so'), 'apk_backed');
+  });
+
   test('a compressed entry cannot be admitted by inspecting its raw bytes', () {
     final zip = storedLibrary();
     final fields = ByteData.sublistView(zip);

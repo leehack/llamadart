@@ -281,11 +281,16 @@ MobileRuntimeObservation _probe(
     if (android) {
       final installed = host.androidPackaging(artifact);
       packaging = installed ?? packaging;
-      if (installed == null && host.androidInventoryComplete) {
+      library = host.loadedLibrary(artifact);
+      if (library == null &&
+          installed == null &&
+          host.androidInventoryComplete) {
         return _observation('NOT_INSTALLED', packaging: 'not_installed');
       }
       if (host.abi == Abi.androidArm64 && runtime.name == 'stable_diffusion') {
-        if (installed == null) return _observation('NOT_CHECKED');
+        if (library == null && installed == null) {
+          return _observation('NOT_CHECKED');
+        }
         if (!cpuInfoReportsRequiredArmFeatures(host.cpuInfo() ?? '')) {
           return _observation(
             'CPU_ISA_UNSUPPORTED',
@@ -294,7 +299,6 @@ MobileRuntimeObservation _probe(
           );
         }
       }
-      library = host.loadedLibrary(artifact);
       if (library == null) {
         final coldPath = runtime.name == 'litert_lm'
             ? null

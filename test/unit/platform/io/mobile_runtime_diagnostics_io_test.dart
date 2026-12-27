@@ -15,6 +15,37 @@ const _privateDir = '/data/app/~~canary/com.private.user/lib/arm64';
 const _privateFrameworks = '/var/containers/PRIVATE/App.app/Frameworks';
 
 void main() {
+  test('production wiring preserves an incomplete Android inventory', () {
+    final host = createMobileSetupHost(os: 'android', abi: Abi.androidArm64);
+    expect(host.androidInventoryComplete, isFalse);
+  });
+
+  test('production iOS wiring only acquires a resident image', () async {
+    final scratch = Directory.systemTemp.createTempSync('s124p-loader-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final file = '${scratch.path}/libsetup-test.dylib';
+    final source = File('${scratch.path}/symbol.c')
+      ..writeAsStringSync('int setup_test_marker(void) { return 19; }');
+    final compile = await Process.run('cc', [
+      '-dynamiclib',
+      source.path,
+      '-o',
+      file,
+    ]);
+    expect(compile.exitCode, 0, reason: '${compile.stderr}');
+    final host = createMobileSetupHost(os: 'ios', abi: Abi.iosArm64);
+    final absent = host.loadedLibrary(file);
+    absent?.close();
+    expect(absent, isNull);
+
+    final original = DynamicLibrary.open(file);
+    addTearDown(original.close);
+    final resident = host.loadedLibrary(file);
+    expect(resident, isNotNull);
+    addTearDown(resident!.close);
+    expect(resident.readMarker('setup_test_marker'), 19);
+  }, skip: !Platform.isMacOS);
+
   test('the production host wires resident, ordinary and process lookups', () {
     final scratch = Directory.systemTemp.createTempSync('mobile-loader-');
     addTearDown(() => scratch.deleteSync());
@@ -32,6 +63,38 @@ void main() {
   }, skip: !Platform.isMacOS && !Platform.isLinux);
 
   for (final complete in [true, false]) {
+    test(
+      'resident Android cores take precedence with inventory complete=$complete',
+      () {
+        final host = _Fixture.android()
+          ..completeInventory = complete
+          ..androidPath = '/data/user/0/PRIVATE/splitcompat/lib/'
+          ..unlisted = {
+            'libllamadart.so',
+            'libLiteRtLm.so',
+            'libstable-diffusion.so',
+          }
+          ..residentAndroid = {'libllamadart.so', 'libstable-diffusion.so'}
+          ..files = [];
+        final report = host.collect();
+        expect(
+          report.runtimes.map((runtime) => runtime.loadCode),
+          everyElement('SURFACE_OBSERVED'),
+        );
+        expect(
+          report.runtimes.map((runtime) => runtime.packaging),
+          everyElement('extracted_jnilibs'),
+        );
+        expect(host.opened, isEmpty);
+        expect(host.closed, [
+          'libllamadart.so',
+          'libLiteRtLm.so',
+          'libstable-diffusion.so',
+        ]);
+        expect(report.toText(), isNot(contains('PRIVATE')));
+      },
+    );
+
     test(
       'Android reports absent libraries with inventory complete=$complete',
       () {
@@ -420,6 +483,7 @@ final class _Fixture {
   bool simulator = false;
   bool inProcess = true;
   bool liteResident = true;
+  Set<String> residentAndroid = {};
   bool completeInventory = false;
   Set<String> unlisted = {};
   int cpuReads = 0;
@@ -493,6 +557,7 @@ final class _Fixture {
     processLibrary: () => _Library(this, '<process>'),
     loadedLibrary: (path) =>
         frameworks.contains(path.split('/').last) ||
+            residentAndroid.contains(path) ||
             (path == 'libLiteRtLm.so' && liteResident)
         ? _Library(this, path)
         : null,
