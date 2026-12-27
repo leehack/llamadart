@@ -203,6 +203,21 @@ dart run tool/testing/native_inference_benchmark.dart \
   --max-tokens 128
 ```
 
+### KV cache and MoE options
+
+Both native generation benchmarks accept `--cache-type-k <type>` and
+`--cache-type-v <type>`. Each defaults to `f16` and also accepts `q8_0` and
+`q4_0`. llama.cpp enables flash attention for quantized caches when the
+setting is automatic. If you set `--flash-attention` in the speculative
+benchmark, use `auto` or `enabled` with a quantized cache.
+
+For MoE models, `--cpu-moe-layers <n>` keeps expert weights for the first
+`n` layers in host memory. `--moe-cache-bytes <n>` sets the GPU cache budget
+for those experts. Both flags take non-negative integers and default to
+`0`. A positive cache budget requires a positive host layer count and an
+offloaded layer with host experts on a supported Metal or CUDA backend.
+Both benchmarks include the selected values in their JSON output.
+
 ### llama.cpp speculative decoding
 
 ```bash

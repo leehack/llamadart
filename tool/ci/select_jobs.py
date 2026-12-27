@@ -124,7 +124,6 @@ TOOLS_STATIC = {
     'tool/native/fixtures/litert_lm_v019_owner_release.json',
     'tool/native/fixtures/v0.16.0-native.2-manifest.json',
     'tool/testing/native_embedding_benchmark.dart',
-    'tool/testing/native_inference_benchmark.dart',
     'tool/testing/playwright_chat_app_benchmark.py',
     'tool/testing/playwright_web_single_thread_core.py',
     'tool/testing/prepare_llama_cpp_source.sh',
@@ -142,6 +141,7 @@ TOOLS_LINUX_VM = {
     'tool/release/patch_branch.dart',
     'tool/testing/carry_readiness_evidence.dart',
     'tool/testing/gemma4_mtp_smoke.dart',
+    'tool/testing/native_inference_benchmark.dart',
     'tool/testing/run_llama_cpp_chat_tests.sh',
 }
 # The host suites that execute these shell scripts skip those tests on Windows.
