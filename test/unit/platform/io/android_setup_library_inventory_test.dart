@@ -16,6 +16,9 @@ void main() {
   setUp(() => directory = Directory.systemTemp.createTempSync());
   tearDown(() => directory.deleteSync(recursive: true));
 
+  String hostPath(String relative) =>
+      '${directory.path}/$relative'.replaceAll('/', Platform.pathSeparator);
+
   Uint8List storedLibrary() {
     final library = androidProbeElfFixture();
     return Uint8List.fromList(
@@ -112,7 +115,7 @@ void main() {
         centralOffset + padding.length,
         Endian.little,
       );
-    final apk = File('${directory.path}/base.apk')..writeAsBytesSync(padded);
+    final apk = File(hostPath('base.apk'))..writeAsBytesSync(padded);
     expect(
       read().coldPath('libllamadart.so'),
       '${apk.path}!/lib/arm64-v8a/libllamadart.so',
@@ -144,7 +147,7 @@ void main() {
             androidProbeElfFixture(flags1: 2),
           ),
         );
-      final apk = File('${directory.path}/base.apk')
+      final apk = File(hostPath('base.apk'))
         ..writeAsBytesSync(ZipEncoder().encode(archive));
       final inventory = AndroidSetupLibraryInventory(
         null,
@@ -178,11 +181,10 @@ void main() {
   );
 
   test('verifies extracted dependencies, rejecting an unsafe sidecar', () {
-    final lib = Directory('${directory.path}/lib/arm64')
-      ..createSync(recursive: true);
-    final core = File('${lib.path}/libllamadart.so')
+    Directory(hostPath('lib/arm64')).createSync(recursive: true);
+    final core = File(hostPath('lib/arm64/libllamadart.so'))
       ..writeAsBytesSync(androidProbeElfFixture(dependency: 'libggml.so'));
-    final dep = File('${lib.path}/libggml.so')
+    final dep = File(hostPath('lib/arm64/libggml.so'))
       ..writeAsBytesSync(androidProbeElfFixture(flags1: 8));
     final inventory = AndroidSetupLibraryInventory(
       null,
