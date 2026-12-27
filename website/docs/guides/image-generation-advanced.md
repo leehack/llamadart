@@ -339,7 +339,7 @@ Vulkan. The default Linux runtime bundle uses the Vulkan loader even on the
 CPU. SD 1.5 and SD-Turbo are the measured checkpoints.
 
 SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, other families, inpaint and Pix2Pix
-checkpoints, tiny decoders, component overrides, mobile, Linux arm64, Web
+checkpoints, tiny decoders, component overrides, mobile, Linux and Windows arm64, Web
 and Linux Vulkan editing throw `LlamaUnsupportedException`. Editing
 also refuses LoRA, VAE tiling, circular axes, hires fix, ControlNet, references
 and previews.

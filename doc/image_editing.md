@@ -10,7 +10,7 @@ The recipe is a single SD 1.x or SD 2.x checkpoint with an embedded full VAE
 on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU. Select `ComputeDevice.cpu` when a
 Linux runtime reports Vulkan. The measured checkpoints are SD 1.5 and
 SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, inpaint/Pix2Pix checkpoints,
-tiny decoders, split components, Linux Vulkan, Linux arm64, other operating systems
+tiny decoders, split components, Linux Vulkan, Linux and Windows arm64, other operating systems
 and Web are outside the recipe. The macOS x64 runtime and resolutions other
 than the measured square inputs were unmeasured.
 
@@ -160,8 +160,9 @@ Model and output paths contained Korean and accented characters.
 
 CPU edits were 256×256 and Vulkan edits 512×512. On the 2.80 GHz CPU with four
 threads an SD-Turbo edit took 28–34 s and an SD 1.5 edit 46–70 s. On the L4
-they took 1.4–2.5 s and 2.8–4.7 s, after a first Vulkan edit on the new machine
-that took 66 s. Cancellation, reset, reuse and reload
+they took 1.4–2.5 s and 2.8–4.7 s, after a first text-to-image
+request on the new machine that took 66 s. Placing the VAE or text encoder on
+the CPU beside Vulkan was not measured. Cancellation, reset, reuse and reload
 passed. By default the library leaves flash attention off on Vulkan, so the CLI
 comparison does the same.
 

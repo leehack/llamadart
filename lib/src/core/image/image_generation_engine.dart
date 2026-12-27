@@ -1027,7 +1027,7 @@ class ImageGenerationEngine
                 (driver.isLinuxX64 &&
                     backendName == 'CPU' &&
                     _isV2RuntimeSource(runtime)) ||
-                (platform == 'windows' &&
+                (driver.isWindowsX64 &&
                     (backendName == 'CPU' ||
                         backendName.toLowerCase().startsWith('vulkan')) &&
                     _isV2RuntimeSource(runtime))) &&

@@ -116,7 +116,7 @@ timing for that checkpoint.
 | Metal against CPU | RGB mean absolute error ≤ 1.0 |
 | Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
 | Largest supported tile, 6-block checkpoint, one thread | First and subsequent untiled runs each under 10 seconds |
-| 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS 0/4 through 4/4 at 96 pixels on Linux, and 0/6 through 6/6 at 80 pixels on Windows |
+| 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS, 0/4 through 4/4 at 96 pixels on Linux, and 0/6 through 6/6 at 80 pixels on Windows |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
 | Replacement and corruption | Swapped MoSR output refused, malformed model and lazy payload failures typed |
@@ -264,7 +264,7 @@ and the Vulkan archive, whose `stable-diffusion.dll` SHA-256 was
 | Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
 | Tiled vs untiled reference, mean / maximum RGB channel error | 0.06512 / 6 | 0.39827 / 6 | 0.10660 / 6 | 0.43063 / 6 |
 | Largest measured seam-to-interior gradient ratio | 1.14512× | 1.07383× | 1.11155× | 1.12481× |
-| C exit during an active 80×80 tile, one thread | 0.010 s | 0.009 s | 0.062 s | 0.056 s |
+| C exit during an active 80×80 tile, one thread | 0.009 s | 0.010 s | 0.062 s | 0.056 s |
 
 A 96-pixel tile took 11.180 s and 11.459 s with the 6-block checkpoint on the
 same CPU, above the 10-second bound, so Windows x64 admits 80 pixels.

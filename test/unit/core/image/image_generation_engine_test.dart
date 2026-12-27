@@ -522,30 +522,36 @@ void main() {
         (ComputeDevice.gpu, 'Vulkan0'),
         (ComputeDevice.auto, 'Vulkan0'),
       ]) {
-        test('Windows admits $family editing with ${device.name}', () async {
-          driver
-            ..operatingSystem = 'windows'
-            ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
-          driver.session.modelVersion = family;
-          final engine = await load(
-            ImageGenerationModel(_local(path)),
-            params: ImageModelParams(device: device),
-          );
-          final capabilities = await engine.capabilities;
-          expect(capabilities.backendName, backend);
-          expect(capabilities.supportsImageEditing, isTrue);
-          await engine.generateImage(edit());
-          expect(driver.session.requests.single.strength, 0.5);
-        });
+        test(
+          'Windows x64 admits $family editing with ${device.name}',
+          () async {
+            driver
+              ..operatingSystem = 'windows'
+              ..isWindowsX64 = true
+              ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
+            driver.session.modelVersion = family;
+            final engine = await load(
+              ImageGenerationModel(_local(path)),
+              params: ImageModelParams(device: device),
+            );
+            final capabilities = await engine.capabilities;
+            expect(capabilities.backendName, backend);
+            expect(capabilities.supportsImageEditing, isTrue);
+            await engine.generateImage(edit());
+            expect(driver.session.requests.single.strength, 0.5);
+          },
+        );
       }
     }
 
     for (final (os, isX64, backend, commit, family) in [
       ('linux', false, 'CPU', 'da52b0f', 'SD 1.x'),
-      ('windows', false, 'CUDA0', 'da52b0f', 'SD 1.x'),
-      ('windows', false, 'CPU', 'be48649', 'SD 1.x'),
-      ('windows', false, 'Vulkan0', 'unknown', 'SD 2.x'),
-      ('windows', false, 'Vulkan0', 'da52b0f', 'SDXL'),
+      ('windows', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('windows', false, 'Vulkan0', 'da52b0f', 'SD 2.x'),
+      ('windows', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
+      ('windows', true, 'CPU', 'be48649', 'SD 1.x'),
+      ('windows', true, 'Vulkan0', 'unknown', 'SD 2.x'),
+      ('windows', true, 'Vulkan0', 'da52b0f', 'SDXL'),
       ('linux', true, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('linux', true, 'MTL0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
@@ -557,7 +563,8 @@ void main() {
       test('editing refuses $os x64=$isX64 $backend $commit $family', () async {
         driver
           ..operatingSystem = os
-          ..isLinuxX64 = isX64
+          ..isLinuxX64 = os == 'linux' && isX64
+          ..isWindowsX64 = os == 'windows' && isX64
           ..status = _available('$backend\tDevice\n', commit: commit);
         driver.session.modelVersion = family;
         final engine = await load(
@@ -673,7 +680,7 @@ void main() {
       'Instruct-Pix2Pix',
     ]) {
       test('editing refuses $kind before starting a task', () async {
-        if (['linux', 'ios', 'android', 'windows'].contains(kind)) {
+        if (['linux', 'ios', 'android'].contains(kind)) {
           driver.operatingSystem = kind;
         }
         if (kind == 'runtime') {
@@ -6190,7 +6197,7 @@ final class _FakeDriver
   bool isLinuxX64 = false;
 
   @override
-  bool get isWindowsX64 => false;
+  bool isWindowsX64 = false;
 
   StableDiffusionRuntimeStatus status = _available(
     'MTL0\tApple M4\nBLAS\tAccelerate\nCPU\tApple M4\n',
