@@ -99,8 +99,8 @@ canonical component can use its unsharded `.fp16.safetensors` file.
 
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
-Metal and on Linux x64 CPU. SD 1.5 and SD-Turbo were measured on
-macOS arm64 and Linux x64.
+Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. SD 1.5 and SD-Turbo
+were measured on macOS arm64, Windows x64 and Linux x64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
 stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors
@@ -284,9 +284,9 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
 [Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile), and
-Linux x64 CPU (96-pixel maximum tile). It requires `stable-diffusion-native`
-v0.5.0-2 or later with all five upscaler exports. Web, mobile, Windows, Linux
+ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
+Windows x64 CPU and Vulkan (80) and Linux x64 CPU (96). It requires `stable-diffusion-native`
+v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
 arm64, macOS x64 and other accelerator backends are unavailable.
 
 ## Features by runtime

@@ -2147,7 +2147,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and Metal or Linux x64 CPU.',
+          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and '
+          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2183,7 +2184,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
-          'Metal or Linux x64 CPU.',
+          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -5620,10 +5621,11 @@ Future<LocalE2eResult> runLocalE2e(
             '--model-path <sd15-or-sd-turbo> is required for image-editing.\n',
       );
     }
-    if (!const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+    if (!const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
-        stderr: '--backend must be auto, cpu or metal for image-editing.\n',
+        stderr:
+            '--backend must be auto, cpu, metal or vulkan for image-editing.\n',
       );
     }
   }
@@ -5718,10 +5720,12 @@ Future<LocalE2eResult> runLocalE2e(
         stderr: '--model-path <esrgan.pth> is required for image-upscaling.\n',
       );
     }
-    if (!const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+    if (!const {'auto', 'cpu', 'metal', 'vulkan'}.contains(parsed.backend)) {
       return const LocalE2eResult(
         64,
-        stderr: '--backend must be auto, cpu or metal for image-upscaling.\n',
+        stderr:
+            '--backend must be auto, cpu, metal or vulkan for '
+            'image-upscaling.\n',
       );
     }
   }

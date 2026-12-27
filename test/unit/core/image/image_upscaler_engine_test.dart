@@ -16,7 +16,7 @@ void main() {
   });
   tearDown(() => debugImageUpscalerDriverOverride = null);
 
-  for (final target in ['macos-arm64', 'linux-x64']) {
+  for (final target in ['macos-arm64', 'linux-x64', 'windows-x64']) {
     test('$target refuses an older or incomplete native runtime', () async {
       driver.target = target;
       driver.supportsV1 = false;
@@ -97,10 +97,70 @@ void main() {
   });
 
   test(
-    'Linux x64 rejects a tile larger than its limit before resolution',
+    'Windows x64 runs ESRGAN on CPU by default and Vulkan on request',
     () async {
-      driver.target = 'linux-x64';
-      for (final tile in [97, 128]) {
+      driver
+        ..target = 'windows-x64'
+        ..devices = ['MTL0', 'CPU', 'Vulkan0', 'Vulkan1']
+        ..metalBytes = 1;
+      for (final (device, backend) in [
+        (ComputeDevice.auto, 'cpu'),
+        (ComputeDevice.cpu, 'cpu'),
+        (ComputeDevice.gpu, 'Vulkan0'),
+      ]) {
+        final engine = await ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
+        );
+        addTearDown(engine.dispose);
+        final caps = await engine.capabilities;
+        expect(caps.backendName, backend);
+        expect(caps.maxTileSize, 80);
+        expect(driver.startedBackend, backend);
+        expect(driver.startedTileSize, 80);
+        // Only Metal backends read the Metal budget, which is too small here.
+        final task = engine.startUpscale(_request(4, 4));
+        driver.session.complete();
+        await task.result;
+      }
+    },
+  );
+
+  test('Windows x64 refuses a missing Vulkan GPU and NPUs', () async {
+    driver
+      ..target = 'windows-x64'
+      ..devices = ['CPU', 'MTL0'];
+    for (final (device, reason) in [
+      (ComputeDevice.gpu, 'Vulkan'),
+      (ComputeDevice.npu, 'npu'),
+    ]) {
+      final caps = await ImageUpscalerEngine.checkRuntime(device: device);
+      expect(caps.isSupported, isFalse);
+      expect(
+        caps.unsupportedReason,
+        allOf(contains('windows-x64'), contains(reason)),
+      );
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
+        ),
+        throwsA(unsupported),
+      );
+    }
+    expect(driver.resolves, 0);
+  });
+
+  test(
+    'desktop x64 rejects a tile larger than its limit before resolution',
+    () async {
+      for (final (target, limit, tile) in [
+        ('linux-x64', 96, 97),
+        ('linux-x64', 96, 128),
+        ('windows-x64', 80, 81),
+        ('windows-x64', 80, 128),
+      ]) {
+        driver.target = target;
         await expectLater(
           ImageUpscalerEngine.load(
             model,
@@ -110,7 +170,7 @@ void main() {
             unsupported.having(
               (error) => error.message,
               'message',
-              allOf(contains('linux-x64'), contains('96')),
+              allOf(contains(target), contains('up to $limit ')),
             ),
           ),
         );
@@ -190,7 +250,7 @@ void main() {
     'ios-arm64',
     'ios-arm64-sim',
     'ios-x64-sim',
-    'windows-x64',
+    'windows-arm64',
     'web',
   ]) {
     test('$target refuses all upscaler devices before resolution', () async {
@@ -333,7 +393,7 @@ void main() {
     },
   );
 
-  for (final target in ['macos-arm64', 'linux-x64']) {
+  for (final target in ['macos-arm64', 'linux-x64', 'windows-x64']) {
     test('$target closes the session when it detects MoSR', () async {
       driver.target = target;
       driver.session.info = (architecture: 'mosr', scale: 4);
