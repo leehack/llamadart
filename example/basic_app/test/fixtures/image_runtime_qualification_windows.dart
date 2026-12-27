@@ -23,16 +23,15 @@ Future<({String executable, List<String> arguments})> imageExitProbe(
       arguments: ['run', source],
     );
   }
-  final output = await Directory.systemTemp.createTemp('image-exit-probe-');
+  // The Dart AOT compiler cannot read a non-ASCII path, which TEMP may be.
+  final work = await Directory('build').absolute.create(recursive: true);
+  final output = await work.createTemp('image-exit-probe-');
   addTearDown(() => output.delete(recursive: true));
-  final build = await Process.run(Platform.resolvedExecutable, [
-    'build',
-    'cli',
-    '--target',
-    source,
-    '--output',
-    output.path,
-  ]);
+  final build = await Process.run(
+    Platform.resolvedExecutable,
+    ['build', 'cli', '--target', source, '--output', output.path],
+    environment: {'TEMP': work.path, 'TMP': work.path},
+  );
   if (build.exitCode != 0) {
     fail('Could not build $name: ${build.stdout}${build.stderr}');
   }
