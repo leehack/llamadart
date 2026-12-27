@@ -86,7 +86,7 @@ void main() {
             gguf: gguf,
             adm: 2560,
             context: 1280,
-            dualEncoders: false,
+            includeClipL: false,
           ),
           'SSD-1B': ImageModelHeaders.sdxlBase(gguf: gguf, middleBlock: false),
           'Vega': ImageModelHeaders.sdxlBase(gguf: gguf, outputBlock: false),
@@ -156,7 +156,7 @@ void main() {
             convertedClip: true,
             adm: 2560,
             context: 1280,
-            dualEncoders: false,
+            includeClipL: false,
           ),
           'inpaint': ImageModelHeaders.sdxlBase(
             gguf: true,
@@ -176,7 +176,7 @@ void main() {
           'CLIP-G alone': ImageModelHeaders.sdxlBase(
             gguf: true,
             convertedClip: true,
-            dualEncoders: false,
+            includeClipL: false,
           ),
           'wrong CLIP-L width': ImageModelHeaders.sdxlBase(
             gguf: true,
@@ -191,6 +191,32 @@ void main() {
             reason: label,
           );
         }
+      },
+    );
+
+    test(
+      'converted GGUF with CLIP-L alone cannot identify SDXL Base',
+      () async {
+        final result = await _classify(
+          ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            includeClipG: false,
+          ),
+        );
+        expect(result.role, ImageModelRole.checkpoint);
+        expect(result.sdxlBaseCheckpoint, isFalse);
+      },
+    );
+
+    test(
+      'converted CLIP names do not qualify a Safetensors checkpoint',
+      () async {
+        final result = await _classify(
+          ImageModelHeaders.sdxlBase(convertedClip: true),
+        );
+        expect(result.role, ImageModelRole.checkpoint);
+        expect(result.sdxlBaseCheckpoint, isFalse);
       },
     );
 
