@@ -121,12 +121,35 @@ void main() {
   });
 
   test(
+    'appends successful and failed checks to the same progress file',
+    () async {
+      await recordMobileSpeechProgress(scratch, 'load', 'PASS');
+      await recordMobileSpeechProgress(scratch, 'generate', 'FAIL');
+
+      final progress = File(p.join(scratch.path, mobileSpeechProgressFile));
+      expect(progress.readAsLinesSync().map(jsonDecode), [
+        {'id': 'load', 'status': 'PASS'},
+        {'id': 'generate', 'status': 'FAIL'},
+      ]);
+    },
+  );
+
+  test('propagates a progress file write failure', () async {
+    Directory(p.join(scratch.path, mobileSpeechProgressFile)).createSync();
+
+    await expectLater(
+      recordMobileSpeechProgress(scratch, 'load', 'PASS'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  test(
     'persists each completed check and writes failure on the app deadline',
     () async {
       final output = Directory(p.join(scratch.path, 'run'));
       final completedCheck = Completer<void>();
       final pendingCheck = Completer<void>();
-      final stopped = Completer<void>();
+      final callbackOutcome = Completer<Object?>();
       final lines = <String>[];
       final run = runZoned(
         () => runMobileSpeechWithEvidence(output, (checkDeadline) async {
@@ -135,10 +158,12 @@ void main() {
           await pendingCheck.future;
           try {
             checkDeadline();
-          } finally {
-            stopped.complete();
+            await recordMobileSpeechProgress(output, 'generate', 'PASS');
+            callbackOutcome.complete(null);
+          } catch (error) {
+            callbackOutcome.complete(error);
+            rethrow;
           }
-          await recordMobileSpeechProgress(output, 'generate', 'PASS');
         }, timeout: const Duration(milliseconds: 250)),
         zoneSpecification: ZoneSpecification(
           print: (_, _, _, text) => lines.add(text),
@@ -161,7 +186,7 @@ void main() {
         {'qualified': false, 'error_type': 'TimeoutException'},
       );
       pendingCheck.complete();
-      await stopped.future;
+      expect(await callbackOutcome.future, isA<TimeoutException>());
       expect(progress.readAsLinesSync(), hasLength(1));
     },
   );

@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -27,6 +30,16 @@ const _fixture = [1, 2, 3];
 const _second = [4, 5, 6, 7];
 
 typedef _Json = Map<String, dynamic>;
+
+class _SpeechPackCalls extends RecursiveAstVisitor<void> {
+  final calls = <MethodInvocation>[];
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    if (node.methodName.name == 'runLockedSpeechPack') calls.add(node);
+    super.visitMethodInvocation(node);
+  }
+}
 
 class _CompletedDdp extends DdpProvider {
   @override
@@ -404,6 +417,50 @@ void main() {
         (row['id'], row['status']),
     ]);
   });
+
+  test(
+    'the mobile speech entry point awaits the progress writer per check',
+    () {
+      // The app entry point requires Android or iOS, even with fake artifacts.
+      final source = File('example/chat_app/lib/validation/speech_host.dart');
+      final unit = parseString(content: source.readAsStringSync()).unit;
+      final entryPoint = unit.declarations
+          .whereType<FunctionDeclaration>()
+          .singleWhere(
+            (function) => function.name.lexeme == 'runMobileSpeechValidation',
+          );
+      final visitor = _SpeechPackCalls();
+      entryPoint.accept(visitor);
+      final callback = visitor.calls.single.argumentList.arguments
+          .singleWhere(
+            (argument) => argument.beginToken.lexeme == 'onCheckFinished',
+          )
+          .childEntities
+          .whereType<FunctionExpression>()
+          .single;
+      final body = callback.body as BlockFunctionBody;
+      final awaitedCalls = body.block.statements
+          .whereType<ExpressionStatement>()
+          .map((statement) => statement.expression)
+          .whereType<AwaitExpression>()
+          .map((awaited) => awaited.expression)
+          .whereType<MethodInvocation>();
+      expect(
+        awaitedCalls
+            .where(
+              (call) => call.methodName.name == 'recordMobileSpeechProgress',
+            )
+            .map(
+              (call) => call.argumentList.arguments
+                  .map((argument) => argument.toSource())
+                  .toList(),
+            ),
+        [
+          ['output', 'id', 'status'],
+        ],
+      );
+    },
+  );
 
   test(
     'each speech row leaves time for the app to write its failure',
