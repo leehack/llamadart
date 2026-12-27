@@ -11,7 +11,7 @@ Future<void> main(List<String> args) async {
     ImageGenerationModel(ModelSource.path(path)),
     params: ImageModelParams(
       device: ComputeDevice.values.byName(backend),
-      threads: 4,
+      threads: Platform.isWindows ? 1 : 4,
     ),
   );
   final capabilities = await engine.capabilities;
@@ -43,7 +43,9 @@ Future<void> main(List<String> args) async {
   stdout.writeln('EDITING_EXIT_REACHED ${capabilities.backendName}');
   await stdout.flush();
   // dart:io's exit bypasses the C++ static destructors under test.
-  DynamicLibrary.process()
+  (Platform.isWindows
+          ? DynamicLibrary.open('ucrtbase.dll')
+          : DynamicLibrary.process())
       .lookupFunction<Void Function(Int), void Function(int)>('exit')(0);
   throw StateError('C exit returned.');
 }

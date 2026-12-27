@@ -1,7 +1,7 @@
 // ignore_for_file: implementation_imports
-@TestOn('mac-os || linux')
+@TestOn('mac-os || linux || windows')
 @Tags(['local-only'])
-@Timeout(Duration(minutes: 20))
+@Timeout(Duration(minutes: 85))
 library;
 
 import 'dart:async';
@@ -16,6 +16,7 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_binding
     as sd;
 import 'package:test/test.dart';
 
+import 'fixtures/image_runtime_qualification_windows.dart';
 import 'fixtures/image_upscaling_input.dart';
 
 void main() {
@@ -87,19 +88,27 @@ void main() {
 
         final runtime = await ImageUpscalerEngine.checkRuntime(device: device);
         expect(runtime.isSupported, isTrue, reason: runtime.unsupportedReason);
+        if (Platform.isWindows) await loadedWindowsImageRuntimeSha256();
         final initialTracked = sd.sd_dart_exit_tracked_count();
         final limit = runtime.maxTileSize!;
-        final tileSize = Platform.isLinux ? limit : 64;
-        final (columns, rows, tileCount) = Platform.isLinux
-            ? ([256, 384], [96, 384], 4)
-            : ([192, 256, 384, 448], [224, 256], 6);
+        final tileSize = Platform.isMacOS ? 64 : limit;
+        final (columns, rows, tileCount) = switch (tileSize) {
+          96 => ([256, 384], [96, 384], 4),
+          80 => ([160, 320, 480], [160, 320], 6),
+          64 => ([192, 256, 384, 448], [224, 256], 6),
+          _ => throw StateError(
+            'A tile below 64 cannot run the 64-pixel untiled check.',
+          ),
+        };
         final nativeBackend = runtime.backendName!;
-        if (backend == 'metal') {
+        if (backend == 'vulkan') {
+          expect(nativeBackend.toLowerCase(), startsWith('vulkan'));
+        } else if (backend == 'metal') {
           expect(nativeBackend.toLowerCase(), startsWith('mtl'));
         } else {
           expect(nativeBackend, 'cpu');
         }
-        if (Platform.isLinux) {
+        if (!Platform.isMacOS) {
           final auto = await ImageUpscalerEngine.checkRuntime();
           expect(auto.backendName, 'cpu', reason: auto.unsupportedReason);
         }
@@ -146,7 +155,7 @@ void main() {
         ];
         expect(progress, expectedProgress);
 
-        if (Platform.isLinux && !largeModel) {
+        if (!Platform.isMacOS && !largeModel && backend == 'cpu') {
           final defaults = await ImageUpscalerEngine.load(
             ImageUpscalerModel(ModelSource.path(model)),
           );
@@ -275,7 +284,11 @@ void main() {
 
         final stats = {
           'backend': nativeBackend,
+          if (Platform.isWindows)
+            'deviceDescription': qualificationWindowsDevice(nativeBackend),
           'devices': runtime.deviceNames,
+          if (Platform.isWindows)
+            'nativeLibrarySha256': await loadedWindowsImageRuntimeSha256(),
           'tileLimit': limit,
           'tiledTileSize': tileSize,
           'maxTileSingleThreadMs': timings,
@@ -322,9 +335,10 @@ void main() {
         return;
       }
       final watch = Stopwatch()..start();
-      final process = await Process.start(Platform.resolvedExecutable, [
-        'run',
-        'test/fixtures/image_upscaling_exit_probe.dart',
+      final probe = await imageExitProbe('image_upscaling_exit_probe');
+      watch.reset();
+      final process = await Process.start(probe.executable, [
+        ...probe.arguments,
         model,
         backend,
       ]);
@@ -342,7 +356,9 @@ void main() {
           });
       final drained = lines.asFuture<void>();
       try {
-        final code = await process.exitCode.timeout(const Duration(minutes: 4));
+        final code = await process.exitCode.timeout(
+          const Duration(minutes: 40),
+        );
         await drained;
         final error = await errors;
         expect(reached, isNotNull, reason: error);

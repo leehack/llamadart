@@ -104,8 +104,8 @@ final class ImageUpscaleTask {
   }
 }
 
-/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, and
-/// Linux x64 CPU.
+/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, Windows
+/// x64 CPU and Vulkan, and Linux x64 CPU.
 ///
 /// This engine owns its own model and runs one request at a time. Bundle the
 /// opt-in stable_diffusion runtime before calling [load].
@@ -136,6 +136,10 @@ final class ImageUpscalerEngine
       devices: {ComputeDevice.cpu, ComputeDevice.gpu},
       maxTileSize: 128,
     ),
+    'windows-x64': (
+      devices: {ComputeDevice.cpu, ComputeDevice.gpu},
+      maxTileSize: 80,
+    ),
     'linux-x64': (devices: {ComputeDevice.cpu}, maxTileSize: 96),
   };
 
@@ -165,28 +169,38 @@ final class ImageUpscalerEngine
         (device != ComputeDevice.auto && !target.devices.contains(device))) {
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} with ${device.name} is unavailable. '
-        'ESRGAN requires macOS arm64 CPU or Metal, or Linux x64 CPU.',
+        'ESRGAN requires macOS arm64 CPU or Metal, Windows x64 CPU or Vulkan, '
+        'or Linux x64 CPU.',
       );
     }
     final status = await driver.probe();
     status.throwIfUnavailable();
     if (!status.supportsUpscalerV1) throw stableDiffusionUpscalerUnsupported();
     final names = List<String>.unmodifiable(status.devices.map((d) => d.name));
-    final metal = target.devices.contains(ComputeDevice.gpu)
-        ? names.where((raw) {
-            final name = raw.toLowerCase();
-            return name.startsWith('mtl') || name.startsWith('metal');
-          }).firstOrNull
+    final windows = driver.target == 'windows-x64';
+    final gpu = target.devices.contains(ComputeDevice.gpu)
+        ? names
+              .where(
+                (name) => windows
+                    ? name.toLowerCase().startsWith('vulkan')
+                    : _isMetal(name),
+              )
+              .firstOrNull
         : null;
-    if (device == ComputeDevice.gpu && metal == null) {
+    if (device == ComputeDevice.gpu && gpu == null) {
       throw LlamaUnsupportedException(
-        'Image upscaling on macOS arm64 requires a Metal GPU when '
-        'ComputeDevice.gpu is requested, but the runtime reports none.',
+        'Image upscaling on ${driver.target} requires a '
+        '${windows ? 'Vulkan' : 'Metal'} GPU when ComputeDevice.gpu is '
+        'requested, but the runtime reports none.',
       );
     }
     return ImageUpscalerCapabilities._(
       isSupported: true,
-      backendName: device == ComputeDevice.cpu ? 'cpu' : metal ?? 'cpu',
+      backendName:
+          device == ComputeDevice.cpu ||
+              (windows && device == ComputeDevice.auto)
+          ? 'cpu'
+          : gpu ?? 'cpu',
       deviceNames: names,
       runtimeVersion: status.version,
       maxTileSize: target.maxTileSize,
@@ -261,7 +275,7 @@ final class ImageUpscalerEngine
         'load the upscaler',
         _residentBytes(weights, tileSize),
         weights,
-        driver.budget(metal: backend != 'cpu'),
+        driver.budget(metal: _isMetal(backend)),
       );
     }
     final session = await driver.start(
@@ -299,6 +313,9 @@ final class ImageUpscalerEngine
       rethrow;
     }
   }
+
+  static bool _isMetal(String backend) =>
+      backend.toLowerCase().startsWith(RegExp('mtl|metal'));
 
   static void _requireSingleWeightFile(String name) {
     if (name.toLowerCase().endsWith('.json')) {
@@ -363,7 +380,7 @@ final class ImageUpscalerEngine
         'allocate the upscale output',
         _residentBytes(_weightBytes, _tileSize) + size.width * size.height * 24,
         _weightBytes,
-        _driver.budget(metal: _capabilities.backendName != 'cpu'),
+        _driver.budget(metal: _isMetal(_capabilities.backendName!)),
       );
     }
     final task = ImageUpscaleTask._(_session.cancel);

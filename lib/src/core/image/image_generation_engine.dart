@@ -83,8 +83,8 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   final bool supportsLocalDiffusersDirectories;
 
   /// Whether the loaded model and runtime support [ImageEditingRequest] with
-  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal or on
-  /// Linux x64 CPU.
+  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal,
+  /// Windows x64 CPU or Vulkan, or Linux x64 CPU.
   /// False before load and for unqualified model, decoder, host or device
   /// recipes; ordinary text-to-image support is independent.
   final bool supportsImageEditing;
@@ -1026,6 +1026,10 @@ class ImageGenerationEngine
                     _isQualifiedRuntime(runtime)) ||
                 (driver.isLinuxX64 &&
                     backendName == 'CPU' &&
+                    _isV2RuntimeSource(runtime)) ||
+                (driver.isWindowsX64 &&
+                    (backendName == 'CPU' ||
+                        backendName.toLowerCase().startsWith('vulkan')) &&
                     _isV2RuntimeSource(runtime))) &&
             assignment.vaeTilingDecoderVerified &&
             !assignment.decodesWithTinyAutoencoder &&
@@ -1445,8 +1449,8 @@ class ImageGenerationEngine
         'Image editing is unavailable for ${_session.modelVersion} on '
         '$_host with $_backendName. Use the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
-        'checkpoint with embedded full VAE on macOS CPU or Metal or on '
-        'Linux x64 CPU (ComputeDevice.cpu).',
+        'checkpoint with embedded full VAE on macOS CPU or Metal, '
+        'Windows x64 CPU or Vulkan, or Linux x64 CPU (ComputeDevice.cpu).',
       );
     }
     if (resolved.vaeTiling != null &&

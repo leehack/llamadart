@@ -41,7 +41,7 @@ is passed as literal text. The engine escapes native image markers, including
 incomplete ones, and respects an existing backslash escape.
 
 Bounded image-to-image and binary-mask editing are available through
-`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal and Linux x64 CPU](./image-generation-advanced#image-editing), and an
+`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU](./image-generation-advanced#image-editing), and an
 SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
 [bounded CPU recipe](./image-generation-advanced#controlnet). The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
@@ -504,3 +504,6 @@ for the measured desktop presets and their qualification limits.
 See [Other image model families](../examples/basic-app#other-image-model-families)
 for the SD 3.5 Medium, Qwen-Image and Nucleus-Image recipes. The Nucleus-Image
 recipe supports text-to-image only and needs a matching full VAE.
+The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
+uses an eight-step custom sigma schedule. It was measured on Linux x64
+Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.

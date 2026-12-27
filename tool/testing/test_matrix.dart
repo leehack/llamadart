@@ -1086,7 +1086,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD 1.5 and SD-Turbo embedded full-VAE image editing on macOS CPU and Metal and Linux x64 CPU: sd-cli parity, mask polarity, cancellation, reuse and reload',
+        'SD 1.5 and SD-Turbo embedded full-VAE image editing on macOS CPU and Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU: sd-cli parity, mask polarity, cancellation, reuse and reload',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-editing --model-path <sd15-or-sd-turbo>',
     useWhen:
@@ -1097,7 +1097,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'ESRGAN on macOS arm64 CPU and Metal or Linux x64 CPU: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
+        'ESRGAN on macOS arm64 CPU and Metal, Windows x64 CPU and Vulkan or Linux x64 CPU: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <esrgan.pth>',
     useWhen:
