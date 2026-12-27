@@ -47,8 +47,8 @@ final class ImageGenerationSessionConfig {
   final bool vaeTilingRecipeVerified;
 
   /// Header, runtime and host evidence for image editing with a full-VAE
-  /// SD 1.x or SD 2.x checkpoint on macOS CPU or Metal, Windows x64
-  /// CPU or Vulkan, or Linux x64 CPU.
+  /// SD 1.x or SD 2.x checkpoint on macOS CPU or Metal, or
+  /// Windows x64 or Linux x64 CPU or Vulkan.
   final bool imageEditingRecipeVerified;
 
   /// Header, runtime and host evidence for the macOS CPU SD 1.x ControlNet

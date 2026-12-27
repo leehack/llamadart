@@ -522,12 +522,12 @@ void main() {
         (ComputeDevice.gpu, 'Vulkan0'),
         (ComputeDevice.auto, 'Vulkan0'),
       ]) {
-        test(
-          'Windows x64 admits $family editing with ${device.name}',
-          () async {
+        for (final os in ['linux', 'windows']) {
+          test('$os x64 admits $family editing with ${device.name}', () async {
             driver
-              ..operatingSystem = 'windows'
-              ..isWindowsX64 = true
+              ..operatingSystem = os
+              ..isLinuxX64 = os == 'linux'
+              ..isWindowsX64 = os == 'windows'
               ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
             driver.session.modelVersion = family;
             final engine = await load(
@@ -539,20 +539,23 @@ void main() {
             expect(capabilities.supportsImageEditing, isTrue);
             await engine.generateImage(edit());
             expect(driver.session.requests.single.strength, 0.5);
-          },
-        );
+          });
+        }
       }
     }
 
     for (final (os, isX64, backend, commit, family) in [
       ('linux', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('linux', false, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('windows', false, 'CPU', 'da52b0f', 'SD 1.x'),
       ('windows', false, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('windows', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
       ('windows', true, 'CPU', 'be48649', 'SD 1.x'),
       ('windows', true, 'Vulkan0', 'unknown', 'SD 2.x'),
       ('windows', true, 'Vulkan0', 'da52b0f', 'SDXL'),
-      ('linux', true, 'Vulkan0', 'da52b0f', 'SD 2.x'),
+      ('linux', true, 'Vulkan0', 'be48649', 'SD 1.x'),
+      ('linux', true, 'Vulkan0', 'unknown', 'SD 2.x'),
+      ('linux', true, 'Vulkan0', 'da52b0f', 'SDXL'),
       ('linux', true, 'MTL0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CPU', 'be48649', 'SD 1.x'),
@@ -581,31 +584,6 @@ void main() {
         expect(driver.session.requests, isEmpty);
       });
     }
-
-    test(
-      'Linux x64 automatic Vulkan stays selected and refuses editing',
-      () async {
-        driver
-          ..operatingSystem = 'linux'
-          ..isLinuxX64 = true
-          ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
-        final engine = await load(ImageGenerationModel(_local(_model)));
-        final capabilities = await engine.capabilities;
-        expect(capabilities.backendName, 'Vulkan0');
-        expect(capabilities.supportsImageEditing, isFalse);
-        await expectLater(
-          engine.generate(edit()),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('ComputeDevice.cpu'),
-            ),
-          ),
-        );
-        expect(driver.session.requests, isEmpty);
-      },
-    );
 
     test(
       'owned editing inputs survive resolution and ordinary requests reset',
