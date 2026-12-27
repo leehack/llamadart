@@ -254,7 +254,8 @@ enum ImageGenerationScheduler {
   /// The model's discrete training schedule.
   discrete,
 
-  /// Karras et al. (2022) noise levels.
+  /// Karras et al. (2022) noise levels. One-step native sampling requires
+  /// stable-diffusion-native v0.5.0-5 or later.
   karras,
 
   /// Uniform in sigma, as SDXL-Lightning's model card recommends.

@@ -38,7 +38,7 @@ dependencies:
   llamadart_stable_diffusion_flutter: ^0.37.0
 ```
 
-The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.5.0-4`.
+The Apple SwiftPM manifest pins `leehack/stable-diffusion-native@v0.5.0-5`.
 
 ## Requirements and limits
 

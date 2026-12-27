@@ -90,6 +90,11 @@ For example, run the basic image CLI with
 `dart run bin/llamadart_image_example.dart -p "a fox" --sampler heun --scheduler beta`
 from `example/basic_app`.
 
+For one-step native Karras sampling, use stable-diffusion-native v0.5.0-5 or
+later. This release fixes the native one-step Karras, Exponential and GITS
+schedules. Karras is the only one of those three exposed by
+`ImageGenerationScheduler`. [Native scheduler fix](https://github.com/leehack/stable-diffusion-native/pull/95).
+
 ## Custom sigma schedules
 
 After loading a native model, check

@@ -56,7 +56,7 @@ output RGB hashes, parity differences, wall times and peak RSS. Dart RSS is
 sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
 
-On Linux x64 the scenario selects CPU. Use the published v0.5.0-4 Linux x64
+On Linux x64 the scenario selects CPU. Use the published v0.5.0-5 Linux x64
 Vulkan archive with the Vulkan loader installed. Verify the CLI library with
 `ldd` and compare the library's SHA-256 with the digest in the test's JSON.
 For a CPU-only build, set `llamadart_stable_diffusion_backends: [cpu]` under
@@ -179,7 +179,9 @@ NVIDIA EGL ICD. Dart and `sd-cli` loaded the same published shared library.
 | SD 1.5 | 512×512 | 13 | 9.12 / 0.83 | Code −6 after 1,433 ms |
 
 Both processes reported a segmentation fault in the image worker after C
-`exit()` was called during masked sampling. The image editing gate therefore
-raises `LlamaUnsupportedException` when the Linux engine selects Vulkan,
-including automatic device selection. The final gate refused an
-SD-Turbo editing request on the same L4 before starting a task.
+`exit()` was called during masked sampling on v0.5.0-4. The final Dart gate
+refused an SD-Turbo editing request on the same L4 before starting a task.
+Linux Vulkan editing still throws `LlamaUnsupportedException`, including
+automatic device selection. Native v0.5.0-5 fixes the driver teardown race
+once driver discovery has completed. See [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models)
+for the scope and remaining discovery-time limit.
