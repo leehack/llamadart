@@ -504,3 +504,6 @@ for the measured desktop presets and their qualification limits.
 See [Other image model families](../examples/basic-app#other-image-model-families)
 for the SD 3.5 Medium, Qwen-Image and Nucleus-Image recipes. The Nucleus-Image
 recipe supports text-to-image only and needs a matching full VAE.
+The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
+uses an eight-step custom sigma schedule. It was measured on Linux x64
+Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.

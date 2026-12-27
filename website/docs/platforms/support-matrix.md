@@ -76,6 +76,9 @@ The table’s phone, Linux and Windows image-generation measurements predate v0.
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.
 The Metal run used 768x768 at 24 steps.
+[Qwen Image 2.1 Turbo text-to-image](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
+was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
+(Vulkan) and once at 512×512 on CPU.
 Per-platform requirements, validated
 models, memory figures and the bounded recipes for tiling, editing, ControlNet,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
