@@ -185,10 +185,16 @@ try {
   and other backends throw `LlamaUnsupportedException` before the model
   loads; `cpuMoeLayers` alone runs on any backend. A budget the GPU cannot
   allocate, or too small for one token's experts, fails the load with
-  `LlamaModelException` naming `moeCacheBytes`. Validated on Metal only,
-  where the GPU shares system memory and the cache only adds copies; CUDA
-  and multi-GPU hosts have no hardware evidence yet, and no speed-up is
-  claimed.
+  `LlamaModelException` naming `moeCacheBytes`. No speed-up is claimed.
+  On Metal the GPU shares system memory, so the cache only adds copies. On
+  Windows with CUDA, a budget larger than the free dedicated memory can spill
+  into shared GPU memory without an error: on an 8 GiB RTX 2080 already
+  almost full, a 2–3 GiB budget cut Qwen4-35B-A3B from 18.5 to about 7 tokens
+  per second
+  ([#3415](https://github.com/leehack/llamadart/issues/3415)). Leave room for
+  the budget, for example with a higher `cpuMoeLayers`, and measure with and
+  without it. A CUDA GPU with room to spare and multi-GPU hosts are not
+  measured yet.
 
 ```dart
 const params = LlamaCppModelParams(

@@ -655,8 +655,12 @@ class ModelParams {
   /// context creation, and the `LlamaModelException` of the load names
   /// `moeCacheBytes` in its details. The Web and LiteRT-LM
   /// reject a nonzero value. GPUs that share system memory, such as Apple
-  /// silicon, gain nothing from it. Validated on Metal only; CUDA and
-  /// multi-GPU hosts have no hardware evidence yet.
+  /// silicon, gain nothing from it.
+  ///
+  /// On Windows with CUDA, a budget larger than the free dedicated memory can
+  /// spill into shared GPU memory without an error and make generation much
+  /// slower. Leave room for the budget and measure with and without it. No
+  /// speed-up has been measured on any GPU, and multi-GPU hosts are untested.
   final int moeCacheBytes;
 
   /// Opt-in fit of a native llama.cpp GPU load to the free device memory.
