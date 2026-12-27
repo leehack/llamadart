@@ -65,6 +65,15 @@ void main() {
     },
   );
 
+  test('incomplete APK directory counts cannot establish absence', () {
+    final zip = storedLibrary();
+    ByteData.sublistView(zip)
+      ..setUint16(zip.length - 14, 2, Endian.little)
+      ..setUint16(zip.length - 12, 2, Endian.little);
+    File('${directory.path}/base.apk').writeAsBytesSync(zip);
+    expect(read().isComplete, isFalse);
+  });
+
   test('a compressed entry cannot be admitted by inspecting its raw bytes', () {
     final zip = storedLibrary();
     final fields = ByteData.sublistView(zip);
