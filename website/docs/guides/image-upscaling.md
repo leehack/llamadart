@@ -9,6 +9,8 @@ x64 and Linux x64 CPU and Vulkan. ESRGAN requires all five upscaler exports
 from stable-diffusion-native v0.5.0-2 or later.
 PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
 v0.5.0-5 or later, including when you override the bundled library.
+The runtime probe cannot detect an older override that reports the same
+source commit and upscaler exports.
 
 [Bundle the opt-in stable_diffusion runtime](./image-generation#bundle-the-runtime).
 Call `ImageUpscalerEngine.checkRuntime(device: ...)` to check support before

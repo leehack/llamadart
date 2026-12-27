@@ -170,8 +170,8 @@ const _missingSigmaSetter = _rejectSigmasOption + 1;
 const _upscaleFamily = _missingSigmaSetter + 1;
 const _upscaleScale = _upscaleFamily + 1;
 const _upscaleIgnoresCancel = _upscaleScale + 1;
-const _upscaleWrongResultWidth = _upscaleIgnoresCancel + 1;
-const _stateBytes = _upscaleWrongResultWidth + 1;
+const _upscaleWrongResultAxis = _upscaleIgnoresCancel + 1;
+const _stateBytes = _upscaleWrongResultAxis + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -581,9 +581,9 @@ final class FakeStableDiffusionRuntime {
   set upscaleIgnoresCancel(bool value) =>
       _state[_upscaleIgnoresCancel] = value ? 1 : 0;
 
-  /// Reports the wrong result width without changing its buffer.
-  set upscaleWrongResultWidth(bool value) =>
-      _state[_upscaleWrongResultWidth] = value ? 1 : 0;
+  /// Reports the wrong size of one result axis without changing its buffer.
+  set upscaleWrongResultAxis(int axis) =>
+      _state[_upscaleWrongResultAxis] = axis + 1;
 
   /// Completes once the worker has started a cancellable upscale.
   Future<void> waitForUpscale() => _next('upscaling');
@@ -1139,7 +1139,7 @@ final class _FakeCalls {
       },
       tensorDim: (tensor, axis) =>
           _tensors[tensor.address]!.shape[axis] +
-          (axis == 1 ? _state[_upscaleWrongResultWidth] : 0),
+          (_state[_upscaleWrongResultAxis] == axis + 1 ? 1 : 0),
       tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
       tensorByteSize: (tensor) =>
           _tensors[tensor.address]!.size - _state[_badResultSize],

@@ -4,7 +4,8 @@ sidebar_label: Image generation (Preview)
 description: Generate images from text prompts on device with the Preview ImageGenerationEngine and the opt-in stable-diffusion.cpp runtime.
 ---
 
-To enlarge existing RGB images with ESRGAN, see [Image upscaling](./image-upscaling).
+The [Image upscaling](./image-upscaling) guide covers ESRGAN and
+PixelShuffle MoSR. MoSR runs on macOS arm64 CPU and Metal.
 
 :::warning Preview
 Image generation is a Preview.

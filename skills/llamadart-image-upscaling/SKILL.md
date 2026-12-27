@@ -12,6 +12,8 @@ resolving model files. `ComputeDevice.auto` uses CPU on Windows
 and Linux x64. Pass `ComputeDevice.gpu` for Vulkan.
 PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
 v0.5.0-5 or later, including for runtime overrides.
+The runtime probe cannot detect an older override that reports the same
+source commit and upscaler exports.
 Use a caller-supplied single weight file with `ModelSource.format` unset.
 Keep the file in place until disposal.
 

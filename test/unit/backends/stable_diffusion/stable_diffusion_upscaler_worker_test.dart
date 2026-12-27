@@ -156,22 +156,31 @@ void main() {
     expect(runtime.calls('worker'), contains('sd_result_free+held'));
   });
 
-  test(
-    'refuses wrong result dimensions even when the byte count matches',
-    () async {
-      runtime.upscaleWrongResultWidth = true;
-      await expectLater(
-        worker.upscale(request, (_) {}),
-        throwsA(
-          isA<LlamaInferenceException>().having(
-            (error) => error.message,
-            'message',
-            contains('dimensions'),
-          ),
-        ),
-      );
-    },
+  final inconsistentResult = throwsA(
+    isA<LlamaInferenceException>().having(
+      (error) => error.message,
+      'message',
+      contains('dimensions'),
+    ),
   );
+  for (final (axis, dimension) in [
+    (0, 'channel count'),
+    (1, 'width'),
+    (2, 'height'),
+  ]) {
+    test(
+      'refuses wrong result $dimension when the byte count matches',
+      () async {
+        runtime.upscaleWrongResultAxis = axis;
+        await expectLater(worker.upscale(request, (_) {}), inconsistentResult);
+      },
+    );
+  }
+
+  test('refuses wrong result byte size when dimensions match', () async {
+    runtime.badResultSize = true;
+    await expectLater(worker.upscale(request, (_) {}), inconsistentResult);
+  });
 
   for (final outcome in ['success', 'error', 'cancel']) {
     test('releases the input tensor and options on $outcome', () async {
