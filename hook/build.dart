@@ -19,6 +19,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as path;
 import 'package:yaml/yaml.dart';
 
+import 'package:llamadart/src/hook/android_probe_elf.dart';
 import 'package:llamadart/src/hook/apple_companion_constraint.dart';
 import 'package:llamadart/src/hook/hexagon_asset_manifest.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
@@ -697,6 +698,12 @@ void main(List<String> args) async {
         emittedFiles: emittedFiles,
         log: log,
       );
+    }
+
+    if (code.targetOS == OS.android && !nativeConfig.usesOverride) {
+      verifyAndroidProbeLibraries({
+        for (final entry in emittedFiles.entries) entry.key: entry.value.path,
+      });
     }
 
     if (includeLlamaCpp && !usedAssetNames.contains(_packageName)) {

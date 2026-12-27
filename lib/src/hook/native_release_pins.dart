@@ -327,3 +327,28 @@ const stableDiffusionBundleSpecs = <StableDiffusionBundleSpec>[
     },
   ),
 ];
+
+/// The only llama.cpp commit whose struct layouts the generated bindings
+/// match. Every `llamadart-native` release built from it is admitted and no
+/// other runtime is: a mismatched runtime reads and writes by-value structs at
+/// the wrong offsets, so there is deliberately no override.
+const String admittedLlamaCppCommit =
+    '7b923e60af99239b876f33c192b736623ab573cf';
+
+/// The llama.cpp release [admittedLlamaCppCommit] is tagged as.
+const String admittedLlamaCppRelease = 'v1.2.0';
+
+const String _identityPrefix = 'llamadart-native-build/1;';
+const String _commitKey = ';llama.cpp=';
+
+/// Whether [identity], as reported by `llama_dart_build_identity`, names a
+/// runtime built from [admittedLlamaCppCommit].
+bool admitsRuntimeBuildIdentity(String? identity) {
+  if (identity == null || !identity.startsWith(_identityPrefix)) return false;
+  final start = identity.indexOf(_commitKey);
+  if (start < 0 || identity.indexOf(_commitKey, start + 1) >= 0) return false;
+  final valueStart = start + _commitKey.length;
+  final end = identity.indexOf(';', valueStart);
+  return end >= 0 &&
+      identity.substring(valueStart, end) == admittedLlamaCppCommit;
+}

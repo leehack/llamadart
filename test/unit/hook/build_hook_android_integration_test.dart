@@ -13,6 +13,7 @@ import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
 import '../../../hook/build.dart' as build_hook;
+import '../../support/android_probe_elf_fixture.dart';
 import '../../support/hook_project_root.dart';
 import '../../support/hooks_runner_layout.dart';
 import '../../support/native_bundle_cache.dart';
@@ -42,6 +43,30 @@ void main() {
   });
 
   tearDownAll(project.delete);
+
+  test(
+    'rejects a pinned Android CPU dependency that is not unloadable',
+    () async {
+      await File(
+        path.join(bundleDir.path, 'libggml-base.so'),
+      ).writeAsBytes(androidProbeElfFixture(flags1: 2));
+      await expectLater(
+        project.testCodeBuildHook(
+          mainMethod: build_hook.main,
+          targetOS: OS.android,
+          targetArchitecture: Architecture.arm64,
+          check: (_, _) {},
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('unsafe or unverified ELF dependency closure'),
+          ),
+        ),
+      );
+    },
+  );
 
   test('build hook defaults Android arm64 cpu profile to full', () async {
     final userDefines = PackageUserDefines(
@@ -439,6 +464,11 @@ Future<void> _writeBundleLibraries(
   }
   await bundleDir.create(recursive: true);
   for (final name in fileNames) {
-    await File(path.join(bundleDir.path, name)).writeAsString('fake-$name');
+    await File(path.join(bundleDir.path, name)).writeAsBytes(
+      androidProbeElfFixture(
+        flags1: name == 'libLiteRtLm.so' ? 2 : 0,
+        dependency: name.startsWith('libggml-cpu') ? 'libggml-base.so' : null,
+      ),
+    );
   }
 }

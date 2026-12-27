@@ -232,6 +232,8 @@ const _appNames = <String>{
   'LlamaRerankResult',
   'LlamaRerankingCapabilities',
   'LlamaRuntime',
+  'LlamaRuntimeDiagnosticSeverity',
+  'LlamaRuntimeSetupIssue',
   'LlamaRuntimeSetupReport',
   'LlamaRuntimeSetupRuntime',
   'collectLlamaRuntimeSetupReport',

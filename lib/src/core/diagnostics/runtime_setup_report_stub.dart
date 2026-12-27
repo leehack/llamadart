@@ -1,10 +1,10 @@
 import '../exceptions.dart';
 import 'runtime_setup_report.dart';
 
-/// The common/Web collector rejects hosts outside the desktop IO scope.
+/// The collector requires native IO.
 Future<LlamaRuntimeSetupReport>
 collectRuntimeSetupReport() async => throw LlamaUnsupportedException(
-  'Runtime setup reports require a macOS, Linux or Windows Dart IO process. '
-  'Web and mobile require separate app/device/browser validation; '
+  'Runtime setup reports require native IO on macOS, Linux, Windows or a mobile Android or iOS app. '
+  'Web requires browser validation; use collectLlamaWebSetupReport(). '
   'web_setup --check only checks Web assets.',
 );

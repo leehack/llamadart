@@ -15,11 +15,20 @@ typedef _GetApiVersionDart =
 ({int major, int minor, int patch})? readLiteRtLmCApiVersion(
   DynamicLibrary library,
 ) {
-  if (!library.providesSymbol('litert_lm_get_api_version')) return null;
-  final getVersion = library
-      .lookupFunction<_GetApiVersionNative, _GetApiVersionDart>(
-        'litert_lm_get_api_version',
-      );
+  const name = 'litert_lm_get_api_version';
+  return library.providesSymbol(name)
+      ? readLiteRtLmCApiVersionAt(library.lookup<Void>(name))
+      : null;
+}
+
+/// Reads the C API marker through a reference to an already loaded library.
+({int major, int minor, int patch})? readLiteRtLmCApiVersionAt(
+  Pointer<Void> address,
+) {
+  if (address == nullptr) return null;
+  final getVersion = address
+      .cast<NativeFunction<_GetApiVersionNative>>()
+      .asFunction<_GetApiVersionDart>();
   final parts = calloc<Int>(3);
   try {
     parts[0] = parts[1] = parts[2] = -1;

@@ -43,6 +43,8 @@ export 'src/core/diagnostics/llama_cpp_hexagon_probe.dart';
 export 'src/core/diagnostics/llama_cpp_openvino_probe.dart';
 export 'src/core/diagnostics/runtime_setup_report.dart'
     show
+        LlamaRuntimeDiagnosticSeverity,
+        LlamaRuntimeSetupIssue,
         LlamaRuntimeSetupReport,
         LlamaRuntimeSetupRuntime,
         collectLlamaRuntimeSetupReport;
