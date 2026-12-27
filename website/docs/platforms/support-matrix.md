@@ -79,8 +79,11 @@ The Metal run used 768x768 at 24 steps.
 [Qwen Image 2.1 Turbo text-to-image](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
 (Vulkan) and once at 512×512 on CPU.
+[ControlNet](../guides/image-generation-advanced#controlnet) supports SD 1.x
+on macOS CPU, and SDXL Base with one six-type Union and an explicit control
+type on macOS arm64 Metal or CPU.
 Per-platform requirements, validated
-models, memory figures and the bounded recipes for tiling, editing, ControlNet,
+models, memory figures and the bounded recipes for tiling, editing,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
@@ -99,7 +102,7 @@ canonical component can use its unsharded `.fp16.safetensors` file.
 
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
-Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. SD 1.5 and SD-Turbo
+Metal, and Windows x64 and Linux x64 CPU and Vulkan. SD 1.5 and SD-Turbo
 were measured on macOS arm64, Windows x64 and Linux x64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
@@ -283,11 +286,13 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
-[Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
-Windows x64 CPU and Vulkan (80) and Linux x64 CPU (96). It requires `stable-diffusion-native`
-v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
-arm64, macOS x64 and other accelerator backends are unavailable.
+[Image upscaling (Preview)](../guides/image-upscaling) supports ESRGAN on
+macOS arm64 CPU and Metal (128-pixel maximum tile) and on Windows x64
+(80) and Linux x64 (96) CPU and Vulkan. ESRGAN requires stable-diffusion-native
+v0.5.0-2 or later with the five upscaler exports. PixelShuffle MoSR is available
+on macOS arm64 CPU and Metal (128-pixel maximum tile) with stable-diffusion-native
+v0.5.0-5 or later. Web, mobile, Linux arm64, macOS x64 and other accelerators
+are unavailable.
 
 ## Features by runtime
 
@@ -454,7 +459,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-3` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-4` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-5`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -466,7 +471,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.2.0-3` and
-`litert-lm-native` tag `v0.21.0-3` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-4` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0-3`
 XCFramework.
@@ -474,11 +479,11 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-published native v0.21.0-3 (owner `568cac5b` / upstream `a38b9962`) with C API 1.2.0.
-The v0.21.0-3 bundles omit the removed Gemma FST provider and export tool-call
-constraint probe ABI 1. Android arm64
-and x64 are built for API 28. The pinned runtime loads and runs the
-full Qwen3-0.6B CPU chat profile on an Android 10 (API 29) arm64 emulator.
+published native v0.21.0-4 (owner `7e4a1168` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-4 bundles omit the removed Gemma FST provider and export tool-call
+constraint probe ABI 1. Android arm64 and x64 are built for API 28.
+The v0.21.0-2 rebuild passed the full Qwen3-0.6B CPU chat profile on an
+Android 10 (API 29) arm64 emulator.
 [Android 10 verification](https://github.com/leehack/llamadart/issues/2874#issuecomment-7881490477).
 On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
 throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.

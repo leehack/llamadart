@@ -93,6 +93,7 @@ const _appNames = <String>{
   'HiresFixImageGenerationRequest',
   'ImageConditioningCacheParams',
   'ImageControlNetCondition',
+  'ImageControlNetType',
   'ImageEditingPixels',
   'ImageEditingRequest',
   'ImageGenerationCapabilities',

@@ -168,6 +168,122 @@ abstract final class ImageModelHeaders {
     ),
   ]);
 
+  /// Full checkpoint layout as in Animagine XL 3.1.
+  static Uint8List sdxlBase({
+    bool gguf = false,
+    int inputChannels = 4,
+    int adm = 2816,
+    int context = 2048,
+    bool originalOutput = true,
+    bool middleBlock = true,
+    bool outputBlock = true,
+    bool includeClipL = true,
+    bool includeClipG = true,
+    bool convertedClip = false,
+    int clipLWidth = 768,
+  }) => _fromSafetensorsOrder(gguf, [
+    (
+      'model.diffusion_model.input_blocks.0.0.weight',
+      [320, inputChannels, 3, 3],
+    ),
+    (
+      'model.diffusion_model.${originalOutput ? 'out.2' : 'conv_out'}.weight',
+      [4, 320, 3, 3],
+    ),
+    ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+    ('model.diffusion_model.label_emb.0.0.weight', [1280, adm]),
+    (
+      'model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight',
+      [640, context],
+    ),
+    if (middleBlock)
+      (
+        'model.diffusion_model.middle_block.1.transformer_blocks.0.attn2.to_k.weight',
+        [1280, context],
+      ),
+    if (outputBlock)
+      (
+        'model.diffusion_model.output_blocks.3.1.transformer_blocks.1.attn2.to_k.weight',
+        [640, context],
+      ),
+    if (includeClipL)
+      (
+        convertedClip
+            ? 'cond_stage_model.transformer.text_model.embeddings.token_embedding.weight'
+            : 'conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight',
+        [49408, clipLWidth],
+      ),
+    if (includeClipG)
+      (
+        convertedClip
+            ? 'cond_stage_model.1.transformer.text_model.embeddings.token_embedding.weight'
+            : 'conditioner.embedders.1.model.token_embedding.weight',
+        [49408, 1280],
+      ),
+  ]);
+
+  /// xinsir's SDXL ControlNet Union tensor signatures.
+  static Uint8List sdxlUnion({
+    bool gguf = false,
+    bool diffusers = true,
+    String prefix = '',
+    int types = 6,
+    int? taskRows,
+    int? controlWidth,
+    bool fusionNorm = true,
+    bool fusionProjection = true,
+    bool union = true,
+  }) => _fromSafetensorsOrder(gguf, [
+    if (diffusers) ...[
+      ('${prefix}controlnet_cond_embedding.conv_in.weight', [16, 3, 3, 3]),
+      ('${prefix}controlnet_down_blocks.0.weight', [320, 320, 1, 1]),
+      ('${prefix}controlnet_mid_block.weight', [1280, 1280, 1, 1]),
+      ('${prefix}conv_in.weight', [320, 4, 3, 3]),
+      ('${prefix}add_embedding.linear_1.weight', [1280, 2816]),
+      (
+        '${prefix}down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_k.weight',
+        [640, 2048],
+      ),
+    ] else ...[
+      ('${prefix}input_hint_block.0.weight', [16, 3, 3, 3]),
+      ('${prefix}zero_convs.0.0.weight', [320, 320, 1, 1]),
+      ('${prefix}middle_block_out.0.weight', [1280, 1280, 1, 1]),
+      ('${prefix}input_blocks.0.0.weight', [320, 4, 3, 3]),
+      ('${prefix}label_emb.0.0.weight', [1280, 2816]),
+      (
+        '${prefix}input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight',
+        [640, 2048],
+      ),
+    ],
+    if (union) ...[
+      (
+        '${prefix}control_add_embedding.linear_1.weight',
+        [1280, controlWidth ?? types * 256],
+      ),
+      ('${prefix}control_add_embedding.linear_2.weight', [1280, 1280]),
+      ('${prefix}task_embedding', [taskRows ?? types, 320]),
+      ('${prefix}spatial_ch_projs.weight', [320, 320]),
+      if (fusionNorm) ('${prefix}transformer_layes.0.ln_1.weight', [320]),
+      if (fusionProjection)
+        (
+          '${prefix}transformer_layes.0.attn.in_proj${diffusers ? '_' : '.'}weight',
+          [960, 320],
+        ),
+    ],
+  ]);
+
+  static Uint8List _fromSafetensorsOrder(
+    bool gguf,
+    List<FixtureTensor> tensors,
+  ) => gguf
+      ? ggufHeader(
+          tensors: [
+            for (final (name, shape) in tensors)
+              (name, shape.reversed.toList()),
+          ],
+        )
+      : safetensorsHeader(tensors);
+
   /// An SD 1.x inpainting checkpoint: its UNet takes 9 input channels
   /// (latents, masked image and mask) and outputs 4 latent channels.
   static final Uint8List inpaintingCheckpoint = safetensorsHeader([

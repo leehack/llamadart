@@ -10,6 +10,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:image/image.dart' as image;
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
@@ -24,6 +25,9 @@ void main() {
   final model = env['LLAMADART_UPSCALE_MODEL'];
   final cli = env['LLAMADART_UPSCALE_CLI'];
   final mosr = env['LLAMADART_UPSCALE_MOSR'];
+  final family = env['LLAMADART_UPSCALE_FAMILY'] ?? 'esrgan';
+  final isMoSR = family == 'mosr';
+  final replacement = isMoSR ? env['LLAMADART_UPSCALE_ESRGAN'] : mosr;
   final truncated = env['LLAMADART_UPSCALE_TRUNCATED'];
   final crcError = env['LLAMADART_UPSCALE_CRC_ERROR'];
   final output = Directory(
@@ -37,7 +41,7 @@ void main() {
       : [selection];
   for (final backend in backends) {
     test(
-      '$backend ESRGAN parity, tiles, cancellation, reuse, reload and replacement',
+      '$backend $family parity, tiles, cancellation, reuse, reload and replacement',
       () async {
         if (model == null) {
           markTestSkipped(
@@ -54,6 +58,12 @@ void main() {
           mosr,
           isNotNull,
           reason: 'Set LLAMADART_UPSCALE_MOSR to the synthetic MoSR fixture.',
+        );
+        expect(
+          replacement,
+          isNotNull,
+          reason:
+              'Set LLAMADART_UPSCALE_ESRGAN for the MoSR replacement check.',
         );
         expect(
           truncated,
@@ -114,6 +124,7 @@ void main() {
         }
 
         final untiled = await load(model, null, threads: 1);
+        expect((await untiled.capabilities).architecture, family);
         final largeSquare = ImageUpscaleRequest(
           image: upscaleInput(limit, limit),
         );
@@ -220,7 +231,7 @@ void main() {
           (await reload.upscale(request)).image.pixels,
           orderedEquals(tiled.pixels),
         );
-        await File(mosr!).copy(mutable.path);
+        await File(replacement!).copy(mutable.path);
         await mutable.rename(mutablePth.path);
         await expectLater(
           reload.upscale(request),
@@ -228,7 +239,7 @@ void main() {
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'family',
-              contains('mosr'),
+              allOf(contains('esrgan'), contains('mosr')),
             ),
           ),
         );
@@ -240,7 +251,7 @@ void main() {
         );
         await broken.dispose();
 
-        final fixtureDir = File(mosr).parent.path;
+        final fixtureDir = File(mosr!).parent.path;
         Future<void> tryTruncated(String path) async {
           final engine = await load(path, 64);
           try {
@@ -270,7 +281,9 @@ void main() {
           (junk.path, isA<LlamaModelException>()),
           ('$fixtureDir/diffusion.safetensors', isA<LlamaModelException>()),
           ('$fixtureDir/mosr-gps.safetensors', isA<LlamaModelException>()),
-          (mosr, isA<LlamaUnsupportedException>()),
+          if (isMoSR)
+            ('$fixtureDir/mosr-dys.safetensors', isA<LlamaModelException>()),
+          if (!Platform.isMacOS) (mosr, isA<LlamaUnsupportedException>()),
         ]) {
           await expectLater(
             ImageUpscalerEngine.load(
@@ -283,6 +296,7 @@ void main() {
         expect(sd.sd_dart_exit_tracked_count(), initialTracked);
 
         final stats = {
+          'family': family,
           'backend': nativeBackend,
           if (Platform.isWindows)
             'deviceDescription': qualificationWindowsDevice(nativeBackend),
@@ -293,6 +307,8 @@ void main() {
           'tiledTileSize': tileSize,
           'maxTileSingleThreadMs': timings,
           'sameBackendCliMae': 0,
+          'untiledRgbSha256': sha256.convert(untiledResult.pixels).toString(),
+          'tiledRgbSha256': sha256.convert(tiled.pixels).toString(),
           'tiledVsUntiled': _difference(tiled.pixels, whole.pixels),
           'seamRatios': seamRatios,
           'progress': progress.map((p) => [p.$1, p.$2]).toList(),
@@ -329,7 +345,7 @@ void main() {
       },
     );
 
-    test('$backend process exits during active tiles', () async {
+    test('$backend $family process exits during active tiles', () async {
       if (model == null) {
         markTestSkipped('Set LLAMADART_UPSCALE_MODEL to qualify this runtime.');
         return;

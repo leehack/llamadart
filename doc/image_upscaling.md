@@ -1,12 +1,27 @@
-# ESRGAN image upscaling qualification
+# Image upscaling qualification
 
-The Preview API admits ESRGAN on macOS arm64 CPU and Metal, Windows x64 CPU
-and Vulkan, and Linux x64 CPU. It requires the five guarded upscaler exports and a bundled
+The Preview API admits ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and
+Linux x64 CPU and Vulkan. It requires the five guarded upscaler exports and a bundled
 stable-diffusion-native release of v0.5.0-2 or later. Null
 `ImageUpscalerParams.tileSize` selects the host maximum of 128 pixels on
 macOS arm64, 96 on Linux x64 or 80 on Windows x64. An explicit value above the host maximum
-within 16–128 produces a `LlamaUnsupportedException`. MoSR, Web, mobile,
-Linux arm64 and other accelerators remain outside the qualified scope.
+within 16–128 produces a `LlamaUnsupportedException`.
+PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
+v0.5.0-5 or later, including for runtime overrides. Older overrides with the
+same commit and exports pass the runtime probe but lack the MoSR layer
+validation introduced by [owner PR #98](https://github.com/leehack/stable-diffusion-native/pull/98).
+Web, mobile, Linux arm64, macOS x64 and other accelerators are unavailable.
+MoSR gps and dys weights fail at load with `LlamaModelException`. Some
+malformed checkpoints can still abort inside the native loader. See
+[owner issue #97](https://github.com/leehack/stable-diffusion-native/issues/97).
+
+Leave the weight file in place while the engine is open. If a replacement
+changes the family, native code can run before the Dart worker sees the
+refreshed metadata. The worker rejects the result with
+`LlamaUnsupportedException` and returns no output. The preflight estimate
+uses the last accepted scale. Before copying any result, the worker computes
+the expected width, height and RGB byte count from the refreshed scale and
+checks them against the native tensor.
 
 ## Runtime and model
 
@@ -24,9 +39,9 @@ Linux arm64 and other accelerators remain outside the qualified scope.
 
 ## Reproduce
 
-Run these commands from a sibling `stable-diffusion-native` checkout at
-the wrapper commit above. The examples target provides the independent
-`sd-cli -M upscale` reference.
+Use a sibling `stable-diffusion-native` checkout at the v0.5.0-5 owner
+commit `9b5490b6a18555e8f07e10c616ccbb30b886b26a`. The examples target
+provides the independent `sd-cli -M upscale` reference.
 
 ```bash
 python3 tools/build.py build --target macos-arm64 --jobs 1
@@ -51,6 +66,17 @@ gps = mosr_shapes()
 gps["upsampler.weight"] = gps.pop("upsampler.0.weight")
 gps["upsampler.bias"] = gps.pop("upsampler.0.bias")
 write_safetensors(mosr.parent / "mosr-gps.safetensors", gps)
+dys = mosr_shapes()
+del dys["upsampler.0.weight"], dys["upsampler.0.bias"]
+dys.update({
+    "upsampler.init_pos": (1, 32, 1, 1),
+    "upsampler.end_conv.weight": (3, 4, 1, 1),
+    "upsampler.end_conv.bias": (3,),
+    "upsampler.offset.weight": (32, 4, 1, 1),
+    "upsampler.offset.bias": (32,),
+    "upsampler.scope.weight": (32, 4, 1, 1),
+})
+write_safetensors(mosr.parent / "mosr-dys.safetensors", dys)
 write_safetensors(
     mosr.parent / "diffusion.safetensors",
     {"model.diffusion_model.input_blocks.0.0.weight": (8, 4, 3, 3)},
@@ -70,8 +96,8 @@ crc_model.write_bytes(data)
 PY
 ```
 
-From a llamadart checkout pinned to the v0.5.0-2 qualification baseline,
-let the hook download and verify the published runtime. Put the reference
+From the llamadart checkout, let the hook download and verify the published
+runtime. Put the reference
 executable next to the extracted dylib so its `@rpath` resolves to the
 published library. Set `upscale_model` to the verified model path.
 
@@ -80,7 +106,7 @@ TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
   test/integration/stable_diffusion_runtime_hook_test.dart
 upscale_reference="$(mktemp -d)"
 cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
-cp .dart_tool/llamadart/stable_diffusion/0.5.0-2/macos-arm64/libstable-diffusion.dylib \
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-5/macos-arm64/libstable-diffusion.dylib \
   "$upscale_reference/"
 export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
@@ -92,6 +118,19 @@ TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
 The macOS default runs both backends sequentially and saves RGB PNGs and
 JSON receipts under `build/image-upscaling`. The single-device selections
 `--backend cpu` and `--backend metal` omit the cross-device comparison.
+For PixelShuffle MoSR, set `mosr_weights` to the verified 4× checkpoint and
+use the ESRGAN weights for the reverse family replacement check.
+
+```bash
+export LLAMADART_UPSCALE_FAMILY=mosr
+export LLAMADART_UPSCALE_ESRGAN="$upscale_model"
+export LLAMADART_UPSCALE_OUTPUT="$(mktemp -d)"
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-upscaling --model-path "$mosr_weights" --dry-run
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-upscaling --model-path "$mosr_weights"
+unset LLAMADART_UPSCALE_FAMILY LLAMADART_UPSCALE_ESRGAN LLAMADART_UPSCALE_OUTPUT
+```
 
 On real Linux x64 hardware use the published
 `stable-diffusion-native-runtime-linux-x64-v0.5.0-5.tar.gz` CPU archive or
@@ -102,8 +141,8 @@ Use `ldd` to verify the CLI resolves the same published
 `libstable-diffusion.so` as Dart. To select the CPU archive, set
 `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` in `example/basic_app/pubspec.yaml` to select
-the CPU archive for Dart. The default Linux scenario runs only CPU and
-uses the platform tile limit for the tiled checks. For an additional
+the CPU archive for Dart. The Linux scenario runs the CPU unless
+`--backend vulkan` is passed, and uses the platform tile limit for the tiled checks. For an additional
 23-block run, set `LLAMADART_UPSCALE_LARGE_MODEL=1` and
 `LLAMADART_UPSCALE_OUTPUT` to a separate directory. It reports tile and exit
 timing for that checkpoint.
@@ -119,10 +158,10 @@ timing for that checkpoint.
 | 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS, 0/4 through 4/4 at 96 pixels on Linux, and 0/6 through 6/6 at 80 pixels on Windows |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
-| Replacement and corruption | Swapped MoSR output refused, malformed model and lazy payload failures typed |
+| Replacement and corruption | Both directions of family replacement refuse output. Malformed model and lazy payload failures are typed |
 | Active process exit | Exit code 0 in under 15 seconds from the active-tile marker, no ggml assertion |
 
-## Measurements
+## ESRGAN measurements
 
 Cold denotes the first upscale after engine load. The runs used the
 normal OS disk cache.
@@ -153,7 +192,7 @@ output.
 Both backends reported every progress value from 0/6 through 6/6, cancelled
 during the tiled run, reused the same model, and reproduced identical pixels
 after reload. Both refused swapped MoSR output and direct PixelShuffle MoSR
-loads. Short PyTorch and Safetensors payloads, a PyTorch CRC error, random
+loads in the v0.5.0-2 qualification baseline. Short PyTorch and Safetensors payloads, a PyTorch CRC error, random
 bytes, and synthetic diffusion and MoSR gps weights all produced typed
 failures. The tracked handle count returned to its initial value after
 disposal. Both active-upscale subprocesses exited with code 0.
@@ -247,6 +286,27 @@ on one thread. This run used `7744273b842f4215cc04bb85bbb7757c1d154d71`
 plus the Linux lifecycle scenario coverage, tree
 `afc29beb4eb4563837c066c891c1d208b30dc424`.
 
+### Linux x64 Vulkan
+
+Measured on Ubuntu 24.04 on a `g2-standard-16` Compute Engine VM with an NVIDIA
+L4, driver 580.196.07, an Intel Xeon at 2.20 GHz and the published v0.5.0-5
+Vulkan archive, whose `libstable-diffusion.so` SHA-256 was
+`2bf0bef69367f57f648a4c60a4725b2ce7acfff94f596015061c9e04adedd405`. Dart and
+`sd-cli` loaded that library.
+
+| Check | Vulkan, 6-block | Vulkan, 23-block | CPU, 6-block |
+| --- | ---: | ---: | ---: |
+| 96×96 untiled, cold / warm, one thread | 1.784 s / 0.054 s | 0.470 s / 0.149 s | 9.387 s / 9.283 s |
+| Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.08521 / 8 | 0.29729 / 7 | 0.04129 / 8 |
+| Largest measured seam-to-interior gradient ratio | 1.13853× | 1.05789× | 1.13676× |
+| C exit during an active 96×96 tile, one thread | 0.131 s | 0.124 s | 0.097 s |
+
+Every run reported 0/4 through 4/4, cancelled, reused and reloaded with
+identical output, and refused the swapped and corrupt checkpoints. `auto`
+selects the CPU. On this slower CPU a 96-pixel tile stays only just within the
+10-second bound. The memory check covers system memory, not GPU memory.
+
 ### Windows x64
 
 Measured on Windows Server 2022 with Dart 3.13.1 and the published v0.5.0-4
@@ -319,3 +379,56 @@ checkpoints and shapes.
 | 23-block | CPU | 128² → 512², 1 | 18.241 s | 542 MiB | 966 MiB |
 | 6-block | Metal | 512² → 8192², 2 | 23.151 s | 1,509 MiB | 2,355 MiB |
 | 23-block | Metal | 512² → 8192², 2 | 76.157 s | 1,539 MiB | 2,496 MiB |
+
+## PixelShuffle MoSR measurements
+
+Measured on an Apple M4 Max running macOS 27.2.1. The 17,213,494-byte
+[4xNomos2_hq_mosr.pth](https://github.com/Phhofm/models/releases/download/4xNomos2_hq_mosr/4xNomos2_hq_mosr.pth)
+checkpoint by Philip Hofmann is [CC BY 4.0](https://huggingface.co/Phips/4xNomos2_hq_mosr/tree/f547232980f4a67ffb08bbf71d47f5d355c72a23).
+The Hugging Face file metadata lists the same SHA-256
+`c60dbfc7e6f7d27e03517d1bec3f3cbd16e8cd4288eefd1358952f73f8497ddc`.
+
+Dart and the reference CLI used the published macOS arm64
+[v0.5.0-5 archive](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-5).
+The hook-verified archive SHA-256 was
+`baf86b7507f2a364a9b6232c96bbc375b9340f9fe7bd4381a1759313d1947053`.
+The extracted dylib SHA-256 was
+`3016142bc4bd598a78db488e8d89a6c8f2ddb5cd57b10079768ca5f34a5d705a`.
+The CLI uses the same upstream `da52b0f` source and loaded that dylib.
+Its executable SHA-256 was
+`cf27004a7a4e88aa5fb55a4a823f368893e4efd5aeb9819a87efa850bcffa37c`.
+
+| Check | CPU | Metal (MTL0) |
+| --- | ---: | ---: |
+| 128-pixel tile, cold / warm, one thread | 5.098 s / 5.031 s | 0.202 s / 0.122 s |
+| Same-backend CLI RGB error, 64×64 untiled and 160×120 tiled inputs | 0 / 0 | 0 / 0 |
+| Largest seam-to-interior gradient ratio | 1.277× | 1.276× |
+| Direct C exit from intermediate 64-pixel tile progress, two threads | 0.765 s | 0.166 s |
+
+SHA-256 of raw RGB bytes, identical between Dart and the same-backend CLI:
+
+| Backend | 256×256 untiled output | 640×480 output with 64-pixel tiles |
+| --- | --- | --- |
+| CPU | `7740d3789aed9ea48f6dfad8258c6acc7c39187849a3bf9bb04e32dabff23048` | `d7b0356ece9f6b9423e486fffd789c86f1097114f1cbeeddfc415a597a9a4b87` |
+| Metal | `79709e5238c9148227eafd04b1791739a09c81f4f5c4f06888daf41021b27591` | `bd3443c18021981976272fe3739023a1b73f268aa62958ef35948e91d9fbbf0a` |
+
+Both backends reported every tile progress value from 0/6 to 6/6 and
+reproduced identical output after cancellation and reuse, and after reload.
+Both refused the opposite-family replacement in the ESRGAN and MoSR runs,
+refused the gps and dys fixtures, and returned the tracked handle count
+to baseline. Both C exit probes returned 0 after progress 1/130.
+
+Memory runs used fresh AOT processes with checks enabled, one native thread
+and a zero-filled RGB input. Peak is the larger of maximum RSS and peak
+memory footprint from macOS `/usr/bin/time -l`. The existing preflight
+estimate covered all measured MoSR runs.
+
+| Backend | Tile size | Input → output, passes | Time | Observed peak | Request estimate |
+| --- | ---: | --- | ---: | ---: | ---: |
+| CPU | 64 | 64² → 256², 1 | 1.360 s | 208.1 MiB | 434.7 MiB |
+| CPU | 96 | 96² → 384², 1 | 3.030 s | 225.8 MiB | 596.6 MiB |
+| CPU | 128 | 128² → 512², 1 | 5.382 s | 249.3 MiB | 823.2 MiB |
+| Metal | 64 | 64² → 256², 1 | 0.085 s | 236.0 MiB | 434.7 MiB |
+| Metal | 96 | 96² → 384², 1 | 0.073 s | 238.0 MiB | 596.6 MiB |
+| Metal | 128 | 128² → 512², 1 | 0.159 s | 242.0 MiB | 823.2 MiB |
+| Metal | 128 | 512² → 8192², 2 | 34.573 s | 1,526.8 MiB | 2,353.2 MiB |

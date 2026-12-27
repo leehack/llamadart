@@ -129,7 +129,7 @@ const _vaeTiling = _conditioningCacheSize + 4;
 const _imageInput = (_vaeTiling + 39) & ~7;
 const _imageInputBytes = 96;
 const _controlInput = _imageInput + _imageInputBytes * 2;
-const _controlInputBytes = 48;
+const _controlInputBytes = 64;
 const _loadsFp8AsF16OnMetal = _controlInput + _controlInputBytes * 2;
 const _intrinsicTinyPolicy = _loadsFp8AsF16OnMetal + 1;
 const _intrinsicTinyMissingWorker = _loadsFp8AsF16OnMetal + 2;
@@ -148,6 +148,7 @@ const _recordedReferences = 2;
 const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
 const _badResultSize = _referenceInput + _referenceInputBytes * 2;
 const _rejectPromptOption = _badResultSize + 1;
+const _rejectControlType = _rejectPromptOption + 1;
 const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
 const _previewEnabled = _liveInputTensors + 4;
 const _previewBusy = _previewEnabled + 1;
@@ -166,12 +167,11 @@ const _generationUnsupported = _ordinaryGenerationBusy + 1;
 const _rejectSamplingOption = _generationUnsupported + 1;
 const _rejectSigmasOption = _rejectSamplingOption + 1;
 const _missingSigmaSetter = _rejectSigmasOption + 1;
-const _upscaleStarted = _missingSigmaSetter + 1;
-const _upscaleFamily = _upscaleStarted + 1;
+const _upscaleFamily = _missingSigmaSetter + 1;
 const _upscaleScale = _upscaleFamily + 1;
 const _upscaleIgnoresCancel = _upscaleScale + 1;
-const _upscaleWrongResultWidth = _upscaleIgnoresCancel + 1;
-const _stateBytes = _upscaleWrongResultWidth + 1;
+const _upscaleWrongResultAxis = _upscaleIgnoresCancel + 1;
+const _stateBytes = _upscaleWrongResultAxis + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -207,6 +207,7 @@ final class FakeStableDiffusionRuntime {
     _state.cast<Int32>()[_logHistory ~/ 4] = logHistory;
     _state.cast<Int32>()[_gpuCount ~/ 4] = -2;
     _state.cast<Int32>()[_generationErrorLength ~/ 4] = -1;
+    _state[_upscaleScale] = 4;
     final version = 'SD 2.x'.codeUnits;
     for (var i = 0; i < version.length; i++) {
       _state[_modelVersion + i] = version[i];
@@ -324,6 +325,18 @@ final class FakeStableDiffusionRuntime {
       (_state + offset + 40).cast<Double>().value,
     ];
   }
+
+  /// Selector received by native generation; null if the option was omitted.
+  String? controlTypeSnapshot({bool afterHold = false}) {
+    final offset = _controlInput + (afterHold ? _controlInputBytes : 0) + 48;
+    return _state[offset] == 0
+        ? null
+        : (_state + offset).cast<Utf8>().toDartString();
+  }
+
+  /// Makes the control type setter reject the value.
+  set rejectControlType(bool value) =>
+      _state[_rejectControlType] = value ? 1 : 0;
 
   /// The reference count, then width, height, channels, checksum and
   /// position-weighted checksum of each of the first two references, at
@@ -558,7 +571,7 @@ final class FakeStableDiffusionRuntime {
   set freeDelay(Duration delay) =>
       _state.cast<Int32>()[_freeDelay ~/ 4] = delay.inMilliseconds;
 
-  /// Changes the model metadata when an upscale runs.
+  /// Sets the model metadata returned at load and after an upscale.
   void upscaleModel({required int scale, bool mosr = false}) {
     _state[_upscaleFamily] = mosr ? 1 : 0;
     _state[_upscaleScale] = scale;
@@ -568,9 +581,9 @@ final class FakeStableDiffusionRuntime {
   set upscaleIgnoresCancel(bool value) =>
       _state[_upscaleIgnoresCancel] = value ? 1 : 0;
 
-  /// Reports the wrong result width without changing its buffer.
-  set upscaleWrongResultWidth(bool value) =>
-      _state[_upscaleWrongResultWidth] = value ? 1 : 0;
+  /// Reports the wrong size of one result axis without changing its buffer.
+  set upscaleWrongResultAxis(int axis) =>
+      _state[_upscaleWrongResultAxis] = axis + 1;
 
   /// Completes once the worker has started a cancellable upscale.
   Future<void> waitForUpscale() => _next('upscaling');
@@ -665,6 +678,9 @@ final class _FakeCalls {
       if (_state[_rejectPromptOption] == 2) {
         return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
       }
+    }
+    if (_state[_rejectControlType] != 0 && name == 'control_type') {
+      return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
     }
     if (_state[_rejectSamplingOption] != 0 &&
         (name == 'sample.method' || name == 'sample.scheduler')) {
@@ -951,14 +967,10 @@ final class _FakeCalls {
         },
         info: (handle, out) {
           final scale = _state[_upscaleScale];
-          final family = _state[_upscaleStarted] == 0
-              ? 'esrgan'
-              : _state[_upscaleFamily] != 0
-              ? 'mosr'
-              : 'esrgan';
+          final family = _state[_upscaleFamily] != 0 ? 'mosr' : 'esrgan';
           out.ref
             ..id = 51
-            ..scale = _state[_upscaleStarted] == 0 ? 4 : scale;
+            ..scale = scale;
           for (final (index, code) in family.codeUnits.indexed) {
             out.ref.architecture[index] = code;
           }
@@ -1127,7 +1139,7 @@ final class _FakeCalls {
       },
       tensorDim: (tensor, axis) =>
           _tensors[tensor.address]!.shape[axis] +
-          (axis == 1 ? _state[_upscaleWrongResultWidth] : 0),
+          (_state[_upscaleWrongResultAxis] == axis + 1 ? 1 : 0),
       tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
       tensorByteSize: (tensor) =>
           _tensors[tensor.address]!.size - _state[_badResultSize],
@@ -1181,7 +1193,6 @@ final class _FakeCalls {
     Pointer<Pointer<sd.sd_result_t>> out,
   ) {
     _record('sd_dart_upscale_v1$_held');
-    _state[_upscaleStarted] = 1;
     _state[_cancelled] = 0;
     _log.send(('signal', 'upscaling'));
     _waitWhile(() => _state[_holdStart] != 0);
@@ -1327,6 +1338,15 @@ final class _FakeCalls {
       (_state + controlOffset + 40).cast<Double>().value = number(
         'control_strength',
       );
+      if (values['control_type'] case final String type) {
+        final bytes = utf8.encode(type);
+        (_state + controlOffset + 48)
+            .asTypedList(16)
+            .setRange(0, bytes.length, bytes);
+        _state[controlOffset + 48 + bytes.length] = 0;
+      } else {
+        _state[controlOffset + 48] = 0;
+      }
       final referenceOffset =
           _referenceInput + (afterHold ? _referenceInputBytes : 0);
       final references = values['ref_images'] as List<_FakeImage>? ?? const [];

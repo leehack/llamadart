@@ -18,8 +18,8 @@ description: >-
   experimental and may change. It is separate from `LlamaEngine`. It runs
   stable-diffusion.cpp through the opt-in `stable_diffusion` native runtime.
   Bounded image-to-image and binary-mask editing use `ImageEditingRequest`
-  on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU with an SD 1.x or SD 2.x full-VAE checkpoint. A bounded
-  SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on macOS CPU.
+  with full-VAE SD 1.x or SD 2.x on macOS CPU or Metal, or Windows and Linux x64 CPU or Vulkan.
+  ControlNet steers `ControlNetImageGenerationRequest` on macOS.
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
   FLUX.1 Kontext reference editing uses `ReferenceImageEditingRequest`.
@@ -78,8 +78,8 @@ description: >-
   seamless-textures recipe and `doc/image_seamless_textures.md` for evidence.
 - For image editing, check `(await engine.capabilities).supportsImageEditing`.
   Load a single SD 1.x or SD 2.x checkpoint with an embedded full VAE on
-  macOS CPU or Metal, Windows x64 CPU or Vulkan, or Linux x64 with `ComputeDevice.cpu`. SD 1.5 and SD-Turbo
-  are measured. Other families, tiny decoders, component overrides, tiling and
+  macOS CPU or Metal, or Windows x64 or Linux x64 CPU or Vulkan. SD 1.5 and
+  SD-Turbo are measured. Other families, tiny decoders, component overrides, tiling and
   circular axes throw `LlamaUnsupportedException`.
   Construct `ImageEditingPixels.rgb` from decoded row-major RGB bytes (no
   alpha) and pass it to `ImageEditingRequest(initialImage: ..., strength: 0.75,
@@ -90,21 +90,21 @@ description: >-
   output pixels can differ after VAE encode/decode. Strength is finite in
   (0,1]; 1 still encodes the input and step rounding can collapse nearby
   strengths. Do not promise exact pixel preservation or arbitrary prompt quality.
-- For ControlNet, load the ControlNet as `ImageModelComponent.auto(...)` next
-  to its checkpoint and check `(await engine.capabilities).supportsControlNet`.
-  Only an SD 1.x checkpoint with embedded full VAE plus one original-layout
-  (lllyasviel) SD 1.x ControlNet loads, on macOS with `ComputeDevice.cpu`,
-  `flashAttention: false` and `vaeDirectConvolution: false`; Diffusers or
-  `.pth` ControlNets, other families, extra components and devices throw
-  `LlamaUnsupportedException` at load. The recipe is qualified on SD 1.5
-  (`doc/image_controlnet.md`).
-  Pass `ControlNetImageGenerationRequest(prompt: ..., control:
-  ImageControlNetCondition(image: ImageEditingPixels.rgb(...), strength: 1))`;
-  the request takes its size from the image. The image is the finished
-  control map (edges, depth, pose): no preprocessor or resize runs. Strength
-  is finite in [0, 2], default 0.9; 0 adds nothing. The ControlNet stays
-  loaded until dispose; ordinary requests ignore it. A failed ControlNet pass
-  fails the task with `LlamaInferenceException`.
+- Load one ControlNet as `ImageModelComponent.auto(...)` next to its
+  full-VAE checkpoint and check `(await engine.capabilities).supportsControlNet`.
+  SD 1.x requires its original-layout ControlNet on macOS CPU, with
+  `flashAttention: false` and `vaeDirectConvolution: false`. Omit `type`.
+  SDXL Base requires six-type ControlNet Union on macOS arm64 Metal or CPU.
+  Union was measured with default kernel and placement options. Explicit
+  flash attention, VAE convolution, encoder or VAE offload and `autoFit: false`
+  remain unmeasured.
+  Set `ImageControlNetCondition.type` to a member of
+  `capabilities.supportedControlNetTypes`, such as `ImageControlNetType.canny`.
+  ProMax, ordinary SDXL ControlNets, `.pth` files and other devices are refused.
+  Supply the preprocessed RGB map in `ControlNetImageGenerationRequest`.
+  Its size sets the output size. Strength is finite in [0, 2], default 0.9.
+  At 0 a Union request still needs a type. Ordinary requests leave out control.
+  A ControlNet compute failure throws `LlamaInferenceException`.
 - For LoRA adapters (`LoraImageGenerationRequest`), see the llamadart-lora skill.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and
   pass `HiresFixImageGenerationRequest(prompt: ..., width: 512, height: 512,

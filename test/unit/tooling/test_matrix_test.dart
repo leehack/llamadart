@@ -1175,8 +1175,7 @@ with TemporaryDirectory() as directory:
       expect(row.tier, 'targeted');
       expect(row.mode, 'local-only');
       expect(row.covers, contains('macOS CPU and Metal'));
-      expect(row.covers, contains('Windows x64 CPU and Vulkan'));
-      expect(row.covers, contains('Linux x64 CPU'));
+      expect(row.covers, contains('Windows x64 and Linux x64 CPU and Vulkan'));
       expect(row.covers, contains('sd-cli'));
       final scenario = buildLocalE2eScenarios().singleWhere(
         (s) => s.name == row.id,

@@ -335,8 +335,10 @@ final class _NativeWorker {
       rethrow;
     }
     final commands = ReceivePort('llamadart-image-upscaler-commands');
+    final String loadedFamily;
     try {
       final (id, info) = _info(handle);
+      loadedFamily = info.architecture;
       _forwardLogs();
       replies.send(
         _Reply(_Loaded(handle.address, id, info, commands.sendPort)),
@@ -352,7 +354,7 @@ final class _NativeWorker {
           try {
             final _Output? output;
             try {
-              output = _upscale(handle, command);
+              output = _upscale(handle, command, loadedFamily);
             } finally {
               _forwardLogs();
             }
@@ -438,6 +440,7 @@ final class _NativeWorker {
   _Output? _upscale(
     Pointer<sd.sd_upscaler_t> handle,
     ImageUpscaleRequest request,
+    String loadedFamily,
   ) {
     if (backendFailed) throw _backendFailure();
     return using((arena) {
@@ -466,7 +469,20 @@ final class _NativeWorker {
           );
         }
         final (_, info) = _info(handle);
-        requireEsrganUpscaler(info);
+        if (info.architecture != loadedFamily) {
+          final family = info.architecture.isEmpty
+              ? 'unknown'
+              : info.architecture;
+          throw LlamaUnsupportedException(
+            'The upscaler model changed from $loadedFamily to $family. '
+            'Dispose the engine and load the new weights again.',
+          );
+        }
+        if (info.scale <= 0) {
+          throw LlamaUnsupportedException(
+            'Image upscaling requires a known scale for $loadedFamily.',
+          );
+        }
         final size = imageUpscaleOutputSize(request, info.scale);
         final tensor = calls.resultImageCount(result) == 1
             ? calls.resultImage(result, 0)

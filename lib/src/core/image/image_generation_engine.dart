@@ -84,7 +84,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
 
   /// Whether the loaded model and runtime support [ImageEditingRequest] with
   /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal,
-  /// Windows x64 CPU or Vulkan, or Linux x64 CPU.
+  /// or Windows x64 or Linux x64 CPU or Vulkan.
   /// False before load and for unqualified model, decoder, host or device
   /// recipes; ordinary text-to-image support is independent.
   final bool supportsImageEditing;
@@ -93,6 +93,10 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// `ControlNetImageGenerationRequest` with it. False before load, for a
   /// model without a ControlNet, and after disposal.
   final bool supportsControlNet;
+
+  /// Accepted types for the loaded ControlNet Union. Empty for an ordinary
+  /// ControlNet, when no ControlNet is loaded, or after disposal.
+  final Set<ImageControlNetType> supportedControlNetTypes;
 
   /// Whether the loaded model and runtime support
   /// `HiresFixImageGenerationRequest`. False before load, for unqualified
@@ -145,6 +149,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsLocalDiffusersDirectories = false,
     this.supportsImageEditing = false,
     this.supportsControlNet = false,
+    this.supportedControlNetTypes = const {},
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
     this.supportsLoras = false,
@@ -539,12 +544,9 @@ class ImageGenerationEngine
   ///   one; and what the download manager throws for a failed download.
   /// - [LlamaStateException] when [download]'s cancel token cancels the
   ///   load, and while another generation or load is running.
-  /// - [LlamaUnsupportedException] for a ControlNet component outside the
-  ///   bounded recipe (pinned runtime, macOS CPU, flash attention and direct
-  ///   VAE convolution off, an SD 1.x checkpoint with its embedded full VAE
-  ///   plus an original-layout SD 1.x ControlNet and no other component), and
-  ///   when the loaded runtime does not report the ControlNet or an SD 1.x
-  ///   model.
+  /// - [LlamaUnsupportedException] for a ControlNet outside a qualified
+  ///   recipe or when the runtime cannot confirm the expected family and
+  ///   loaded component. See [ControlNetImageGenerationRequest].
   /// - [LlamaUnsupportedException], [LlamaImageGenerationException], or
   ///   [LlamaModelException] for LoRA adapter load refusals. See
   ///   [ImageGenerationModel.loras] for the supported recipe.
@@ -885,7 +887,7 @@ class ImageGenerationEngine
     final loadsControlNet = assignment.roles.containsKey(
       ImageModelRole.controlNet,
     );
-    final controlNetRecipeVerified =
+    final sd1ControlNetVerified =
         loadsControlNet &&
         driver.operatingSystem == 'macos' &&
         backendName == 'CPU' &&
@@ -893,15 +895,23 @@ class ImageGenerationEngine
         assignment.controlNetRecipeVerified &&
         !flashAttention &&
         !vaeDirectConvolution;
+    final unionTypeCount = assignment.sdxlUnionControlNetTypeCount;
+    final sdxlUnionVerified =
+        unionTypeCount == 6 &&
+        driver.operatingSystem == 'macos' &&
+        !driver.isMacosX64 &&
+        (backendName == 'CPU' || _isMetal(backendName)) &&
+        _isV2RuntimeSource(runtime);
+    final controlNetRecipeVerified = sd1ControlNetVerified || sdxlUnionVerified;
     if (loadsControlNet && !controlNetRecipeVerified) {
       throw LlamaUnsupportedException(
         'Loading a ControlNet requires the pinned stable_diffusion '
-        '$stableDiffusionReleaseTag runtime on macOS with ComputeDevice.cpu, flashAttention: false and '
-        'vaeDirectConvolution: false, and exactly an SD 1.x checkpoint with '
-        'its embedded full VAE plus an SD 1.x ControlNet in the original '
-        '(lllyasviel) layout whose header shows a 768-wide text context and '
-        'a three-channel hint. Other families, Diffusers or .pth ControlNets, '
-        'extra components, devices and platforms are not qualified.',
+        '$stableDiffusionReleaseTag runtime and two compatible files with '
+        'readable Safetensors or GGUF headers. Use an SD 1.x checkpoint '
+        'with its full VAE and an original-layout SD 1.x ControlNet on '
+        'macOS CPU with flashAttention and vaeDirectConvolution disabled, '
+        'or an SDXL Base checkpoint with its full VAE and a six-type SDXL '
+        'ControlNet Union on macOS arm64 CPU or Metal.',
       );
     }
     var weightBytes = diffusers?.weightBytes ?? snapshot?.totalBytes ?? 0;
@@ -1020,14 +1030,14 @@ class ImageGenerationEngine
         maxGpuMemoryGiB: placement.maxGpuMemoryGiB,
         autoFit: placement.autoFit,
         controlNetRecipeVerified: controlNetRecipeVerified,
+        controlNetUnionTypes: sdxlUnionVerified
+            ? Set.unmodifiable(ImageControlNetType.values)
+            : const {},
         imageEditingRecipeVerified:
             ((platform == 'macos' &&
                     (backendName == 'CPU' || _isMetal(backendName)) &&
                     _isQualifiedRuntime(runtime)) ||
-                (driver.isLinuxX64 &&
-                    backendName == 'CPU' &&
-                    _isV2RuntimeSource(runtime)) ||
-                (driver.isWindowsX64 &&
+                ((driver.isLinuxX64 || driver.isWindowsX64) &&
                     (backendName == 'CPU' ||
                         backendName.toLowerCase().startsWith('vulkan')) &&
                     _isV2RuntimeSource(runtime))) &&
@@ -1096,10 +1106,12 @@ class ImageGenerationEngine
         throw unsupportedIosDecoder();
       }
       if (loadsControlNet &&
-          (session.modelVersion != 'SD 1.x' || !_supportsControlNet(session))) {
+          (!supportsImageControlNetRecipe(config, session.modelVersion) ||
+              !_supportsControlNet(session))) {
         await session.dispose();
         throw LlamaUnsupportedException(
-          'The model did not load as the qualified SD 1.x ControlNet recipe: '
+          'The model did not load as the qualified '
+          '${sdxlUnionVerified ? 'SDXL Union' : 'SD 1.x'} ControlNet recipe: '
           'the runtime detected ${session.modelVersion.isEmpty ? 'no model family' : session.modelVersion} '
           'or does not report the loaded ControlNet and its errors.',
         );
@@ -1159,6 +1171,9 @@ class ImageGenerationEngine
         unsupportedReason: 'The ImageGenerationEngine is disposed.',
       );
     }
+    final supportsControlNet =
+        supportsImageControlNetRecipe(_config, _session.modelVersion) &&
+        _supportsControlNet(_session);
     return ImageGenerationCapabilities(
       isSupported: true,
       backendName: _backendName,
@@ -1174,10 +1189,10 @@ class ImageGenerationEngine
             ImageEditingSession editing => editing.supportsImageEditing,
             _ => false,
           },
-      supportsControlNet:
-          _config.controlNetRecipeVerified &&
-          _session.modelVersion == 'SD 1.x' &&
-          _supportsControlNet(_session),
+      supportsControlNet: supportsControlNet,
+      supportedControlNetTypes: supportsControlNet
+          ? _config.controlNetUnionTypes
+          : const {},
       supportsHiresFix:
           _config.hiresFixRecipeVerified &&
           imageHiresFixModelVersions.contains(_session.modelVersion) &&
@@ -1286,8 +1301,9 @@ class ImageGenerationEngine
   /// [LlamaUnsupportedException] for an [ImageGenerationRequest.flowShift] on
   /// the web, for an unqualified
   /// [SeamlessImageGenerationRequest] recipe, for a
-  /// [ControlNetImageGenerationRequest] when no ControlNet is loaded or the
-  /// request combines it with image editing, VAE tiling or circular axes,
+  /// [ControlNetImageGenerationRequest] when no ControlNet is loaded, the
+  /// selector is missing for Union or incompatible with the loaded ControlNet,
+  /// or the request combines ControlNet with an unsupported feature,
   /// for a [HiresFixImageGenerationRequest] when
   /// [ImageGenerationCapabilities.supportsHiresFix] is false, and for a
   /// [ReferenceImageEditingRequest] when
@@ -1347,6 +1363,9 @@ class ImageGenerationEngine
           : null,
       controlStrength: request is ControlNetImageGenerationRequest
           ? request.control.strength
+          : null,
+      controlType: request is ControlNetImageGenerationRequest
+          ? request.control.type
           : null,
       hiresFix: hiresFix,
       references: request is ReferenceImageEditingRequest
@@ -1435,9 +1454,7 @@ class ImageGenerationEngine
     if (resolved.controlImage != null && !_supportsControlNet(_session)) {
       throw LlamaUnsupportedException(
         'This image-generation backend does not report a loaded ControlNet. '
-        'Load an SD 1.x ControlNet with its checkpoint on the pinned '
-        'stable_diffusion $stableDiffusionReleaseTag runtime with the supported '
-        'macOS CPU recipe.',
+        'Load a qualified ControlNet and checkpoint with the pinned runtime.',
       );
     }
     if (resolved.initialImage != null &&
@@ -1450,7 +1467,7 @@ class ImageGenerationEngine
         '$_host with $_backendName. Use the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
         'checkpoint with embedded full VAE on macOS CPU or Metal, '
-        'Windows x64 CPU or Vulkan, or Linux x64 CPU (ComputeDevice.cpu).',
+        'or Windows x64 or Linux x64 CPU or Vulkan.',
       );
     }
     if (resolved.vaeTiling != null &&
