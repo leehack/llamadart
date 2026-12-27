@@ -1,12 +1,12 @@
 # ESRGAN image upscaling qualification
 
-The Preview API admits ESRGAN on macOS arm64 CPU and Metal, and Linux x64
-CPU. It requires the five guarded upscaler exports and a bundled
+The Preview API admits ESRGAN on macOS arm64 CPU and Metal, Windows x64 CPU
+and Vulkan, and Linux x64 CPU. It requires the five guarded upscaler exports and a bundled
 stable-diffusion-native release of v0.5.0-2 or later. Null
 `ImageUpscalerParams.tileSize` selects the host maximum of 128 pixels on
-macOS arm64 or 96 on Linux x64. An explicit value above the host maximum
+macOS arm64, 96 on Linux x64 or 80 on Windows x64. An explicit value above the host maximum
 within 16–128 produces a `LlamaUnsupportedException`. MoSR, Web, mobile,
-Windows, Linux arm64 and other accelerators remain outside the qualified scope.
+Linux arm64 and other accelerators remain outside the qualified scope.
 
 ## Runtime and model
 
@@ -116,7 +116,7 @@ timing for that checkpoint.
 | Metal against CPU | RGB mean absolute error ≤ 1.0 |
 | Tiled seams on 160×120 input | Mean RGB gradient ≤ 1.5× nearby interior gradients |
 | Largest supported tile, 6-block checkpoint, one thread | First and subsequent untiled runs each under 10 seconds |
-| 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS and 0/4 through 4/4 at 96 pixels on Linux |
+| 160×120 tiled progress | Monotonic 0/6 through 6/6 at 64 pixels on macOS 0/4 through 4/4 at 96 pixels on Linux, and 0/6 through 6/6 at 80 pixels on Windows |
 | Cancel and reuse | Task settles as cancelled, repeated result matches the original RGB |
 | Reload and dispose | Reload reproduces RGB, tracked handle count returns to its baseline |
 | Replacement and corruption | Swapped MoSR output refused, malformed model and lazy payload failures typed |

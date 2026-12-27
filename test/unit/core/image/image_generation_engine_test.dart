@@ -516,9 +516,36 @@ void main() {
       }
     }
 
+    for (final (path, family) in [(_sd15, 'SD 1.x'), (_model, 'SD 2.x')]) {
+      for (final (device, backend) in [
+        (ComputeDevice.cpu, 'CPU'),
+        (ComputeDevice.gpu, 'Vulkan0'),
+        (ComputeDevice.auto, 'Vulkan0'),
+      ]) {
+        test('Windows admits $family editing with ${device.name}', () async {
+          driver
+            ..operatingSystem = 'windows'
+            ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
+          driver.session.modelVersion = family;
+          final engine = await load(
+            ImageGenerationModel(_local(path)),
+            params: ImageModelParams(device: device),
+          );
+          final capabilities = await engine.capabilities;
+          expect(capabilities.backendName, backend);
+          expect(capabilities.supportsImageEditing, isTrue);
+          await engine.generateImage(edit());
+          expect(driver.session.requests.single.strength, 0.5);
+        });
+      }
+    }
+
     for (final (os, isX64, backend, commit, family) in [
       ('linux', false, 'CPU', 'da52b0f', 'SD 1.x'),
-      ('windows', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('windows', false, 'CUDA0', 'da52b0f', 'SD 1.x'),
+      ('windows', false, 'CPU', 'be48649', 'SD 1.x'),
+      ('windows', false, 'Vulkan0', 'unknown', 'SD 2.x'),
+      ('windows', false, 'Vulkan0', 'da52b0f', 'SDXL'),
       ('linux', true, 'Vulkan0', 'da52b0f', 'SD 2.x'),
       ('linux', true, 'MTL0', 'da52b0f', 'SD 1.x'),
       ('linux', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
@@ -631,7 +658,6 @@ void main() {
       'linux',
       'ios',
       'android',
-      'windows',
       'runtime',
       'taesd',
       'embedded tiny',

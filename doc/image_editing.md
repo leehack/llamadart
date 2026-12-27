@@ -7,10 +7,10 @@ the inputs and keeps them alive through cancellation. The output matches the
 input dimensions, which must be multiples of 64 from 64 through 2048.
 
 The recipe is a single SD 1.x or SD 2.x checkpoint with an embedded full VAE
-on macOS CPU or Metal and Linux x64 CPU. Select `ComputeDevice.cpu` when a
+on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU. Select `ComputeDevice.cpu` when a
 Linux runtime reports Vulkan. The measured checkpoints are SD 1.5 and
 SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, inpaint/Pix2Pix checkpoints,
-tiny decoders, split components, Vulkan, Linux arm64, other operating systems
+tiny decoders, split components, Linux Vulkan, Linux arm64, other operating systems
 and Web are outside the recipe. The macOS x64 runtime and resolutions other
 than the measured square inputs were unmeasured.
 

@@ -77,8 +77,8 @@ final class ImageEditingPixels {
 ///
 /// The bounded recipe requires the qualified stable_diffusion runtime,
 /// an SD 1.x or SD 2.x checkpoint with its embedded full VAE on macOS CPU
-/// or Metal or on Linux x64 CPU, without component overrides,
-/// circular axes or VAE tiling.
+/// or Metal, Windows x64 CPU or Vulkan, or Linux x64 CPU, without component
+/// overrides, circular axes or VAE tiling.
 /// SD 1.5 and SD-Turbo are the measured checkpoints.
 /// Other families, decoders, devices and platforms throw
 /// [LlamaUnsupportedException] before starting a generation.
@@ -174,8 +174,8 @@ void validateImageEditingRecipe(
     final runtime = location ?? config.backend ?? 'the default device';
     throw LlamaUnsupportedException(
       'Image editing is unavailable for $family on $runtime. Use the '
-      'qualified stable_diffusion runtime on macOS CPU or Metal or on Linux '
-      'x64 CPU (ComputeDevice.cpu) with an SD 1.x or SD 2.x checkpoint with '
+      'qualified stable_diffusion runtime on macOS CPU or Metal, Windows x64 '
+      'CPU or Vulkan, or Linux x64 CPU (ComputeDevice.cpu) with an SD 1.x or SD 2.x checkpoint with '
       'an embedded full VAE. Image editing '
       'requires a single checkpoint and does not combine with LoRA, '
       'VAE tiling, circular axes, hires fix, ControlNet, references or previews.',

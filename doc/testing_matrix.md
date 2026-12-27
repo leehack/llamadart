@@ -1933,18 +1933,18 @@ runtimes refuse directories that require the fp16 fallback.
 ### Bounded image editing
 
 `image-editing` runs SD 1.5 or SD-Turbo with its embedded full VAE on macOS
-CPU and Metal or Linux x64 CPU. It checks RGB inputs, binary masks,
+CPU and Metal, Windows x64 CPU and Vulkan, or Linux x64 CPU. It checks RGB inputs, binary masks,
 strength, cancellation, reuse and reload, and calls C exit during a masked
-edit on Linux. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
+edit on Windows and Linux. Set `LLAMADART_IMAGE_EDITING_CLI` for parity with the
 pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### ESRGAN image upscaling
 
-The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, and
-Linux x64 CPU. It compares tiled and untiled output with the matching
+The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, Windows
+x64 CPU and Vulkan, and Linux x64 CPU. It compares tiled and untiled output with the matching
 `sd-cli`, checks progress and cancellation followed by reuse, and calls C
-exit with an active native upscale. Both platforms check reload and
-refuse swapped or corrupt weights. See [Image upscaling](image_upscaling.md) for the
+exit with an active native upscale. Every platform checks reload and
+refuses swapped or corrupt weights. See [Image upscaling](image_upscaling.md) for the
 models, fixture preparation, and measurements.
 
 ### Bounded ControlNet

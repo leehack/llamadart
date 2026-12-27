@@ -19,6 +19,8 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.d
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
 import 'package:test/test.dart';
 
+import 'fixtures/image_runtime_qualification_windows.dart';
+
 const _commit = 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed';
 const _prompt = 'a colorful painting of a small wooden house in a green meadow';
 const _seed = 42;
@@ -109,10 +111,13 @@ void main() {
   final cli = env['LLAMADART_IMAGE_EDITING_CLI'];
   final output = env['LLAMADART_IMAGE_OUTPUT_DIR'];
   final linux = Abi.current() == Abi.linuxX64;
+  final windows = Abi.current() == Abi.windowsX64;
   final devices = switch (env['LLAMADART_IMAGE_EDITING_BACKEND']) {
     'cpu' => [ComputeDevice.cpu],
-    'metal' when !linux => [ComputeDevice.gpu],
-    null || 'auto' => [ComputeDevice.cpu, if (!linux) ComputeDevice.gpu],
+    'vulkan' when windows => [ComputeDevice.gpu],
+    'metal' when !linux && !windows => [ComputeDevice.gpu],
+    null ||
+    'auto' => [ComputeDevice.cpu, if (!linux && !windows) ComputeDevice.gpu],
     final backend => throw ArgumentError(
       'Unsupported editing test backend: $backend',
     ),
@@ -145,7 +150,19 @@ void main() {
   });
 
   for (final device in devices) {
-    final metal = device == ComputeDevice.gpu;
+    if (windows && model != null) {
+      test('${device.name} process exits during active editing', () async {
+        final isCpu = device == ComputeDevice.cpu;
+        await _checkActiveExit(
+          model,
+          device,
+          isCpu ? 'CPU' : 'Vulkan0',
+          isCpu ? 256 : 512,
+        );
+      }, timeout: const Timeout(Duration(minutes: 50)));
+    }
+    final gpu = device == ComputeDevice.gpu;
+    final metal = gpu && !windows;
     for (final options in [
       _Load.defaults,
       _Load.explicitOff,
@@ -161,7 +178,7 @@ void main() {
             markTestSkipped('CPU placement diagnostics use SD-Turbo.');
             return;
           }
-          final size = metal ? 512 : 256;
+          final size = gpu ? 512 : 256;
           final flash = options != _Load.explicitOff;
           final direct =
               options == _Load.directVae ||
@@ -270,10 +287,15 @@ void main() {
           addTearDown(engine.dispose);
           final caps = await engine.capabilities;
           final backend = caps.backendName!;
-          expect(backend.toLowerCase(), metal ? startsWith('mtl') : 'cpu');
+          expect(
+            backend.toLowerCase(),
+            gpu ? startsWith(windows ? 'vulkan' : 'mtl') : 'cpu',
+          );
           expect(caps.modelVersion, family);
           expect(caps.supportsImageEditing, isTrue);
-          final runtimeHash = await _digest(_loadedRuntimePath());
+          final runtimeHash = windows
+              ? await loadedWindowsImageRuntimeSha256()
+              : await _digest(_loadedRuntimePath());
           final images = <_Edit, GeneratedImage>{};
           final records = <Map<String, Object?>>[];
           final fullSuite =
@@ -362,48 +384,53 @@ void main() {
               }
               final cliWatch = Stopwatch()..start();
               final rssPath = '${scratch.path}/cli-rss';
-              final reference = await Process.run('/usr/bin/time', [
-                if (linux) ...['-f', '%M', '-o', rssPath] else '-l',
-                cli,
-                '-m',
-                model!,
-                '-p',
-                _prompt,
-                '-o',
-                referencePath,
-                '-W',
-                '$size',
-                '-H',
-                '$size',
-                '-s',
-                '$_seed',
-                '-t',
-                '$_threads',
-                '--steps',
-                '$steps',
-                '--cfg-scale',
-                '$cfg',
-                '--backend',
-                options.cliBackend(backend),
-                '--attn-type',
-                flash ? 'off,diffusion=flash' : 'off',
-                '--conv-direct',
-                direct ? 'off,vae=on' : 'off',
-                '--batched-cfg',
-                'off',
-                '--eager-load',
-                '--sampling-method',
-                method,
-                '--scheduler',
-                scheduler,
-                if (editing != null) ...[
-                  '--init-img',
-                  inputPath,
-                  '--strength',
-                  '${editing.strength}',
+              final reference = await Process.run(
+                windows ? cli : '/usr/bin/time',
+                [
+                  if (!windows) ...[
+                    if (linux) ...['-f', '%M', '-o', rssPath] else '-l',
+                    cli,
+                  ],
+                  '-m',
+                  model!,
+                  '-p',
+                  _prompt,
+                  '-o',
+                  referencePath,
+                  '-W',
+                  '$size',
+                  '-H',
+                  '$size',
+                  '-s',
+                  '$_seed',
+                  '-t',
+                  '$_threads',
+                  '--steps',
+                  '$steps',
+                  '--cfg-scale',
+                  '$cfg',
+                  '--backend',
+                  options.cliBackend(backend),
+                  '--attn-type',
+                  flash ? 'off,diffusion=flash' : 'off',
+                  '--conv-direct',
+                  direct ? 'off,vae=on' : 'off',
+                  '--batched-cfg',
+                  'off',
+                  '--eager-load',
+                  '--sampling-method',
+                  method,
+                  '--scheduler',
+                  scheduler,
+                  if (editing != null) ...[
+                    '--init-img',
+                    inputPath,
+                    '--strength',
+                    '${editing.strength}',
+                  ],
+                  if (editing?.mask != null) ...['--mask', maskPath],
                 ],
-                if (editing?.mask != null) ...['--mask', maskPath],
-              ]);
+              );
               cliWatch.stop();
               expect(
                 reference.exitCode,
@@ -418,7 +445,9 @@ void main() {
                 order: image.ChannelOrder.rgb,
               );
               final (mae, maxDiff) = _difference(generated, referencePixels);
-              final rss = linux
+              final rss = windows
+                  ? null
+                  : linux
                   ? 1024 * int.parse(File(rssPath).readAsStringSync().trim())
                   : int.parse(
                       RegExp(
@@ -457,6 +486,8 @@ void main() {
             'runtime': caps.runtimeVersion,
             'runtimeCommit': runtimeCommit,
             'nativeLibrarySha256': runtimeHash,
+            if (windows)
+              'deviceDescription': qualificationWindowsDevice(backend),
             'cliCommit': cli == null ? null : _commit,
             'cliSha256': cliHash,
             'images': records,
@@ -520,9 +551,9 @@ void main() {
             );
           }
         },
-        timeout: Timeout(Duration(minutes: linux ? 90 : 20)),
-        skip: !linux && Abi.current() != Abi.macosArm64
-            ? 'Measured recipe uses macOS arm64 or Linux x64'
+        timeout: Timeout(Duration(minutes: windows ? 180 : (linux ? 90 : 20))),
+        skip: !linux && !windows && Abi.current() != Abi.macosArm64
+            ? 'Measured recipe uses macOS arm64, Linux x64 or Windows x64'
             : model == null
             ? 'Set LLAMADART_IMAGE_EDITING_MODEL'
             : false,
@@ -537,9 +568,9 @@ Future<int> _checkActiveExit(
   String backend,
   int size,
 ) async {
-  final child = await Process.start(Platform.resolvedExecutable, [
-    'run',
-    'test/fixtures/image_editing_exit_probe.dart',
+  final probe = await imageExitProbe('image_editing_exit_probe');
+  final child = await Process.start(probe.executable, [
+    ...probe.arguments,
     model,
     device.name,
     '$size',
@@ -557,7 +588,9 @@ Future<int> _checkActiveExit(
   final stderr = child.stderr.transform(utf8.decoder).join();
   final int code;
   try {
-    code = await child.exitCode.timeout(const Duration(minutes: 8));
+    code = await child.exitCode.timeout(
+      Duration(minutes: Platform.isWindows ? 40 : 8),
+    );
   } on TimeoutException {
     child.kill(ProcessSignal.sigkill);
     fail('Edit process did not exit: ${await stderr}');

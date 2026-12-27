@@ -321,14 +321,15 @@ No such transformations happen implicitly.
 Check `(await engine.capabilities).supportsImageEditing` after loading. The
 bounded recipe uses the pinned runtime (upstream `da52b0f`)
 with a single SD 1.x or SD 2.x checkpoint that has an embedded full VAE.
-The recipe supports macOS CPU and Metal and Linux x64 CPU. On Linux x64
+The recipe supports macOS CPU and Metal, Windows x64 CPU and Vulkan, and
+Linux x64 CPU. On Linux x64
 pass `ImageModelParams(device: ComputeDevice.cpu)` when the runtime reports
 Vulkan. The default Linux runtime bundle uses the Vulkan loader even on the
 CPU. SD 1.5 and SD-Turbo are the measured checkpoints.
 
 SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, other families, inpaint and Pix2Pix
-checkpoints, tiny decoders, component overrides, mobile, Linux arm64, Windows,
-Web and Vulkan editing throw `LlamaUnsupportedException`. Editing
+checkpoints, tiny decoders, component overrides, mobile, Linux arm64, Web
+and Linux Vulkan editing throw `LlamaUnsupportedException`. Editing
 also refuses LoRA, VAE tiling, circular axes, hires fix, ControlNet, references
 and previews.
 

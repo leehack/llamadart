@@ -4560,14 +4560,38 @@ dev_dependencies:
         );
         expect(missing.exitCode, 64);
         expect(missing.stderr, contains('--model-path <sd15-or-sd-turbo>'));
-        final vulkan = await runLocalE2e(
-          [...args, '--model-path', '/model.gguf', '--backend', 'vulkan'],
+        final cuda = await runLocalE2e(
+          [...args, '--model-path', '/model.gguf', '--backend', 'cuda'],
           projectRoot: '/repo',
           environment: {'LLAMADART_IMAGE_EDITING_CLI': '/reference/sd-cli'},
           displayShell: LocalE2eDisplayShell.posix,
         );
-        expect(vulkan.exitCode, 64);
-        expect(vulkan.stderr, contains('--backend must be auto, cpu or metal'));
+        expect(cuda.exitCode, 64);
+        expect(
+          cuda.stderr,
+          contains('--backend must be auto, cpu, metal or vulkan'),
+        );
+        for (final (scenario, variable) in [
+          ('image-editing', 'LLAMADART_IMAGE_EDITING_BACKEND'),
+          ('image-upscaling', 'LLAMADART_UPSCALE_BACKEND'),
+        ]) {
+          final vulkan = await runLocalE2e(
+            [
+              '--scenario',
+              scenario,
+              '--dry-run',
+              '--model-path',
+              '/model',
+              '--backend',
+              'vulkan',
+            ],
+            projectRoot: '/repo',
+            environment: const {},
+            displayShell: LocalE2eDisplayShell.posix,
+          );
+          expect(vulkan.exitCode, 0, reason: vulkan.stderr);
+          expect(vulkan.stdout, contains('$variable=vulkan'));
+        }
         final ready = await runLocalE2e(
           [...args, '--model-path', '/model.gguf', '--backend', 'cpu'],
           projectRoot: '/repo',
