@@ -2,18 +2,16 @@
 
 `ControlNetImageGenerationRequest` adds a copied, decoded RGB control map and
 a strength to text-to-image generation with a ControlNet loaded as an
-`ImageModelRole.controlNet` component. The admitted recipe is the pinned
-stable-diffusion-native v0.3.0-1 runtime on macOS CPU, `flashAttention: false`,
-`vaeDirectConvolution: false`, exactly one SD 1.x checkpoint with a
-header-detected embedded full VAE, and one SD 1.x ControlNet in the original
-(lllyasviel) layout. Everything else is refused when the model loads.
+`ImageModelRole.controlNet` component. The two recipes use an SD 1.x
+checkpoint and original-layout SD 1.x ControlNet on macOS CPU, or an SDXL
+Base checkpoint and six-type SDXL ControlNet Union on macOS arm64.
 
-**Status: SD 1.x real-model qualification is measured** on macOS arm64 CPU
-with the recipe below (2026-10-27; results in
-[Reproduce the SD 1.x qualification](#reproduce-the-sd-1x-qualification)).
-The admission rules, mapping and refusals are also covered by unit tests and
-by direct-C pipeline evidence on the pinned runtime (below). Only this recipe
-is qualified.
+## SD 1.x recipe
+
+The SD 1.x recipe requires `flashAttention: false`,
+`vaeDirectConvolution: false`, a checkpoint with an embedded full VAE, and
+one original-layout (lllyasviel) ControlNet. The real-model measurement below
+used macOS arm64 CPU and stable-diffusion-native `v0.3.0-1` on 2026-10-27.
 
 ## Admission and runtime path
 
@@ -136,6 +134,132 @@ passed; the direct-C reference also reported `FAMILY=SD 1.x CONTROLNET=1`):
 Wall time was about 6 minutes for the Dart scenario and 3.6 minutes for the C
 reference.
 
-GPU, mobile and Web devices, SD 2.x, SDXL and newer families, Diffusers or
-`.pth` ControlNets, preprocessors, multiple ControlNets and hot-swap remain
-unqualified or refused.
+SD 1.x GPU, mobile and Web runs and Diffusers-layout SD 1.x ControlNets
+are outside this recipe.
+
+## SDXL ControlNet Union
+
+Load a single-file SDXL Base checkpoint with its embedded full VAE and one
+six-type Union. Dart checks the SDXL Base layout, RGB hint input, 2,048-wide
+text context and Union embeddings and fusion layer. The native context must
+report `SDXL` and a loaded ControlNet. The recipe uses the pinned
+stable-diffusion-native `v0.5.0-4` source on macOS arm64. Safetensors and
+GGUF headers can identify the original or Diffusers tensor layouts. The
+real-model measurement below uses Diffusers-layout Union Safetensors.
+
+The caller supplies a preprocessed RGB control map and sets
+`ImageControlNetCondition.type` to one of the engine's
+`supportedControlNetTypes`: `openpose`, `depth`, `scribble`, `canny`,
+`normal` or `segment`. Dart writes `control_type` only for a control request
+with a selector. The native runtime uses it in both Union embeddings. A
+missing type fails before sampling even at zero strength. An ordinary SD 1.x
+ControlNet also refuses a supplied type because the native runtime ignores it.
+
+Eight-type ProMax, ordinary SDXL ControlNets, SDXL variants, installed
+Diffusers directories, `.pth` files, macOS Intel, Linux, Windows, mobile and
+Web are outside the Union recipe. Built-in preprocessors, multiple ControlNets
+and hot-swap are outside both recipes.
+
+### Fixed inputs and acceptance gates
+
+| Input | Revision and license | SHA-256 |
+| --- | --- | --- |
+| [Animagine XL 3.1](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b), `animagine-xl-3.1.safetensors`, 6,938,325,776 bytes | `483f0c322568ed13697ed01dd0be07204746d12b`, Fair AI Public License 1.0-SD | `e3c47aedb06418c6c331443cd89f2b3b3b34b7ed2102a3d4c4408a8d35aad6b0` |
+| [xinsir SDXL ControlNet Union](https://huggingface.co/xinsir/controlnet-union-sdxl-1.0/tree/801a4a3fa3d4c936f4feea95b98607bc6726f80c), `diffusion_pytorch_model.safetensors`, 2,512,030,408 bytes | `801a4a3fa3d4c936f4feea95b98607bc6726f80c`, Apache-2.0 | `a9e13fd61f3193887791c8a0dd07a07202174dc47d5ddaea94ea1344f07c7467` |
+| [macOS arm64 runtime archive](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-4) | owner `7f086b6c40699969bc8cd1e6d90c97962ab65ef1`, upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed` | `426505aec1d7d1d1800004ede56a26e0a265ebad5462a962c422e41c9c4e8e83` |
+
+Metal uses 1024×1024 at 15 steps. CPU uses 512×512 at 4 steps and eight
+threads. Both use Euler/discrete, CFG 6 and seed 42, a deterministic house and
+diagonal cross, and the same prompt across requests. Canny is the positive
+mode. OpenPose on the same Canny pixels is a selector control.
+
+| Check | Required |
+| --- | --- |
+| Ordinary, house Canny, and OpenPose vs independent `sd-cli` | Exact RGB on CPU. MAE ≤ 1 and max channel delta ≤ 2 on Metal |
+| Ordinary output | More than 64 distinct channel values |
+| Canny vs ordinary, house vs cross, and Canny vs OpenPose | MAE > 1 in each comparison, with higher contrast on house edges for the house-controlled output |
+| Strength 0 and ordinary reset | Exact ordinary RGB |
+| Omitted Union type | Typed refusal at strength 0 and 1 before task creation |
+| Cancel after a sampling step | Cancelled, then exact ordinary and Canny RGB on reuse |
+| Dispose and reload | Capability cleared and restored, exact cross RGB |
+| Metal exit | C `exit(0)` at idle and during Canny sampling returns code 0 without a Metal residency abort |
+
+### Reproduce the SDXL qualification
+
+Build `sd-cli` from the owner's `v0.5.0-4` tag as in
+[the upscaling recipe](image_upscaling.md#reproduce). Prepare the Dart
+workspace with the pinned SDK. Stage the published runtime through the
+example's normal Dart native-assets hook without loading models:
+
+```bash
+(
+  cd example/basic_app
+  env -u LLAMADART_CONTROLNET_UNION_CLI TMPDIR="$(mktemp -d)" \
+    dart test --configuration test/image_generation_smoke.yaml -t local-only \
+    test/image_controlnet_union_e2e_test.dart
+)
+```
+
+Copy the built `sd-cli` and
+`example/basic_app/.dart_tool/lib/libstable-diffusion.dylib` into the same
+directory. Dart updates the Mach-O install name and signature when staging the
+checksum-verified runtime. The test compares the bytes mapped by Dart with
+the adjacent CLI library and checks the CLI's loader trace.
+
+```bash
+export LLAMADART_CONTROLNET_UNION_CLI="$reference/sd-cli"
+export LLAMADART_SDXL_CONTROLNET_UNION="$union"
+dart run tool/testing/run_local_e2e.dart --list
+dart run tool/testing/run_local_e2e.dart --scenario image-controlnet-sdxl-union \
+  --model-path "$sdxl" --dry-run
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-controlnet-sdxl-union --model-path "$sdxl"
+```
+
+Add `--backend metal` or `--backend cpu` to run a single lane. This is the
+Metal Canny reference command using the generated house input:
+
+```bash
+"$LLAMADART_CONTROLNET_UNION_CLI" --model "$sdxl" --control-net "$union" \
+  --control-image "$out/metal/control-house.png" --control-type canny \
+  --control-strength 1.0 \
+  --prompt 'a small wooden house in a green meadow, detailed illustration' \
+  -W 1024 -H 1024 --steps 15 --cfg-scale 6 --seed 42 \
+  --sampling-method euler --scheduler discrete --backend gpu \
+  --eager-load --auto-fit on --batched-cfg off \
+  --flash-attn off,diffusion=on --conv-direct off -o "$out/metal/cli-canny.png"
+```
+
+Use `--control-type openpose` on the same map for the wrong-type control.
+The ordinary reference omits the three control request flags. For CPU use
+the CPU house input, `-W 512 -H 512 --steps 4 --threads 8 --backend cpu`
+and `--conv-direct off,vae=on`. The scenario saves Dart and CLI PNGs, logs
+and metrics under `build/image-controlnet-sdxl-union`, or
+`LLAMADART_CONTROLNET_UNION_OUTPUT` when set.
+
+### Measured results
+
+2026-12-27 on an Apple M4 Max with 64 GiB RAM, macOS 27.2.1. Both CPU and
+`MTL0` passed. The archive dylib SHA-256 was
+`2b9b0449203bf7807af449697649bcb1b58328a874d792d0afd8afbdcc15d8b7`.
+Dart and the CLI both mapped the staged copy with SHA-256
+`bfb6b6baa33a67262e5313dbb9ff5d074dcf819c62b726408c36df0fa9abfc5b`.
+
+| Gate | Metal | CPU |
+| --- | --- | --- |
+| Ordinary, Canny and OpenPose vs `sd-cli` | Exact RGB for all three | Exact RGB for all three |
+| Distinct ordinary channel values | 256 | 256 |
+| Canny vs ordinary MAE | 48.77 | 57.35 |
+| House vs cross MAE | 42.38 | 23.71 |
+| Canny vs OpenPose on the house map MAE | 23.48 | 11.87 |
+| House edge contrast, house vs cross conditioning | 30.37 > −2.17 | 57.98 > 0.56 |
+| Strength 0 and ordinary reset | Exact RGB | Exact RGB |
+| Omitted type, strengths 0 and 1 | Refused before task | Refused before task |
+| Cancel during sampling and reuse | Cancelled, exact ordinary and Canny RGB | Cancelled, exact ordinary and Canny RGB |
+| Dispose and reload | Capability cleared and restored, exact cross RGB | Capability cleared and restored, exact cross RGB |
+| C exit while idle and sampling | Code 0 in both probes | Outside the Metal exit gate |
+
+The parity and lifecycle lanes took about 8.6 minutes on Metal and 16.9
+minutes on CPU. Canny steering was the measured application. OpenPose was
+tested as a wrong-type selector on the same edge map. Tests cover GGUF header
+admission and all six wire values.

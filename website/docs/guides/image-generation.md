@@ -42,8 +42,10 @@ incomplete ones, and respects an existing backslash escape.
 
 Bounded image-to-image and binary-mask editing are available through
 `ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU](./image-generation-advanced#image-editing), and an
-SD 1.x ControlNet steers `ControlNetImageGenerationRequest` on the
-[bounded CPU recipe](./image-generation-advanced#controlnet). The v0.5.0 runtime reports
+`ControlNetImageGenerationRequest` steers SD 1.x on macOS CPU or SDXL Base
+with a six-type Union and an explicit control type on macOS arm64 CPU or
+Metal. See [ControlNet recipes](./image-generation-advanced#controlnet) for
+admission requirements. The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
 [FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing). LoRA adapters
 apply through `LoraImageGenerationRequest` on the
@@ -328,7 +330,7 @@ stops there. Each file gets one `ImageModelRole`:
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
 | `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX |
 | `llm` | A language-model text encoder | Z-Image, Qwen-Image, Nucleus-Image |
-| `controlNet` | A ControlNet, loaded with the model | SD 1.x, in the [ControlNet recipe](./image-generation-advanced#controlnet) |
+| `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 
 The set needs exactly one `checkpoint` or `diffusionModel` and at most one
 file per role. `load` throws `LlamaModelException`, naming files by position

@@ -420,9 +420,14 @@ class ImageModelFileClassification {
   /// for SD 2.x. `null` when the header does not show it.
   final int? crossAttentionWidth;
 
-  /// Input channels of an original-layout ControlNet's hint block; `null`
-  /// for other files and layouts.
+  /// Input channels of a recognized ControlNet hint block.
   final int? controlHintChannels;
+
+  /// Whether the header identifies a complete SDXL Base layout.
+  final bool sdxlBaseCheckpoint;
+
+  /// Number of types in a recognized SDXL ControlNet Union header.
+  final int? controlNetUnionTypeCount;
 
   /// Whether separate diffusion weights have the FLUX.1 [dev] and Kontext
   /// transformer layout: double blocks, a guidance embedder and 64-wide
@@ -439,6 +444,8 @@ class ImageModelFileClassification {
     this.embedsTinyAutoencoder = false,
     this.crossAttentionWidth,
     this.controlHintChannels,
+    this.sdxlBaseCheckpoint = false,
+    this.controlNetUnionTypeCount,
     this.fluxGuidanceTransformer = false,
   });
 
@@ -449,6 +456,8 @@ class ImageModelFileClassification {
     this.embedsTinyAutoencoder = false,
     this.crossAttentionWidth,
     this.controlHintChannels,
+    this.sdxlBaseCheckpoint = false,
+    this.controlNetUnionTypeCount,
     this.fluxGuidanceTransformer = false,
   }) : kind = ImageModelFileKind.component;
 }
@@ -498,6 +507,16 @@ ImageModelFileClassification classifyImageModelFile(
     // stable-diffusion.cpp strips `control_model.` and loads SD 1.x
     // ControlNets only in this layout; it converts Diffusers names for SDXL.
     final prefix = hasPrefix('control_model.') ? 'control_model.' : '';
+    final unionTypes = _sdxlUnionTypeCount(byName, header.isGguf, prefix);
+    if (unionTypes != null) {
+      return ImageModelFileClassification._role(
+        ImageModelRole.controlNet,
+        'SDXL ControlNet Union tensor names',
+        crossAttentionWidth: 2048,
+        controlHintChannels: 3,
+        controlNetUnionTypeCount: unionTypes,
+      );
+    }
     final hint = byName['${prefix}input_hint_block.0.weight'];
     final original =
         hint != null &&
@@ -525,20 +544,54 @@ ImageModelFileClassification classifyImageModelFile(
         'checkpoint names without diffusion weights',
       );
     }
+    const prefix = 'model.diffusion_model.';
+    final latents = _diffusionLatentChannels(byName, header.isGguf, prefix);
+    final tinyVae = hasPrefix('first_stage_model.decoder.layers.');
+    final contextWidth = _crossAttentionWidth(byName, header.isGguf, prefix);
+    final sdxlBase =
+        latents == 4 &&
+        byName['${prefix}out.2.weight']?.shape.length == 4 &&
+        !tinyVae &&
+        !byName.containsKey(
+          '${prefix}input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight',
+        ) &&
+        _convInputChannels(
+              byName['${prefix}input_blocks.0.0.weight'],
+              header.isGguf,
+            ) ==
+            4 &&
+        _convInputChannels(
+              byName['first_stage_model.decoder.conv_in.weight'],
+              header.isGguf,
+            ) ==
+            4 &&
+        _linearShape(
+              byName['${prefix}label_emb.0.0.weight'],
+              header.isGguf,
+            )?.$2 ==
+            2816 &&
+        _linearShape(
+              byName['${prefix}input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight'],
+              header.isGguf,
+            )?.$2 ==
+            2048 &&
+        byName.containsKey(
+          '${prefix}middle_block.1.transformer_blocks.0.attn2.to_k.weight',
+        ) &&
+        byName.containsKey(
+          '${prefix}output_blocks.3.1.transformer_blocks.1.attn2.to_k.weight',
+        ) &&
+        (hasPrefix('conditioner.embedders.0.') ||
+            hasPrefix('cond_stage_model.0.')) &&
+        (hasPrefix('conditioner.embedders.1.') ||
+            hasPrefix('cond_stage_model.1.'));
     return ImageModelFileClassification._role(
       ImageModelRole.checkpoint,
       'checkpoint tensor names',
-      latentChannels: _diffusionLatentChannels(
-        byName,
-        header.isGguf,
-        'model.diffusion_model.',
-      ),
-      embedsTinyAutoencoder: hasPrefix('first_stage_model.decoder.layers.'),
-      crossAttentionWidth: _crossAttentionWidth(
-        byName,
-        header.isGguf,
-        'model.diffusion_model.',
-      ),
+      latentChannels: latents,
+      embedsTinyAutoencoder: tinyVae,
+      crossAttentionWidth: contextWidth,
+      sdxlBaseCheckpoint: sdxlBase,
     );
   }
 
@@ -657,6 +710,66 @@ ImageModelFileClassification classifyImageModelFile(
     'no known image-model tensor names',
   );
 }
+
+int? _sdxlUnionTypeCount(
+  Map<String, ImageModelTensor> byName,
+  bool isGguf,
+  String prefix,
+) {
+  ImageModelTensor? tensor(String name) => byName['$prefix$name'];
+  (int, int)? linear(String name) => _linearShape(tensor(name), isGguf);
+
+  final typeEmbedding = linear('control_add_embedding.linear_1.weight');
+  final int types;
+  switch (typeEmbedding) {
+    case (1280, 1536):
+      types = 6;
+    case (1280, 2048):
+      types = 8;
+    default:
+      return null;
+  }
+  // Upstream infers the fusion layer count from ln_1. Without it, Union
+  // would still load but silently skip the layer.
+  if (linear('control_add_embedding.linear_2.weight') != (1280, 1280) ||
+      linear('task_embedding') != (types, 320) ||
+      linear('spatial_ch_projs.weight') != (320, 320) ||
+      tensor('transformer_layes.0.ln_1.weight') == null ||
+      (tensor('transformer_layes.0.attn.in_proj_weight') == null &&
+          tensor('transformer_layes.0.attn.in_proj.weight') == null)) {
+    return null;
+  }
+
+  final diffusers =
+      _convInputChannels(
+            tensor('controlnet_cond_embedding.conv_in.weight'),
+            isGguf,
+          ) ==
+          3 &&
+      tensor('controlnet_down_blocks.0.weight') != null &&
+      tensor('controlnet_mid_block.weight') != null &&
+      _convInputChannels(tensor('conv_in.weight'), isGguf) == 4 &&
+      linear('add_embedding.linear_1.weight')?.$2 == 2816 &&
+      linear(
+            'down_blocks.1.attentions.0.transformer_blocks.0.attn2.to_k.weight',
+          )?.$2 ==
+          2048;
+  final original =
+      _convInputChannels(tensor('input_hint_block.0.weight'), isGguf) == 3 &&
+      tensor('zero_convs.0.0.weight') != null &&
+      tensor('middle_block_out.0.weight') != null &&
+      _convInputChannels(tensor('input_blocks.0.0.weight'), isGguf) == 4 &&
+      linear('label_emb.0.0.weight')?.$2 == 2816 &&
+      linear('input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight')?.$2 ==
+          2048;
+  return diffusers || original ? types : null;
+}
+
+(int, int)? _linearShape(ImageModelTensor? weight, bool isGguf) =>
+    switch (weight?.shape) {
+      [final first, final second] => isGguf ? (second, first) : (first, second),
+      _ => null,
+    };
 
 /// Input channels of a 2D or 3D convolution weight: torch stores
 /// `[out, in, ...kernel]`, GGUF the reverse.
@@ -787,6 +900,10 @@ class ImageModelAssignment {
   /// and an original-layout SD 1.x ControlNet with a three-channel hint.
   final bool controlNetRecipeVerified;
 
+  /// Type count when the files are exactly an SDXL Base checkpoint and
+  /// SDXL ControlNet Union.
+  final int? sdxlUnionControlNetTypeCount;
+
   /// Header proof of exactly a 16-channel FLUX guidance transformer, the
   /// 16-channel FLUX autoencoder, CLIP-L and T5-XXL: the file set FLUX.1
   /// Kontext [dev] loads with.
@@ -798,6 +915,7 @@ class ImageModelAssignment {
     required this.decodesWithTinyAutoencoder,
     this.vaeTilingDecoderVerified = false,
     this.controlNetRecipeVerified = false,
+    this.sdxlUnionControlNetTypeCount,
     this.fluxKontextRecipeVerified = false,
   });
 }
@@ -818,6 +936,8 @@ Future<ImageModelAssignment> assignImageModelRoles(
   final latents = <ImageModelRole, int>{};
   final contextWidths = <ImageModelRole, int>{};
   int? controlHintChannels;
+  int? unionTypes;
+  var sdxlBase = false;
   var fluxGuidanceTransformer = false;
   var embeddedTinyAutoencoder = false;
   var embeddedFullVae = false;
@@ -868,6 +988,9 @@ Future<ImageModelAssignment> assignImageModelRoles(
       }
       if (role == ImageModelRole.controlNet) {
         controlHintChannels = classification.controlHintChannels;
+        unionTypes = classification.controlNetUnionTypeCount;
+      } else if (role == ImageModelRole.checkpoint) {
+        sdxlBase = classification.sdxlBaseCheckpoint;
       }
       fluxGuidanceTransformer |= classification.fluxGuidanceTransformer;
     }
@@ -931,6 +1054,9 @@ Future<ImageModelAssignment> assignImageModelRoles(
         contextWidths[ImageModelRole.checkpoint] == 768 &&
         contextWidths[ImageModelRole.controlNet] == 768 &&
         controlHintChannels == 3,
+    sdxlUnionControlNetTypeCount: roles.length == 2 && sdxlBase
+        ? unionTypes
+        : null,
     fluxKontextRecipeVerified:
         roles.length == 4 &&
         roles.containsKey(ImageModelRole.clipL) &&

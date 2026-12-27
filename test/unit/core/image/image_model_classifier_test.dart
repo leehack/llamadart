@@ -66,6 +66,101 @@ Matcher _modelError(Object messageMatcher) => throwsA(
 );
 
 void main() {
+  group('SDXL ControlNet Union headers', () {
+    for (final gguf in [false, true]) {
+      final format = gguf ? 'GGUF' : 'safetensors';
+      test('$format requires the full SDXL Base layout', () async {
+        final full = ImageModelHeaders.sdxlBase(gguf: gguf);
+        expect((await _classify(full)).sdxlBaseCheckpoint, isTrue);
+        final variants = {
+          'alternate output': ImageModelHeaders.sdxlBase(
+            gguf: gguf,
+            originalOutput: false,
+          ),
+          'Inpaint': ImageModelHeaders.sdxlBase(gguf: gguf, inputChannels: 9),
+          'Instruct-Pix2Pix': ImageModelHeaders.sdxlBase(
+            gguf: gguf,
+            inputChannels: 8,
+          ),
+          'Refiner': ImageModelHeaders.sdxlBase(
+            gguf: gguf,
+            adm: 2560,
+            context: 1280,
+            dualEncoders: false,
+          ),
+          'SSD-1B': ImageModelHeaders.sdxlBase(gguf: gguf, middleBlock: false),
+          'Vega': ImageModelHeaders.sdxlBase(gguf: gguf, outputBlock: false),
+          'SD 1.x': ImageModelHeaders.sd15Checkpoint(),
+          'SD 2.x': ImageModelHeaders.sd15Checkpoint(contextWidth: 1024),
+        };
+        for (final MapEntry(key: name, value: header) in variants.entries) {
+          expect(
+            (await _classify(header)).sdxlBaseCheckpoint,
+            isFalse,
+            reason: name,
+          );
+        }
+      });
+
+      test(
+        '$format reads the Union type count in both tensor layouts',
+        () async {
+          for (final diffusers in [false, true]) {
+            for (final prefix in ['', 'control_model.']) {
+              for (final types in [6, 8]) {
+                final result = await _classify(
+                  ImageModelHeaders.sdxlUnion(
+                    gguf: gguf,
+                    diffusers: diffusers,
+                    prefix: prefix,
+                    types: types,
+                  ),
+                );
+                expect(result.role, ImageModelRole.controlNet);
+                expect(result.controlNetUnionTypeCount, types);
+                expect(result.crossAttentionWidth, 2048);
+                expect(result.controlHintChannels, 3);
+              }
+            }
+          }
+        },
+      );
+
+      test('$format rejects ordinary or incomplete Union headers', () async {
+        for (final header in [
+          ImageModelHeaders.sdxlUnion(gguf: gguf, union: false),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, fusionNorm: false),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, fusionProjection: false),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, taskRows: 8),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, controlWidth: 1537),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, controlWidth: 0),
+          ImageModelHeaders.sdxlUnion(gguf: gguf, types: 9),
+        ]) {
+          expect((await _classify(header)).controlNetUnionTypeCount, isNull);
+        }
+      });
+    }
+
+    test('assignment requires exactly one compatible base and Union', () async {
+      final base = ImageModelHeaders.sdxlBase();
+      final union = ImageModelHeaders.sdxlUnion();
+      final sd15 = ImageModelHeaders.sd15Checkpoint();
+      final canny = ImageModelHeaders.sd15ControlNet();
+      for (final (files, ordinary, count) in <(List<Object>, bool, int?)>[
+        ([base, union], false, 6),
+        ([base, ImageModelHeaders.sdxlUnion(types: 8)], false, 8),
+        ([sd15, union], false, null),
+        ([base, canny], false, null),
+        ([base, union, (Uint8List(8), ImageModelRole.vae)], false, null),
+        ([sd15, canny], true, null),
+      ]) {
+        final assignment = await _assign(files);
+        expect(assignment.controlNetRecipeVerified, ordinary);
+        expect(assignment.sdxlUnionControlNetTypeCount, count);
+      }
+    });
+  });
+
   group('classifyImageModelFile', () {
     test('assigns each component its role from GGUF or safetensors '
         'headers', () async {

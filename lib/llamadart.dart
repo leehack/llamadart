@@ -109,7 +109,10 @@ export 'src/core/image/image_model_placement.dart';
 export 'src/core/image/image_editing_request.dart'
     show ImageEditingPixels, ImageEditingRequest;
 export 'src/core/image/image_control_net_request.dart'
-    show ControlNetImageGenerationRequest, ImageControlNetCondition;
+    show
+        ControlNetImageGenerationRequest,
+        ImageControlNetCondition,
+        ImageControlNetType;
 export 'src/core/image/image_preview_request.dart'
     show ImagePreviewOptions, PreviewImageGenerationRequest;
 export 'src/core/image/image_hires_fix_request.dart'

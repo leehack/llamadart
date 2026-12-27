@@ -4218,6 +4218,57 @@ dev_dependencies:
       expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
     });
 
+    test(
+      'Union qualification requires a checkpoint, control weights and CLI',
+      () async {
+        const environment = {
+          'LLAMADART_SDXL_CONTROLNET_UNION': '/union.safetensors',
+          'LLAMADART_CONTROLNET_UNION_CLI': '/bin/sd-cli',
+        };
+        const args = [
+          '--scenario',
+          'image-controlnet-sdxl-union',
+          '--dry-run',
+          '--model-path',
+          '/sdxl.safetensors',
+        ];
+        for (final key in environment.keys) {
+          final missing = await runLocalE2e(
+            args,
+            projectRoot: '/repo',
+            environment: {...environment}..remove(key),
+          );
+          expect(missing.exitCode, 64);
+          expect(missing.stderr, contains(key));
+        }
+        final invalid = await runLocalE2e(
+          [...args, '--backend', 'vulkan'],
+          projectRoot: '/repo',
+          environment: environment,
+        );
+        expect(invalid.exitCode, 64);
+        final ready = await runLocalE2e(
+          [...args, '--backend', 'metal'],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+          environment: environment,
+        );
+        expect(ready.exitCode, 0);
+        expect(
+          ready.stdout,
+          contains('test/image_controlnet_union_e2e_test.dart'),
+        );
+        expect(
+          ready.stdout,
+          contains('LLAMADART_CONTROLNET_UNION_BACKEND=metal'),
+        );
+        expect(
+          ready.stdout,
+          contains('LLAMADART_CONTROLNET_UNION_CLI=/bin/sd-cli'),
+        );
+      },
+    );
+
     test('LoRA qualification requires a checkpoint and an adapter and '
         'selects the maintained suite', () async {
       for (final (arguments, environment) in [
