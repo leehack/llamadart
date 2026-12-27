@@ -167,7 +167,7 @@ on an M4 Max CPU they took 1.4 to 1.7 s per 512x512 SDXS image against 1.2
 to 1.3 s, for 0.24 GiB less peak process memory. Set `vaeDirectConvolution:
 true` where that memory matters more.
 
-Vulkan flash attention has not been measured yet, so it stays off there;
+Vulkan flash attention has not been compared with regular attention, so it stays off there;
 pass `flashAttention: true` to try it. The runtime falls back to regular
 attention where a device has no kernel for it.
 
