@@ -1,3 +1,8 @@
+## 0.38.0
+
+- Require core `0.38.x`.
+- Keep the Apple SwiftPM native pin at `leehack/llamadart-native@v1.2.0-3`.
+
 ## 0.37.0
 
 - Require core `0.37.x`.
