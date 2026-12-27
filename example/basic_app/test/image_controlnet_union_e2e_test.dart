@@ -28,13 +28,16 @@ void main() {
       env['LLAMADART_CONTROLNET_UNION_OUTPUT'] ??
       '../../build/image-controlnet-sdxl-union';
   final selection = env['LLAMADART_CONTROLNET_UNION_BACKEND'] ?? 'auto';
+  final cannyOnly = env['LLAMADART_CONTROLNET_UNION_CANNY_ONLY'] == '1';
   final skip = model == null || controlNet == null || cli == null
       ? 'Set LLAMADART_SDXL_MODEL, LLAMADART_SDXL_CONTROLNET_UNION and LLAMADART_CONTROLNET_UNION_CLI'
       : false;
 
   for (final backend in selection == 'auto' ? ['metal', 'cpu'] : [selection]) {
     test(
-      '$backend SDXL Union control, CLI parity, cancellation and reload',
+      cannyOnly
+          ? '$backend SDXL Union Canny CLI parity'
+          : '$backend SDXL Union control, CLI parity, cancellation and reload',
       () async {
         final metal = backend == 'metal';
         final size = metal ? 1024 : 512;
@@ -152,52 +155,64 @@ void main() {
           unorderedEquals(ImageControlNetType.values),
         );
         for (final MapEntry(key: name, value: request) in requests.entries) {
-          await generate(engine, name, request);
-        }
-        for (final strength in [0.0, 1.0]) {
-          await expectLater(
-            engine.generate(
-              unionControlRequest(houseImage, steps, null, strength: strength),
-            ),
-            throwsA(isA<LlamaUnsupportedException>()),
-          );
-        }
-
-        final task = await engine.generate(
-          unionControlRequest(houseImage, 20, ImageControlNetType.canny),
-        );
-        var cancelledDuringSampling = false;
-        await for (final event in task.events) {
-          if (!cancelledDuringSampling &&
-              event is ImageGenerationProgressEvent &&
-              event.phase == ImageGenerationPhase.sampling &&
-              event.step > 0) {
-            cancelledDuringSampling = true;
-            task.cancel();
+          if (!cannyOnly || name == 'canny') {
+            await generate(engine, name, request);
           }
         }
-        final cancellation = (await task.done).state;
-        await generate(engine, 'ordinary-after-cancel', ordinary);
-        await generate(engine, 'canny-after-cancel', canny);
-        await engine.dispose();
-        final disposed = await engine.capabilities;
-        expect(disposed.supportsControlNet, isFalse);
-        expect(disposed.supportedControlNetTypes, isEmpty);
+        var cancelledDuringSampling = false;
+        ImageGenerationCompletionState? cancellation;
+        if (cannyOnly) {
+          await engine.dispose();
+        } else {
+          for (final strength in [0.0, 1.0]) {
+            await expectLater(
+              engine.generate(
+                unionControlRequest(
+                  houseImage,
+                  steps,
+                  null,
+                  strength: strength,
+                ),
+              ),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          }
 
-        final reloaded = await load();
-        final restored = await reloaded.capabilities;
-        expect(restored.supportsControlNet, isTrue);
-        expect(
-          restored.supportedControlNetTypes,
-          unorderedEquals(ImageControlNetType.values),
-        );
-        await generate(reloaded, 'cross-after-reload', crossRequest);
-        await reloaded.dispose();
+          final task = await engine.generate(
+            unionControlRequest(houseImage, 20, ImageControlNetType.canny),
+          );
+          await for (final event in task.events) {
+            if (!cancelledDuringSampling &&
+                event is ImageGenerationProgressEvent &&
+                event.phase == ImageGenerationPhase.sampling &&
+                event.step > 0) {
+              cancelledDuringSampling = true;
+              task.cancel();
+            }
+          }
+          cancellation = (await task.done).state;
+          await generate(engine, 'ordinary-after-cancel', ordinary);
+          await generate(engine, 'canny-after-cancel', canny);
+          await engine.dispose();
+          final disposed = await engine.capabilities;
+          expect(disposed.supportsControlNet, isFalse);
+          expect(disposed.supportedControlNetTypes, isEmpty);
+
+          final reloaded = await load();
+          final restored = await reloaded.capabilities;
+          expect(restored.supportsControlNet, isTrue);
+          expect(
+            restored.supportedControlNetTypes,
+            unorderedEquals(ImageControlNetType.values),
+          );
+          await generate(reloaded, 'cross-after-reload', crossRequest);
+          await reloaded.dispose();
+        }
 
         for (final (name, selector) in [
-          ('ordinary', null),
+          if (!cannyOnly) ('ordinary', null),
           ('canny', 'canny'),
-          ('openpose', 'openpose'),
+          if (!cannyOnly) ('openpose', 'openpose'),
         ]) {
           final out = '${dir.absolute.path}/cli-$name.png';
           final result = await _run(
@@ -268,6 +283,50 @@ void main() {
           print('UNION_CLI $backend $name ${jsonEncode(cliParity[name])}');
         }
 
+        final identity = {
+          'backend': capabilities.backendName,
+          'family': capabilities.modelVersion,
+          'runtimeVersion': capabilities.runtimeVersion,
+          'runtimeSha256': libraryHash,
+          'modelSha256': await _hash(File(model!).openRead()),
+          'controlNetSha256': await _hash(File(controlNet!).openRead()),
+          'loadMs': loadMs,
+          'width': size,
+          'steps': steps,
+        };
+        void recordMetrics(Map<String, Object?> metrics) {
+          File('${dir.path}/results.json').writeAsStringSync(
+            const JsonEncoder.withIndent('  ').convert(metrics),
+          );
+          print('UNION_METRICS ${jsonEncode(metrics)}');
+        }
+
+        void checkCliParity() {
+          for (final MapEntry(key: name, value: diff) in cliParity.entries) {
+            expect(
+              diff['mae'],
+              lessThanOrEqualTo(metal ? 1.0 : 0),
+              reason: 'CLI $name MAE',
+            );
+            expect(
+              diff['max'],
+              lessThanOrEqualTo(metal ? 2 : 0),
+              reason: 'CLI $name max channel delta',
+            );
+          }
+        }
+
+        if (cannyOnly) {
+          recordMetrics({
+            ...identity,
+            'cliParity': cliParity,
+            'dart': runs,
+            'wallMs': clock.elapsedMilliseconds,
+          });
+          checkCliParity();
+          return;
+        }
+
         final strengthMae = controlNetMae(
           images['canny']!,
           images['ordinary']!,
@@ -288,15 +347,7 @@ void main() {
         };
         final ordinaryValues = images['ordinary']!.pixels.toSet().length;
         final metrics = {
-          'backend': capabilities.backendName,
-          'family': capabilities.modelVersion,
-          'runtimeVersion': capabilities.runtimeVersion,
-          'runtimeSha256': libraryHash,
-          'modelSha256': await _hash(File(model!).openRead()),
-          'controlNetSha256': await _hash(File(controlNet!).openRead()),
-          'loadMs': loadMs,
-          'width': size,
-          'steps': steps,
+          ...identity,
           'ordinaryUniqueChannelValues': ordinaryValues,
           'cannyVsOrdinaryMae': strengthMae,
           'houseVsCrossMae': mapMae,
@@ -307,15 +358,12 @@ void main() {
           'exactRgbChecks': exact,
           'omittedTypeRefusedAtStrength': [0, 1],
           'cancelledDuringSampling': cancelledDuringSampling,
-          'cancellationState': cancellation.name,
+          'cancellationState': cancellation!.name,
           'capabilityClearedAndRestored': true,
           'dart': runs,
           'wallMs': clock.elapsedMilliseconds,
         };
-        File('${dir.path}/results.json').writeAsStringSync(
-          const JsonEncoder.withIndent('  ').convert(metrics),
-        );
-        print('UNION_METRICS ${jsonEncode(metrics)}');
+        recordMetrics(metrics);
 
         expect(ordinaryValues, greaterThan(64));
         expect(
@@ -339,24 +387,13 @@ void main() {
         for (final MapEntry(key: name, value: diff) in exact.entries) {
           expect(diff['max'], 0, reason: '$name needs exact RGB');
         }
-        for (final MapEntry(key: name, value: diff) in cliParity.entries) {
-          expect(
-            diff['mae'],
-            lessThanOrEqualTo(metal ? 1.0 : 0),
-            reason: 'CLI $name MAE',
-          );
-          expect(
-            diff['max'],
-            lessThanOrEqualTo(metal ? 2 : 0),
-            reason: 'CLI $name max channel delta',
-          );
-        }
+        checkCliParity();
       },
       skip: skip,
     );
   }
 
-  if (selection != 'cpu') {
+  if (!cannyOnly && selection != 'cpu') {
     for (final mode in ['idle', 'sampling']) {
       test('Metal Union C exit while $mode', () async {
         final result = await _run(Platform.resolvedExecutable, [

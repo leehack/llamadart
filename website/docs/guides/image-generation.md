@@ -41,7 +41,8 @@ is passed as literal text. The engine escapes native image markers, including
 incomplete ones, and respects an existing backslash escape.
 
 Bounded image-to-image and binary-mask editing are available through
-`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal, Windows x64 CPU or Vulkan, and Linux x64 CPU](./image-generation-advanced#image-editing), and an
+`ImageEditingRequest` with [SD 1.x or SD 2.x on macOS CPU or Metal, and on
+Windows x64 and Linux x64 CPU or Vulkan](./image-generation-advanced#image-editing).
 `ControlNetImageGenerationRequest` steers SD 1.x on macOS CPU or SDXL Base
 with a six-type Union and an explicit control type on macOS arm64 CPU or
 Metal. See [ControlNet recipes](./image-generation-advanced#controlnet) for
@@ -256,7 +257,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0-4` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-5` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure

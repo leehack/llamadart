@@ -127,9 +127,9 @@ class SelectionTest(unittest.TestCase):
         hosts = vm | {'test-other-os'}
         # Pin membership independently of the selector without a second path list.
         cases = (
-            ('TOOLS_STATIC', '556472e4b6d67c50f6d957d041d77852059b6c7f9db4a1fd5bc1a4e9e9c63564',
+            ('TOOLS_STATIC', '4fdfdfc7d083ef28e12c670e7d4bb4057b43c88f31f15882b5cc7193ab40a3cd',
              static, False, False),
-            ('TOOLS_LINUX_VM', '633dc2fcf461a0f896d7b6ebcb97f9b2834eb7f432feec026c529ee5f36a0670',
+            ('TOOLS_LINUX_VM', 'e24412cdc5bc69633f8b08166028ccd51273d8696b066725ddd03b63f354bb26',
              vm, False, False),
             ('TOOLS_MACOS_VM', '942b8a5b45a3a2014eb05fed37871c7d1cd4de54651253fc3e2fc70164e3fab9',
              hosts, True, False),
@@ -277,7 +277,7 @@ class SelectionTest(unittest.TestCase):
 
     def test_tool_rules_union_with_each_other_and_existing_lanes(self):
         paths = [
-            'tool/testing/native_inference_benchmark.dart',
+            'tool/testing/native_embedding_benchmark.dart',
             'tool/litert_lm_templates/qwen3.jinja',
             'tool/testing/without_app_nap.sh',
             'tool/testing/test_matrix.dart',

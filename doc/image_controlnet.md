@@ -143,7 +143,7 @@ Load a single-file SDXL Base checkpoint with its embedded full VAE and one
 six-type Union. Dart checks the SDXL Base layout, RGB hint input, 2,048-wide
 text context and Union embeddings and fusion layer. The native context must
 report `SDXL` and a loaded ControlNet. The recipe uses the pinned
-stable-diffusion-native `v0.5.0-4` source on macOS arm64. Safetensors and
+stable-diffusion-native `v0.5.0-5` on macOS arm64. Safetensors and
 GGUF headers can identify the original or Diffusers tensor layouts. A Base
 GGUF exported with `sd-cli --convert-name` can identify CLIP-L and CLIP-G
 through their canonical 768- and 1,280-wide token tables. The real-model
@@ -172,7 +172,8 @@ engine is loaded. Dispose before replacing weights, then load a new engine.
 | --- | --- | --- |
 | [Animagine XL 3.1](https://huggingface.co/cagliostrolab/animagine-xl-3.1/tree/483f0c322568ed13697ed01dd0be07204746d12b), `animagine-xl-3.1.safetensors`, 6,938,325,776 bytes | `483f0c322568ed13697ed01dd0be07204746d12b`, Fair AI Public License 1.0-SD | `e3c47aedb06418c6c331443cd89f2b3b3b34b7ed2102a3d4c4408a8d35aad6b0` |
 | [xinsir SDXL ControlNet Union](https://huggingface.co/xinsir/controlnet-union-sdxl-1.0/tree/801a4a3fa3d4c936f4feea95b98607bc6726f80c), `diffusion_pytorch_model.safetensors`, 2,512,030,408 bytes | `801a4a3fa3d4c936f4feea95b98607bc6726f80c`, Apache-2.0 | `a9e13fd61f3193887791c8a0dd07a07202174dc47d5ddaea94ea1344f07c7467` |
-| [macOS arm64 runtime archive](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-4) | owner `7f086b6c40699969bc8cd1e6d90c97962ab65ef1`, upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed` | `426505aec1d7d1d1800004ede56a26e0a265ebad5462a962c422e41c9c4e8e83` |
+| [macOS arm64 v0.5.0-4 archive](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-4) | owner `7f086b6c40699969bc8cd1e6d90c97962ab65ef1`, upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed` | `426505aec1d7d1d1800004ede56a26e0a265ebad5462a962c422e41c9c4e8e83` |
+| [macOS arm64 v0.5.0-5 archive](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-5) | owner `9b5490b6a18555e8f07e10c616ccbb30b886b26a`, upstream `da52b0f2ccd6310d0466acc3add1402bdde4d3ed` | `baf86b7507f2a364a9b6232c96bbc375b9340f9fe7bd4381a1759313d1947053` |
 
 Metal uses 1024×1024 at 15 steps. CPU uses 512×512 at 4 steps and eight
 threads. Both use Euler/discrete, CFG 6 and seed 42, a deterministic house and
@@ -192,7 +193,7 @@ mode. OpenPose on the same Canny pixels is a selector control.
 
 ### Reproduce the SDXL qualification
 
-Build `sd-cli` from the owner's `v0.5.0-4` tag as in
+Build `sd-cli` from the owner's `v0.5.0-5` tag as in
 [the upscaling recipe](image_upscaling.md#reproduce). Prepare the Dart
 workspace with the pinned SDK. Stage the published runtime through the
 example's normal Dart native-assets hook without loading models:
@@ -222,8 +223,9 @@ TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
   --scenario image-controlnet-sdxl-union --model-path "$sdxl"
 ```
 
-Add `--backend metal` or `--backend cpu` to run a single lane. This is the
-Metal Canny reference command using the generated house input:
+Add `--backend metal` or `--backend cpu` to run a single lane. Set
+`LLAMADART_CONTROLNET_UNION_CANNY_ONLY=1` to run only Canny parity. This is
+the Metal Canny reference command using the generated house input:
 
 ```bash
 "$LLAMADART_CONTROLNET_UNION_CLI" --model "$sdxl" --control-net "$union" \
@@ -243,7 +245,7 @@ and `--conv-direct off,vae=on`. The scenario saves Dart and CLI PNGs, logs
 and metrics under `build/image-controlnet-sdxl-union`, or
 `LLAMADART_CONTROLNET_UNION_OUTPUT` when set.
 
-### Measured results
+### Full qualification on v0.5.0-4
 
 2026-12-27 on an Apple M4 Max with 64 GiB RAM, macOS 27.2.1. Both CPU and
 `MTL0` passed. The archive dylib SHA-256 was
@@ -269,3 +271,18 @@ The parity and lifecycle lanes took about 8.6 minutes on Metal and 16.9
 minutes on CPU. Canny steering was the measured application. OpenPose was
 tested as a wrong-type selector on the same edge map. Tests cover GGUF header
 admission and all six wire values.
+
+### Canny parity on v0.5.0-5
+
+One Canny case per backend was repeated on the same Mac and weights with
+the same sampling settings. Both matched `sd-cli` exactly and reproduced
+the corresponding v0.5.0-4 Canny RGB hash.
+
+| Backend | Size and steps | Dart vs `sd-cli` RGB MAE | Max channel delta |
+| --- | --- | ---: | ---: |
+| Metal (`MTL0`) | 1024×1024, 15 steps | 0 | 0 |
+| CPU, 8 threads | 512×512, 4 steps | 0 | 0 |
+
+Dart and `sd-cli` both mapped the staged v0.5.0-5 dylib with SHA-256
+`71f089b8ed213c5873fd930b724130ac43ca165e91a10355d56ae21adc4041c9`.
+The full steering and lifecycle measurements above were made on v0.5.0-4.

@@ -18,7 +18,7 @@ Future<void> main(List<String> args) async {
   );
   final capabilities = await engine.capabilities;
   final limit = capabilities.maxTileSize!;
-  final pixels = Platform.isWindows && backend == 'vulkan'
+  final pixels = backend == 'vulkan'
       ? upscaleInput(1024, 768)
       : desktopX64
       ? upscaleInput(limit + 1, limit)

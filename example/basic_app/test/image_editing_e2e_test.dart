@@ -114,7 +114,7 @@ void main() {
   final windows = Abi.current() == Abi.windowsX64;
   final devices = switch (env['LLAMADART_IMAGE_EDITING_BACKEND']) {
     'cpu' => [ComputeDevice.cpu],
-    'vulkan' when windows => [ComputeDevice.gpu],
+    'vulkan' when windows || linux => [ComputeDevice.gpu],
     'metal' when !linux && !windows => [ComputeDevice.gpu],
     null ||
     'auto' => [ComputeDevice.cpu, if (!linux && !windows) ComputeDevice.gpu],
@@ -162,7 +162,7 @@ void main() {
       }, timeout: const Timeout(Duration(minutes: 50)));
     }
     final gpu = device == ComputeDevice.gpu;
-    final metal = gpu && !windows;
+    final metal = gpu && !windows && !linux;
     for (final options in [
       _Load.defaults,
       _Load.explicitOff,
@@ -289,7 +289,7 @@ void main() {
           final backend = caps.backendName!;
           expect(
             backend.toLowerCase(),
-            gpu ? startsWith(windows ? 'vulkan' : 'mtl') : 'cpu',
+            gpu ? startsWith(metal ? 'mtl' : 'vulkan') : 'cpu',
           );
           expect(caps.modelVersion, family);
           expect(caps.supportsImageEditing, isTrue);
