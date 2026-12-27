@@ -65,6 +65,13 @@ archive for the CLI. The Linux default rows also call C `exit()` while a
 masked edit is sampling and require exit code 0 within 15 seconds, without
 a ggml assertion.
 
+On Windows x64 pass `--backend cpu` or `--backend vulkan`. Put `sd-cli.exe`
+next to the published `stable-diffusion.dll` so that both load the same
+library, and set `LLAMADART_WINDOWS_QUALIFICATION_EXPECTED_DLL` to its SHA-256
+to make the test check it. The Windows rows run the same C `exit()` check. The
+probe is built with `dart build cli`, because `dart run` cannot replace DLLs
+that the test has loaded.
+
 ## macOS arm64 results
 
 Measured on Apple M4 Max, macOS 27.2.1 (26B131), with Flutter 3.47.1 and
@@ -130,6 +137,33 @@ SD-Turbo and five for SD 1.5. The 20-step cancellation control stopped at
 step 1 of 11 on both checkpoints. Text-to-image reset, edit reuse and edit
 after reload matched their earlier RGB output byte for byte. All 12
 SD-Turbo RGB outputs also matched between the two archives.
+
+## Windows x64 results
+
+Measured on Google Compute Engine with Windows Server 2022, Dart 3.13.1 and
+the published v0.5.0-4 archives. The CPU-only rows used an `n2-standard-8` with
+an Intel Xeon at 2.80 GHz and the CPU-only archive, whose
+`stable-diffusion.dll` SHA-256 was
+`8eb938adfe9b7e82546caf9f28b41a59278b597e7ef3a0c2d2c01b8ba84f250a`.
+The Vulkan archive rows used a `g2-standard-8` with an Intel Xeon at 2.20 GHz,
+an NVIDIA L4 and driver 621.40. Its `stable-diffusion.dll` SHA-256 was
+`ee4157609d2346305dcdfc0e44e9acfd686a6bfa93d1c88ed1fc89eb06a0fb3b`.
+Model and output paths contained Korean and accented characters.
+
+| Checkpoint | Archive, device | Exact RGB pairs | Default mask MAE, edit / preserve | Active C exit |
+| --- | --- | --- | --- | --- |
+| SD-Turbo | CPU only, CPU | 12 | 41.31 / 12.84 | Code 0 in 63 ms |
+| SD 1.5 | CPU only, CPU | 12 | 35.39 / 3.76 | Code 0 in 101 ms |
+| SD-Turbo | Vulkan, CPU | 12 | 41.31 / 12.84 | Code 0 in 97 ms |
+| SD-Turbo | Vulkan, NVIDIA L4 | 12 | 21.47 / 1.14 | Code 0 in 229 ms |
+| SD 1.5 | Vulkan, NVIDIA L4 | 12 | 9.16 / 0.82 | Code 0 in 357 ms |
+
+CPU edits were 256×256 and Vulkan edits 512×512. On the 2.80 GHz CPU with four
+threads an SD-Turbo edit took 28–34 s and an SD 1.5 edit 46–70 s. On the L4,
+once its shaders were cached, they took 1.4–2.5 s and 2.8–4.7 s; the first
+Vulkan edit on the machine took 66 s. Cancellation, reset, reuse and reload
+passed. By default the library leaves flash attention off on Vulkan, so the CLI
+comparison does the same.
 
 ## Linux x64 Vulkan refusal
 

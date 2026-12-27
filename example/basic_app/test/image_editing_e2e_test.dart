@@ -179,7 +179,7 @@ void main() {
             return;
           }
           final size = gpu ? 512 : 256;
-          final flash = options != _Load.explicitOff;
+          final flash = options != _Load.explicitOff && (metal || !gpu);
           final direct =
               options == _Load.directVae ||
               (!metal && options != _Load.explicitOff);

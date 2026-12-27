@@ -247,6 +247,33 @@ on one thread. This run used `7744273b842f4215cc04bb85bbb7757c1d154d71`
 plus the Linux lifecycle scenario coverage, tree
 `afc29beb4eb4563837c066c891c1d208b30dc424`.
 
+### Windows x64
+
+Measured on Windows Server 2022 with Dart 3.13.1 and the published v0.5.0-4
+archives. The CPU columns used an `n2-standard-8` Compute Engine VM with an
+Intel Xeon at 2.80 GHz and the CPU-only archive, whose `stable-diffusion.dll`
+SHA-256 was
+`8eb938adfe9b7e82546caf9f28b41a59278b597e7ef3a0c2d2c01b8ba84f250a`.
+The Vulkan columns used a `g2-standard-8` VM with an NVIDIA L4, driver 621.40,
+and the Vulkan archive, whose `stable-diffusion.dll` SHA-256 was
+`ee4157609d2346305dcdfc0e44e9acfd686a6bfa93d1c88ed1fc89eb06a0fb3b`.
+
+| Check | CPU, 6-block | CPU, 23-block | Vulkan, 6-block | Vulkan, 23-block |
+| --- | ---: | ---: | ---: | ---: |
+| 80×80 untiled, cold / warm, one thread | 7.066 s / 7.002 s | 22.880 s / 23.948 s | 0.229 s / 0.112 s | 0.531 s / 0.217 s |
+| Same-device CLI RGB MAE, untiled / tiled | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| Tiled vs untiled reference, mean / maximum RGB channel error | 0.06512 / 6 | 0.39827 / 6 | 0.10660 / 6 | 0.43063 / 6 |
+| Largest measured seam-to-interior gradient ratio | 1.14512× | 1.07383× | 1.11155× | 1.12481× |
+| C exit during an active 80×80 tile, one thread | 0.010 s | 0.009 s | 0.062 s | 0.056 s |
+
+A 96-pixel tile took 11.180 s and 11.459 s with the 6-block checkpoint on the
+same CPU, above the 10-second bound, so Windows x64 admits 80 pixels.
+An 80-pixel tile took 8.567 s and 7.394 s on a slower 2.20 GHz Xeon.
+The first Vulkan tile on the new machine took 4.476 s and the next 0.236 s. Every
+run reported 0/6 through 6/6, cancelled, reused and reloaded with identical
+output, and refused the swapped and corrupt checkpoints. `auto` selects the
+CPU. Windows reports no memory budget, so the memory preflight has no effect.
+
 ### Cancellation latency
 
 A tile already in progress cannot be interrupted. An independent local
