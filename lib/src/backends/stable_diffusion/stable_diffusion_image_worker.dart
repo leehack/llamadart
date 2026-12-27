@@ -138,10 +138,7 @@ final class StableDiffusionImageWorker
   bool get supportsControlNet =>
       _controlNetLoaded &&
       _calls.log != null &&
-      _config.controlNetRecipeVerified &&
-      !_config.flashAttention &&
-      !_config.vaeDirectConvolution &&
-      modelVersion == 'SD 1.x';
+      supportsImageControlNetRecipe(_config, modelVersion);
 
   @override
   bool get supportsHiresFix =>
@@ -1077,6 +1074,7 @@ void _workerMain(
           reply = _generate(
             calls,
             context,
+            config,
             request,
             log,
             previewRequestId,
@@ -1148,6 +1146,7 @@ final int _projectionMode =
 _Generated _generate(
   StableDiffusionCalls calls,
   Pointer<sd.sd_ctx_t> context,
+  ImageGenerationSessionConfig config,
   ImageGenerationSessionRequest request,
   _WorkerLog log,
   int? previewRequestId,
@@ -1203,6 +1202,12 @@ _Generated _generate(
                 errors.contains(
                   'ControlNet hint size or batch does not match',
                 ));
+        final controlTypeRefused =
+            !ok &&
+            request.controlImage != null &&
+            (errors.contains('invalid type for this ControlNet') ||
+                errors.contains('is a union model and needs a control type') ||
+                errors.contains('is not supported by this ControlNet Union'));
         final loraRefused =
             !ok &&
             request.loras.isNotEmpty &&
@@ -1215,8 +1220,10 @@ _Generated _generate(
           refusedLora: loraRefused
               ? stableDiffusionRefusedLora(errors, request.loras)
               : null,
-          unsupportedReason:
-              status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value
+          unsupportedReason: controlTypeRefused
+              ? 'The stable_diffusion runtime rejected the ControlNet Union '
+                    'type. Check the loaded model and its supported types.'
+              : status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value
               ? log.redactFailure(errors) ??
                     'The stable_diffusion runtime does not support this generation request.'
               : null,
@@ -1231,7 +1238,8 @@ _Generated _generate(
               !imageLegacySchedulers.contains(request.scheduler));
       final isEdit = request.initialImage != null;
       final hasCustomSigmas = request.sigmas != null;
-      if (isEdit || checksSelectors || hasCustomSigmas) {
+      final hasControl = request.controlImage != null;
+      if (isEdit || checksSelectors || hasCustomSigmas || hasControl) {
         final version = _modelVersion(calls, context);
         if (isEdit && !imageEditingModelVersions.contains(version)) {
           return _Generated(
@@ -1243,6 +1251,9 @@ _Generated _generate(
           );
         }
         try {
+          if (hasControl) {
+            validateImageControlNetRecipe(request, config, version);
+          }
           if (hasCustomSigmas) {
             validateImageCustomSigmas(
               request,

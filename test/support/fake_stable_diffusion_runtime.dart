@@ -129,7 +129,7 @@ const _vaeTiling = _conditioningCacheSize + 4;
 const _imageInput = (_vaeTiling + 39) & ~7;
 const _imageInputBytes = 96;
 const _controlInput = _imageInput + _imageInputBytes * 2;
-const _controlInputBytes = 48;
+const _controlInputBytes = 64;
 const _loadsFp8AsF16OnMetal = _controlInput + _controlInputBytes * 2;
 const _intrinsicTinyPolicy = _loadsFp8AsF16OnMetal + 1;
 const _intrinsicTinyMissingWorker = _loadsFp8AsF16OnMetal + 2;
@@ -148,6 +148,7 @@ const _recordedReferences = 2;
 const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
 const _badResultSize = _referenceInput + _referenceInputBytes * 2;
 const _rejectPromptOption = _badResultSize + 1;
+const _rejectControlType = _rejectPromptOption + 1;
 const _liveInputTensors = (_rejectPromptOption + 4) & ~3;
 const _previewEnabled = _liveInputTensors + 4;
 const _previewBusy = _previewEnabled + 1;
@@ -324,6 +325,18 @@ final class FakeStableDiffusionRuntime {
       (_state + offset + 40).cast<Double>().value,
     ];
   }
+
+  /// Selector received by native generation; null if the option was omitted.
+  String? controlTypeSnapshot({bool afterHold = false}) {
+    final offset = _controlInput + (afterHold ? _controlInputBytes : 0) + 48;
+    return _state[offset] == 0
+        ? null
+        : (_state + offset).cast<Utf8>().toDartString();
+  }
+
+  /// Makes the control type setter reject the value.
+  set rejectControlType(bool value) =>
+      _state[_rejectControlType] = value ? 1 : 0;
 
   /// The reference count, then width, height, channels, checksum and
   /// position-weighted checksum of each of the first two references, at
@@ -665,6 +678,9 @@ final class _FakeCalls {
       if (_state[_rejectPromptOption] == 2) {
         return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
       }
+    }
+    if (_state[_rejectControlType] != 0 && name == 'control_type') {
+      return sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value;
     }
     if (_state[_rejectSamplingOption] != 0 &&
         (name == 'sample.method' || name == 'sample.scheduler')) {
@@ -1327,6 +1343,15 @@ final class _FakeCalls {
       (_state + controlOffset + 40).cast<Double>().value = number(
         'control_strength',
       );
+      if (values['control_type'] case final String type) {
+        final bytes = utf8.encode(type);
+        (_state + controlOffset + 48)
+            .asTypedList(16)
+            .setRange(0, bytes.length, bytes);
+        _state[controlOffset + 48 + bytes.length] = 0;
+      } else {
+        _state[controlOffset + 48] = 0;
+      }
       final referenceOffset =
           _referenceInput + (afterHold ? _referenceInputBytes : 0);
       final references = values['ref_images'] as List<_FakeImage>? ?? const [];

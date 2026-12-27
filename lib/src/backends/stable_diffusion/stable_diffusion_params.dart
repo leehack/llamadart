@@ -158,6 +158,9 @@ void applyStableDiffusionGenerationParams(
     options
       ..setImage('control_image', control)
       ..setFloat('control_strength', request.controlStrength!);
+    if (request.controlType case final type?) {
+      options.setString('control_type', type.name);
+    }
   }
   if (request.references case final references?) {
     options.setImages('ref_images', references);
@@ -267,7 +270,9 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
     if (status == sd.sd_status_t.SD_STATUS_UNKNOWN_KEY.value ||
         status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value ||
         (status == sd.sd_status_t.SD_STATUS_INVALID_ARGUMENT.value &&
-            (key == 'sample.method' || key == 'sample.scheduler'))) {
+            (key == 'sample.method' ||
+                key == 'sample.scheduler' ||
+                key == 'control_type'))) {
       throw LlamaUnsupportedException(message);
     }
     if (_context) throw LlamaModelException(message);

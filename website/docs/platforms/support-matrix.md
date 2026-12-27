@@ -79,8 +79,11 @@ The Metal run used 768x768 at 24 steps.
 [Qwen Image 2.1 Turbo text-to-image](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
 (Vulkan) and once at 512×512 on CPU.
+[ControlNet](../guides/image-generation-advanced#controlnet) supports SD 1.x
+on macOS CPU, and SDXL Base with one six-type Union and an explicit control
+type on macOS arm64 Metal or CPU.
 Per-platform requirements, validated
-models, memory figures and the bounded recipes for tiling, editing, ControlNet,
+models, memory figures and the bounded recipes for tiling, editing,
 LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
 placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
