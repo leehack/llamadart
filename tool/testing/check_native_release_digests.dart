@@ -75,8 +75,9 @@ void verifyAndroidProbeArchive(
       final name = entry.name.split('/').last;
       if (!entry.isFile ||
           entry.isSymbolicLink ||
-          !RegExp(r'^lib[A-Za-z0-9_.+-]+\.so$').hasMatch(name))
+          !RegExp(r'^lib[A-Za-z0-9_.+-]+\.so$').hasMatch(name)) {
         continue;
+      }
       if (files.containsKey(name)) {
         throw FormatException('Duplicate Android library $name.');
       }
