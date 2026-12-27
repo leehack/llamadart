@@ -64,6 +64,11 @@ in-file MTP requires an MTP head and `ModelParams(loadMtp: true)`.
 Other external-draft strategies throw `LlamaArgumentException` at generation
 start if `draftModel` is missing.
 
+For an RGB upscaling example, see the
+[image upscaling guide](https://llamadart.leehack.com/docs/guides/image-upscaling).
+Pass an ESRGAN weights file or, on macOS arm64 with the bundled runtime, a
+PixelShuffle MoSR weights file to the same example.
+
 ## Inspect Android LiteRT-LM NPU placement
 
 When a native Android app loads a `.litertlm` model with

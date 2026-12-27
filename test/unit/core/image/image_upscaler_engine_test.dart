@@ -239,7 +239,13 @@ void main() {
             model,
             params: ImageUpscalerParams(device: device),
           ),
-          throwsA(unsupported),
+          throwsA(
+            unsupported.having(
+              (e) => e.message,
+              'message',
+              allOf(contains('MoSR'), contains(target)),
+            ),
+          ),
         );
       }
       expect(driver.resolves, 0);
@@ -371,16 +377,62 @@ void main() {
     },
   );
 
-  for (final target in ['macos-arm64', 'linux-x64', 'windows-x64']) {
-    test('$target closes the session when it detects MoSR', () async {
-      driver.target = target;
+  for (final (device, backend) in [
+    (ComputeDevice.cpu, 'cpu'),
+    (ComputeDevice.gpu, 'MTL0'),
+  ]) {
+    test('macOS arm64 runs PixelShuffle MoSR on $backend', () async {
       driver.session.info = (architecture: 'mosr', scale: 4);
-      await expectLater(
-        ImageUpscalerEngine.load(model),
-        throwsA(
-          unsupported.having((e) => e.message, 'message', contains('mosr')),
-        ),
+      final engine = await ImageUpscalerEngine.load(
+        model,
+        params: ImageUpscalerParams(device: device),
       );
+      addTearDown(engine.dispose);
+      final caps = await engine.capabilities;
+      expect(caps.architecture, 'mosr');
+      expect(caps.scale, 4);
+      expect(caps.backendName, backend);
+      final task = engine.startUpscale(_request(4, 4));
+      driver.session.complete();
+      expect((await task.result).scale, 4);
+    });
+  }
+
+  for (final target in ['linux-x64', 'windows-x64']) {
+    for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
+      test('$target refuses MoSR on ${device.name} at load', () async {
+        driver
+          ..target = target
+          ..devices = ['CPU', 'Vulkan0'];
+        driver.session.info = (architecture: 'mosr', scale: 4);
+        await expectLater(
+          ImageUpscalerEngine.load(
+            model,
+            params: ImageUpscalerParams(device: device),
+          ),
+          throwsA(
+            unsupported.having(
+              (e) => e.message,
+              'message',
+              allOf(contains('MoSR'), contains(target)),
+            ),
+          ),
+        );
+        expect(driver.session.runs, 0);
+        expect(driver.session.disposals, 1);
+      });
+    }
+  }
+
+  for (final (family, scale) in [
+    ('mosr', 0),
+    ('mosr-gps', 4),
+    ('mosr-dys', 4),
+  ]) {
+    test('macOS arm64 refuses $family with scale $scale at load', () async {
+      driver.session.info = (architecture: family, scale: scale);
+      await expectLater(ImageUpscalerEngine.load(model), throwsA(unsupported));
+      expect(driver.session.runs, 0);
       expect(driver.session.disposals, 1);
     });
   }

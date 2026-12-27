@@ -167,12 +167,11 @@ const _generationUnsupported = _ordinaryGenerationBusy + 1;
 const _rejectSamplingOption = _generationUnsupported + 1;
 const _rejectSigmasOption = _rejectSamplingOption + 1;
 const _missingSigmaSetter = _rejectSigmasOption + 1;
-const _upscaleStarted = _missingSigmaSetter + 1;
-const _upscaleFamily = _upscaleStarted + 1;
+const _upscaleFamily = _missingSigmaSetter + 1;
 const _upscaleScale = _upscaleFamily + 1;
 const _upscaleIgnoresCancel = _upscaleScale + 1;
-const _upscaleWrongResultWidth = _upscaleIgnoresCancel + 1;
-const _stateBytes = _upscaleWrongResultWidth + 1;
+const _upscaleWrongResultAxis = _upscaleIgnoresCancel + 1;
+const _stateBytes = _upscaleWrongResultAxis + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -208,6 +207,7 @@ final class FakeStableDiffusionRuntime {
     _state.cast<Int32>()[_logHistory ~/ 4] = logHistory;
     _state.cast<Int32>()[_gpuCount ~/ 4] = -2;
     _state.cast<Int32>()[_generationErrorLength ~/ 4] = -1;
+    _state[_upscaleScale] = 4;
     final version = 'SD 2.x'.codeUnits;
     for (var i = 0; i < version.length; i++) {
       _state[_modelVersion + i] = version[i];
@@ -571,7 +571,7 @@ final class FakeStableDiffusionRuntime {
   set freeDelay(Duration delay) =>
       _state.cast<Int32>()[_freeDelay ~/ 4] = delay.inMilliseconds;
 
-  /// Changes the model metadata when an upscale runs.
+  /// Sets the model metadata returned at load and after an upscale.
   void upscaleModel({required int scale, bool mosr = false}) {
     _state[_upscaleFamily] = mosr ? 1 : 0;
     _state[_upscaleScale] = scale;
@@ -581,9 +581,9 @@ final class FakeStableDiffusionRuntime {
   set upscaleIgnoresCancel(bool value) =>
       _state[_upscaleIgnoresCancel] = value ? 1 : 0;
 
-  /// Reports the wrong result width without changing its buffer.
-  set upscaleWrongResultWidth(bool value) =>
-      _state[_upscaleWrongResultWidth] = value ? 1 : 0;
+  /// Reports the wrong size of one result axis without changing its buffer.
+  set upscaleWrongResultAxis(int axis) =>
+      _state[_upscaleWrongResultAxis] = axis + 1;
 
   /// Completes once the worker has started a cancellable upscale.
   Future<void> waitForUpscale() => _next('upscaling');
@@ -967,14 +967,10 @@ final class _FakeCalls {
         },
         info: (handle, out) {
           final scale = _state[_upscaleScale];
-          final family = _state[_upscaleStarted] == 0
-              ? 'esrgan'
-              : _state[_upscaleFamily] != 0
-              ? 'mosr'
-              : 'esrgan';
+          final family = _state[_upscaleFamily] != 0 ? 'mosr' : 'esrgan';
           out.ref
             ..id = 51
-            ..scale = _state[_upscaleStarted] == 0 ? 4 : scale;
+            ..scale = scale;
           for (final (index, code) in family.codeUnits.indexed) {
             out.ref.architecture[index] = code;
           }
@@ -1143,7 +1139,7 @@ final class _FakeCalls {
       },
       tensorDim: (tensor, axis) =>
           _tensors[tensor.address]!.shape[axis] +
-          (axis == 1 ? _state[_upscaleWrongResultWidth] : 0),
+          (_state[_upscaleWrongResultAxis] == axis + 1 ? 1 : 0),
       tensorData: (tensor) => _tensors[tensor.address]!.data.cast(),
       tensorByteSize: (tensor) =>
           _tensors[tensor.address]!.size - _state[_badResultSize],
@@ -1197,7 +1193,6 @@ final class _FakeCalls {
     Pointer<Pointer<sd.sd_result_t>> out,
   ) {
     _record('sd_dart_upscale_v1$_held');
-    _state[_upscaleStarted] = 1;
     _state[_cancelled] = 0;
     _log.send(('signal', 'upscaling'));
     _waitWhile(() => _state[_holdStart] != 0);

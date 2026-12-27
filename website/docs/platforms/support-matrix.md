@@ -288,11 +288,13 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
-[Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
-and CPU and Vulkan on Windows x64 (80) and Linux x64 (96). It requires `stable-diffusion-native`
-v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
-arm64, macOS x64 and other accelerator backends are unavailable.
+[Image upscaling (Preview)](../guides/image-upscaling) supports ESRGAN on
+macOS arm64 CPU and Metal (128-pixel maximum tile) and on Windows x64
+(80) and Linux x64 (96) CPU and Vulkan. ESRGAN requires stable-diffusion-native
+v0.5.0-2 or later with the five upscaler exports. PixelShuffle MoSR is available
+on macOS arm64 CPU and Metal (128-pixel maximum tile) with stable-diffusion-native
+v0.5.0-5 or later. Web, mobile, Linux arm64, macOS x64 and other accelerators
+are unavailable.
 
 ## Features by runtime
 
@@ -338,7 +340,7 @@ arm64, macOS x64 and other accelerator backends are unavailable.
 | `ignoreEos` | Yes. From llamadart-native `v1.1.1-1`, drafts stop before end-of-generation tokens. A non-empty grammar, including tool-call and `responseFormat` grammars, throws `LlamaUnsupportedException` | Bridge assets v0.1.97+ with the `ignoreEos` loaded-core flag, in direct and worker mode. A missing flag or non-empty grammar throws `LlamaUnsupportedException`. | No: rejects `true` | No: rejects `true` |
 | Repetition `penalty` | Yes, finite from 0.001 to 100 | Yes | A value other than the default, at least `1.0`, without speculative decoding; counts only tokens of the current send | No: rejects a value other than the default |
 | Speculative decoding | Draft model, MTP, n-gram and DSpark strategies; external drafts require `draftModel`, in-file MTP requires an MTP head and `loadMtp`; `draftMicroBatchSize` sizes the draft context; recurrent/hybrid models reject nonzero rollback capacity | Same, with bridge assets whose `getCompletionCapabilities()` reports the strategy ([llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153)); drafts can use URLs or a caller-held GGUF, n-gram cache paths are URLs, MTP uses the model's own layers, and `draftMicroBatchSize` is rejected; otherwise rejected | Runtime default or MTP, for bundles with a speculative drafter; `capabilities` reports the bundle's declaration | Runtime default or MTP on WebGPU with `@litert-lm/core` 0.20.0+, `loadMtp` and a passing drafter probe |
-| MoE expert placement and cache | `cpuMoeLayers` keeps experts in host memory; `moeCacheBytes` caches them on Metal and CUDA GPUs (qualified on Metal with OLMoE; CUDA has no hardware evidence); only `moeCacheBytes` throws `LlamaUnsupportedException` on Vulkan, other backends and tensor split, while `cpuMoeLayers` alone runs there | No | No | No |
+| MoE expert placement and cache | `cpuMoeLayers` keeps experts in host memory; `moeCacheBytes` caches them on Metal and CUDA GPUs (qualified on Metal with OLMoE; on Windows CUDA it can spill into shared GPU memory and slow generation, [#3415](https://github.com/leehack/llamadart/issues/3415)); only `moeCacheBytes` throws `LlamaUnsupportedException` on Vulkan, other backends and tensor split, while `cpuMoeLayers` alone runs there | No | No | No |
 | GPU memory fit | Opt-in; Linux and Windows GPU loads, with `llamadart-native` v1.0.0 or later (`llama_dart_fit_params`); when no layer fits, `ComputeDevice.auto` loads on the CPU with no GPU devices; macOS, iOS and Android report it skipped (shared memory); a fit that fails, or `ComputeDevice.gpu` with no layer that fits, throws `LlamaGpuMemoryFitException`. Validated on an NVIDIA L4 on Linux over Vulkan and CUDA (Ministral 8B Q5_K_M, 32k context, about 5.4 GiB free: 14 of 34 layers fit, then load and decode; without the fit the same load fails with an error) and on Windows over Vulkan (`llamadart-native` v1.0.0-1 or later) and CUDA (`llamadart-native` v1.0.0-2 or later; counts other processes' VRAM, and refuses TCC or `GGML_CUDA_DEVICES` virtual devices where system-wide free memory cannot be read with `LlamaGpuMemoryFitException`); multi-GPU has no hardware evidence | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` |
 | Remote RPC offload (`GpuBackend.rpc`, experimental) | Caller-built, version-matched ggml module and pre-registered worker devices. Tested on macOS arm64 and Linux arm64 with same-machine CPU workers, and by a user on Android with one Metal worker ([Pixel 6 report](https://github.com/leehack/llamadart/issues/3310#issuecomment-8006369316)). Windows, iOS and other GPU workers are untested. See [setup and failure modes](../guides/backend-selection#experimental-remote-rpc-offload). | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` | No, `LlamaUnsupportedException` |
 | Model load from a caller-owned file descriptor (`setModelFromFileDescriptor`) | Single-file GGUF on macOS, iOS, Android and Linux with `llamadart-native` v1.1.0-1 or later (`llama_dart_model_load_from_fd`); covered by tests with a generated model, not yet run against a Storage Access Framework provider or an iOS security scope. Windows, a runtime without the descriptor loader and `gpuMemoryFit` throw `LlamaUnsupportedException`; split GGUFs and a GGUF at an offset throw `LlamaModelException`; the Qwen3.5-0.8B Android CPU-projector workaround reads the GGUF `general.name`, `general.basename` and `general.size_label` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` |
@@ -459,7 +461,7 @@ across both automatic-selection lifetimes.
 | Runtime | Pinned release |
 | --- | --- |
 | llama.cpp native | `leehack/llamadart-native@v1.2.0-3` |
-| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-3` |
+| LiteRT-LM native | `leehack/litert-lm-native@v0.21.0-4` |
 | stable-diffusion.cpp native (opt-in, Preview) | `leehack/stable-diffusion-native@v0.5.0-5`, for [image generation](../guides/image-generation) and [upscaling](../guides/image-upscaling); see [Opt-in stable_diffusion runtime](./native-build-hooks#opt-in-stable_diffusion-runtime-experimental). Flutter iOS/macOS apps link its XCFramework through `llamadart_stable_diffusion_flutter`. Precompiled Metal shaders speed up the first image-model load in each app launch on macOS 14+ and iOS 17+. |
 | WebGPU bridge assets | `leehack/llama-web-bridge-assets`; see [Pinned bridge assets](./webgpu-bridge#pinned-bridge-assets) |
 
@@ -471,7 +473,7 @@ SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per dev
 
 The native-assets hook currently pins `llamadart-native` tag
 `v1.2.0-3` and
-`litert-lm-native` tag `v0.21.0-3` (`lib/src/hook/native_release_pins.dart`).
+`litert-lm-native` tag `v0.21.0-4` (`lib/src/hook/native_release_pins.dart`).
 The Windows llama.cpp bundles select the newest Visual C++ runtime per
 architecture. Use the matching Apple llama.cpp companion to link the `v1.2.0-3`
 XCFramework.
@@ -479,11 +481,11 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-published native v0.21.0-3 (owner `568cac5b` / upstream `a38b9962`) with C API 1.2.0.
-The v0.21.0-3 bundles omit the removed Gemma FST provider and export tool-call
-constraint probe ABI 1. Android arm64
-and x64 are built for API 28. The pinned runtime loads and runs the
-full Qwen3-0.6B CPU chat profile on an Android 10 (API 29) arm64 emulator.
+published native v0.21.0-4 (owner `7e4a1168` / upstream `a38b9962`) with C API 1.2.0.
+The v0.21.0-4 bundles omit the removed Gemma FST provider and export tool-call
+constraint probe ABI 1. Android arm64 and x64 are built for API 28.
+The v0.21.0-2 rebuild passed the full Qwen3-0.6B CPU chat profile on an
+Android 10 (API 29) arm64 emulator.
 [Android 10 verification](https://github.com/leehack/llamadart/issues/2874#issuecomment-7881490477).
 On Pixel 9 Pro (Mali-G715), the exact Qwen3.5 0.8B int8 LiteRT-LM artifact
 throws `LlamaUnsupportedException` on first use with `ComputeDevice.gpu`.

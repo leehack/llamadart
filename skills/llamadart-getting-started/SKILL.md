@@ -24,11 +24,11 @@ interface does not establish backend/model support; read `await engine.capabilit
 
 ## Guidelines
 
-- Use the pinned native LiteRT-LM v0.21.0-3 runtime. Direct calls, service
+- Use the pinned native LiteRT-LM v0.21.0-4 runtime. Direct calls, service
   probes and speech share ABI-aware discovery. Public selection admits legacy
   runtimes and C API 1.0.x, 1.1.x and 1.2.x. Unknown versions are refused before
-  engine calls. The pin is published native v0.21.0-3
-  (owner `568cac5b` / upstream `a38b9962`) and reports C API 1.2.0. The selected
+  engine calls. The pin is published native v0.21.0-4
+  (owner `7e4a1168` / upstream `a38b9962`) and reports C API 1.2.0. The selected
   loader requires macOS 14+ even for legacy libraries and custom paths. Web uses
   `@litert-lm/core@0.21.0`. On Pixel 9 Pro (Mali-G715), the exact Qwen3.5
   0.8B int8 artifact throws `LlamaUnsupportedException` on first use with
@@ -447,8 +447,8 @@ Keep a Mixture-of-Experts GGUF's experts in host memory and cache the recently
 used ones on a CUDA or Metal GPU (native llama.cpp only). A budget on Vulkan,
 other backends or tensor split throws `LlamaUnsupportedException`, as do both
 fields on the Web and LiteRT-LM; `cpuMoeLayers` alone runs on any backend.
-Validated on Metal only, where the cache only adds copies; CUDA has no
-hardware evidence yet:
+On Metal the cache only adds copies. On Windows CUDA a budget larger than the
+free dedicated memory can spill into shared memory and slow generation:
 
 ```dart
 import 'package:llamadart/llamadart.dart';

@@ -462,8 +462,8 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables C API 1.0.x, 1.1.x and 1.2.x dispatch.
-The hook and Apple companion source pin published native v0.21.0-3
-(owner `568cac5b` / upstream `a38b9962`). It reports C API 1.2.0, preserves
+The hook and Apple companion source pin published native v0.21.0-4
+(owner `7e4a1168` / upstream `a38b9962`). It reports C API 1.2.0, preserves
 the status/out-parameter signatures used by Dart and links LiteRT and the GPU
 accelerators into the runtime. Windows uses
 `webgpu_dawn.dll`. The runtime includes the optional turn-progress ABI 1 exports for
@@ -499,6 +499,8 @@ The `v0.21.0-3` rebuild adds the owner tool-call constraint probe ABI 1
 (`litert_lm_native_tool_constraint_probe_abi_version` and
 `litert_lm_native_probe_tool_call_constraint`).
 [Owner qualification](https://github.com/leehack/litert-lm-native/blob/5299064b/docs/v0210_qualification.md).
+The `v0.21.0-4` rebuild limits Android and Linux dynamic exports to the
+LiteRT-LM C API and bridge functions. [Owner change](https://github.com/leehack/litert-lm-native/pull/189).
 
 The source-only `v0.20.2` release has 17 assets and declares
 `officialUpstreamAssets: false`. Upstream `5a1cfa11` retires the Windows
@@ -566,7 +568,7 @@ blocks unload and dispose. On Linux ext4, releasing a freshly written CPU
 XNNPACK weight cache flushes it to disk, about 4 s for Qwen3 0.6B's 600 MB
 cache on CI disks ([#1814](https://github.com/leehack/llamadart/issues/1814)).
 
-Public ABI-aware selection and the v0.21.0-3 source pin are enabled. Remaining
+Public ABI-aware selection and the v0.21.0-4 source pin are enabled. Remaining
 consumer, feature and platform gates are recorded in
 `doc/litert_lm_v1_adoption.md`. This transport contract alone does not qualify a
 model or device. The owner proxy's
