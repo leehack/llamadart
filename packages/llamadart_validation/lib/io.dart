@@ -1,8 +1,8 @@
 /// Native filesystem adapters; never imported by the shared/browser suite.
 library;
 
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import 'llamadart_validation.dart';
+
+export 'src/speech_pack_runner.dart';
 
 const _downloadRetryDelays = [
   Duration(seconds: 2),
@@ -149,18 +151,69 @@ Future<({String path, Map<String, dynamic> evidence})> _prepareArtifact(
   List<Duration> retryDelays = _downloadRetryDelays,
   Future<void> Function(Map<String, dynamic>)? onProgress,
 }) async {
+  return prepareLockedArtifact(
+    lock,
+    cache,
+    artifact: artifact,
+    profileId: profile.id,
+    suppliedPath: suppliedPath,
+    timeout: timeout,
+    client: client,
+    retryDelays: retryDelays,
+    onProgress: onProgress,
+  );
+}
+
+/// Verifies a file against its size and SHA-256 lock before reuse or load.
+/// A supplied file is never replaced by a cache hit or download.
+Future<({String path, Map<String, dynamic> evidence})> prepareLockedArtifact(
+  Map<String, Object?> lock,
+  Directory cache, {
+  required String artifact,
+  required String profileId,
+  String? suppliedPath,
+  String? suppliedSource,
+  Duration timeout = const Duration(minutes: 5),
+  http.Client? client,
+  List<Duration> retryDelays = _downloadRetryDelays,
+  Future<void> Function(Map<String, dynamic>)? onProgress,
+}) async {
+  final filename = lock['filename'];
+  final hash = lock['sha256'];
+  final size = lock['bytes'];
+  if (filename is! String ||
+      filename == '.' ||
+      filename == '..' ||
+      !RegExp(r'^[a-zA-Z0-9_.-]+$').hasMatch(filename) ||
+      hash is! String ||
+      !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
+      size is! int ||
+      size <= 0) {
+    throw const FormatException('Invalid artifact filename, SHA-256 or size');
+  }
+  if (suppliedSource != null) {
+    if (suppliedPath == null) {
+      throw ArgumentError('Artifact source requires a supplied path');
+    }
+    if (await FileSystemEntity.type(suppliedPath, followLinks: false) !=
+            FileSystemEntityType.file ||
+        suppliedSource == 'ios_staged' &&
+            p.basename(suppliedPath) != filename) {
+      throw const FileSystemException(
+        'Staged artifact file is missing or invalid',
+      );
+    }
+  }
   final label = artifact.replaceAll('_', ' ');
-  final hash = lock['sha256'] as String;
-  final size = lock['bytes'] as int;
   final started = Stopwatch()..start();
   final target = suppliedPath == null
-      ? File(p.join(cache.path, hash, lock['filename'] as String))
+      ? File(p.join(cache.path, hash, filename))
       : File(suppliedPath);
   var hit = target.existsSync();
   Future<void> progress(String stage, int bytes, String state) async {
     await onProgress?.call({
       'type': 'preparation_progress',
-      'profile_id': profile.id,
+      'profile_id': profileId,
       if (artifact != 'model') 'artifact': artifact,
       'model_sha256': hash,
       'stage': stage,
@@ -211,6 +264,19 @@ Future<({String path, Map<String, dynamic> evidence})> _prepareArtifact(
     if (suppliedPath != null) {
       throw FileSystemException('Supplied $label is missing');
     }
+    final url = Uri.tryParse(lock['url'] as String? ?? '');
+    final revision = lock['revision'];
+    if (url == null ||
+        url.scheme != 'https' ||
+        url.host.isEmpty ||
+        url.userInfo.isNotEmpty ||
+        url.hasQuery ||
+        url.hasFragment ||
+        revision is! String ||
+        !RegExp(r'^[0-9a-f]{40}$').hasMatch(revision) ||
+        !url.path.contains('/$revision/')) {
+      throw const FormatException('Use a public, immutable HTTPS artifact URL');
+    }
     await target.parent.create(recursive: true);
     final temporary = File(
       '${target.path}.${DateTime.now().microsecondsSinceEpoch}.part',
@@ -231,7 +297,7 @@ Future<({String path, Map<String, dynamic> evidence})> _prepareArtifact(
       while (true) {
         try {
           final resumeFrom = receivedBytes;
-          final request = http.Request('GET', Uri.parse(lock['url'] as String));
+          final request = http.Request('GET', url);
           if (resumeFrom > 0) request.headers['Range'] = 'bytes=$resumeFrom-';
           final response = await transport.send(request);
           final resumed =
@@ -314,6 +380,10 @@ Future<({String path, Map<String, dynamic> evidence})> _prepareArtifact(
       'sha256': hash,
       'bytes': size,
       'verified': true,
+      if (suppliedSource != null) ...{
+        'source': suppliedSource,
+        'filename': filename,
+      },
       'cache_hit': hit,
       'download_timeout_ms': timeout.inMilliseconds,
       'download_ms': downloadMs,

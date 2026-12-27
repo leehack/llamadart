@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "speech-tts-metal",
+  "runtime": "speech",
+  "pack": "tts",
+  "backend": "metal"
+}

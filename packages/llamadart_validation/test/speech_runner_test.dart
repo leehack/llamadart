@@ -12,8 +12,11 @@ import 'package:llamadart/src/core/speech/speech_engine_lease.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
 import 'package:llamadart_validation/src/process_memory.dart';
 import 'package:llamadart_validation/src/speech_edge_fixtures.dart';
+import 'package:llamadart_validation/src/speech_report_schema.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:test/test.dart';
+
+import 'support/speech_report_fields.dart';
 
 class FakeSpeech implements SpeechValidationAdapter {
   final calls = <String>[];
@@ -2426,7 +2429,9 @@ void main() {
     final adapter = edgeAdapter(deltas: deltas, failure: failure);
     await adapter.load();
     try {
-      return await adapter.executeEdge(fixture);
+      final row = await adapter.executeEdge(fixture);
+      expectSpeechReportFields(row, speechEdgeFields);
+      return row;
     } finally {
       await adapter.dispose();
     }
@@ -2524,9 +2529,15 @@ void main() {
     );
     await adapter.load();
     final generated = await adapter.execute();
+    expectSpeechReportFields(
+      generated,
+      speechGenerationFields('stt'),
+      exact: true,
+    );
     expect(generated['predicate_passed'], isTrue);
     final reference = generated['elapsed_ms']! as double;
     final cancelled = await adapter.execute(cancel: true);
+    expectSpeechReportFields(cancelled, speechCheckFields['cancel']!);
     await adapter.dispose();
     expect(cancelled['cancelled'], isTrue);
     expect(cancelled['cancel_in_flight'], isTrue);
@@ -2548,8 +2559,14 @@ void main() {
         );
         await adapter.load();
         final reference = await adapter.execute();
+        expectSpeechReportFields(
+          reference,
+          speechGenerationFields('tts'),
+          exact: true,
+        );
         expect(reference.containsKey('progress_events_before_cancel'), isFalse);
         final cancelled = await adapter.execute(cancel: true);
+        expectSpeechReportFields(cancelled, speechCheckFields['cancel']!);
         await adapter.dispose();
         return cancelled;
       });
@@ -2609,6 +2626,17 @@ void main() {
     expect(cancel['reference_generation_ms'], 3000);
     expect(cancel['cancel_after_ms'], 1500);
     expect(cancel['stale_reference_generation_ms'], [9000]);
+    for (var cycle = 1; cycle <= speechCleanupCycles; cycle++) {
+      final previous = row(
+        cycle == 1 ? 'reload' : 'cleanup_cycle_${cycle - 1}',
+      );
+      final cleanup = row('cleanup_cycle_$cycle');
+      expect(cleanup['reference_generation_ms'], previous['elapsed_ms']);
+      expectSpeechReportFields(
+        cleanup,
+        'id status ${speechGenerationFields('tts')} $speechCleanupFields',
+      );
+    }
     final bound = row('cancel_latency_bound');
     expect(bound['status'], 'PASS', reason: '${bound['message']}');
     expect(
@@ -3679,6 +3707,16 @@ void main() {
       expect(engine.requestedFrames, isEmpty);
       await adapter.execute();
       final unloaded = await adapter.executeTeardown(dispose: false);
+      expect(unloaded['teardown'], 'unload');
+      expectSpeechReportFields(
+        unloaded,
+        speechCheckFields['unload_during_synthesis']!,
+      );
+      expectSpeechReportFields(
+        unloaded['after_teardown']! as Map,
+        speechGenerationFields('tts'),
+        exact: true,
+      );
       expect(engine.teardowns, ['unload']);
       expect(unloaded['in_flight'], isTrue);
       expect(unloaded['frames_before_teardown'], 1);
@@ -3696,6 +3734,16 @@ void main() {
       expect(engine.loaded.where((path) => path == 'model.gguf'), hasLength(2));
 
       final disposed = await adapter.executeTeardown(dispose: true);
+      expect(disposed['teardown'], 'dispose');
+      expectSpeechReportFields(
+        disposed,
+        speechCheckFields['dispose_during_synthesis']!,
+      );
+      expectSpeechReportFields(
+        disposed['after_teardown']! as Map,
+        speechGenerationFields('tts'),
+        exact: true,
+      );
       expect(engine.teardowns, ['unload', 'dispose']);
       expect(engine.disposals, 1);
       expect(disposed['completion_state'], 'cancelled');
@@ -3706,6 +3754,7 @@ void main() {
 
       final runsBefore = engine.requestedFrames.length;
       final decode = await adapter.executeDecodeCancel();
+      expectSpeechReportFields(decode, speechCheckFields['decode_cancel']!);
       expect(engine.requestedFrames.sublist(runsBefore), List.filled(13, 12));
       expect(engine.cancelledRuns.sublist(runsBefore), [
         ...List.filled(speechDecodeCancelOverheadRuns, true),
@@ -3940,6 +3989,15 @@ void main() {
       byTokens['partial_transcript'],
       referenceWords(1).take(limit).join(' '),
     );
+    expectSpeechReportFields(
+      byTokens,
+      speechCheckFields['max_output_tokens_truncation']!,
+    );
+    expectSpeechReportFields(
+      byTokens['after_truncation']! as Map,
+      speechGenerationFields('stt'),
+      exact: true,
+    );
     expect((byTokens['after_truncation'] as Map)['wer'], 0);
 
     final byContext = await adapter.executeTranscriptLimit(
@@ -3952,6 +4010,15 @@ void main() {
     expect(byContext['reference_repeats'], long.referenceRepeats);
     expect(engine.audioParts[engine.audioParts.length - 2].bytes, long.bytes);
     expect(byContext['truncated_limit'], 'contextSize');
+    expectSpeechReportFields(
+      byContext,
+      speechCheckFields['context_size_truncation']!,
+    );
+    expectSpeechReportFields(
+      byContext['after_truncation']! as Map,
+      speechGenerationFields('stt'),
+      exact: true,
+    );
     expect((byContext['after_truncation'] as Map)['wer'], 0);
     await adapter.dispose();
     await expectLater(

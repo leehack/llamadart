@@ -100,6 +100,118 @@ void main() {
     },
   );
 
+  test(
+    'prepares locked tflite and tokenizer files without a chat profile',
+    () async {
+      for (final (role, filename) in [
+        ('model', 'speech.tflite'),
+        ('tokenizer', 'tokenizer.json'),
+      ]) {
+        final lock = {...profile.model, 'filename': filename};
+        final supplied = File(p.join(cache.path, filename));
+        final forbiddenNetwork = MockClient(
+          (_) async => throw StateError('A supplied file must never download'),
+        );
+        addTearDown(forbiddenNetwork.close);
+        Future<({String path, Map<String, dynamic> evidence})> prepare() =>
+            prepareLockedArtifact(
+              lock,
+              cache,
+              artifact: role,
+              profileId: 'speech-litert-asr-cpu',
+              suppliedPath: supplied.path,
+              suppliedSource: 'ios_staged',
+              client: forbiddenNetwork,
+            );
+
+        await expectLater(prepare(), throwsA(isA<FileSystemException>()));
+        await supplied.writeAsBytes(bytes);
+        final result = await prepare();
+        expect(result.path, supplied.absolute.path);
+        expect(result.evidence, containsPair('source', 'ios_staged'));
+        expect(result.evidence, containsPair('download_ms', 0));
+        expect(result.evidence, containsPair('filename', filename));
+        await supplied.writeAsBytes([...bytes.take(bytes.length - 1), 1]);
+        await expectLater(prepare(), throwsFormatException);
+      }
+    },
+  );
+
+  test(
+    'downloads locked tokenizer under its locked name and byte cap',
+    () async {
+      final lock = {...profile.model, 'filename': 'tokenizer.json'};
+      final result = await prepareLockedArtifact(
+        lock,
+        cache,
+        artifact: 'tokenizer',
+        profileId: 'speech-litert-asr-cpu',
+        client: MockClient((request) async {
+          expect(request.url, Uri.parse(lock['url'] as String));
+          return http.Response.bytes(bytes, 200);
+        }),
+      );
+      expect(p.basename(result.path), 'tokenizer.json');
+      expect(File(result.path).readAsBytesSync(), bytes);
+      expect(result.evidence, containsPair('verified', true));
+    },
+  );
+
+  test(
+    'refuses a non-HTTPS raw artifact URL before opening transport',
+    () async {
+      final lock = {
+        ...profile.model,
+        'url': (profile.model['url'] as String).replaceFirst('https:', 'http:'),
+      };
+      await expectLater(
+        prepareLockedArtifact(
+          lock,
+          cache,
+          artifact: 'model',
+          profileId: 'speech-stt-cpu',
+          client: MockClient(
+            (_) async => throw StateError('HTTP transport used'),
+          ),
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('staged artifacts require real files and the locked iOS name', () async {
+    final file = await File(
+      p.join(cache.path, 'wrong.gguf'),
+    ).writeAsBytes(bytes);
+    await expectLater(
+      prepareLockedArtifact(
+        profile.model,
+        cache,
+        artifact: 'model',
+        profileId: 'speech-stt-cpu',
+        suppliedPath: file.path,
+        suppliedSource: 'ios_staged',
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    if (!Platform.isWindows) {
+      final link = await Link(
+        p.join(cache.path, profile.filename),
+      ).create(file.path);
+      await expectLater(
+        prepareLockedArtifact(
+          profile.model,
+          cache,
+          artifact: 'model',
+          profileId: 'speech-stt-cpu',
+          suppliedPath: link.path,
+          suppliedSource: 'ios_staged',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+    }
+  });
+
   test('verified cache hit never downloads again', () async {
     var calls = 0;
     final first = await prepareModel(

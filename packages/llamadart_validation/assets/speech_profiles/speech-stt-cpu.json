@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "speech-stt-cpu",
+  "runtime": "speech",
+  "pack": "stt",
+  "backend": "cpu"
+}

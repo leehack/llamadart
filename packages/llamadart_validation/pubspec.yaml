@@ -23,6 +23,11 @@ flutter:
     - assets/fixtures/s24/chat-litert-gpu-legacy.json
     - assets/decision/
     - assets/embeddings/v1/
+    - assets/speech/jfk.wav
+    - assets/speech/stt.json
+    - assets/speech/tts.json
+    - assets/speech/litert-asr.json
+    - assets/speech_profiles/
 hooks:
   user_defines:
     llamadart:

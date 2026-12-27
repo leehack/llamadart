@@ -4,10 +4,12 @@ import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_validation/llamadart_validation.dart';
+import 'package:llamadart_validation/src/speech_report_schema.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:test/test.dart';
 
 import 'speech_runner_test.dart' show FakeSpeech, FakeSpeechEngine;
+import 'support/speech_report_fields.dart';
 
 Map<String, Object?> copy(Map<String, Object?> value) =>
     jsonDecode(jsonEncode(value)) as Map<String, Object?>;
@@ -1022,6 +1024,10 @@ void main() {
         await expectLater(adapter.executeCapabilities(), throwsStateError);
         await adapter.load();
         final recorded = await adapter.executeCapabilities();
+        expectSpeechReportFields(
+          recorded,
+          speechCheckFields[speechCapabilityCaseForPack[pack]]!,
+        );
         expect(recorded['engine_backend_name'], 'cpu');
         final snapshots = recorded['snapshots']! as Map;
         expect(snapshots.keys, ['unloaded', 'loaded', 'disposed']);
@@ -1097,6 +1103,10 @@ void main() {
       expect(adapter.capabilityBackend, 'cpu');
       await adapter.load();
       final recorded = await adapter.executeCapabilities();
+      expectSpeechReportFields(
+        recorded,
+        speechCheckFields['A01.stt_capabilities']!,
+      );
       expect(recorded.keys, ['snapshots']);
       expect(
         speechCapabilityProblems(

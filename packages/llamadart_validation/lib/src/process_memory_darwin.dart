@@ -2,8 +2,10 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
+import 'process_memory_sources.dart';
+
 /// Names the macOS and iOS footprint counter.
-const darwinFootprintSource = 'task_info(TASK_VM_INFO).phys_footprint';
+const darwinFootprintSource = darwinFootprintPrefix;
 
 // libmalloc reads this at launch. Otherwise its cached free blocks still
 // count toward phys_footprint.

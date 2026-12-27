@@ -181,6 +181,21 @@ abstract interface class SpeechCapabilityAdapter {
 }
 
 const _maxOutputTokens = 512;
+const speechTtsMaxFrames = 384;
+const _speechTtsText = 'Hello from llamadart. The answer is forty two.';
+const speechQualificationReason =
+    'Requires reference, platform/accelerator and perceptual evidence; see individual cases.';
+
+const speechGgufConfig = <String, Object?>{
+  'context_size': 4096,
+  'stt_max_tokens': _maxOutputTokens,
+  'tts_seed': 1,
+  'tts_max_frames': speechTtsMaxFrames,
+  'stt_truncation_context_size': speechTruncationContextSize,
+  'tts_decode_cancel_frame_cap': speechDecodeCancelFrameCap,
+  'tts_text': _speechTtsText,
+  'language': 'English',
+};
 
 /// Whole-file ASR adapters selected by the locked GGUF speech packs.
 const ggufSpeechTranscriptionAdapters = <String, SpeechToTextPromptAdapter>{
@@ -207,7 +222,8 @@ class PublicSpeechValidationAdapter
     this.audioSeconds,
     this.audioPath,
     this.reference,
-    this.text = 'Hello from llamadart. The answer is forty two.',
+    this.threads,
+    this.text = _speechTtsText,
     LlamaEngine Function()? createEngine,
     Stopwatch Function() newStopwatch = Stopwatch.new,
   }) : _createEngine = createEngine ?? (() => LlamaEngine(LlamaBackend())),
@@ -221,6 +237,7 @@ class PublicSpeechValidationAdapter
   final double? audioSeconds;
   final String? audioPath;
   final String? reference;
+  final int? threads;
   final String text;
   final Future<void> Function(Uint8List) saveAudio;
   final LlamaEngine Function() _createEngine;
@@ -262,7 +279,7 @@ class PublicSpeechValidationAdapter
 
   Future<void> _loadInto(LlamaEngine engine, {int contextSize = 4096}) async {
     await LlamaLogging.configure(level: LlamaLogLevel.info);
-    final threads = pack == 'stt' || pack == 'tts' ? 0 : 2;
+    final threadCount = threads ?? (pack == 'stt' || pack == 'tts' ? 0 : 2);
     await engine.setModel(
       LlamaModel(
         ModelSource.path(model),
@@ -272,8 +289,8 @@ class PublicSpeechValidationAdapter
         contextSize: contextSize,
         preferredBackend: backend,
         gpuLayers: backend == GpuBackend.cpu ? 0 : 99,
-        numberOfThreads: threads,
-        numberOfThreadsBatch: threads,
+        numberOfThreads: threadCount,
+        numberOfThreadsBatch: threadCount,
       ),
     );
     observedRuntime = {
@@ -684,15 +701,19 @@ class PublicSpeechValidationAdapter
     );
   }
 
-  TextToSpeechRequest _synthesisRequest({String? text, int maxFrames = 384}) =>
-      TextToSpeechRequest(
-        text: text ?? this.text,
-        language: 'English',
-        maxFrames: maxFrames,
-        seed: 1,
-      );
+  TextToSpeechRequest _synthesisRequest({
+    String? text,
+    int maxFrames = speechTtsMaxFrames,
+  }) => TextToSpeechRequest(
+    text: text ?? this.text,
+    language: 'English',
+    maxFrames: maxFrames,
+    seed: 1,
+  );
 
-  Future<TextToSpeechTask> _synthesize({int maxFrames = 384}) async {
+  Future<TextToSpeechTask> _synthesize({
+    int maxFrames = speechTtsMaxFrames,
+  }) async {
     if (pack != 'tts') {
       throw StateError('Synthesis interrupts require the TTS pack');
     }
@@ -1155,7 +1176,8 @@ Map<String, Object?> _teardownOutcome(Map<String, Object?> result) {
 bool _finiteNonNegative(Object? value) =>
     value is num && value.isFinite && value >= 0;
 
-Map<String, Object?> _decodeCancelOutcome(Map<String, Object?> result) {
+/// Recomputes the decode-cancellation predicate from the raw probe timings.
+Map<String, Object?> speechDecodeCancelOutcome(Map<String, Object?> result) {
   Map<String, Object?> notRun(
     String reason, [
     Map<String, Object?> derived = const {},
@@ -1702,9 +1724,18 @@ Future<Map<String, Object?>> runSpeechValidation(
           return {
             ...await adapter.execute(),
             'immediate_cancel_latency_ms': immediate['cancel_latency_ms'],
+            'immediate_cancel_after_ms': immediate['cancel_after_ms'],
+            'cancel_immediate': immediate['cancel_immediate'],
+            'immediate_cancelled': immediate['cancelled'],
+            'cancelled': cancelled['cancelled'],
             'cancel_latency_ms': cancelled['cancel_latency_ms'],
             'cancel_after_ms': cancelled['cancel_after_ms'],
             'cancel_in_flight': cancelled['cancel_in_flight'],
+            for (final field in [
+              'reference_generation_ms',
+              'stale_reference_generation_ms',
+            ])
+              if (cancelled.containsKey(field)) field: cancelled[field],
             ..._landingFields(cancelled),
           };
         });
@@ -1785,7 +1816,7 @@ Future<Map<String, Object?>> runSpeechValidation(
         await check(
           'decode_cancel',
           () async =>
-              _decodeCancelOutcome(await interrupts.executeDecodeCancel()),
+              speechDecodeCancelOutcome(await interrupts.executeDecodeCancel()),
         );
         await check(
           'interrupt_memory_bound',
@@ -1874,8 +1905,7 @@ Future<Map<String, Object?>> runSpeechValidation(
       },
     },
     'qualified': false,
-    'qualification_reason':
-        'Requires reference, platform/accelerator and perceptual evidence; see individual cases.',
+    'qualification_reason': speechQualificationReason,
     'checks': results,
   };
 }
