@@ -205,7 +205,7 @@ isolates is outside the Linux shutdown contract; it can abort the VM even
 without a loaded model. Linux GPU and BLAS drivers require their own workers
 to be stopped too.
 
-For Linux Vulkan image work, stable-diffusion-native v0.5.0-5 requests
+For Linux Vulkan image work, stable-diffusion-native v0.5.0-5 or later requests
 cancellation and waits up to 15 seconds by default for guarded GPU calls
 before the driver shuts down at C `exit()`. An exit during the first GPU
 driver discovery can still crash or hang (about 80 ms on the measured NVIDIA

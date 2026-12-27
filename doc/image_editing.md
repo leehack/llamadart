@@ -55,8 +55,9 @@ output RGB hashes, parity differences, wall times and peak RSS. Dart RSS is
 sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
 
-On Linux x64 pass `--backend cpu` or `--backend vulkan`; `auto` runs the CPU. Use the published v0.5.0-5 Linux x64
-Vulkan archive with the Vulkan loader installed. Verify the CLI library with
+On Linux x64 pass `--backend cpu` or `--backend vulkan`; `auto` runs the CPU.
+Use the published v0.5.0-6 Linux x64 Vulkan archive with the Vulkan loader
+installed. Verify the CLI library with
 `ldd` and compare the library's SHA-256 with the digest in the test's JSON.
 For a CPU-only build, set `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` in the example app and use the matching CPU
@@ -185,6 +186,6 @@ passed. Placing the VAE or text encoder on the CPU beside Vulkan was not
 measured, nor were AMD and Intel GPUs.
 
 With v0.5.0-4 the same edits matched `sd-cli`, but C `exit()` during sampling
-crashed inside the NVIDIA driver, so editing needs v0.5.0-5 here. An exit
-during the first driver discovery can still crash or hang. See
+crashed inside the NVIDIA driver, so editing needs v0.5.0-5 or later here.
+An exit during the first driver discovery can still crash or hang. See
 [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
