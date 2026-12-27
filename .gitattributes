@@ -8,6 +8,9 @@ test/fixtures/native/stable_diffusion_v0_4_0_manifest.json -text
 test/fixtures/native/stable_diffusion_v0_5_0_1_manifest.json -text
 test/fixtures/native/stable_diffusion_v0_5_0_5_manifest.json -text
 
+# The LiteRT-LM pin test does the same for its published manifests.
+test/fixtures/native/litert_lm_*_manifest.json -text
+
 # Flint captures must match their upstream hashes and browser fixture bytes.
 test/fixtures/flint/Flint.jinja -text
 test/fixtures/flint/render_upstream.json -text

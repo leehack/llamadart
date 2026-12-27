@@ -783,7 +783,9 @@ Map<String, dynamic> _npuProfile(String id) =>
   final data = legacy ? legacyNpuProfile(id) : _npuProfile(id);
   final target = data['npu_target'] as Map;
   final usesPlacement = !legacy;
-  final runtimeTag = usesPlacement ? archivedTag ?? '0.21.0-3' : '0.17.0-3';
+  final runtimeTag = usesPlacement
+      ? archivedTag ?? (target['kit_lock'] as Map)['runtime_tag'] as String
+      : '0.17.0-3';
   if (archivedTag != null) {
     (target['kit_lock'] as Map)['runtime_tag'] = archivedTag;
   }
