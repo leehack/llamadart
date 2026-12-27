@@ -207,7 +207,7 @@ dart run tool/testing/native_inference_benchmark.dart \
 
 Both native generation benchmarks accept `--cache-type-k <type>` and
 `--cache-type-v <type>`. Each defaults to `f16` and also accepts `q8_0` and
-`q4_0`. llama.cpp enables flash attention for quantized caches when the
+`q4_0`. llamadart enables flash attention for quantized caches when the
 setting is automatic. If you set `--flash-attention` in the speculative
 benchmark, use `auto` or `enabled` with a quantized cache.
 
