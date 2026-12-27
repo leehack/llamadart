@@ -39,6 +39,20 @@ const _systemDependencies = {
   'libmtmd.so',
 };
 
+const _mobileDependencies = {
+  'liblog.so',
+  'libandroid.so',
+  'libdl.so',
+  'libc.so',
+  'libm.so',
+  'libc++_shared.so',
+  'libcdsprpc.so',
+  'litertlm',
+  'clitertlm',
+  'llama',
+  'stable_diffusion',
+};
+
 final _dependencies = {
   ..._systemDependencies,
   for (final bundle in liteRtLmBundleSpecs)
@@ -110,7 +124,11 @@ NativeLoaderFailure classifyNativeLoaderFailure(
 
   String safeDependency(String value) {
     final basename = path.windows.basename(value).toLowerCase();
-    return _dependencies.contains(basename) ? basename : 'other';
+    return _dependencies.contains(basename) ||
+            ((os == 'android' || os == 'ios') &&
+                _mobileDependencies.contains(basename))
+        ? basename
+        : 'other';
   }
 
   String stripNames(String value) {
@@ -142,12 +160,14 @@ NativeLoaderFailure classifyNativeLoaderFailure(
     ).hasMatch(reason)) {
       return 'BINARY_INCOMPATIBLE';
     }
-    if (os == 'macos' &&
+    if ((os == 'macos' || os == 'ios') &&
         RegExp(
           r'^(?:missing code signature in\b|code signature .*?(?:invalid|not valid|different team ids)|library load disallowed by system policy|not valid for use in process)',
           caseSensitive: false,
         ).hasMatch(reason)) {
-      return 'MACOS_CODESIGN_OR_QUARANTINE';
+      return os == 'ios'
+          ? 'CODESIGN_OR_POLICY_BLOCKED'
+          : 'MACOS_CODESIGN_OR_QUARANTINE';
     }
     if (RegExp(
       r'^(?:permission denied|operation not permitted|failed to map segment from shared object)',
@@ -161,7 +181,33 @@ NativeLoaderFailure classifyNativeLoaderFailure(
   // Remove only wrappers naming the file actually passed to the loader.
   final wrapper = "Failed to load dynamic library '$artifact': ";
   final detail = raw.startsWith(wrapper) ? raw.substring(wrapper.length) : raw;
-  if (os == 'macos') {
+  if (os == 'android') {
+    final bionic = RegExp(
+      r'^dlopen failed: library "([^"\r\n]+)" (?:needed or dlopened by "[^"\r\n]+" )?(not found|is not accessible for the namespace)\b',
+    ).firstMatch(detail);
+    if (bionic != null) {
+      final name = bionic[1]!;
+      final kind = bionic[2] == 'not found'
+          ? name == artifact && bionic.end == detail.trimRight().length
+                ? 'NOT_INSTALLED'
+                : 'DEPENDENCY_UNAVAILABLE'
+          : 'LINKER_NAMESPACE_BLOCKED';
+      return failure(
+        kind,
+        dependency: kind == 'NOT_INSTALLED' ? null : safeDependency(name),
+      );
+    }
+    final reason = detail.startsWith('dlopen failed: ')
+        ? stripNames(detail.substring('dlopen failed: '.length)).trim()
+        : '';
+    if (RegExp(
+      r'^is (?:32|64)-bit instead of (?:32|64)-bit\b',
+    ).hasMatch(reason)) {
+      return failure('BINARY_INCOMPATIBLE');
+    }
+    return failure(reasonCode(reason) ?? 'LOADER_FAILED');
+  }
+  if (os == 'macos' || os == 'ios') {
     final dlopen = RegExp(
       '^dlopen\\(${RegExp.escape(artifact)}, 0x[a-fA-F0-9]+\\): ',
     ).firstMatch(detail);
@@ -169,6 +215,7 @@ NativeLoaderFailure classifyNativeLoaderFailure(
     if (message.startsWith('tried: ')) {
       final attempts = message.substring('tried: '.length).trimRight();
       final recognized = <String>{};
+      var iosMissing = false;
       // Only the parenthesised reason for the exact requested path is used.
       final attempt = RegExp(
         "(?:^|(?<=\\), ))'${RegExp.escape(artifact)}' \\((.*?)\\)(?=, '|\$)",
@@ -176,6 +223,7 @@ NativeLoaderFailure classifyNativeLoaderFailure(
       );
       for (final match in attempt.allMatches(attempts)) {
         final reason = match[1]!;
+        iosMissing |= reason == 'no such file';
         final code =
             RegExp(r'^open\(\) failed with errno=(?:1|13)$').hasMatch(reason)
             ? 'PATH_BLOCKED_OR_PERMISSION_DENIED'
@@ -183,6 +231,9 @@ NativeLoaderFailure classifyNativeLoaderFailure(
         if (code != null) recognized.add(code);
       }
       if (recognized.length == 1) return failure(recognized.single);
+      if (os == 'ios' && iosMissing && recognized.isEmpty) {
+        return failure('NOT_INSTALLED');
+      }
       return failure('LOADER_FAILED');
     }
     final dependency = RegExp(

@@ -1,6 +1,6 @@
 ---
 title: Diagnose setup
-description: Collect model-free desktop and browser setup reports, or verify local native runtime loading with llamadart:doctor --check.
+description: Collect model-free desktop, mobile and browser setup reports, or verify local native runtime loading with llamadart:doctor --check.
 ---
 
 These model-free desktop commands run on macOS, Linux and Windows.
@@ -67,12 +67,54 @@ Only the names `LLAMADART_NATIVE_LIB_DIR`, `LLAMADART_BACKEND_MODULE_DIR`, and
 as set). Values, paths, arbitrary environment variables, exception text and
 logs are excluded. Remediation uses fixed codes and hints.
 
-Mobile/Web collection throws `LlamaUnsupportedException` with scope guidance.
-A Dart CLI report does not validate an already-built Flutter app, device or
-browser. Use the [browser setup report](#browser--webgpu-setup-report) on Web.
-Broader diagnostics work is tracked in [#124](https://github.com/leehack/llamadart/issues/124).
-To check a load before it runs, see
-[Check a load before it runs](../guides/backend-selection#check-a-load-before-it-runs).
+A desktop CLI report describes its own process. For pre-load model policy,
+see [Check a load before it runs](../guides/backend-selection#check-a-load-before-it-runs).
+
+## Mobile setup report
+
+Call `collectLlamaRuntimeSetupReport()` inside the Android or iOS app whose
+setup you want to inspect. This call now returns a native report on Android
+and iOS, where earlier versions threw `LlamaUnsupportedException`. Run it before
+creating an engine or loading a model.
+
+```dart
+import 'package:flutter/foundation.dart';
+import 'package:llamadart/llamadart.dart';
+
+Future<void> reportNativeSetup() async {
+  final report = await collectLlamaRuntimeSetupReport();
+  debugPrint(report.toText());
+}
+```
+
+For a support export, encode `report.toJson()` as JSON. The schema 1
+`mobile_app_setup` report adds `runtime_checks`, an Android API level when
+known, and a device or simulator label on iOS. Each runtime lists its core
+load and ABI result, observed packaging, default backend policy when known,
+and fixed findings with remediation. It excludes library paths, raw loader
+messages and device identifiers.
+
+- On Android, the report opens a bundled core only when its ELF dependency
+  closure is safe to unload. LiteRT-LM is inspected only if already loaded.
+  An unloaded LiteRT-LM can still be identified from app packaging.
+  `NOT_INSTALLED` means a complete app inventory found no library for that
+  runtime. `NOT_CHECKED` can mean the inventory was incomplete or a temporary
+  load was unsafe. An installed Stable Diffusion runtime goes through the
+  Arm CPU feature check before any load.
+  With extracted native libraries it can also see bundled llama.cpp sidecars
+  and read the supported CPU variant. llama.cpp defaults to CPU, and the
+  pinned Android Stable Diffusion build is CPU-only.
+- On iOS, the report inspects already linked or loaded runtime images. An
+  embedded framework that has not loaded remains unchecked. llama.cpp uses
+  CPU on the simulator and prefers Metal on physical iOS devices.
+- LiteRT-LM prefers GPU by policy and may fall back to CPU. The report covers
+  visible Android NPU dispatch prerequisites. Dispatcher loadability and GPU
+  usability remain unknown.
+
+A `ready` row means the core load and ABI checks passed. The report
+leaves backend registration, GPU drivers, vendor libraries, model loading and
+inference outside the check. See [#124](https://github.com/leehack/llamadart/issues/124)
+for device-probe follow-up. On Web use [the browser setup report](#browser--webgpu-setup-report).
 
 ## Browser / WebGPU setup report
 

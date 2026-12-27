@@ -5,7 +5,6 @@ import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as path;
 
 import '../../backends/litert_lm/litert_lm_c_api_version.dart';
-import '../../backends/llama_cpp/runtime_admission.dart';
 import '../../backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import '../../backends/windows_runtime_libraries.dart';
 import '../../core/exceptions.dart';
