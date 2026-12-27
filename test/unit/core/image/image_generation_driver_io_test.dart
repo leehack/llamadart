@@ -92,6 +92,13 @@ void main() {
     );
   });
 
+  test('reports the Windows x64 process ABI', () {
+    expect(
+      createImageGenerationDriver().isWindowsX64,
+      Abi.current() == Abi.windowsX64,
+    );
+  });
+
   test('sizes regular files only', () async {
     final directory = await Directory.systemTemp.createTemp('llamadart-img-');
     addTearDown(() => directory.delete(recursive: true));

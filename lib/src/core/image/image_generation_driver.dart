@@ -419,6 +419,9 @@ abstract interface class ImageGenerationDriver {
   /// Whether the process is a Linux x86_64 process.
   bool get isLinuxX64;
 
+  /// Whether the process is a Windows x86_64 process.
+  bool get isWindowsX64;
+
   /// Probes the stable_diffusion runtime without loading a model or blocking
   /// the calling isolate: on native platforms it runs in a short-lived
   /// isolate, because the first probe in a process can compile GPU shaders
