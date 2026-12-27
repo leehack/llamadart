@@ -1,16 +1,18 @@
 ---
 title: Image upscaling (Preview)
-description: Upscale RGB images with ESRGAN on macOS arm64, Windows x64 and Linux x64 using the opt-in stable-diffusion.cpp runtime.
+description: Upscale RGB images with ESRGAN or PixelShuffle MoSR using the opt-in stable-diffusion.cpp runtime.
 ---
 
 `ImageUpscalerEngine` upscales an existing RGB image with caller-supplied
-ESRGAN weights. It is a Preview on macOS arm64 CPU and Metal, and Windows x64
-and Linux x64 CPU and Vulkan. It requires all five upscaler exports from `stable-diffusion-native`
-v0.5.0-2 or later.
+weights. ESRGAN is in Preview on macOS arm64 CPU and Metal, and on Windows
+x64 and Linux x64 CPU and Vulkan. ESRGAN requires all five upscaler exports
+from stable-diffusion-native v0.5.0-2 or later.
+PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
+v0.5.0-5 or later, including when you override the bundled library.
 
 [Bundle the opt-in stable_diffusion runtime](./image-generation#bundle-the-runtime).
 Call `ImageUpscalerEngine.checkRuntime(device: ...)` to check support before
-resolving weights. On macOS arm64, `ComputeDevice.auto` selects Metal when
+resolving weights. Model-family support is checked by `load()`. On macOS arm64, `ComputeDevice.auto` selects Metal when
 available and CPU otherwise. On Windows x64 and Linux x64, `auto` selects CPU
 even when a GPU is present. An explicit `ComputeDevice.gpu` selects Metal on
 macOS arm64 or Vulkan on Windows x64 and Linux x64.
@@ -46,9 +48,13 @@ Future<Uint8List> upscale(
 ```
 
 `ImageUpscalerModel` takes a local file, an HTTP(S) URL, or a Hugging Face
-file. Leave `ModelSource.format` unset. Loading checks the model header.
+file. One example is Philip Hofmann's
+[4× Nomos2 HQ MoSR checkpoint](https://huggingface.co/Phips/4xNomos2_hq_mosr/tree/f547232980f4a67ffb08bbf71d47f5d355c72a23)
+(CC BY 4.0). Leave `ModelSource.format` unset. Loading checks the model header.
 The first upscale reads the weight payload and can fail if the payload is
-corrupt. Decode your input to interleaved RGB before constructing
+corrupt. Keep the weights file in place until disposal. If a replacement
+changes the model family, the engine refuses the result with
+`LlamaUnsupportedException`. Decode your input to interleaved RGB before constructing
 `ImageUpscalePixels`. Its width and height can each be 1–4096 pixels.
 
 `ImageUpscaleRequest.repeats` accepts 1–4 passes. The per-pass model scale
@@ -82,7 +88,7 @@ for Linux Vulkan. A GPU failure can also invalidate overlapping image work on
 the same runtime. Dispose and reload any session that reports such a
 failure.
 
-Browser and mobile runtimes, Linux arm64, macOS x64, NPUs and direct convolution throw `LlamaUnsupportedException`.
-The engine also throws this error when native metadata identifies an
-unqualified family such as PixelShuffle MoSR. A checkpoint the native
-runtime cannot load, such as MoSR gps or dys, produces a `LlamaModelException`.
+Browser and mobile runtimes, Linux arm64, macOS x64, NPUs and direct
+convolution throw `LlamaUnsupportedException`. Loading PixelShuffle MoSR
+outside macOS arm64 also throws this error. MoSR gps and dys weights
+produce a `LlamaModelException` at load.

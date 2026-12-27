@@ -18,7 +18,8 @@ final class _Unsupported implements ImageUpscalerDriver {
 
   LlamaUnsupportedException _unsupported() => LlamaUnsupportedException(
     'Image upscaling on $target is unavailable. ESRGAN requires the native '
-    'macOS arm64, Windows x64 or Linux x64 runtime.',
+    'macOS arm64, Windows x64 or Linux x64 runtime. '
+    'PixelShuffle MoSR requires macOS arm64 CPU or Metal.',
   );
 
   @override

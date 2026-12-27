@@ -1,6 +1,6 @@
 ---
 name: llamadart-image-upscaling
-description: Upscale RGB images with llamadart's Preview ESRGAN engine on macOS arm64, Windows x64 and Linux x64. Use for ImageUpscalerEngine setup, limits, tile progress, cancellation, and typed runtime refusals.
+description: Upscale RGB images with llamadart's Preview ESRGAN or PixelShuffle MoSR engine. Use for ImageUpscalerEngine setup, limits, tile progress, cancellation, and typed runtime refusals.
 ---
 
 # Image upscaling
@@ -10,7 +10,10 @@ requires stable-diffusion-native v0.5.0-2 or later on macOS arm64 CPU or
 Metal, or Windows x64 or Linux x64 CPU or Vulkan. Call `ImageUpscalerEngine.checkRuntime` before
 resolving model files. `ComputeDevice.auto` uses CPU on Windows
 and Linux x64. Pass `ComputeDevice.gpu` for Vulkan.
+PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
+v0.5.0-5 or later, including for runtime overrides.
 Use a caller-supplied single weight file with `ModelSource.format` unset.
+Keep the file in place until disposal.
 
 ```dart
 import 'dart:typed_data';
@@ -38,8 +41,9 @@ Windows x64.
 Read `maxTileSize` from the capabilities before choosing an explicit tile
 of at least 16 pixels. The engine rejects an explicit tile above the limit.
 Model payloads are read on first use, so handle a typed inference failure
-even after a successful load. Web, mobile, Linux arm64,
-macOS x64, non-ESRGAN models, NPUs and direct convolution are refused.
+even after a successful load. MoSR gps and dys fail at load with
+`LlamaModelException`. Web, mobile, Linux arm64, macOS x64, NPUs and
+direct convolution are refused with `LlamaUnsupportedException`.
 
 Use `startUpscale` for tile progress and cancellation. Each tiled pass
 reports its own tile counts. Untiled passes do not emit tile progress, and

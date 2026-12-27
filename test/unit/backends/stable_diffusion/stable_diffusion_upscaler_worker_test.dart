@@ -103,6 +103,47 @@ void main() {
     },
   );
 
+  test(
+    'a MoSR worker accepts matching weights and refuses an ESRGAN swap',
+    () async {
+      await worker.dispose();
+      runtime.upscaleModel(scale: 4, mosr: true);
+      worker = await StableDiffusionUpscalerWorker.start(
+        'weights',
+        'cpu',
+        const ImageUpscalerParams(tileSize: 128),
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+
+      expect(worker.info.architecture, 'mosr');
+      expect((await worker.upscale(request, (_) {}))?.image.width, 12);
+      runtime.upscaleModel(scale: 2);
+      await expectLater(
+        worker.upscale(request, (_) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'families',
+            allOf(contains('mosr'), contains('esrgan')),
+          ),
+        ),
+      );
+      expect(worker.info, (architecture: 'mosr', scale: 4));
+      await runtime.flush();
+      expect(runtime.calls('worker'), contains('sd_result_free+held'));
+    },
+  );
+
+  test('refuses a refreshed result with an unknown scale', () async {
+    runtime.upscaleModel(scale: 0);
+    await expectLater(
+      worker.upscale(request, (_) {}),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(worker.info.scale, 4);
+  });
+
   test('discards a native result arriving after cancellation', () async {
     runtime
       ..upscaleIgnoresCancel = true

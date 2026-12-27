@@ -1183,9 +1183,9 @@
         "api:ImageUpscalerEngine.upscale"
       ],
       "exemption": {
-        "id": "esrgan-image-upscaling",
+        "id": "image-upscaling",
         "issue": "https://github.com/leehack/llamadart/issues/1069",
-        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal, and Windows x64 and Linux x64 CPU and Vulkan. A versioned validation-pack profile is not yet defined."
+        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with sd-cli using the same runtime for ESRGAN on macOS arm64 CPU and Metal and Windows x64 and Linux x64 CPU and Vulkan, and for PixelShuffle MoSR on macOS arm64 CPU and Metal. A versioned validation-pack profile is not yet defined."
       }
     },
     {
