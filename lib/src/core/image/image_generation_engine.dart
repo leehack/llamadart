@@ -1533,6 +1533,10 @@ class ImageGenerationEngine
 
   /// Cancels a running generation, waits for it to stop, and frees the
   /// model. Calling this more than once is safe.
+  ///
+  /// Await disposal before a native host calls C `exit()`. On Linux Vulkan,
+  /// stable-diffusion-native v0.5.0-5 waits for guarded GPU work at exit after
+  /// driver discovery. Exiting during the first discovery can crash or hang.
   @override
   Future<void> dispose() {
     final existing = _disposal;

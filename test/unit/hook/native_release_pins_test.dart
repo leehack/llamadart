@@ -425,21 +425,27 @@ void main() {
     },
   );
 
-  test('stable_diffusion pins the published v0.5.0-4 release artifacts', () {
+  test('stable_diffusion pins the published v0.5.0-5 release artifacts', () {
     // Exact published owner manifest, independently checked against GitHub
     // asset digests before adoption. This also binds the Apple binary target.
     final manifestBytes = File(
-      'test/fixtures/native/stable_diffusion_v0_5_0_4_manifest.json',
+      'test/fixtures/native/stable_diffusion_v0_5_0_5_manifest.json',
     ).readAsBytesSync();
     expect(
       sha256.convert(manifestBytes).toString(),
-      '8517a95039a0f7c507d5778647b70e0b26a6e11891e7462cbd09df3e3f6f6ffe',
+      'ce0fb1dcdc7cab755d062ea46d5a71648b318b3889c011bed5e2a8a472a87f1e',
     );
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
     expect(stableDiffusionReleaseTag, manifest['tag']);
     final upstream = manifest['upstream'] as Map<String, dynamic>;
-    expect(upstream['patches'], contains('diffusers_fp16_variant.patch'));
+    expect(
+      upstream['patches'],
+      containsAll([
+        'diffusers_fp16_variant.patch',
+        'one_step_schedulers.patch',
+      ]),
+    );
     if (stableDiffusionMayStreamWeightsFromDisk(stableDiffusionReleaseTag)) {
       expect(
         upstream['patches'],
@@ -476,7 +482,7 @@ void main() {
     final apple = artifacts.singleWhere(
       (artifact) =>
           artifact['file'] ==
-          'stable-diffusion-native-apple-xcframework-v0.5.0-4.zip',
+          'stable-diffusion-native-apple-xcframework-v0.5.0-5.zip',
     );
     final swift = File(
       'packages/llamadart_stable_diffusion_flutter/darwin/'
