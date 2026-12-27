@@ -40,6 +40,11 @@ can leave merged weights until the next request or engine disposal. A retry
 may rebuild the merge. Apps that override the runtime with a library older
 than `v0.5.0-6` can still retain each combination until disposal.
 
+With a `maxGpuMemoryGiB` limit, base weights that were moved to RAM to make room
+for a merge can stay there after a request without LoRA (about 1 GiB for SD 1.5
+with a 4 GiB limit). This does not grow with more requests, and disposing the
+engine frees it.
+
 With `v0.5.0-5`, SD 1.5 and LCM-LoRA on Metal, the process footprint rose from
 3.6 GB before any adapter to 18 GB after seven distinct scales, about 2.1 GB
 per new scale. In the separate Linux Vulkan qualification run, the NVIDIA L4

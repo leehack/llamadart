@@ -106,7 +106,7 @@ TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
   test/integration/stable_diffusion_runtime_hook_test.dart
 upscale_reference="$(mktemp -d)"
 cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
-cp .dart_tool/llamadart/stable_diffusion/0.5.0-5/macos-arm64/libstable-diffusion.dylib \
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-6/macos-arm64/libstable-diffusion.dylib \
   "$upscale_reference/"
 export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \

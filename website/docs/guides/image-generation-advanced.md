@@ -511,6 +511,11 @@ can leave merged weights until the next request or engine disposal. A retry
 may rebuild the merge. Apps that override the runtime with a library older
 than `v0.5.0-6` can still retain each combination until disposal.
 
+With a `maxGpuMemoryGiB` limit, base weights that were moved to RAM to make room
+for a merge can stay there after a request without LoRA (about 1 GiB for SD 1.5
+with a 4 GiB limit). This does not grow with more requests, and disposing the
+engine frees it.
+
 Run `example/basic_app/bin/image_lora.dart` with local files. Append `gpu` to
 use Metal or Vulkan, or `auto` to use the runtime's default backend.
 
