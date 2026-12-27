@@ -185,16 +185,24 @@ try {
   and other backends throw `LlamaUnsupportedException` before the model
   loads; `cpuMoeLayers` alone runs on any backend. A budget the GPU cannot
   allocate, or too small for one token's experts, fails the load with
-  `LlamaModelException` naming `moeCacheBytes`. No speed-up is claimed.
-  On Metal the GPU shares system memory, so the cache only adds copies. On
-  Windows with CUDA, a budget larger than the free dedicated memory can spill
-  into shared GPU memory without an error: on an 8 GiB RTX 2080 already
-  almost full, a 2–3 GiB budget cut Qwen4-35B-A3B from 18.5 to about 7 tokens
-  per second
-  ([#3415](https://github.com/leehack/llamadart/issues/3415)). Leave room for
-  the budget, for example with a higher `cpuMoeLayers`, and measure with and
-  without it. A CUDA GPU with room to spare and multi-GPU hosts are not
-  measured yet.
+  `LlamaModelException` naming `moeCacheBytes`. Tested on Metal and on one
+  CUDA host (RTX 2080 8 GiB on Windows). On Metal with unified memory, caching
+  adds copies within system memory. Multi-GPU is untested.
+
+  On CUDA, use a budget large enough to avoid excessive copies and aim to
+  keep roughly 600 MiB or more of dedicated VRAM free at peak. Compare
+  end-to-end throughput with the cache off. A small cache can slow generation,
+  and a budget that exceeds available VRAM can spill into Windows shared GPU
+  memory without an error and more than halve throughput.
+
+  With Qwen4-35B-A3B UD-Q4_K_XL (16,384-token context, q8_0 KV), a 3 GiB cache
+  at `cpuMoeLayers: 40` improved decode throughput by 31% and end-to-end
+  throughput by 12.5% versus cache off at the same split. A 2 GiB cache at 38
+  layers improved them by 14% and 8.6%. Both left about 650–700 MiB free at
+  peak. A 1 GiB cache slowed both splits. The fastest end-to-end result was
+  17.80 tokens/s at 34 layers with the cache off. In an earlier run at 34
+  layers, a 2 GiB cache used 1.80 GiB of shared GPU memory and fell from
+  18.45 to 6.75 tokens/s. [CUDA measurements](https://github.com/leehack/llamadart/issues/3415#issuecomment-8131469526).
 
 ```dart
 const params = LlamaCppModelParams(

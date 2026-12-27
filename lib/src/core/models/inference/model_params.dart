@@ -654,13 +654,13 @@ class ModelParams {
   /// cannot allocate, or too small for the experts of one token, fails
   /// context creation, and the `LlamaModelException` of the load names
   /// `moeCacheBytes` in its details. The Web and LiteRT-LM
-  /// reject a nonzero value. GPUs that share system memory, such as Apple
-  /// silicon, gain nothing from it.
+  /// reject a nonzero value. On Metal with unified memory, caching adds copies
+  /// within system memory.
   ///
-  /// On Windows with CUDA, a budget larger than the free dedicated memory can
-  /// spill into shared GPU memory without an error and make generation much
-  /// slower. Leave room for the budget and measure with and without it. No
-  /// speed-up has been measured on any GPU, and multi-GPU hosts are untested.
+  /// Tested on Metal and one CUDA GPU (RTX 2080 8 GiB on Windows). On that CUDA
+  /// host, a large enough cache helped with about 600 MiB or more of spare VRAM
+  /// at peak. Small budgets slowed generation, and spilling into Windows
+  /// shared GPU memory more than halved throughput. Multi-GPU is untested.
   final int moeCacheBytes;
 
   /// Opt-in fit of a native llama.cpp GPU load to the free device memory.
