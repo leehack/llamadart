@@ -15,6 +15,9 @@ This document covers the major breaking upgrade paths.
   is unavailable. `ImageControlNetType` is a new enum for the Union recipe.
 - Implementations of `DefaultModelDownloadManager` must add
   `removePartialDownload(String cacheKey, {Duration? maxAge, String? cacheDirectory})`.
+- Local Diffusers directories now throw `LlamaUnsupportedException` if the
+  UNet contains `class_embedding.*` or `encoder_hid_proj.*` tensors.
+  Version 0.37.0 could load these directories while ignoring that conditioning.
 - Native Stable Diffusion fixes to discrete schedules and SDXL OpenCLIP
   projection can change fixed-seed output. Refresh affected image baselines.
   Reconvert older single-file SDXL GGUFs whose OpenCLIP projection weights
@@ -23,7 +26,8 @@ This document covers the major breaking upgrade paths.
   `LlamaImageOutOfMemoryException` for an explicit runtime allocation failure.
   Existing `LlamaInferenceException` handlers still catch it. Update code that
   compares exact exception types. `LlamaImageMemoryException` still reports
-  memory-budget checks with byte estimates.
+  memory-budget checks with byte estimates. Metal and Vulkan allocation
+  failures often surface as generic inference errors.
 
 ## `0.36.x` -> `0.37.0`: Image APIs, GGUF state, and LiteRT-LM Web
 

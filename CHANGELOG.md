@@ -13,7 +13,7 @@ Releases before 0.10.0 are in the
 - Upscale images with ESRGAN (Preview) on Windows x64 and Linux x64 CPU or Vulkan. The maximum tile edge is 80 pixels on Windows and 96 on Linux. Select `ComputeDevice.gpu` for Vulkan.
 - Use PixelShuffle MoSR upscaling (Preview) on macOS arm64 CPU or Metal.
 - Apply LoRA adapters to SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux x64 Vulkan. After a successful request, the runtime keeps only the current merged adapter and scale combination. A successful plain request releases it.
-- Load local Diffusers directories for SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal and on Linux or Windows x64 CPU or Vulkan. Missing canonical components can use unsharded `.fp16.safetensors` files.
+- Load local Diffusers directories for SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal and on Linux or Windows x64 CPU or Vulkan. Missing canonical components can use unsharded `.fp16.safetensors` files. UNets containing `class_embedding.*` or `encoder_hid_proj.*` tensors now throw `LlamaUnsupportedException` during load.
 - Ship stable-diffusion-native `v0.5.0-6` with matching Apple frameworks, one-step Karras sampling and a fix for a Linux Vulkan crash at process exit after driver discovery.
 - Reject GGUF tensor tables whose declared sizes exceed the file before allocating buffers.
 - Ship LiteRT-LM native `v0.21.0-4` with matching Apple frameworks. Fix a crash when Android apps load OpenSSL after LiteRT-LM and hide bundled zlib and Oniguruma symbols on Linux.
