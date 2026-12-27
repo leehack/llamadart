@@ -144,7 +144,7 @@ or shipping runtimes the app does not use.
   companion manifests, native URLs and checksums.
 - In an Android or iOS app, use
   `debugPrint((await collectLlamaRuntimeSetupReport()).toText())` before loading
-  a model. Check the core load code, ABI, packaging and default CPU policy.
+  a model. Check load and packaging codes. On Android, `NOT_INSTALLED` means the complete app inventory lacked the library.
   GPU usability stays unknown where it depends on a driver or model.
 - Platform setup:
   - iOS deployment target 16.4+ (`IPHONEOS_DEPLOYMENT_TARGET`, and

@@ -55,6 +55,7 @@ typedef MobileSetupHost = ({
   MobileSetupLibrary Function(String path) openAndroid,
   String? Function(String name) androidColdPath,
   String? Function(String name) androidPackaging,
+  bool androidInventoryComplete,
   MobileSetupLibrary Function() processLibrary,
   MobileSetupLibrary? Function(String path) loadedLibrary,
 });
@@ -63,40 +64,57 @@ typedef MobileSetupHost = ({
 Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
     Isolate.run(() {
       final os = Platform.operatingSystem;
-      final process = DynamicLibrary.process();
-      final maps = Platform.isAndroid ? _readText('/proc/self/maps') : null;
-      final abi = Abi.current();
-      final inventory = AndroidSetupLibraryInventory(
-        maps,
-        abi,
-        processName: Platform.isAndroid
-            ? _readText('/proc/self/cmdline')
-            : null,
-      );
-      return buildMobileSetupReport((
-        os: os,
-        osVersion: Platform.operatingSystemVersion,
-        abi: abi,
-        dartVersion: Platform.version.split(' ').first,
-        isIosSimulator: isIosSimulatorProcess(),
-        frameworksDirectory: p.posix.join(
-          p.posix.dirname(Platform.resolvedExecutable),
-          'Frameworks',
+      return buildMobileSetupReport(
+        createMobileSetupHost(
+          os: os,
+          abi: Abi.current(),
+          maps: Platform.isAndroid ? _readText('/proc/self/maps') : null,
+          processName: Platform.isAndroid
+              ? _readText('/proc/self/cmdline')
+              : null,
         ),
-        environment: Platform.environment,
-        androidProperty: (name) => _androidProperty(process, name),
-        cpuInfo: () => _readText('/proc/cpuinfo'),
-        procMaps: () => maps,
-        listFiles: _listFiles,
-        fileExists: (file) => File(file).existsSync(),
-        openAndroid: (file) => _openAndroidLibrary(process, file),
-        androidColdPath: inventory.coldPath,
-        androidPackaging: inventory.packaging,
-        processLibrary: () => _FfiLibrary(_lookup(process), process, null),
-        loadedLibrary: (file) =>
-            _loadedLibrary(process, file, android: os == 'android'),
-      ), packageVersion: 'unknown');
+        packageVersion: 'unknown',
+      );
     });
+
+/// Wires the actual process loader and app inventory to the report.
+MobileSetupHost createMobileSetupHost({
+  required String os,
+  required Abi abi,
+  String? maps,
+  String? processName,
+}) {
+  final process = DynamicLibrary.process();
+  final inventory = AndroidSetupLibraryInventory(
+    maps,
+    abi,
+    processName: processName,
+  );
+  return (
+    os: os,
+    osVersion: Platform.operatingSystemVersion,
+    abi: abi,
+    dartVersion: Platform.version.split(' ').first,
+    isIosSimulator: isIosSimulatorProcess(),
+    frameworksDirectory: p.posix.join(
+      p.posix.dirname(Platform.resolvedExecutable),
+      'Frameworks',
+    ),
+    environment: Platform.environment,
+    androidProperty: (name) => _androidProperty(process, name),
+    cpuInfo: () => _readText('/proc/cpuinfo'),
+    procMaps: () => maps,
+    listFiles: _listFiles,
+    fileExists: (file) => File(file).existsSync(),
+    openAndroid: (file) => _openAndroidLibrary(process, file),
+    androidColdPath: inventory.coldPath,
+    androidPackaging: inventory.packaging,
+    androidInventoryComplete: inventory.isComplete,
+    processLibrary: () => _FfiLibrary(_lookup(process), process, null),
+    loadedLibrary: (file) =>
+        _loadedLibrary(process, file, android: os == 'android'),
+  );
+}
 
 const _runtimes =
     <
@@ -254,11 +272,6 @@ MobileRuntimeObservation _probe(
   required int? androidApi,
 }) {
   final android = host.os == 'android';
-  if (host.abi == Abi.androidArm64 &&
-      runtime.name == 'stable_diffusion' &&
-      !cpuInfoReportsRequiredArmFeatures(host.cpuInfo() ?? '')) {
-    return _observation('CPU_ISA_UNSUPPORTED', gpu: 'unavailable');
-  }
   MobileSetupLibrary? library;
   var ownsReference = true;
   var packaging = 'unknown';
@@ -267,18 +280,31 @@ MobileRuntimeObservation _probe(
   try {
     if (android) {
       final installed = host.androidPackaging(artifact);
+      packaging = installed ?? packaging;
+      if (installed == null && host.androidInventoryComplete) {
+        return _observation('NOT_INSTALLED', packaging: 'not_installed');
+      }
+      if (host.abi == Abi.androidArm64 && runtime.name == 'stable_diffusion') {
+        if (installed == null) return _observation('NOT_CHECKED');
+        if (!cpuInfoReportsRequiredArmFeatures(host.cpuInfo() ?? '')) {
+          return _observation(
+            'CPU_ISA_UNSUPPORTED',
+            packaging: packaging,
+            gpu: 'unavailable',
+          );
+        }
+      }
       library = host.loadedLibrary(artifact);
       if (library == null) {
         final coldPath = runtime.name == 'litert_lm'
             ? null
             : host.androidColdPath(artifact);
         if (coldPath == null) {
-          return _observation('NOT_CHECKED', packaging: installed ?? 'unknown');
+          return _observation('NOT_CHECKED', packaging: packaging);
         }
         artifact = coldPath;
         library = host.openAndroid(artifact);
       }
-      packaging = installed ?? packaging;
       final fromSymbol = library.pathOf(runtime.symbols.first);
       final loadedPath =
           fromSymbol ?? _mappedRuntimePath(host.procMaps(), runtime.android);
@@ -403,8 +429,8 @@ MobileRuntimeObservation _probe(
       artifact: artifact,
     );
     return _observation(
-      failure.code,
-      packaging: failure.code == 'NOT_INSTALLED' ? 'not_installed' : packaging,
+      failure.code == 'NOT_INSTALLED' ? 'LOADER_FAILED' : failure.code,
+      packaging: packaging,
       dependency: failure.dependency,
     );
   } finally {

@@ -13,6 +13,9 @@ import 'package:path_provider/path_provider.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const modelAsset = String.fromEnvironment('MOBILE_SETUP_CPU_ASSET');
+  const control = bool.fromEnvironment('MOBILE_SETUP_CONTROL');
+  const imageAbsent = bool.fromEnvironment('MOBILE_SETUP_IMAGE_ABSENT');
+  const expectedPackaging = String.fromEnvironment('MOBILE_SETUP_PACKAGING');
   const verifyLaterLiteRtLoad = bool.fromEnvironment(
     'MOBILE_SETUP_LOAD_LITERT',
   );
@@ -21,9 +24,14 @@ void main() {
     tester,
   ) async {
     expect(Platform.isAndroid || Platform.isIOS, isTrue);
-    final control = modelAsset.isEmpty
-        ? null
-        : await _generateOnCpu(modelAsset);
+    if (control) {
+      expect(modelAsset, isNotEmpty);
+      await _writeEvidence(binding, {
+        'mode': 'control',
+        'cpu_generation': await _cpuEvidence(modelAsset),
+      });
+      return;
+    }
     final android = Platform.isAndroid;
     final liteBefore = android && _liteRtMapped();
     if (android) expect(liteBefore, isFalse);
@@ -40,6 +48,9 @@ void main() {
     ]);
     final [llama, lite, image] = report.runtimes;
     expect(llama.loadCode, 'SURFACE_OBSERVED');
+    if (expectedPackaging.isNotEmpty) {
+      expect(llama.packaging, expectedPackaging);
+    }
     if (android || report.isSimulator == true) {
       expect(llama.defaultBackend, 'cpu');
     }
@@ -49,8 +60,14 @@ void main() {
         expect(lite.packaging, 'extracted_jnilibs');
       }
     }
-    if (image.publication == 'published') {
-      expect(image.loadCode, anyOf('SURFACE_OBSERVED', 'CPU_ISA_UNSUPPORTED'));
+    if (imageAbsent) {
+      expect(image.loadCode, 'NOT_INSTALLED');
+      expect(image.packaging, 'not_installed');
+    } else if (image.publication == 'published') {
+      expect(
+        image.loadCode,
+        anyOf('SURFACE_OBSERVED', 'CPU_ISA_UNSUPPORTED', 'NOT_INSTALLED'),
+      );
     }
     for (final output in [jsonEncode(report.toJson()), report.toText()]) {
       expect(
@@ -67,6 +84,7 @@ void main() {
       isNot(contains('available')),
     );
     final data = <String, Object?>{
+      'mode': 'report_first',
       'setup_report': report.toJson(),
       if (android) ...{
         'litert_mapped_before_report': liteBefore,
@@ -75,16 +93,8 @@ void main() {
     };
     await _writeEvidence(binding, data);
 
-    if (control != null) {
-      final afterReport = await _generateOnCpu(modelAsset);
-      expect(afterReport, control);
-      data['cpu_generation'] = {
-        'output_sha256': sha256
-            .convert(utf8.encode(afterReport.output))
-            .toString(),
-        'placement': afterReport.placement,
-        'matches_no_report_control': true,
-      };
+    if (modelAsset.isNotEmpty) {
+      data['cpu_generation'] = await _cpuEvidence(modelAsset);
     }
     if (android && verifyLaterLiteRtLoad) {
       final library = DynamicLibrary.open('libLiteRtLm.so');
@@ -101,6 +111,14 @@ void main() {
     }
     await _writeEvidence(binding, data);
   });
+}
+
+Future<Map<String, String>> _cpuEvidence(String asset) async {
+  final result = await _generateOnCpu(asset);
+  return {
+    'output_sha256': sha256.convert(utf8.encode(result.output)).toString(),
+    'placement': result.placement,
+  };
 }
 
 bool _liteRtMapped() => File('/proc/self/maps').readAsLinesSync().any(

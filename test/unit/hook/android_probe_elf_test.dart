@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:llamadart/src/hook/android_probe_elf.dart';
 import 'package:test/test.dart';
@@ -12,6 +13,21 @@ void main() {
   late Directory directory;
   setUp(() => directory = Directory.systemTemp.createTempSync());
   tearDown(() => directory.deleteSync(recursive: true));
+
+  test('refuses filter tags and an unterminated dynamic table', () {
+    final core = File('${directory.path}/libllamadart.so');
+    for (final tag in [0x7ffffffd, 0x7fffffff]) {
+      final elf = androidProbeElfFixture();
+      ByteData.sublistView(elf).setInt64(192, tag, Endian.little);
+      core.writeAsBytesSync(elf);
+      expect(readAndroidProbeElf(core.path), isNull);
+    }
+    final elf = androidProbeElfFixture();
+    // End the segment before DT_NULL.
+    ByteData.sublistView(elf).setUint64(152, 32, Endian.little);
+    core.writeAsBytesSync(elf);
+    expect(readAndroidProbeElf(core.path), isNull);
+  });
 
   test(
     'a pinned dependency gaining GLOBAL or NODELETE fails the build check',

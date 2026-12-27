@@ -96,8 +96,11 @@ messages and device identifiers.
 
 - On Android, the report opens a bundled core only when its ELF dependency
   closure is safe to unload. LiteRT-LM is inspected only if already loaded.
-  An unloaded LiteRT-LM can still be identified from app packaging. The report
-  checks Arm CPU features before opening Stable Diffusion.
+  An unloaded LiteRT-LM can still be identified from app packaging.
+  `NOT_INSTALLED` means a complete app inventory found no library for that
+  runtime. `NOT_CHECKED` can mean the inventory was incomplete or a temporary
+  load was unsafe. An installed Stable Diffusion runtime goes through the
+  Arm CPU feature check before any load.
   With extracted native libraries it can also see bundled llama.cpp sidecars
   and read the supported CPU variant. llama.cpp defaults to CPU, and the
   pinned Android Stable Diffusion build is CPU-only.

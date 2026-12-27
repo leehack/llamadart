@@ -287,6 +287,11 @@ Run it locally with
 the unauthenticated GitHub API rate limit is exhausted. Use `--openvino-archive`
 to check a local copy of the pinned archive.
 
+The verifier also applies the Android setup report's ELF guard to the
+digest-verified Android llama.cpp and Stable Diffusion release archives.
+Pass `--android-archives <directory>` to use local copies under their
+published filenames.
+
 The verifier checks that the stable_diffusion release carries
 `patches/fp8_metal_f16_load.patch` at `stableDiffusionReleaseTag`, with the
 `load_fp8_params_as_f16` implementation and `GGML_TYPE_F16` conversion.

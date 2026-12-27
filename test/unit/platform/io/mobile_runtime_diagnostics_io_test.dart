@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
@@ -14,6 +15,60 @@ const _privateDir = '/data/app/~~canary/com.private.user/lib/arm64';
 const _privateFrameworks = '/var/containers/PRIVATE/App.app/Frameworks';
 
 void main() {
+  test('the production host wires resident, ordinary and process lookups', () {
+    final scratch = Directory.systemTemp.createTempSync('mobile-loader-');
+    addTearDown(() => scratch.deleteSync());
+    final missing = '${scratch.path}/libLiteRtLm.so';
+    final host = createMobileSetupHost(
+      os: Platform.isMacOS ? 'ios' : 'android',
+      abi: Abi.current(),
+    );
+    expect(host.loadedLibrary(missing), isNull);
+    expect(() => host.openAndroid(missing), throwsArgumentError);
+    final handle = host.processLibrary();
+    expect(handle.hasSymbol('malloc'), isTrue);
+    handle.close();
+    expect(handle.hasSymbol('malloc'), isTrue);
+  }, skip: !Platform.isMacOS && !Platform.isLinux);
+
+  for (final complete in [true, false]) {
+    test(
+      'Android reports absent libraries with inventory complete=$complete',
+      () {
+        final host = _Fixture.android()
+          ..completeInventory = complete
+          ..unlisted = {
+            'libllamadart.so',
+            'libLiteRtLm.so',
+            'libstable-diffusion.so',
+          }
+          ..liteResident = false
+          ..cpuInfo = 'Features: fp asimd';
+        final report = host.collect();
+        expect(
+          report.runtimes.map((runtime) => runtime.loadCode),
+          everyElement(complete ? 'NOT_INSTALLED' : 'NOT_CHECKED'),
+        );
+        expect(
+          report.runtimes.map((runtime) => runtime.packaging),
+          everyElement(complete ? 'not_installed' : 'unknown'),
+        );
+        expect(host.opened, isEmpty);
+        expect(host.cpuReads, 0);
+      },
+    );
+  }
+
+  test('keeps observed Android packaging when a cold open fails', () {
+    final host = _Fixture.android()
+      ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+      ..errors['libllamadart.so'] =
+          'dlopen failed: library "libllamadart.so" not found';
+    final llama = host.collect().runtimes.first;
+    expect(llama.loadCode, 'LOADER_FAILED');
+    expect(llama.packaging, 'apk_backed');
+  });
+
   test(
     'Android refuses the image runtime before opening it on an older CPU',
     () {
@@ -94,6 +149,13 @@ void main() {
     expect(_codes(llama), contains('ANDROID_JNILIBS_NOT_EXTRACTED'));
     expect(_codes(lite), contains('NPU_EXTRACTION_DISABLED'));
     expect(host.opened, ['libllamadart.so', 'libstable-diffusion.so']);
+  });
+
+  test('the ordinary loader never receives an unsafe CPU sidecar', () {
+    const unsafe = 'libggml-cpu-android_armv8.6_1.so';
+    final host = _Fixture.android()..unsafe = {unsafe};
+    expect(host.collect().runtimes.first.cpuVariant, 'android_armv8.2_1');
+    expect(host.opened, isNot(contains('$_privateDir/$unsafe')));
   });
 
   test('Proc maps fallback requires an identified runtime mapping', () {
@@ -358,6 +420,9 @@ final class _Fixture {
   bool simulator = false;
   bool inProcess = true;
   bool liteResident = true;
+  bool completeInventory = false;
+  Set<String> unlisted = {};
+  int cpuReads = 0;
   Set<String> unsafe = {};
   Map<String, int> markerOverrides = {};
   Set<String> frameworks = {};
@@ -402,7 +467,10 @@ final class _Fixture {
       'LLAMADART_NATIVE_LIB_DIR': _privateDir,
     },
     androidProperty: (name) => name == 'ro.build.id' ? firmware : api,
-    cpuInfo: () => cpuInfo,
+    cpuInfo: () {
+      cpuReads++;
+      return cpuInfo;
+    },
     procMaps: () => maps,
     listFiles: (_) => files,
     fileExists: (path) => inactiveFrameworks.contains(path.split('/').last),
@@ -411,16 +479,17 @@ final class _Fixture {
       if (errors[name] case final error?) throw ArgumentError(error);
       return _Library(this, name);
     },
-    androidColdPath: (name) => unsafe.contains(name)
+    androidColdPath: (name) => unsafe.contains(name) || unlisted.contains(name)
         ? null
         : name.startsWith('libggml-cpu')
         ? '$_privateDir/$name'
         : name,
-    androidPackaging: (_) => androidPath == null
+    androidPackaging: (name) => androidPath == null || unlisted.contains(name)
         ? null
         : androidPath!.contains('!/')
         ? 'apk_backed'
         : 'extracted_jnilibs',
+    androidInventoryComplete: completeInventory,
     processLibrary: () => _Library(this, '<process>'),
     loadedLibrary: (path) =>
         frameworks.contains(path.split('/').last) ||

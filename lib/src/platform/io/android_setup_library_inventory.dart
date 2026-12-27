@@ -32,37 +32,61 @@ final class AndroidSetupLibraryInventory {
     final root =
         appDirectory ?? androidMappedAppDirectory(maps ?? '', processName);
     if (root == null) return;
-    final native = Directory(p.join(root, 'lib', layout.extracted));
-    if (native.existsSync()) {
-      try {
-        for (final file
-            in native.listSync(followLinks: false).whereType<File>()) {
-          final name = p.basename(file.path);
+    try {
+      final entries = Directory(root).listSync(followLinks: false);
+      var complete = _readExtracted(entries, layout.extracted);
+      var hasBase = false;
+      for (final apk in entries.where((entry) => entry.path.endsWith('.apk'))) {
+        final read = apk is File && _readApk(apk.path, 'lib/${layout.apk}/');
+        complete &= read;
+        hasBase |= read && p.basename(apk.path) == 'base.apk';
+      }
+      _isComplete = complete && hasBase;
+    } on FileSystemException {
+      // An unreadable installation cannot establish absence.
+    }
+  }
+
+  bool _isComplete = false;
+  final _entries = <String, _Entry>{};
+  final _ambiguous = <String>{};
+
+  /// Whether the base APK, its splits, and extracted library directory were read.
+  bool get isComplete => _isComplete;
+
+  bool _readExtracted(List<FileSystemEntity> entries, String abiDirectory) {
+    try {
+      final lib = entries
+          .where((entry) => p.basename(entry.path) == 'lib')
+          .firstOrNull;
+      if (lib == null) return true;
+      if (lib is! Directory) return false;
+      final native = lib
+          .listSync(followLinks: false)
+          .where((entry) => p.basename(entry.path) == abiDirectory)
+          .firstOrNull;
+      if (native == null) return true;
+      if (native is! Directory) return false;
+      var complete = true;
+      for (final entry in native.listSync(followLinks: false)) {
+        final name = p.basename(entry.path);
+        if (entry is File) {
           _add(name, (
-            path: file.path,
-            file: file.path,
+            path: entry.path,
+            file: entry.path,
             start: 0,
             length: null,
             packaging: 'extracted_jnilibs',
           ));
+        } else if (name.endsWith('.so')) {
+          complete = false;
         }
-      } on FileSystemException {
-        // An unreadable extracted directory leaves library presence unknown.
       }
-    }
-    try {
-      for (final apk in Directory(
-        root,
-      ).listSync(followLinks: false).whereType<File>()) {
-        if (apk.path.endsWith('.apk')) _readApk(apk.path, 'lib/${layout.apk}/');
-      }
+      return complete;
     } on FileSystemException {
-      // APK discovery is best effort. An unknown path is never cold-opened.
+      return false;
     }
   }
-
-  final _entries = <String, _Entry>{};
-  final _ambiguous = <String>{};
 
   void _add(String name, _Entry entry) {
     if (!RegExp(r'^lib[A-Za-z0-9_.+-]+\.so$').hasMatch(name)) return;
@@ -74,11 +98,13 @@ final class AndroidSetupLibraryInventory {
     }
   }
 
-  void _readApk(String file, String prefix) {
-    final input = InputFileStream(file);
+  bool _readApk(String file, String prefix) {
+    InputFileStream? stream;
     try {
-      final zip = ZipDirectory()..read(input);
-      for (final entry in zip.fileHeaders) {
+      final input = stream = InputFileStream(file);
+      final zip = ZipDirectory();
+      var complete = true;
+      for (final entry in zip.headers(input, verify: true, files: false)) {
         if (!entry.filename.startsWith(prefix)) continue;
         final name = entry.filename.substring(prefix.length);
         final path = '$file!/${entry.filename}';
@@ -92,14 +118,17 @@ final class AndroidSetupLibraryInventory {
             position: entry.localHeaderOffset,
             length: 30,
           );
-          if (local.readUint32() != 0x04034b50) continue;
-          local.setPosition(26);
-          start =
-              entry.localHeaderOffset +
-              30 +
-              local.readUint16() +
-              local.readUint16();
-          length = entry.uncompressedSize;
+          if (local.readUint32() == 0x04034b50) {
+            local.setPosition(26);
+            start =
+                entry.localHeaderOffset +
+                30 +
+                local.readUint16() +
+                local.readUint16();
+            length = entry.uncompressedSize;
+          } else {
+            complete = false;
+          }
         }
         _add(name, (
           path: path,
@@ -109,12 +138,20 @@ final class AndroidSetupLibraryInventory {
           packaging: 'apk_backed',
         ));
       }
+      return complete &&
+          zip.filePosition >= 0 &&
+          zip.numberOfThisDisk == 0 &&
+          zip.diskWithTheStartOfTheCentralDirectory == 0;
+    } on ArchiveException {
+      return false;
+    } on FileSystemException {
+      return false;
     } on FormatException {
-      // Bad package metadata cannot admit a cold probe.
+      return false;
     } on RangeError {
-      // Bad package offsets cannot admit a cold probe.
+      return false;
     } finally {
-      input.closeSync();
+      stream?.closeSync();
     }
   }
 

@@ -9,6 +9,7 @@ on:
     paths:
       - lib/src/hook/native_release_pins.dart
       - lib/src/hook/native_archive_digest.dart
+      - lib/src/hook/android_probe_elf.dart
       - lib/src/hook/openvino_sidecar_manifest.dart
       - lib/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart
       - lib/src/core/image/image_model_metal_preflight.dart
@@ -20,6 +21,7 @@ on:
     paths:
       - lib/src/hook/native_release_pins.dart
       - lib/src/hook/native_archive_digest.dart
+      - lib/src/hook/android_probe_elf.dart
       - lib/src/hook/openvino_sidecar_manifest.dart
       - lib/src/backends/llama_cpp/llama_cpp_openvino_resolver.dart
       - lib/src/core/image/image_model_metal_preflight.dart

@@ -3,6 +3,7 @@ library;
 
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:llamadart/src/platform/io/android_setup_library_inventory.dart';
@@ -14,6 +15,100 @@ void main() {
   late Directory directory;
   setUp(() => directory = Directory.systemTemp.createTempSync());
   tearDown(() => directory.deleteSync(recursive: true));
+
+  Uint8List storedLibrary() {
+    final library = androidProbeElfFixture();
+    return Uint8List.fromList(
+      ZipEncoder().encode(
+        Archive()..addFile(
+          ArchiveFile.noCompress(
+            'lib/arm64-v8a/libllamadart.so',
+            library.length,
+            library,
+          ),
+        ),
+      ),
+    );
+  }
+
+  AndroidSetupLibraryInventory read() => AndroidSetupLibraryInventory(
+    null,
+    Abi.androidArm64,
+    appDirectory: directory.path,
+  );
+
+  test('only a readable base and every split can prove absence', () {
+    final apk = File('${directory.path}/base.apk');
+    expect(read().isComplete, isFalse);
+    apk.writeAsBytesSync(storedLibrary());
+    expect(read().isComplete, isTrue);
+    final split = File('${directory.path}/split_config.apk')
+      ..writeAsStringSync('truncated split');
+    final inventory = read();
+    expect(inventory.isComplete, isFalse);
+    expect(inventory.packaging('libllamadart.so'), 'apk_backed');
+    split.deleteSync();
+    Link('${directory.path}/lib').createSync('${directory.path}/missing');
+    expect(read().isComplete, isFalse);
+  }, skip: Platform.isWindows);
+
+  test(
+    'duplicate APK library names have packaging but no safe loader path',
+    () {
+      for (final name in ['base.apk', 'split_config.apk']) {
+        File('${directory.path}/$name').writeAsBytesSync(storedLibrary());
+      }
+      final inventory = read();
+      expect(inventory.isComplete, isTrue);
+      expect(inventory.packaging('libllamadart.so'), 'apk_backed');
+      expect(inventory.coldPath('libllamadart.so'), isNull);
+    },
+  );
+
+  test('a compressed entry cannot be admitted by inspecting its raw bytes', () {
+    final zip = storedLibrary();
+    final fields = ByteData.sublistView(zip);
+    final centralOffset = fields.getUint32(zip.length - 6, Endian.little);
+    // Mark ELF bytes as compressed so inspecting the raw bytes would admit them.
+    fields.setUint16(8, 8, Endian.little);
+    fields.setUint16(centralOffset + 10, 8, Endian.little);
+    File('${directory.path}/base.apk').writeAsBytesSync(zip);
+    final inventory = read();
+    expect(inventory.packaging('libllamadart.so'), 'apk_backed');
+    expect(inventory.coldPath('libllamadart.so'), isNull);
+  });
+
+  test('stored APK native bytes can start after local extra-field padding', () {
+    final zip = storedLibrary();
+    final header = ByteData.sublistView(zip);
+    final start = 30 + header.getUint16(26, Endian.little);
+    final centralOffset = header.getUint32(zip.length - 6, Endian.little);
+    final padding = Uint8List(20)
+      ..[0] = 0x35
+      ..[1] = 0xd9
+      ..[2] = 16;
+    final padded = Uint8List.fromList([
+      ...zip.take(start),
+      ...padding,
+      ...zip.skip(start),
+    ]);
+    ByteData.sublistView(padded)
+      ..setUint16(
+        28,
+        header.getUint16(28, Endian.little) + padding.length,
+        Endian.little,
+      )
+      ..setUint32(
+        padded.length - 6,
+        centralOffset + padding.length,
+        Endian.little,
+      );
+    final apk = File('${directory.path}/base.apk')..writeAsBytesSync(padded);
+    expect(
+      read().coldPath('libllamadart.so'),
+      '${apk.path}!/lib/arm64-v8a/libllamadart.so',
+    );
+  });
 
   test(
     'discovers stored APK libraries and admits only unloadable closures',

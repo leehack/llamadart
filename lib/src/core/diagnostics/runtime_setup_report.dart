@@ -33,7 +33,9 @@ final class LlamaRuntimeSetupRuntime {
   /// Stable machine-readable outcome of the core load and ABI checks.
   String get loadCode => _mobile?.code ?? 'NOT_CHECKED';
 
-  /// Observed native library packaging, or `unknown` if it could not be read.
+  /// Observed native library packaging. `not_installed` means an inspected
+  /// installation did not contain the runtime, and `unknown` means packaging
+  /// could not be determined.
   String get packaging => _mobile?.packaging ?? 'not_checked';
 
   /// Default backend policy for an admitted runtime, where known.
