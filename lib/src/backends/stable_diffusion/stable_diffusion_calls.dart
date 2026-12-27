@@ -529,7 +529,7 @@ final class StableDiffusionCalls {
       resultFree: sd.sd_result_free,
       log: optional(
         () => StableDiffusionLogCalls(
-          enable: function<_LogEnableNative>('sd_dart_log_enable').asFunction(),
+          enable: StableDiffusionLogCalls.resolveEnable(symbol),
           setLevel: function<_LogSetLevelNative>(
             'sd_dart_log_set_level',
           ).asFunction(),
@@ -864,6 +864,13 @@ final class StableDiffusionLogCalls {
     required this.dropped,
     required this.lastError,
   });
+
+  /// Resolves recorder registration from an already admitted runtime image.
+  static void Function() resolveEnable(
+    Pointer<NativeType> Function(String name) symbol,
+  ) => symbol(
+    'sd_dart_log_enable',
+  ).cast<NativeFunction<_LogEnableNative>>().asFunction();
 
   /// `sd_dart_log_enable`: from then on the library records the messages of
   /// every call in the process, and ggml's no longer go to stderr. Its first

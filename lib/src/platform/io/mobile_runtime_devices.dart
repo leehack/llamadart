@@ -144,6 +144,12 @@ MobileSetupDeviceProbe probeMobileImageMetal(
 ) {
   final api = StableDiffusionGpuCalls.tryResolve(symbol);
   if (api == null) return _absent('DEVICE_PROBE_UNSUPPORTED');
+  try {
+    // Registration must finish before queries can log through ggml.
+    StableDiffusionLogCalls.resolveEnable(symbol)();
+  } on ArgumentError {
+    return _absent('DEVICE_PROBE_UNSUPPORTED');
+  }
   final count = api.deviceCount();
   if (count == 0) return _absent('METAL_NO_DEVICES', gpu: 'unavailable');
   if (count < 0 || count > 32) return _absent('DEVICE_PROBE_FAILED');

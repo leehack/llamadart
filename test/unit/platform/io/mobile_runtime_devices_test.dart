@@ -265,10 +265,11 @@ void main() {
         expect(second.memoryFreeBytes, isNull);
         expect(second.selectedByDefault, isTrue);
         expect(result.devices.map((device) => device.slot), ['MTL0', 'MTL1']);
-        expect(fixture.calls, [-1, 0, 1]);
+        expect(fixture.calls, ['enable log', -1, 0, 1]);
         expect(fixture.lookups, [
           'sd_dart_gpu_device_count',
           'sd_dart_gpu_device_memory',
+          'sd_dart_log_enable',
         ]);
       },
     );
@@ -296,6 +297,11 @@ void main() {
         final missing = _MetalFixture([])..omitMemory = true;
         expect(missing.probe().limitations, ['DEVICE_PROBE_UNSUPPORTED']);
         expect(missing.calls, isEmpty);
+        final missingRecorder = _MetalFixture([])..omitLog = true;
+        expect(missingRecorder.probe().limitations, [
+          'DEVICE_PROBE_UNSUPPORTED',
+        ]);
+        expect(missingRecorder.calls, isEmpty);
         for (final (count, gpu, code) in [
           (0, 'unavailable', 'METAL_NO_DEVICES'),
           (-4, 'unknown', 'DEVICE_PROBE_FAILED'),
@@ -306,7 +312,7 @@ void main() {
           expect(result.gpu, gpu);
           expect(result.limitations, [code]);
           expect(result.devices, isEmpty);
-          expect(fixture.calls, [-1]);
+          expect(fixture.calls, ['enable log', -1]);
         }
       },
     );
@@ -402,12 +408,16 @@ final class _Metal {
 final class _MetalFixture {
   _MetalFixture(this.devices);
   final List<_Metal> devices;
-  final calls = <int>[];
+  final calls = <Object>[];
   final lookups = <String>[];
   bool omitMemory = false;
+  bool omitLog = false;
   int? countValue;
 
   MobileSetupDeviceProbe probe() {
+    final enableLog = NativeCallable<Void Function()>.isolateLocal(() {
+      calls.add('enable log');
+    });
     final count = NativeCallable<Int32 Function()>.isolateLocal(() {
       calls.add(-1);
       return countValue ?? devices.length;
@@ -436,13 +446,14 @@ final class _MetalFixture {
         return switch (name) {
           'sd_dart_gpu_device_count' => count.nativeFunction,
           'sd_dart_gpu_device_memory' when !omitMemory => info.nativeFunction,
-          'sd_dart_gpu_device_memory' => throw ArgumentError(
-            'private symbol error',
-          ),
+          'sd_dart_log_enable' when !omitLog => enableLog.nativeFunction,
+          'sd_dart_gpu_device_memory' ||
+          'sd_dart_log_enable' => throw ArgumentError('private symbol error'),
           _ => throw StateError('Unexpected native lookup $name'),
         };
       });
     } finally {
+      enableLog.close();
       info.close();
       count.close();
     }

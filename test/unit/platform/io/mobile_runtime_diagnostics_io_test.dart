@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/mobile_runtime_diagnostics_io.dart';
 import 'package:llamadart/src/platform/io/mobile_runtime_devices.dart';
@@ -16,6 +17,77 @@ const _privateDir = '/data/app/~~canary/com.private.user/lib/arm64';
 const _privateFrameworks = '/var/containers/PRIVATE/App.app/Frameworks';
 
 void main() {
+  test(
+    'production collector forwards device opt-in through the isolate',
+    () async {
+      final passive = await collectMobileRuntimeSetupReport();
+      final optedIn = await collectMobileRuntimeSetupReport(probeDevices: true);
+      expect(passive.scope, 'mobile_app_setup');
+      expect(optedIn.scope, 'mobile_app_device_setup');
+    },
+  );
+
+  group('resident Vulkan adapter', () {
+    late int countCalls;
+    late NativeCallable<Int32 Function()> count;
+
+    setUp(() {
+      countCalls = 0;
+      count = NativeCallable<Int32 Function()>.isolateLocal(() {
+        countCalls++;
+        return 0;
+      }, exceptionalReturn: -1);
+      addTearDown(count.close);
+    });
+
+    MobileSetupLibrary resident(Pointer<Void> info) {
+      final library = openResidentMobileImage(
+        'libllamadart.so',
+        android: true,
+        open: (_, _) => Pointer<Void>.fromAddress(1),
+        lookup: (_, symbol) => switch (symbol) {
+          'llama_dart_vulkan_get_device_count' => count.nativeFunction.cast(),
+          'llama_dart_vulkan_get_device_info' => info,
+          _ => throw StateError('Unexpected device export $symbol'),
+        },
+        close: (_) {},
+        process: DynamicLibrary.process(),
+      )!;
+      addTearDown(library.close);
+      return library;
+    }
+
+    test(
+      'passes Vulkan and OpenCL packaging to their respective arguments',
+      () {
+        final info =
+            NativeCallable<
+              Int32 Function(Int32, Pointer<llama_dart_vulkan_device_info>)
+            >.isolateLocal(
+              (int _, Pointer<llama_dart_vulkan_device_info> _) => -1,
+              exceptionalReturn: -1,
+            );
+        addTearDown(info.close);
+        final library = resident(info.nativeFunction.cast());
+        final result = library.probeVulkan(
+          vulkanBundled: false,
+          openClBundled: true,
+        );
+        expect(result.limitations, ['VULKAN_NO_DEVICES']);
+        expect(result.gpu, 'unknown');
+        expect(countCalls, 1);
+      },
+    );
+
+    test('refuses a null info export before starting the Vulkan query', () {
+      final result = resident(
+        nullptr,
+      ).probeVulkan(vulkanBundled: true, openClBundled: false);
+      expect(countCalls, 0);
+      expect(result.limitations, ['DEVICE_PROBE_UNSUPPORTED']);
+    });
+  });
+
   test('production wiring preserves an incomplete Android inventory', () {
     final host = createMobileSetupHost(os: 'android', abi: Abi.androidArm64);
     expect(host.androidInventoryComplete, isFalse);
