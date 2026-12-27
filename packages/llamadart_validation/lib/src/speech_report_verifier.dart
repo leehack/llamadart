@@ -7,6 +7,7 @@ import 'manifest.dart';
 import 'speech_capability_evidence.dart';
 import 'speech_catalog.dart';
 import 'speech_edge_fixtures.dart';
+import 'speech_report_schema.dart';
 import 'speech_runner.dart';
 
 typedef _Fields = Map<String, Object?>;
@@ -24,6 +25,9 @@ List<String> verifySpeechReport(
   Uint8List? fixtureBytes,
 }) {
   final problems = <String>[];
+  if (!_jsonValue(report) || !_jsonValue(lock) || !_jsonValue(expectedBundle)) {
+    return ['Speech report inputs must contain finite JSON values'];
+  }
   try {
     _SpeechReportVerifier(report, lock, problems).verify(
       bundle: expectedBundle,
@@ -38,9 +42,26 @@ List<String> verifySpeechReport(
     problems.add('Speech report has malformed field types');
   } on ArgumentError {
     problems.add('Speech report has invalid evidence values');
+  } on StateError {
+    problems.add('Speech report has inconsistent evidence');
   }
   return problems;
 }
+
+bool _jsonValue(Object? value, [int depth = 0]) {
+  if (depth > 24) return false;
+  return switch (value) {
+    null || bool() || String() => true,
+    num() => value.isFinite,
+    List() => value.every((item) => _jsonValue(item, depth + 1)),
+    Map() => value.entries.every(
+      (item) => item.key is String && _jsonValue(item.value, depth + 1),
+    ),
+    _ => false,
+  };
+}
+
+const _speechOs = {'android', 'ios', 'linux', 'macos', 'windows'};
 
 const _memoryIds = {
   'peak_memory_bound',
@@ -65,6 +86,20 @@ bool _hex(Object? value, int digits) =>
 
 bool _size(Object? value) => value is int && value > 0;
 
+bool _memorySourceMatches(Object? os, Object? source) =>
+    source is String &&
+    switch (os) {
+      'macos' ||
+      'ios' => source.startsWith('task_info(TASK_VM_INFO).phys_footprint, '),
+      'linux' || 'android' => source.startsWith(
+        '/proc/self/status RssAnon + RssShmem + VmSwap ',
+      ),
+      'windows' => source.startsWith(
+        'GetProcessMemoryInfo PROCESS_MEMORY_COUNTERS',
+      ),
+      _ => false,
+    };
+
 class _SpeechReportVerifier {
   _SpeechReportVerifier(this.report, this.lock, this.problems);
 
@@ -80,6 +115,27 @@ class _SpeechReportVerifier {
     (entry) =>
         actual.containsKey(entry.key) && _same(actual[entry.key], entry.value),
   );
+
+  void keys(
+    _Fields fields,
+    String names,
+    String scope, {
+    String objects = '',
+    String arrays = '',
+  }) {
+    final allowed = names.split(' ').toSet();
+    final objectFields = objects.split(' ').toSet();
+    final arrayFields = arrays.split(' ').toSet();
+    require(
+      fields.entries.every(
+        (entry) =>
+            allowed.contains(entry.key) &&
+            (entry.value is! Map || objectFields.contains(entry.key)) &&
+            (entry.value is! List || arrayFields.contains(entry.key)),
+      ),
+      'Unexpected speech evidence fields at $scope',
+    );
+  }
 
   void verify({
     _Fields? bundle,
@@ -100,24 +156,71 @@ class _SpeechReportVerifier {
     final backendField = dedicated ? 'backend' : 'requested_backend';
     final requested = report[backendField];
     final os = report['os'];
+    final selectedProfile = profile ?? bundle?['profile'];
+    keys(
+      report,
+      'schema_version kind functional_pass expected_checks edge_fixture_ids bounds'
+          ' qualified qualification_reason checks pack os model_lock model_lock_hash'
+          ' preparation environment ${dedicated ? 'backend sample_rate_hz pcm_push_samples fixture_verification edge_fixtures' : 'requested_backend accelerator_execution_verified runtime_observations dart'
+                    ' config edge_fixtures ${tts ? '' : 'fixture_verification'}'}',
+      'report',
+      objects:
+          'bounds model_lock preparation environment runtime_observations config fixture_verification',
+      arrays: 'edge_fixture_ids checks edge_fixtures',
+    );
     require(
-      matches(report, {
-        'schema_version': 1,
-        'kind': 'speech_validation',
-        'qualified': false,
-        'pack': pack,
-        'functional_pass': true,
-      }),
+      report['schema_version'] is int &&
+          report['expected_checks'] is int &&
+          matches(report, {
+            'schema_version': 1,
+            'kind': 'speech_validation',
+            'qualified': false,
+            'pack': pack,
+            'functional_pass': true,
+            'qualification_reason': speechQualificationReason,
+            if (dedicated) ...{
+              'sample_rate_hz': 16000,
+              'pcm_push_samples': 1600,
+            } else
+              'accelerator_execution_verified': false,
+          }),
       'Speech report envelope or functional outcome differs',
     );
     require(
       speechCapabilityBackends[pack]!.contains(requested) &&
           (backend == null || requested == backend) &&
-          _nonempty(os),
+          (selectedProfile == null ||
+              selectedProfile == 'speech-$pack-$requested') &&
+          _speechOs.contains(os),
       'Speech report backend or OS differs',
     );
     if (os == 'android' && tts && requested == 'vulkan') {
       problems.add('Android Vulkan TTS is unavailable (#322)');
+    }
+    if (!dedicated) {
+      final observed = _fields(report['runtime_observations']);
+      final layers = observed['resolved_gpu_layers'];
+      keys(
+        observed,
+        'backend_name resolved_gpu_layers',
+        'runtime_observations',
+      );
+      require(
+        layers is int && (requested == 'cpu' ? layers == 0 : layers > 0),
+        'Speech resolved GPU layers differ from the requested backend',
+      );
+      final config = _fields(report['config']);
+      final threads = config['threads'];
+      keys(config, '${speechGgufConfig.keys.join(' ')} threads', 'config');
+      require(
+        matches(config, speechGgufConfig) &&
+            speechGgufConfig.entries.every(
+              (entry) => entry.value is! int || config[entry.key] is int,
+            ) &&
+            (!config.containsKey('threads') || _size(threads)) &&
+            _nonempty(report['dart']),
+        'Speech GGUF configuration or Dart version differs',
+      );
     }
     verifyEnvironment(bundle, profile, os);
 
@@ -147,6 +250,30 @@ class _SpeechReportVerifier {
     for (final role in speechLockedArtifacts[pack]!) {
       final artifact = _fields(lock[role]);
       final prepared = _fields(preparation[role]);
+      keys(
+        prepared,
+        'verified sha256 bytes source filename cache_hit download_timeout_ms download_ms checksum_ms total_ms',
+        'preparation.$role',
+      );
+      for (final timing in [
+        'download_timeout_ms',
+        'download_ms',
+        'checksum_ms',
+        'total_ms',
+      ]) {
+        if (prepared.containsKey(timing)) {
+          require(
+            prepared[timing] is int && _nonnegative(prepared[timing]),
+            'Speech preparation timing differs at $role.$timing',
+          );
+        }
+      }
+      if (prepared.containsKey('cache_hit')) {
+        require(
+          prepared['cache_hit'] is bool,
+          'Speech preparation cache evidence differs',
+        );
+      }
       require(
         _hex(artifact['sha256'], 64) &&
             _nonempty(artifact['filename']) &&
@@ -182,6 +309,11 @@ class _SpeechReportVerifier {
     final fixture = _fields(lock['fixture']);
     final reference = fixture['reference'];
     if (pack != 'tts') {
+      keys(
+        _fields(report['fixture_verification']),
+        'filename bytes sha256 verified',
+        'fixture_verification',
+      );
       require(
         _nonempty(reference) &&
             _nonempty(fixture['filename']) &&
@@ -217,6 +349,15 @@ class _SpeechReportVerifier {
     );
     final recordedEdges = report['edge_fixtures'];
     if (stt) {
+      if (recordedEdges is List) {
+        for (final edge in recordedEdges) {
+          keys(
+            _fields(edge),
+            'id bytes sha256 contract reference_repeats sample_rate_hz channels audio_seconds rationale',
+            'edge_fixtures',
+          );
+        }
+      }
       require(
         recordedEdges is List &&
             recordedEdges.length == edges.length &&
@@ -259,14 +400,13 @@ class _SpeechReportVerifier {
     final reference = _fields(lock['fixture'])['reference'];
     final bounds = _fields(report['bounds']);
     final cycles = bounds['cleanup_cycles'];
-    if (cycles != speechCleanupCycles &&
-        cycles != speechCleanupCycles + speechLeakConfirmationCycles) {
+    if (cycles is! int ||
+        (cycles != speechCleanupCycles &&
+            cycles != speechCleanupCycles + speechLeakConfirmationCycles)) {
       problems.add('Speech cleanup cycle count differs');
       return;
     }
-    final cleanupIds = [
-      for (var i = 1; i <= (cycles as int); i++) 'cleanup_cycle_$i',
-    ];
+    final cleanupIds = [for (var i = 1; i <= cycles; i++) 'cleanup_cycle_$i'];
     final checkIds = [
       'load',
       speechCapabilityCaseForPack[pack]!,
@@ -304,9 +444,45 @@ class _SpeechReportVerifier {
       for (final check in checks)
         _fields(check)['id'] as String: _fields(check),
     };
+    keys(
+      bounds,
+      'cleanup_cycles cancel_latency_ms immediate_cancel_latency_ms peak_footprint_bytes leak_slope',
+      'bounds',
+      objects:
+          'cancel_latency_ms immediate_cancel_latency_ms peak_footprint_bytes leak_slope',
+    );
+    keys(
+      _fields(bounds['peak_footprint_bytes']),
+      'measurement measured skip_reason baseline peak growth growth_budget applies within_budget',
+      'peak_footprint_bytes',
+    );
+    keys(
+      _fields(bounds['leak_slope']),
+      'measurement measured skip_reason warmup_cycles window_cycles growth_threshold_bytes'
+          ' cycle_growth_bytes slope_bytes_per_cycle confirmation within_budget',
+      'leak_slope',
+      objects: 'confirmation',
+      arrays: 'cycle_growth_bytes',
+    );
+    final generation = speechGenerationFields(pack);
     for (final id in checkIds) {
       final row = rows[id]!;
       final status = row['status'];
+      final fields =
+          speechCheckFields[id] ??
+          (id.startsWith('edge_')
+              ? speechEdgeFields
+              : '$generation ${id.startsWith('cleanup_cycle_') ? speechCleanupFields : ''}');
+      keys(
+        row,
+        'id status $fields',
+        id,
+        objects:
+            'snapshots confirmation after_teardown after_truncation warm_up',
+        arrays:
+            'fields problems stale_reference_generation_ms samples_ms lead_ms'
+            ' samples window_footprint_bytes cycle_growth_bytes overhead_probes references',
+      );
       require(
         !row.containsKey('error_type') &&
             !row.containsKey('not_run_reason') &&
@@ -334,7 +510,9 @@ class _SpeechReportVerifier {
       ...cleanupIds,
     ]) {
       require(
-        tts ? validSynthesis(rows[id]!) : validTranscript(rows[id]!, reference),
+        tts
+            ? validSynthesis(rows[id]!)
+            : validTranscript(rows[id]!, reference, pack),
         'Speech generation evidence differs at $id',
       );
     }
@@ -367,7 +545,13 @@ class _SpeechReportVerifier {
                           ));
       require(
         valid &&
+            (rejected != null || !row.containsKey('message')) &&
+            row['predicate_passed'] == true &&
+            _nonnegative(row['elapsed_ms']) &&
             matches(row, {
+              'rationale': edge.rationale,
+              'contract': edge.contract.name,
+              'fixture_bytes': edge.bytes.length,
               'sample_rate_hz': edge.sampleRateHz,
               'channels': edge.channelCount,
               'audio_seconds': edge.seconds,
@@ -391,12 +575,25 @@ class _SpeechReportVerifier {
         context: true,
       );
     }
+    if (!dedicated) verifyCancellationReference(rows, cleanupIds);
     verifyLatency(rows, cleanupIds, bounds, immediate: false);
     verifyLatency(rows, cleanupIds, bounds, immediate: true);
 
     final exemption = speechPeakRatioExemption(
       operatingSystem: os is String ? os : null,
       backend: requested is String ? requested : null,
+    );
+    final memory = [for (final id in _memoryIds) ?rows[id]];
+    final source = memory.first['measurement'];
+    final skipped = memory.first['skip_reason'] == _unmeasured;
+    require(
+      _memorySourceMatches(os, source) &&
+          memory.every(
+            (row) =>
+                row['measurement'] == source &&
+                (row['skip_reason'] == _unmeasured) == skipped,
+          ),
+      'Speech memory measurement source or availability differs',
     );
     final peak = verifyPeak(
       rows,
@@ -434,15 +631,22 @@ class _SpeechReportVerifier {
       ]) {
         final row = rows[id]!;
         final latency = row['teardown_latency_ms'];
+        final after = _fields(row['after_teardown']);
+        keys(after, generation, 'after_teardown');
         require(
-          row['in_flight'] == true &&
+          row['predicate_passed'] == true &&
+              row['in_flight'] == true &&
+              row['teardown'] ==
+                  (id.startsWith('unload') ? 'unload' : 'dispose') &&
+              _nonnegative(row['teardown_call_ms']) &&
               _size(row['frames_before_teardown']) &&
+              (row['frames_before_teardown'] as int) <= speechTtsMaxFrames &&
               row['completion_state'] == 'cancelled' &&
               row['final_events'] == 0 &&
               _nonnegative(latency) &&
               (latency as num) <= speechCancelLatencyBudgetMs &&
               row['budget_ms'] == speechCancelLatencyBudgetMs &&
-              validSynthesis(_fields(row['after_teardown'])),
+              validSynthesis(after),
           'TTS teardown evidence differs at $id',
         );
       }
@@ -465,6 +669,15 @@ class _SpeechReportVerifier {
 
   void verifyEnvironment(_Fields? bundle, String? profile, Object? os) {
     final environment = _fields(report['environment']);
+    if (report.containsKey('environment')) {
+      require(report['environment'] is Map, 'Speech environment is malformed');
+      keys(
+        environment,
+        'platform os build_mode profile run_id started_at source_commit source_dirty'
+            ' hook_sha256 native_tag litert_tag bridge_tag',
+        'environment',
+      );
+    }
     if (profile != null) {
       require(
         environment['profile'] == profile,
@@ -504,17 +717,49 @@ class _SpeechReportVerifier {
     );
   }
 
-  bool validTranscript(_Fields row, Object? reference) =>
+  bool validGenerationTiming(_Fields row) {
+    final elapsed = row['elapsed_ms'];
+    final seconds = row['audio_seconds'];
+    final factor = row['real_time_factor'];
+    if (!_nonnegative(elapsed) ||
+        seconds is! num ||
+        seconds <= 0 ||
+        !_nonnegative(factor) ||
+        row['predicate_passed'] != true) {
+      return false;
+    }
+    final expected = (elapsed as num) / 1000 / seconds;
+    // The adapter can read its stopwatch again when it computes the factor.
+    return (factor as num) + 1e-12 * math.max(1, expected) >= expected;
+  }
+
+  bool validTranscript(_Fields row, Object? reference, String pack) =>
+      validGenerationTiming(row) &&
       _nonempty(reference) &&
+      row['reference'] == reference &&
       _nonempty(row['transcript']) &&
+      row['streaming_input'] == (pack == 'litert-asr') &&
+      (pack == 'litert-asr'
+          ? row['backend'] == 'cpu' &&
+                _nonnegative(row['partial_events']) &&
+                (row['first_partial_ms'] == null ||
+                    _nonnegative(row['first_partial_ms']))
+          : row.containsKey('first_partial_ms') &&
+                row['first_partial_ms'] == null) &&
       speechWordErrorRate(reference as String, row['transcript'] as String) ==
           0 &&
       row['wer'] == 0;
 
   bool validSynthesis(_Fields row) {
     final samples = row['samples'];
-    return samples is int &&
+    // The locked Qwen3-TTS codec decodes 12.5 frames/s at 24 kHz.
+    const samplesPerCodecFrame = 1920;
+    return validGenerationTiming(row) &&
+        samples is int &&
         samples > 0 &&
+        samples <= speechTtsMaxFrames * samplesPerCodecFrame &&
+        row['streaming_audio'] == false &&
+        _nonnegative(row['first_playable_audio_ms']) &&
         matches(row, {
           'sample_rate_hz': 24000,
           'channels': 1,
@@ -523,6 +768,37 @@ class _SpeechReportVerifier {
           'listening_check': 'NOT_RUN',
           'intelligibility': 'UNVERIFIED',
         });
+  }
+
+  void verifyCancellationReference(
+    Map<String, _Fields> rows,
+    List<String> cleanupIds,
+  ) {
+    var generation = rows['bytes_input'] ?? rows['generate']!;
+    for (final id in ['cancel', ...cleanupIds]) {
+      final row = rows[id]!;
+      final previous = generation['elapsed_ms'];
+      final recorded = row['reference_generation_ms'];
+      final reference = recorded ?? previous;
+      final stale = row['stale_reference_generation_ms'];
+      final lead = row['cancel_after_ms'];
+      require(
+        _nonnegative(reference) &&
+            reference != 0 &&
+            _nonnegative(lead) &&
+            (lead as num) >=
+                (reference as num) * speechCancelInFlightLeadFraction &&
+            (stale == null
+                ? reference == previous
+                : stale is List &&
+                      stale.length == 1 &&
+                      stale.single == previous &&
+                      recorded != null &&
+                      _nonnegative(previous)),
+        'Speech cancellation lead or reference generation differs at $id',
+      );
+      generation = id == 'cancel' ? rows['reload']! : row;
+    }
   }
 
   void verifyTruncation(
@@ -535,8 +811,11 @@ class _SpeechReportVerifier {
     final measuredTokens = row['transcript_tokens'];
     final referenceTokens = row['reference_tokens'];
     final partial = row['partial_transcript'];
+    final after = _fields(row['after_truncation']);
+    keys(after, speechGenerationFields('stt'), 'after_truncation');
     require(
-      maxTokens is int &&
+      row['predicate_passed'] == true &&
+          maxTokens is int &&
           maxTokens > 0 &&
           (context
               ? row['context_size'] == speechTruncationContextSize &&
@@ -559,7 +838,8 @@ class _SpeechReportVerifier {
             List.filled(repeats, reference).join(' '),
             partial,
           ) &&
-          validTranscript(_fields(row['after_truncation']), reference),
+          _nonnegative(row['elapsed_ms']) &&
+          validTranscript(after, reference, 'stt'),
       'Speech transcript truncation or recovery differs at ${row['id']}',
     );
   }
@@ -576,6 +856,13 @@ class _SpeechReportVerifier {
     final budget = immediate
         ? speechImmediateCancelLatencyBudgetMs
         : speechCancelLatencyBudgetMs;
+    keys(
+      _fields(bounds['${id}_ms']),
+      'budget samples lead worst within_budget ${immediate ? '' : 'progress_events_before_cancel after_reference_last_progress lead_fraction'}',
+      '${id}_ms',
+      arrays:
+          'samples lead progress_events_before_cancel after_reference_last_progress',
+    );
     final samples = [single['cancel_latency_ms']];
     final leads = [single['cancel_after_ms']];
     require(
@@ -656,15 +943,16 @@ class _SpeechReportVerifier {
       'Memory measurement source is missing at $id',
     );
     if (row['status'] == 'SKIP' && row['skip_reason'] == _unmeasured) {
-      require(
-        !row.containsKey('samples') &&
-            !row.containsKey('peak_footprint_growth'),
-        'Unmeasured speech memory check $id contains samples',
-      );
+      keys(row, 'id status measurement skipped skip_reason', 'unmeasured $id');
       return null;
     }
     final recorded = row['samples'];
     final expectedIds = checkIds.take(checkIds.indexOf(id)).toList();
+    if (recorded is List) {
+      for (final sample in recorded) {
+        keys(_fields(sample), 'id footprint_bytes', '$id.samples');
+      }
+    }
     if (recorded is! List ||
         !_same(expectedIds, [
           for (final sample in recorded) _fields(sample)['id'],
@@ -732,14 +1020,20 @@ class _SpeechReportVerifier {
       'Speech leak slope summary differs',
     );
     if (!measured) {
+      keys(
+        row,
+        'id status measurement skipped skip_reason',
+        'unmeasured leak_slope_bound',
+      );
       require(
-        !confirmation &&
+        peak == null &&
+            !confirmation &&
             row['skip_reason'] == _unmeasured &&
             !row.containsKey('window_footprint_bytes') &&
             !row.containsKey('confirmation'),
         'Speech leak slope skip evidence differs',
       );
-      return;
+      if (peak == null) return;
     }
     if (peak == null) {
       problems.add('Speech leak slope lacks matching lifecycle samples');
@@ -776,10 +1070,14 @@ class _SpeechReportVerifier {
       'Speech leak confirmation must match the first window budget',
     );
     if (confirmation) {
-      final second = recompute(
-        _fields(row['confirmation']),
-        cleanupIds.skip(speechCleanupCycles),
+      final window = _fields(row['confirmation']);
+      keys(
+        window,
+        'window_footprint_bytes cycle_growth_bytes slope_bytes_per_cycle',
+        'leak confirmation',
+        arrays: 'window_footprint_bytes cycle_growth_bytes',
       );
+      final second = recompute(window, cleanupIds.skip(speechCleanupCycles));
       require(
         second <= speechLeakCycleGrowthBytes,
         'Speech leak confirmation exceeded the growth budget',
@@ -788,6 +1086,21 @@ class _SpeechReportVerifier {
   }
 
   void verifyDecode(_Fields row) {
+    keys(
+      _fields(row['warm_up']),
+      'frames truncated decode_ms',
+      'decode warm-up',
+    );
+    for (final (field, names) in [
+      ('references', 'frames truncated decode_ms'),
+      ('overhead_probes', 'completion_state final_events cancel_latency_ms'),
+    ]) {
+      if (row[field] case final List items) {
+        for (final item in items) {
+          keys(_fields(item), names, 'decode $field');
+        }
+      }
+    }
     const measuredFields = [
       'frame_cap',
       'uncapped_frames',
@@ -805,10 +1118,9 @@ class _SpeechReportVerifier {
     final recomputed = speechDecodeCancelOutcome({
       for (final field in measuredFields) field: row[field],
     });
+    final passed = recomputed.remove('predicate_passed') == true;
     require(
-      recomputed['predicate_passed'] == true &&
-          !recomputed.containsKey('not_run_reason') &&
-          matches(row, recomputed),
+      passed && row['predicate_passed'] == true && matches(row, recomputed),
       'TTS decode cancellation timing or margin differs',
     );
   }

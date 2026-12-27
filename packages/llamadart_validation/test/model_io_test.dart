@@ -157,6 +157,61 @@ void main() {
     },
   );
 
+  test(
+    'refuses a non-HTTPS raw artifact URL before opening transport',
+    () async {
+      final lock = {
+        ...profile.model,
+        'url': (profile.model['url'] as String).replaceFirst('https:', 'http:'),
+      };
+      await expectLater(
+        prepareLockedArtifact(
+          lock,
+          cache,
+          artifact: 'model',
+          profileId: 'speech-stt-cpu',
+          client: MockClient(
+            (_) async => throw StateError('HTTP transport used'),
+          ),
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('staged artifacts require real files and the locked iOS name', () async {
+    final file = await File(
+      p.join(cache.path, 'wrong.gguf'),
+    ).writeAsBytes(bytes);
+    await expectLater(
+      prepareLockedArtifact(
+        profile.model,
+        cache,
+        artifact: 'model',
+        profileId: 'speech-stt-cpu',
+        suppliedPath: file.path,
+        suppliedSource: 'ios_staged',
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    if (!Platform.isWindows) {
+      final link = await Link(
+        p.join(cache.path, profile.filename),
+      ).create(file.path);
+      await expectLater(
+        prepareLockedArtifact(
+          profile.model,
+          cache,
+          artifact: 'model',
+          profileId: 'speech-stt-cpu',
+          suppliedPath: link.path,
+          suppliedSource: 'ios_staged',
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+    }
+  });
+
   test('verified cache hit never downloads again', () async {
     var calls = 0;
     final first = await prepareModel(

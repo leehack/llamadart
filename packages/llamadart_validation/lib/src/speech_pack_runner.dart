@@ -31,18 +31,13 @@ Future<Map<String, Object?>> runLockedSpeechPack(
   int? threads,
 }) async {
   final pack = lock['pack'];
-  final roles = speechLockedArtifacts[pack];
-  if (pack is! String ||
-      lock['schema_version'] != 1 ||
-      roles == null ||
-      !speechCapabilityBackends[pack]!.contains(backend.name)) {
-    throw ArgumentError('Unknown locked speech pack or unsupported backend');
+  if (pack is! String || lock['schema_version'] != 1) {
+    throw ArgumentError('Unknown locked speech pack');
   }
   final os = Platform.operatingSystem;
   final mobile = os == 'android' || os == 'ios';
-  if (pack == 'tts' && os == 'android' && backend == GpuBackend.vulkan) {
-    throw UnsupportedError('Android Vulkan TTS is unavailable (#322)');
-  }
+  requireSpeechPackBackend(pack, backend, os);
+  final roles = speechLockedArtifacts[pack]!;
   if (stagedSource != null &&
       (stagedSource != '${os}_staged' ||
           !mobile ||
@@ -62,6 +57,10 @@ Future<Map<String, Object?>> runLockedSpeechPack(
     final path = suppliedPaths[role];
     if (requireSuppliedPaths && path == null) {
       throw ArgumentError('--$role required');
+    }
+    if (dedicated && requireSuppliedPaths) {
+      // The file-only ASR CLI publishes the filesystem exception type.
+      await File(path!).length();
     }
     prepared[role] = await prepareLockedArtifact(
       artifact,
@@ -124,15 +123,12 @@ Future<Map<String, Object?>> runLockedSpeechPack(
   final edges = pack == 'stt'
       ? buildSpeechEdgeFixtures(audio!)
       : const <SpeechEdgeFixture>[];
-  final result = await runSpeechValidation(
+  final result = await runLockedSpeechChecks(
     adapter,
-    checkBytes: !dedicated && audio != null,
-    edgeFixtures: edges,
-    checkTranscriptLimits: pack == 'stt',
-    checkSynthesisInterrupts: pack == 'tts',
-    checkCapabilities: true,
-    operatingSystem: os,
-    backend: backend.name,
+    pack,
+    backend.name,
+    os,
+    edges,
   );
   result.addAll({
     if (!dedicated)
@@ -176,17 +172,7 @@ Future<Map<String, Object?>> runLockedSpeechPack(
       'sample_rate_hz': 16000,
       'pcm_push_samples': 1600,
     } else
-      'config': {
-        'context_size': 4096,
-        'stt_max_tokens': 512,
-        'tts_seed': 1,
-        'tts_max_frames': 384,
-        'stt_truncation_context_size': speechTruncationContextSize,
-        'tts_decode_cancel_frame_cap': speechDecodeCancelFrameCap,
-        'tts_text': 'Hello from llamadart. The answer is forty two.',
-        'language': 'English',
-        'threads': ?threads,
-      },
+      'config': {...speechGgufConfig, 'threads': ?threads},
     if (fixture != null)
       'fixture_verification': {
         for (final field in ['filename', 'bytes', 'sha256'])
@@ -205,6 +191,34 @@ Future<Map<String, Object?>> runLockedSpeechPack(
   await File(p.join(output.path, 'speech-results.json')).writeAsString(report);
   return result;
 }
+
+/// Rejects a locked pack/backend combination before any file preparation.
+void requireSpeechPackBackend(String pack, GpuBackend backend, String os) {
+  if (speechCapabilityBackends[pack]?.contains(backend.name) != true) {
+    throw ArgumentError('Unknown locked speech pack or unsupported backend');
+  }
+  if (pack == 'tts' && os == 'android' && backend == GpuBackend.vulkan) {
+    throw UnsupportedError('Android Vulkan TTS is unavailable (#322)');
+  }
+}
+
+/// Runs the check inventory shared by desktop and staged speech packs.
+Future<Map<String, Object?>> runLockedSpeechChecks(
+  SpeechValidationAdapter adapter,
+  String pack,
+  String backend,
+  String os,
+  List<SpeechEdgeFixture> edges,
+) => runSpeechValidation(
+  adapter,
+  checkBytes: ggufSpeechTranscriptionAdapters.containsKey(pack),
+  edgeFixtures: edges,
+  checkTranscriptLimits: pack == 'stt',
+  checkSynthesisInterrupts: pack == 'tts',
+  checkCapabilities: true,
+  operatingSystem: os,
+  backend: backend,
+);
 
 Future<Uint8List> _readFixture(File? file, Map<String, Object?> lock) async {
   if (file == null) throw ArgumentError('Speech fixture required');

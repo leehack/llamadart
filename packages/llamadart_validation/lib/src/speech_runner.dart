@@ -181,6 +181,21 @@ abstract interface class SpeechCapabilityAdapter {
 }
 
 const _maxOutputTokens = 512;
+const speechTtsMaxFrames = 384;
+const _speechTtsText = 'Hello from llamadart. The answer is forty two.';
+const speechQualificationReason =
+    'Requires reference, platform/accelerator and perceptual evidence; see individual cases.';
+
+const speechGgufConfig = <String, Object?>{
+  'context_size': 4096,
+  'stt_max_tokens': _maxOutputTokens,
+  'tts_seed': 1,
+  'tts_max_frames': speechTtsMaxFrames,
+  'stt_truncation_context_size': speechTruncationContextSize,
+  'tts_decode_cancel_frame_cap': speechDecodeCancelFrameCap,
+  'tts_text': _speechTtsText,
+  'language': 'English',
+};
 
 /// Whole-file ASR adapters selected by the locked GGUF speech packs.
 const ggufSpeechTranscriptionAdapters = <String, SpeechToTextPromptAdapter>{
@@ -208,7 +223,7 @@ class PublicSpeechValidationAdapter
     this.audioPath,
     this.reference,
     this.threads,
-    this.text = 'Hello from llamadart. The answer is forty two.',
+    this.text = _speechTtsText,
     LlamaEngine Function()? createEngine,
     Stopwatch Function() newStopwatch = Stopwatch.new,
   }) : _createEngine = createEngine ?? (() => LlamaEngine(LlamaBackend())),
@@ -686,15 +701,19 @@ class PublicSpeechValidationAdapter
     );
   }
 
-  TextToSpeechRequest _synthesisRequest({String? text, int maxFrames = 384}) =>
-      TextToSpeechRequest(
-        text: text ?? this.text,
-        language: 'English',
-        maxFrames: maxFrames,
-        seed: 1,
-      );
+  TextToSpeechRequest _synthesisRequest({
+    String? text,
+    int maxFrames = speechTtsMaxFrames,
+  }) => TextToSpeechRequest(
+    text: text ?? this.text,
+    language: 'English',
+    maxFrames: maxFrames,
+    seed: 1,
+  );
 
-  Future<TextToSpeechTask> _synthesize({int maxFrames = 384}) async {
+  Future<TextToSpeechTask> _synthesize({
+    int maxFrames = speechTtsMaxFrames,
+  }) async {
     if (pack != 'tts') {
       throw StateError('Synthesis interrupts require the TTS pack');
     }
@@ -1712,6 +1731,11 @@ Future<Map<String, Object?>> runSpeechValidation(
             'cancel_latency_ms': cancelled['cancel_latency_ms'],
             'cancel_after_ms': cancelled['cancel_after_ms'],
             'cancel_in_flight': cancelled['cancel_in_flight'],
+            for (final field in [
+              'reference_generation_ms',
+              'stale_reference_generation_ms',
+            ])
+              if (cancelled.containsKey(field)) field: cancelled[field],
             ..._landingFields(cancelled),
           };
         });
@@ -1881,8 +1905,7 @@ Future<Map<String, Object?>> runSpeechValidation(
       },
     },
     'qualified': false,
-    'qualification_reason':
-        'Requires reference, platform/accelerator and perceptual evidence; see individual cases.',
+    'qualification_reason': speechQualificationReason,
     'checks': results,
   };
 }

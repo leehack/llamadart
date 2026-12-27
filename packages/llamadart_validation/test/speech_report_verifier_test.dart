@@ -13,13 +13,15 @@ import 'speech_runner_test.dart' show FakeInterruptSpeech, FakeSpeech;
 
 typedef Json = Map<String, dynamic>;
 
-class _Speech extends FakeSpeech
+class ReportSpeech extends FakeSpeech
     implements
         SpeechCapabilityAdapter,
         SpeechEdgeCaseAdapter,
         SpeechSynthesisInterruptAdapter,
         SpeechTranscriptLimitAdapter {
-  _Speech(this.capabilityPack, this.capabilityBackend, this.reference);
+  ReportSpeech(this.capabilityPack, this.capabilityBackend, this.reference) {
+    inFlightReport = {'reference_generation_ms': 150.0};
+  }
 
   @override
   final String capabilityPack;
@@ -38,8 +40,26 @@ class _Speech extends FakeSpeech
           'listening_check': 'NOT_RUN',
           'intelligibility': 'UNVERIFIED',
           'predicate_passed': true,
+          'elapsed_ms': 150.0,
+          'first_playable_audio_ms': 150.0,
+          'real_time_factor': 0.15,
+          'streaming_audio': false,
         }
-      : {'transcript': reference, 'wer': 0.0, 'predicate_passed': true};
+      : {
+          'transcript': reference,
+          'reference': reference,
+          'wer': 0.0,
+          'elapsed_ms': 150.0,
+          'real_time_factor': 0.15,
+          'audio_seconds': 1.0,
+          'predicate_passed': true,
+          'first_partial_ms': null,
+          'streaming_input': capabilityPack == 'litert-asr',
+          if (capabilityPack == 'litert-asr') ...{
+            'backend': 'cpu',
+            'partial_events': 2,
+          },
+        };
 
   @override
   Future<Json> execute({
@@ -47,13 +67,17 @@ class _Speech extends FakeSpeech
     bool cancelImmediately = false,
     bool invalid = false,
     bool bytesInput = false,
-  }) async => cancel || cancelImmediately || invalid
-      ? super.execute(
-          cancel: cancel,
-          cancelImmediately: cancelImmediately,
-          invalid: invalid,
-        )
-      : speech;
+  }) async {
+    if (!cancel && !cancelImmediately && !invalid) return speech;
+    final result = await super.execute(
+      cancel: cancel,
+      cancelImmediately: cancelImmediately,
+      invalid: invalid,
+    );
+    result.remove('predicate_passed');
+    if (cancelImmediately) result['cancel_after_ms'] = 0.5;
+    return result;
+  }
 
   @override
   Future<Json> executeCapabilities() async => {
@@ -71,6 +95,10 @@ class _Speech extends FakeSpeech
 
   @override
   Future<Json> executeEdge(SpeechEdgeFixture fixture) async => {
+    'fixture_bytes': fixture.bytes.length,
+    'rationale': fixture.rationale,
+    'contract': fixture.contract.name,
+    'elapsed_ms': 100.0,
     'sample_rate_hz': fixture.sampleRateHz,
     'channels': fixture.channelCount,
     'audio_seconds': fixture.seconds,
@@ -101,6 +129,7 @@ class _Speech extends FakeSpeech
       'rejected_with': 'LlamaSpeechTranscriptTruncatedException',
       'truncated_limit': limit.name,
       'partial_transcript': 'And so my',
+      'elapsed_ms': 100.0,
       'after_truncation': speech,
     };
   }
@@ -149,7 +178,7 @@ Future<Json> _report(
   final edges = pack == 'stt'
       ? buildSpeechEdgeFixtures(fixtureBytes)
       : <SpeechEdgeFixture>[];
-  final adapter = _Speech(
+  final adapter = ReportSpeech(
     pack,
     backend,
     fixture?['reference'] as String? ?? '',
@@ -170,13 +199,29 @@ Future<Json> _report(
       return (4 << 30) + samples * (8 << 20);
     },
   );
+  final source = os == 'android'
+      ? '/proc/self/status RssAnon + RssShmem + VmSwap (malloc_trim unavailable: freed memory the allocator keeps is counted)'
+      : 'task_info(TASK_VM_INFO).phys_footprint, MallocLargeCache=0';
+  for (final row in (report['checks'] as List).cast<Json>()) {
+    if (row.containsKey('measurement')) row['measurement'] = source;
+  }
+  final bounds = report['bounds'] as Json;
+  for (final key in ['peak_footprint_bytes', 'leak_slope']) {
+    bounds[key]['measurement'] = source;
+  }
   return _copy({
     ...report,
     'pack': pack,
-    if (pack == 'litert-asr')
-      'backend': backend
-    else
+    if (pack == 'litert-asr') ...{
+      'backend': backend,
+      'sample_rate_hz': 16000,
+      'pcm_push_samples': 1600,
+    } else ...{
       'requested_backend': backend,
+      'dart': '3.13.1',
+      'config': speechGgufConfig,
+      'accelerator_execution_verified': false,
+    },
     'os': os,
     'environment': {
       ..._bundle,
@@ -248,6 +293,497 @@ void main() {
     expectedStagedSource: bundle == null ? null : 'ios_staged',
     fixtureBytes: fixture,
   );
+
+  void rejectedFor(
+    String name,
+    Json Function() original,
+    void Function(Json) edit,
+    String problem,
+  ) {
+    test('audit: $name', () {
+      final copy = _copy(original());
+      edit(copy);
+      expect(
+        verify(copy, pack: copy['pack'] as String),
+        contains(contains(problem)),
+      );
+    });
+  }
+
+  for (final (key, value) in <(String, Object?)>[
+    ('accelerator_execution_verified', true),
+    ('qualification_reason', 'qualified'),
+    ('qualification', 'QUALIFIED'),
+    ('os', 'Android'),
+    ('config', {'context_size': 1}),
+    ('dart', null),
+  ]) {
+    rejectedFor(key, () => stt, (r) => r[key] = value, switch (key) {
+      'qualification' => 'Unexpected speech',
+      'os' => 'backend or OS',
+      _ => 'Speech',
+    });
+  }
+  rejectedFor(
+    'ASR accelerator verdict',
+    () => asr,
+    (r) => r['accelerator_execution_verified'] = false,
+    'Unexpected speech evidence fields',
+  );
+  rejectedFor(
+    'GPU layers',
+    () => stt,
+    (r) => r['runtime_observations']['resolved_gpu_layers'] = 0,
+    'resolved GPU layers',
+  );
+  rejectedFor(
+    'GPU layers absent',
+    () => stt,
+    (r) => r['runtime_observations'].remove('resolved_gpu_layers'),
+    'resolved GPU layers',
+  );
+  rejectedFor(
+    'GPU configuration TTS text',
+    () => tts,
+    (r) => r['config']['tts_text'] = 'different prompt',
+    'GGUF configuration',
+  );
+  rejectedFor(
+    'unsupported backend',
+    () => tts,
+    (r) => r['requested_backend'] = 'auto',
+    'backend or OS',
+  );
+  for (final key in [
+    'qualified',
+    'error_type',
+    'not_run_reason',
+    'message',
+    'failure_reason',
+  ]) {
+    rejectedFor(
+      'extra PASS field $key',
+      () => stt,
+      (r) => _row(r, 'load')[key] = true,
+      'Unexpected speech evidence fields',
+    );
+  }
+  rejectedFor(
+    'false generation predicate',
+    () => stt,
+    (r) => _row(r, 'load')['predicate_passed'] = false,
+    'Speech check load did not pass',
+  );
+  rejectedFor(
+    'non-memory skip',
+    () => stt,
+    (r) => _row(
+      r,
+      'load',
+    ).addAll({'status': 'SKIP', 'skipped': true, 'skip_reason': 'unavailable'}),
+    'Speech check load did not pass',
+  );
+  rejectedFor(
+    'missing invalid-input rejection',
+    () => stt,
+    (r) => _row(r, 'invalid_input').remove('rejected'),
+    'was not rejected',
+  );
+  rejectedFor(
+    'nested failed truncation recovery',
+    () => stt,
+    (r) => _row(
+      r,
+      'context_size_truncation',
+    )['after_truncation']['predicate_passed'] = false,
+    'truncation or recovery',
+  );
+  rejectedFor(
+    'nested teardown error',
+    () => tts,
+    (r) => _row(r, 'unload_during_synthesis')['after_teardown']['error_type'] =
+        'failure',
+    'Unexpected speech evidence fields',
+  );
+  rejectedFor(
+    'nested decode probe verdict',
+    () => tts,
+    (r) => _row(r, 'decode_cancel')['references'][0]['qualified'] = true,
+    'Unexpected speech evidence fields',
+  );
+  rejectedFor(
+    'editor changed reference',
+    () => stt,
+    (r) => _row(r, 'generate')['reference'] = 'different',
+    'generation evidence',
+  );
+  rejectedFor('impossible samples and matching duration', () => tts, (r) {
+    final row = _row(r, 'generate');
+    row['samples'] = (speechTtsMaxFrames + 1) * 1920;
+    row['audio_seconds'] = row['samples'] / 24000;
+    row['real_time_factor'] = 0.15 / row['audio_seconds'];
+  }, 'generation evidence');
+  for (final field in ['config', 'model_lock', 'edge_fixture_ids', 'bounds']) {
+    rejectedFor(
+      'infinite value at $field',
+      () => stt,
+      (r) => r[field] = jsonDecode('1e999'),
+      'finite JSON',
+    );
+  }
+
+  test(
+    'audit: profile binds CPU/Metal even without expected backend',
+    () async {
+      final copy = await _report('stt', 'cpu', fixture);
+      copy['environment']['profile'] = 'speech-stt-metal';
+      for (final expected in [null, _bundle]) {
+        expect(
+          verifySpeechReport(
+            copy,
+            lock: _lock('stt'),
+            fixtureBytes: fixture,
+            expectedProfileId: expected == null ? 'speech-stt-metal' : null,
+            expectedBundle: expected,
+          ),
+          contains(contains('backend or OS')),
+        );
+      }
+    },
+  );
+
+  void cancelEdit(Json r, {required bool immediate, num? latency, num? lead}) {
+    final id = immediate ? 'immediate_cancel_latency' : 'cancel_latency';
+    final row = _row(r, immediate ? 'cancel_immediate' : 'cancel');
+    final boundRow = _row(r, '${id}_bound');
+    final summary = r['bounds']['${id}_ms'] as Json;
+    if (latency != null) {
+      row['cancel_latency_ms'] = latency;
+      boundRow['samples_ms'][0] = latency;
+      summary['samples'][0] = latency;
+      final worst = (summary['samples'] as List).cast<num>().reduce(
+        (a, b) => a >= b ? a : b,
+      );
+      boundRow['worst_ms'] = worst;
+      summary['worst'] = worst;
+    }
+    if (lead != null) {
+      row['cancel_after_ms'] = lead;
+      boundRow['lead_ms'][0] = lead;
+      summary['lead'][0] = lead;
+    }
+  }
+
+  for (final immediate in [true, false]) {
+    rejectedFor(
+      'consistent ${immediate ? 'immediate' : 'in-flight'} over-budget latency',
+      () => stt,
+      (r) => cancelEdit(r, immediate: immediate, latency: 501),
+      'worst time or budget differs',
+    );
+  }
+  rejectedFor(
+    'consistent negative latency',
+    () => stt,
+    (r) => cancelEdit(r, immediate: false, latency: -1),
+    'samples or leads are missing or invalid',
+  );
+  rejectedFor(
+    'consistent zero in-flight lead on ASR',
+    () => asr,
+    (r) => cancelEdit(r, immediate: false, lead: 0),
+    'samples or leads are missing or invalid',
+  );
+  rejectedFor(
+    'consistent short lead',
+    () => stt,
+    (r) => cancelEdit(r, immediate: false, lead: 1),
+    'cancellation lead or reference generation',
+  );
+  rejectedFor(
+    'cancellation lead row stale',
+    () => stt,
+    (r) => _row(r, 'cancel_latency_bound')['lead_ms'][0] = 1,
+    'worst time or budget differs',
+  );
+  rejectedFor(
+    'cancellation lead summary stale',
+    () => stt,
+    (r) => r['bounds']['cancel_latency_ms']['lead'][0] = 1,
+    'worst time or budget differs',
+  );
+  rejectedFor(
+    'cancellation progress summary stale',
+    () => stt,
+    (r) =>
+        r['bounds']['cancel_latency_ms']['progress_events_before_cancel'][0] =
+            1,
+    'worst time or budget differs',
+  );
+
+  List<Json> memorySamples(Json r, String id) =>
+      (_row(r, id)['samples'] as List).cast<Json>();
+  void adjustRatio(Json r, String id) {
+    final row = _row(r, id);
+    final samples = memorySamples(r, id);
+    final start = samples.indexWhere(
+      (sample) => sample['id'] == row['baseline_check'],
+    );
+    final baseline = samples[start]['footprint_bytes'] as int;
+    final peak = samples
+        .skip(start + 1)
+        .map((sample) => sample['footprint_bytes'] as int)
+        .reduce((a, b) => a >= b ? a : b);
+    row['peak_footprint_bytes'] = peak;
+    row['peak_footprint_growth'] = peak / baseline;
+    if (id == 'peak_memory_bound') {
+      r['bounds']['peak_footprint_bytes']['peak'] = peak;
+      r['bounds']['peak_footprint_bytes']['growth'] = peak / baseline;
+    }
+  }
+
+  rejectedFor('consistent peak ratio over budget', () => stt, (r) {
+    memorySamples(r, 'peak_memory_bound').last['footprint_bytes'] = 5 << 30;
+    adjustRatio(r, 'peak_memory_bound');
+  }, 'footprint ratio or evidence');
+  rejectedFor('consistent interrupt ratio over budget', () => tts, (r) {
+    memorySamples(r, 'interrupt_memory_bound').last['footprint_bytes'] =
+        5 << 30;
+    adjustRatio(r, 'interrupt_memory_bound');
+  }, 'footprint ratio or evidence');
+  rejectedFor('consistent but conflicting interrupt prefix', () => tts, (r) {
+    memorySamples(r, 'interrupt_memory_bound').first['footprint_bytes'] += 1;
+  }, 'lifecycle memory samples disagree');
+  rejectedFor('peak sample ID ordering', () => stt, (r) {
+    final samples = memorySamples(r, 'peak_memory_bound');
+    final first = samples.removeAt(0);
+    samples.insert(1, first);
+  }, 'footprint sample inventory');
+  rejectedFor(
+    'peak summary only',
+    () => stt,
+    (r) => r['bounds']['peak_footprint_bytes']['peak'] += 1,
+    'Peak memory summary',
+  );
+  rejectedFor(
+    'leak summary only',
+    () => stt,
+    (r) => r['bounds']['leak_slope']['slope_bytes_per_cycle'] += 1,
+    'leak slope summary',
+  );
+
+  void replaceWindow(Json r, {required bool second, required int step}) {
+    final peak = memorySamples(r, 'peak_memory_bound');
+    final leak = _row(r, 'leak_slope_bound');
+    final window = second ? leak['confirmation'] as Json : leak;
+    final first = second ? 9 : 1;
+    final baseline = 4 << 30;
+    final samples = List.generate(8, (i) => baseline + i * step);
+    for (var i = 0; i < samples.length; i++) {
+      peak.singleWhere(
+        (s) => s['id'] == 'cleanup_cycle_${first + i}',
+      )['footprint_bytes'] = samples[i];
+    }
+    window.addAll({
+      'window_footprint_bytes': samples,
+      'cycle_growth_bytes': List.filled(7, step),
+      'slope_bytes_per_cycle': leastSquaresSlope(samples),
+    });
+    final summary = r['bounds']['leak_slope'] as Json;
+    if (second) {
+      summary['confirmation'] = _copy(window);
+    } else {
+      summary['cycle_growth_bytes'] = List.filled(7, step);
+      summary['slope_bytes_per_cycle'] = leastSquaresSlope(samples);
+    }
+    adjustRatio(r, 'peak_memory_bound');
+  }
+
+  rejectedFor(
+    'consistent confirmation window over budget',
+    () => confirmation,
+    (r) => replaceWindow(r, second: true, step: 8 << 20),
+    'confirmation exceeded',
+  );
+  rejectedFor(
+    'consistent confirmation without trigger',
+    () => confirmation,
+    (r) => replaceWindow(r, second: false, step: 0),
+    'confirmation must match',
+  );
+  rejectedFor(
+    'consistent first window over budget without confirmation',
+    () => stt,
+    (r) => replaceWindow(r, second: false, step: 8 << 20),
+    'confirmation must match',
+  );
+
+  void unmeasure(Json r, String id, String summary, List<String> cleared) {
+    final row = _row(r, id);
+    final source = row['measurement'];
+    row
+      ..clear()
+      ..addAll({
+        'id': id,
+        'status': 'SKIP',
+        'measurement': source,
+        'skipped': true,
+        'skip_reason': 'Memory footprint was not measurable',
+      });
+    (r['bounds'][summary] as Json).addAll({
+      'measured': false,
+      'skip_reason': row['skip_reason'],
+      for (final key in cleared) key: null,
+    });
+  }
+
+  rejectedFor('leak hidden behind SKIP', () => stt, (r) {
+    replaceWindow(r, second: false, step: 8 << 20);
+    unmeasure(r, 'leak_slope_bound', 'leak_slope', [
+      'cycle_growth_bytes',
+      'slope_bytes_per_cycle',
+      'confirmation',
+      'within_budget',
+    ]);
+  }, 'memory measurement source or availability');
+  rejectedFor('memory source disagreement', () => stt, (r) {
+    _row(r, 'peak_memory_bound')['measurement'] = 'other counter';
+    r['bounds']['peak_footprint_bytes']['measurement'] = 'other counter';
+  }, 'memory measurement source or availability');
+  rejectedFor(
+    'unmeasured peak contains samples',
+    () => unmeasured,
+    (r) => _row(r, 'peak_memory_bound')['samples'] = [],
+    'unmeasured peak_memory_bound',
+  );
+
+  rejectedFor('consistently wrong edge transcript and WER', () => stt, (r) {
+    final row = _row(r, 'edge_stereo_44100');
+    final reference = _lock('stt')['fixture']['reference'] as String;
+    row['transcript'] = 'wrong';
+    row['wer'] = speechWordErrorRate(reference, 'wrong');
+  }, 'edge check');
+  rejectedFor(
+    'edge WER claim disagrees',
+    () => stt,
+    (r) => _row(r, 'edge_stereo_44100')['wer'] = 1.0,
+    'edge check',
+  );
+  rejectedFor(
+    'edge audio duration differs',
+    () => stt,
+    (r) => _row(r, 'edge_stereo_44100')['audio_seconds'] = 1.0,
+    'edge check',
+  );
+  for (final (id, field, value) in <(String, String, Object)>[
+    ('max_output_tokens_truncation', 'transcript_tokens', 10),
+    ('max_output_tokens_truncation', 'reference_tokens', 30),
+    ('context_size_truncation', 'context_size', 256),
+    ('context_size_truncation', 'rejected_with', 'OtherException'),
+  ]) {
+    rejectedFor(
+      '$id $field',
+      () => stt,
+      (r) => _row(r, id)[field] = value,
+      'truncation or recovery',
+    );
+  }
+  rejectedFor('consistently failed decode predicate', () => tts, (r) {
+    final row = _row(r, 'decode_cancel');
+    final measured = FakeInterruptSpeech.passingDecode()
+      ..['cancel_latency_ms'] = 330.0;
+    row.addAll(speechDecodeCancelOutcome(measured));
+    row['predicate_passed'] = true;
+  }, 'decode cancellation timing or margin');
+  rejectedFor(
+    'extra artifact preparation role',
+    () => stt,
+    (r) => r['preparation']['other'] = {},
+    'preparation inventory differs',
+  );
+
+  rejectedFor(
+    'preparation nested scalar',
+    () => stt,
+    (r) => r['preparation']['model']['source'] = {'qualified': true},
+    'Unexpected speech evidence fields',
+  );
+  rejectedFor(
+    'environment nested scalar',
+    () => stt,
+    (r) => r['environment']['run_id'] = {'qualified': true},
+    'Unexpected speech evidence fields',
+  );
+  rejectedFor(
+    'peak sample nested verdict',
+    () => stt,
+    (r) => memorySamples(r, 'peak_memory_bound').first['qualified'] = true,
+    'Unexpected speech evidence fields',
+  );
+
+  rejectedFor('unrecognized memory source', () => stt, (r) {
+    _row(r, 'peak_memory_bound')['measurement'] = 'fabricated';
+    _row(r, 'leak_slope_bound')['measurement'] = 'fabricated';
+    r['bounds']['peak_footprint_bytes']['measurement'] = 'fabricated';
+    r['bounds']['leak_slope']['measurement'] = 'fabricated';
+  }, 'memory measurement source or availability');
+
+  rejectedFor('16 unmeasured cycles', () => confirmation, (r) {
+    unmeasure(r, 'peak_memory_bound', 'peak_footprint_bytes', [
+      'baseline',
+      'peak',
+      'growth',
+      'within_budget',
+    ]);
+    unmeasure(r, 'leak_slope_bound', 'leak_slope', [
+      'cycle_growth_bytes',
+      'slope_bytes_per_cycle',
+      'confirmation',
+      'within_budget',
+    ]);
+  }, 'leak slope skip evidence');
+
+  test('audit: staged source cannot disagree with operating system', () {
+    final copy = _copy(android);
+    for (final role in ['model', 'projector']) {
+      copy['preparation'][role]['source'] = 'ios_staged';
+    }
+    expect(
+      verifySpeechReport(
+        copy,
+        lock: _lock('tts'),
+        expectedStagedSource: 'ios_staged',
+      ),
+      contains(contains('Expected staged source differs')),
+    );
+  });
+
+  test('audit: a consistently dirty bundle is refused', () {
+    final copy = _copy(stt);
+    copy['environment']['source_dirty'] = true;
+    expect(
+      verifySpeechReport(
+        copy,
+        lock: _lock('stt'),
+        fixtureBytes: fixture,
+        expectedBundle: {..._bundle, 'source_dirty': true},
+      ),
+      contains(contains('bundle or environment provenance differs')),
+    );
+  });
+
+  test('audit: bundle target must equal the recorded OS', () {
+    final copy = _copy(stt)..['os'] = 'macos';
+    expect(
+      verifySpeechReport(
+        copy,
+        lock: _lock('stt'),
+        fixtureBytes: fixture,
+        expectedBundle: _bundle,
+      ),
+      contains(contains('bundle or environment provenance differs')),
+    );
+  });
 
   test('valid pack, backend, measured and skipped memory combinations', () {
     expect(verify(stt, bundle: _bundle), isEmpty);
