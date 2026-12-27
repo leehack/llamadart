@@ -39,8 +39,8 @@ copy. Disposing the engine releases the copies. `maxGpuMemoryGiB` does not cap
 this cache. Reuse a few fixed scales, or dispose and reload the engine to
 release the copies before trying more.
 
-With SD 1.5 and LCM-LoRA on Metal, the process footprint rose from 3.6 GB at
-the first scale to 18 GB after seven distinct scales, about 2.1 GB per new
+With SD 1.5 and LCM-LoRA on Metal, the process footprint rose from 3.6 GB
+before any adapter to 18 GB after seven distinct scales, about 2.1 GB per new
 scale. In the separate Linux Vulkan qualification run, the NVIDIA L4 peaked
 at 11,741 MiB (11.47 GiB) of GPU memory in the `nvidia-smi` samples.
 [LoRA memory retention measurements](https://github.com/leehack/llamadart/issues/3427)
