@@ -443,8 +443,9 @@ final class ImageUpscalerEngine
   /// smaller tile for faster disposal with a large model on a few CPU threads.
   ///
   /// Await disposal before a native host calls C `exit()`. On Linux Vulkan,
-  /// stable-diffusion-native v0.5.0-5 waits for guarded GPU work at exit after
-  /// driver discovery. Exiting during the first discovery can crash or hang.
+  /// stable-diffusion-native v0.5.0-5 or later waits for guarded GPU work at
+  /// exit after driver discovery. Exiting during first discovery can still
+  /// crash or hang.
   @override
   Future<void> dispose() {
     final existing = _disposal;

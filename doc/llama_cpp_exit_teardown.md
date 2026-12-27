@@ -853,7 +853,7 @@ one-argument native cancel that could run as a `NativeFinalizer` of the
 calling isolate would let llamadart cancel a generation on those paths;
 `sd_dart_cancel_generation` takes two arguments.
 
-On Linux, native `v0.5.0-5` registers its C exit handler after GPU driver
+On Linux, native `v0.5.0-5` or later registers its C exit handler after GPU driver
 discovery, so it runs before the driver's teardown. It requests cancellation
 and waits up to 15 seconds by default for guarded GPU work. The handler leaves
 context cleanup to disposal or process termination. CPU-only generation and
