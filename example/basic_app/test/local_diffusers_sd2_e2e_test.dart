@@ -8,8 +8,10 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
-import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_io.dart';
+import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:test/test.dart';
+
+import 'support/local_diffusers_reference.dart';
 
 const _prompt = 'A red fox in autumn leaves, natural light';
 const _epsilonHashes = {
@@ -58,24 +60,14 @@ void main() {
   late String executable;
 
   setUpAll(() async {
-    expect(stableDiffusionHostTarget(), 'macos-arm64');
+    if (missing) return;
+    expectLocalDiffusersHost();
     await Directory(output!).create(recursive: true);
     final scratch = await Directory.systemTemp.createTemp('sd2-reference-');
     addTearDown(() => scratch.delete(recursive: true));
-    executable = '${scratch.path}/local-diffusers-reference';
-    final compiled = await Process.run('clang', [
-      '-I$runtime/include',
-      'test/fixtures/local_diffusers_reference.c',
-      '-L$runtime/lib',
-      '-lstable-diffusion',
-      '-Wl,-rpath,$runtime/lib',
-      '-o',
-      executable,
-    ]);
-    expect(
-      compiled.exitCode,
-      0,
-      reason: '${compiled.stdout}${compiled.stderr}',
+    executable = await compileLocalDiffusersReference(
+      runtime!,
+      '${scratch.path}/local-diffusers-reference',
     );
   });
 
@@ -87,11 +79,12 @@ void main() {
     required int steps,
     required int cfg,
     required String prediction,
+    bool directVae = false,
   }) async {
     final raw = '$output/$name.rgb';
-    final result = await Process.run(executable, [
+    final result = await runLocalDiffusersReference(executable, runtime!, [
       source,
-      backend == 'metal' ? 'gpu' : 'cpu',
+      backend == 'cpu' ? 'cpu' : 'gpu',
       '$steps',
       '$cfg',
       _prompt,
@@ -99,8 +92,8 @@ void main() {
       '$size',
       '$size',
       prediction,
-    ]);
-    final log = '${result.stdout}${result.stderr}';
+    ], directVae: directVae);
+    final log = localDiffusersReferenceLog(result);
     await File('$output/$name.log').writeAsString(log);
     expect(result.exitCode, 0, reason: log);
     expect(result.stdout, contains('family=SD 2.x'));
@@ -116,41 +109,37 @@ void main() {
     await File('$output/$name.json').writeAsString('$json\n');
   }
 
-  for (final backend in ['cpu', 'metal']) {
+  for (final backend in ['cpu', localDiffusersGpu]) {
     if (requested != 'auto' && requested != backend) continue;
-    final metal = backend == 'metal';
-    for (final (prediction, source, hashes, size, steps, cfg) in [
-      ('eps', epsilon, _epsilonHashes, 512, metal ? 4 : 1, 1),
-      ('v', velocity, _velocityHashes, metal ? 768 : 512, metal ? 20 : 2, 7),
+    final gpu = backend != 'cpu';
+    for (final (prediction, source, hashes, size, steps, cfg, defaults) in [
+      ('eps', epsilon, _epsilonHashes, 512, gpu ? 4 : 1, 1, false),
+      ('v', velocity, _velocityHashes, gpu ? 768 : 512, gpu ? 20 : 2, 7, false),
+      if (gpu && !Platform.isMacOS)
+        ('eps', epsilon, _epsilonHashes, 512, 1, 1, true),
     ]) {
-      final name = 'sd2-$prediction-$backend';
-      test('$name matches direct C', () async {
-        final native = await reference(
-          name: '$name-native',
-          source: source!,
-          backend: backend,
-          size: size,
-          steps: steps,
-          cfg: cfg,
-          prediction: prediction,
-        );
+      final name = 'sd2-$prediction-$backend${defaults ? '-defaults' : ''}';
+
+      Future<Uint8List> generateDirectory({
+        Uint8List? native,
+        Map<String, num>? weightEvidence,
+      }) async {
         final load = Stopwatch()..start();
         final engine = await ImageGenerationEngine.load(
-          ImageGenerationModel.localDiffusersDirectory(source, sha256: hashes),
+          ImageGenerationModel.localDiffusersDirectory(source!, sha256: hashes),
           params: ImageModelParams(
-            device: metal ? ComputeDevice.gpu : ComputeDevice.cpu,
+            device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
             threads: 2,
-            flashAttention: false,
-            vaeDirectConvolution: false,
+            flashAttention: defaults ? null : false,
+            vaeDirectConvolution: defaults ? null : false,
           ),
         );
         load.stop();
-        late Uint8List pixels;
         try {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'SD 2.x');
           expect(capabilities.supportsLocalDiffusersDirectories, isTrue);
-          expect(capabilities.backendName, metal ? startsWith('MTL') : 'CPU');
+          expect(capabilities.backendName, localDiffusersDeviceName(backend));
           final generation = Stopwatch()..start();
           final image = (await engine.generateImage(
             ImageGenerationRequest(
@@ -165,55 +154,155 @@ void main() {
             ),
           )).images.single;
           generation.stop();
-
-          pixels = image.pixels;
-          final (mae, maxDiff) = _difference(pixels, native);
-          final rgb = sha256.convert(image.pixels).toString();
-          final directC = sha256.convert(native).toString();
-          await File('$output/$name.png').writeAsBytes(image.toPng());
-          await receipt(name, {
-            'prediction': prediction,
-            'backend': capabilities.backendName,
-            'runtimeVersion': capabilities.runtimeVersion,
-            'family': capabilities.modelVersion,
-            'size': size,
-            'steps': steps,
-            'loadMillis': load.elapsedMilliseconds,
-            'generateMillis': generation.elapsedMilliseconds,
-            'rgbSha256': rgb,
-            'directCRgbSha256': directC,
-            'mae': mae,
-            'maxDiff': maxDiff,
-          });
           expect((image.width, image.height, image.channels), (size, size, 3));
-          expect(rgb, directC);
-          expect((mae, maxDiff), (0.0, 0));
+
+          if (native != null) {
+            final (mae, maxDiff) = _difference(image.pixels, native);
+            final rgb = sha256.convert(image.pixels).toString();
+            final directC = sha256.convert(native).toString();
+            await File('$output/$name.png').writeAsBytes(image.toPng());
+            await receipt(name, {
+              'prediction': prediction,
+              'backend': capabilities.backendName,
+              'runtimeVersion': capabilities.runtimeVersion,
+              'family': capabilities.modelVersion,
+              'size': size,
+              'steps': steps,
+              'appDefaultOptions': defaults,
+              'weightEstimate': weightEvidence!,
+              'loadMillis': load.elapsedMilliseconds,
+              'generateMillis': generation.elapsedMilliseconds,
+              'rgbSha256': rgb,
+              'directCRgbSha256': directC,
+              'mae': mae,
+              'maxDiff': maxDiff,
+            });
+            expect(rgb, directC);
+            expect((mae, maxDiff), (0.0, 0));
+          }
+          return image.pixels;
         } finally {
           await engine.dispose();
         }
-        if (metal && prediction == 'eps') {
-          final control = File(gguf!);
-          expect(
-            (await sha256.bind(control.openRead()).single).toString(),
-            'd50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580',
-          );
-          final checkpoint = await reference(
-            name: '$name-gguf',
-            source: control.path,
-            backend: backend,
-            size: size,
-            steps: steps,
-            cfg: cfg,
-            prediction: prediction,
-          );
-          final (mae, maxDiff) = _difference(pixels, checkpoint);
+      }
+
+      Future<Uint8List> directoryReference() => reference(
+        name: '$name-native',
+        source: source!,
+        backend: backend,
+        size: size,
+        steps: steps,
+        cfg: cfg,
+        prediction: prediction,
+        directVae: defaults,
+      );
+
+      Future<Uint8List> compareDirectoryWithNative([
+        Uint8List? reference,
+      ]) async {
+        final native = reference ?? await directoryReference();
+        final weightEvidence = await localDiffusersWeightEvidence(
+          LocalDiffusersModel(source!),
+          await File('$output/$name-native.log').readAsString(),
+          expectedMarginMiB: -49.61,
+        );
+        return generateDirectory(
+          native: native,
+          weightEvidence: weightEvidence,
+        );
+      }
+
+      Future<(double, int)> compareGguf(Uint8List pixels) async {
+        final control = File(gguf!);
+        expect(
+          (await sha256.bind(control.openRead()).single).toString(),
+          'd50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580',
+        );
+        final checkpoint = await reference(
+          name: '$name-gguf',
+          source: control.path,
+          backend: backend,
+          size: size,
+          steps: steps,
+          cfg: cfg,
+          prediction: prediction,
+        );
+        return _difference(pixels, checkpoint);
+      }
+
+      if (!Platform.isMacOS && !gpu && prediction == 'eps') {
+        group(name, () {
+          Uint8List? nativeDirectory;
+          String? directoryRgbSha256;
+          ({double mae, int maxDiff, String directoryRgbSha256})? ggufEvidence;
+
+          test('prepares the direct-C directory oracle', () async {
+            nativeDirectory = await directoryReference();
+          }, skip: skip);
+
+          test('directory matches direct C', () async {
+            final native = nativeDirectory;
+            expect(
+              native,
+              isNotNull,
+              reason: '$name requires its direct-C directory oracle',
+            );
+            final pixels = await compareDirectoryWithNative(native!);
+            directoryRgbSha256 = sha256.convert(pixels).toString();
+          }, skip: skip);
+
+          test('GGUF control', () async {
+            final directory = await generateDirectory();
+            final (mae, maxDiff) = await compareGguf(directory);
+            expect(mae, lessThan(8.0));
+            ggufEvidence = (
+              mae: mae,
+              maxDiff: maxDiff,
+              directoryRgbSha256: sha256.convert(directory).toString(),
+            );
+          }, skip: skip);
+
+          if (!missing) {
+            tearDownAll(() async {
+              final directory = directoryRgbSha256;
+              final control = ggufEvidence;
+              expect(
+                directory,
+                isNotNull,
+                reason: '$name requires the exact directory case',
+              );
+              expect(
+                control,
+                isNotNull,
+                reason: '$name requires the GGUF case',
+              );
+              expect(
+                control!.directoryRgbSha256,
+                directory,
+                reason: 'The two $name cases must use the same directory RGB',
+              );
+              await receipt('$name-gguf', {
+                'mae': control.mae,
+                'maxDiff': control.maxDiff,
+                'directoryRgbSha256': control.directoryRgbSha256,
+              });
+            });
+          }
+        });
+        continue;
+      }
+
+      test('$name matches direct C', () async {
+        final pixels = await compareDirectoryWithNative();
+        if (!defaults && gpu && prediction == 'eps') {
+          final (mae, maxDiff) = await compareGguf(pixels);
           await receipt('$name-gguf', {'mae': mae, 'maxDiff': maxDiff});
           expect(mae, lessThan(8.0));
         }
-        if (metal && prediction == 'v') {
+        if (gpu && prediction == 'v') {
           final wrong = await reference(
             name: '$name-wrong-prediction',
-            source: source,
+            source: source!,
             backend: backend,
             size: size,
             steps: steps,
@@ -232,9 +321,9 @@ void main() {
   }
 
   if (requested == 'auto') {
-    test('one-step SD 2.x epsilon CPU and Metal agree', () async {
+    test('one-step SD 2.x epsilon CPU and $localDiffusersGpu agree', () async {
       final pixels = <Uint8List>[];
-      for (final backend in ['cpu', 'metal']) {
+      for (final backend in ['cpu', localDiffusersGpu]) {
         pixels.add(
           await reference(
             name: 'sd2-eps-$backend-one-step',
@@ -249,7 +338,7 @@ void main() {
       }
       final (mae, maxDiff) = _difference(pixels.first, pixels.last);
       await receipt('sd2-eps-one-step', {'mae': mae, 'maxDiff': maxDiff});
-      expect(mae, lessThan(1.0));
+      expect(mae, lessThan(Platform.isMacOS ? 1.0 : 2.0));
     }, skip: skip);
   }
 }
