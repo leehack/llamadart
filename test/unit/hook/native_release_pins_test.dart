@@ -202,14 +202,23 @@ void main() {
     expect(liteRtLmVersion, liteRtLmReleaseTag.substring(1));
   });
 
-  test('LiteRT-LM pins match the published owner manifest', () {
+  test('LiteRT-LM pins match the owner manifest and candidate payload', () {
+    final manifestBytes = File(
+      'test/fixtures/native/litert_lm_v0_21_0_4_manifest.json',
+    ).readAsBytesSync();
     final manifest =
+        jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
+    final candidate =
         jsonDecode(
               File(
-                'test/fixtures/native/litert_lm_v0_21_0_3_manifest.json',
+                'test/fixtures/native/litert_lm_v0_21_0_4_candidate.json',
               ).readAsStringSync(),
             )
             as Map<String, dynamic>;
+    expect(
+      sha256.convert(manifestBytes).toString(),
+      candidate['manifest_sha256'],
+    );
     final tag = (manifest['release'] as Map<String, dynamic>)['tag'];
     expect(liteRtLmReleaseTag, tag);
     final platforms = (manifest['platforms'] as List)
@@ -219,19 +228,11 @@ void main() {
         '${platform['platform']}-${platform['arch']}':
             platform['releaseAsset'] as String,
     };
-    final release =
-        jsonDecode(
-              File(
-                'tool/native/fixtures/litert_lm_v0210_3_owner_release.json',
-              ).readAsStringSync(),
-            )
-            as Map<String, dynamic>;
+    final assetDigests = (candidate['asset_sha256'] as Map)
+        .cast<String, String>();
     final bundleDigests = {
-      for (final asset in (release['assets'] as List).cast<Map>())
-        if ((asset['name'] as String).startsWith('litert-lm-native-runtime-'))
-          asset['name']: (asset['digest'] as String).substring(
-            'sha256:'.length,
-          ),
+      for (final MapEntry(key: name, value: digest) in assetDigests.entries)
+        if (name.startsWith('litert-lm-native-runtime-')) name: digest,
     };
     expect(bundleDigests.keys, unorderedEquals(assetNames.values));
     expect(
@@ -285,6 +286,7 @@ void main() {
         reason: name,
       );
       expect(target.group(4), artifact['sha256'], reason: '$name checksum');
+      expect(assetDigests[fileName], artifact['sha256'], reason: fileName);
     }
   });
 
