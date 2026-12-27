@@ -102,9 +102,9 @@ final class AndroidSetupLibraryInventory {
     InputFileStream? stream;
     try {
       final input = stream = InputFileStream(file);
-      final zip = ZipDirectory();
-      var complete = true;
-      for (final entry in zip.headers(input, verify: true, files: false)) {
+      final zip = ZipDirectory()..read(input);
+      var complete = zip.fileHeaders.length == zip.totalCentralDirectoryEntries;
+      for (final entry in zip.fileHeaders) {
         if (!entry.filename.startsWith(prefix)) continue;
         final name = entry.filename.substring(prefix.length);
         final path = '$file!/${entry.filename}';
@@ -140,6 +140,9 @@ final class AndroidSetupLibraryInventory {
       }
       return complete &&
           zip.filePosition >= 0 &&
+          zip.centralDirectoryOffset >= 0 &&
+          zip.centralDirectorySize <=
+              zip.filePosition - zip.centralDirectoryOffset &&
           zip.numberOfThisDisk == 0 &&
           zip.diskWithTheStartOfTheCentralDirectory == 0;
     } on ArchiveException {
