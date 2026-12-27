@@ -2,6 +2,29 @@
 
 This document covers the major breaking upgrade paths.
 
+## `0.37.x` -> `0.38.0`: Apple companions and image APIs
+
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.38.0` companions require `llamadart: '>=0.38.0 <0.39.0'`.
+- `ImageUpscalerParams.tileSize` is now `int?`. Handle null when reading
+  it. Null selects the host limit, exposed as
+  `ImageUpscalerCapabilities.maxTileSize` after load. The bundled runtime
+  uses 128 on macOS arm64, 96 on Linux x64 and 80 on Windows x64.
+- Implementations of `ImageGenerationCapabilities` must add
+  `supportedControlNetTypes`. Return an empty set when SDXL ControlNet Union
+  is unavailable. `ImageControlNetType` is a new enum for the Union recipe.
+- Implementations of `DefaultModelDownloadManager` must add
+  `removePartialDownload(String cacheKey, {Duration? maxAge, String? cacheDirectory})`.
+- Native Stable Diffusion fixes to discrete schedules and SDXL OpenCLIP
+  projection can change fixed-seed output. Refresh affected image baselines.
+  Reconvert older single-file SDXL GGUFs whose OpenCLIP projection weights
+  were stored under the canonical tensor name, using the original checkpoint.
+- Native image generation and upscaling can now report
+  `LlamaImageOutOfMemoryException` for an explicit runtime allocation failure.
+  Existing `LlamaInferenceException` handlers still catch it. Update code that
+  compares exact exception types. `LlamaImageMemoryException` still reports
+  memory-budget checks with byte estimates.
+
 ## `0.36.x` -> `0.37.0`: Image APIs, GGUF state, and LiteRT-LM Web
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

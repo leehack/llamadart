@@ -1,6 +1,32 @@
 Releases before 0.10.0 are in the
 [changelog archive](https://github.com/leehack/llamadart/blob/main/doc/changelog_archive.md).
 
+## 0.38.0
+
+- **Breaking:** Handle a nullable `ImageUpscalerParams.tileSize`. Null selects the host limit reported in `ImageUpscalerCapabilities.maxTileSize` after load.
+- **Breaking for interface implementations:** Add `supportedControlNetTypes` to implementations of `ImageGenerationCapabilities`. Return an empty set when SDXL ControlNet Union is unavailable.
+- **Breaking for interface implementations:** Add `removePartialDownload` to implementations of `DefaultModelDownloadManager`. The built-in manager can remove owned partial files and keeps resumable partials during stale-metadata pruning.
+- **Behavior change:** Correct discrete schedule indexing and single-file SDXL OpenCLIP projection. Fixed-seed images can change. Reconvert affected older SDXL GGUFs from the original checkpoint.
+- Catch `LlamaImageOutOfMemoryException` when native image generation or upscaling reports an explicit allocation failure. It extends `LlamaInferenceException` and the model stays loaded.
+- Use one six-type SDXL ControlNet Union with an SDXL Base full-VAE checkpoint on macOS arm64 CPU or Metal. Select a control type from the loaded model’s capabilities and supply a preprocessed RGB control map.
+- Edit RGB images with an optional binary mask on Windows x64 and Linux x64 CPU or Vulkan using an SD 1.x or SD 2.x checkpoint with an embedded full VAE.
+- Upscale images with ESRGAN (Preview) on Windows x64 and Linux x64 CPU or Vulkan. The maximum tile edge is 80 pixels on Windows and 96 on Linux. Select `ComputeDevice.gpu` for Vulkan.
+- Use PixelShuffle MoSR upscaling (Preview) on macOS arm64 CPU or Metal.
+- Apply LoRA adapters to SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux x64 Vulkan. After a successful request, the runtime keeps only the current merged adapter and scale combination. A successful plain request releases it.
+- Load local Diffusers directories for SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base on macOS arm64 CPU or Metal and on Linux or Windows x64 CPU or Vulkan. Missing canonical components can use unsharded `.fp16.safetensors` files.
+- Ship stable-diffusion-native `v0.5.0-6` with matching Apple frameworks, one-step Karras sampling and a fix for a Linux Vulkan crash at process exit after driver discovery.
+- Reject GGUF tensor tables whose declared sizes exceed the file before allocating buffers.
+- Ship LiteRT-LM native `v0.21.0-4` with matching Apple frameworks. Fix a crash when Android apps load OpenSSL after LiteRT-LM and hide bundled zlib and Oniguruma symbols on Linux.
+- Use `doctor --check --devices` to see desktop GPU visibility, default device selection and CPU fallback reasons. Doctor also reports Linux kernel and Windows build versions.
+- Collect native runtime setup reports inside Android and iOS apps. Opt in to device probes for Android llama.cpp Vulkan or physical iOS Stable Diffusion Metal.
+- Browser setup reports show per-runtime status, Wasm and worker checks, WebGPU adapter limits and read-only storage observations. Dart-to-Wasm apps reuse the Web image bridge.
+- Document a Qwen Image 2.1 Turbo custom-sigma recipe measured on Linux x64 Vulkan with an NVIDIA L4.
+- Set KV cache types, CPU MoE layer count and MoE GPU cache budget in the native llama.cpp benchmark tools.
+- Document that `ModelParams.moeCacheBytes` can slow generation on Windows CUDA when the budget exceeds free GPU memory.
+- Keep the default WebGPU bridge assets at `v0.1.116` (unchanged from 0.37.0).
+
+Runtime baseline: native llama.cpp `v1.2.0-3` and Web use upstream `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`; native LiteRT-LM uses `v0.21.0-4` and stable-diffusion uses `v0.5.0-6`. Web LiteRT-LM uses `@litert-lm/core@0.21.0`. Manifest SHA-256: `e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
+
 ## 0.37.0
 
 - **Breaking:** Handle `dpmpp2mSde`, `heun` and `resMultistep` in exhaustive `ImageGenerationSampler` switches, and `ays` and `beta` in `ImageGenerationScheduler` switches.
