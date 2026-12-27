@@ -4,7 +4,7 @@
 under an id, and a `LoraImageGenerationRequest` applies the ones it names with
 a scale. An adapter containing only VAE or TAESD tensors or marked for a
 high-noise pass fails with `LlamaImageLoraException`. The bounded recipe uses
-stable-diffusion-native `v0.5.0-5` (upstream `da52b0f`) on macOS arm64 CPU or
+stable-diffusion-native `v0.5.0-6` (upstream `da52b0f`) on macOS arm64 CPU or
 Metal and Linux x64 CPU or Vulkan, with exactly one SD 1.x checkpoint with
 an embedded full VAE and at most eight plain LoRA adapters. `ComputeDevice.auto`
 uses the first reported GPU or falls back to CPU. The platform and selected
@@ -33,16 +33,17 @@ different family is disposed and the load fails with `LlamaUnsupportedException`
 
 ## Memory use across requests
 
-The runtime keeps a merged copy of the weights for each distinct combination
-of adapters and scales used in a session. Reusing a combination reuses its
-copy. Disposing the engine releases the copies. `maxGpuMemoryGiB` does not cap
-this cache. Reuse a few fixed scales, or dispose and reload the engine to
-release the copies before trying more.
+After a successful request, the runtime keeps only the merged weights for
+its adapter and scale combination. Repeating that combination reuses the
+merge, and a request without LoRA releases it. A cancelled or failed request
+can leave merged weights until the next request or engine disposal. A retry
+may rebuild the merge. Apps that override the runtime with a library older
+than `v0.5.0-6` can still retain each combination until disposal.
 
-With SD 1.5 and LCM-LoRA on Metal, the process footprint rose from 3.6 GB
-before any adapter to 18 GB after seven distinct scales, about 2.1 GB per new
-scale. In the separate Linux Vulkan qualification run, the NVIDIA L4 peaked
-at 11,741 MiB (11.47 GiB) of GPU memory in the `nvidia-smi` samples.
+With `v0.5.0-5`, SD 1.5 and LCM-LoRA on Metal, the process footprint rose from
+3.6 GB before any adapter to 18 GB after seven distinct scales, about 2.1 GB
+per new scale. In the separate Linux Vulkan qualification run, the NVIDIA L4
+peaked at 11,741 MiB (11.47 GiB) of GPU memory in the `nvidia-smi` samples.
 [LoRA memory retention measurements](https://github.com/leehack/llamadart/issues/3427)
 
 ## Reproduce

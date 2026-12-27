@@ -227,9 +227,12 @@ Future<void> steer(LlamaEngine engine) async {
   `LlamaImageGenerationException`. An adapter that applies no tensor fails the
   task with `LlamaImageLoraException` (`loraId`); the model stays loaded. One
   that matches some weights (another SD family's) is applied, not refused.
-- Reuse a few fixed scales or dispose and reload the engine, because the
-  runtime keeps a merged weight copy for each distinct adapter and scale
-  combination until disposal, outside the `maxGpuMemoryGiB` limit.
+- After a successful request, the pinned runtime keeps only the current
+  adapter and scale combination merged. Repeating it reuses the merge, and
+  a request without LoRA releases it. Cancellation or failure can leave
+  merged weights until the next request or disposal, and a retry may rebuild
+  the merge. Runtime overrides older than `v0.5.0-6` can still retain each
+  combination until disposal.
 
 ## More
 

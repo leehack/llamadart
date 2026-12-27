@@ -1181,8 +1181,8 @@ exit before C `exit`, requiring `IMAGE_PROBE_HOST_SHUTDOWN_COMPLETE` and zero
 tracked image contexts. Generation uses two steps at 256×256 so shutdown is
 bounded on the CPU. Use `--backend cpu` or `--backend vulkan`; both-runtime
 coverage additionally needs `IMAGE_EXIT_GGUF`. Raw live-isolate exits remain
-diagnostic. The native v0.5.0-5 Linux Vulkan fix and first-discovery limit
-are recorded in [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
+diagnostic. The Linux Vulkan exit fix in v0.5.0-5 and later and the
+first-discovery limit are recorded in [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
 Batch progress checks still run on both platforms.
 
 On macOS, this row runs in `example/basic_app`, which opts into the
@@ -1974,7 +1974,9 @@ CPU or Metal and Linux x64 CPU or Vulkan. It covers effect and scale, reset,
 two adapters, refusal by adapter id, cancellation, reuse and reload. Set
 `LLAMADART_LORA_DEVICE=cpu` or `gpu`, and pass `LLAMADART_LORA_CLI` for five RGB
 comparisons. The Vulkan row also calls C `exit()` while an adapter request
-samples. See [the recipe and measurements](image_lora.md).
+samples. For a runtime pin that changes LoRA retention, also sample process
+footprint after distinct scales, a repeated scale and a request without
+adapters. See [the recipe and measurements](image_lora.md).
 
 ### Bounded hires fix
 

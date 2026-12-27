@@ -39,8 +39,8 @@ checks them against the native tensor.
 
 ## Reproduce
 
-Use a sibling `stable-diffusion-native` checkout at the v0.5.0-5 owner
-commit `9b5490b6a18555e8f07e10c616ccbb30b886b26a`. The examples target
+Use a sibling `stable-diffusion-native` checkout at the v0.5.0-6 owner
+commit `5f9f33a56790e610eb123e8e83a0b5646dd77cfe`. The examples target
 provides the independent `sd-cli -M upscale` reference.
 
 ```bash
@@ -133,8 +133,8 @@ unset LLAMADART_UPSCALE_FAMILY LLAMADART_UPSCALE_ESRGAN LLAMADART_UPSCALE_OUTPUT
 ```
 
 On real Linux x64 hardware use the published
-`stable-diffusion-native-runtime-linux-x64-v0.5.0-5.tar.gz` CPU archive or
-the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-5.tar.gz`
+`stable-diffusion-native-runtime-linux-x64-v0.5.0-6.tar.gz` CPU archive or
+the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-6.tar.gz`
 archive with the Vulkan loader installed. Build the CLI from the
 owner release commit and upstream revision in the matching release manifest.
 Use `ldd` to verify the CLI resolves the same published
@@ -343,8 +343,9 @@ runtime default for one 128×128 tile. Cancellation and disposal can wait
 for that tile. Use a smaller tile with large models on few CPU threads when
 latency matters. The macOS active C-exit measurements above use the 6-block
 checkpoint. A 23-block tile on one thread can outlast the native 15-second
-teardown wait. The Linux wrapper retains its statics through C exit. The
-Linux v0.5.0-5 exit handler waits for guarded GPU work after driver discovery.
+teardown wait. The Linux wrapper retains its statics through C exit. Its
+exit handler in v0.5.0-5 or later waits for guarded GPU work after driver
+discovery.
 The Linux x64 CPU upscaler continues to rely on cancellation and disposal,
 which wait for the active tile.
 
