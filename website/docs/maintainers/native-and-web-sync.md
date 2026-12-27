@@ -462,7 +462,7 @@ LiteRT-LM 0.19 changes C function signatures to status returns and output
 parameters. The public lazy facade, service metadata/finish probes and speech
 worker share discovery and ABI selection. `_liteRtLmV1ProductionSelection` in
 `litert_lm_runtime_facade.dart` enables C API 1.0.x, 1.1.x and 1.2.x dispatch.
-The hook and Apple companion source pin native v0.21.0-4
+The hook and Apple companion source pin published native v0.21.0-4
 (owner `7e4a1168` / upstream `a38b9962`). It reports C API 1.2.0, preserves
 the status/out-parameter signatures used by Dart and links LiteRT and the GPU
 accelerators into the runtime. Windows uses

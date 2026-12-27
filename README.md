@@ -188,7 +188,7 @@ Native llama.cpp and compatible WebGPU runtimes stream generated-token
 logprobs with `GenerationParams.topLogprobs`. Check
 `(await engine.capabilities).supportsTokenLogprobs` after loading the model.
 
-The native LiteRT-LM pin is
+The LiteRT-LM pin is published
 [v0.21.0-4](https://github.com/leehack/litert-lm-native/releases/tag/v0.21.0-4)
 (owner `7e4a1168` / upstream `a38b9962`, C API 1.2.0).
 

@@ -474,7 +474,7 @@ XCFramework.
 The direct native client, service probes and speech worker share ABI-aware
 discovery. Public selection admits legacy runtimes and C API 1.0.x, 1.1.x
 and 1.2.x. Unknown versions are refused before engine calls. The pin is
-native v0.21.0-4 (owner `7e4a1168` / upstream `a38b9962`) with C API 1.2.0.
+published native v0.21.0-4 (owner `7e4a1168` / upstream `a38b9962`) with C API 1.2.0.
 The v0.21.0-4 bundles omit the removed Gemma FST provider and export tool-call
 constraint probe ABI 1. Android arm64 and x64 are built for API 28.
 The v0.21.0-2 rebuild passed the full Qwen3-0.6B CPU chat profile on an
