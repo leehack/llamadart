@@ -74,6 +74,9 @@ bool stableDiffusionHostIsMacosX64() => Abi.current() == Abi.macosX64;
 /// Whether this is a Linux x86_64 process.
 bool stableDiffusionHostIsLinuxX64() => Abi.current() == Abi.linuxX64;
 
+/// Whether the current Windows process uses the x86_64 ABI.
+bool stableDiffusionHostIsWindowsX64() => Abi.current() == Abi.windowsX64;
+
 /// ABIs stable-diffusion-native publishes a runtime for. `Abi.iosArm64` covers
 /// both the device and the arm64 simulator archive; `Abi.iosX64` is the x86_64
 /// simulator.

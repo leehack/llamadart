@@ -72,6 +72,9 @@ final class _ProbeOnlyDriver
   bool get isLinuxX64 => false;
 
   @override
+  bool get isWindowsX64 => false;
+
+  @override
   Future<StableDiffusionRuntimeStatus> probeInBackground() async =>
       StableDiffusionRuntimeStatus.available(
         version: 'master-929',

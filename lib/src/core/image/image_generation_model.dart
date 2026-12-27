@@ -124,7 +124,8 @@ class ImageGenerationModel {
   /// A text-to-image Diffusers directory for SD 1.x, SD 2.x, SDXS 512-DS
   /// or SDXL Base.
   ///
-  /// Requires macOS arm64 with CPU or Metal and the qualified native runtime.
+  /// Requires the qualified native runtime on macOS arm64 (CPU or Metal),
+  /// Linux x64 (CPU or Vulkan), or Windows x64 (CPU or Vulkan).
   /// SDXL Base uses `StableDiffusionXLPipeline` and requires
   /// stable-diffusion-native v0.5.0-3 or later. For SDXL Base, request
   /// `width: 1024, height: 1024` for the model's native resolution.
