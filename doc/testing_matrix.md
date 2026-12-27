@@ -184,6 +184,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
+| ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
 | Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
 | Custom sigma validation, admission or native transport | `image-custom-sigmas` |
 | Image generation API or `stable_diffusion` runtime | `image-generation-smoke`, `native-hook-bundles` |
@@ -1957,8 +1958,14 @@ upscale. It also checks typed refusals for swapped or corrupt weights. See
 original-layout SD 1.x ControlNet macOS CPU recipe: control image and strength
 effects, strength-0 and ordinary reset equivalence, cancellation/reuse and
 reload, with optional exact direct-C references. See
-[the fixture, gates and provenance](image_controlnet.md). No GPU/device,
-SD 2.x/SDXL or Diffusers-layout ControlNet qualification is inferred.
+[the SD 1.x fixture, gates and provenance](image_controlnet.md).
+
+`image-controlnet-sdxl-union` uses Animagine XL 3.1 and the six-type xinsir
+Union Safetensors. Use `--backend cpu` or `--backend metal` for one lane.
+It compares ordinary, Canny and wrong-type control output to the pinned
+runtime's `sd-cli`, checks zero strength and reset, and exercises cancellation,
+reload and Metal C exit. See [the Union qualification](image_controlnet.md)
+for required inputs and measured scope.
 
 ### Bounded LoRA adapters
 

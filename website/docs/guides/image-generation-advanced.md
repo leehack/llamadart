@@ -414,15 +414,31 @@ if ((await engine.capabilities).supportsControlNet) {
 }
 ```
 
-The bounded recipe requires stable-diffusion-native `v0.5.0` (upstream
-`da52b0f`) on macOS with `ComputeDevice.cpu`, `flashAttention: false` and
-`vaeDirectConvolution: false`, and exactly an SD 1.x checkpoint with its
-embedded full VAE plus an SD 1.x ControlNet in the original (lllyasviel)
-layout, as Safetensors or GGUF. The headers must show a 768-wide text context
-in both and a three-channel hint block. Other families, Diffusers-layout or
-`.pth` ControlNets, extra components, devices and platforms throw
-`LlamaUnsupportedException` when the model loads. Qualified on SD 1.5 `v1-5-pruned-emaonly` with `control_v11p_sd15_canny` (fp16
-Safetensors).
+Both recipes use one checkpoint with its embedded full VAE and one ControlNet
+in Safetensors or GGUF, with the pinned stable-diffusion-native runtime.
+
+| Recipe | Platform | Type |
+| --- | --- | --- |
+| SD 1.x with original-layout (lllyasviel) SD 1.x ControlNet | macOS CPU with flash attention and direct VAE convolution off | Omit `type` |
+| SDXL Base with six-type SDXL ControlNet Union, including the xinsir Diffusers tensor layout | macOS arm64 CPU or Metal | Pass an explicit `ImageControlNetType` |
+
+For Union, check `(await engine.capabilities).supportedControlNetTypes` and
+set `type: ImageControlNetType.canny` on `ImageControlNetCondition` for a
+Canny map. The six selectors are `openpose`, `depth`, `scribble`, `canny`,
+`normal` and `segment`. The real-model measurement uses Canny steering
+and an OpenPose selector control on the same pixels.
+Omitting the type with Union or supplying one to ordinary SD 1.x throws
+`LlamaUnsupportedException` before a task starts, even at strength zero.
+
+Union measurements used the default kernel and placement options.
+Explicit `flashAttention` or `vaeDirectConvolution` overrides,
+`textEncoderOnCpu`, `vaeOnCpu` and `autoFit: false` remain unmeasured.
+Keep the weight files fixed until the engine is disposed.
+
+Incompatible checkpoints, ordinary SDXL ControlNets, eight-type ProMax,
+extra components and other devices throw `LlamaUnsupportedException` at load.
+An explicit ControlNet role on a `.pth` file also fails because Dart cannot
+verify its header. The runtime must confirm the loaded family and ControlNet.
 
 The control image is the finished map: llamadart runs no edge, depth or pose
 detector and does not resize it. Supply decoded RGB with the output's
@@ -431,7 +447,8 @@ from the image. `strength` scales the ControlNet's residuals from 0 (none) to
 2, default 0.9. The image is copied and stays owned through cancellation.
 When the runtime reports that the ControlNet pass failed, the task fails with
 `LlamaInferenceException` instead of returning an image that ignored the
-control. Run `example/basic_app/bin/image_controlnet.dart` with local files.
+control. Run `example/basic_app/bin/image_controlnet.dart` with local files and append
+`canny` for the six-type SDXL Union recipe.
 
 ## LoRA adapters
 

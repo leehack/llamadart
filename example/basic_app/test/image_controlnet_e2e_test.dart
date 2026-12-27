@@ -4,50 +4,15 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
+import 'fixtures/image_controlnet_inputs.dart';
+
 const _size = 256;
 const _prompt = 'a small wooden house in a green meadow, photograph';
-
-/// White three-pixel lines on black: a house outline (0) or a diagonal
-/// cross (1). Matches `fixtures/image_controlnet_native_reference.cpp`.
-Uint8List _edges(int shape) {
-  final rgb = Uint8List(_size * _size * 3);
-  void line(int x0, int y0, int x1, int y1) {
-    final steps = (x1 - x0).abs() > (y1 - y0).abs()
-        ? (x1 - x0).abs()
-        : (y1 - y0).abs();
-    for (var i = 0; i <= steps; i++) {
-      final x = x0 + (x1 - x0) * i ~/ steps;
-      final y = y0 + (y1 - y0) * i ~/ steps;
-      for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-          final px = x + dx;
-          final py = y + dy;
-          if (px < 0 || py < 0 || px >= _size || py >= _size) continue;
-          rgb.fillRange((py * _size + px) * 3, (py * _size + px) * 3 + 3, 255);
-        }
-      }
-    }
-  }
-
-  if (shape == 0) {
-    line(64, 224, 192, 224);
-    line(64, 224, 64, 128);
-    line(192, 224, 192, 128);
-    line(56, 128, 128, 56);
-    line(128, 56, 200, 128);
-    line(56, 128, 200, 128);
-  } else {
-    line(16, 16, 240, 240);
-    line(240, 16, 16, 240);
-  }
-  return rgb;
-}
 
 void main() {
   final model = Platform.environment['LLAMADART_SD15_MODEL'];
@@ -59,8 +24,8 @@ void main() {
     'SD 1.x ControlNet CPU control image, strength, reset, cancellation and '
     'reload',
     () async {
-      final house = _edges(0);
-      final cross = _edges(1);
+      final house = controlNetEdges(_size);
+      final cross = controlNetEdges(_size, cross: true);
       // Modes: ordinary text, house at 1, house at 0, cross at 1, house at 2,
       // ordinary text reset.
       ImageGenerationRequest request(int mode, {int steps = 8}) {
@@ -168,10 +133,10 @@ void main() {
         images[0].pixels,
         reason: 'strength 0 adds zero residuals',
       );
-      final strengthMae = _mae(images[1], images[2]);
-      final imageMae = _mae(images[1], images[3]);
-      final houseFollow = _edgeContrast(images[1], house);
-      final crossOnHouse = _edgeContrast(images[3], house);
+      final strengthMae = controlNetMae(images[1], images[2]);
+      final imageMae = controlNetMae(images[1], images[3]);
+      final houseFollow = controlNetEdgeContrast(images[1], house);
+      final crossOnHouse = controlNetEdgeContrast(images[3], house);
       // Fixed before qualification, not tuned to observed outputs.
       expect(strengthMae, greaterThan(1), reason: 'strength reaches sampling');
       expect(imageMae, greaterThan(1), reason: 'control image reaches it');
@@ -183,7 +148,7 @@ void main() {
       final metrics = {
         'strength1VsStrength0Mae': strengthMae,
         'houseVsCrossMae': imageMae,
-        'strength2VsStrength1Mae': _mae(images[4], images[1]),
+        'strength2VsStrength1Mae': controlNetMae(images[4], images[1]),
         'houseEdgeContrastWithHouse': houseFollow,
         'houseEdgeContrastWithCross': crossOnHouse,
         'backend': capabilities.backendName,
@@ -236,43 +201,4 @@ void main() {
         ? 'Set LLAMADART_SD15_MODEL and LLAMADART_SD15_CONTROLNET'
         : false,
   );
-}
-
-double _mae(GeneratedImage a, GeneratedImage b) {
-  var sum = 0;
-  for (var i = 0; i < a.pixels.length; i++) {
-    sum += (a.pixels[i] - b.pixels[i]).abs();
-  }
-  return sum / a.pixels.length;
-}
-
-/// Mean luminance gradient of [image] on the white pixels of [edges] minus
-/// its mean gradient elsewhere.
-double _edgeContrast(GeneratedImage image, Uint8List edges) {
-  double luma(int x, int y) {
-    final i = (y * _size + x) * 3;
-    return 0.299 * image.pixels[i] +
-        0.587 * image.pixels[i + 1] +
-        0.114 * image.pixels[i + 2];
-  }
-
-  var onSum = 0.0;
-  var onCount = 0;
-  var offSum = 0.0;
-  var offCount = 0;
-  for (var y = 1; y < _size - 1; y++) {
-    for (var x = 1; x < _size - 1; x++) {
-      final gradient =
-          (luma(x + 1, y) - luma(x - 1, y)).abs() +
-          (luma(x, y + 1) - luma(x, y - 1)).abs();
-      if (edges[(y * _size + x) * 3] == 255) {
-        onSum += gradient;
-        onCount++;
-      } else {
-        offSum += gradient;
-        offCount++;
-      }
-    }
-  }
-  return onSum / onCount - offSum / offCount;
 }

@@ -1098,7 +1098,17 @@
       "exemption": {
         "id": "bounded-image-controlnet",
         "issue": "https://github.com/leehack/llamadart/issues/1224",
-        "reason": "Load-time SD 1.x ControlNet admission, owned control input, worker probe/failure detection and native mapping have maintained unit tests plus the local-only image-controlnet macOS CPU direct-C scenario; real SD 1.5 plus canny ControlNet qualification passed on macOS CPU (doc/image_controlnet.md); a versioned validation-pack profile remains open in #1224. Inventory presence is not platform/model qualification."
+        "reason": "The local-only image-controlnet SD 1.x CPU direct-C scenario and image-controlnet-sdxl-union sd-cli scenario cover owned control input, native admission probes, steering and lifecycle (doc/image_controlnet.md). A versioned validation-pack profile remains open in #1224."
+      }
+    },
+    {
+      "surfaces": [
+        "capability:ImageGenerationCapabilities.supportedControlNetTypes"
+      ],
+      "exemption": {
+        "id": "image-controlnet-sdxl-union",
+        "issue": "https://github.com/leehack/llamadart/issues/1925",
+        "reason": "Unit tests exercise header and runtime gates, type transport and refusal. The local-only image-controlnet-sdxl-union row compares the verified Animagine XL and xinsir six-type Union pair to sd-cli on macOS arm64 (doc/image_controlnet.md). No versioned validation pack covers this recipe yet."
       }
     },
     {

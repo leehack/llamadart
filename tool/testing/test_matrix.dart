@@ -1108,11 +1108,22 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD 1.x checkpoint plus original-layout SD 1.x ControlNet on macOS CPU: control image and strength effects, strength-0 and ordinary reset equivalence, direct-C reference parity, cancellation/reuse and reload; other families, layouts and devices refused',
+        'SD 1.x checkpoint plus original-layout SD 1.x ControlNet on macOS CPU: control image and strength effects, strength-0 and ordinary reset equivalence, direct-C reference parity, cancellation/reuse and reload',
     command:
         'LLAMADART_SD15_CONTROLNET=<controlnet.safetensors> dart run tool/testing/run_local_e2e.dart --scenario image-controlnet --model-path <sd15.safetensors>',
     useWhen:
         'ControlNetImageGenerationRequest, ImageModelRole.controlNet admission, supportsControlNet, worker ControlNet probe/failure detection or control_net_path/control_image/control_strength native mapping changes.',
+  ),
+  TestMatrixRow(
+    id: 'image-controlnet-sdxl-union',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'SDXL Base plus six-type Union on macOS arm64: sd-cli parity, Canny and wrong-type steering, zero strength, cancellation, reload and Metal exit.',
+    command:
+        'LLAMADART_SDXL_CONTROLNET_UNION=<union.safetensors> LLAMADART_CONTROLNET_UNION_CLI=<sd-cli> dart run tool/testing/run_local_e2e.dart --scenario image-controlnet-sdxl-union --model-path <sdxl-base.safetensors>',
+    useWhen:
+        'SDXL ControlNet Union recipe, type capability or control_type native mapping changes.',
   ),
   TestMatrixRow(
     id: 'image-lora',

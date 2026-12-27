@@ -15,6 +15,7 @@ ImageEditingPixels _rgb([int width = 64, int height = 64]) =>
 ImageGenerationSessionRequest _request({
   ImageEditingPixels? control,
   double? strength = 0.9,
+  ImageControlNetType? type,
   ImageEditingPixels? initialImage,
   bool circularY = false,
   ImageVaeTiling? tiling,
@@ -29,6 +30,7 @@ ImageGenerationSessionRequest _request({
   count: 1,
   controlImage: control,
   controlStrength: strength,
+  controlType: type,
   initialImage: initialImage,
   strength: initialImage == null ? null : 0.5,
   circularY: circularY,
@@ -58,8 +60,114 @@ void main() {
     expect((request.width, request.height), (128, 64));
     expect(request.control.strength, ImageControlNetCondition.defaultStrength);
     expect(ImageControlNetCondition.defaultStrength, 0.9);
+    expect(request.control.type, isNull);
     expect(request.control.image.pixels[2], 9);
   });
+
+  test('type requires an RGB control image and a qualified Union', () {
+    const type = ImageControlNetType.canny;
+    expect(ImageControlNetCondition(image: _rgb(), type: type).type, type);
+    expect(
+      () => validateImageControlNetRecipe(
+        _request(strength: null, type: type),
+        _qualified,
+        'SD 1.x',
+      ),
+      throwsA(isA<LlamaImageGenerationException>()),
+    );
+    expect(
+      () => validateImageControlNetRecipe(
+        _request(control: _rgb(), type: type),
+        _qualified,
+        'SD 1.x',
+      ),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+
+  test('Union requires a supported type and the exact SDXL Base family', () {
+    const types = {
+      ImageControlNetType.openpose,
+      ImageControlNetType.depth,
+      ImageControlNetType.scribble,
+      ImageControlNetType.canny,
+      ImageControlNetType.normal,
+      ImageControlNetType.segment,
+    };
+    const union = ImageGenerationSessionConfig(
+      files: {},
+      backend: 'gpu',
+      threads: 1,
+      flashAttention: true,
+      controlNetRecipeVerified: true,
+      controlNetUnionTypes: types,
+    );
+    final rgb = _rgb();
+    for (final type in types) {
+      validateImageControlNetRecipe(
+        _request(control: rgb, type: type, strength: 0),
+        union,
+        'SDXL',
+      );
+    }
+    for (final family in ['SD 1.x', 'SDXL Inpaint', 'SDXL (SSD1B)', '']) {
+      expect(
+        () => validateImageControlNetRecipe(
+          _request(control: rgb, type: ImageControlNetType.canny),
+          union,
+          family,
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+        reason: family,
+      );
+    }
+    for (final request in [
+      _request(control: rgb, strength: 0),
+      _request(
+        control: rgb,
+        type: ImageControlNetType.canny,
+        initialImage: rgb,
+      ),
+      _request(control: rgb, type: ImageControlNetType.canny, circularY: true),
+      _request(
+        control: rgb,
+        type: ImageControlNetType.canny,
+        tiling: const ImageVaeTiling(),
+      ),
+    ]) {
+      expect(
+        () => validateImageControlNetRecipe(request, union, 'SDXL'),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+    }
+  });
+
+  test(
+    'the selector must be in the types verified for the loaded checkpoint',
+    () {
+      const config = ImageGenerationSessionConfig(
+        files: {},
+        backend: 'gpu',
+        threads: 1,
+        controlNetRecipeVerified: true,
+        controlNetUnionTypes: {ImageControlNetType.canny},
+      );
+      expect(
+        () => validateImageControlNetRecipe(
+          _request(control: _rgb(), type: ImageControlNetType.openpose),
+          config,
+          'SDXL',
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('openpose'), contains('canny')),
+          ),
+        ),
+      );
+    },
+  );
 
   test('channel, alignment and strength checks reject invalid input', () {
     final mask = ImageEditingPixels.mask(
