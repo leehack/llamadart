@@ -1968,13 +1968,12 @@ for required inputs and measured scope.
 
 ### Bounded LoRA adapters
 
-`image-lora` runs the maintained local-only SD 1.x full-VAE checkpoint plus
-LoRA recipe on Linux x64 CPU (`LLAMADART_LORA_DEVICE=cpu`):
-effect and scale, no adapter carried into later requests, two adapters, a
-refused adapter that applies no tensor, cancellation/reuse and reload. See
-[the recipe and measurements](image_lora.md). No other family, host or
-device is inferred. The GPU mode (`LLAMADART_LORA_DEVICE=gpu`) remains
-available for qualification candidates. v0.5.0 refuses Vulkan LoRA.
+`image-lora` checks an SD 1.x full-VAE checkpoint plus LoRA on macOS arm64
+CPU or Metal and Linux x64 CPU or Vulkan. It covers effect and scale, reset,
+two adapters, refusal by adapter id, cancellation, reuse and reload. Set
+`LLAMADART_LORA_DEVICE=cpu` or `gpu`, and pass `LLAMADART_LORA_CLI` for five RGB
+comparisons. The Vulkan row also calls C `exit()` while an adapter request
+samples. See [the recipe and measurements](image_lora.md).
 
 ### Bounded hires fix
 

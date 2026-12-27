@@ -1711,27 +1711,89 @@ void main() {
       expect((await engine.capabilities).supportsLoras, isFalse);
     });
 
-    test('Vulkan LoRA on v0.5.0 is refused before resolving files', () async {
-      driver.status = _available('Vulkan0\tNVIDIA\nCPU\tHost CPU\n');
-      await expectLater(
-        load(
+    const cpu = 'CPU\tHost CPU\n';
+    const metal = 'MTL0\tApple M4\n';
+    const vulkan = 'Vulkan0\tNVIDIA\n';
+    const cuda = 'CUDA0\tNVIDIA\n';
+    for (final (host, devices, device, backend) in [
+      ('macos', metal + cpu, ComputeDevice.cpu, 'CPU'),
+      ('macos', metal + cpu, ComputeDevice.gpu, 'MTL0'),
+      ('macos', metal + cpu, ComputeDevice.auto, 'MTL0'),
+      ('macos', 'Metal1\tApple M4\n$cpu', ComputeDevice.gpu, 'Metal1'),
+      ('macos', cpu, ComputeDevice.auto, 'CPU'),
+      ('linux', vulkan + cpu, ComputeDevice.gpu, 'Vulkan0'),
+      ('linux', vulkan + cpu, ComputeDevice.auto, 'Vulkan0'),
+      ('linux', 'vulkan1\tNVIDIA\n$cpu', ComputeDevice.gpu, 'vulkan1'),
+      ('linux', vulkan + cpu, ComputeDevice.cpu, 'CPU'),
+      ('linux', cpu, ComputeDevice.auto, 'CPU'),
+    ]) {
+      test('admits $host ${device.name} with $backend', () async {
+        driver
+          ..operatingSystem = host
+          ..isLinuxX64 = host == 'linux'
+          ..status = _available(devices);
+        final engine = await load(
           loraModel(),
-          params: const ImageModelParams(device: ComputeDevice.gpu),
-        ),
-        throwsA(
-          isA<LlamaUnsupportedException>().having(
-            (error) => error.message,
-            'supported backend',
-            allOf(
-              contains('Linux x64 with ComputeDevice.cpu'),
-              contains('Vulkan0'),
+          params: ImageModelParams(device: device),
+        );
+        expect(driver.started.single.loraRecipeVerified, isTrue);
+        final capabilities = await engine.capabilities;
+        expect(capabilities.backendName, backend);
+        expect(capabilities.supportsLoras, isTrue);
+        await engine.dispose();
+
+        driver.session = _FakeSession()..modelVersion = 'SD 2.x';
+        await expectLater(
+          load(
+            loraModel(base: _sd2Base),
+            params: ImageModelParams(device: device),
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'runtime family refusal',
+              contains('the runtime detected SD 2.x'),
             ),
           ),
-        ),
-      );
-      expect(driver.readPaths, isEmpty);
-      expect(driver.started, isEmpty);
-    });
+        );
+        expect(driver.session.disposed, isTrue);
+      });
+    }
+
+    for (final (host, macosX64, linuxX64, devices, backend) in [
+      ('macos', true, false, metal + cpu, 'CPU'),
+      ('macos', false, false, vulkan + cpu, 'Vulkan0'),
+      ('linux', false, false, cpu, 'CPU'),
+      ('linux', false, false, vulkan + cpu, 'Vulkan0'),
+      ('linux', false, true, metal + cpu, 'MTL0'),
+      ('linux', false, true, cuda + cpu, 'CUDA0'),
+      ('windows', false, false, cpu, 'CPU'),
+      ('windows', false, false, vulkan + cpu, 'Vulkan0'),
+      ('android', false, false, cpu, 'CPU'),
+      ('ios', false, false, metal + cpu, 'MTL0'),
+    ]) {
+      test('refuses $host $backend (macosX64=$macosX64, '
+          'linuxX64=$linuxX64) before resolving files', () async {
+        driver
+          ..operatingSystem = host
+          ..isMacosX64 = macosX64
+          ..isLinuxX64 = linuxX64
+          ..isWindowsX64 = host == 'windows'
+          ..status = _available(devices);
+        await expectLater(
+          load(loraModel()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'refused backend',
+              contains('on $backend'),
+            ),
+          ),
+        );
+        expect(driver.readPaths, isEmpty);
+        expect(driver.started, isEmpty);
+      });
+    }
 
     test('a model without adapters does not verify the recipe', () async {
       final engine = await load(loraModel(loras: const []));
@@ -1879,9 +1941,6 @@ void main() {
 
     test('unqualified LoRA loads refuse before the native load', () async {
       for (final kind in [
-        'macOS host',
-        'Linux arm64',
-        'Metal',
         'old runtime',
         'unqualified runtime',
         'extra component',
@@ -1894,14 +1953,6 @@ void main() {
         var base = _sd15;
         var components = const <ImageModelComponent>[];
         switch (kind) {
-          case 'macOS host':
-            driver
-              ..operatingSystem = 'macos'
-              ..isLinuxX64 = false;
-          case 'Linux arm64':
-            driver.isLinuxX64 = false;
-          case 'Metal':
-            driver.status = _available('MTL0\tApple M4\nCPU\tApple M4\n');
           case 'old runtime':
             driver.status = _available(
               'CPU\tHost CPU\n',
@@ -1924,17 +1975,6 @@ void main() {
         );
         expect(driver.started, isEmpty, reason: kind);
       }
-    });
-
-    test('a model that does not load as SD 1.x is freed and refused', () async {
-      driver.session
-        ..modelVersion = 'SD 2.x'
-        ..supportsLoras = true;
-      await expectLater(
-        load(loraModel()),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-      expect(driver.session.disposed, isTrue);
     });
 
     test(

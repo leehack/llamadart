@@ -191,8 +191,8 @@ class ImageGenerationModel {
   /// their path.
   ///
   /// The supported recipe is an SD 1.x checkpoint with its embedded full VAE
-  /// and no other component, on Linux x64 with `ComputeDevice.cpu`. The
-  /// v0.5.0 runtime's Vulkan LoRA route awaits qualification.
+  /// and no other component, on macOS arm64 (CPU or Metal) or Linux x64
+  /// (CPU or Vulkan). `ComputeDevice.auto` uses the selected runtime backend.
   /// Use at most [maxLoras] plain LoRA adapters with unique ids and
   /// files. Plain adapters use `lora_up`/`lora_down` or `lora_A`/`lora_B`
   /// tensors, including plain convolutional LoCon.

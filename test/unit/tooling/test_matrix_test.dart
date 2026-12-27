@@ -1147,13 +1147,17 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-controlnet'));
     expect(row.command, contains('LLAMADART_SD15_CONTROLNET='));
   });
-  test('LoRA matrix advertises only Linux x64 CPU qualification', () {
+  test('LoRA matrix records bounded desktop and Vulkan exit qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-lora');
     expect(row.tier, 'targeted');
     expect(row.mode, 'local-only');
     expect(
       row.covers,
-      allOf(contains('Linux x64 CPU'), isNot(contains('Vulkan'))),
+      allOf(
+        contains('macOS arm64 CPU/Metal'),
+        contains('Linux x64 CPU/Vulkan'),
+        contains('active Vulkan exit'),
+      ),
     );
     final scenario = buildLocalE2eScenarios().singleWhere(
       (s) => s.name == row.id,
@@ -1161,12 +1165,8 @@ with TemporaryDirectory() as directory:
     expect(scenario.requiresDevice, isFalse);
     expect(row.command, contains('--scenario image-lora'));
     expect(row.command, contains('LLAMADART_SD15_LORA='));
-    expect(
-      row.command
-          .split(' ')
-          .where((argument) => argument.startsWith('LLAMADART_LORA_DEVICE=')),
-      ['LLAMADART_LORA_DEVICE=cpu'],
-    );
+    expect(row.command, contains('LLAMADART_LORA_DEVICE=<cpu|gpu>'));
+    expect(row.command, contains('LLAMADART_LORA_CLI=<sd-cli>'));
   });
   test(
     'image editing matrix identifies macOS, Windows x64 and Linux x64 qualification',

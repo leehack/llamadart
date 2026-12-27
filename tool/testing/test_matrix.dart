@@ -1130,9 +1130,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'LoRA adapters with an SD 1.x full-VAE checkpoint on Linux x64 CPU: effect and scale, no carry-over into later requests, two adapters, a refused adapter that applies no tensor, cancellation/reuse and reload; other families, hosts and devices refused',
+        'SD 1.x full-VAE LoRA on macOS arm64 CPU/Metal and Linux x64 CPU/Vulkan: effect, scale, reset, typed refusal, cancellation, reload, sd-cli RGB parity and active Vulkan exit',
     command:
-        'LLAMADART_SD15_LORA=<lora.safetensors> LLAMADART_LORA_DEVICE=cpu dart run tool/testing/run_local_e2e.dart --scenario image-lora --model-path <sd15.safetensors>',
+        'LLAMADART_SD15_LORA=<lora.safetensors> LLAMADART_LORA_DEVICE=<cpu|gpu> LLAMADART_LORA_CLI=<sd-cli> dart run tool/testing/run_local_e2e.dart --scenario image-lora --model-path <sd15.safetensors>',
     useWhen:
         'ImageLoraAdapter, LoraImageGenerationRequest, supportsLoras, LoRA load admission, the worker refusal or sd_lora_t native mapping changes.',
   ),

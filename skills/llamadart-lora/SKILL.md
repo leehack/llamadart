@@ -215,9 +215,9 @@ Future<void> steer(LlamaEngine engine) async {
 - List diffusion LoRA adapters at load in `ImageGenerationModel(loras:
   [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
   `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
-  embedded full VAE and no other component loads them, on Linux x64 with
-  `ComputeDevice.cpu`. Vulkan LoRA is refused on v0.5.0 pending qualification.
-  Use at most eight plain LoRAs, including
+  embedded full VAE loads them, on macOS arm64 (CPU or Metal) or Linux x64
+  (CPU or Vulkan) with the pinned stable-diffusion-native runtime. Auto uses
+  the runtime's default device. Use at most eight plain LoRAs, including
   plain convolutional LoCon. LoHa, LoKr, DoRA, Tucker LoCon (`lora_mid`),
   full-difference adapters, and unsupported recipes throw
   `LlamaUnsupportedException` at load (`doc/image_lora.md`). Apply them per

@@ -549,7 +549,8 @@ class ImageGenerationEngine
   ///   loaded component. See [ControlNetImageGenerationRequest].
   /// - [LlamaUnsupportedException], [LlamaImageGenerationException], or
   ///   [LlamaModelException] for LoRA adapter load refusals. See
-  ///   [ImageGenerationModel.loras] for the supported recipe.
+  ///   [ImageGenerationModel.loras] for the SD 1.x recipe on macOS arm64
+  ///   CPU or Metal and Linux x64 CPU or Vulkan.
   /// - [LlamaUnsupportedException] for FP8 GGUF/Safetensors weights on
   ///   Metal (including automatic Metal selection) when the runtime is older
   ///   than stable-diffusion-native v0.3.0-1; v0.3.0-1 and newer load them as
@@ -666,11 +667,19 @@ class ImageGenerationEngine
     final loras = model.loras;
     if (loras.isNotEmpty) {
       _checkLoraAdapters(loras);
+      final qualifiedBackend = switch (platform) {
+        'macos' =>
+          !driver.isMacosX64 && (backendName == 'CPU' || _isMetal(backendName)),
+        'linux' =>
+          driver.isLinuxX64 &&
+              (backendName == 'CPU' ||
+                  backendName.toLowerCase().startsWith('vulkan')),
+        _ => false,
+      };
       if (model is LocalImageSetModel ||
           localDiffusers != null ||
           model.components.isNotEmpty ||
-          !driver.isLinuxX64 ||
-          backendName != 'CPU' ||
+          !qualifiedBackend ||
           !_isQualifiedRuntime(runtime) ||
           !runtime.supportsRequiredLorasV1) {
         throw _unsupportedLoras(backendName);
@@ -1413,7 +1422,7 @@ class ImageGenerationEngine
       throw LlamaUnsupportedException(
         'This image-generation backend does not report support for LoRA '
         'adapters. Load the model with them on the pinned stable_diffusion '
-        '$stableDiffusionReleaseTag runtime with the supported Linux x64 SD 1.x recipe.',
+        '$stableDiffusionReleaseTag runtime with the supported SD 1.x recipe.',
       );
     }
     validateSeamlessImageGenerationRecipe(
@@ -2020,8 +2029,8 @@ class ImageGenerationEngine
       LlamaUnsupportedException(
         'LoRA adapters require the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime, which fails a generation whose '
-        'adapter applies no tensor, on Linux x64 with '
-        'ComputeDevice.cpu, and exactly an SD 1.x checkpoint '
+        'adapter applies no tensor, on macOS arm64 (CPU or Metal) or Linux '
+        'x64 (CPU or Vulkan), and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
         'platforms are not qualified.',
