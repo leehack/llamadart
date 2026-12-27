@@ -216,10 +216,12 @@ void main() {
       }, skip: skip);
     }
     if (f32Root != null && f32Root.isNotEmpty) {
-      test('SDXL Base F32 canonical weight accounting on $backend', () async {
+      final prefix = '$output/sdxl-f32-$backend';
+      final f32Skip = runtime == null || output == null;
+
+      Future<String> loadF32() async {
         expectLocalDiffusersHost();
         final destination = await Directory(output!).create(recursive: true);
-        final prefix = '${destination.path}/sdxl-f32-$backend';
         final executable = await compileLocalDiffusersReference(
           runtime!,
           '${destination.path}/local-diffusers-reference',
@@ -239,6 +241,10 @@ void main() {
         await File('$prefix-native.log').writeAsString(log);
         expect(reference.exitCode, 0, reason: log);
         expect(reference.stdout, contains('family=SDXL'));
+        return log;
+      }
+
+      Future<void> accountF32(String log) async {
         final weights = await localDiffusersWeightEvidence(
           LocalDiffusersModel(f32Root, sha256: _f32Hashes),
           log,
@@ -247,7 +253,32 @@ void main() {
         final receipt = jsonEncode({'backend': backend, ...weights});
         await File('$prefix.json').writeAsString(receipt);
         print(receipt);
-      }, skip: runtime == null || output == null);
+      }
+
+      if (backend == 'cpu') {
+        group('SDXL Base F32 on CPU', () {
+          String? nativeLog;
+          var accounted = false;
+          test('loads the canonical weights in direct C', () async {
+            nativeLog = await loadF32();
+          }, skip: f32Skip);
+          test('matches the canonical weight estimate', () async {
+            final log = nativeLog;
+            expect(log, isNotNull, reason: 'Requires the direct-C load');
+            await accountF32(log!);
+            accounted = true;
+          }, skip: f32Skip);
+          if (!f32Skip) {
+            tearDownAll(() {
+              expect(accounted, isTrue, reason: 'Requires the weight estimate');
+            });
+          }
+        });
+      } else {
+        test('SDXL Base F32 canonical weight accounting on $backend', () async {
+          await accountF32(await loadF32());
+        }, skip: f32Skip);
+      }
     }
   }
 }
