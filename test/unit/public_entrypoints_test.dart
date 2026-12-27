@@ -234,6 +234,7 @@ const _appNames = <String>{
   'LlamaRuntime',
   'LlamaRuntimeDiagnosticSeverity',
   'LlamaRuntimeSetupIssue',
+  'LlamaRuntimeSetupDevice',
   'LlamaRuntimeSetupReport',
   'LlamaRuntimeSetupRuntime',
   'collectLlamaRuntimeSetupReport',

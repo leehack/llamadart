@@ -129,7 +129,7 @@ description: >-
   reference, sides multiples of 64, at most 1024x1024; crop and resize it
   first. Headers cannot tell Kontext from FLUX.1 [dev]; other models,
   devices and platforms throw `LlamaUnsupportedException`.
-- Use `collectLlamaRuntimeSetupReport()` for mobile image-library setup. Android `NOT_INSTALLED` means the app lacks the opt-in runtime. Gate image UI on `await ImageGenerationEngine.checkRuntime()` and show `unsupportedReason` when unsupported.
+- Use `collectLlamaRuntimeSetupReport()` for mobile image-library setup. Physical iOS Metal visibility requires `probeDevices: true` and can start its driver. Gate image UI on `await ImageGenerationEngine.checkRuntime()` and show `unsupportedReason` when unsupported.
   `ImageGenerationEngine.load` throws `LlamaUnsupportedException` in the same cases; there is no synchronous image probe.
 - Native Linux Vulkan hosts can opt into backend SPI `probeLinuxVulkanUnavailableReason()` before runtime initialization; run it off the UI isolate.
   A reason indicates an unavailable loader or instance, or an empty device list; software devices are accepted.

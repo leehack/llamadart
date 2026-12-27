@@ -9,6 +9,7 @@ import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/mobile_runtime_diagnostics_io.dart';
+import 'package:llamadart/src/platform/io/mobile_runtime_devices.dart';
 import 'package:test/test.dart';
 
 const _privateDir = '/data/app/~~canary/com.private.user/lib/arm64';
@@ -204,14 +205,179 @@ void main() {
 
   test('APK path does not authorize scanning or opening split sidecars', () {
     final host = _Fixture.android()
+      ..completeInventory = true
       ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/';
     final [llama, lite, _] = host.collect().runtimes;
     expect(llama.packaging, 'apk_backed');
-    expect(llama.cpuVariant, isNull);
-    expect(llama.bundledBackends, isEmpty);
-    expect(_codes(llama), contains('ANDROID_JNILIBS_NOT_EXTRACTED'));
+    expect(llama.cpuVariant, 'unknown');
+    expect(llama.bundledBackends, ['cpu', 'vulkan', 'opencl', 'hexagon']);
+    expect(_codes(llama), [
+      'ANDROID_DEFAULT_CPU',
+      'ANDROID_JNILIBS_NOT_EXTRACTED',
+      'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
+      'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
+    ]);
+    expect(host.listedDirectories, isEmpty);
+    expect(host.invoked, isNot(contains('ggml_backend_score')));
     expect(_codes(lite), contains('NPU_EXTRACTION_DISABLED'));
     expect(host.opened, ['libllamadart.so', 'libstable-diffusion.so']);
+  });
+
+  test(
+    'Android x64 APK reports the bundled baseline CPU with an unknown variant',
+    () {
+      final host = _Fixture.android()
+        ..abi = Abi.androidX64
+        ..completeInventory = true
+        ..androidPath = '/data/app/PRIVATE/base.apk!/lib/x86_64/'
+        ..files = ['libggml-cpu.so', 'libggml-vulkan.so'];
+      final llama = host.collect().runtimes.first;
+      expect(llama.bundledBackends, ['cpu', 'vulkan']);
+      expect(llama.cpuVariant, 'unknown');
+      expect(host.opened, ['libllamadart.so']);
+    },
+  );
+
+  test(
+    'extracted sidecars can be observed when app inventory cannot list them',
+    () {
+      final host = _Fixture.android()
+        ..completeInventory = false
+        ..unlisted = {
+          'libggml-cpu-android_armv8.6_1.so',
+          'libggml-opencl.so',
+          'libggml-hexagon.so',
+        }
+        ..files = [
+          'libggml-cpu-android_armv8.6_1.so',
+          'libggml-opencl.so',
+          'libggml-hexagon.so',
+        ]
+        ..residentAndroid = {'$_privateDir/libggml-cpu-android_armv8.6_1.so'};
+      final llama = host.collect(probeDevices: true).runtimes.first;
+      expect(llama.bundledBackends, ['cpu', 'opencl', 'hexagon']);
+      expect(llama.cpuVariant, 'android_armv8.6_1');
+      expect(
+        _codes(llama),
+        containsAll([
+          'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
+          'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
+        ]),
+      );
+      expect(host.deviceProbes, [('libllamadart.so', null, true)]);
+    },
+  );
+
+  test(
+    'incomplete APK lists observed modules without claiming the other routes absent',
+    () {
+      final host = _Fixture.android()
+        ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+        ..files = ['libggml-opencl.so'];
+      final report = host.collect(probeDevices: true);
+      final llama = report.runtimes.first;
+      expect(llama.bundledBackends, ['opencl']);
+      expect(llama.cpuVariant, 'unknown');
+      expect(report.toText(), contains('CPU variant unknown'));
+      expect(
+        (report.toJson()['runtime_checks'] as List).first,
+        containsPair('cpu_variant', 'unknown'),
+      );
+      expect(_codes(llama), contains('ANDROID_OPENCL_NAMESPACE_UNKNOWN'));
+      expect(
+        _codes(llama),
+        isNot(contains('ANDROID_FASTRPC_NAMESPACE_UNKNOWN')),
+      );
+      expect(host.deviceProbes, [('libllamadart.so', null, true)]);
+    },
+  );
+
+  test('a complete inventory can establish that no CPU sidecar is bundled', () {
+    final host = _Fixture.android()
+      ..completeInventory = true
+      ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+      ..files = [];
+    final llama = host.collect(probeDevices: true).runtimes.first;
+    expect(llama.bundledBackends, isEmpty);
+    expect(llama.cpuVariant, isNull);
+    expect(host.deviceProbes, [('libllamadart.so', false, false)]);
+  });
+
+  test(
+    'an extracted CPU module remains bundled if its variant cannot be checked',
+    () {
+      final host = _Fixture.android()
+        ..files = ['libggml-cpu-android_armv8.6_1.so']
+        ..unsafe = {'libggml-cpu-android_armv8.6_1.so'};
+      final llama = host.collect().runtimes.first;
+      expect(llama.bundledBackends, ['cpu']);
+      expect(llama.cpuVariant, 'unknown');
+      expect(
+        host.opened,
+        isNot(contains('$_privateDir/libggml-cpu-android_armv8.6_1.so')),
+      );
+    },
+  );
+
+  test('Android probes only Vulkan, with the APK sidecar inventory', () {
+    final host = _Fixture.android()
+      ..completeInventory = true
+      ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+      ..unlisted = {'libggml-opencl.so'};
+    final defaultReport = host.collect();
+    expect(host.deviceProbes, isEmpty);
+    expect(defaultReport.scope, 'mobile_app_setup');
+    host.opened.clear();
+    final report = host.collect(probeDevices: true);
+    final [llama, lite, image] = report.runtimes;
+    expect(report.scope, 'mobile_app_device_setup');
+    expect(host.deviceProbes, [('libllamadart.so', true, false)]);
+    expect(host.opened, ['libllamadart.so', 'libstable-diffusion.so']);
+    expect(llama.defaultBackend, 'cpu');
+    expect(llama.gpuUsability, 'available');
+    expect(_codes(lite), contains('DEVICE_PROBE_UNSUPPORTED'));
+    expect(image.gpuUsability, 'unavailable');
+    expect(_codes(image), ['BACKEND_NOT_BUNDLED']);
+  });
+
+  test('passes all three OpenCL inventory states to the Android probe', () {
+    for (final (complete, unlisted, bundled) in [
+      (false, <String>{}, true),
+      (true, {'libggml-opencl.so'}, false),
+      (false, {'libggml-opencl.so'}, null),
+    ]) {
+      final host = _Fixture.android()
+        ..completeInventory = complete
+        ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+        ..unlisted = unlisted;
+      host.collect(probeDevices: true);
+      expect(host.deviceProbes, [('libllamadart.so', true, bundled)]);
+    }
+  });
+
+  test('carries the Adreno fallback policy to the rendered refusal', () {
+    final host = _Fixture.android()
+      ..vulkanProbe = (
+        gpu: 'unknown',
+        devices: [],
+        limitations: ['ANDROID_QUALCOMM_VULKAN_REFUSED'],
+        canTryAdrenoOpenCl: true,
+      );
+    final report = host.collect(probeDevices: true);
+    expect(report.runtimes.first.gpuUsability, 'unknown');
+    expect(report.toText(), contains('explicitly select GpuBackend.opencl'));
+  });
+
+  test('Android does not probe an unadmitted or absent llama.cpp', () {
+    final wrongAbi = _Fixture.android()..llamaIdentity = 'other';
+    final absent = _Fixture.android()
+      ..completeInventory = true
+      ..unlisted = {'libllamadart.so'};
+    for (final host in [wrongAbi, absent]) {
+      final report = host.collect(probeDevices: true);
+      expect(report.runtimes.first.loadCode, isNot('SURFACE_OBSERVED'));
+      expect(host.deviceProbes, isEmpty);
+    }
   });
 
   test('the ordinary loader never receives an unsafe CPU sidecar', () {
@@ -320,6 +486,59 @@ void main() {
       expect(report.isSimulator, isTrue);
       expect(report.runtimes[1].loadCode, 'UNPUBLISHED_ABI');
       expect(report.runtimes.first.defaultBackend, 'cpu');
+    },
+  );
+
+  test('physical iOS probes only the admitted resident image runtime', () {
+    final host = _Fixture.ios();
+    expect(host.collect().runtimes.last.gpuUsability, 'unknown');
+    expect(host.deviceProbes, isEmpty);
+    final [llama, lite, image] = host.collect(probeDevices: true).runtimes;
+    expect(llama.gpuUsability, 'unknown');
+    expect(_codes(llama), ['DEVICE_PROBE_UNSUPPORTED']);
+    expect(
+      llama.issues.single.problem,
+      contains('cannot list Metal devices safely'),
+    );
+    expect(_codes(lite), ['DEVICE_PROBE_UNSUPPORTED']);
+    expect(image.gpuUsability, 'available');
+    expect(host.deviceProbes, [('metal:<process>', null, false)]);
+    expect(host.opened, isEmpty);
+  });
+
+  test('both iOS simulator ABIs skip device calls', () {
+    for (final (abi, isSimulator) in [
+      (Abi.iosArm64, true),
+      (Abi.iosX64, false),
+    ]) {
+      final host = _Fixture.ios()
+        ..abi = abi
+        ..simulator = isSimulator;
+      final [llama, _, image] = host.collect(probeDevices: true).runtimes;
+      expect(host.deviceProbes, isEmpty);
+      expect(llama.gpuUsability, 'unavailable');
+      expect(_codes(llama), ['IOS_SIMULATOR_METAL_DISABLED']);
+      expect(_codes(image), ['IOS_SIMULATOR_DEVICE_PROBE_SKIPPED']);
+    }
+  });
+
+  test(
+    'physical iOS skips Metal when the image runtime is absent, cold or unadmitted',
+    () {
+      final absent = _Fixture.ios()..inProcess = false;
+      final cold = _Fixture.ios()
+        ..inProcess = false
+        ..inactiveFrameworks = {'stable_diffusion'};
+      final foreign = _Fixture.ios()..sdCommit = 'other-commit';
+      for (final (host, code) in [
+        (absent, 'NOT_INSTALLED'),
+        (cold, 'NOT_CHECKED'),
+        (foreign, 'IDENTITY_NOT_ADMITTED'),
+      ]) {
+        expect(host.collect(probeDevices: true).runtimes.last.loadCode, code);
+        expect(host.deviceProbes, isEmpty);
+        expect(host.opened, isEmpty);
+      }
     },
   );
 
@@ -518,50 +737,66 @@ final class _Fixture {
   final opened = <String>[];
   final closed = <String>[];
   final invoked = <String>[];
+  final listedDirectories = <String>[];
+  final deviceProbes = <(String, bool?, bool?)>[];
+  MobileSetupDeviceProbe? vulkanProbe;
 
-  LlamaRuntimeSetupReport collect() => buildMobileSetupReport((
-    os: os,
-    osVersion: '18.3',
-    abi: abi,
-    dartVersion: '3.13.1',
-    isIosSimulator: simulator,
-    frameworksDirectory: _privateFrameworks,
-    environment: {
-      'SIMULATOR_UDID': 'PRIVATE_UDID',
-      'LLAMADART_NATIVE_LIB_DIR': _privateDir,
-    },
-    androidProperty: (name) => name == 'ro.build.id' ? firmware : api,
-    cpuInfo: () {
-      cpuReads++;
-      return cpuInfo;
-    },
-    procMaps: () => maps,
-    listFiles: (_) => files,
-    fileExists: (path) => inactiveFrameworks.contains(path.split('/').last),
-    openAndroid: (name) {
-      opened.add(name);
-      if (errors[name] case final error?) throw ArgumentError(error);
-      return _Library(this, name);
-    },
-    androidColdPath: (name) => unsafe.contains(name) || unlisted.contains(name)
-        ? null
-        : name.startsWith('libggml-cpu')
-        ? '$_privateDir/$name'
-        : name,
-    androidPackaging: (name) => androidPath == null || unlisted.contains(name)
-        ? null
-        : androidPath!.contains('!/')
-        ? 'apk_backed'
-        : 'extracted_jnilibs',
-    androidInventoryComplete: completeInventory,
-    processLibrary: () => _Library(this, '<process>'),
-    loadedLibrary: (path) =>
-        frameworks.contains(path.split('/').last) ||
-            residentAndroid.contains(path) ||
-            (path == 'libLiteRtLm.so' && liteResident)
-        ? _Library(this, path)
-        : null,
-  ), packageVersion: '0.37.0');
+  LlamaRuntimeSetupReport collect({bool probeDevices = false}) =>
+      buildMobileSetupReport(
+        (
+          os: os,
+          osVersion: '18.3',
+          abi: abi,
+          dartVersion: '3.13.1',
+          isIosSimulator: simulator,
+          frameworksDirectory: _privateFrameworks,
+          environment: {
+            'SIMULATOR_UDID': 'PRIVATE_UDID',
+            'LLAMADART_NATIVE_LIB_DIR': _privateDir,
+          },
+          androidProperty: (name) => name == 'ro.build.id' ? firmware : api,
+          cpuInfo: () {
+            cpuReads++;
+            return cpuInfo;
+          },
+          procMaps: () => maps,
+          listFiles: (directory) {
+            listedDirectories.add(directory);
+            return files;
+          },
+          fileExists: (path) =>
+              inactiveFrameworks.contains(path.split('/').last),
+          openAndroid: (name) {
+            opened.add(name);
+            if (errors[name] case final error?) throw ArgumentError(error);
+            return _Library(this, name);
+          },
+          androidColdPath: (name) =>
+              unsafe.contains(name) || unlisted.contains(name)
+              ? null
+              : name.startsWith('libggml-cpu')
+              ? '$_privateDir/$name'
+              : name,
+          androidPackaging: (name) =>
+              androidPath == null ||
+                  unlisted.contains(name) ||
+                  (name.startsWith('libggml-') && !files.contains(name))
+              ? null
+              : androidPath!.contains('!/')
+              ? 'apk_backed'
+              : 'extracted_jnilibs',
+          androidInventoryComplete: completeInventory,
+          processLibrary: () => _Library(this, '<process>'),
+          loadedLibrary: (path) =>
+              frameworks.contains(path.split('/').last) ||
+                  residentAndroid.contains(path) ||
+                  (path == 'libLiteRtLm.so' && liteResident)
+              ? _Library(this, path)
+              : null,
+        ),
+        packageVersion: '0.37.0',
+        probeDevices: probeDevices,
+      );
 }
 
 final class _Library implements MobileSetupLibrary {
@@ -605,6 +840,32 @@ final class _Library implements MobileSetupLibrary {
   String? pathOf(String symbol) {
     final path = fixture.androidPath;
     return path == null ? null : '$path$name';
+  }
+
+  @override
+  MobileSetupDeviceProbe probeVulkan({
+    required bool? vulkanBundled,
+    required bool? openClBundled,
+  }) {
+    fixture.deviceProbes.add((name, vulkanBundled, openClBundled));
+    return fixture.vulkanProbe ??
+        (
+          gpu: 'available',
+          devices: const [],
+          limitations: const [],
+          canTryAdrenoOpenCl: false,
+        );
+  }
+
+  @override
+  MobileSetupDeviceProbe probeImageMetal() {
+    fixture.deviceProbes.add(('metal:$name', null, false));
+    return (
+      gpu: 'available',
+      devices: const [],
+      limitations: const [],
+      canTryAdrenoOpenCl: false,
+    );
   }
 
   @override

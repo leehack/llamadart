@@ -542,16 +542,7 @@ final class StableDiffusionCalls {
           ).asFunction(),
         ),
       ),
-      gpu: optional(
-        () => StableDiffusionGpuCalls(
-          deviceCount: function<_GpuDeviceCountNative>(
-            'sd_dart_gpu_device_count',
-          ).asFunction(),
-          deviceMemory: function<_GpuDeviceMemoryNative>(
-            'sd_dart_gpu_device_memory',
-          ).asFunction(),
-        ),
-      ),
+      gpu: StableDiffusionGpuCalls.tryResolve(symbol),
       graphSplit: optional(
         () => StableDiffusionGraphSplitCalls(
           threshold: function<_GraphSplitThresholdNative>(
@@ -808,6 +799,24 @@ final class StableDiffusionGpuCalls {
     required this.deviceCount,
     required this.deviceMemory,
   });
+
+  /// Resolves the guarded device calls from an already admitted runtime.
+  static StableDiffusionGpuCalls? tryResolve(
+    Pointer<NativeType> Function(String name) symbol,
+  ) {
+    try {
+      return StableDiffusionGpuCalls(
+        deviceCount: symbol(
+          'sd_dart_gpu_device_count',
+        ).cast<NativeFunction<_GpuDeviceCountNative>>().asFunction(),
+        deviceMemory: symbol(
+          'sd_dart_gpu_device_memory',
+        ).cast<NativeFunction<_GpuDeviceMemoryNative>>().asFunction(),
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
 
   /// `sd_dart_gpu_device_count`: the number of GPU devices, discrete and
   /// integrated, numbered from 0 in the order `sd_list_devices` lists them,

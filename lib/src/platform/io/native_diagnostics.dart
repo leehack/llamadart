@@ -11,6 +11,14 @@ import '../../core/diagnostics/runtime_setup_report.dart';
 import '../../hook/native_bundle_config.dart';
 import 'native_diagnostics_loader_errors.dart';
 
+export '../../core/diagnostics/runtime_setup_report.dart'
+    show
+        isNativeDiagnosticDeviceName,
+        isNativeDiagnosticDeviceSlot,
+        isNativeDiagnosticVulkanVersion,
+        nativeDiagnosticMemoryBytes,
+        sanitizeNativeDiagnosticDeviceName;
+
 /// Internal CLI runtime identifiers; this is not an engine capability API.
 const nativeDiagnosticRuntimes = {'llama_cpp', 'litert_lm', 'stable_diffusion'};
 
@@ -1260,50 +1268,6 @@ const nativeDiagnosticDeviceAdvice = <String, (String, String)>{
     'Check device selection with the intended model.',
   ),
 };
-
-final _deviceSlot = RegExp(
-  r'^(?:(?:MTL|Metal|Vulkan(?:Adapter)?|CUDA|HIP|ROCm|OpenCL|GPUOpenCL|CPU|BLAS)[0-9]{1,3}|BLAS|GPUOpenCL)$',
-  caseSensitive: false,
-);
-final _deviceName = RegExp(r'^[A-Za-z0-9][A-Za-z0-9 ._()+,\[\]-]{0,127}$');
-final _deviceIdentifier = RegExp(
-  r'[0-9a-f]{16,}|[0-9]{10,}|[0-9a-f]{8}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{4}[- .][0-9a-f]{12}',
-  caseSensitive: false,
-);
-final _deviceHostname = RegExp(
-  r'\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,63}\b',
-);
-final _singleDeviceName = RegExp(
-  r'^(?:gfx[0-9a-f]{3,5}|Mali-[A-Z][0-9]+|Adreno[0-9]+|llvmpipe|softpipe|SwiftShader)$',
-  caseSensitive: false,
-);
-final _vulkanVersion = RegExp(r'^[0-9]{1,3}\.[0-9]{1,3}$');
-
-bool _matchesEntire(RegExp expression, Object? value) =>
-    value is String && expression.firstMatch(value)?.end == value.length;
-
-/// Validates a device slot before it crosses the diagnostic boundary.
-bool isNativeDiagnosticDeviceSlot(Object? value) =>
-    _matchesEntire(_deviceSlot, value);
-
-/// Allows printable device names without paths or identifying values.
-bool isNativeDiagnosticDeviceName(Object? value) =>
-    value is String &&
-    value.length <= 128 &&
-    _matchesEntire(_deviceName, value.replaceAll(' w/ ', ' w ')) &&
-    value.trim() == value &&
-    !value.contains('  ') &&
-    !_deviceIdentifier.hasMatch(value) &&
-    !_deviceHostname.hasMatch(value) &&
-    (value.contains(' ') || _matchesEntire(_singleDeviceName, value));
-
-/// Validates a short Vulkan major and minor version.
-bool isNativeDiagnosticVulkanVersion(Object? value) =>
-    _matchesEntire(_vulkanVersion, value);
-
-/// Drops unreported or invalid driver memory readings.
-int? nativeDiagnosticMemoryBytes(int value) =>
-    value > 0 && value <= 1 << 50 ? value : null;
 
 /// Validates the device report before any child data is published.
 bool isNativeDiagnosticDeviceProbe(Object? input) {

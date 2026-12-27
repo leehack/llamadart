@@ -89,16 +89,6 @@ final class DiagnosticVulkanResult {
   bool get unknown => devices == null && reason != _loaderMissing;
 }
 
-/// Normalizes and validates a device description for the diagnostic report.
-String? sanitizeNativeDiagnosticDeviceName(String? value) {
-  final normalized = value
-      ?.trim()
-      .replaceAll('™', '(TM)')
-      .replaceAll('®', '(R)')
-      .replaceAll(RegExp(' +'), ' ');
-  return isNativeDiagnosticDeviceName(normalized) ? normalized : null;
-}
-
 /// Called only after the child has admitted the runtime and marked the phase.
 Map<String, Object?> probeNativeDiagnosticDevices(
   String runtime,

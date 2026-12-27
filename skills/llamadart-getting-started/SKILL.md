@@ -44,8 +44,8 @@ interface does not establish backend/model support; read `await engine.capabilit
   `dart run llamadart:doctor [--json]` reports the same publication metadata.
   Exit 0 means the report was produced. The CLI build hook may download assets.
   On Android and iOS call the API inside the affected app to check core library
-  loading, ABI, packaging and default CPU or GPU policy. GPU usability stays
-  unknown when it depends on a driver or model. Use `toJson()` for support
+  loading, ABI, packaging and default CPU or GPU policy. Use `probeDevices: true`
+  only for mobile GPU diagnostics that may start a driver. Use `toJson()` for support
   exports or `toText()` for a readable summary. Both omit native paths and raw
   loader text. See the llamadart-flutter-app skill for mobile setup.
   On Web, use `collectLlamaWebSetupReport()` for the browser and WebGPU bridge,
