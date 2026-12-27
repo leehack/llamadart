@@ -306,13 +306,24 @@ void main() {
     );
   });
 
-  test('backend failure is typed and prevents later native requests', () async {
-    runtime.generationErrors = 'Metal backend failed; discard the image result';
+  test('backend failure takes precedence over out-of-memory status and '
+      'prevents later native requests', () async {
+    runtime
+      ..generationErrors = 'Metal backend failed; discard the image result'
+      ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
     await expectLater(
       worker.upscale(request, (_) {}),
-      throwsA(isA<LlamaInferenceException>()),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (error) => error.message,
+          'message',
+          contains('Metal backend'),
+        ),
+      ),
     );
-    runtime.generationErrors = null;
+    runtime
+      ..generationErrors = null
+      ..requestStatus = sd.sd_status_t.SD_STATUS_OK;
     await expectLater(
       worker.upscale(request, (_) {}),
       throwsA(isA<LlamaInferenceException>()),

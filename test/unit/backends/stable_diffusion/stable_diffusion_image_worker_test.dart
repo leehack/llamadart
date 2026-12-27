@@ -1361,6 +1361,52 @@ void main() {
       },
     );
 
+    test(
+      'backend failure takes precedence over out-of-memory status',
+      () async {
+        final worker = await loaded();
+        runtime
+          ..generationErrors = _backendInErrorState
+          ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+        await expectLater(
+          worker.generate(_request(), (_, _) {}),
+          throwsA(_reloadFailure),
+        );
+
+        await runtime.flush();
+        runtime
+          ..generationErrors = null
+          ..requestStatus = sd.sd_status_t.SD_STATUS_OK
+          ..clearCalls();
+        await expectLater(
+          worker.generate(_request(), (_, _) {}),
+          throwsA(_reloadFailure),
+        );
+        await runtime.flush();
+        expect(
+          runtime
+              .calls('worker')
+              .where((call) => call.startsWith('sd_dart_generate_image')),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'worker cancellation takes precedence over out-of-memory status',
+      () async {
+        final worker = await loaded();
+        runtime
+          ..holdStart = true
+          ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+        final result = worker.generate(_request(), (_, _) {});
+        await runtime.imageInputHeld();
+        worker.cancel();
+        runtime.holdStart = false;
+        expect(await result, isNull);
+      },
+    );
+
     test('image editing exposes native out-of-memory status', () async {
       runtime.modelVersion = 'SD 1.x';
       final worker = await start(config: editingConfig('cpu'));
@@ -1611,11 +1657,17 @@ void main() {
         scale: .5,
       );
 
-      test('required LoRA exposes native out-of-memory status', () async {
-        runtime.modelVersion = 'SD 1.x';
-        final worker = await start(config: loraConfig);
-        await expectOutOfMemory(worker, loraRequest([lcm]));
-      });
+      test(
+        'out-of-memory status takes precedence over LoRA refusal logs',
+        () async {
+          runtime
+            ..modelVersion = 'SD 1.x'
+            ..generationErrors =
+                "required LoRA '/models/lcm.safetensors' applied no tensor to the model";
+          final worker = await start(config: loraConfig);
+          await expectOutOfMemory(worker, loraRequest([lcm]));
+        },
+      );
 
       test('adapters go through the required-LoRA call, other requests '
           'through the plain one', () async {

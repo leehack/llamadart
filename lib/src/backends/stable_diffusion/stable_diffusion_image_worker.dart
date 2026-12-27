@@ -539,7 +539,8 @@ final class StableDiffusionImageWorker
         if (_cancelRequested) return null;
         throw LlamaImageOutOfMemoryException(
           'The native runtime ran out of memory generating the image. '
-          'Try smaller output dimensions or a lower-memory model or settings. '
+          'Try smaller output dimensions. If you set maxGpuMemoryGiB, '
+          'dispose the engine and reload with a higher limit or omit it. '
           'If the failure persists, dispose the engine and reload the model.',
         );
       }

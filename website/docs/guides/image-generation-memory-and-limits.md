@@ -177,14 +177,13 @@ final engine = await ImageGenerationEngine.load(model);
 | `LlamaInferenceException` | The runtime failed a generation without a more specific status. The engine normally accepts another request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover. On the web, a worker crash does the same: the engine is unusable until the model is loaded again |
 
 `LlamaImageOutOfMemoryException` extends `LlamaInferenceException` and
-carries no byte counts. Try smaller output dimensions, a lower-memory model
-or settings, or disable hires fix. For standalone upscaling, try a smaller
-input, fewer repeats, or a smaller tile size. If requests still fail, dispose
-the engine and reload the model. Cancelling a request takes precedence over
-this error. Failures the runtime reports without an explicit out-of-memory
-status, including device failures that put the backend into an error state,
-follow the usual inference-error path. Web image generation does not expose
-this native status.
+carries no byte counts. Try smaller output dimensions or disable hires fix.
+If you set `ImageModelPlacement.maxGpuMemoryGiB`, dispose the engine and reload
+with a higher limit or omit it. For standalone upscaling, try a smaller input,
+fewer repeats, or a smaller tile size. If requests still fail, dispose the
+engine and reload the model. Cancellation takes precedence.
+Metal and Vulkan allocation failures often surface as generic inference errors.
+Web image generation does not expose this native status.
 
 ## Known limits
 

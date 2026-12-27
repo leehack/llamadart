@@ -432,8 +432,9 @@ Future<void> main() async {
 ```
 
 When the native runtime reports that it ran out of memory, `generateImage`
-throws `LlamaImageOutOfMemoryException`. Retry with smaller dimensions or
-lower-memory settings. See [image generation errors](./image-generation-memory-and-limits#errors)
+throws `LlamaImageOutOfMemoryException`. Try smaller dimensions. If you set
+`maxGpuMemoryGiB`, reload with a higher limit or omit it. See
+[image generation errors](./image-generation-memory-and-limits#errors)
 for recovery guidance.
 
 ## Examples

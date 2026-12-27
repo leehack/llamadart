@@ -131,10 +131,13 @@ class LlamaEmbeddingInputTooLongException extends LlamaInferenceException {
 /// The native runtime reported an allocation failure while generating or
 /// upscaling an image.
 ///
-/// Unlike a [LlamaImageMemoryException] raised by a memory check, this error
-/// carries no byte estimate or budget. The engine keeps the model loaded.
-/// Retry with a smaller image or lower-memory settings. If failures persist,
-/// dispose the engine and reload the model.
+/// The engine keeps the model loaded. Try a smaller image. If you set
+/// `ImageModelPlacement.maxGpuMemoryGiB`, dispose the engine and reload with
+/// a higher limit or omit it. Reload the model if failures persist.
+///
+/// This error carries no byte estimates, which [LlamaImageMemoryException]
+/// provides for memory checks. Metal and Vulkan allocation failures often
+/// surface as generic inference errors.
 class LlamaImageOutOfMemoryException extends LlamaInferenceException {
   /// Creates an error with advice for recovering from the failed request.
   LlamaImageOutOfMemoryException(super.message);
