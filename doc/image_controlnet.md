@@ -144,8 +144,13 @@ six-type Union. Dart checks the SDXL Base layout, RGB hint input, 2,048-wide
 text context and Union embeddings and fusion layer. The native context must
 report `SDXL` and a loaded ControlNet. The recipe uses the pinned
 stable-diffusion-native `v0.5.0-4` source on macOS arm64. Safetensors and
-GGUF headers can identify the original or Diffusers tensor layouts. The
-real-model measurement below uses Diffusers-layout Union Safetensors.
+GGUF headers can identify the original or Diffusers tensor layouts. A Base
+GGUF exported with `sd-cli --convert-name` can identify CLIP-L and CLIP-G
+through their canonical 768- and 1,280-wide token tables. The real-model
+measurement below uses Diffusers-layout Union Safetensors and the default
+kernel and placement options on both backends. Explicit `flashAttention`
+or `vaeDirectConvolution` overrides, `textEncoderOnCpu`, `vaeOnCpu`, and
+`autoFit: false` remain unmeasured.
 
 The caller supplies a preprocessed RGB control map and sets
 `ImageControlNetCondition.type` to one of the engine's
@@ -158,7 +163,8 @@ ControlNet also refuses a supplied type because the native runtime ignores it.
 Eight-type ProMax, ordinary SDXL ControlNets, SDXL variants, installed
 Diffusers directories, `.pth` files, macOS Intel, Linux, Windows, mobile and
 Web are outside the Union recipe. Built-in preprocessors, multiple ControlNets
-and hot-swap are outside both recipes.
+and hot-swap are outside both recipes. Keep the weights fixed while an
+engine is loaded. Dispose before replacing weights, then load a new engine.
 
 ### Fixed inputs and acceptance gates
 

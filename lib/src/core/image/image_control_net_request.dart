@@ -67,6 +67,12 @@ final class ImageControlNetCondition {
 /// engine's supported types. Both recipes require the qualified runtime and
 /// exactly the checkpoint and ControlNet.
 ///
+/// Union measurements on macOS arm64 CPU and Metal used default kernel and
+/// placement options. Explicit flash-attention or direct VAE convolution
+/// overrides, CPU placement of the text encoder or VAE, and
+/// `autoFit: false` remain unmeasured. Keep the checkpoint and ControlNet
+/// files fixed for the life of the engine.
+///
 /// The output uses the control image's dimensions. The image is copied on
 /// creation and stays owned through cancellation until the native call has
 /// ended. The engine's ordinary requests generate without the ControlNet.

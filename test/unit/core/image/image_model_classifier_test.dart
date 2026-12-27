@@ -141,6 +141,59 @@ void main() {
       });
     }
 
+    test(
+      'converted GGUF requires the exact SDXL Base and both CLIP encoders',
+      () async {
+        expect(
+          (await _classify(
+            ImageModelHeaders.sdxlBase(gguf: true, convertedClip: true),
+          )).sdxlBaseCheckpoint,
+          isTrue,
+        );
+        final variants = {
+          'refiner': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            adm: 2560,
+            context: 1280,
+            dualEncoders: false,
+          ),
+          'inpaint': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            inputChannels: 9,
+          ),
+          'SSD-1B': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            middleBlock: false,
+          ),
+          'Vega': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            outputBlock: false,
+          ),
+          'CLIP-G alone': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            dualEncoders: false,
+          ),
+          'wrong CLIP-L width': ImageModelHeaders.sdxlBase(
+            gguf: true,
+            convertedClip: true,
+            clipLWidth: 1280,
+          ),
+        };
+        for (final MapEntry(key: label, value: header) in variants.entries) {
+          expect(
+            (await _classify(header)).sdxlBaseCheckpoint,
+            isFalse,
+            reason: label,
+          );
+        }
+      },
+    );
+
     test('assignment requires exactly one compatible base and Union', () async {
       final base = ImageModelHeaders.sdxlBase();
       final union = ImageModelHeaders.sdxlUnion();
@@ -148,7 +201,11 @@ void main() {
       final canny = ImageModelHeaders.sd15ControlNet();
       for (final (files, ordinary, count) in <(List<Object>, bool, int?)>[
         ([base, union], false, 6),
-        ([base, ImageModelHeaders.sdxlUnion(types: 8)], false, 8),
+        (
+          [ImageModelHeaders.sdxlBase(gguf: true, convertedClip: true), union],
+          false,
+          6,
+        ),
         ([sd15, union], false, null),
         ([base, canny], false, null),
         ([base, union, (Uint8List(8), ImageModelRole.vae)], false, null),

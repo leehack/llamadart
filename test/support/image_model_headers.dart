@@ -178,6 +178,8 @@ abstract final class ImageModelHeaders {
     bool middleBlock = true,
     bool outputBlock = true,
     bool dualEncoders = true,
+    bool convertedClip = false,
+    int clipLWidth = 768,
   }) => _fromSafetensorsOrder(gguf, [
     (
       'model.diffusion_model.input_blocks.0.0.weight',
@@ -204,8 +206,18 @@ abstract final class ImageModelHeaders {
         [640, context],
       ),
     if (dualEncoders)
-      ('conditioner.embedders.0.model.token_embedding.weight', [49408, 768]),
-    ('conditioner.embedders.1.model.token_embedding.weight', [49408, 1280]),
+      (
+        convertedClip
+            ? 'cond_stage_model.transformer.text_model.embeddings.token_embedding.weight'
+            : 'conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight',
+        [49408, clipLWidth],
+      ),
+    (
+      convertedClip
+          ? 'cond_stage_model.1.transformer.text_model.embeddings.token_embedding.weight'
+          : 'conditioner.embedders.1.model.token_embedding.weight',
+      [49408, 1280],
+    ),
   ]);
 
   /// xinsir's SDXL ControlNet Union tensor signatures.

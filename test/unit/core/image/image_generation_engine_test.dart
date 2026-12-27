@@ -2164,7 +2164,7 @@ void main() {
     }
 
     test(
-      'Union rejects other checkpoints, extra files and ProMax before worker start',
+      'Union rejects other checkpoints and extra files before worker start',
       () async {
         for (final model in [
           _controlNetModel(base: _sd15, control: union),
@@ -2191,17 +2191,34 @@ void main() {
             throwsA(isA<LlamaUnsupportedException>()),
           );
         }
+        expect(driver.started, isEmpty);
+      },
+    );
+
+    test(
+      'names a recognized ProMax regardless of the paired checkpoint or extras',
+      () async {
         driver.headers[union] = ImageModelHeaders.sdxlUnion(types: 8);
-        await expectLater(
-          load(_controlNetModel(base: base, control: union)),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('ProMax'),
-            ),
+        for (final model in [
+          _controlNetModel(base: _sd15, control: union),
+          _controlNetModel(
+            base: base,
+            control: union,
+            extra: [ImageModelComponent.auto(_local(_taesd))],
           ),
-        );
+          _controlNetModel(base: base, control: union),
+        ]) {
+          await expectLater(
+            load(model),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('ProMax'),
+              ),
+            ),
+          );
+        }
         expect(driver.started, isEmpty);
       },
     );

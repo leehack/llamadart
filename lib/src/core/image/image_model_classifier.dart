@@ -548,6 +548,21 @@ ImageModelFileClassification classifyImageModelFile(
     final latents = _diffusionLatentChannels(byName, header.isGguf, prefix);
     final tinyVae = hasPrefix('first_stage_model.decoder.layers.');
     final contextWidth = _crossAttentionWidth(byName, header.isGguf, prefix);
+    final hasOriginalSdxlEncoders =
+        (hasPrefix('conditioner.embedders.0.') ||
+            hasPrefix('cond_stage_model.0.')) &&
+        (hasPrefix('conditioner.embedders.1.') ||
+            hasPrefix('cond_stage_model.1.'));
+    // --convert-name drops the first encoder index and normalizes OpenCLIP
+    // suffixes. The token tables distinguish CLIP-L from the indexed CLIP-G.
+    const clipTokenTable =
+        'transformer.text_model.embeddings.token_embedding.weight';
+    final hasConvertedSdxlEncoders =
+        header.isGguf &&
+        _linearShape(byName['cond_stage_model.$clipTokenTable'], true) ==
+            (49408, 768) &&
+        _linearShape(byName['cond_stage_model.1.$clipTokenTable'], true) ==
+            (49408, 1280);
     final sdxlBase =
         latents == 4 &&
         byName['${prefix}out.2.weight']?.shape.length == 4 &&
@@ -581,10 +596,7 @@ ImageModelFileClassification classifyImageModelFile(
         byName.containsKey(
           '${prefix}output_blocks.3.1.transformer_blocks.1.attn2.to_k.weight',
         ) &&
-        (hasPrefix('conditioner.embedders.0.') ||
-            hasPrefix('cond_stage_model.0.')) &&
-        (hasPrefix('conditioner.embedders.1.') ||
-            hasPrefix('cond_stage_model.1.'));
+        (hasOriginalSdxlEncoders || hasConvertedSdxlEncoders);
     return ImageModelFileClassification._role(
       ImageModelRole.checkpoint,
       'checkpoint tensor names',
@@ -928,7 +940,8 @@ class ImageModelAssignment {
 /// TAESD or unknown layout), for two files in one role, for a set without
 /// diffusion weights or with both a checkpoint and separate diffusion
 /// weights, and for a VAE or TAESD whose latent channels differ from the
-/// diffusion model's. Errors name files by position and role, not path.
+/// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
+/// eight-type SDXL ControlNet Union ProMax. Errors omit local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
@@ -966,6 +979,12 @@ Future<ImageModelAssignment> assignImageModelRoles(
     } catch (_) {
       // The read error can name the file's path; keep it out of the message.
       throw LlamaModelException('Cannot read the header of $name.');
+    }
+    if (classification?.controlNetUnionTypeCount == 8) {
+      throw LlamaUnsupportedException(
+        'The eight-type SDXL ControlNet Union ProMax component is unsupported. '
+        'Use the six-type SDXL ControlNet Union checkpoint.',
+      );
     }
     final role = explicit ?? _detectedRole(classification!, name);
     final previous = roles[role];

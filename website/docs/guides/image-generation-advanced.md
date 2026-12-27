@@ -432,6 +432,11 @@ and an OpenPose selector control on the same pixels.
 Omitting the type with Union or supplying one to ordinary SD 1.x throws
 `LlamaUnsupportedException` before a task starts, even at strength zero.
 
+Union measurements used the default kernel and placement options.
+Explicit `flashAttention` or `vaeDirectConvolution` overrides,
+`textEncoderOnCpu`, `vaeOnCpu` and `autoFit: false` remain unmeasured.
+Keep the weight files fixed until the engine is disposed.
+
 Incompatible checkpoints, ordinary SDXL ControlNets, eight-type ProMax,
 extra components and other devices throw `LlamaUnsupportedException` at load.
 An explicit ControlNet role on a `.pth` file also fails because Dart cannot

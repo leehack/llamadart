@@ -95,6 +95,9 @@ description: >-
   SD 1.x requires its original-layout ControlNet on macOS CPU, with
   `flashAttention: false` and `vaeDirectConvolution: false`. Omit `type`.
   SDXL Base requires six-type ControlNet Union on macOS arm64 Metal or CPU.
+  Union was measured with default kernel and placement options. Explicit
+  flash attention, VAE convolution, encoder or VAE offload and `autoFit: false`
+  remain unmeasured.
   Set `ImageControlNetCondition.type` to a member of
   `capabilities.supportedControlNetTypes`, such as `ImageControlNetType.canny`.
   ProMax, ordinary SDXL ControlNets, `.pth` files and other devices are refused.

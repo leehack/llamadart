@@ -896,12 +896,6 @@ class ImageGenerationEngine
         !flashAttention &&
         !vaeDirectConvolution;
     final unionTypeCount = assignment.sdxlUnionControlNetTypeCount;
-    if (unionTypeCount == 8) {
-      throw LlamaUnsupportedException(
-        'The eight-type SDXL ControlNet Union ProMax checkpoint is '
-        'unsupported. Use the six-type SDXL ControlNet Union checkpoint.',
-      );
-    }
     final sdxlUnionVerified =
         unionTypeCount == 6 &&
         driver.operatingSystem == 'macos' &&
