@@ -529,7 +529,7 @@ final class StableDiffusionCalls {
       resultFree: sd.sd_result_free,
       log: optional(
         () => StableDiffusionLogCalls(
-          enable: function<_LogEnableNative>('sd_dart_log_enable').asFunction(),
+          enable: StableDiffusionLogCalls.resolveEnable(symbol),
           setLevel: function<_LogSetLevelNative>(
             'sd_dart_log_set_level',
           ).asFunction(),
@@ -542,16 +542,7 @@ final class StableDiffusionCalls {
           ).asFunction(),
         ),
       ),
-      gpu: optional(
-        () => StableDiffusionGpuCalls(
-          deviceCount: function<_GpuDeviceCountNative>(
-            'sd_dart_gpu_device_count',
-          ).asFunction(),
-          deviceMemory: function<_GpuDeviceMemoryNative>(
-            'sd_dart_gpu_device_memory',
-          ).asFunction(),
-        ),
-      ),
+      gpu: StableDiffusionGpuCalls.tryResolve(symbol),
       graphSplit: optional(
         () => StableDiffusionGraphSplitCalls(
           threshold: function<_GraphSplitThresholdNative>(
@@ -809,6 +800,24 @@ final class StableDiffusionGpuCalls {
     required this.deviceMemory,
   });
 
+  /// Resolves the guarded device calls from an already admitted runtime.
+  static StableDiffusionGpuCalls? tryResolve(
+    Pointer<NativeType> Function(String name) symbol,
+  ) {
+    try {
+      return StableDiffusionGpuCalls(
+        deviceCount: symbol(
+          'sd_dart_gpu_device_count',
+        ).cast<NativeFunction<_GpuDeviceCountNative>>().asFunction(),
+        deviceMemory: symbol(
+          'sd_dart_gpu_device_memory',
+        ).cast<NativeFunction<_GpuDeviceMemoryNative>>().asFunction(),
+      );
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   /// `sd_dart_gpu_device_count`: the number of GPU devices, discrete and
   /// integrated, numbered from 0 in the order `sd_list_devices` lists them,
   /// or a negative `sd_dart_gpu_status` without a GPU backend.
@@ -855,6 +864,13 @@ final class StableDiffusionLogCalls {
     required this.dropped,
     required this.lastError,
   });
+
+  /// Resolves recorder registration from an already admitted runtime image.
+  static void Function() resolveEnable(
+    Pointer<NativeType> Function(String name) symbol,
+  ) => symbol(
+    'sd_dart_log_enable',
+  ).cast<NativeFunction<_LogEnableNative>>().asFunction();
 
   /// `sd_dart_log_enable`: from then on the library records the messages of
   /// every call in the process, and ggml's no longer go to stderr. Its first

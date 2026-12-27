@@ -282,6 +282,7 @@ void main() {
     late Map<String, String?> tokens;
     late List<(Uri, String)> checkedOpenVinoDownloads;
     late List<(String, String)> checkedAndroidDownloads;
+    Object? androidGuardFailure;
 
     const llamaCppSumsUrl =
         'https://github.com/leehack/llamadart-native/releases/download/'
@@ -318,6 +319,7 @@ void main() {
     ) async {
       checkedAndroidDownloads.add((url.pathSegments.last, primary));
       expect(digest, matches(RegExp(r'^[0-9a-f]{64}$')));
+      if (androidGuardFailure case final failure?) throw failure;
     }
 
     Future<int> runCli([List<String> args = const []]) => run(
@@ -338,6 +340,7 @@ void main() {
       tokens = {};
       checkedOpenVinoDownloads = [];
       checkedAndroidDownloads = [];
+      androidGuardFailure = null;
       bodies = {
         llamaCppSumsUrl: sums(llamaCppPins),
         stableDiffusionSumsUrl: stableDiffusionSums(stableDiffusionPins),
@@ -350,6 +353,26 @@ void main() {
 
     String write(String name, String body) =>
         (File(p.join(scratch.path, name))..writeAsStringSync(body)).path;
+
+    for (final failure in [
+      const FormatException('unsafe ELF dependency'),
+      StateError('unsafe ELF dependency'),
+    ]) {
+      test(
+        'aborts release verification after an Android ${failure.runtimeType}',
+        () async {
+          androidGuardFailure = failure;
+          expect(await runCli(), 1);
+          expect(err.toString(), contains('unsafe ELF dependency'));
+          expect(checkedAndroidDownloads, hasLength(1));
+          expect(checkedOpenVinoDownloads, isEmpty);
+          expect(
+            out.toString(),
+            isNot(contains('passed the Android diagnostic ELF guard')),
+          );
+        },
+      );
+    }
 
     test('passes for the committed pins of every runtime', () async {
       expect(await runCli(), 0, reason: '$err');

@@ -15,6 +15,7 @@ import '../../hook/native_bundle_config.dart';
 import '../../hook/native_release_pins.dart';
 import 'android_setup_library_inventory.dart';
 import 'ios_simulator.dart';
+import 'mobile_runtime_devices.dart';
 import 'native_diagnostics_loader_errors.dart';
 
 /// Native operations admitted during the mobile setup report.
@@ -33,6 +34,15 @@ abstract interface class MobileSetupLibrary {
 
   /// Finds the image that supplied an export, when known.
   String? pathOf(String symbol);
+
+  /// Lists Vulkan facts using the admitted Android llama.cpp wrapper.
+  MobileSetupDeviceProbe probeVulkan({
+    required bool? vulkanBundled,
+    required bool? openClBundled,
+  });
+
+  /// Lists Metal facts using the admitted physical-iOS image wrapper.
+  MobileSetupDeviceProbe probeImageMetal();
 
   /// Releases a reference owned by the probe.
   void close();
@@ -61,21 +71,21 @@ typedef MobileSetupHost = ({
 });
 
 /// Collects mobile observations away from the app's UI isolate.
-Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport() =>
-    Isolate.run(() {
-      final os = Platform.operatingSystem;
-      return buildMobileSetupReport(
-        createMobileSetupHost(
-          os: os,
-          abi: Abi.current(),
-          maps: Platform.isAndroid ? _readText('/proc/self/maps') : null,
-          processName: Platform.isAndroid
-              ? _readText('/proc/self/cmdline')
-              : null,
-        ),
-        packageVersion: 'unknown',
-      );
-    });
+Future<LlamaRuntimeSetupReport> collectMobileRuntimeSetupReport({
+  bool probeDevices = false,
+}) => Isolate.run(() {
+  final os = Platform.operatingSystem;
+  return buildMobileSetupReport(
+    createMobileSetupHost(
+      os: os,
+      abi: Abi.current(),
+      maps: Platform.isAndroid ? _readText('/proc/self/maps') : null,
+      processName: Platform.isAndroid ? _readText('/proc/self/cmdline') : null,
+    ),
+    packageVersion: 'unknown',
+    probeDevices: probeDevices,
+  );
+});
 
 /// Wires the actual process loader and app inventory to the report.
 MobileSetupHost createMobileSetupHost({
@@ -180,10 +190,11 @@ typedef _Runtime = ({
   List<String> symbols,
 });
 
-/// Probes only the three core runtimes and known Android CPU sidecars.
+/// Observes core setup and, when requested, admitted mobile GPU routes.
 LlamaRuntimeSetupReport buildMobileSetupReport(
   MobileSetupHost host, {
   required String packageVersion,
+  bool probeDevices = false,
 }) {
   final android = host.os == 'android';
   final simulator = host.abi == Abi.iosX64 || host.isIosSimulator;
@@ -225,6 +236,7 @@ LlamaRuntimeSetupReport buildMobileSetupReport(
     environment: host.environment,
     isSimulator: android ? null : simulator,
     androidApiLevel: api,
+    probeDevices: probeDevices,
     policies: [
       for (final (i, runtime) in _runtimes.indexed)
         (
@@ -236,7 +248,13 @@ LlamaRuntimeSetupReport buildMobileSetupReport(
     mobileChecks: [
       for (final (i, runtime) in _runtimes.indexed)
         if (published[i])
-          _probe(runtime, host, simulator: simulator, androidApi: api)
+          _probe(
+            runtime,
+            host,
+            simulator: simulator,
+            androidApi: api,
+            probeDevices: probeDevices,
+          )
         else
           _observation('UNPUBLISHED_ABI', gpu: 'unavailable'),
     ],
@@ -253,16 +271,22 @@ MobileRuntimeObservation _observation(
   String? dependency,
   List<String> bundled = const [],
   List<String> limitations = const [],
+  MobileSetupDeviceProbe? deviceProbe,
 }) => (
   code: code,
   packaging: packaging,
   defaultBackend: backend,
   bundledBackends: List.unmodifiable(bundled),
-  gpuUsability: gpu,
+  gpuUsability: deviceProbe?.gpu ?? gpu,
   cpuVariant: variant,
   cApiVersion: version,
   dependency: dependency,
-  limitations: List.unmodifiable(limitations),
+  limitations: List.unmodifiable([
+    ...limitations,
+    ...?deviceProbe?.limitations,
+  ]),
+  devices: List.unmodifiable(deviceProbe?.devices ?? const []),
+  canTryAdrenoOpenCl: deviceProbe?.canTryAdrenoOpenCl ?? false,
 );
 
 MobileRuntimeObservation _probe(
@@ -270,6 +294,7 @@ MobileRuntimeObservation _probe(
   MobileSetupHost host, {
   required bool simulator,
   required int? androidApi,
+  required bool probeDevices,
 }) {
   final android = host.os == 'android';
   MobileSetupLibrary? library;
@@ -281,11 +306,16 @@ MobileRuntimeObservation _probe(
     if (android) {
       final installed = host.androidPackaging(artifact);
       packaging = installed ?? packaging;
-      if (installed == null && host.androidInventoryComplete) {
+      library = host.loadedLibrary(artifact);
+      if (library == null &&
+          installed == null &&
+          host.androidInventoryComplete) {
         return _observation('NOT_INSTALLED', packaging: 'not_installed');
       }
       if (host.abi == Abi.androidArm64 && runtime.name == 'stable_diffusion') {
-        if (installed == null) return _observation('NOT_CHECKED');
+        if (library == null && installed == null) {
+          return _observation('NOT_CHECKED');
+        }
         if (!cpuInfoReportsRequiredArmFeatures(host.cpuInfo() ?? '')) {
           return _observation(
             'CPU_ISA_UNSUPPORTED',
@@ -294,7 +324,6 @@ MobileRuntimeObservation _probe(
           );
         }
       }
-      library = host.loadedLibrary(artifact);
       if (library == null) {
         final coldPath = runtime.name == 'litert_lm'
             ? null
@@ -356,31 +385,72 @@ MobileRuntimeObservation _probe(
         if (library.readMarker('llama_dart_tts_api_version') != 1) {
           return _observation('ABI_UNKNOWN', packaging: packaging);
         }
-        final variant = android && files != null && directory != null
-            ? _cpuVariant(host, directory, files)
+        final cpuCandidates = android
+            ? LlamaCppLibraryCandidates(
+                os: host.os,
+                abi: host.abi,
+                moduleDirectory: null,
+                listFiles: (_) => const [],
+                fileExists: (_) => false,
+              ).backend('cpu')
+            : const <String>[];
+        bool? moduleBundled(Iterable<String> names) =>
+            names.any(
+              (name) =>
+                  (files?.contains(name) ?? false) ||
+                  host.androidPackaging(name) != null,
+            )
+            ? true
+            : host.androidInventoryComplete
+            ? false
             : null;
-        final bundled = [
-          if (variant != null || (files?.contains('libggml-cpu.so') ?? false))
-            'cpu',
-          for (final backend in ['vulkan', 'opencl', 'hexagon'])
-            if (files?.contains('libggml-$backend.so') ?? false) backend,
-        ];
+        final modules = android
+            ? {
+                'cpu': moduleBundled(cpuCandidates),
+                for (final backend in const ['vulkan', 'opencl', 'hexagon'])
+                  backend: moduleBundled(['libggml-$backend.so']),
+              }
+            : const <String, bool?>{};
+        final String? variant;
+        if (!android || modules['cpu'] == false) {
+          variant = null;
+        } else if (directory != null && files != null) {
+          variant =
+              _cpuVariant(
+                host,
+                directory,
+                cpuCandidates.where(files.contains),
+              ) ??
+              'unknown';
+        } else {
+          variant = 'unknown';
+        }
         return _observation(
           'SURFACE_OBSERVED',
           packaging: packaging,
           backend: android || simulator ? 'cpu' : 'metal',
           gpu: !android && simulator ? 'unavailable' : 'unknown',
           variant: variant,
-          bundled: bundled,
+          bundled: [
+            for (final module in modules.entries)
+              if (module.value == true) module.key,
+          ],
+          deviceProbe: probeDevices && android
+              ? library.probeVulkan(
+                  vulkanBundled: modules['vulkan'],
+                  openClBundled: modules['opencl'],
+                )
+              : null,
           limitations: [
             if (android)
               'ANDROID_DEFAULT_CPU'
             else if (simulator)
-              'IOS_SIMULATOR_METAL_DISABLED',
+              'IOS_SIMULATOR_METAL_DISABLED'
+            else if (probeDevices)
+              'DEVICE_PROBE_UNSUPPORTED',
             if (packaging == 'apk_backed') 'ANDROID_JNILIBS_NOT_EXTRACTED',
-            if (bundled.contains('opencl')) 'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
-            if (bundled.contains('hexagon'))
-              'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
+            if (modules['opencl'] == true) 'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
+            if (modules['hexagon'] == true) 'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
           ],
         );
       case 'litert_lm':
@@ -396,6 +466,7 @@ MobileRuntimeObservation _probe(
           backend: 'gpu',
           version: '${version.major}.${version.minor}.${version.patch}',
           limitations: [
+            if (probeDevices) 'DEVICE_PROBE_UNSUPPORTED',
             if (android && (androidApi == null || androidApi >= 31))
               'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
             if (host.abi == Abi.androidArm64)
@@ -414,7 +485,14 @@ MobileRuntimeObservation _probe(
           packaging: packaging,
           backend: android ? 'cpu' : 'metal',
           gpu: android ? 'unavailable' : 'unknown',
-          limitations: [if (android) 'BACKEND_NOT_BUNDLED'],
+          deviceProbe: probeDevices && !android && !simulator
+              ? library.probeImageMetal()
+              : null,
+          limitations: [
+            if (android) 'BACKEND_NOT_BUNDLED',
+            if (probeDevices && !android && simulator)
+              'IOS_SIMULATOR_DEVICE_PROBE_SKIPPED',
+          ],
         );
     }
   } on LlamaUnsupportedException {
@@ -441,16 +519,9 @@ MobileRuntimeObservation _probe(
 String? _cpuVariant(
   MobileSetupHost host,
   String directory,
-  List<String> files,
+  Iterable<String> names,
 ) {
-  final candidates = LlamaCppLibraryCandidates(
-    os: host.os,
-    abi: host.abi,
-    moduleDirectory: null,
-    listFiles: (_) => const [],
-    fileExists: (_) => false,
-  );
-  for (final name in candidates.backend('cpu').where(files.contains)) {
+  for (final name in names) {
     MobileSetupLibrary? library;
     try {
       final candidate = p.posix.join(directory, name);
@@ -623,6 +694,26 @@ final class _FfiLibrary implements MobileSetupLibrary {
 
   @override
   bool hasSymbol(String symbol) => lookup(symbol) != nullptr;
+
+  Pointer<NativeType> _deviceSymbol(String symbol) {
+    final address = lookup(symbol);
+    if (address == nullptr) throw ArgumentError('Missing device probe export');
+    return address;
+  }
+
+  @override
+  MobileSetupDeviceProbe probeVulkan({
+    required bool? vulkanBundled,
+    required bool? openClBundled,
+  }) => probeMobileVulkan(
+    _deviceSymbol,
+    vulkanBundled: vulkanBundled,
+    openClBundled: openClBundled,
+  );
+
+  @override
+  MobileSetupDeviceProbe probeImageMetal() =>
+      probeMobileImageMetal(_deviceSymbol);
 
   @override
   int readMarker(String symbol) => switch (symbol) {

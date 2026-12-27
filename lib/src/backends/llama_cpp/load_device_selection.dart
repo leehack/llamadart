@@ -10,7 +10,10 @@ final _adreno750 = RegExp(
 bool isUnsupportedOpenClDevice(GgmlDeviceEntry? device) =>
     device != null &&
     device.registry.toLowerCase() == 'opencl' &&
-    _adreno750.hasMatch(device.description);
+    isUnsupportedAdreno750OpenClName(device.description);
+
+/// Whether a device description identifies the refused OpenCL GPU family.
+bool isUnsupportedAdreno750OpenClName(String name) => _adreno750.hasMatch(name);
 
 /// Module order for automatic model loads when Linux Vulkan preflight fails.
 const llamaCppLinuxNonVulkanBackends = ['cpu', 'blas', 'cuda', 'hip', 'opencl'];

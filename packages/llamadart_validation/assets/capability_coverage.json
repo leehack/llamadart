@@ -444,7 +444,7 @@
       ],
       "exemption": {
         "id": "desktop-setup-report",
-        "reason": "Desktop setup reports publication metadata. The doctor CLI adds isolated native load and optional device checks. Android and iOS report in-app core setup, ABI, packaging and backend fallback policy. VM and Chrome cover host selection, privacy and wire contracts, and VM fixtures exercise mobile loading and refusal rules. Runtime diagnostics remain separate from model placement and inference qualification. Mobile device visibility and extended device qualification are tracked in #124.",
+        "reason": "Desktop setup reports publication metadata and the doctor CLI provides isolated checks. Mobile setup reports core and ABI observations and can opt into Android llama.cpp Vulkan and physical iOS Stable Diffusion Metal enumeration. VM fixtures exercise the native call boundary and GPU refusal policy. The local-only chat app integration test emits both mobile reports without a model. Host, privacy and wire contracts are covered by VM and Chrome. Physical-device qualification and safe iOS llama.cpp Metal enumeration are tracked in #124.",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },
@@ -1088,7 +1088,7 @@
       "exemption": {
         "id": "bounded-image-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1221",
-        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal and Linux x64 CPU. A versioned validation-pack profile and other model families and platforms remain open in #1221."
+        "reason": "The image-editing scenario compares SD 1.5 and SD-Turbo with embedded full VAEs against sd-cli on macOS CPU and Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. A versioned validation-pack profile and other model families and platforms remain open in #1221."
       }
     },
     {
@@ -1185,7 +1185,7 @@
       "exemption": {
         "id": "esrgan-image-upscaling",
         "issue": "https://github.com/leehack/llamadart/issues/1069",
-        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal, and Linux x64 CPU. A versioned validation-pack profile is not yet defined."
+        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with the exact runtime source sd-cli on macOS arm64 CPU and Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. A versioned validation-pack profile is not yet defined."
       }
     },
     {

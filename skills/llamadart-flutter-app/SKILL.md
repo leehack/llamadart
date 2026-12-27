@@ -144,8 +144,9 @@ or shipping runtimes the app does not use.
   companion manifests, native URLs and checksums.
 - In an Android or iOS app, use
   `debugPrint((await collectLlamaRuntimeSetupReport()).toText())` before loading
-  a model. Check load and packaging codes. On Android, `NOT_INSTALLED` means the complete app inventory lacked the library.
-  GPU usability stays unknown where it depends on a driver or model.
+  a model. APK-backed Android bundles report observed modules and an unknown CPU
+  variant. Use `probeDevices: true` deliberately for Android llama.cpp Vulkan or
+  physical iOS Stable Diffusion Metal. It can start a GPU driver.
 - Platform setup:
   - iOS deployment target 16.4+ (`IPHONEOS_DEPLOYMENT_TARGET`, and
     `platform :ios, '16.4'` in a CocoaPods Podfile); macOS 14.0+

@@ -99,8 +99,8 @@ canonical component can use its unsharded `.fp16.safetensors` file.
 
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and
-Metal and on Linux x64 CPU. SD 1.5 and SD-Turbo were measured on
-macOS arm64 and Linux x64.
+Metal, Windows x64 CPU and Vulkan, and Linux x64 CPU. SD 1.5 and SD-Turbo
+were measured on macOS arm64, Windows x64 and Linux x64.
 [Image sampling selectors](../guides/image-generation-settings#samplers-and-schedulers)
 are admitted by the detected model family on native runtimes. AYS requires
 stable-diffusion-native v0.5.0-1 or later. Web refuses the five new selectors
@@ -284,9 +284,9 @@ Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
 [Image upscaling (Preview)](../guides/image-upscaling) is a separate
-ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile), and
-Linux x64 CPU (96-pixel maximum tile). It requires `stable-diffusion-native`
-v0.5.0-2 or later with all five upscaler exports. Web, mobile, Windows, Linux
+ESRGAN engine for macOS arm64 CPU and Metal (128-pixel maximum tile),
+Windows x64 CPU and Vulkan (80) and Linux x64 CPU (96). It requires `stable-diffusion-native`
+v0.5.0-2 or later with all five upscaler exports. Web, mobile, Linux
 arm64, macOS x64 and other accelerator backends are unavailable.
 
 ## Features by runtime
@@ -302,7 +302,7 @@ arm64, macOS x64 and other accelerator backends are unavailable.
 | Apertus v1.5 text chat | 8B Q4_K_M passed on macOS arm64 CPU and Metal with native v1.2.0-2. Covers thinking, legacy tools and reduced output vocabulary. 70B is unqualified. [Tested artifact and cases](../maintainers/feature-validation#native-apertus-v15-text-chat). | Unqualified | N/A: GGUF | N/A: GGUF |
 | Inkling 2 Mini text and still-image chat | AD-IQ1_S passed text and still-image OCR with the Q8_0 `inkling2v` projector on macOS arm64 CPU. This quant still reasons at effort zero. The tested OCR prompt can exceed 256 tokens on default CPU settings. It completed with `maxTokens: 512` or within 256 tokens with `FlashAttention.enabled`. Metal qualification is pending. [Tested artifacts and cases](../maintainers/feature-validation#native-inkling-2-mini-chat). | Unqualified | N/A: GGUF | N/A: GGUF |
 | Explicit parallel tool flags | Supported Dart tool grammars honor the request independently of history probes | Same Dart routing; enforcement depends on the active grammar capability | Runtime-managed; no new constraint capability | Rejected: no parallel tool-call switch |
-| Model-free setup report | Desktop publication policy; [Android and iOS in-app runtime setup](./diagnose-setup#mobile-setup-report) | [`collectLlamaWebSetupReport()`](./diagnose-setup#browser--webgpu-setup-report) reports browser prerequisites and llama.cpp bridge setup | Desktop publication policy; Android and iOS in-app runtime setup | Native mobile checks cover core libraries, ABI and policy, and Web checks include static LiteRT-LM and image bridge setup |
+| Model-free setup report | Desktop publication policy; [Android and iOS in-app runtime setup](./diagnose-setup#mobile-setup-report) | [`collectLlamaWebSetupReport()`](./diagnose-setup#browser--webgpu-setup-report) reports browser prerequisites and llama.cpp bridge setup | Mobile core loading, ABI and policy with optional Android llama.cpp Vulkan and physical iOS Stable Diffusion Metal device checks | Desktop device checks use `doctor --check --devices`. Web checks include static LiteRT-LM and image bridge setup. |
 | Single-thread GGUF without cross-origin isolation | N/A | [Automatic](./webgpu-bridge#single-threaded-gguf-without-isolation) when shared memory is unavailable, with v0.1.93+ assets. An explicit opt-out requires the threaded core. One CPU thread, WebGPU offload where available, streamed model staging | N/A | N/A |
 | JS-backed GGUF and projector staging | N/A | [Automatic](./webgpu-bridge#js-backed-model-and-projector-staging) on confirmed Chromium memory64 cores with v0.1.93+ assets and a positive `modelBytesHint` up to 4 GiB. On confirmed wasm32 single-thread cores, automatic above 960 MiB through 3.75 GiB with capable assets. Larger hints on that core fail before download. Supported WebKit cores also have a bridge default. Explicit `true` requires matching v0.1.92+ assets and explicit `false` disables staging. | N/A | N/A |
 | Streamed GGUF load cancellation | N/A | [Cancellation token](./webgpu-bridge#cancel-a-streamed-gguf-load) or disposal aborts the transfer and staging. An opt-in WasmFS fetch stops at once with matching bridge and threaded core assets v0.1.99+. Bridge assets v0.1.101+ detect an older core at cancellation. | N/A | Unsupported |

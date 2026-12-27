@@ -57,9 +57,79 @@ void main() {
       throwsUnsupportedError,
     );
   });
+
+  test('the opt-in snapshot includes immutable GPU observations', () {
+    final device = buildRuntimeSetupDevice(
+      slot: 'Vulkan0',
+      backend: 'vulkan',
+      type: 'integrated_gpu',
+      name: 'Mali-G715',
+      usable: true,
+      vulkanApiVersion: '1.2',
+      vulkanLoaderVersion: '1.3',
+    );
+    final report = _report('android', probeDevices: true, devices: [device]);
+    final defaultReport = _report('android');
+    expect(defaultReport.runtimes.single.devices, isEmpty);
+    final defaultCheck =
+        (defaultReport.toJson()['runtime_checks'] as List).single as Map;
+    expect(defaultCheck, isNot(contains('devices')));
+    expect(report.scope, 'mobile_app_device_setup');
+    final checks = report.toJson()['runtime_checks'] as List;
+    final devices = (checks.single as Map)['devices'] as List;
+    expect(devices.single, {
+      'slot': 'Vulkan0',
+      'backend': 'vulkan',
+      'name': 'Mali-G715',
+      'type': 'integrated_gpu',
+      'usable': true,
+      'selected_by_default': false,
+      'reason': null,
+      'memory_total_bytes': null,
+      'memory_free_bytes': null,
+      'vulkan_api_version': '1.2',
+      'vulkan_loader_version': '1.3',
+    });
+    expect(() => devices.clear(), throwsUnsupportedError);
+    expect(() => (devices.single as Map).clear(), throwsUnsupportedError);
+    expect(
+      report.toText(),
+      contains(
+        'Vulkan0 (vulkan, integrated_gpu): Mali-G715; usable true; API 1.2; loader 1.3',
+      ),
+    );
+  });
+
+  test('Qualcomm Vulkan advice names OpenCL only for a supported Adreno', () {
+    for (final eligible in [true, false]) {
+      final report = _report(
+        'android',
+        probeDevices: true,
+        limitations: [
+          'ANDROID_QUALCOMM_VULKAN_REFUSED',
+          if (!eligible) 'OPENCL_ADRENO_750_REFUSED',
+        ],
+        canTryAdrenoOpenCl: eligible,
+      );
+      final refusal = report.runtimes.single.issues.first;
+      expect(refusal.code, 'ANDROID_QUALCOMM_VULKAN_REFUSED');
+      expect(
+        refusal.fix,
+        eligible
+            ? contains('GpuBackend.opencl')
+            : 'Use the CPU backend on this device.',
+      );
+    }
+  });
 }
 
-LlamaRuntimeSetupReport _report(String os) => buildRuntimeSetupReport(
+LlamaRuntimeSetupReport _report(
+  String os, {
+  bool probeDevices = false,
+  List<LlamaRuntimeSetupDevice> devices = const [],
+  List<String> limitations = const ['IOS_SIMULATOR_METAL_DISABLED'],
+  bool canTryAdrenoOpenCl = false,
+}) => buildRuntimeSetupReport(
   os: os,
   osVersion: '18.3',
   architecture: 'arm64',
@@ -69,17 +139,20 @@ LlamaRuntimeSetupReport _report(String os) => buildRuntimeSetupReport(
   environment: {'SIMULATOR_UDID': 'PRIVATE_UDID'},
   isSimulator: true,
   androidApiLevel: 35,
-  mobileChecks: const [
+  probeDevices: probeDevices,
+  mobileChecks: [
     (
       code: 'SURFACE_OBSERVED',
       packaging: 'in_process',
       defaultBackend: 'cpu',
       bundledBackends: [],
-      gpuUsability: 'unavailable',
+      gpuUsability: devices.isEmpty ? 'unavailable' : 'available',
       cpuVariant: null,
       cApiVersion: null,
       dependency: null,
-      limitations: ['IOS_SIMULATOR_METAL_DISABLED'],
+      limitations: limitations,
+      devices: List.unmodifiable(devices),
+      canTryAdrenoOpenCl: canTryAdrenoOpenCl,
     ),
   ],
 );

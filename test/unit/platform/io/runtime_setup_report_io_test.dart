@@ -101,14 +101,52 @@ void main() {
     () async {
       final expected = _host('macos', 'macos_arm64');
       for (final os in ['android', 'ios']) {
-        final report = await collectRuntimeSetupReport(
-          operatingSystem: os,
-          collectMobile: () async => expected,
-        );
-        expect(report, same(expected));
+        for (final enabled in [true, false]) {
+          final report = await collectRuntimeSetupReport(
+            operatingSystem: os,
+            probeDevices: enabled,
+            collectMobile: ({bool probeDevices = false}) async {
+              expect(probeDevices, enabled);
+              return expected;
+            },
+          );
+          expect(report, same(expected));
+        }
       }
       expect(expected.toJson()['host'], isA<Map<String, Object>>());
     },
+  );
+
+  test('mobile device opt-in refuses desktop with doctor guidance', () async {
+    for (final os in ['macos', 'linux', 'windows']) {
+      await expectLater(
+        collectRuntimeSetupReport(operatingSystem: os, probeDevices: true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'doctor command',
+            contains('dart run llamadart:doctor --check --devices'),
+          ),
+        ),
+      );
+    }
+  });
+
+  test(
+    'the public API forwards device opt-in to the desktop refusal',
+    () async {
+      await expectLater(
+        collectLlamaRuntimeSetupReport(probeDevices: true),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'doctor command',
+            contains('--check --devices'),
+          ),
+        ),
+      );
+    },
+    skip: !(Platform.isMacOS || Platform.isLinux || Platform.isWindows),
   );
 
   test(

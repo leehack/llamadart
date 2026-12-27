@@ -12,11 +12,16 @@ void main() {
   test('native setup finding types are available on Web', () {
     expect(app.LlamaRuntimeDiagnosticSeverity.unknown.name, 'unknown');
     expect(<app.LlamaRuntimeSetupIssue>[], isEmpty);
+    expect(<app.LlamaRuntimeSetupDevice>[], isEmpty);
   });
 
   test('desktop setup collector throws a typed unsupported error on Web', () {
     expect(
       app.collectLlamaRuntimeSetupReport,
+      throwsA(isA<app.LlamaUnsupportedException>()),
+    );
+    expect(
+      () => app.collectLlamaRuntimeSetupReport(probeDevices: true),
       throwsA(isA<app.LlamaUnsupportedException>()),
     );
   });
