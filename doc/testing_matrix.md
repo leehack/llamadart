@@ -1912,7 +1912,7 @@ new-family, editing/tiling/seamless, GPU or device qualification is inferred.
 ### Local Diffusers directories
 
 These scenarios run on macOS arm64 (CPU, Metal), Linux x64 and Windows x64
-(CPU, Vulkan). Real-model results for Linux and Windows are pending.
+(CPU, Vulkan). Linux and Windows were measured on NVIDIA L4 hosts.
 `image-local-diffusers` runs SD 1.5 and SDXS 512-DS. It checks exact RGB parity with independent direct-C runs for each
 directory and corresponding single-file checkpoint, and verifies all input
 digests. See [local Diffusers directories](local_diffusers_directories.md) for
@@ -1926,8 +1926,7 @@ and compares public Dart RGB with direct C.
 It requires stable-diffusion-native v0.5.0-3 or later.
 `image-local-diffusers-fp16` verifies active-file digests and compares public
 Dart RGB and signed weight margins with direct C for fp16 and mixed layouts.
-It runs on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan. Desktop
-qualification on Linux and Windows is pending. It requires
+It runs on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan. It requires
 stable-diffusion-native v0.5.0-4 or later. Set
 `LLAMADART_DIFFUSERS_FP16_CANONICAL` to compare the same weights at
 canonical filenames through Dart.

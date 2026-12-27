@@ -196,7 +196,7 @@ image-generation preset; no cause for that baseline output is asserted here.
 Use `ImageGenerationModel.localDiffusersDirectory` for SD 1.x, SD 2.x,
 SDXS 512-DS or SDXL Base text-to-image pipelines. The platform gate admits
 macOS arm64 CPU and Metal, and Linux x64 and Windows x64 CPU and Vulkan.
-Real-model qualification for Linux and Windows is pending.
+Linux and Windows were measured on NVIDIA L4 hosts.
 SD 1.x, SD 2.x and SDXS require stable-diffusion-native v0.5.0-2 or later.
 SDXL Base requires v0.5.0-3 or later. The runtime opens unsharded
 Safetensors components in place.

@@ -91,8 +91,8 @@ canonical component can use its unsharded `.fp16.safetensors` file.
 | Host | Backends | Real-model qualification |
 | --- | --- | --- |
 | macOS arm64 | CPU, Metal | Canonical layouts verified for the listed model families. |
-| Linux x64 | CPU, Vulkan | Pending. |
-| Windows x64 | CPU, Vulkan | Pending. |
+| Linux x64 | CPU, Vulkan | Listed model families verified on an NVIDIA L4 host. |
+| Windows x64 | CPU, Vulkan | Listed model families verified on an NVIDIA L4 host. |
 
 [Image editing](../guides/image-generation-advanced#image-editing) supports
 single SD 1.x and SD 2.x checkpoints with embedded full VAEs on macOS CPU and

@@ -27,8 +27,8 @@ Keep the source immutable and use trusted digests to verify its initial contents
 | Host | Backends | Real-model qualification |
 | --- | --- | --- |
 | macOS arm64 | CPU, Metal | See the measured cases below. |
-| Linux x64 | CPU, Vulkan | Pending hardware qualification. |
-| Windows x64 | CPU, Vulkan | Pending hardware qualification. |
+| Linux x64 | CPU, Vulkan | All listed families on an NVIDIA L4 host, with exact Dart/direct-C RGB. |
+| Windows x64 | CPU, Vulkan | All listed families on an NVIDIA L4 host, with exact Dart/direct-C RGB. |
 
 Linux arm64, Windows arm64, macOS x64, Android, iOS and Web are refused
 before filesystem inspection.
@@ -115,7 +115,7 @@ LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime" \
 
 The scenario checks exact public Dart and direct-C RGB parity and the signed
 weight margin on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan.
-Linux and Windows real-model qualification is pending. SD 2.1 also exercises
+SD 2.1 also exercises
 the default flash attention mode on CPU and Metal. Vulkan defaults to off.
 The default margins use the fixtures listed above (Animagine XL for `sdxl`).
 For other pinned exports, set `LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB`
