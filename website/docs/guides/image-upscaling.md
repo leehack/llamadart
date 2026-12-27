@@ -76,7 +76,9 @@ interrupted, so cancelling or disposing can take as long as one tile.
 A 128-pixel tile took about 19 seconds on one CPU thread with a large
 ESRGAN model on an M4 Max. Use a smaller tile to shorten the wait.
 Each engine runs one task at a time. Await `dispose()` to cancel
-the active task and release the worker. A GPU failure can also invalidate overlapping image work on
+the active task and release the worker before a native host calls C `exit()`;
+see [Exiting with a model loaded](./model-lifecycle#exiting-with-a-model-loaded)
+for Linux Vulkan. A GPU failure can also invalidate overlapping image work on
 the same runtime. Dispose and reload any session that reports such a
 failure.
 

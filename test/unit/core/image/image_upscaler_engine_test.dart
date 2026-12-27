@@ -95,6 +95,12 @@ void main() {
             params: ImageUpscalerParams(device: device),
           );
           addTearDown(engine.dispose);
+          expect(
+            (await ImageUpscalerEngine.checkRuntime(
+              device: device,
+            )).maxTileSize,
+            tile,
+          );
           final caps = await engine.capabilities;
           expect(caps.backendName, backend);
           expect(caps.architecture, 'esrgan');
@@ -112,7 +118,7 @@ void main() {
     test('$target refuses a missing Vulkan GPU and NPUs', () async {
       driver
         ..target = target
-        ..devices = ['CPU', 'MTL0'];
+        ..devices = ['CPU', 'MTL0', 'CUDA0'];
       for (final (device, reason) in [
         (ComputeDevice.gpu, 'Vulkan'),
         (ComputeDevice.npu, 'npu'),
@@ -165,20 +171,27 @@ void main() {
   );
 
   test('resolves the Linux tile before both memory checks', () async {
-    driver.target = 'linux-x64';
+    driver
+      ..target = 'linux-x64'
+      ..devices = ['CPU', 'Vulkan0'];
     final resident =
         256 * 1024 * 1024 + driver.weightBytes * 3 + 96 * 96 * 32768;
     driver.bytes = resident - 1;
-    await expectLater(
-      ImageUpscalerEngine.load(model),
-      throwsA(
-        isA<LlamaImageMemoryException>().having(
-          (error) => error.requiredBytes,
-          'requiredBytes',
-          resident,
+    for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
         ),
-      ),
-    );
+        throwsA(
+          isA<LlamaImageMemoryException>().having(
+            (error) => error.requiredBytes,
+            'requiredBytes',
+            resident,
+          ),
+        ),
+      );
+    }
     driver.bytes = resident;
     final engine = await ImageUpscalerEngine.load(model);
     addTearDown(engine.dispose);

@@ -436,6 +436,10 @@ final class ImageUpscalerEngine
   /// Cancels the active task, waits for it to stop, and frees the model.
   /// An active tile runs to completion before the worker can stop. Use a
   /// smaller tile for faster disposal with a large model on a few CPU threads.
+  ///
+  /// Await disposal before a native host calls C `exit()`. On Linux Vulkan,
+  /// stable-diffusion-native v0.5.0-5 waits for guarded GPU work at exit after
+  /// driver discovery. Exiting during the first discovery can crash or hang.
   @override
   Future<void> dispose() {
     final existing = _disposal;
