@@ -6,6 +6,8 @@ import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as path;
 
+import 'benchmark_model_flag_parsing.dart';
+
 Future<void> main(List<String> arguments) async {
   final options = _BenchmarkOptions.parse(arguments);
   if (options.showHelp) {
@@ -15,17 +17,7 @@ Future<void> main(List<String> arguments) async {
 
   final benchmarkCases = _buildBenchmarkCases(options);
   final loadBundledMtp = _shouldLoadBundledMtp(options, benchmarkCases);
-  final baselineModelParams = ModelParams(
-    contextSize: options.contextSize,
-    preferredBackend: options.preferredBackend,
-    gpuLayers: options.gpuLayers,
-    numberOfThreads: options.threads,
-    numberOfThreadsBatch: options.threadsBatch,
-    batchSize: options.batchSize,
-    microBatchSize: options.microBatchSize,
-    flashAttention: options.flashAttention,
-    loadMtp: loadBundledMtp,
-  );
+  final baselineModelParams = options.toModelParams(loadMtp: loadBundledMtp);
   final speculativeModelParams = baselineModelParams.copyWith(
     speculativeRollbackTokenMax: _maxRollbackCapacity(benchmarkCases),
   );
@@ -122,6 +114,14 @@ Future<void> main(List<String> arguments) async {
     }
     await backend.dispose();
   }
+}
+
+/// Resolves the baseline model parameters without loading a model.
+ModelParams debugBuildModelParamsForTesting(List<String> arguments) {
+  final options = _BenchmarkOptions.parse(arguments);
+  return options.toModelParams(
+    loadMtp: _shouldLoadBundledMtp(options, _buildBenchmarkCases(options)),
+  );
 }
 
 Future<void> _prepareGeneratedNgramCache({
@@ -936,6 +936,10 @@ class _BenchmarkOptions {
     required this.contextSize,
     required this.preferredBackend,
     required this.gpuLayers,
+    required this.cacheTypeK,
+    required this.cacheTypeV,
+    required this.cpuMoeLayers,
+    required this.moeCacheBytes,
     required this.flashAttention,
     required this.threads,
     required this.threadsBatch,
@@ -1049,6 +1053,10 @@ class _BenchmarkOptions {
       ),
       preferredBackend: _parsePreferredBackend(map['backend']),
       gpuLayers: _parseInt(map['gpu-layers'], fallback: 0, name: 'gpu-layers'),
+      cacheTypeK: parseBenchmarkCacheType(map, 'cache-type-k'),
+      cacheTypeV: parseBenchmarkCacheType(map, 'cache-type-v'),
+      cpuMoeLayers: parseBenchmarkNonNegativeInt(map, 'cpu-moe-layers'),
+      moeCacheBytes: parseBenchmarkNonNegativeInt(map, 'moe-cache-bytes'),
       flashAttention: _parseFlashAttention(map['flash-attention']),
       threads: _parseInt(map['threads'], fallback: 4, name: 'threads'),
       threadsBatch: _parseInt(
@@ -1125,6 +1133,10 @@ class _BenchmarkOptions {
   final int contextSize;
   final GpuBackend preferredBackend;
   final int gpuLayers;
+  final KvCacheType cacheTypeK;
+  final KvCacheType cacheTypeV;
+  final int cpuMoeLayers;
+  final int moeCacheBytes;
   final FlashAttention flashAttention;
   final int threads;
   final int threadsBatch;
@@ -1171,6 +1183,22 @@ class _BenchmarkOptions {
     return path;
   }
 
+  ModelParams toModelParams({required bool loadMtp}) => ModelParams(
+    contextSize: contextSize,
+    preferredBackend: preferredBackend,
+    gpuLayers: gpuLayers,
+    cacheTypeK: cacheTypeK,
+    cacheTypeV: cacheTypeV,
+    cpuMoeLayers: cpuMoeLayers,
+    moeCacheBytes: moeCacheBytes,
+    numberOfThreads: threads,
+    numberOfThreadsBatch: threadsBatch,
+    batchSize: batchSize,
+    microBatchSize: microBatchSize,
+    flashAttention: flashAttention,
+    loadMtp: loadMtp,
+  );
+
   Map<String, Object?> toJson() {
     return {
       'draftTokenMaxValues': draftTokenMaxValues,
@@ -1180,6 +1208,10 @@ class _BenchmarkOptions {
       'contextSize': contextSize,
       'preferredBackend': preferredBackend.name,
       'gpuLayers': gpuLayers,
+      'cacheTypeK': cacheTypeK.name,
+      'cacheTypeV': cacheTypeV.name,
+      'cpuMoeLayers': cpuMoeLayers,
+      'moeCacheBytes': moeCacheBytes,
       'flashAttention': flashAttention.name,
       'threads': threads,
       'threadsBatch': threadsBatch,
@@ -1607,6 +1639,10 @@ Supported cases:
 Runtime:
   --backend <name>                     ${GpuBackend.values.map((b) => b.name).join(', ')}. Default: cpu.
   --gpu-layers <n>                     Default: 0.
+  --cache-type-k <type>                Key cache: $kvCacheTypeNames. Default: f16.
+  --cache-type-v <type>                Value cache: $kvCacheTypeNames. Default: f16.
+  --cpu-moe-layers <n>                 Leading layers with experts in host memory. Default: 0.
+  --moe-cache-bytes <n>                GPU cache budget for host experts. Default: 0 (disabled).
   --flash-attention <mode>             ${FlashAttention.values.map((m) => m.name).join(', ')}. Default: auto.
   --context-size <n>                   Default: 2048.
   --threads <n>                        Default: 4.

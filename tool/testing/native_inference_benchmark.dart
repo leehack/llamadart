@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:llamadart/llamadart.dart';
 
+import 'benchmark_model_flag_parsing.dart';
+
 Future<void> main(List<String> arguments) async {
   final options = _BenchmarkOptions.parse(arguments);
   if (options.showHelp) {
@@ -29,15 +31,8 @@ Future<void> main(List<String> arguments) async {
       level: LlamaLogLevel.none,
       nativeLevel: LlamaLogLevel.warn,
     );
-    await engine.loadModel(
-      options.modelPath,
-      modelParams: ModelParams(
-        contextSize: options.contextSize,
-        gpuLayers: options.gpuLayers,
-        numberOfThreads: options.threads,
-        numberOfThreadsBatch: options.threadsBatch,
-      ),
-    );
+    final modelParams = options.toModelParams();
+    await engine.loadModel(options.modelPath, modelParams: modelParams);
 
     final runGenerate = options.mode == 'all' || options.mode == 'generate';
     final runCreate = options.mode == 'all' || options.mode == 'create';
@@ -47,6 +42,10 @@ Future<void> main(List<String> arguments) async {
       'runs': options.runs,
       'warmup': options.warmup,
       'max_tokens': options.maxTokens,
+      'cache_type_k': modelParams.cacheTypeK.name,
+      'cache_type_v': modelParams.cacheTypeV.name,
+      'cpu_moe_layers': modelParams.cpuMoeLayers,
+      'moe_cache_bytes': modelParams.moeCacheBytes,
       'reuse_prompt_prefix': options.reusePromptPrefix,
       'stream_batch_token_threshold': options.streamBatchTokenThreshold,
       'stream_batch_byte_threshold': options.streamBatchByteThreshold,
@@ -87,6 +86,10 @@ Future<void> main(List<String> arguments) async {
     await engine.dispose();
   }
 }
+
+/// Resolves the model parameters without loading a model.
+ModelParams debugBuildModelParamsForTesting(List<String> arguments) =>
+    _BenchmarkOptions.parse(arguments).toModelParams();
 
 Future<List<_RunSample>> _runMode({
   required int warmup,
@@ -245,6 +248,18 @@ void _printUsage() {
   stdout.writeln('  --max-tokens <n>         Max output tokens (default: 128)');
   stdout.writeln('  --ctx-size <n>           Context size (default: 4096)');
   stdout.writeln('  --gpu-layers <n>         GPU layers (default: 99)');
+  stdout.writeln(
+    '  --cache-type-k <type>    Key cache: $kvCacheTypeNames (default: f16)',
+  );
+  stdout.writeln(
+    '  --cache-type-v <type>    Value cache: $kvCacheTypeNames (default: f16)',
+  );
+  stdout.writeln(
+    '  --cpu-moe-layers <n>     Leading layers with experts in host memory (default: 0)',
+  );
+  stdout.writeln(
+    '  --moe-cache-bytes <n>    GPU cache budget for host experts (default: 0, disabled)',
+  );
   stdout.writeln('  --threads <n>            Generation threads (default: 0)');
   stdout.writeln('  --threads-batch <n>      Batch threads (default: 0)');
   stdout.writeln('  --seed <n>               Seed (default: 42)');
@@ -290,6 +305,10 @@ class _BenchmarkOptions {
   final int maxTokens;
   final int contextSize;
   final int gpuLayers;
+  final KvCacheType cacheTypeK;
+  final KvCacheType cacheTypeV;
+  final int cpuMoeLayers;
+  final int moeCacheBytes;
   final int threads;
   final int threadsBatch;
   final int seed;
@@ -312,6 +331,10 @@ class _BenchmarkOptions {
     required this.maxTokens,
     required this.contextSize,
     required this.gpuLayers,
+    required this.cacheTypeK,
+    required this.cacheTypeV,
+    required this.cpuMoeLayers,
+    required this.moeCacheBytes,
     required this.threads,
     required this.threadsBatch,
     required this.seed,
@@ -374,6 +397,10 @@ class _BenchmarkOptions {
       maxTokens: _parseInt(map['max-tokens'], fallback: 128),
       contextSize: _parseInt(map['ctx-size'], fallback: 4096),
       gpuLayers: _parseInt(map['gpu-layers'], fallback: 99),
+      cacheTypeK: parseBenchmarkCacheType(map, 'cache-type-k'),
+      cacheTypeV: parseBenchmarkCacheType(map, 'cache-type-v'),
+      cpuMoeLayers: parseBenchmarkNonNegativeInt(map, 'cpu-moe-layers'),
+      moeCacheBytes: parseBenchmarkNonNegativeInt(map, 'moe-cache-bytes'),
       threads: _parseInt(map['threads'], fallback: 0),
       threadsBatch: _parseInt(map['threads-batch'], fallback: 0),
       seed: _parseInt(map['seed'], fallback: 42),
@@ -396,6 +423,17 @@ class _BenchmarkOptions {
       ),
     );
   }
+
+  ModelParams toModelParams() => ModelParams(
+    contextSize: contextSize,
+    gpuLayers: gpuLayers,
+    cacheTypeK: cacheTypeK,
+    cacheTypeV: cacheTypeV,
+    cpuMoeLayers: cpuMoeLayers,
+    moeCacheBytes: moeCacheBytes,
+    numberOfThreads: threads,
+    numberOfThreadsBatch: threadsBatch,
+  );
 
   static int _parseInt(String? value, {required int fallback}) {
     if (value == null || value.isEmpty) {
