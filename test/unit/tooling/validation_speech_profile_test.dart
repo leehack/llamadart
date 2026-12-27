@@ -821,13 +821,30 @@ void main() {
       );
       expect(summary, containsPair('qualified', false));
       expect(summary, containsPair('speech_functional_passed', true));
-      final replay = await reassessSavedRun(
-        Directory.current.path,
+      const package = 'packages/llamadart_validation';
+      Directory(p.join(h.root.path, package, 'lib')).createSync();
+      h
+          .file('$package/.dart_tool/package_config.json')
+          .writeAsStringSync(
+            jsonEncode({
+              'configVersion': 2,
+              'packages': [
+                {
+                  'name': 'llamadart_validation',
+                  'rootUri': '../',
+                  'packageUri': 'lib/',
+                },
+              ],
+            }),
+          );
+      Future<_Json> replaySavedRun(String output) => reassessSavedRun(
+        h.root.path,
         h.run,
-        Directory(p.join(h.root.path, 'reassessment')),
+        Directory(p.join(h.root.path, output)),
         execute: (a, b, {directory, timeout, environment}) =>
             throw StateError('Offline reassessment attempted to run a command'),
       );
+      final replay = await replaySavedRun('reassessment');
       expect(replay, containsPair('qualified', false));
       expect(replay, containsPair('speech_functional_passed', true));
       final journal = h.file('qa-test/orchestration.json');
@@ -839,11 +856,7 @@ void main() {
         await controller.recover(plan.runId, 'status'),
         containsPair('speech_functional_passed', false),
       );
-      final incomplete = await reassessSavedRun(
-        Directory.current.path,
-        h.run,
-        Directory(p.join(h.root.path, 'incomplete')),
-      );
+      final incomplete = await replaySavedRun('incomplete');
       expect(incomplete, containsPair('assertions_passed', true));
       expect(incomplete, containsPair('speech_functional_passed', false));
       final otherSpeechPlan = RemotePlan({
