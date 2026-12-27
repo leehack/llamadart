@@ -100,18 +100,38 @@ void main() {
           preferredBackend: GpuBackend.cpu,
         );
 
-        for (final entry in <({bool model, bool projector, String error})>[
-          (
-            model: false,
-            projector: true,
-            error: 'model is incomplete or does not match',
-          ),
-          (
-            model: true,
-            projector: false,
-            error: 'multimodal projector is incomplete or does not match',
-          ),
-        ]) {
+        for (final entry
+            in <
+              ({
+                bool model,
+                bool projector,
+                String? sharedProjector,
+                String error,
+              })
+            >[
+              (
+                model: false,
+                projector: true,
+                sharedProjector: null,
+                error: 'model is incomplete or does not match',
+              ),
+              (
+                model: true,
+                projector: false,
+                sharedProjector: null,
+                error: 'multimodal projector is incomplete or does not match',
+              ),
+              (
+                model: true,
+                projector: true,
+                sharedProjector: p.join(
+                  modelsDir,
+                  'shared',
+                  projectorSource.filename,
+                ),
+                error: 'multimodal projector is incomplete or does not match',
+              ),
+            ]) {
           final engine = MockLlamaEngine();
           final modelService = _RecordingModelService(
             modelsDir: modelsDir,
@@ -125,6 +145,7 @@ void main() {
                 role: ModelAssetRole.multimodalProjector,
                 label: projectorSource.filename,
                 isAvailable: entry.projector,
+                sharedPath: entry.sharedProjector,
               ),
             ),
           );
@@ -756,6 +777,48 @@ void main() {
         expect(progress.any((value) => value > 0.14 && value < 0.72), isTrue);
       },
     );
+
+    test('a busy browser prefetch does not start a second download', () async {
+      const firstUrl = 'https://example.com/models/first.gguf';
+      const secondUrl = 'https://example.com/models/second.gguf';
+      final downloading = Completer<void>();
+      final finish = Completer<void>();
+      final engine = MockLlamaEngine();
+      final modelService = _RecordingModelService(
+        holdDownload: () async {
+          if (downloading.isCompleted) return;
+          downloading.complete();
+          await finish.future;
+        },
+      );
+      final provider = ChatProvider(
+        chatService: ChatService(engine: engine),
+        settingsService: mockSettingsService,
+        modelService: modelService,
+        enableWebModelPrefetch: true,
+        initialSettings: const ChatSettings(modelPath: firstUrl),
+      );
+      addTearDown(provider.dispose);
+      final first = provider.loadModel();
+      Future<ModelLoadResult>? second;
+      try {
+        await downloading.future.timeout(const Duration(seconds: 5));
+        provider.updateModelPath(secondUrl);
+        second = provider.loadModel();
+        expect(
+          await second.timeout(const Duration(seconds: 1)),
+          ModelLoadResult.skipped,
+        );
+      } finally {
+        finish.complete();
+        await first;
+        await second;
+      }
+      expect(modelService.downloadCalls, 1);
+      expect(modelService.lastModel?.url, firstUrl);
+      expect(engine.lastLoadedModelUrl, secondUrl);
+      expect(provider.isLoaded, isTrue);
+    });
 
     test('web remote load skips cache prefetch for credentialed urls', () async {
       final webEngine = MockLlamaEngine();
@@ -3497,12 +3560,14 @@ class _RecordingModelService
     this.downloadError,
     this.modelsDir = 'browser-cache',
     this.cacheState,
+    this.holdDownload,
   });
 
   final bool supportsPrefetch;
   final Object? downloadError;
   final String modelsDir;
   final app_model_service.ModelProfileCacheState? cacheState;
+  final Future<void> Function()? holdDownload;
   int downloadCalls = 0;
   int cacheStateCalls = 0;
   DownloadableModel? lastModel;
@@ -3559,6 +3624,7 @@ class _RecordingModelService
   }) async {
     downloadCalls += 1;
     lastModel = model;
+    await holdDownload?.call();
     if (downloadError != null) {
       onError(downloadError);
       return;
@@ -3570,7 +3636,11 @@ class _RecordingModelService
   }
 
   @override
-  Future<void> deleteModel(String modelsDir, DownloadableModel model) async {}
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  }) async {}
 }
 
 mixin _RendersChatTemplate on MockLlamaEngine {

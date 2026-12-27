@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:llamadart/llamadart.dart' as llama;
+
 import '../models/downloadable_model.dart';
 import 'model_service_io.dart'
     if (dart.library.js_interop) 'model_service_web.dart';
@@ -326,5 +328,25 @@ abstract class ModelService {
     required Function(dynamic error) onError,
   });
 
-  Future<void> deleteModel(String modelsDir, DownloadableModel model);
+  /// Deletes the local copy first. Bulk removal can also release shared copies.
+  Future<void> deleteModel(
+    String modelsDir,
+    DownloadableModel model, {
+    bool removeAllCopies = false,
+  });
+}
+
+/// Verifies configured shared catalog paths before they reach the engine.
+abstract interface class SharedPinnedModelVerifier {
+  /// Returns the private runtime cache path for a verified shared LiteRT-LM model.
+  Future<String?> verifySharedPinnedAssets({
+    String? modelPath,
+    String? projectorPath,
+    CancelToken? cancelToken,
+  });
+}
+
+/// An integrity failure with a message safe to show in the model library.
+class SharedModelIntegrityException extends llama.LlamaModelException {
+  SharedModelIntegrityException(super.message);
 }

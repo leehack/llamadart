@@ -36,6 +36,7 @@ import '../../core/template/resolved_thinking_budget.dart';
 import '../../core/template/tool_call_grammar_utils.dart';
 import '../backend.dart';
 import '../model_params_loras.dart';
+import '../web/web_environment_probes.dart';
 import '../web/webgpu_adapter_probe.dart';
 import 'interop.dart';
 import 'webgpu_caller_source.dart';
@@ -50,11 +51,6 @@ import 'webgpu_url.dart';
 
 @JS('Object.keys')
 external JSArray _objectKeys(JSObject obj);
-
-@JS('WebAssembly.Memory')
-extension type _WasmMemory._(JSObject _) implements JSObject {
-  external _WasmMemory(JSObject descriptor);
-}
 
 /// Optional `createCompletion` options the loaded bridge core applies, as its
 /// `getCompletionCapabilities()` reports them.
@@ -851,7 +847,7 @@ class WebGpuLlamaBackend
 
   String _buildBridgeUnavailableMessage(String? loadError) {
     final source = _getGlobalString('__llamadartBridgeAssetSource');
-    final moduleUrl = _getGlobalString('__llamadartBridgeModuleUrl');
+    final moduleUrl = _getGlobalString(webGpuBridgeModuleUrlGlobal);
 
     final locationParts = <String>[];
     if (source != null) {
@@ -913,7 +909,7 @@ class WebGpuLlamaBackend
       _bridgeScriptUrl,
       _bridgeWorkerUrl,
       if (!singleThread) _bridgeWasmUrl,
-      _getGlobalString('__llamadartBridgeModuleUrl'),
+      _getGlobalString(webGpuBridgeModuleUrlGlobal),
       _getGlobalString('__llamadartBridgeAssetSource'),
       _getGlobalString('__llamadartBridgeWorkerUrl'),
       _getGlobalString('__llamadartBridgeCoreModuleUrl$suffix'),
@@ -987,27 +983,6 @@ class WebGpuLlamaBackend
   bool get _isNonIsolatedPage {
     final isolated = globalContext['crossOriginIsolated'];
     return isolated.isA<JSBoolean>() && !(isolated as JSBoolean).toDart;
-  }
-
-  bool _canPostSharedMemory() {
-    // Pthread startup posts a shared WebAssembly.Memory to a worker.
-    MessageChannel? channel;
-    try {
-      final memory = _WasmMemory(
-        JSObject()
-          ..['initial'] = 1.toJS
-          ..['maximum'] = 1.toJS
-          ..['shared'] = true.toJS,
-      );
-      channel = MessageChannel();
-      channel.port1.postMessage(memory);
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      channel?.port1.close();
-      channel?.port2.close();
-    }
   }
 
   void _warnAboutSingleThreadCore() {
@@ -1471,7 +1446,7 @@ class WebGpuLlamaBackend
     final loweredText = text.toLowerCase();
     if (text.contains('JSPI not supported by current environment')) {
       final source = _getGlobalString('__llamadartBridgeAssetSource');
-      final moduleUrl = _getGlobalString('__llamadartBridgeModuleUrl');
+      final moduleUrl = _getGlobalString(webGpuBridgeModuleUrlGlobal);
 
       final location = <String>[];
       if (source != null) {
@@ -1912,7 +1887,8 @@ class WebGpuLlamaBackend
               if (!signal.aborted) onProgress(progress);
             },
     );
-    final allowSingleThreadCore = _isNonIsolatedPage && !_canPostSharedMemory();
+    final allowSingleThreadCore =
+        _isNonIsolatedPage && !canPostSharedWasmMemory();
     final explicitSelection = _getGlobalOptionalBool(_singleThreadCoreFlag);
     if (allowSingleThreadCore && explicitSelection == false) {
       throw webGpuCrossOriginIsolationRequired();

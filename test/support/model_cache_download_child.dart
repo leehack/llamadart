@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 
 /// Downloads `<url>` as `<file name>` into `<cache root>` with a fresh
@@ -11,6 +12,9 @@ import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 ///
 /// An optional byte threshold emits a progress event once the child receives it.
 Future<void> main(List<String> args) async {
+  if (args.length > 4 && args[4] == 'lockless') {
+    modelCacheEntryLocker = (path, {required throwIfCancelled}) async => null;
+  }
   final manager = DefaultModelDownloadManager(defaultCacheDirectory: args[0]);
   final source = ModelSource.url(Uri.parse(args[1]), fileName: args[2]);
   stdout.writeln(jsonEncode(<String, Object?>{'event': 'started'}));

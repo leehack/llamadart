@@ -15,6 +15,8 @@ const int _schemaVersion = 1;
 const String _entryFileName = 'entry.json';
 const String _referencesDirectoryName = 'refs';
 final RegExp _entryIdPattern = RegExp(r'^[0-9a-f]{64}$');
+final RegExp _sha256Pattern = RegExp(r'^[0-9a-fA-F]{64}$');
+final RegExp _transientDirectory = RegExp(r'-[0-9a-f]{12}-nocache-[0-9]+$');
 
 /// A model library that every app able to open the same directory shares.
 ///
@@ -22,8 +24,8 @@ final RegExp _entryIdPattern = RegExp(r'^[0-9a-f]{64}$');
 /// [DefaultModelDownloadManager] rooted at `<directory>/files`. On top of
 /// that, the store keeps each [LlamaModel], model and projector together, as
 /// one [ModelStoreEntry], and records which apps reference it under
-/// `<directory>/entries`. An entry's files are deleted only when no app
-/// references them, so one app cannot delete a model another app still uses.
+/// `<directory>/entries`. Cleanup preserves files with references, and
+/// digest checks preserve files referenced by another app.
 ///
 /// Store metadata holds cache keys, app ids and timestamps only. Source
 /// URLs, tokens and headers are never written to it; the file metadata
@@ -42,6 +44,7 @@ final class ModelStore implements ModelDownloadManager {
         defaultCacheDirectory: p.join(directory, 'files'),
       ),
       _entriesDirectory = p.join(directory, 'entries'),
+      _fileLocksDirectory = p.join(directory, 'file-locks'),
       _lock = StoreLock(p.join(directory, 'store.lock'));
 
   /// Opens the store in [directory] for the app named [appId], creating the
@@ -76,6 +79,7 @@ final class ModelStore implements ModelDownloadManager {
       final store = ModelStore._(await root.resolveSymbolicLinks(), appId);
       await Directory(store._entriesDirectory).create();
       await Directory(store._files.defaultCacheDirectory).create();
+      await Directory(store._fileLocksDirectory).create();
       await store._lock.run(() async {});
       return store;
     } on FileSystemException catch (error) {
@@ -94,6 +98,7 @@ final class ModelStore implements ModelDownloadManager {
 
   final DefaultModelDownloadManager _files;
   final String _entriesDirectory;
+  final String _fileLocksDirectory;
   final StoreLock _lock;
 
   /// The identifier of the entry that holds [model]'s files.
@@ -114,10 +119,15 @@ final class ModelStore implements ModelDownloadManager {
   /// fail. Files and partial downloads stay for a later call to resume, or
   /// for [prune].
   ///
-  /// [options] apply to every file, as in `LlamaEngine.load`: credentials are
-  /// never sent to more than one origin, and [ModelLoadOptions.sha256] needs
-  /// a model without a projector. [onProgress] reports the model's download,
-  /// then the projector's.
+  /// [ModelLoadOptions.sha256] pins the model file. [projectorSha256] pins
+  /// the projector file independently. Other [options] apply to both
+  /// files. Credentials are never sent to more than one origin, and
+  /// [onProgress] reports the model's download, then the projector's.
+  ///
+  /// Throws [LlamaArgumentException] if [projectorSha256] is malformed or
+  /// the model has no projector. A digest conflict or invalid cached file
+  /// that another app references throws [LlamaModelException] and keeps the
+  /// shared file in place.
   ///
   /// Throws [LlamaUnsupportedException] for a local [ModelSource.path] file,
   /// [ModelCachePolicy.noCache] or a [ModelLoadOptions.cacheDirectory]: the
@@ -125,10 +135,22 @@ final class ModelStore implements ModelDownloadManager {
   Future<ModelStoreEntry> ensure(
     LlamaModel model, {
     ModelLoadOptions options = ModelLoadOptions.defaults,
+    String? projectorSha256,
     ModelDownloadProgressCallback? onProgress,
   }) async {
-    final sources = <ModelSource>[model.source, ?model.projector];
+    final projector = model.projector;
+    if (projectorSha256 != null &&
+        (projector == null || !_sha256Pattern.hasMatch(projectorSha256))) {
+      throw LlamaArgumentException(
+        'projectorSha256 requires a projector and a 64-character hexadecimal '
+        'SHA-256 digest.',
+        name: 'projectorSha256',
+      );
+    }
+    final sources = <ModelSource>[model.source, ?projector];
     _checkEnsureArguments(sources, options);
+    _throwIfCancelled(options);
+    final projectorOptions = _withSha256(options, projectorSha256);
     final id = entryIdFor(model);
     await _lock.run(
       () => _addReference(id, [for (final source in sources) source.cacheKey]),
@@ -136,12 +158,9 @@ final class ModelStore implements ModelDownloadManager {
     final List<ModelCacheEntry> files;
     try {
       files = <ModelCacheEntry>[
-        for (final source in sources)
-          await _files.ensureModel(
-            source,
-            options: options,
-            onProgress: onProgress,
-          ),
+        await _ensureFile(model.source, options, onProgress),
+        if (projector != null)
+          await _ensureFile(projector, projectorOptions, onProgress),
       ];
     } catch (error, stackTrace) {
       var settling = false;
@@ -165,6 +184,216 @@ final class ModelStore implements ModelDownloadManager {
       model: files.first,
       projector: files.length > 1 ? files[1] : null,
       references: await _readReferences(id),
+    );
+  }
+
+  Future<ModelCacheEntry> _ensureFile(
+    ModelSource source,
+    ModelLoadOptions options,
+    ModelDownloadProgressCallback? onProgress,
+  ) {
+    final file = File(
+      p.join(
+        _files.defaultCacheDirectory,
+        source.cacheDirectoryName,
+        source.fileName,
+      ),
+    );
+    // Core can delete cached bytes on a checksum failure. Other ensures of
+    // this file must wait from the reference check through the core call.
+    final lock = StoreLock(
+      p.join(_fileLocksDirectory, '${source.cacheKey}.lock'),
+    );
+    return lock.run(
+      () async {
+        final shared = await _lock.run(
+          () async => (await _readEntries()).any(
+            (entry) =>
+                entry.protectsUnknownFiles ||
+                ((entry.cacheKeys?.contains(source.cacheKey) ?? false) &&
+                    entry.references.any(
+                      (reference) => reference.appId != appId,
+                    )),
+          ),
+        );
+        return _files.ensureModel(
+          source,
+          options: shared
+              ? await _sharedFileOptions(source, file, options)
+              : options,
+          onProgress: onProgress,
+        );
+      },
+      // A blocking per-file wait can make fcntl report a deadlock when a
+      // different call in this process also holds the reference lock.
+      nonBlocking: true,
+      checkCancelled: options.cancelToken == null
+          ? null
+          : () => _throwIfCancelled(options),
+      beforeFileLock: options.cachePolicy == ModelCachePolicy.cacheOnly
+          ? () async {
+              if (await FileSystemEntity.type(file.path, followLinks: false) !=
+                  FileSystemEntityType.file) {
+                throw LlamaStateException('No cached model is available.');
+              }
+            }
+          : null,
+    );
+  }
+
+  Future<ModelLoadOptions> _sharedFileOptions(
+    ModelSource source,
+    File file,
+    ModelLoadOptions options,
+  ) async {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      return options;
+    }
+    final name = p.basename(file.path);
+    final metadata = File(p.join(file.parent.path, 'metadata.json'));
+    final metadataType = await FileSystemEntity.type(
+      metadata.path,
+      followLinks: false,
+    );
+    if (type != FileSystemEntityType.file ||
+        await FileSystemEntity.type(file.parent.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+      throw _unreadableSharedFile(name);
+    }
+    if (metadataType == FileSystemEntityType.link) {
+      throw LlamaModelException(
+        'The cache metadata for the shared file "$name" is a symbolic link. '
+        'Restore the metadata file, then try again.',
+      );
+    }
+    final metadataJson = await _readJson(metadata);
+    final json = metadataJson?['schema_version'] == 1 ? metadataJson : null;
+    final rawDigest = json?['sha256'];
+    final normalizedDigest =
+        rawDigest is String && _sha256Pattern.hasMatch(rawDigest)
+        ? rawDigest.toLowerCase()
+        : null;
+    final repairDigest = rawDigest != normalizedDigest;
+    if (repairDigest) {
+      json!['sha256'] = normalizedDigest;
+    }
+    final cached = _decodeCacheMetadata(json);
+    if (cached != null &&
+        (cached.cacheKey != source.cacheKey ||
+            cached.fileName != source.fileName)) {
+      throw LlamaModelException(
+        'The cache metadata for the shared file "$name" identifies a '
+        'different file. Restore the metadata file, then try again.',
+      );
+    }
+    final stored = cached?.sha256;
+    final requested = options.sha256;
+    final pin = stored ?? requested;
+    final bytes = cached?.bytes;
+    try {
+      if (bytes != null && await file.length() != bytes) {
+        throw _corruptSharedFile(name, 'byte length');
+      }
+      if (pin != null) {
+        // Core verifies local paths without modifying the file or metadata.
+        try {
+          await _files.ensureModel(
+            ModelSource.path(file.path),
+            options: ModelLoadOptions(
+              sha256: pin,
+              cancelToken: options.cancelToken,
+            ),
+          );
+        } on LlamaModelException {
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            throw _unreadableSharedFile(name);
+          }
+          throw stored == null
+              ? _unverifiedSharedPinConflict(name)
+              : _corruptSharedFile(name, 'SHA-256');
+        }
+      }
+      if (requested != null && requested != pin) {
+        throw _sharedPinConflict(name);
+      }
+      if (repairDigest &&
+          json!['cache_key'] == source.cacheKey &&
+          json['file_name'] == source.fileName) {
+        // Core compares the stored string literally, even when it is invalid.
+        await _writeAtomically(metadata, jsonEncode(json));
+      }
+    } on FileSystemException {
+      throw _unreadableSharedFile(name);
+    } on LlamaUnsupportedException {
+      throw _unreadableSharedFile(name);
+    }
+    return _withSha256(options, pin);
+  }
+
+  static LlamaModelException _unreadableSharedFile(String name) =>
+      LlamaModelException(
+        'Cannot verify the shared file "$name". Check the file and its '
+        'cache metadata, then try again.',
+      );
+
+  static LlamaModelException _corruptSharedFile(String name, String check) =>
+      LlamaModelException(
+        'The shared file "$name" fails its recorded $check check. Release '
+        'the model in the other apps that use it, then load it again.',
+      );
+
+  static LlamaModelException _sharedPinConflict(
+    String name,
+  ) => LlamaModelException(
+    'The requested SHA-256 differs from the shared file "$name". Use a digest '
+    'that matches this file or choose a different model source.',
+  );
+
+  /// Without a recorded digest, a wrong pin and a corrupt file look the same.
+  static LlamaModelException _unverifiedSharedPinConflict(
+    String name,
+  ) => LlamaModelException(
+    'The requested SHA-256 differs from the shared file "$name", which has no '
+    'recorded digest. Check the requested digest. If it is correct, the file '
+    'is corrupt or outdated: release the model in the other apps that use it, '
+    'then load it again.',
+  );
+
+  static ModelCacheEntry? _decodeCacheMetadata(Map<String, Object?>? json) {
+    if (json == null) {
+      return null;
+    }
+    try {
+      return ModelCacheEntry.fromJson(json);
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  static void _throwIfCancelled(ModelLoadOptions options) {
+    if (options.cancelToken?.isCancelled ?? false) {
+      throw LlamaStateException('Model download was cancelled.');
+    }
+  }
+
+  static ModelLoadOptions _withSha256(ModelLoadOptions options, String? pin) {
+    if (pin == options.sha256) {
+      return options;
+    }
+    return ModelLoadOptions(
+      cachePolicy: options.cachePolicy,
+      sha256: pin,
+      bearerToken: options.bearerToken,
+      headers: options.headers,
+      cancelToken: options.cancelToken,
+      resume: options.resume,
+      maxRetries: options.maxRetries,
     );
   }
 
@@ -314,12 +543,9 @@ final class ModelStore implements ModelDownloadManager {
       for (final record in records) {
         await _dropReference(record.id);
       }
-      await _collect(
-        <String>{for (final record in records) record.id},
-        orphans: <String>{
-          for (final file in await _files.list()) file.cacheKey,
-        },
-      );
+      await _collect(<String>{
+        for (final record in records) record.id,
+      }, clearOrphans: true);
     });
   }
 
@@ -332,7 +558,9 @@ final class ModelStore implements ModelDownloadManager {
   /// without references and file metadata whose file is gone. Skips files
   /// downloading elsewhere and files the OS refuses to delete, and leaves
   /// them out of the result, so one such file does not stop the rest.
-  /// Partial downloads stay. Throws
+  /// With [maxAge], also deletes unreferenced partials with proven ownership
+  /// whose files are all older than that duration. Those partials do not
+  /// appear in the result. Other partials stay. Throws
   /// [LlamaUnsupportedException] for a [cacheDirectory].
   @override
   Future<List<ModelCacheEntry>> prune({
@@ -343,11 +571,6 @@ final class ModelStore implements ModelDownloadManager {
     _rejectCacheDirectory(cacheDirectory);
     return _lock.run(() async {
       final records = await _readEntries();
-      for (final record in records) {
-        if (record.references.isEmpty) {
-          await _deleteEntryDirectory(record.id);
-        }
-      }
       if (records.any((record) => record.protectsUnknownFiles)) {
         return const <ModelCacheEntry>[];
       }
@@ -385,14 +608,105 @@ final class ModelStore implements ModelDownloadManager {
         removed.add(file);
         total -= length;
       }
-      // Entries whose model file was deleted behind the store's back.
+      final unreferenced = records.where((record) => record.references.isEmpty);
       try {
+        if (maxAge != null || unreferenced.isNotEmpty) {
+          await _prunePartials(unreferenced, referenced, maxAge);
+        }
         removed.addAll(await _files.prune());
       } on FileSystemException {
-        // Left for a later prune, as a refused file above is.
+        // Leave files or entries we cannot inspect for a later prune.
       }
       return removed;
     });
+  }
+
+  Future<void> _prunePartials(
+    Iterable<_EntryRecord> unreferenced,
+    Set<String> referenced,
+    Duration? maxAge,
+  ) async {
+    final partials = await _readPartialInventory();
+    if (maxAge != null) {
+      for (final key in partials.paths.keys) {
+        if (referenced.contains(key)) {
+          continue;
+        }
+        try {
+          await _files.removePartialDownload(key, maxAge: maxAge);
+        } on ModelCacheEntryInUseException {
+          // Leave it for a later prune.
+        } on FileSystemException {
+          // Leave it for a later prune.
+        }
+      }
+    }
+    if (!partials.complete) {
+      return;
+    }
+    final remaining = <String>{};
+    for (final candidate in partials.paths.entries) {
+      for (final path in candidate.value) {
+        if (await Directory(path).exists()) {
+          remaining.add(candidate.key);
+          break;
+        }
+      }
+    }
+    for (final record in unreferenced) {
+      if (!(record.cacheKeys?.any(remaining.contains) ?? false)) {
+        await _deleteEntryDirectory(record.id);
+      }
+    }
+  }
+
+  Future<_PartialInventory> _readPartialInventory({
+    bool includeStaleMetadata = false,
+  }) async {
+    final inventory = _PartialInventory();
+    final root = Directory(_files.defaultCacheDirectory);
+    await for (final directory in root.list(followLinks: false)) {
+      if (directory is! Directory ||
+          p.basename(directory.path) == '.locks' ||
+          _transientDirectory.hasMatch(p.basename(directory.path))) {
+        continue;
+      }
+      try {
+        final files = (await directory.list(followLinks: false).toList())
+            .whereType<File>();
+        final hasPart = files.any((file) => file.path.endsWith('.part'));
+        for (final file in files) {
+          final sidecar = file.path.endsWith('.part.json');
+          if (!sidecar &&
+              !((hasPart || includeStaleMetadata) &&
+                  p.basename(file.path) == 'metadata.json')) {
+            continue;
+          }
+          if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file) {
+            continue;
+          }
+          final Map<String, Object?>? json;
+          try {
+            final decoded = jsonDecode(await file.readAsString());
+            json = decoded is Map<String, Object?> ? decoded : null;
+          } on FormatException {
+            continue;
+          }
+          final key = json?['cache_key'];
+          if (key is String && _entryIdPattern.hasMatch(key)) {
+            if (sidecar || hasPart) {
+              (inventory.paths[key] ??= <String>{}).add(directory.path);
+            } else {
+              inventory.metadataOnlyKeys.add(key);
+            }
+          }
+        }
+      } on FileSystemException {
+        inventory.complete = false;
+      }
+    }
+    return inventory;
   }
 
   void _checkEnsureArguments(
@@ -411,12 +725,6 @@ final class ModelStore implements ModelDownloadManager {
       throw LlamaUnsupportedException(
         'ModelStore holds downloaded files only; load a local ModelSource.path '
         'file directly.',
-      );
-    }
-    if (sources.length > 1 && options.sha256 != null) {
-      throw LlamaUnsupportedException(
-        'ModelStore entry with a projector uses ${sources.length} files, so '
-        'ModelLoadOptions.sha256 cannot apply to them. Leave it unset.',
       );
     }
     if (options.bearerToken != null || options.headers.isNotEmpty) {
@@ -545,6 +853,7 @@ final class ModelStore implements ModelDownloadManager {
   Future<void> _collect(
     Set<String> candidates, {
     Set<String> orphans = const <String>{},
+    bool clearOrphans = false,
   }) async {
     final records = await _readEntries();
     final unreferenced = <String>{...orphans};
@@ -557,24 +866,63 @@ final class ModelStore implements ModelDownloadManager {
         await _deleteEntryDirectory(record.id);
       }
     }
-    if (records.any((record) => record.protectsUnknownFiles)) {
-      referenced.addAll(unreferenced);
-    }
-    final kept = <String>[];
-    for (final cacheKey in orphans.intersection(referenced)) {
-      final file = await _files.get(cacheKey);
-      if (file != null) {
-        kept.add(p.dirname(file.filePath));
+    (FileSystemException, StackTrace)? denied;
+    final requested = <String>{...orphans};
+    final protectsUnknownFiles = records.any(
+      (record) => record.protectsUnknownFiles,
+    );
+    if (clearOrphans) {
+      try {
+        requested.addAll((await _files.list()).map((entry) => entry.cacheKey));
+      } on FileSystemException catch (error, stackTrace) {
+        denied = (error, stackTrace);
       }
     }
-    (FileSystemException, StackTrace)? denied;
-    for (final cacheKey in unreferenced.difference(referenced)) {
+    _PartialInventory? partials;
+    if (clearOrphans ||
+        requested.any(referenced.contains) ||
+        (requested.isNotEmpty && protectsUnknownFiles)) {
       try {
-        await _files.remove(cacheKey);
-      } on ModelCacheEntryInUseException catch (error) {
-        kept.addAll(error.entryDirectories);
+        partials = await _readPartialInventory(
+          includeStaleMetadata: clearOrphans,
+        );
+        if (clearOrphans) {
+          requested.addAll(partials.paths.keys);
+          unreferenced.addAll(partials.metadataOnlyKeys);
+        }
       } on FileSystemException catch (error, stackTrace) {
         denied ??= (error, stackTrace);
+      }
+    }
+    unreferenced.addAll(requested);
+    if (protectsUnknownFiles) {
+      referenced.addAll(unreferenced);
+    }
+    final kept = <String>{};
+    for (final cacheKey in requested.intersection(referenced)) {
+      kept.addAll(partials?.paths[cacheKey] ?? const <String>{});
+      try {
+        final file = await _files.get(cacheKey);
+        if (file != null) {
+          kept.add(p.dirname(file.filePath));
+        }
+      } on FileSystemException catch (error, stackTrace) {
+        denied ??= (error, stackTrace);
+      }
+    }
+    final removals = <Future<void> Function(String)>[
+      _files.removePartialDownload,
+      _files.remove,
+    ];
+    for (final cacheKey in unreferenced.difference(referenced)) {
+      for (final remove in removals) {
+        try {
+          await remove(cacheKey);
+        } on ModelCacheEntryInUseException catch (error) {
+          kept.addAll(error.entryDirectories);
+        } on FileSystemException catch (error, stackTrace) {
+          denied ??= (error, stackTrace);
+        }
       }
     }
     if (denied != null) {
@@ -583,10 +931,9 @@ final class ModelStore implements ModelDownloadManager {
     if (kept.isNotEmpty) {
       throw ModelCacheEntryInUseException(
         '${kept.length} model store '
-        '${kept.length == 1 ? 'file is' : 'files are'} referenced by another '
-        'app or downloading elsewhere and '
-        '${kept.length == 1 ? 'was' : 'were'} not removed.',
-        entryDirectories: kept,
+        '${kept.length == 1 ? 'file was' : 'files were'} not removed because '
+        'of an app reference, active use, or an unavailable cache lock.',
+        entryDirectories: kept.toList(),
       );
     }
   }
@@ -728,6 +1075,12 @@ final class ModelStore implements ModelDownloadManager {
       (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
   }
+}
+
+final class _PartialInventory {
+  final paths = <String, Set<String>>{};
+  final metadataOnlyKeys = <String>{};
+  bool complete = true;
 }
 
 /// This isolate's `ensure` calls in flight for one reference file.

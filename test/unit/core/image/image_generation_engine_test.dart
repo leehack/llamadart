@@ -488,6 +488,91 @@ void main() {
       }
     }
 
+    for (final (path, family) in [(_sd15, 'SD 1.x'), (_model, 'SD 2.x')]) {
+      for (final device in [ComputeDevice.cpu, ComputeDevice.auto]) {
+        test('Linux x64 admits $family on CPU with ${device.name}', () async {
+          driver
+            ..operatingSystem = 'linux'
+            ..isLinuxX64 = true
+            ..status = _available(
+              device == ComputeDevice.auto
+                  ? 'CPU\tHost\n'
+                  : 'Vulkan0\tL4\nCPU\tHost\n',
+              commit: family == 'SD 1.x'
+                  ? 'da52b0f'
+                  : 'da52b0f2ccd6310d0466acc3add1402bdde4d3ed',
+            );
+          driver.session.modelVersion = family;
+          final engine = await load(
+            ImageGenerationModel(_local(path)),
+            params: ImageModelParams(device: device),
+          );
+          final capabilities = await engine.capabilities;
+          expect(capabilities.backendName, 'CPU');
+          expect(capabilities.supportsImageEditing, isTrue);
+          await engine.generateImage(edit());
+          expect(driver.session.requests.single.strength, 0.5);
+        });
+      }
+    }
+
+    for (final (os, isX64, backend, commit, family) in [
+      ('linux', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('windows', false, 'CPU', 'da52b0f', 'SD 1.x'),
+      ('linux', true, 'Vulkan0', 'da52b0f', 'SD 2.x'),
+      ('linux', true, 'MTL0', 'da52b0f', 'SD 1.x'),
+      ('linux', true, 'CUDA0', 'da52b0f', 'SD 1.x'),
+      ('linux', true, 'CPU', 'be48649', 'SD 1.x'),
+      ('linux', true, 'CPU', 'unknown', 'SD 2.x'),
+      ('linux', true, 'CPU', 'da52b0f', 'SDXL'),
+      ('linux', true, 'CPU', 'da52b0f', 'SD 1.x Inpaint'),
+    ]) {
+      test('editing refuses $os x64=$isX64 $backend $commit $family', () async {
+        driver
+          ..operatingSystem = os
+          ..isLinuxX64 = isX64
+          ..status = _available('$backend\tDevice\n', commit: commit);
+        driver.session.modelVersion = family;
+        final engine = await load(
+          ImageGenerationModel(_local(_model)),
+          params: ImageModelParams(
+            device: backend == 'CPU' ? ComputeDevice.cpu : ComputeDevice.gpu,
+          ),
+        );
+        expect((await engine.capabilities).supportsImageEditing, isFalse);
+        await expectLater(
+          engine.generate(edit()),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(driver.session.requests, isEmpty);
+      });
+    }
+
+    test(
+      'Linux x64 automatic Vulkan stays selected and refuses editing',
+      () async {
+        driver
+          ..operatingSystem = 'linux'
+          ..isLinuxX64 = true
+          ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
+        final engine = await load(ImageGenerationModel(_local(_model)));
+        final capabilities = await engine.capabilities;
+        expect(capabilities.backendName, 'Vulkan0');
+        expect(capabilities.supportsImageEditing, isFalse);
+        await expectLater(
+          engine.generate(edit()),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('ComputeDevice.cpu'),
+            ),
+          ),
+        );
+        expect(driver.session.requests, isEmpty);
+      },
+    );
+
     test(
       'owned editing inputs survive resolution and ordinary requests reset',
       () async {
@@ -550,6 +635,7 @@ void main() {
       'runtime',
       'taesd',
       'embedded tiny',
+      'missing full VAE proof',
       'external vae',
       'vulkan',
       'SDXL',
@@ -582,6 +668,16 @@ void main() {
               ('cond_stage_model.model.token_embedding.weight', [1024, 49408]),
               ('first_stage_model.decoder.conv_in.weight', [3, 3, 4, 512]),
               ('first_stage_model.decoder.layers.0.weight', [3, 3, 4, 64]),
+            ],
+          );
+        }
+        if (kind == 'missing full VAE proof') {
+          driver.headers[_model] = ggufHeader(
+            tensors: [
+              ('model.diffusion_model.input_blocks.0.0.weight', [3, 3, 4, 320]),
+              ('model.diffusion_model.out.2.weight', [3, 3, 320, 4]),
+              ('cond_stage_model.model.token_embedding.weight', [1024, 49408]),
+              ('first_stage_model.encoder.conv_in.weight', [3, 3, 3, 128]),
             ],
           );
         }
@@ -2605,9 +2701,12 @@ void main() {
 
       final first = ImageGenerationEngine.checkRuntime();
       final second = ImageGenerationEngine.checkRuntime();
+      final failedChecks = Future.wait([
+        expectLater(first, throwsA(same(driver.probeError))),
+        expectLater(second, throwsA(same(driver.probeError))),
+      ]);
       gate.complete();
-      await expectLater(first, throwsA(same(driver.probeError)));
-      await expectLater(second, throwsA(same(driver.probeError)));
+      await failedChecks;
       expect(driver.backgroundProbes, 1);
 
       driver
@@ -5657,29 +5756,36 @@ void main() {
       final first = await load(_sdxs());
       final second = await load(_sdxs());
       final gate = driver.session.gate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
 
-      final running = first.generate(const ImageGenerationRequest(prompt: 'a'));
+      final running = await first.generate(
+        const ImageGenerationRequest(prompt: 'a'),
+      );
 
-      for (final start in [
-        first.generate(const ImageGenerationRequest(prompt: 'b')),
-        second.generate(const ImageGenerationRequest(prompt: 'c')),
-      ]) {
-        await expectLater(
-          start,
-          throwsA(
-            isA<LlamaStateException>().having(
-              (error) => error.message,
-              'message',
-              contains('process-wide callback'),
-            ),
-          ),
-        );
-      }
+      final busy = throwsA(
+        isA<LlamaStateException>().having(
+          (error) => error.message,
+          'message',
+          contains('process-wide callback'),
+        ),
+      );
+      await Future.wait([
+        expectLater(
+          first.generate(const ImageGenerationRequest(prompt: 'b')),
+          busy,
+        ),
+        expectLater(
+          second.generate(const ImageGenerationRequest(prompt: 'c')),
+          busy,
+        ),
+      ]);
       await expectLater(load(_sdxs()), throwsA(isA<LlamaStateException>()));
 
       gate.complete();
       expect(
-        (await (await running).done).state,
+        (await running.done).state,
         ImageGenerationCompletionState.completed,
       );
       driver.session.gate = null;

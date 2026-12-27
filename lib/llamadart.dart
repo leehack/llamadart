@@ -47,7 +47,14 @@ export 'src/core/diagnostics/runtime_setup_report.dart'
         LlamaRuntimeSetupRuntime,
         collectLlamaRuntimeSetupReport;
 export 'src/core/diagnostics/web_setup_report.dart'
-    show LlamaWebSetupReport, LlamaWebAdapterLimits, collectLlamaWebSetupReport;
+    show
+        LlamaWebSetupReport,
+        LlamaWebAdapterLimits,
+        LlamaWebStorageReport,
+        LlamaWebRuntimeReport,
+        LlamaWebDiagnosticIssue,
+        LlamaWebDiagnosticSeverity,
+        collectLlamaWebSetupReport;
 
 // Engine & Chat
 export 'src/core/engine/engine.dart'

@@ -83,7 +83,8 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   final bool supportsLocalDiffusersDirectories;
 
   /// Whether the loaded model and runtime support [ImageEditingRequest] with
-  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal.
+  /// an SD 1.x or SD 2.x full-VAE checkpoint on macOS CPU or Metal or on
+  /// Linux x64 CPU.
   /// False before load and for unqualified model, decoder, host or device
   /// recipes; ordinary text-to-image support is independent.
   final bool supportsImageEditing;
@@ -1020,9 +1021,12 @@ class ImageGenerationEngine
         autoFit: placement.autoFit,
         controlNetRecipeVerified: controlNetRecipeVerified,
         imageEditingRecipeVerified:
-            driver.operatingSystem == 'macos' &&
-            (backendName == 'CPU' || _isMetal(backendName)) &&
-            _isQualifiedRuntime(runtime) &&
+            ((platform == 'macos' &&
+                    (backendName == 'CPU' || _isMetal(backendName)) &&
+                    _isQualifiedRuntime(runtime)) ||
+                (driver.isLinuxX64 &&
+                    backendName == 'CPU' &&
+                    _isV2RuntimeSource(runtime))) &&
             assignment.vaeTilingDecoderVerified &&
             !assignment.decodesWithTinyAutoencoder &&
             assignment.roles.length == 1 &&
@@ -1441,7 +1445,8 @@ class ImageGenerationEngine
         'Image editing is unavailable for ${_session.modelVersion} on '
         '$_host with $_backendName. Use the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime with an SD 1.x or SD 2.x '
-        'checkpoint with embedded full VAE on macOS CPU or Metal.',
+        'checkpoint with embedded full VAE on macOS CPU or Metal or on '
+        'Linux x64 CPU (ComputeDevice.cpu).',
       );
     }
     if (resolved.vaeTiling != null &&

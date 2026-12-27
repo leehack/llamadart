@@ -7,8 +7,15 @@ import 'package:test/test.dart';
 
 void main() {
   test('open reports that browsers have no shared model store', () async {
+    final model = LlamaModel(
+      ModelSource.parse('hf://owner/repo/model.gguf'),
+      projector: ModelSource.parse('hf://owner/repo/mmproj.gguf'),
+    );
     await expectLater(
-      ModelStore.open(directory: '/models', appId: 'app'),
+      ModelStore.open(
+        directory: '/models',
+        appId: 'app',
+      ).then((store) => store.ensure(model, projectorSha256: 'a' * 64)),
       throwsA(isA<LlamaUnsupportedException>()),
     );
   });

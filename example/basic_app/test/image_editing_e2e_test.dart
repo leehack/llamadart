@@ -108,6 +108,15 @@ void main() {
       env['LLAMADART_IMAGE_EDITING_MODEL'] ?? env['LLAMADART_SD_TURBO_MODEL'];
   final cli = env['LLAMADART_IMAGE_EDITING_CLI'];
   final output = env['LLAMADART_IMAGE_OUTPUT_DIR'];
+  final linux = Abi.current() == Abi.linuxX64;
+  final devices = switch (env['LLAMADART_IMAGE_EDITING_BACKEND']) {
+    'cpu' => [ComputeDevice.cpu],
+    'metal' when !linux => [ComputeDevice.gpu],
+    null || 'auto' => [ComputeDevice.cpu, if (!linux) ComputeDevice.gpu],
+    final backend => throw ArgumentError(
+      'Unsupported editing test backend: $backend',
+    ),
+  };
   late String modelHash;
   late (String, String, int, double) recipe;
   late String runtimeCommit;
@@ -135,7 +144,7 @@ void main() {
     }
   });
 
-  for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
+  for (final device in devices) {
     final metal = device == ComputeDevice.gpu;
     for (final options in [
       _Load.defaults,
@@ -189,6 +198,9 @@ void main() {
               ? null
               : Directory('$output/$name/${device.name}/${options.name}');
           destination?.createSync(recursive: true);
+          if (destination != null) {
+            File(inputPath).copySync('${destination.path}/input.png');
+          }
 
           ImageGenerationRequest request(_Edit edit, {int? stepCount}) {
             if (edit == _Edit.plain) {
@@ -299,6 +311,11 @@ void main() {
               (size, size, 3),
             );
             expect(generated.pixels.toSet().length, greaterThan(64));
+            if (destination != null) {
+              File(
+                '${destination.path}/${edit.name}.png',
+              ).writeAsBytesSync(generated.toPng());
+            }
             if (metal) {
               final replay = (await engine.generateImage(
                 editRequest,
@@ -344,8 +361,9 @@ void main() {
                 );
               }
               final cliWatch = Stopwatch()..start();
+              final rssPath = '${scratch.path}/cli-rss';
               final reference = await Process.run('/usr/bin/time', [
-                '-l',
+                if (linux) ...['-f', '%M', '-o', rssPath] else '-l',
                 cli,
                 '-m',
                 model!,
@@ -400,16 +418,19 @@ void main() {
                 order: image.ChannelOrder.rgb,
               );
               final (mae, maxDiff) = _difference(generated, referencePixels);
-              final rss = RegExp(
-                r'(\d+)\s+maximum resident set size',
-              ).firstMatch(reference.stderr.toString());
-              expect(rss, isNotNull);
+              final rss = linux
+                  ? 1024 * int.parse(File(rssPath).readAsStringSync().trim())
+                  : int.parse(
+                      RegExp(
+                        r'(\d+)\s+maximum resident set size',
+                      ).firstMatch(reference.stderr.toString())!.group(1)!,
+                    );
               record.addAll({
                 'referenceSha256': sha256.convert(referencePixels).toString(),
                 'mae': mae,
                 'maxDiff': maxDiff,
                 'cliWallTimeMs': cliWatch.elapsedMilliseconds,
-                'cliPeakRssBytes': int.parse(rss!.group(1)!),
+                'cliPeakRssBytes': rss,
               });
               print(
                 'EDITING_PARITY ${jsonEncode({'model': name, 'backend': backend, 'options': options.name, ...record})}',
@@ -426,11 +447,6 @@ void main() {
               );
             }
             records.add(record);
-            if (destination != null) {
-              File(
-                '${destination.path}/${edit.name}.png',
-              ).writeAsBytesSync(generated.toPng());
-            }
           }
 
           final metrics = <String, Object?>{
@@ -453,6 +469,10 @@ void main() {
             final (strengthMae, _) = _difference(
               images[_Edit.unmasked]!,
               images[_Edit.fullStrength]!.pixels,
+            );
+            print(
+              'EDITING_MASK $name $backend ${options.name} '
+              'editMae=$editMae preserveMae=$preserveMae strengthMae=$strengthMae',
             );
             expect(images[_Edit.white]!.pixels, images[_Edit.unmasked]!.pixels);
             expect(
@@ -484,6 +504,14 @@ void main() {
               'cancellationSteps': steps,
               'partialEditSamplingSteps': partialSteps,
             });
+            if (linux) {
+              metrics['activeExitMs'] = await _checkActiveExit(
+                model!,
+                device,
+                backend,
+                size,
+              );
+            }
           }
           print('EDITING_METRICS ${jsonEncode(metrics)}');
           if (destination != null) {
@@ -492,15 +520,57 @@ void main() {
             );
           }
         },
-        timeout: const Timeout(Duration(minutes: 20)),
-        skip: Abi.current() != Abi.macosArm64
-            ? 'Measured recipe uses macOS arm64'
+        timeout: Timeout(Duration(minutes: linux ? 90 : 20)),
+        skip: !linux && Abi.current() != Abi.macosArm64
+            ? 'Measured recipe uses macOS arm64 or Linux x64'
             : model == null
             ? 'Set LLAMADART_IMAGE_EDITING_MODEL'
             : false,
       );
     }
   }
+}
+
+Future<int> _checkActiveExit(
+  String model,
+  ComputeDevice device,
+  String backend,
+  int size,
+) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    'test/fixtures/image_editing_exit_probe.dart',
+    model,
+    device.name,
+    '$size',
+  ]);
+  final marker = 'EDITING_EXIT_REACHED $backend';
+  final active = Stopwatch();
+  final stdout = child.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .map((line) {
+        if (line == marker) active.start();
+        return line;
+      })
+      .toList();
+  final stderr = child.stderr.transform(utf8.decoder).join();
+  final int code;
+  try {
+    code = await child.exitCode.timeout(const Duration(minutes: 8));
+  } on TimeoutException {
+    child.kill(ProcessSignal.sigkill);
+    fail('Edit process did not exit: ${await stderr}');
+  }
+  active.stop();
+  final lines = await stdout;
+  final errors = await stderr;
+  print('EDITING_EXIT $backend code=$code ms=${active.elapsedMilliseconds}');
+  expect(lines, contains(marker), reason: errors);
+  expect(code, 0, reason: errors);
+  expect(errors, isNot(contains('GGML_ASSERT')));
+  expect(active.elapsed, lessThan(const Duration(seconds: 15)));
+  return active.elapsedMilliseconds;
 }
 
 Future<(int, int, int)> _checkLifecycle(

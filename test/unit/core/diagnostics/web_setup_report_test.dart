@@ -20,6 +20,7 @@ void main() {
     },
     Map<String, Object?> overrides = const {},
     Map<String, Object?> limits = const {},
+    LlamaWebStorageReport storage = const LlamaWebStorageReport(),
   }) => buildWebSetupReport(
     secureContext: secure,
     crossOriginIsolated: isolated,
@@ -33,81 +34,199 @@ void main() {
     capabilities: capabilities,
     overrides: overrides,
     limits: limits,
+    storage: storage,
   );
 
-  test('schema 1 fixes key order and nullable limits', () {
-    final output = report().toJson();
-    const keys = {
-      'context': [
-        'secure_context',
-        'cross_origin_isolated',
-        'shared_wasm_memory',
-      ],
-      'webgpu': ['api', 'adapter', 'shader_f16', 'limits'],
-      'bridge': [
-        'expected_release_tag',
-        'loaded_version',
-        'global',
-        'load_error',
-        'capabilities',
-      ],
-      'overrides': [
-        '__llamadartBridgeCoreModuleUrl',
-        '__llamadartBridgeCoreModuleUrlMem64',
-        '__llamadartBridgeCoreModuleUrlSt',
-        '__llamadartBridgeCoreModuleUrlMem64St',
-        '__llamadartBridgeWasmUrl',
-        '__llamadartBridgeWasmUrlMem64',
-        '__llamadartBridgeWasmUrlSt',
-        '__llamadartBridgeWasmUrlMem64St',
-        '__llamadartBridgeWorkerUrl',
-        '__llamadartBridgeAllowSingleThreadCore',
-      ],
-      'fallback_posture': [
-        'expected_compute',
-        'expected_threading',
-        'expected_memory_mode',
-      ],
-      'observations': [
-        'core_preflight',
-        'vendored_assets',
-        'litert_lm_web',
-        'model_capabilities',
-        'inference',
-      ],
-    };
-    expect(output.keys, [
-      'schema_version',
-      'scope',
-      ...keys.keys,
-      'remediation',
-    ]);
-    expect(output['schema_version'], 1);
-    expect(output['scope'], 'web_browser_setup');
-    for (final entry in keys.entries) {
-      expect((output[entry.key] as Map).keys, entry.value);
-    }
-    final webGpu = output['webgpu'] as Map;
-    expect((webGpu['limits'] as Map).entries.map((e) => (e.key, e.value)), [
-      ('max_buffer_size', null),
-      ('max_storage_buffer_binding_size', null),
-      ('max_compute_workgroup_storage_size', null),
-      ('max_compute_invocations_per_workgroup', null),
-    ]);
-    final bridge = output['bridge'] as Map;
-    expect(bridge['expected_release_tag'], expectedWebBridgeAssetsTag);
-    expect(bridge['loaded_version'], 'unknown');
-    expect((bridge['capabilities'] as Map).keys, [
-      'supports_core_preflight',
-      'supports_js_backed_model_staging',
-      'supports_model_cache_query',
-      'supports_completion_usage',
-      'supports_safari_adaptive_gpu',
-      'supports_caller_model_source',
-    ]);
-    expect((output['observations'] as Map).values, everyElement('not_checked'));
-    expect((output['remediation'] as List).single.keys, ['code', 'hint']);
+  test('only observed adapter limits and bridge versions produce hints', () {
+    const threshold = 256 * 1024 * 1024;
+    final missing = report(limits: {'maxBufferSize': threshold});
+    expect(
+      missing.toJson()['webgpu'],
+      containsPair('limits_status', 'unknown'),
+    );
+    expect(missing.toText(), isNot(contains('BRIDGE_VERSION_MISMATCH')));
+    expect(
+      report(bridgeVersion: expectedWebBridgeAssetsTag).toText(),
+      isNot(contains('BRIDGE_VERSION_MISMATCH')),
+    );
+
+    LlamaWebSetupReport withLimit(int binding) => report(
+      bridgeVersion: 'v0.1.96',
+      limits: {
+        'maxBufferSize': threshold,
+        'maxStorageBufferBindingSize': binding,
+      },
+    );
+
+    final low = withLimit(threshold - 1);
+    expect(low.toJson()['webgpu'], containsPair('limits_status', 'low'));
+    expect(low.toText(), contains('WEBGPU_LIMITS_LOW:'));
+    expect(low.toText(), contains('BRIDGE_VERSION_MISMATCH:'));
+    expect(
+      withLimit(threshold).toJson()['webgpu'],
+      containsPair('limits_status', 'ok'),
+    );
   });
+
+  test('a small maxBufferSize alone marks adapter limits low', () {
+    const threshold = 256 * 1024 * 1024;
+    final smallBuffer = report(
+      limits: {
+        'maxBufferSize': threshold - 1,
+        'maxStorageBufferBindingSize': threshold,
+      },
+    );
+    expect(smallBuffer.adapterLimitsStatus, 'low');
+    expect(smallBuffer.toText(), contains('WEBGPU_LIMITS_LOW:'));
+  });
+
+  test('text includes all four storage observations', () {
+    final result = report(
+      storage: const LlamaWebStorageReport(
+        cacheStorage: 'present',
+        opfs: 'available',
+        persistence: 'best_effort',
+        quotaHeadroom: 'moderate',
+      ),
+    );
+    expect(
+      result.toText().split('\n'),
+      contains(
+        'Storage: cacheStorage=present; opfs=available; '
+        'persistence=best_effort; quotaHeadroom=moderate',
+      ),
+    );
+  });
+
+  test('missing single-thread assets is conditional on the engine route', () {
+    const oldOverrides = {'__llamadartBridgeCoreModuleUrl': true};
+    for (final (isolated, shared, overrides, expected) in [
+      (false, false, oldOverrides, true),
+      (true, false, oldOverrides, false),
+      (false, true, oldOverrides, false),
+      (
+        false,
+        false,
+        {...oldOverrides, '__llamadartBridgeCoreModuleUrlSt': true},
+        false,
+      ),
+      (
+        false,
+        false,
+        {...oldOverrides, webSetupSingleThreadPolicy: false},
+        false,
+      ),
+    ]) {
+      expect(
+        report(
+          isolated: isolated,
+          shared: shared,
+          overrides: overrides,
+        ).toText().contains('SINGLE_THREAD_ASSETS_MISSING:'),
+        expected,
+      );
+    }
+  });
+
+  test(
+    'schema 1 preserves key order and nullable limits with additive probes',
+    () {
+      final output = report().toJson();
+      const keys = {
+        'context': [
+          'secure_context',
+          'cross_origin_isolated',
+          'shared_wasm_memory',
+          'wasm_compile',
+          'wasm_memory64',
+          'worker_api',
+          'blob_module_worker',
+        ],
+        'webgpu': [
+          'api',
+          'adapter',
+          'shader_f16',
+          'limits',
+          'fallback_adapter',
+          'limits_status',
+        ],
+        'storage': ['cache_storage', 'opfs', 'persistence', 'quota_headroom'],
+        'bridge': [
+          'expected_release_tag',
+          'loaded_version',
+          'global',
+          'load_error',
+          'capabilities',
+        ],
+        'overrides': [
+          '__llamadartBridgeCoreModuleUrl',
+          '__llamadartBridgeCoreModuleUrlMem64',
+          '__llamadartBridgeCoreModuleUrlSt',
+          '__llamadartBridgeCoreModuleUrlMem64St',
+          '__llamadartBridgeWasmUrl',
+          '__llamadartBridgeWasmUrlMem64',
+          '__llamadartBridgeWasmUrlSt',
+          '__llamadartBridgeWasmUrlMem64St',
+          '__llamadartBridgeWorkerUrl',
+          '__llamadartBridgeAllowSingleThreadCore',
+        ],
+        'fallback_posture': [
+          'expected_compute',
+          'expected_threading',
+          'expected_memory_mode',
+        ],
+        'observations': [
+          'core_preflight',
+          'vendored_assets',
+          'litert_lm_web',
+          'litert_lm_web_assets',
+          'image_bridge',
+          'model_capabilities',
+          'inference',
+        ],
+      };
+      expect(output.keys, [
+        'schema_version',
+        'scope',
+        ...keys.keys,
+        'remediation',
+        'runtimes',
+      ]);
+      expect(output['schema_version'], 1);
+      expect(output['scope'], 'web_browser_setup');
+      for (final entry in keys.entries) {
+        expect((output[entry.key] as Map).keys, entry.value);
+      }
+      final webGpu = output['webgpu'] as Map;
+      expect((webGpu['limits'] as Map).entries.map((e) => (e.key, e.value)), [
+        ('max_buffer_size', null),
+        ('max_storage_buffer_binding_size', null),
+        ('max_compute_workgroup_storage_size', null),
+        ('max_compute_invocations_per_workgroup', null),
+      ]);
+      final bridge = output['bridge'] as Map;
+      expect(bridge['expected_release_tag'], expectedWebBridgeAssetsTag);
+      expect(bridge['loaded_version'], 'unknown');
+      expect((bridge['capabilities'] as Map).keys, [
+        'supports_core_preflight',
+        'supports_js_backed_model_staging',
+        'supports_model_cache_query',
+        'supports_completion_usage',
+        'supports_safari_adaptive_gpu',
+        'supports_caller_model_source',
+      ]);
+      expect(output['observations'], {
+        'core_preflight': 'not_checked',
+        'vendored_assets': 'not_checked',
+        'litert_lm_web': 'not_checked',
+        'litert_lm_web_assets': 'static_only',
+        'image_bridge': 'static_only',
+        'model_capabilities': 'not_checked',
+        'inference': 'not_checked',
+      });
+      expect((output['remediation'] as List).single.keys, ['code', 'hint']);
+    },
+  );
 
   test('loaded bridge version stays separate from the expected tag', () {
     for (final (version, loaded) in [

@@ -7,18 +7,20 @@ the inputs and keeps them alive through cancellation. The output matches the
 input dimensions, which must be multiples of 64 from 64 through 2048.
 
 The recipe is a single SD 1.x or SD 2.x checkpoint with an embedded full VAE
-on macOS CPU or Metal. It accepts the default model parameters. The measured
-checkpoints are SD 1.5 and SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image,
-inpaint/Pix2Pix checkpoints, tiny decoders, split components, other operating
-systems and Web are outside the recipe. The macOS x64 runtime and resolutions
-other than the measured square inputs were unmeasured.
+on macOS CPU or Metal and Linux x64 CPU. Select `ComputeDevice.cpu` when a
+Linux runtime reports Vulkan. The measured checkpoints are SD 1.5 and
+SD-Turbo. SDXL, SD 3.x, FLUX, Z-Image, Qwen-Image, inpaint/Pix2Pix checkpoints,
+tiny decoders, split components, Vulkan, Linux arm64, other operating systems
+and Web are outside the recipe. The macOS x64 runtime and resolutions other
+than the measured square inputs were unmeasured.
 
 ## Reproduce
 
-Prepare the workspace with the pinned SDK. Use the `sd-cli` build in
-[Image sampler and scheduler qualification](image_sampling_selectors.md)
-from stable-diffusion-native `v0.5.0-1`, upstream
-`da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
+Prepare the workspace with the pinned SDK. Build `sd-cli` from upstream
+`da52b0f2ccd6310d0466acc3add1402bdde4d3ed` and link it to the published
+library that Dart loads. The historical macOS run used stable-diffusion-native
+`v0.5.0-1` and the
+[image sampler and scheduler reference build](image_sampling_selectors.md).
 
 | Checkpoint | SHA-256 |
 | --- | --- |
@@ -34,9 +36,9 @@ dart run tool/testing/run_local_e2e.dart --scenario image-editing \
 ```
 
 The scenario uses deterministic checker/gradient RGB, 256 square on CPU and
-512 square on Metal, seed 42, four threads and Euler/discrete. SD-Turbo uses
-four steps and CFG 1, and SD 1.5 uses eight steps and CFG 7. It checks
-default attention/convolution settings and explicit-off settings. The Metal
+512 square on Metal, seed 42, four threads and Euler/discrete.
+SD-Turbo uses four steps and CFG 1, and SD 1.5 uses eight steps and CFG 7.
+It checks default attention/convolution settings and explicit-off settings. The Metal
 diagnostics exercise direct VAE convolution on both checkpoints, CPU
 placement for the VAE or text encoder on SD-Turbo, and samplers/schedulers
 beyond Euler/discrete. Diagnostic rows use the half mask.
@@ -53,6 +55,15 @@ set by `LLAMADART_IMAGE_OUTPUT_DIR`. JSON records input and runtime identities,
 output RGB hashes, parity differences, wall times and peak RSS. Dart RSS is
 sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
+
+On Linux x64 the scenario selects CPU. Use the published v0.5.0-4 Linux x64
+Vulkan archive with the Vulkan loader installed. Verify the CLI library with
+`ldd` and compare the library's SHA-256 with the digest in the test's JSON.
+For a CPU-only build, set `llamadart_stable_diffusion_backends: [cpu]` under
+`hooks.user_defines.llamadart` in the example app and use the matching CPU
+archive for the CLI. The Linux default rows also call C `exit()` while a
+masked edit is sampling and require exit code 0 within 15 seconds, without
+a ggml assertion.
 
 ## macOS arm64 results
 
@@ -91,3 +102,49 @@ same strength cancelled at step 1 of 11, and reuse and reload matched.
 With 10 steps requested, the pinned CLI reported 2, 4, 7 and 9 sampling steps
 at strengths 0.1, 0.3, 0.7 and 0.9. Beta reported 97 steps for 139 at
 strength 0.7 and 70 steps for 140 at strength 0.5.
+
+With the v0.5.0-4 runtime, the same macOS fixture repeated all 54 exact RGB
+pairs and the four default mask measurements to the precision shown above.
+Dart rewrote the install name and ad hoc signature of its copy of the
+published dylib. All 24 file-backed Mach-O sections had identical SHA-256
+digests in Dart's copy and the CLI's copy.
+
+## Linux x64 CPU results
+
+Measured on an 8-vCPU Google Compute Engine `g2-standard-8` with an Intel
+Xeon at 2.20 GHz, Ubuntu 24.04 and Dart 3.13.1. The v0.5.0-4 default Vulkan
+archive's shared library SHA-256 was
+`fd1378659cd7fc057723c08fc7a3ee67e863ccf7c00042a540a02b6350fc1471`.
+The CPU-only archive's shared library SHA-256 was
+`a5eb3adc89e1c4c54cdc31e0913f2f69478a51d81a391fd47affe3dd9f4c2b33`.
+[Published runtime archives](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-4)
+
+| Checkpoint | Archive | Exact RGB pairs | Default mask MAE, edit / preserve | Active C exit |
+| --- | --- | --- | --- | --- |
+| SD-Turbo | Vulkan, CPU selected | 12 | 41.33 / 12.83 | Code 0 in 196 ms |
+| SD 1.5 | Vulkan, CPU selected | 12 | 35.35 / 3.79 | Code 0 in 243 ms |
+| SD-Turbo | CPU only | 12 | 41.33 / 12.83 | Code 0 in 161 ms |
+
+The full-VAE partial-strength edit reported three sampling steps for
+SD-Turbo and five for SD 1.5. The 20-step cancellation control stopped at
+step 1 of 11 on both checkpoints. Text-to-image reset, edit reuse and edit
+after reload matched their earlier RGB output byte for byte. All 12
+SD-Turbo RGB outputs also matched between the two archives.
+
+## Linux x64 Vulkan refusal
+
+A candidate gate admitted the same two checkpoints on an NVIDIA L4 using
+driver 580.196.07 and the v0.5.0-4 Vulkan archive. The headless host used the
+NVIDIA EGL ICD. Dart and `sd-cli` loaded the same published shared library.
+[NVIDIA headless ICD instructions](https://download.nvidia.com/XFree86/Linux-x86_64/580.196.07/README/installedcomponents.html)
+
+| Checkpoint | Size | Exact RGB pairs | Mask MAE, edit / preserve | Active C exit |
+| --- | --- | --- | --- | --- |
+| SD-Turbo | 512×512 | 15 | 21.45 / 1.14 | Code −6 after 1,376 ms |
+| SD 1.5 | 512×512 | 13 | 9.12 / 0.83 | Code −6 after 1,433 ms |
+
+Both processes reported a segmentation fault in the image worker after C
+`exit()` was called during masked sampling. The image editing gate therefore
+raises `LlamaUnsupportedException` when the Linux engine selects Vulkan,
+including automatic device selection. The final gate refused an
+SD-Turbo editing request on the same L4 before starting a task.

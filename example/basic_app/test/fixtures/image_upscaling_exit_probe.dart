@@ -7,22 +7,37 @@ import 'image_upscaling_input.dart';
 
 Future<void> main(List<String> args) async {
   final [model, backend] = args;
+  final linux = Platform.isLinux;
   final engine = await ImageUpscalerEngine.load(
     ImageUpscalerModel(ModelSource.path(model)),
     params: ImageUpscalerParams(
-      threads: 2,
-      tileSize: 64,
+      threads: linux ? 1 : 2,
+      tileSize: linux ? null : 64,
       device: backend == 'cpu' ? ComputeDevice.cpu : ComputeDevice.gpu,
     ),
   );
-  final task = engine.startUpscale(
-    ImageUpscaleRequest(image: upscaleInput(640, 480)),
-  );
+  final capabilities = await engine.capabilities;
+  final limit = capabilities.maxTileSize!;
+  final pixels = linux
+      ? upscaleInput(limit + 1, limit)
+      : upscaleInput(640, 480);
+  final task = engine.startUpscale(ImageUpscaleRequest(image: pixels));
   await task.events.firstWhere(
-    (event) => event is ImageUpscaleProgressEvent && event.completedTiles == 0,
+    (event) =>
+        event is ImageUpscaleProgressEvent &&
+        event.completedTiles == (linux ? 1 : 0),
   );
+  if (linux) {
+    // The first full tile is done. Let the worker enter the second tile.
+    final finished = await Future.any([
+      task.done.then((_) => true),
+      Future<bool>.delayed(const Duration(milliseconds: 200), () => false),
+    ]);
+    if (finished) throw StateError('The second tile finished before exit.');
+  }
   stdout.writeln(
-    'UPSCALE_EXIT_REACHED ${(await engine.capabilities).backendName}',
+    'UPSCALE_EXIT_REACHED ${capabilities.backendName} '
+    'tile=${linux ? limit : 64} threads=${linux ? 1 : 2}',
   );
   await stdout.flush();
   // dart:io's exit bypasses the C++ static destructors under test.

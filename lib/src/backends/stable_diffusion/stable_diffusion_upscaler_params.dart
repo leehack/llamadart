@@ -19,7 +19,7 @@ void applyStableDiffusionUpscalerParams(
   options.setString('model_path', path);
   options.setString('backend', backend);
   if (params.threads != 0) options.setInt('n_threads', params.threads);
-  options.setInt('tile_size', params.tileSize);
+  options.setInt('tile_size', params.tileSize!);
   options.setBool('conv_direct', params.directConvolution);
 }
 

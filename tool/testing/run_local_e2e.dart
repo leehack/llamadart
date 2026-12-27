@@ -2147,7 +2147,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-editing',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and Metal, with optional sd-cli parity.',
+          'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and Metal or Linux x64 CPU.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2165,6 +2165,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_IMAGE_EDITING_MODEL': context.modelPath!,
+            'LLAMADART_IMAGE_EDITING_BACKEND': context.backend,
             'LLAMADART_IMAGE_EDITING_CLI':
                 ?context.environment['LLAMADART_IMAGE_EDITING_CLI'],
             'LLAMADART_IMAGE_OUTPUT_DIR':
@@ -2172,7 +2173,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-editing',
           },
           inheritStdio: true,
-          description: 'Bounded image-editing CPU and Metal qualification',
+          description:
+              'Bounded image-editing qualification with optional sd-cli parity',
         ),
       ],
     ),
@@ -2180,7 +2182,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-upscaling',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify macOS arm64 ESRGAN upscaling on CPU and Metal against sd-cli.',
+          'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
+          'Metal or Linux x64 CPU.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2201,6 +2204,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'LLAMADART_UPSCALE_BACKEND': context.backend,
             'LLAMADART_UPSCALE_CLI':
                 ?context.environment['LLAMADART_UPSCALE_CLI'],
+            'LLAMADART_UPSCALE_LARGE_MODEL':
+                ?context.environment['LLAMADART_UPSCALE_LARGE_MODEL'],
             'LLAMADART_UPSCALE_MOSR':
                 ?context.environment['LLAMADART_UPSCALE_MOSR'],
             'LLAMADART_UPSCALE_TRUNCATED':
@@ -2212,7 +2217,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-upscaling',
           },
           inheritStdio: true,
-          description: 'ESRGAN CPU and Metal parity, cancellation and exit',
+          description: 'ESRGAN parity, cancellation and exit',
         ),
       ],
     ),
@@ -5607,12 +5612,20 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path <checkpoint> is required for image-custom-sigmas.\n',
     );
   }
-  if (scenario.name == 'image-editing' && parsed.modelPath == null) {
-    return const LocalE2eResult(
-      64,
-      stderr:
-          '--model-path <sd15-or-sd-turbo> is required for image-editing.\n',
-    );
+  if (scenario.name == 'image-editing') {
+    if (parsed.modelPath == null) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <sd15-or-sd-turbo> is required for image-editing.\n',
+      );
+    }
+    if (!const {'auto', 'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr: '--backend must be auto, cpu or metal for image-editing.\n',
+      );
+    }
   }
   if ((scenario.name == 'image-generation-smoke' ||
           scenario.name == 'image-sampling-previews' ||

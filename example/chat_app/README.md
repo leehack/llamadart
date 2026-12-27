@@ -126,17 +126,23 @@ flutter test --run-skipped -t local-only \
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or
    the settings control in the top bar to open the model library.
-   - On Linux and Windows, new FunctionGemma 270M downloads use the per-user
-     shared model store when the app can open it.
+   - On Linux and Windows, all eleven public chat presets use the per-user
+     shared model store for new downloads when the app can open it. This
+     includes the SHA-256-pinned Qwen3-ASR, Qwen3-TTS, and Gemma 4 E2B GGUF
+     model/projector pairs and the single-file Gemma 4 E2B LiteRT-LM bundle.
+     The app verifies pinned shared files before loading them and remembers
+     the result in its own support directory. A load never starts a shared
+     download. LiteRT-LM writes its compiled files to the app's own cache.
      The `model-store` directory sits beside the standard `llamadart/models`
      directory. The card lists the apps referencing the entry. **Release shared
-     model** drops this app's reference and keeps the file while another app
-     references it.
-   - Existing app-cache files and resumable downloads stay in the app cache.
-     Custom, credentialed, and model-plus-projector downloads, Apple and Android
-     builds, and desktops without a usable shared directory use the existing
-     cache. Web builds use browser caches scoped to the site's origin. Shared
-     store downloads run in the foreground.
+     model** drops this app's reference. The model and projector stay available
+     to other apps that reference them.
+   - A model or projector file or partial download in the app cache keeps the
+     whole preset in that cache. Custom or credentialed downloads also use
+     the app cache, as do Apple and Android builds and desktops without a
+     usable shared directory. Web builds use browser caches scoped to the
+     site's origin and a separate LiteRT-LM bundle. Shared downloads run in
+     the foreground with single-stream resume.
 2. Select one of the focused pre-configured models:
    - Cross-platform: FunctionGemma 270M, Qwen3.5 0.8B, Gemma 4 E2B
      GGUF, Gemma 4 E2B LiteRT-LM, and Gemma 4 E4B GGUF.

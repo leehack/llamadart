@@ -1759,7 +1759,8 @@ class MacosPathGatingTest(unittest.TestCase):
             imports_web,
             ['lib/src/backends/backend.dart',
              'lib/src/backends/litert_lm/litert_lm_backend_web.dart',
-             'lib/src/core/image/image_generation_driver_web.dart'],
+             'lib/src/core/image/image_generation_driver_web.dart',
+             'lib/src/platform/web/web_setup_report_web.dart'],
         )
 
     def test_studio_packaging_exemptions_vs_shared_ui(self):

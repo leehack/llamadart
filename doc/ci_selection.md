@@ -174,7 +174,11 @@ to cover every root suite outside `tool/ci/markdown_test_suites.txt`, including
 non-gated exempt suites and newly added suites. The selector rejects a missing,
 malformed or stale inventory. On Linux, each shard overwrites tracked Markdown
 outside `test/` and runs its suites, then deletes those files and runs the same
-suites again. This checks dependencies on both content and file presence.
+suites with a fresh Git repository containing one snapshot of the remaining
+tracked files. The snapshot preserves Markdown fixtures under `test/` and
+gives Git no access to the original checkout's history or deleted blobs.
+This checks dependencies on Markdown content and file presence, including
+reads through Git.
 The job prepares the pinned llama.cpp chat templates, the tiny GGUF model
 (`LLAMADART_TEST_MODELS_DIR`) and the conditional Node warmup used by
 `Test Linux VM`. On a PR, the job runs if the diff changes any of these guard
@@ -191,9 +195,10 @@ The Linux and Web aggregate requires selected shards to pass and unselected
 shards to report skipped. To run both passes on a branch before merge,
 dispatch `gh workflow run ci.yml --ref <branch>`.
 
-The proof covers exercised Linux paths. Suites gated by `local-only`,
-other-host paths and reads from Git objects such as `git show HEAD:README.md`
-are outside that proof ([#1670](https://github.com/leehack/llamadart/issues/1670)).
+The proof covers exercised Linux paths and the checkout's local Git objects.
+Suites gated by `local-only`, other-host paths and reads from separately
+fetched repositories are outside that proof
+([#1670](https://github.com/leehack/llamadart/issues/1670)).
 
 **Exemption contract.** Each entry is `({reason, evidence, gate})`.
 

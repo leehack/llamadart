@@ -12,16 +12,19 @@ final class ImageUpscalerModel {
 
 /// Resource and device settings for an image upscaler.
 final class ImageUpscalerParams {
-  /// CPU, Metal GPU, or automatic selection from those devices.
+  /// CPU, macOS arm64 Metal GPU, or automatic selection on the host.
   final ComputeDevice device;
 
   /// Native worker threads, from 1 to 4096. Zero uses the runtime default.
   final int threads;
 
-  /// Native tile edge in pixels, from 16 to 128, before upscaling.
+  /// Native tile edge in pixels before upscaling. Null selects the host limit.
+  ///
+  /// Explicit values range from 16 to 128 on macOS arm64 and from 16 to 96
+  /// on Linux x64 CPU.
   /// A tile cannot be interrupted. Smaller tiles shorten cancellation and
   /// disposal waits for large models on a few CPU threads.
-  final int tileSize;
+  final int? tileSize;
 
   /// Requests direct convolution, which currently requires qualification.
   final bool directConvolution;
@@ -33,7 +36,7 @@ final class ImageUpscalerParams {
   const ImageUpscalerParams({
     this.device = ComputeDevice.auto,
     this.threads = 0,
-    this.tileSize = 128,
+    this.tileSize,
     this.directConvolution = false,
     this.checkMemory = true,
   });

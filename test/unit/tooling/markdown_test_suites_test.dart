@@ -43,6 +43,8 @@ const _shardSelection = 'Select shard test files';
 const _nodeWarmup = 'Load Node for tooling fixtures';
 const _modelDirectoryEnv = 'LLAMADART_TEST_MODELS_DIR';
 const _trackedMarkdown = "git ls-files -z -- '*.md' ':(exclude)test/**'";
+const _deleteMarkdown = 'Delete tracked Markdown outside test';
+const _deletedMarkdownRun = 'Run Markdown-free suites with deleted Markdown';
 const _freeSuiteSteps = <String, String>{
   'Overwrite tracked Markdown outside test':
       '$_trackedMarkdown | while IFS= read -r -d \'\' path; do\n'
@@ -52,9 +54,8 @@ const _freeSuiteSteps = <String, String>{
       r'"$path"'
       '\ndone\n',
   'Run Markdown-free suites with overwritten Markdown': _freeSuitesCommand,
-  'Delete tracked Markdown outside test':
-      '$_trackedMarkdown | xargs -0 -r rm --',
-  'Run Markdown-free suites with deleted Markdown': _freeSuitesCommand,
+  _deleteMarkdown: '$_trackedMarkdown | xargs -0 -r rm --',
+  _deletedMarkdownRun: _freeSuitesCommand,
 };
 
 void expectMarkdownFreeJob(Map job, Map linuxVm) {
@@ -132,8 +133,13 @@ void expectMarkdownFreeJob(Map job, Map linuxVm) {
   for (final step in passes) {
     final name = step['name'];
     expect(step.containsKey('if'), isFalse, reason: '$name');
-    expect(step['run'], _freeSuiteSteps[name], reason: '$name');
-    if (step['run'] == _freeSuitesCommand) {
+    if (name == _deletedMarkdownRun) {
+      expect(step['run'], endsWith('\n$_freeSuitesCommand\n'), reason: '$name');
+      expect(step['shell'], 'bash', reason: '$name');
+    } else {
+      expect(step['run'], _freeSuiteSteps[name], reason: '$name');
+    }
+    if (_freeSuiteSteps[name] == _freeSuitesCommand) {
       expect(step['env'], {
         _modelDirectoryEnv: r'${{ github.workspace }}/.dart_tool/test_models',
       }, reason: '$name');
@@ -407,6 +413,87 @@ void main() {
       jobs['test-linux-vm'] as Map,
     );
   });
+
+  test(
+    'the deletion pass runs its suites without Markdown blobs and restores Git',
+    () {
+      final workflow =
+          loadYaml(File('.github/workflows/ci.yml').readAsStringSync()) as Map;
+      final steps = (workflow['jobs']['markdown-free-tests']['steps'] as List)
+          .cast<Map>();
+      String run(String name) =>
+          (steps.singleWhere((step) => step['name'] == name)['run'] as String)
+              .replaceAll(r'${{ steps.shard.outputs.files }}', 'suite.dart');
+
+      // A stand-in on PATH, so that the step has to reach its own command.
+      final bin = _tree();
+      final dart = File('${bin.root.path}/dart')
+        ..writeAsStringSync(r'''
+#!/usr/bin/env bash
+test ! -e README.md || exit 90
+git show HEAD:README.md && exit 91
+git cat-file -e "$README_BLOB" && exit 92
+test "$(git show HEAD:test/nested/fixture.md)" = fixture || exit 93
+test "$(git show HEAD:code.txt)" = code || exit 94
+echo "suites ran: $*"
+exit "$SUITE_EXIT"
+''');
+      Process.runSync('chmod', ['+x', dart.path]);
+
+      for (final suiteExit in [0, 7]) {
+        final checkout = _tree();
+        final result = Process.runSync(
+          'bash',
+          [
+            '-eo',
+            'pipefail',
+            '-c',
+            r'''
+git init --quiet
+git fast-import --quiet <<'EOF'
+commit refs/heads/input
+committer Fixture <fixture@example.invalid> 0 +0000
+data 0
+M 100644 inline README.md
+data 4
+docs
+M 100644 inline test/nested/fixture.md
+data 7
+fixture
+M 100644 inline code.txt
+data 4
+code
+EOF
+git reset --hard --quiet refs/heads/input
+export README_BLOB=$(git rev-parse HEAD:README.md)
+'''
+                '\n${run(_deleteMarkdown)}\n${run(_deletedMarkdownRun)}',
+          ],
+          workingDirectory: checkout.root.path,
+          environment: {
+            'PATH': '${bin.root.path}:${Platform.environment['PATH']}',
+            'RUNNER_TEMP': _tree().root.path,
+            'SUITE_EXIT': '$suiteExit',
+          },
+        );
+        final output = '${result.stdout}${result.stderr}';
+        expect(
+          result.stdout,
+          contains(
+            'suites ran: test -p vm -j 1 --exclude-tags local-only suite.dart',
+          ),
+          reason: output,
+        );
+        expect(result.exitCode, suiteExit, reason: output);
+        final original = Process.runSync('git', [
+          'show',
+          'HEAD:README.md',
+        ], workingDirectory: checkout.root.path);
+        expect(original.stdout, 'docs', reason: '${original.stderr}');
+      }
+    },
+    skip: Platform.isWindows ? 'The CI control uses Linux Bash.' : false,
+  );
 
   const templateConsumers = {
     'markdown-free-tests': 'Overwrite tracked Markdown outside test',
