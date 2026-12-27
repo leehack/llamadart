@@ -785,6 +785,45 @@ void main() {
     );
   });
 
+  rejectedFor(
+    'teardown kind does not match the requested operation',
+    () => tts,
+    (r) => _row(r, 'unload_during_synthesis')['teardown'] = 'dispose',
+    'TTS teardown evidence differs at unload_during_synthesis',
+  );
+
+  test('audit: a retry links its stale time to the preceding generation', () {
+    final copy = _copy(stt);
+    final cancel = _row(copy, 'cancel');
+    final generation = _row(copy, 'bytes_input')['elapsed_ms'] as num;
+    cancel
+      ..['reference_generation_ms'] = 100.0
+      ..['stale_reference_generation_ms'] = [generation];
+    expect(verify(copy), isEmpty);
+    cancel['stale_reference_generation_ms'] = [generation - 1];
+    expect(
+      verify(copy),
+      contains(
+        'Speech cancellation lead or reference generation differs at cancel',
+      ),
+    );
+  });
+
+  rejectedFor(
+    'extra keys in truncation recovery',
+    () => stt,
+    (r) => _row(r, 'context_size_truncation')['after_truncation']['qualified'] =
+        true,
+    'Unexpected speech evidence fields at after_truncation',
+  );
+
+  rejectedFor(
+    'per-cycle reference must match the preceding generation',
+    () => stt,
+    (r) => _row(r, 'cleanup_cycle_1')['reference_generation_ms'] = 120.0,
+    'Speech cancellation lead or reference generation differs at cleanup_cycle_1',
+  );
+
   test('valid pack, backend, measured and skipped memory combinations', () {
     expect(verify(stt, bundle: _bundle), isEmpty);
     expect(verify(tts, pack: 'tts'), isEmpty);

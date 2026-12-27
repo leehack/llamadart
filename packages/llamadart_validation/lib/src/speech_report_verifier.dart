@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'manifest.dart';
+import 'process_memory_sources.dart';
 import 'speech_capability_evidence.dart';
 import 'speech_catalog.dart';
 import 'speech_edge_fixtures.dart';
@@ -89,14 +90,9 @@ bool _size(Object? value) => value is int && value > 0;
 bool _memorySourceMatches(Object? os, Object? source) =>
     source is String &&
     switch (os) {
-      'macos' ||
-      'ios' => source.startsWith('task_info(TASK_VM_INFO).phys_footprint, '),
-      'linux' || 'android' => source.startsWith(
-        '/proc/self/status RssAnon + RssShmem + VmSwap ',
-      ),
-      'windows' => source.startsWith(
-        'GetProcessMemoryInfo PROCESS_MEMORY_COUNTERS',
-      ),
+      'macos' || 'ios' => source.startsWith('$darwinFootprintPrefix, '),
+      'linux' || 'android' => source.startsWith('$linuxFootprintPrefix '),
+      'windows' => source.startsWith(windowsFootprintPrefix),
       _ => false,
     };
 

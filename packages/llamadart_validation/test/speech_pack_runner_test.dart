@@ -4,6 +4,7 @@ import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart_validation/src/speech_edge_fixtures.dart';
 import 'package:llamadart_validation/src/speech_pack_runner.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:test/test.dart';
@@ -135,6 +136,44 @@ void main() {
         containsPair('verified', true),
       );
       expect(report['fixture_verification'], containsPair('verified', true));
+    },
+  );
+
+  test(
+    'shared STT check runner exercises byte input and both limits',
+    () async {
+      final result = await runLockedSpeechChecks(
+        ReportSpeech(
+          'stt',
+          'cpu',
+          (lock['fixture'] as Map)['reference'] as String,
+        ),
+        'stt',
+        'cpu',
+        'macos',
+        buildSpeechEdgeFixtures(await fixture.readAsBytes()),
+      );
+      final checks = (result['checks'] as List).cast<Map>();
+      expect(
+        checks.map((check) => check['id']),
+        containsAllInOrder([
+          'generate',
+          'bytes_input',
+          'max_output_tokens_truncation',
+          'context_size_truncation',
+          'reload',
+        ]),
+      );
+      for (final id in [
+        'bytes_input',
+        'max_output_tokens_truncation',
+        'context_size_truncation',
+      ]) {
+        expect(
+          checks.singleWhere((check) => check['id'] == id)['status'],
+          'PASS',
+        );
+      }
     },
   );
 

@@ -2,15 +2,17 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
+import 'process_memory_sources.dart';
+
 /// Names the Windows footprint counter.
 const windowsFootprintSource =
-    'GetProcessMemoryInfo PROCESS_MEMORY_COUNTERS_EX2 '
+    '${windowsFootprintPrefix}_EX2 '
     'PrivateUsage + SharedCommitUsage';
 
 /// Names the Windows counter used where `PROCESS_MEMORY_COUNTERS_EX2` is
 /// unavailable.
 const windowsPrivateFootprintSource =
-    'GetProcessMemoryInfo PROCESS_MEMORY_COUNTERS_EX PrivateUsage '
+    '${windowsFootprintPrefix}_EX PrivateUsage '
     '(PROCESS_MEMORY_COUNTERS_EX2 unavailable: pagefile-backed shared '
     'sections are not counted)';
 

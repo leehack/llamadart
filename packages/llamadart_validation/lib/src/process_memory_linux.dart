@@ -1,15 +1,16 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'process_memory_sources.dart';
+
 /// Names the Linux footprint counter where the C library provides
 /// `malloc_trim`, as glibc does.
-const linuxFootprintSource =
-    '/proc/self/status RssAnon + RssShmem + VmSwap after malloc_trim(0)';
+const linuxFootprintSource = '$linuxFootprintPrefix after malloc_trim(0)';
 
 /// Names the Linux and Android footprint counter where the C library has no
 /// `malloc_trim`, such as Android's Bionic or musl.
 const linuxUntrimmedFootprintSource =
-    '/proc/self/status RssAnon + RssShmem + VmSwap (malloc_trim unavailable: '
+    '$linuxFootprintPrefix (malloc_trim unavailable: '
     'freed memory the allocator keeps is counted)';
 
 /// `RssAnon` plus `RssShmem` plus `VmSwap` in bytes from `/proc/<pid>/status`

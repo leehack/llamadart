@@ -3,8 +3,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart_validation/src/speech_report_schema.dart';
 import 'package:llamadart_validation/src/speech_runner.dart';
 import 'package:test/test.dart';
+
+import 'support/speech_report_fields.dart';
 
 class Recognizer implements SpeechToTextEngine {
   final session = Session();
@@ -142,6 +145,11 @@ void main() {
       final target = adapter(engine);
       await target.load();
       final result = await target.execute();
+      expectSpeechReportFields(
+        result,
+        speechGenerationFields('litert-asr'),
+        exact: true,
+      );
       expect(result['predicate_passed'], true);
       expect(engine.session.samples, 176000);
       expect(engine.session.largestPush, 1600);
@@ -170,6 +178,7 @@ void main() {
     final target = adapter(engine);
     await target.load();
     final cancelled = await target.execute(cancel: true);
+    expectSpeechReportFields(cancelled, speechCheckFields['cancel']!);
     expect(cancelled['cancelled'], isTrue);
     expect(cancelled['cancel_in_flight'], isTrue);
     expect(cancelled['pcm_samples_before_cancel'], 176000);
@@ -254,6 +263,7 @@ void main() {
     final target = adapter(engine);
     await target.load();
     final cancelled = await target.execute(cancelImmediately: true);
+    expectSpeechReportFields(cancelled, speechCheckFields['cancel_immediate']!);
     expect(cancelled['cancelled'], isTrue);
     expect(cancelled['cancel_immediate'], isTrue);
     expect(cancelled.containsKey('cancel_in_flight'), isFalse);
