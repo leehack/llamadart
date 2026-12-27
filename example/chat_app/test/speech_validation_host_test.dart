@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -106,10 +107,10 @@ void main() {
     final raw = File(p.join(output.path, 'speech-results.json'));
     final failure = File(p.join(output.path, 'failure.json'));
     await expectLater(
-      runMobileSpeechWithEvidence(output, () async {
+      runMobileSpeechWithEvidence(output, (_) async {
         raw.writeAsStringSync('{"functional_pass":false}');
         throw const FormatException('https://example.invalid/private-model');
-      }),
+      }, timeout: const Duration(seconds: 2)),
       throwsFormatException,
     );
     expect(jsonDecode(raw.readAsStringSync()), {'functional_pass': false});
@@ -118,4 +119,50 @@ void main() {
       'error_type': 'FormatException',
     });
   });
+
+  test(
+    'persists each completed check and writes failure on the app deadline',
+    () async {
+      final output = Directory(p.join(scratch.path, 'run'));
+      final completedCheck = Completer<void>();
+      final pendingCheck = Completer<void>();
+      final stopped = Completer<void>();
+      final lines = <String>[];
+      final run = runZoned(
+        () => runMobileSpeechWithEvidence(output, (checkDeadline) async {
+          await recordMobileSpeechProgress(output, 'load', 'PASS');
+          completedCheck.complete();
+          await pendingCheck.future;
+          try {
+            checkDeadline();
+          } finally {
+            stopped.complete();
+          }
+          await recordMobileSpeechProgress(output, 'generate', 'PASS');
+        }, timeout: const Duration(milliseconds: 250)),
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, text) => lines.add(text),
+        ),
+      );
+      final timeout = expectLater(run, throwsA(isA<TimeoutException>()));
+      await completedCheck.future;
+      final progress = File(p.join(output.path, mobileSpeechProgressFile));
+      expect(progress.readAsLinesSync().map(jsonDecode), [
+        {'id': 'load', 'status': 'PASS'},
+      ]);
+      expect(lines, [
+        'LLAMADART_SPEECH_PROGRESS {"id":"load","status":"PASS"}',
+      ]);
+      await timeout;
+      expect(
+        jsonDecode(
+          File(p.join(output.path, 'failure.json')).readAsStringSync(),
+        ),
+        {'qualified': false, 'error_type': 'TimeoutException'},
+      );
+      pendingCheck.complete();
+      await stopped.future;
+      expect(progress.readAsLinesSync(), hasLength(1));
+    },
+  );
 }

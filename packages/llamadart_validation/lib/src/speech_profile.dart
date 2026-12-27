@@ -2,6 +2,24 @@
 const speechValidationTestTarget =
     'integration_test/speech_validation_test.dart';
 
+const mobileSpeechProgressFile = 'speech-progress.jsonl';
+
+/// The shortest provider deadline that leaves time to collect app failures.
+int mobileSpeechPlatformTimeoutMinutes(String target, String id) =>
+    switch ((target, id)) {
+      ('android' || 'ios', 'speech-litert-asr-cpu') => 10,
+      ('android', 'speech-stt-cpu') || ('ios', 'speech-tts-metal') => 25,
+      ('android', 'speech-tts-cpu') => 30,
+      ('ios', 'speech-stt-metal') => 20,
+      _ => throw const FormatException('Unknown mobile speech timeout row'),
+    };
+
+Duration mobileSpeechAppTimeout(String target, String id) =>
+    Duration(minutes: mobileSpeechPlatformTimeoutMinutes(target, id) - 2);
+
+Duration mobileSpeechHarnessTimeout(String target, String id) =>
+    Duration(minutes: mobileSpeechPlatformTimeoutMinutes(target, id) - 1);
+
 const _mobilePacks = ['litert-asr', 'stt', 'tts'];
 
 bool isSpeechProfile(Map profile) => profile['runtime'] == 'speech';

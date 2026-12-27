@@ -227,6 +227,13 @@ class RemotePlan {
       if (timeout is! int || timeout < 1 || timeout > ddpMaxTimeoutMinutes) {
         throw const FormatException('DDP timeout must be 1-30 minutes');
       }
+      if (speechValidation &&
+          timeout <
+              mobileSpeechPlatformTimeoutMinutes(mobilePlatform, profile)) {
+        throw const FormatException(
+          'DDP timeout must leave time for the speech app to record failures',
+        );
+      }
       final rate = settings['usd_per_minute'];
       if (rate is! num || !rate.isFinite || rate <= 0) {
         throw const FormatException('DDP requires a positive USD per minute');

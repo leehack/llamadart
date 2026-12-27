@@ -87,15 +87,24 @@ bool gradeCollectedSpeechRun(
   final problems = <String>[];
   final skipped = <Map<String, String>>[];
   final source = Directory(p.join(run.path, 'remote-results'));
-  final candidates =
+  final files =
       (source.existsSync()
               ? source.listSync(recursive: true, followLinks: false)
               : const <FileSystemEntity>[])
           .whereType<File>()
-          .where((file) => p.basename(file.path) == 'speech-results.json')
           .toList();
+  final candidates = files
+      .where((file) => p.basename(file.path) == 'speech-results.json')
+      .toList();
+  final incomplete =
+      candidates.isEmpty &&
+      files.any((file) => p.basename(file.path) == mobileSpeechProgressFile);
   if (candidates.length != 1) {
-    problems.add('Expected a unique speech-results.json in the collected run');
+    problems.add(
+      incomplete
+          ? 'Incomplete speech run: progress was collected without a final report'
+          : 'Expected a unique speech-results.json in the collected run',
+    );
   } else if (candidates.single.lengthSync() > 2 * 1024 * 1024) {
     problems.add('Speech report exceeds the collection size limit');
   } else {
@@ -160,6 +169,7 @@ bool gradeCollectedSpeechRun(
       'backend': profile.backend,
       'qualified': false,
       'speech_functional_passed': problems.isEmpty,
+      if (incomplete) 'assessment': 'INCOMPLETE',
       'skipped_memory_checks': skipped,
       'problems': problems,
     }),

@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -237,7 +238,9 @@ class _Harness {
       jsonDecode(file('qa-test/report/speech-verdict.json').readAsStringSync())
           as _Json;
 
-  Future<_Json> asrReport() async {
+  Future<_Json> asrReport({
+    Future<void> Function(String id, String status)? onCheckFinished,
+  }) async {
     final bundle = await verifyBundle(this.bundle);
     final lock =
         jsonDecode(file('bundle/speech-lock.json').readAsStringSync()) as _Json;
@@ -248,6 +251,7 @@ class _Harness {
       backend: 'cpu',
       checkCapabilities: true,
       footprintBytes: () => null,
+      onCheckFinished: onCheckFinished,
     );
     const measurement =
         '/proc/self/status RssAnon + RssShmem + VmSwap (malloc_trim unavailable: freed memory the allocator keeps is counted)';
@@ -364,9 +368,74 @@ void main() {
     expect(h.file('bundle/qa-app.apk').existsSync(), isFalse);
     expect(
       h.file('bundle/app.apk').readAsStringSync(),
-      contains(speechValidationTestTarget),
+      allOf(
+        contains(speechValidationTestTarget),
+        contains('--dart-define=VALIDATION_ANDROID_STAGED_MODEL=true'),
+        contains(
+          '--dart-define=VALIDATION_SPEECH_LOCK_SHA256=${manifest['speech_lock_sha256']}',
+        ),
+      ),
     );
   });
+
+  test('publishes each check before advancing the speech runner', () async {
+    await h.build('android');
+    final loadRecorded = Completer<void>();
+    final continueRun = Completer<void>();
+    final rows = <(String, String)>[];
+    final result = h.asrReport(
+      onCheckFinished: (id, status) async {
+        rows.add((id, status));
+        if (id == 'load') {
+          loadRecorded.complete();
+          await continueRun.future;
+        }
+      },
+    );
+    await Future.any([loadRecorded.future, result]);
+    try {
+      expect(rows, [('load', 'PASS')]);
+    } finally {
+      continueRun.complete();
+    }
+    final report = await result;
+    expect(rows, [
+      for (final row in (report['checks'] as List).cast<Map>())
+        (row['id'], row['status']),
+    ]);
+  });
+
+  test(
+    'each speech row leaves time for the app to write its failure',
+    () async {
+      await h.build('android');
+      final plan = h.plan();
+      for (final (target, profile, minutes) in [
+        ('android', _profileId, 10),
+        ('ios', _profileId, 10),
+        ('android', 'speech-stt-cpu', 25),
+        ('android', 'speech-tts-cpu', 30),
+        ('ios', 'speech-stt-metal', 20),
+        ('ios', 'speech-tts-metal', 25),
+      ]) {
+        RemotePlan withTimeout(int timeout) => RemotePlan(
+          {
+            ...plan.json,
+            'target': 'ddp-$target',
+            'profile': profile,
+            'settings': {...plan.settings, 'test_timeout_minutes': timeout},
+          }..remove('android_staged_model'),
+        );
+        expect(() => withTimeout(minutes - 1), throwsFormatException);
+        expect(withTimeout(minutes).testTimeoutMinutes, minutes);
+        final provider = Duration(minutes: minutes);
+        final app = mobileSpeechAppTimeout(target, profile);
+        final harness = mobileSpeechHarnessTimeout(target, profile);
+        expect(provider - harness, const Duration(minutes: 1));
+        expect(harness - app, const Duration(minutes: 1));
+      }
+    },
+  );
 
   test(
     'a download bundle has no staging marker and needs a DDP speech plan',
@@ -410,6 +479,19 @@ void main() {
       await h.build('ios');
       final manifest = await verifyBundle(h.bundle);
       expect(manifest['ios_staged_model'], true);
+      final config = h.commands.singleWhere(
+        (args) => args.contains('--config-only'),
+      );
+      expect(
+        config,
+        contains('--dart-define=VALIDATION_IOS_STAGED_MODEL=true'),
+      );
+      expect(
+        config,
+        contains(
+          '--dart-define=VALIDATION_SPEECH_LOCK_SHA256=${h.hash('bundle/speech-lock.json')}',
+        ),
+      );
       expect(h.file('bundle/staged-model.tflite').readAsBytesSync(), _fixture);
       expect(h.file('bundle/staged-tokenizer.json').readAsBytesSync(), _second);
       final archive = h.file('bundle/tests.zip').readAsStringSync();
@@ -423,6 +505,49 @@ void main() {
       );
     },
     skip: !Platform.isMacOS,
+  );
+
+  test(
+    'rejects speech bundles with the wrong target, an interactive APK or a false staging marker',
+    () async {
+      await h.build('android');
+      final manifest = await verifyBundle(h.bundle);
+      final profile =
+          jsonDecode(h.file('bundle/profile.json').readAsStringSync()) as Map;
+      final files = manifest['files'] as Map;
+      expect(
+        () => requireSpeechBundle(
+          h.bundle,
+          {...manifest, 'test_target': 'integration_test/validation_test.dart'},
+          files,
+          profile,
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => requireSpeechBundle(h.bundle, manifest, {
+          ...files,
+          'qa-app.apk': null,
+        }, profile),
+        throwsStateError,
+      );
+      expect(
+        () => requireSpeechBundle(
+          h.bundle,
+          {...manifest, 'android_staged_model': false},
+          files,
+          profile,
+        ),
+        throwsStateError,
+      );
+      expect(
+        () => requireRemoteBundleTarget(
+          h.plan(),
+          {...manifest}..remove('speech_lock_sha256'),
+        ),
+        throwsStateError,
+      );
+    },
   );
 
   test(
@@ -648,6 +773,35 @@ void main() {
       );
       expect(replay, containsPair('qualified', false));
       expect(replay, containsPair('speech_functional_passed', true));
+      final journal = h.file('qa-test/orchestration.json');
+      final savedState = jsonDecode(journal.readAsStringSync()) as Map;
+      journal.writeAsStringSync(
+        jsonEncode({...savedState, 'cleanup': 'UNKNOWN'}),
+      );
+      expect(
+        await controller.recover(plan.runId, 'status'),
+        containsPair('speech_functional_passed', false),
+      );
+      final incomplete = await reassessSavedRun(
+        Directory.current.path,
+        h.run,
+        Directory(p.join(h.root.path, 'incomplete')),
+      );
+      expect(incomplete, containsPair('assertions_passed', true));
+      expect(incomplete, containsPair('speech_functional_passed', false));
+      final otherSpeechPlan = RemotePlan({
+        ...plan.json,
+        'profile': 'speech-stt-cpu',
+        'settings': {...plan.settings, 'test_timeout_minutes': 25},
+      });
+      expect(
+        await assessCollectedRun(h.root.path, otherSpeechPlan, h.run),
+        isFalse,
+      );
+      expect(
+        h.file('qa-test/report/speech-results.json').existsSync(),
+        isFalse,
+      );
 
       for (final (path, value) in [
         (['environment', 'source_commit'], 'b' * 40),
@@ -681,6 +835,48 @@ void main() {
           .file('bundle/profile.json')
           .writeAsStringSync('\n', mode: FileMode.append);
       expect(await assessCollectedRun(h.root.path, plan, h.run), isFalse);
+    },
+  );
+
+  test(
+    'progress alone is incomplete and an oversized raw report cannot replace stale evidence',
+    () async {
+      await h.build('android');
+      final bundle = await verifyBundle(h.bundle);
+      final speech = requireSpeechBundle(
+        h.bundle,
+        bundle,
+        bundle['files'] as Map,
+        jsonDecode(h.file('bundle/profile.json').readAsStringSync()) as Map,
+      );
+      final report = jsonEncode(await h.asrReport());
+      h
+          .file('qa-test/remote-results/artifacts/$mobileSpeechProgressFile')
+          .writeAsStringSync('{"id":"load","status":"PASS"}\n');
+      final retained = h.file('qa-test/report/speech-results.json')
+        ..writeAsStringSync(report);
+      bool grade() => gradeCollectedSpeechRun(
+        h.run,
+        p.join(h.root.path, 'packages/llamadart_validation'),
+        speech.profile,
+        speech.lock,
+        bundle,
+        stagedSource: 'android_staged',
+      );
+      expect(grade(), isFalse);
+      expect(h.verdict, containsPair('assessment', 'INCOMPLETE'));
+      expect(h.verdict, containsPair('speech_functional_passed', false));
+      expect(retained.existsSync(), isFalse);
+      h.raw.writeAsStringSync(report.padRight(2 * 1024 * 1024 + 1));
+      expect(grade(), isFalse);
+      expect(
+        h.verdict['problems'],
+        contains(contains('collection size limit')),
+      );
+      expect(retained.existsSync(), isFalse);
+      h.raw.writeAsStringSync(report);
+      expect(grade(), isTrue);
+      expect(h.verdict.containsKey('assessment'), false);
     },
   );
 

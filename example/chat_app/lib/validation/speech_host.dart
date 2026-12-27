@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -83,7 +84,9 @@ runMobileSpeechValidation(String profileId) async {
     throw StateError('Speech evidence directory unavailable');
   }
   final output = Directory(p.join(storage.path, 'validation', 'runs', runId));
-  return runMobileSpeechWithEvidence(output, () async {
+  Future<({Map<String, Object?> report, List<String> problems})> validate(
+    void Function() checkDeadline,
+  ) async {
     Directory? fixtureDir;
     try {
       final profile = requireSpeechProfile(
@@ -151,6 +154,7 @@ runMobileSpeechValidation(String profileId) async {
         'litert_tag': const String.fromEnvironment('VALIDATION_LITERT_TAG'),
         'bridge_tag': const String.fromEnvironment('VALIDATION_BRIDGE_TAG'),
       };
+      checkDeadline();
       final result = await runLockedSpeechPack(
         lock,
         backend: GpuBackend.values.byName(backend),
@@ -160,6 +164,11 @@ runMobileSpeechValidation(String profileId) async {
         fixtureFile: fixtureFile,
         stagedSource: stagedSource,
         timeout: const Duration(minutes: 10),
+        onCheckFinished: (id, status) async {
+          checkDeadline();
+          await recordMobileSpeechProgress(output, id, status);
+          checkDeadline();
+        },
         environment: {
           ...identity,
           'platform': target,
@@ -188,24 +197,52 @@ runMobileSpeechValidation(String profileId) async {
     } finally {
       await fixtureDir?.delete(recursive: true);
     }
-  });
+  }
+
+  return runMobileSpeechWithEvidence(
+    output,
+    validate,
+    timeout: mobileSpeechAppTimeout(target, profileId),
+  );
+}
+
+/// Persists a completed check without copying its model or transcript evidence.
+Future<void> recordMobileSpeechProgress(
+  Directory output,
+  String id,
+  String status,
+) async {
+  final row = jsonEncode({'id': id, 'status': status});
+  await File(
+    p.join(output.path, mobileSpeechProgressFile),
+  ).writeAsString('$row\n', mode: FileMode.append, flush: true);
+  debugPrintSynchronously('LLAMADART_SPEECH_PROGRESS $row');
 }
 
 /// Keeps failure evidence in the same directory as the runner's raw report.
 Future<T> runMobileSpeechWithEvidence<T>(
   Directory output,
-  Future<T> Function() validate,
-) async {
+  Future<T> Function(void Function() checkDeadline) validate, {
+  required Duration timeout,
+}) async {
   if (await FileSystemEntity.type(output.path, followLinks: false) !=
       FileSystemEntityType.notFound) {
     throw StateError('Speech evidence directory already exists');
   }
   await output.create(recursive: true);
+  final clock = Stopwatch()..start();
+  void checkDeadline() {
+    if (clock.elapsed >= timeout) {
+      throw TimeoutException('Mobile speech app deadline exceeded', timeout);
+    }
+  }
+
   try {
-    return await validate();
+    return await validate(checkDeadline).timeout(timeout);
   } catch (error) {
     await File(p.join(output.path, 'failure.json')).writeAsString(
       jsonEncode({'qualified': false, 'error_type': '${error.runtimeType}'}),
+      flush: true,
     );
     rethrow;
   }

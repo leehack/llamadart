@@ -2990,14 +2990,20 @@ dart run tool/testing/validation.dart build --target "$platform" \
 dart run tool/testing/validation.dart plan --target "ddp-$platform" \
   --config ".dart_tool/validation/ddp-$platform.json" \
   --bundle "$bundle" --out "$plan"
+run_id="$(jq -er '.run_id' "$plan")"
 dart run tool/testing/validation.dart run --plan "$plan" --dry-run
 dart run tool/testing/validation.dart run --plan "$plan"
 dart run tool/testing/validation.dart reassess --run-id "$run_id" \
   --out "/tmp/reassess-$run_id"
 ```
 
-Set `run_id` to the ID printed by the run before replaying it. The collector
-checks one `speech-results.json` against the planned profile, backend, clean
+The app deadline is two minutes before the DDP limit for each profile. Set
+`test_timeout_minutes` to at least 10 for ASR on either platform, 25 for Android
+STT, 30 for Android TTS, 20 for iOS STT, and 25 for iOS TTS. The app flushes a
+line in `speech-progress.jsonl` and logs each completed check. A run with
+progress but no final report is incomplete.
+
+The collector checks one `speech-results.json` against the planned profile, backend, clean
 source and native pins, model lock, and staging provenance. It saves the raw
 report and writes `report/speech-verdict.json` with a reason for each skipped
 memory check. Offline reassessment rechecks the saved evidence. A DDP run
