@@ -31,6 +31,20 @@ different family is disposed and the load fails with `LlamaUnsupportedException`
   `is_high_noise` to false. Requests without adapters use the plain call
   with fresh options. The upstream apply mode stays `auto`.
 
+## Memory use across requests
+
+The runtime keeps a merged copy of the weights for each distinct combination
+of adapters and scales used in a session. Reusing a combination reuses its
+copy. Disposing the engine releases the copies. `maxGpuMemoryGiB` does not cap
+this cache. Reuse a few fixed scales, or dispose and reload the engine to
+release the copies before trying more.
+
+With SD 1.5 and LCM-LoRA on Metal, the process footprint rose from 3.6 GB at
+the first scale to 18 GB after seven distinct scales, about 2.1 GB per new
+scale. In the separate Linux Vulkan qualification run, the NVIDIA L4 peaked
+at 11,741 MiB (11.47 GiB) of GPU memory in the `nvidia-smi` samples.
+[LoRA memory retention measurements](https://github.com/leehack/llamadart/issues/3427)
+
 ## Reproduce
 
 Prepare the workspace with the pinned SDK and verify the checkpoint and
@@ -96,7 +110,7 @@ The CLI SHA-256 was `31392b98b926f4d705158f872f0824358acdc2c7d7446d269a168d8dc29
 
 | Backend | Fixed gates | Full / half vs free (MAE) | Scale 0 | Two half vs one full (MAE) | Exact CLI RGB pairs | Dart image time |
 | --- | --- | --- | --- | --- | --- | --- |
-| CPU | all passed | 52.56 / 24.84 | exact | 1.72 | 5/5 | 9.0–13.7 s |
+| CPU | all passed | 52.56 / 24.84 | exact | 1.72 | 5/5 | 8.93–13.70 s |
 | Metal, MTL0 | all passed | 52.59 / 24.93 | exact | 1.60 | 5/5 | 0.37–2.96 s |
 
 Explicit GPU and `auto` selected MTL0 and gave identical RGB for all 13

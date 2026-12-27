@@ -503,6 +503,16 @@ applies no tensor to the model fails the task with `LlamaImageLoraException`,
 whose `loraId` names it when the runtime does; the model stays loaded. One
 that matches only some weights, as an adapter for another SD family can, is
 applied. With adapters, `ModelLoadOptions.sha256` cannot be set.
+
+The runtime keeps a merged copy of the weights for each distinct combination
+of adapters and scales until you dispose the engine. `maxGpuMemoryGiB` does
+not cap these copies. With SD 1.5 and LCM-LoRA on Metal, the process footprint
+rose from 3.6 GB at the first scale to 18 GB after seven distinct scales,
+about 2.1 GB per new scale. The separate Linux Vulkan qualification peaked at
+11,741 MiB (11.47 GiB) of GPU memory on an NVIDIA L4. Reuse a few fixed
+scales, or dispose and reload the engine to release the copies before trying
+more. [LoRA memory retention measurements](https://github.com/leehack/llamadart/issues/3427)
+
 Run `example/basic_app/bin/image_lora.dart` with local files. Append `gpu` to
 use Metal or Vulkan, or `auto` to use the runtime's default backend.
 
