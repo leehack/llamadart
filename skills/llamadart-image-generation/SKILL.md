@@ -361,7 +361,7 @@ description: >-
   listener await every engine's disposal, including one its owner already
   started.
   Image-worker disposal waits for actual worker exit, and concurrent callers
-  await the same cleanup. Stop native workers and shut down Dart isolates or Flutter before C `exit()`.
+  await the same cleanup. A kill request alone cannot interrupt native generation. Stop native workers and shut down Dart isolates or Flutter before C `exit()`.
   Linux Vulkan v0.5.0-5 waits for guarded GPU work after driver discovery; exit during initial discovery can still crash or hang (about 80 ms on an NVIDIA L4).
   Use native v0.5.0-5 or newer for one-step Karras sampling.
 - A runtime failure fails the task with `LlamaInferenceException` and the

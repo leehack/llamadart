@@ -796,6 +796,9 @@ when it reports a backend failure.
 
 ### What teardown waits for
 
+These waits describe Apple teardown. Linux has a separate exit handler
+described below.
+
 - With no call in flight it frees the tracked contexts at once.
 - While `sd_dart_ctx_create_v2` or `sd_dart_generate_image_v2` is in flight it
   waits up to 15 seconds and asks the generation to cancel every 20 ms.
@@ -810,7 +813,8 @@ when it reports a backend failure.
   in flight is waited for like a load, up to 15 seconds, also when nothing
   is tracked: it reads ggml's device registry, which C `exit` destroys.
   The queries run for Vulkan on Linux and Windows and for Metal in the
-  physical iOS setup report. A first Metal query can compile shader libraries
+  physical iOS setup report. The Linux exit handler does not wait for these
+  queries. A first Metal query can compile shader libraries
   and outlast the 15-second wait. Teardown then frees nothing and C `exit`
   proceeds while the query can still be reading the registry. The separate
   runtime probe's upstream `sd_list_devices` is outside the device-query guard.
@@ -852,7 +856,9 @@ calling isolate would let llamadart cancel a generation on those paths;
 On Linux, native `v0.5.0-5` registers its C exit handler after GPU driver
 discovery, so it runs before the driver's teardown. It requests cancellation
 and waits up to 15 seconds by default for guarded GPU work. The handler leaves
-context cleanup to disposal or process termination. CPU-only work adds no wait.
+context cleanup to disposal or process termination. CPU-only generation and
+upscaling add no wait. Once a GPU driver has been discovered, a CPU model
+load or context free can delay exit up to the same wait limit.
 [Owner fix](https://github.com/leehack/stable-diffusion-native/pull/99).
 
 On an NVIDIA L4 with Vulkan and driver 580.196.07, Dart-to-C exit during work
