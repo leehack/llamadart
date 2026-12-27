@@ -2,10 +2,14 @@
 @Timeout(Duration(minutes: 30))
 library;
 
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:image/image.dart' as image;
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
@@ -16,6 +20,7 @@ void main() {
   final model = Platform.environment['LLAMADART_SD15_MODEL'];
   final lora = Platform.environment['LLAMADART_SD15_LORA'];
   final device = Platform.environment['LLAMADART_LORA_DEVICE'] ?? 'cpu';
+  final cli = Platform.environment['LLAMADART_LORA_CLI'];
   final output = Platform.environment['LLAMADART_IMAGE_OUTPUT_DIR'];
   test(
     'SD 1.x LoRA: effect, scale, no leak into later requests, two adapters, '
@@ -54,10 +59,8 @@ void main() {
         );
       }
 
-      final params = ImageModelParams(
-        device: device == 'gpu' ? ComputeDevice.gpu : ComputeDevice.cpu,
-        threads: 4,
-      );
+      final requestedDevice = ComputeDevice.values.byName(device);
+      final params = ImageModelParams(device: requestedDevice, threads: 4);
       Future<ImageGenerationEngine> load({bool withLoras = true}) =>
           ImageGenerationEngine.load(
             ImageGenerationModel(
@@ -81,11 +84,13 @@ void main() {
       final capabilities = await engine.capabilities;
       expect(capabilities.modelVersion, 'SD 1.x');
       expect(capabilities.supportsLoras, isTrue);
-      if (device == 'gpu') {
-        expect(capabilities.backendName, startsWith('Vulkan'));
-      } else {
-        expect(capabilities.backendName, 'CPU');
-      }
+      final backend = capabilities.backendName!;
+      expect(backend, switch (requestedDevice) {
+        ComputeDevice.gpu => startsWith(Platform.isMacOS ? 'MTL' : 'Vulkan'),
+        ComputeDevice.auto =>
+          (await ImageGenerationEngine.checkRuntime()).backendName,
+        _ => 'CPU',
+      });
 
       final records = <Map<String, Object>>[];
       final stopwatch = Stopwatch();
@@ -174,17 +179,17 @@ void main() {
           scheduler: ImageGenerationScheduler.discrete,
         ),
       );
-      var cancelledDuringSampling = false;
+      int? cancelStep;
       await for (final event in task.events) {
         if (event case ImageGenerationProgressEvent(
           phase: ImageGenerationPhase.sampling,
           :final step,
         ) when step > 0) {
-          cancelledDuringSampling = true;
+          cancelStep ??= step;
           task.cancel();
         }
       }
-      expect(cancelledDuringSampling, isTrue);
+      expect(cancelStep, isNotNull);
       expect((await task.done).state, ImageGenerationCompletionState.cancelled);
       expect((await generate('free-after-cancel', null)).pixels, free.pixels);
       expect(
@@ -215,16 +220,31 @@ void main() {
         await plain.dispose();
       }
 
+      final parity = cli == null
+          ? null
+          : await _checkCliParity(cli, backend, model!, lora, work, output, {
+              'free': ('', free),
+              'lcm-1': ('<lora:a-lcm:1>', applied),
+              'lcm-0.5': ('<lora:a-lcm:0.5>', half),
+              'lcm-0': ('<lora:a-lcm:0>', zero),
+              'lcm-0.5-copy-0.5': ('<lora:a-lcm:0.5><lora:copy:0.5>', both),
+            });
+      final activeExitMs = backend.startsWith('Vulkan')
+          ? await _checkActiveExit(model!, lora, requestedDevice, backend)
+          : null;
       final metrics = {
         'device': device,
-        'backend': capabilities.backendName,
+        'backend': backend,
         'runtime': capabilities.runtimeVersion,
         'lcm1VsFreeMae': _mae(applied, free),
         'lcmHalfVsFreeMae': _mae(half, free),
         'lcmZeroVsFreeMae': _mae(zero, free),
         'zeroEqualsFree': _same(zero, free),
         'bothHalfVsLcm1Mae': _mae(both, applied),
+        'cancelStep': cancelStep,
         'images': records,
+        'parity': ?parity,
+        'activeExitMs': ?activeExitMs,
       };
       print('LORA_METRICS ${jsonEncode(metrics)}');
       if (output != null) {
@@ -233,12 +253,136 @@ void main() {
         );
       }
     },
-    skip: !(Platform.isLinux)
-        ? 'The qualified recipe is Linux x64'
+    skip: Abi.current() != Abi.linuxX64 && Abi.current() != Abi.macosArm64
+        ? 'The qualified recipe is Linux x64 or macOS arm64'
         : model == null || lora == null
         ? 'Set LLAMADART_SD15_MODEL and LLAMADART_SD15_LORA'
         : false,
   );
+}
+
+Future<List<Map<String, Object>>> _checkCliParity(
+  String cli,
+  String backend,
+  String model,
+  String lora,
+  Directory work,
+  String? output,
+  Map<String, (String, GeneratedImage)> cases,
+) async {
+  Link('${work.path}/a-lcm.safetensors').createSync(File(lora).absolute.path);
+  final reference = output == null ? work : Directory('$output/reference')
+    ..createSync(recursive: true);
+  final metal = backend.startsWith('MTL');
+  final vulkan = backend.startsWith('Vulkan');
+  final rows = <Map<String, Object>>[];
+  for (final MapEntry(key: name, value: (weights, actual)) in cases.entries) {
+    final path = '${reference.path}/$name.png';
+    final cliResult = await Process.run(cli, [
+      '-m',
+      model,
+      '-o',
+      path,
+      '-p',
+      '$_prompt$weights',
+      '--lora-model-dir',
+      work.path,
+      '-W',
+      '$_size',
+      '-H',
+      '$_size',
+      '-s',
+      '42',
+      '-t',
+      '4',
+      '--steps',
+      '4',
+      '--cfg-scale',
+      '1',
+      '--sampling-method',
+      'lcm',
+      '--scheduler',
+      'discrete',
+      '--backend',
+      backend.toLowerCase(),
+      '--attn-type',
+      vulkan ? 'off' : 'off,diffusion=flash',
+      '--conv-direct',
+      metal ? 'off' : 'off,vae=on',
+      '--batched-cfg',
+      'off',
+      '--eager-load',
+    ]);
+    expect(
+      cliResult.exitCode,
+      0,
+      reason: '${cliResult.stdout}\n${cliResult.stderr}',
+    );
+    final decoded = image.decodePng(File(path).readAsBytesSync())!;
+    expect((decoded.width, decoded.height), (_size, _size));
+    final pixels = decoded.getBytes(order: image.ChannelOrder.rgb);
+    var sum = 0;
+    var maxDiff = 0;
+    for (var i = 0; i < pixels.length; i++) {
+      final delta = (actual.pixels[i] - pixels[i]).abs();
+      sum += delta;
+      maxDiff = max(maxDiff, delta);
+    }
+    final mae = sum / pixels.length;
+    final row = {
+      'name': name,
+      'mae': mae,
+      'maxDiff': maxDiff,
+      'cliRgbSha256': sha256.convert(pixels).toString(),
+    };
+    print('LORA_PARITY $backend ${jsonEncode(row)}');
+    expect(mae, lessThanOrEqualTo(metal ? 1 : 0), reason: '$name RGB MAE');
+    expect(maxDiff, lessThanOrEqualTo(metal ? 2 : 0), reason: '$name RGB max');
+    rows.add(row);
+  }
+  return rows;
+}
+
+Future<int> _checkActiveExit(
+  String model,
+  String lora,
+  ComputeDevice device,
+  String backend,
+) async {
+  final child = await Process.start(Platform.resolvedExecutable, [
+    'run',
+    'test/fixtures/image_lora_exit_probe.dart',
+    model,
+    lora,
+    device.name,
+  ]);
+  final active = Stopwatch();
+  final marker = 'LORA_EXIT_REACHED $backend ';
+  final lines = child.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .map((line) {
+        if (line.startsWith(marker)) active.start();
+        return line;
+      })
+      .toList();
+  final stderr = child.stderr.transform(utf8.decoder).join();
+  final int code;
+  try {
+    code = await child.exitCode.timeout(const Duration(minutes: 3));
+  } on TimeoutException {
+    child.kill(ProcessSignal.sigkill);
+    fail('LoRA process did not exit: ${await stderr}');
+  }
+  active.stop();
+  final reached = (await lines).where((line) => line.startsWith(marker));
+  final errors = await stderr;
+  print('LORA_EXIT $reached code=$code ms=${active.elapsedMilliseconds}');
+  expect(reached, hasLength(1), reason: errors);
+  expect(code, 0, reason: errors);
+  expect(errors, isNot(contains('GGML_ASSERT')));
+  expect(active.elapsed, lessThan(const Duration(seconds: 15)));
+  return active.elapsedMilliseconds;
 }
 
 double _mae(GeneratedImage a, GeneratedImage b) {

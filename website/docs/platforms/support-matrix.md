@@ -82,10 +82,12 @@ was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
 [ControlNet](../guides/image-generation-advanced#controlnet) supports SD 1.x
 on macOS CPU, and SDXL Base with one six-type Union and an explicit control
 type on macOS arm64 Metal or CPU.
-Per-platform requirements, validated
-models, memory figures and the bounded recipes for tiling, editing,
-LoRA adapters on Linux x64 CPU, hires fix, reference editing, seamless textures, module
-placement, the conditioning cache, FP8 weights and local checkpoint sets are in
+[LoRA adapters](../guides/image-generation-advanced#lora-adapters) support
+SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux x64 CPU or
+Vulkan with the pinned stable-diffusion-native runtime.
+Per-platform requirements, validated models, memory figures and the bounded
+recipes for tiling, editing, hires fix, reference editing, seamless textures,
+module placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
 [Local Diffusers directories](../guides/image-generation-advanced#local-diffusers-directories)
 admit SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image with

@@ -49,9 +49,10 @@ with a six-type Union and an explicit control type on macOS arm64 CPU or
 Metal. See [ControlNet recipes](./image-generation-advanced#controlnet) for
 admission requirements. The v0.5.0 runtime reports
 `supportsReferenceImageEditing: false` pending requalification of the
-[FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing). LoRA adapters
-apply through `LoraImageGenerationRequest` on the
-[bounded Linux recipe](./image-generation-advanced#lora-adapters).
+[FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing).
+Use `LoraImageGenerationRequest` with the
+[SD 1.x LoRA recipe](./image-generation-advanced#lora-adapters) on macOS arm64
+CPU or Metal, or Linux x64 CPU or Vulkan.
 
 Use `PreviewImageGenerationRequest` to see rough RGB projections while a
 supported model samples. Check `(await engine.capabilities).supportsSamplingPreviews`

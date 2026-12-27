@@ -4305,11 +4305,23 @@ dev_dependencies:
         ],
         projectRoot: '/repo',
         displayShell: LocalE2eDisplayShell.posix,
-        environment: const {'LLAMADART_SD15_LORA': '/lcm.safetensors'},
+        environment: const {
+          'LLAMADART_SD15_LORA': '/lcm.safetensors',
+          'LLAMADART_LORA_DEVICE': 'gpu',
+          'LLAMADART_LORA_CLI': '/bin/sd-cli',
+          'LLAMADART_IMAGE_OUTPUT_DIR': '/results/lora',
+        },
       );
       expect(ready.exitCode, 0);
       expect(ready.stdout, contains('test/image_lora_e2e_test.dart'));
       expect(ready.stdout, contains('LLAMADART_SD15_MODEL=/sd15.safetensors'));
+      expect(ready.stdout, contains('LLAMADART_SD15_LORA=/lcm.safetensors'));
+      expect(ready.stdout, contains('LLAMADART_LORA_DEVICE=gpu'));
+      expect(ready.stdout, contains('LLAMADART_LORA_CLI=/bin/sd-cli'));
+      expect(
+        ready.stdout,
+        contains('LLAMADART_IMAGE_OUTPUT_DIR=/results/lora'),
+      );
     });
 
     test('reference-editing refusal requires the transformer and '

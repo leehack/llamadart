@@ -2301,11 +2301,11 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-lora',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify LoRA adapters with an SD 1.x full-VAE checkpoint on Linux '
-          'x64 CPU or Vulkan: effect and scale, no adapter carried into later '
-          'requests, two adapters, a refused adapter that applies no tensor, '
-          'cancellation and reload; LLAMADART_SD15_LORA names the adapter and '
-          'LLAMADART_LORA_DEVICE (cpu, gpu) the device.',
+          'Qualify LoRA adapters with an SD 1.x full-VAE checkpoint on macOS '
+          'arm64 CPU/Metal or Linux x64 CPU/Vulkan: effect, scale, reset, '
+          'cancellation, reload, optional sd-cli parity and active Vulkan exit. '
+          'Set LLAMADART_SD15_LORA, LLAMADART_LORA_DEVICE (cpu, gpu, auto) '
+          'and optionally LLAMADART_LORA_CLI.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2321,10 +2321,16 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_SD15_MODEL': context.modelPath!,
+            'LLAMADART_SD15_LORA': context.environment['LLAMADART_SD15_LORA']!,
+            'LLAMADART_LORA_DEVICE':
+                ?context.environment['LLAMADART_LORA_DEVICE'],
+            'LLAMADART_LORA_CLI': ?context.environment['LLAMADART_LORA_CLI'],
             'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
                 '${context.projectRoot}/build/image-lora',
           },
-          description: 'Bounded SD 1.x LoRA Linux qualification',
+          inheritStdio: true,
+          description: 'Bounded SD 1.x LoRA desktop qualification',
         ),
       ],
     ),

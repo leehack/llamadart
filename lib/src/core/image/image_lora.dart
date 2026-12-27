@@ -41,6 +41,12 @@ class ImageLoraWeight {
 ///
 /// Supported only for the recipe `ImageGenerationModel.loras` describes; it
 /// otherwise throws `LlamaUnsupportedException` before a task starts.
+///
+/// The runtime keeps a merged copy of the weights for each distinct adapter
+/// and scale combination until the engine is disposed. `maxGpuMemoryGiB`
+/// does not cap those copies. Reuse a few fixed scales, or dispose and
+/// reload the engine to release the copies before trying more. See
+/// [LoRA memory retention](https://github.com/leehack/llamadart/issues/3427).
 final class LoraImageGenerationRequest extends ImageGenerationRequest {
   /// The adapters to apply, by `ImageLoraAdapter.id`, each with its scale.
   /// Empty generates without adapters.

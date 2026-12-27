@@ -483,16 +483,17 @@ if ((await engine.capabilities).supportsLoras) {
 }
 ```
 
-The bounded recipe requires stable-diffusion-native `v0.5.0` (upstream
-`da52b0f`) on Linux x64 with `ComputeDevice.cpu`, and exactly
-an SD 1.x checkpoint with its embedded full VAE and no other component. At
-most eight plain LoRA adapters (`lora_up`/`lora_down` or `lora_A`/`lora_B`
-tensors) in Safetensors or GGUF, including plain convolutional LoCon. Loading
+The bounded recipe uses the pinned stable-diffusion-native runtime
+(`v0.5.0-5`) on macOS arm64 (CPU or Metal) and Linux x64 (CPU or Vulkan).
+`ComputeDevice.auto` selects the runtime's first GPU when available, otherwise
+CPU. Pass `ComputeDevice.cpu` to select CPU explicitly.
+Use a single SD 1.x checkpoint with its embedded full VAE and at most eight
+plain LoRA adapters (`lora_up`/`lora_down` or `lora_A`/`lora_B` tensors) in
+Safetensors or GGUF, including plain convolutional LoCon. Loading
 LoHa, LoKr, DoRA, Tucker LoCon (`lora_mid`), or full-difference adapters throws
 `LlamaUnsupportedException`, as do unsupported families, components,
-platforms and devices. Vulkan LoRA is refused on v0.5.0 pending qualification.
-Qualified on SD 1.5
-`v1-5-pruned-emaonly` with `latent-consistency/lcm-lora-sdv1-5`.
+platforms and devices. Qualification used SD 1.5 `v1-5-pruned-emaonly` with
+`latent-consistency/lcm-lora-sdv1-5`.
 
 Adapters apply in the order of `ImageGenerationModel.loras`, whatever the
 request's order. A scale is any finite number; 0 applies an adapter with no
@@ -502,7 +503,18 @@ applies no tensor to the model fails the task with `LlamaImageLoraException`,
 whose `loraId` names it when the runtime does; the model stays loaded. One
 that matches only some weights, as an adapter for another SD family can, is
 applied. With adapters, `ModelLoadOptions.sha256` cannot be set.
-Run `example/basic_app/bin/image_lora.dart` with local files.
+
+The runtime keeps a merged copy of the weights for each distinct combination
+of adapters and scales until you dispose the engine. `maxGpuMemoryGiB` does
+not cap these copies. With SD 1.5 and LCM-LoRA on Metal, the process footprint
+rose from 3.6 GB before any adapter to 18 GB after seven distinct scales,
+about 2.1 GB per new scale. The separate Linux Vulkan qualification peaked at
+11,741 MiB (11.47 GiB) of GPU memory on an NVIDIA L4. Reuse a few fixed
+scales, or dispose and reload the engine to release the copies before trying
+more. [LoRA memory retention measurements](https://github.com/leehack/llamadart/issues/3427)
+
+Run `example/basic_app/bin/image_lora.dart` with local files. Append `gpu` to
+use Metal or Vulkan, or `auto` to use the runtime's default backend.
 
 ## Hires fix
 
