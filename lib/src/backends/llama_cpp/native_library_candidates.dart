@@ -229,6 +229,9 @@ final class LlamaCppLibraryCandidates {
     return 'libmtmd.so';
   }
 
+  /// Framework binary names emitted by Flutter or the SwiftPM companion.
+  static const appleWrapperFrameworkNames = ['llamadart', 'llama'];
+
   Set<String> _wrapperStaticNames() {
     final String baseName;
     if (_isWindows) {
@@ -247,8 +250,9 @@ final class LlamaCppLibraryCandidates {
       // Flutter Apple apps embed the native asset as a framework rather than
       // as a bare libllamadart.dylib. Opening the framework binary directly
       // makes dynamically discovered wrapper ABIs visible to FFI.
-      candidates.add(path.join('llamadart.framework', 'llamadart'));
-      candidates.add(path.join('llama.framework', 'llama'));
+      for (final name in appleWrapperFrameworkNames) {
+        candidates.add(path.join('$name.framework', name));
+      }
     }
     return candidates;
   }

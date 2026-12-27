@@ -1,0 +1,549 @@
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:llamadart/src/platform/io/mobile_runtime_diagnostics_io.dart';
+import 'package:test/test.dart';
+
+const _privateDir = '/data/app/~~canary/com.private.user/lib/arm64';
+const _privateFrameworks = '/var/containers/PRIVATE/App.app/Frameworks';
+
+void main() {
+  test('the production host wires resident, ordinary and process lookups', () {
+    final scratch = Directory.systemTemp.createTempSync('mobile-loader-');
+    addTearDown(() => scratch.deleteSync());
+    final missing = '${scratch.path}/libLiteRtLm.so';
+    final host = createMobileSetupHost(
+      os: Platform.isMacOS ? 'ios' : 'android',
+      abi: Abi.current(),
+    );
+    expect(host.loadedLibrary(missing), isNull);
+    expect(() => host.openAndroid(missing), throwsArgumentError);
+    final handle = host.processLibrary();
+    expect(handle.hasSymbol('malloc'), isTrue);
+    handle.close();
+    expect(handle.hasSymbol('malloc'), isTrue);
+  }, skip: !Platform.isMacOS && !Platform.isLinux);
+
+  for (final complete in [true, false]) {
+    test(
+      'Android reports absent libraries with inventory complete=$complete',
+      () {
+        final host = _Fixture.android()
+          ..completeInventory = complete
+          ..unlisted = {
+            'libllamadart.so',
+            'libLiteRtLm.so',
+            'libstable-diffusion.so',
+          }
+          ..liteResident = false
+          ..cpuInfo = 'Features: fp asimd';
+        final report = host.collect();
+        expect(
+          report.runtimes.map((runtime) => runtime.loadCode),
+          everyElement(complete ? 'NOT_INSTALLED' : 'NOT_CHECKED'),
+        );
+        expect(
+          report.runtimes.map((runtime) => runtime.packaging),
+          everyElement(complete ? 'not_installed' : 'unknown'),
+        );
+        expect(host.opened, isEmpty);
+        expect(host.cpuReads, 0);
+      },
+    );
+  }
+
+  test('keeps observed Android packaging when a cold open fails', () {
+    final host = _Fixture.android()
+      ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/'
+      ..errors['libllamadart.so'] =
+          'dlopen failed: library "libllamadart.so" not found';
+    final llama = host.collect().runtimes.first;
+    expect(llama.loadCode, 'LOADER_FAILED');
+    expect(llama.packaging, 'apk_backed');
+  });
+
+  test(
+    'Android refuses the image runtime before opening it on an older CPU',
+    () {
+      final host = _Fixture.android()..cpuInfo = 'Features: fp asimd';
+      final image = host.collect().runtimes.last;
+      expect(image.loadCode, 'CPU_ISA_UNSUPPORTED');
+      expect(image.status, 'blocked');
+      expect(host.opened, isNot(contains('libstable-diffusion.so')));
+      expect(host.opened, contains('libllamadart.so'));
+      expect(host.opened, isNot(contains('libLiteRtLm.so')));
+    },
+  );
+
+  test(
+    'unreadable or partial per-core Arm features refuse the image runtime',
+    () {
+      for (final cpuInfo in [
+        null,
+        'Features: asimddp fphp asimdhp\nFeatures: asimd',
+      ]) {
+        final host = _Fixture.android()..cpuInfo = cpuInfo;
+        expect(host.collect().runtimes.last.loadCode, 'CPU_ISA_UNSUPPORTED');
+        expect(host.opened, isNot(contains('libstable-diffusion.so')));
+      }
+    },
+  );
+
+  test(
+    'Android observes the first supported CPU module and closes every handle',
+    () {
+      final host = _Fixture.android();
+      final report = host.collect();
+      final [llama, lite, image] = report.runtimes;
+      expect(report.operatingSystem, 'android');
+      expect(report.androidApiLevel, 36);
+      expect(llama.status, 'degraded');
+      expect(llama.loadCode, 'SURFACE_OBSERVED');
+      expect(llama.defaultBackend, 'cpu');
+      expect(llama.packaging, 'extracted_jnilibs');
+      expect(llama.bundledBackends, ['cpu', 'vulkan', 'opencl', 'hexagon']);
+      expect(llama.cpuVariant, 'android_armv8.6_1');
+      expect(_codes(llama), [
+        'ANDROID_DEFAULT_CPU',
+        'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
+        'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
+      ]);
+      expect(lite.cApiVersion, '1.2.0');
+      expect(lite.defaultBackend, 'gpu');
+      expect(lite.gpuUsability, 'unknown');
+      expect(image.defaultBackend, 'cpu');
+      expect(image.gpuUsability, 'unavailable');
+      expect(_codes(image), ['BACKEND_NOT_BUNDLED']);
+      expect(host.opened, [
+        'libllamadart.so',
+        '$_privateDir/libggml-cpu-android_armv9.2_2.so',
+        '$_privateDir/libggml-cpu-android_armv8.6_1.so',
+        'libstable-diffusion.so',
+      ]);
+      expect(host.closed, [
+        '$_privateDir/libggml-cpu-android_armv9.2_2.so',
+        '$_privateDir/libggml-cpu-android_armv8.6_1.so',
+        'libllamadart.so',
+        'libLiteRtLm.so',
+        'libstable-diffusion.so',
+      ]);
+      expect(host.invoked, isNot(contains('sd_dart_gpu_device_count')));
+      expect(host.invoked, isNot(contains('llama_backend_init')));
+    },
+  );
+
+  test('APK path does not authorize scanning or opening split sidecars', () {
+    final host = _Fixture.android()
+      ..androidPath = '/data/app/PRIVATE/base.apk!/lib/arm64-v8a/';
+    final [llama, lite, _] = host.collect().runtimes;
+    expect(llama.packaging, 'apk_backed');
+    expect(llama.cpuVariant, isNull);
+    expect(llama.bundledBackends, isEmpty);
+    expect(_codes(llama), contains('ANDROID_JNILIBS_NOT_EXTRACTED'));
+    expect(_codes(lite), contains('NPU_EXTRACTION_DISABLED'));
+    expect(host.opened, ['libllamadart.so', 'libstable-diffusion.so']);
+  });
+
+  test('the ordinary loader never receives an unsafe CPU sidecar', () {
+    const unsafe = 'libggml-cpu-android_armv8.6_1.so';
+    final host = _Fixture.android()..unsafe = {unsafe};
+    expect(host.collect().runtimes.first.cpuVariant, 'android_armv8.2_1');
+    expect(host.opened, isNot(contains('$_privateDir/$unsafe')));
+  });
+
+  test('Proc maps fallback requires an identified runtime mapping', () {
+    final host = _Fixture.android()
+      ..androidPath = null
+      ..maps =
+          '0001-0002 r-xp 0000000 00:00 1 $_privateDir/libllamadart.so\n'
+          '0002-0003 r-xp 0000000 00:00 2 /data/app/PRIVATE/base.apk';
+    final [llama, lite, _] = host.collect().runtimes;
+    expect(llama.packaging, 'extracted_jnilibs');
+    expect(lite.packaging, 'unknown');
+    expect(lite.status, 'ready');
+    expect(_codes(lite), contains('NPU_DISPATCH_UNVERIFIED'));
+  });
+
+  for (final (dispatch, api, firmware, expected) in [
+    (<String>[], '36', 'CURRENT', 'NPU_DISPATCH_MISSING'),
+    (
+      ['libLiteRtDispatch_A.so', 'libLiteRtDispatch_B.so'],
+      '36',
+      'CURRENT',
+      'NPU_MULTIPLE_DISPATCHERS',
+    ),
+    (
+      ['libLiteRtDispatch_GoogleTensor.so'],
+      '35',
+      'CURRENT',
+      'NPU_TENSOR_FIRMWARE_UNSUPPORTED',
+    ),
+    (
+      ['libLiteRtDispatch_GoogleTensor.so'],
+      '36',
+      'BP2A.PRIVATE',
+      'NPU_TENSOR_FIRMWARE_UNSUPPORTED',
+    ),
+    (
+      ['libLiteRtDispatch_GoogleTensor.so'],
+      '36',
+      'CURRENT',
+      'NPU_DISPATCH_UNVERIFIED',
+    ),
+    (['libLiteRtDispatch_A.so'], '36', 'CURRENT', 'NPU_DISPATCH_UNVERIFIED'),
+  ]) {
+    test('NPU classifies dispatch evidence as $expected ($api, $firmware)', () {
+      final host = _Fixture.android()
+        ..api = api
+        ..firmware = firmware
+        ..files = dispatch;
+      expect(_codes(host.collect().runtimes[1]), contains(expected));
+      expect(host.opened, isNot(contains(anyOf(dispatch))));
+    });
+  }
+
+  test(
+    'Android x64 omits Arm-only checks and reports an unpublished image runtime',
+    () {
+      final host = _Fixture.android()..abi = Abi.androidX64;
+      final [llama, lite, image] = host.collect().runtimes;
+      expect(llama.defaultBackend, 'cpu');
+      expect(
+        lite.issues.where((issue) => issue.code.startsWith('NPU')),
+        isEmpty,
+      );
+      expect(image.loadCode, 'UNPUBLISHED_ABI');
+      expect(host.opened, isNot(contains('libstable-diffusion.so')));
+    },
+  );
+
+  test(
+    'iOS simulator CPU policy and physical iOS Metal policy remain distinct',
+    () {
+      final simulator = _Fixture.ios()..simulator = true;
+      final device = _Fixture.ios();
+      final [simLlama, _, _] = simulator.collect().runtimes;
+      final [physicalLlama, lite, image] = device.collect().runtimes;
+      expect(simLlama.status, 'degraded');
+      expect(simLlama.defaultBackend, 'cpu');
+      expect(simLlama.gpuUsability, 'unavailable');
+      expect(_codes(simLlama), ['IOS_SIMULATOR_METAL_DISABLED']);
+      expect(physicalLlama.status, 'ready');
+      expect(physicalLlama.defaultBackend, 'metal');
+      expect(physicalLlama.gpuUsability, 'unknown');
+      for (final runtime in [physicalLlama, lite, image]) {
+        expect(runtime.packaging, 'in_process');
+        expect(runtime.loadCode, 'SURFACE_OBSERVED');
+      }
+      expect(simulator.opened, isEmpty);
+      expect(device.opened, isEmpty);
+      expect(simulator.closed, isEmpty);
+      expect(device.closed, isEmpty);
+    },
+  );
+
+  test(
+    'Intel iOS simulator skips unpublished LiteRT-LM even with exports present',
+    () {
+      final host = _Fixture.ios()..abi = Abi.iosX64;
+      final report = host.collect();
+      expect(report.isSimulator, isTrue);
+      expect(report.runtimes[1].loadCode, 'UNPUBLISHED_ABI');
+      expect(report.runtimes.first.defaultBackend, 'cpu');
+    },
+  );
+
+  test('iOS fallback only observes already mapped frameworks', () {
+    final host = _Fixture.ios()
+      ..inProcess = false
+      ..frameworks = {'LiteRtLm'}
+      ..inactiveFrameworks = {'llama'};
+    final [llama, lite, image] = host.collect().runtimes;
+    expect(llama.loadCode, 'NOT_CHECKED');
+    expect(llama.packaging, 'embedded_framework');
+    expect(lite.packaging, 'embedded_framework');
+    expect(lite.loadCode, 'SURFACE_OBSERVED');
+    expect(image.status, 'not_installed');
+    expect(host.opened, isEmpty);
+    expect(host.closed, ['$_privateFrameworks/LiteRtLm.framework/LiteRtLm']);
+  });
+
+  test('Android never cold-opens LiteRT-LM even when a path is supplied', () {
+    final host = _Fixture.android()..liteResident = false;
+    final runtime = host.collect().runtimes[1];
+    expect(runtime.loadCode, 'NOT_CHECKED');
+    expect(runtime.packaging, 'extracted_jnilibs');
+    expect(
+      runtime.issues.single.problem,
+      contains('only after the app loads it'),
+    );
+    expect(host.opened, isNot(contains('libLiteRtLm.so')));
+  });
+
+  test('unchecked Android closure never reaches the ordinary loader', () {
+    final host = _Fixture.android()
+      ..unsafe = {'libllamadart.so', 'libstable-diffusion.so'};
+    final [llama, _, image] = host.collect().runtimes;
+    expect(llama.loadCode, 'NOT_CHECKED');
+    expect(image.loadCode, 'NOT_CHECKED');
+    expect(host.opened, isEmpty);
+  });
+
+  test('iOS recognizes both native-assets framework spellings', () {
+    final host = _Fixture.ios()
+      ..inProcess = false
+      ..frameworks = {'llamadart', 'stable-diffusion'};
+    final [llama, _, image] = host.collect().runtimes;
+    for (final runtime in [llama, image]) {
+      expect(runtime.loadCode, 'SURFACE_OBSERVED');
+      expect(runtime.packaging, 'embedded_framework');
+    }
+    expect(host.closed, [
+      '$_privateFrameworks/llamadart.framework/llamadart',
+      '$_privateFrameworks/stable-diffusion.framework/stable-diffusion',
+    ]);
+  });
+
+  test(
+    'resident image acquisition cannot cold-load and releases its handle',
+    () {
+      final closed = <int>[];
+      final handle = Pointer<Void>.fromAddress(128);
+      for (final (android, flags) in [(true, 0x5), (false, 0x11)]) {
+        var present = false;
+        MobileSetupLibrary? probe() => openResidentMobileImage(
+          'framework',
+          android: android,
+          open: (_, mode) {
+            expect(mode, flags);
+            return present ? handle : nullptr;
+          },
+          lookup: (_, _) => nullptr,
+          close: (owned) => closed.add(owned.address),
+          process: DynamicLibrary.process(),
+        );
+        expect(probe(), isNull);
+        present = true;
+        probe()!.close();
+      }
+      expect(closed, [128, 128]);
+    },
+  );
+
+  test('TTS and both LiteRT-LM stream markers reject incompatible ABIs', () {
+    for (final (marker, runtime) in [
+      ('llama_dart_tts_api_version', 0),
+      ('stream_proxy_callback_abi_version', 1),
+      ('stream_proxy_finish_reason_abi_version', 1),
+    ]) {
+      final host = _Fixture.android()..markerOverrides = {marker: -1};
+      expect(host.collect().runtimes[runtime].loadCode, 'ABI_UNKNOWN');
+    }
+  });
+
+  test('raw native identities must contain printable ASCII', () {
+    final valid = 'stable release'.toNativeUtf8();
+    final invalid = 'valid\u001bidentity'.toNativeUtf8();
+    addTearDown(() => calloc.free(valid));
+    addTearDown(() => calloc.free(invalid));
+    expect(readMobileProbeIdentity(valid), 'stable release');
+    expect(readMobileProbeIdentity(invalid), isNull);
+  });
+
+  test('refused or mismatched runtimes report only bounded loader facts', () {
+    final host = _Fixture.android()
+      ..api = '99999'
+      ..maps = '0001-0002 r-xp 0000000 00:00 1 $_privateDir/libllamadart.so'
+      ..firmware = 'BP2A.PRIVATE'
+      ..errors = {
+        'libllamadart.so':
+            'dlopen failed: library "libusername_canary.so" needed or dlopened by '
+            '"$_privateDir/libllamadart.so" is not accessible for the namespace "PRIVATE_NAMESPACE"',
+      }
+      ..sdCommit = 'PRIVATE_COMMIT';
+    final report = host.collect();
+    expect(report.androidApiLevel, isNull);
+    expect(report.runtimes.first.loadCode, 'LINKER_NAMESPACE_BLOCKED');
+    expect(report.runtimes.last.loadCode, 'IDENTITY_NOT_ADMITTED');
+    expect(report.runtimes.last.defaultBackend, isNull);
+    for (final format in [jsonEncode(report.toJson()), report.toText()]) {
+      for (final canary in [
+        '~~canary',
+        'com.private.user',
+        '/data/app/',
+        'PRIVATE_UDID',
+        'PRIVATE_NAMESPACE',
+        'libusername_canary.so',
+        'BP2A.PRIVATE',
+        'PRIVATE_COMMIT',
+      ]) {
+        expect(format, isNot(contains(canary)));
+      }
+    }
+  });
+
+  test('identity, ABI and symbol refusals preserve handle ownership', () {
+    final host = _Fixture.android()
+      ..llamaIdentity = 'rejected'
+      ..liteVersion = null
+      ..missing = {'sd_dart_exit_free'};
+    final report = host.collect();
+    expect(report.runtimes.map((runtime) => runtime.loadCode), [
+      'IDENTITY_NOT_ADMITTED',
+      'ABI_UNKNOWN',
+      'SYMBOL_MISSING',
+    ]);
+    expect(host.closed, [
+      'libllamadart.so',
+      'libLiteRtLm.so',
+      'libstable-diffusion.so',
+    ]);
+  });
+}
+
+Iterable<String> _codes(LlamaRuntimeSetupRuntime runtime) =>
+    runtime.issues.map((issue) => issue.code);
+
+final class _Fixture {
+  _Fixture.android() : os = 'android', abi = Abi.androidArm64;
+  _Fixture.ios() : os = 'ios', abi = Abi.iosArm64;
+
+  final String os;
+  Abi abi;
+  bool simulator = false;
+  bool inProcess = true;
+  bool liteResident = true;
+  bool completeInventory = false;
+  Set<String> unlisted = {};
+  int cpuReads = 0;
+  Set<String> unsafe = {};
+  Map<String, int> markerOverrides = {};
+  Set<String> frameworks = {};
+  Set<String> inactiveFrameworks = {};
+  String? androidPath = '$_privateDir/';
+  String? cpuInfo = 'Features: asimddp fphp asimdhp';
+  String? maps;
+  String api = '36';
+  String firmware = 'CURRENT';
+  String? llamaIdentity =
+      'llamadart-native-build/1;llama.cpp=$admittedLlamaCppCommit;variant=test;';
+  String? sdCommit = stableDiffusionRuntimeCommit;
+  ({int major, int minor, int patch})? liteVersion = (
+    major: 1,
+    minor: 2,
+    patch: 0,
+  );
+  Map<String, String> errors = {};
+  Set<String> missing = {};
+  List<String> files = [
+    'libggml-cpu-android_armv9.2_2.so',
+    'libggml-cpu-android_armv8.6_1.so',
+    'libggml-cpu-android_armv8.2_1.so',
+    'libggml-vulkan.so',
+    'libggml-opencl.so',
+    'libggml-hexagon.so',
+    'libLiteRtDispatch_GoogleTensor.so',
+  ];
+  final opened = <String>[];
+  final closed = <String>[];
+  final invoked = <String>[];
+
+  LlamaRuntimeSetupReport collect() => buildMobileSetupReport((
+    os: os,
+    osVersion: '18.3',
+    abi: abi,
+    dartVersion: '3.13.1',
+    isIosSimulator: simulator,
+    frameworksDirectory: _privateFrameworks,
+    environment: {
+      'SIMULATOR_UDID': 'PRIVATE_UDID',
+      'LLAMADART_NATIVE_LIB_DIR': _privateDir,
+    },
+    androidProperty: (name) => name == 'ro.build.id' ? firmware : api,
+    cpuInfo: () {
+      cpuReads++;
+      return cpuInfo;
+    },
+    procMaps: () => maps,
+    listFiles: (_) => files,
+    fileExists: (path) => inactiveFrameworks.contains(path.split('/').last),
+    openAndroid: (name) {
+      opened.add(name);
+      if (errors[name] case final error?) throw ArgumentError(error);
+      return _Library(this, name);
+    },
+    androidColdPath: (name) => unsafe.contains(name) || unlisted.contains(name)
+        ? null
+        : name.startsWith('libggml-cpu')
+        ? '$_privateDir/$name'
+        : name,
+    androidPackaging: (name) => androidPath == null || unlisted.contains(name)
+        ? null
+        : androidPath!.contains('!/')
+        ? 'apk_backed'
+        : 'extracted_jnilibs',
+    androidInventoryComplete: completeInventory,
+    processLibrary: () => _Library(this, '<process>'),
+    loadedLibrary: (path) =>
+        frameworks.contains(path.split('/').last) ||
+            (path == 'libLiteRtLm.so' && liteResident)
+        ? _Library(this, path)
+        : null,
+  ), packageVersion: '0.37.0');
+}
+
+final class _Library implements MobileSetupLibrary {
+  _Library(this.fixture, this.name);
+  final _Fixture fixture;
+  final String name;
+
+  @override
+  bool hasSymbol(String symbol) =>
+      !fixture.missing.contains(symbol) &&
+      (name != '<process>' || fixture.inProcess);
+
+  @override
+  int readMarker(String symbol) {
+    fixture.invoked.add(symbol);
+    if (fixture.markerOverrides[symbol] case final value?) return value;
+    return switch (symbol) {
+      'ggml_backend_score' => name.contains('9.2_2') ? 0 : 100,
+      'stream_proxy_callback_abi_version' => 2,
+      'stream_proxy_finish_reason_abi_version' ||
+      'llama_dart_tts_api_version' ||
+      'litert_lm_native_npu_abi_version' => 1,
+      _ => throw StateError('Unexpected native call $symbol'),
+    };
+  }
+
+  @override
+  String? readIdentity(String symbol) {
+    fixture.invoked.add(symbol);
+    return switch (symbol) {
+      'llama_dart_build_identity' => fixture.llamaIdentity,
+      'sd_commit' => fixture.sdCommit,
+      _ => throw StateError('Unexpected native identity $symbol'),
+    };
+  }
+
+  @override
+  ({int major, int minor, int patch})? liteRtVersion() => fixture.liteVersion;
+
+  @override
+  String? pathOf(String symbol) {
+    final path = fixture.androidPath;
+    return path == null ? null : '$path$name';
+  }
+
+  @override
+  void close() {
+    fixture.closed.add(name);
+  }
+}

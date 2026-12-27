@@ -14,6 +14,7 @@ import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/hook/windows_file_version.dart';
 
 import '../../../hook/build.dart' as build_hook;
+import '../../support/android_probe_elf_fixture.dart';
 import '../../support/hook_project_root.dart';
 import '../../support/hooks_runner_layout.dart';
 import '../../support/native_bundle_cache.dart';
@@ -108,7 +109,7 @@ void main() {
         in nativeBundles.entries) {
       await _writeLibraries(nativeBundle(bundle), {
         for (final library in libraries) library: 'fake-$library',
-      });
+      }, androidElf: bundle == 'android-x64');
       await markExtractedBundle(nativeBundle(bundle));
     }
     for (final MapEntry(key: bundle, value: library)
@@ -1223,13 +1224,19 @@ CodeAsset _stableDiffusionAsset(BuildOutput output) => output
 
 Future<void> _writeLibraries(
   Directory directory,
-  Map<String, String> contents,
-) async {
+  Map<String, String> contents, {
+  bool androidElf = false,
+}) async {
   if (directory.existsSync()) {
     await directory.delete(recursive: true);
   }
   await directory.create(recursive: true);
   for (final MapEntry(key: name, value: content) in contents.entries) {
-    await File(path.join(directory.path, name)).writeAsString(content);
+    final file = File(path.join(directory.path, name));
+    if (androidElf) {
+      await file.writeAsBytes(androidProbeElfFixture());
+    } else {
+      await file.writeAsString(content);
+    }
   }
 }

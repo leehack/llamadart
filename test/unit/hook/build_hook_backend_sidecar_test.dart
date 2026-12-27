@@ -18,6 +18,7 @@ import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 
 import '../../../hook/build.dart' as build_hook;
+import '../../support/android_probe_elf_fixture.dart';
 import '../../support/hook_core_version.dart';
 import '../../support/native_bundle_cache.dart';
 import '../../support/openvino_sidecar_fixture.dart';
@@ -1453,6 +1454,7 @@ void main() {
       ),
       'pinned-android-core',
       androidCoreLibs,
+      androidElf: true,
     );
 
     test(
@@ -1466,6 +1468,7 @@ void main() {
           tag: null,
           targetOS: OS.android,
           targetArchitecture: Architecture.arm64,
+          readLibrary: (_) => '',
         );
 
         expect(fixture.requests, isEmpty);
@@ -1824,14 +1827,15 @@ String _bundlesDir(Directory packageRoot, String tag) => path.join(
 Future<void> _seedExtracted(
   Directory bundleDir,
   String label,
-  List<String> libraries,
-) async {
+  List<String> libraries, {
+  bool androidElf = false,
+}) async {
   final extracted = Directory(path.join(bundleDir.path, 'extracted'))
     ..createSync(recursive: true);
   for (final library in libraries) {
-    File(
-      path.join(extracted.path, library),
-    ).writeAsStringSync('$label-$library');
+    File(path.join(extracted.path, library)).writeAsBytesSync(
+      androidElf ? androidProbeElfFixture() : utf8.encode('$label-$library'),
+    );
   }
   await markExtractedBundle(extracted);
 }

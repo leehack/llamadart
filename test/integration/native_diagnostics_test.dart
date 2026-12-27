@@ -8,7 +8,6 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:llamadart/src/backends/llama_cpp/runtime_admission.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics.dart';
 import 'package:llamadart/src/platform/io/native_diagnostics_devices_probe.dart';
