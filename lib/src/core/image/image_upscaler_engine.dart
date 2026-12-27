@@ -396,6 +396,8 @@ final class ImageUpscalerEngine
   }
 
   /// Upscales an image, or throws the task's typed error.
+  ///
+  /// A native out-of-memory status throws [LlamaImageOutOfMemoryException].
   Future<ImageUpscaleResult> upscale(ImageUpscaleRequest request) async =>
       startUpscale(request).result;
 

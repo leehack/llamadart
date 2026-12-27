@@ -122,6 +122,9 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
         scale: reply.info.scale,
         elapsed: reply.elapsed,
       );
+    } on LlamaImageOutOfMemoryException {
+      if (_cancel) return null;
+      rethrow;
     } finally {
       timer?.cancel();
       arena.releaseAll();
@@ -461,6 +464,13 @@ final class _NativeWorker {
           throw _backendFailure();
         }
         if (status == sd.sd_status_t.SD_STATUS_CANCELLED.value) return null;
+        if (status == sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY.value) {
+          throw LlamaImageOutOfMemoryException(
+            'The native runtime ran out of memory upscaling the image. '
+            'Try a smaller input image, fewer repeats, or a smaller tile size. '
+            'If the failure persists, dispose the engine and reload the model.',
+          );
+        }
         final result = out.value;
         if (status != sd.sd_status_t.SD_STATUS_OK.value || result == nullptr) {
           throw LlamaInferenceException(

@@ -173,7 +173,17 @@ final engine = await ImageGenerationEngine.load(model);
 | `LlamaModelException` | A file is missing, fails to download or is not an image-model component, two files share a role, a decoder does not match the diffusion model, or the runtime cannot load the model. A load the runtime rejects quotes the errors it logged, with files named by role, such as `tensor '...' extends beyond its model file`; a rejected split model also names the roles it lacks, such as a VAE or text encoder, and `details` lists the roles passed |
 | `LlamaImageGenerationException` | An invalid request or `params:` |
 | `LlamaStateException` | The load's cancel token cancelled it, another generation or load is running, or the engine is disposed |
-| `LlamaInferenceException` | The runtime failed a generation, for example by running out of memory; the engine runs the next request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover. On the web, a worker crash does the same: the engine is unusable until the model is loaded again |
+| `LlamaImageOutOfMemoryException` | The native runtime reported that it ran out of memory during generation or upscaling. The engine keeps the model loaded so you can retry. |
+| `LlamaInferenceException` | The runtime failed a generation without a more specific status. The engine normally accepts another request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover. On the web, a worker crash does the same: the engine is unusable until the model is loaded again |
+
+`LlamaImageOutOfMemoryException` extends `LlamaInferenceException` and
+carries no byte counts. Try smaller output dimensions or disable hires fix.
+If you set `ImageModelPlacement.maxGpuMemoryGiB`, dispose the engine and reload
+with a higher limit or omit it. For standalone upscaling, try a smaller input,
+fewer repeats, or a smaller tile size. If requests still fail, dispose the
+engine and reload the model. Cancellation takes precedence.
+Metal and Vulkan allocation failures often surface as generic inference errors.
+Web image generation does not expose this native status.
 
 ## Known limits
 

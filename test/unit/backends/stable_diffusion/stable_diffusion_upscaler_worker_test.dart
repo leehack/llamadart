@@ -5,6 +5,8 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_bindings.dart'
+    as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_upscaler_worker.dart';
 import 'package:test/test.dart';
 
@@ -260,6 +262,36 @@ void main() {
     },
   );
 
+  test('upscale exposes native out-of-memory status and can retry', () async {
+    runtime.requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+    await expectLater(
+      worker.upscale(request, (_) {}),
+      throwsA(
+        isA<LlamaImageOutOfMemoryException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('smaller'), contains('tile size'), contains('reload')),
+        ),
+      ),
+    );
+    runtime.requestStatus = sd.sd_status_t.SD_STATUS_OK;
+    expect(await worker.upscale(request, (_) {}), isNotNull);
+  });
+
+  test(
+    'cancellation wins over a native upscale out-of-memory status',
+    () async {
+      runtime
+        ..upscaleIgnoresCancel = true
+        ..pauseAfter = 0
+        ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
+      final pending = worker.upscale(request, (_) {});
+      await runtime.waitForUpscale();
+      worker.cancel();
+      expect(await pending, isNull);
+    },
+  );
+
   test('hides absolute paths the caller did not pass', () async {
     runtime.generationErrors = "cannot open '/Users/someone/other.gguf'";
     await expectLater(
@@ -274,13 +306,24 @@ void main() {
     );
   });
 
-  test('backend failure is typed and prevents later native requests', () async {
-    runtime.generationErrors = 'Metal backend failed; discard the image result';
+  test('backend failure takes precedence over out-of-memory status and '
+      'prevents later native requests', () async {
+    runtime
+      ..generationErrors = 'Metal backend failed; discard the image result'
+      ..requestStatus = sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY;
     await expectLater(
       worker.upscale(request, (_) {}),
-      throwsA(isA<LlamaInferenceException>()),
+      throwsA(
+        isA<LlamaInferenceException>().having(
+          (error) => error.message,
+          'message',
+          contains('Metal backend'),
+        ),
+      ),
     );
-    runtime.generationErrors = null;
+    runtime
+      ..generationErrors = null
+      ..requestStatus = sd.sd_status_t.SD_STATUS_OK;
     await expectLater(
       worker.upscale(request, (_) {}),
       throwsA(isA<LlamaInferenceException>()),

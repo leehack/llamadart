@@ -666,6 +666,27 @@ void main() {
       seed: 7,
     );
 
+    test(
+      'keeps Web allocation failures as ordinary inference errors',
+      () async {
+        final engine = await loaded();
+        bridge.failWith('generateImage', 'GENERATION_FAILED', 'out of memory');
+        await expectLater(
+          engine.generateImage(request),
+          throwsA(
+            allOf(
+              isA<LlamaInferenceException>().having(
+                (error) => error.message,
+                'message',
+                contains('out of memory'),
+              ),
+              isNot(isA<LlamaImageOutOfMemoryException>()),
+            ),
+          ),
+        );
+      },
+    );
+
     test('cancels between sampling steps and generates again', () async {
       final engine = await loaded();
       bridge.holdGeneration = Completer<void>();

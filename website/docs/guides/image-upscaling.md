@@ -61,7 +61,13 @@ changes the model family, the engine refuses the result with
 
 `ImageUpscaleRequest.repeats` accepts 1–4 passes. The per-pass model scale
 multiplies both axes. Output must fit within 16,384 pixels per axis and
-67,108,864 pixels in total. The engine estimates memory for the weights,
+67,108,864 pixels in total. If the native runtime runs out of memory and
+reports it, the task fails with `LlamaImageOutOfMemoryException`, a subtype of
+`LlamaInferenceException`. Try a smaller input image, fewer repeats, or a
+smaller tile size. If the error persists, dispose the engine and reload the
+model.
+
+The engine estimates memory for the weights,
 tile workspace and output, except on Windows, where no memory budget is
 available. On Linux it covers system memory only, also with a Vulkan GPU. Leave `ImageUpscalerParams.tileSize` null to use
 the host maximum of 128 pixels on macOS arm64, 96 on Linux x64 or 80 on

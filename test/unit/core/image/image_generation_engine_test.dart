@@ -6122,6 +6122,32 @@ void main() {
       expect(next.images, hasLength(1));
     });
 
+    test('publishes native out-of-memory as a typed task failure and '
+        'cancellation takes precedence', () async {
+      final engine = await load(_sdxs());
+      const request = ImageGenerationRequest(prompt: 'a');
+      final error = LlamaImageOutOfMemoryException('Out of memory');
+      driver.session.error = error;
+
+      final task = await engine.generate(request);
+      final completion = await task.done;
+      expect(completion.state, ImageGenerationCompletionState.failed);
+      expect(completion.error, same(error));
+      expect(completion.error, isA<LlamaInferenceException>());
+      await expectLater(task.result, throwsA(same(error)));
+
+      final gate = driver.session.gate = Completer<void>();
+      driver.session.error = error;
+      final cancelled = await engine.generate(request);
+      cancelled.cancel();
+      gate.complete();
+      expect(
+        (await cancelled.done).state,
+        ImageGenerationCompletionState.cancelled,
+      );
+      await expectLater(cancelled.result, throwsA(isA<LlamaStateException>()));
+    });
+
     test('maps unexpected errors to LlamaInferenceException and keeps typed '
         'ones', () async {
       final engine = await load(_sdxs());
