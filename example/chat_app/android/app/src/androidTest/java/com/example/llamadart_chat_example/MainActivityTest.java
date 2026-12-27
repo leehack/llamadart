@@ -78,16 +78,57 @@ public class MainActivityTest {
 
     private static void stageValidationModel(Bundle arguments, Instrumentation instrumentation)
             throws IOException {
-        String name = arguments.getString("validationStageModelName");
-        String sha256 = arguments.getString("validationStageModelSha256");
-        String bytes = arguments.getString("validationStageModelBytes");
-        if (name == null && sha256 == null && bytes == null) return;
-        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,118}\\.(litertlm|gguf)")
-                || sha256 == null || !sha256.matches("[a-f0-9]{64}")
-                || bytes == null || !bytes.matches("[1-9][0-9]{0,17}")
-                || "true".equals(arguments.getString("stageModel"))) {
+        String primary = "validationStageModel";
+        String secondary = "validationStageSecondary";
+        boolean hasPrimary = hasValidationStageArguments(arguments, primary);
+        boolean hasSecondary = hasValidationStageArguments(arguments, secondary);
+        if (!hasPrimary && !hasSecondary) return;
+        if (!hasPrimary || "true".equals(arguments.getString("stageModel"))) {
             throw new IOException("Invalid validation model staging arguments");
         }
+        String primaryName = arguments.getString(primary + "Name");
+        String secondaryName = arguments.getString(secondary + "Name");
+        validateValidationStage(arguments, primary, hasSecondary ? "gguf|tflite" : "litertlm|gguf");
+        if (hasSecondary) {
+            validateValidationStage(arguments, secondary, primaryName.endsWith(".tflite") ? "json" : "gguf");
+            if (primaryName.equals(secondaryName)) {
+                throw new IOException("Validation sidecars must use distinct filenames");
+            }
+        }
+        File model = stageValidationFile(arguments, instrumentation, primary, "model");
+        try {
+            if (hasSecondary) {
+                stageValidationFile(arguments, instrumentation, secondary, "secondary");
+            }
+        } catch (IOException failure) {
+            model.delete();
+            model.getParentFile().delete();
+            throw failure;
+        }
+    }
+
+    private static boolean hasValidationStageArguments(Bundle arguments, String prefix) {
+        return arguments.containsKey(prefix + "Name") || arguments.containsKey(prefix + "Sha256")
+                || arguments.containsKey(prefix + "Bytes");
+    }
+
+    private static void validateValidationStage(Bundle arguments, String prefix, String extensions)
+            throws IOException {
+        String name = arguments.getString(prefix + "Name");
+        String sha256 = arguments.getString(prefix + "Sha256");
+        String bytes = arguments.getString(prefix + "Bytes");
+        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,118}\\.(" + extensions + ")")
+                || sha256 == null || !sha256.matches("[a-f0-9]{64}")
+                || bytes == null || !bytes.matches("[1-9][0-9]{0,17}")) {
+            throw new IOException("Invalid validation model staging arguments");
+        }
+    }
+
+    private static File stageValidationFile(Bundle arguments, Instrumentation instrumentation,
+            String prefix, String payload) throws IOException {
+        String name = arguments.getString(prefix + "Name");
+        String sha256 = arguments.getString(prefix + "Sha256");
+        String bytes = arguments.getString(prefix + "Bytes");
         long expectedBytes = Long.parseLong(bytes);
         String extension = name.substring(name.lastIndexOf('.') + 1);
         File files = instrumentation.getTargetContext().getFilesDir();
@@ -102,7 +143,7 @@ public class MainActivityTest {
             // The shell owns files pushed under /data/local/tmp, and Android
             // may purge large models written to the app's cache.
             ParcelFileDescriptor descriptor = instrumentation.getUiAutomation()
-                .executeShellCommand("cat /data/local/tmp/llamadart-validation-model." + extension);
+                .executeShellCommand("cat /data/local/tmp/llamadart-validation-" + payload + "." + extension);
             long total = 0;
             try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
                  FileOutputStream output = new FileOutputStream(temporary)) {
@@ -126,7 +167,8 @@ public class MainActivityTest {
                 directory.delete();
             }
         }
-        // The validation host verifies the digest against the profile before load.
+        // The validation host verifies the digest against the lock before load.
+        return destination;
     }
 
     private static void stageModel(Bundle arguments, Instrumentation instrumentation) throws IOException {

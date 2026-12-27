@@ -11,6 +11,7 @@ import 'bundle.dart';
 import 'image_profile.dart';
 import 'npu.dart';
 import 'process.dart';
+import 'speech_profile.dart';
 
 Object? _freeze(Object? value) => value is Map
     ? Map<String, dynamic>.unmodifiable(
@@ -73,6 +74,7 @@ class RemotePlan {
   String? get consumerVariant => androidConsumerVariant(profile);
   Map? get consumerDevice => settings['android_consumer_device'] as Map?;
   bool get iosStagedModel => json['ios_staged_model'] == true;
+  bool get speechValidation => json['speech_validation'] == true;
 
   static const firebaseTimeoutMinutes = 20;
   static const ddpMaxTimeoutMinutes = 30;
@@ -149,6 +151,13 @@ class RemotePlan {
     if (json.containsKey('ios_staged_model') &&
         (!iosStagedModel || target != 'ddp-ios')) {
       throw const FormatException('iOS staged model plans require DDP iOS');
+    }
+    if (speechValidation != isMobileSpeechProfileId(profile) ||
+        (json.containsKey('speech_validation') &&
+            (!speechValidation || !ddp))) {
+      throw const FormatException(
+        'Mobile speech validation requires a DDP speech plan',
+      );
     }
     if (consumerVariant != null) {
       final device = settings['android_consumer_device'];
@@ -513,6 +522,9 @@ void requireRemoteBundleTarget(RemotePlan plan, Map<String, dynamic> manifest) {
   if (plan.iosStagedModel != (manifest['ios_staged_model'] == true)) {
     throw StateError('iOS staged model plan and bundle mismatch');
   }
+  if (plan.speechValidation != manifest.containsKey('speech_lock_sha256')) {
+    throw StateError('Speech plan and bundle mismatch');
+  }
   if (!plan.mobile) {
     final os = plan.windows ? 'windows' : 'linux';
     final arch = plan.gceArm64Cpu ? 'arm64' : 'x64';
@@ -582,7 +594,8 @@ class RemoteController {
     if (digest.toString() != plan.json['bundle_sha256']) {
       throw StateError('Bundle changed after planning');
     }
-    if (plan.consumerVariant != null) return;
+    // verifyBundle already binds speech sidecars, the lock and the test target.
+    if (plan.consumerVariant != null || plan.speechValidation) return;
     final profileFile = File(
       p.join(
         bundle.path,
@@ -1016,7 +1029,9 @@ class RemoteController {
         assertions &&
         state['error'] == null &&
         state['cleanup'] == 'VERIFIED';
-    state['qualified'] = passed && deviceHardware != 'VIRTUAL';
+    state['qualified'] =
+        passed && !plan.speechValidation && deviceHardware != 'VIRTUAL';
+    if (plan.speechValidation) state['speech_functional_passed'] = passed;
     if (deviceHardware == 'VIRTUAL') state['packaging_passed'] = passed;
     if (state['collection'] == 'COMPLETE' && state['cleanup'] == 'VERIFIED') {
       state['phase'] = passed ? 'COMPLETE' : 'FAILED';
@@ -1026,6 +1041,7 @@ class RemoteController {
     ).writeAsStringSync(
       jsonEncode({
         'qualified': state['qualified'],
+        if (plan.speechValidation) 'speech_functional_passed': passed,
         'device_hardware_type': ?deviceHardware,
         if (deviceHardware == 'VIRTUAL') 'packaging_passed': passed,
         'provider_passed': providerPassed,
@@ -2157,6 +2173,36 @@ class DdpProvider implements RemoteProvider {
     final profile =
         jsonDecode(File(p.join(plan.bundle, 'profile.json')).readAsStringSync())
             as Map;
+    final speechStaged =
+        plan.speechValidation &&
+        (ios ? plan.iosStagedModel : plan.androidStagedModel);
+    final sidecars = speechStaged
+        ? speechArtifactLocks(
+            jsonDecode(
+                  File(p.join(plan.bundle, speechLockFile)).readAsStringSync(),
+                )
+                as Map,
+            pack: requireSpeechProfile(profile, plan.mobilePlatform).pack,
+          )
+        : const <SpeechArtifact>[];
+    String pushSpeechArtifact(SpeechArtifact artifact) {
+      final destination = ios
+          ? iosStagedModelDevicePath(artifact.lock)
+          : artifact.role == 'model'
+          ? androidStagedModelDevicePath(artifact.payload)
+          : '/data/local/tmp/llamadart-validation-secondary.${artifact.payload.split('.').last}';
+      return 'gs://$bucket/inputs/${artifact.payload}=$destination';
+    }
+
+    Iterable<String> stagingArguments(SpeechArtifact artifact) sync* {
+      final prefix = artifact.role == 'model'
+          ? 'validationStageModel'
+          : 'validationStageSecondary';
+      yield '${prefix}Name=${artifact.lock['filename']}';
+      yield '${prefix}Sha256=${artifact.lock['sha256']}';
+      yield '${prefix}Bytes=${artifact.lock['bytes']}';
+    }
+
     record({'bucket': bucket, 'bucket_requested': true});
     final created = await command(plan, [
       'storage',
@@ -2178,7 +2224,8 @@ class DdpProvider implements RemoteProvider {
     final consumerDevice = plan.consumerDevice;
     final stagedModel = consumer != null
         ? consumerModelLock(consumer)
-        : (ios ? plan.iosStagedModel : plan.androidStagedModel)
+        : !plan.speechValidation &&
+              (ios ? plan.iosStagedModel : plan.androidStagedModel)
         ? profile['model'] as Map
         : null;
     final stagedPayload = stagedModel == null
@@ -2187,13 +2234,20 @@ class DdpProvider implements RemoteProvider {
     final inputs = [
       ...ios ? ['tests.zip'] : ['app.apk', 'test.apk'],
       ?stagedPayload,
+      for (final artifact in sidecars) artifact.payload,
     ];
-    final upload = await command(plan, [
-      'storage',
-      'cp',
-      for (final input in inputs) p.join(plan.bundle, input),
-      'gs://$bucket/inputs/',
-    ], timeout: Duration(minutes: stagedModel == null ? 15 : 30));
+    final upload = await command(
+      plan,
+      [
+        'storage',
+        'cp',
+        for (final input in inputs) p.join(plan.bundle, input),
+        'gs://$bucket/inputs/',
+      ],
+      timeout: Duration(
+        minutes: stagedModel == null && sidecars.isEmpty ? 15 : 30,
+      ),
+    );
     if (upload.code != 0) throw StateError('DDP input upload failed');
     final minutes = plan.testTimeoutMinutes;
     final labels =
@@ -2211,7 +2265,9 @@ class DdpProvider implements RemoteProvider {
       if (ios) ...[
         '--test=gs://$bucket/inputs/tests.zip',
         '--xctest-timeout=${minutes}m',
-        if (stagedModel != null)
+        if (sidecars.isNotEmpty)
+          '--other-files-to-push=${sidecars.map(pushSpeechArtifact).join(',')}'
+        else if (stagedModel != null)
           '--other-files-to-push=gs://$bucket/inputs/$stagedPayload='
               '${iosStagedModelDevicePath(stagedModel)}',
         if (!isImageGenerationProfile(profile))
@@ -2228,6 +2284,9 @@ class DdpProvider implements RemoteProvider {
               'androidConsumerDeviceClass=${consumerDevice['class']},'
               'androidConsumerDeviceModel=${consumerDevice['model']},'
               'androidConsumerDeviceApi=${consumerDevice['api']}',
+        ] else if (sidecars.isNotEmpty) ...[
+          '--other-files-to-push=${sidecars.map(pushSpeechArtifact).join(',')}',
+          '--additional-test-options=${sidecars.expand(stagingArguments).join(',')}',
         ] else if (stagedModel != null) ...[
           '--other-files-to-push=gs://$bucket/inputs/$stagedPayload='
               '${androidStagedModelDevicePath(stagedPayload!)}',

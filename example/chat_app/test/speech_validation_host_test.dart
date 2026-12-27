@@ -1,0 +1,121 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:llamadart_chat_example/validation/speech_host.dart';
+import 'package:llamadart_validation/io.dart';
+import 'package:llamadart_validation/llamadart_validation.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  late Directory scratch;
+  setUp(() {
+    scratch = Directory.systemTemp.createTempSync('speech-host-test-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+  });
+
+  test('validates only the bundled JFK fixture bytes within the byte view', () {
+    final bytes = Uint8List.fromList([0, 1, 2, 3, 0]);
+    final view = ByteData.sublistView(bytes, 1, 4);
+    final lock = {
+      'filename': 'jfk.wav',
+      'bytes': 3,
+      'sha256': sha256.convert([1, 2, 3]).toString(),
+    };
+    expect(verifyMobileSpeechFixture(view, lock), [1, 2, 3]);
+    expect(
+      () => verifyMobileSpeechFixture(view, {...lock, 'bytes': 4}),
+      throwsFormatException,
+    );
+    bytes[1] = 4;
+    expect(() => verifyMobileSpeechFixture(view, lock), throwsFormatException);
+  });
+
+  for (final target in ['android', 'ios']) {
+    test(
+      '$target requires exact private staged sidecars without fallback',
+      () async {
+        final lock = {
+          'filename': 'tokenizer.json',
+          'sha256': sha256.convert([1, 2, 3]).toString(),
+          'bytes': 3,
+          'url': 'https://example.invalid/tokenizer.json',
+        };
+        final SpeechArtifact artifact = (
+          role: 'tokenizer',
+          lock: lock,
+          payload: 'staged-tokenizer.json',
+        );
+        final staging = Directory(p.join(scratch.path, 'staging'));
+        final directory = Directory(
+          p.joinAll([
+            staging.path,
+            lock['sha256'] as String,
+            if (target == 'android') '42',
+          ]),
+        )..createSync(recursive: true);
+        final unrelated = File(p.join(directory.path, 'other.json'))
+          ..writeAsBytesSync([1, 2, 3]);
+        final staged = File(p.join(directory.path, 'tokenizer.json'));
+        String resolve() => resolveMobileSpeechArtifact(
+          staging,
+          artifact,
+          target: target,
+          processId: 42,
+        );
+        expect(resolve, throwsA(isA<FileSystemException>()));
+        if (!Platform.isWindows) {
+          final link = Link(staged.path)..createSync(unrelated.path);
+          expect(resolve, throwsA(isA<FileSystemException>()));
+          link.deleteSync();
+        }
+        staged.writeAsBytesSync([1, 2, 3]);
+        expect(resolve(), staged.path);
+        final cache = Directory(p.join(scratch.path, 'cache'));
+        final cachedCopy = File(
+          p.join(cache.path, lock['sha256'] as String, 'tokenizer.json'),
+        );
+        cachedCopy.parent.createSync(recursive: true);
+        cachedCopy.writeAsBytesSync([1, 2, 3]);
+        staged.writeAsBytesSync([1, 2, 0]);
+        final client = MockClient(
+          (_) => throw StateError('Unexpected download'),
+        );
+        addTearDown(client.close);
+        await expectLater(
+          prepareLockedArtifact(
+            lock,
+            cache,
+            artifact: 'tokenizer',
+            profileId: 'speech-litert-asr-cpu',
+            suppliedPath: resolve(),
+            suppliedSource: '${target}_staged',
+            client: client,
+          ),
+          throwsFormatException,
+        );
+      },
+    );
+  }
+
+  test('preserves runner evidence and records only the failure type', () async {
+    final output = Directory(p.join(scratch.path, 'validation', 'runs', '123'));
+    final raw = File(p.join(output.path, 'speech-results.json'));
+    final failure = File(p.join(output.path, 'failure.json'));
+    await expectLater(
+      runMobileSpeechWithEvidence(output, () async {
+        raw.writeAsStringSync('{"functional_pass":false}');
+        throw const FormatException('https://example.invalid/private-model');
+      }),
+      throwsFormatException,
+    );
+    expect(jsonDecode(raw.readAsStringSync()), {'functional_pass': false});
+    expect(jsonDecode(failure.readAsStringSync()), {
+      'qualified': false,
+      'error_type': 'FormatException',
+    });
+  });
+}
