@@ -2148,7 +2148,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify full-VAE SD 1.5 or SD-Turbo image editing on macOS CPU and '
-          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
+          'Metal, and Windows x64 and Linux x64 CPU and Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2184,7 +2184,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify ESRGAN upscaling against sd-cli on macOS arm64 CPU and '
-          'Metal, Windows x64 CPU and Vulkan or Linux x64 CPU.',
+          'Metal, and Windows x64 and Linux x64 CPU and Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
