@@ -866,8 +866,8 @@ passed 5 of 5 generations (347–356 ms) and 3 of 3 edits (349–399 ms) on
 the published v0.5.0-5 Linux x64 Vulkan library. The library SHA-256 was
 `2bf0bef69367f57f648a4c60a4725b2ce7acfff94f596015061c9e04adedd405`.
 Idle, Dart exit, after cancellation, after disposal and CPU controls passed.
-The v0.5.0-4 generation control segfaulted. The
-image-editing and image-upscaling scenarios also exit cleanly there.
+The v0.5.0-4 generation control segfaulted. The `image-editing` and
+`image-upscaling` scenarios also exit cleanly there.
 
 An exit during the first GPU driver discovery can still crash or hang
 (about the first 80 ms on that host). Raw upstream calls, work beyond the
