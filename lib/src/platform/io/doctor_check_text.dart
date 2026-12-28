@@ -1,6 +1,7 @@
 import '../../core/diagnostics/runtime_setup_report.dart';
 import 'native_diagnostics.dart';
 import 'native_diagnostics_loader_errors.dart';
+import 'native_load_failure_advice.dart';
 
 const _runtimeLabels = {
   'llama_cpp': 'llama.cpp',
@@ -218,15 +219,7 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
       : macos
       ? 'macOS'
       : 'Linux';
-  final library = windows ? 'DLL' : 'shared library';
   final runtime = check['runtime'];
-  final dependency = check['missing_dependency'];
-  final namedDependency =
-      isNativeDiagnosticDependency(dependency) && dependency != 'other'
-      ? dependency
-      : null;
-  final version = check['required_version'];
-  final osError = check['os_error'];
   final missingVcomp =
       windows &&
       ((check['emitted_assets'] as Map)['missing_files'] as List).contains(
@@ -235,17 +228,20 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
   final expected = setup.runtimes
       .firstWhere((policy) => policy.name == runtime)
       .expectedReleaseTag;
-  final backendKey = switch (runtime) {
-    'stable_diffusion' => 'llamadart_stable_diffusion_backends',
-    'llama_cpp' => 'llamadart_native_backends',
-    _ => null,
-  };
-  final cpuBuildHint = backendKey == null
-      ? ''
-      : '${windows ? '' : ','} or set $backendKey to [cpu] and rebuild';
-  final cudaBuildHint = runtime == 'llama_cpp'
-      ? ' or remove cuda from llamadart_native_backends and rebuild'
-      : '';
+  final shared = nativeLoadFailureAdvice(
+    code: check['code'],
+    operatingSystem: setup.operatingSystem,
+    architecture: setup.architecture,
+    runtime: runtime,
+    expectedReleaseTag: expected,
+    dependency: check['missing_dependency'],
+    version: check['required_version'],
+    osError: check['os_error'],
+    missingVcomp: missingVcomp,
+  );
+  if (shared != null) {
+    return shared;
+  }
   final (problem, fix) = switch (check['code']) {
     'PROBE_TEMP_UNAVAILABLE' => (
       'The native check could not create a private temporary directory.',
@@ -265,80 +261,12 @@ Iterable<String> _deviceLines(Map<String, Object?> check, Map probe) sync* {
       'Dart could not read a valid native asset list for $platform.',
       'Remove stale Dart build output for your app and rebuild with the current Dart SDK.',
     ),
-    'ARTIFACT_MISSING' => (
-      missingVcomp
-          ? 'The bundled vcomp140.dll declared for this build is missing.'
-          : 'A declared $library for $platform is missing.',
-      'Rebuild the app to restore its bundled native libraries.',
-    ),
-    'BINARY_INCOMPATIBLE' => (
-      'The $library is incompatible with this $platform Dart process (${setup.architecture}).',
-      macos
-          ? 'Use libraries for the Dart process architecture and check whether Rosetta is running an x64 SDK.'
-          : 'Rebuild the app for ${setup.architecture} and check that custom libraries target $platform.',
-    ),
-    'DEPENDENCY_UNAVAILABLE' => (
-      namedDependency == null
-          ? 'The $platform loader could not find or load a required dependency.'
-          : 'The $platform loader could not load the required $namedDependency dependency.',
-      windows
-          ? 'Restore the bundled DLLs and check that their required Windows runtimes are installed.'
-          : namedDependency == 'libgomp.so.1' && !macos
-          ? nativeDiagnosticLibgompHint
-          : 'Restore the bundled libraries and install their documented $platform dependencies.',
-    ),
-    'LOADER_FAILED' => (
-      osError is int && osError >= 1 && osError <= 65535
-          ? 'The $platform loader returned an unrecognised error (OS error $osError).'
-          : 'The $platform loader returned an unrecognised error.',
-      'Check the full loader message from your app locally because it may contain private paths.',
-    ),
-    'VCRUNTIME_MISSING' => (
-      namedDependency == null
-          ? 'A Microsoft Visual C++ runtime DLL could not load.'
-          : 'The Microsoft Visual C++ runtime DLL $namedDependency could not load.',
-      'Restore the bundled VC++ DLLs or install the current Microsoft Visual C++ v14 Redistributable for ${setup.architecture}.',
-    ),
-    'VULKAN_LOADER_MISSING' => (
-      'The Vulkan loader${namedDependency == null ? '' : ' ($namedDependency)'} could not be ${windows ? 'loaded' : 'found'}.',
-      windows
-          ? (backendKey == null
-                ? 'Install a Vulkan-capable Windows GPU driver if this build uses Vulkan.'
-                : 'If this build uses Vulkan, install a Vulkan-capable Windows GPU driver$cpuBuildHint.')
-          : 'Install a Vulkan GPU driver or the libvulkan1 package on Debian or Ubuntu$cpuBuildHint.',
-    ),
-    'CUDA_RUNTIME_MISSING' => (
-      namedDependency == null
-          ? 'A CUDA runtime library is missing on $platform.'
-          : 'A CUDA runtime library ($namedDependency) is missing on $platform.',
-      'Install the NVIDIA driver and matching CUDA runtime for $platform$cudaBuildHint.',
-    ),
-    'GLIBC_VERSION_MISMATCH' => (
-      isNativeDiagnosticVersionToken(version)
-          ? 'The Linux C/C++ libraries do not provide $version.'
-          : 'The Linux C/C++ libraries lack a version required by this build.',
-      'Use a Linux distribution that provides the required library version or rebuild the runtime on the target distribution.',
-    ),
-    'MACOS_CODESIGN_OR_QUARANTINE' => (
-      'macOS blocked the shared library under its code-signing or security policy.',
-      'Verify the bundle came from a trusted source and sign it with the identity required by your app.',
-    ),
-    'PATH_BLOCKED_OR_PERMISSION_DENIED' => (
-      '$platform blocked the loader from opening or mapping the $library.',
-      windows
-          ? 'Check file permissions and Windows execution policy for the bundled DLL.'
-          : 'Check file permissions and mount options for the bundled shared library.',
-    ),
     'CPU_ISA_UNSUPPORTED' => (
       'The $platform check could not confirm the CPU instructions required by the image runtime.',
       'Run the image runtime on a $platform x64 host with AVX2, FMA, F16C and BMI2.',
     ),
     'IDENTITY_NOT_ADMITTED' => (
       'The library loaded, but its build does not match what llamadart expects on $platform.',
-      'Rebuild with the bundled runtime ($expected expected) and check any native overrides.',
-    ),
-    'SYMBOL_MISSING' => (
-      'The library loaded, but a function required by llamadart is missing on $platform.',
       'Rebuild with the bundled runtime ($expected expected) and check any native overrides.',
     ),
     'ABI_UNKNOWN' => (
