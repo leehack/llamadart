@@ -4378,6 +4378,99 @@ dev_dependencies:
       expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
     });
 
+    group('Chroma qualification', () {
+      const options = ['--scenario', 'image-chroma', '--dry-run'];
+      const withModel = [...options, '--model-path', '/chroma.gguf'];
+      const required = {
+        'LLAMADART_CHROMA_T5XXL': '/encoder.gguf',
+        'LLAMADART_CHROMA_VAE': '/ae.safetensors',
+        'LLAMADART_CHROMA_DEVICE': 'gpu',
+      };
+      const optional = {
+        'LLAMADART_CHROMA_WRONG_T5': '/flan-small.safetensors',
+        'LLAMADART_CHROMA_NON_T5_ENCODER': '/qwen3.gguf',
+        'LLAMADART_CHROMA_MISMATCHED_DECODER': '/flux2-vae.safetensors',
+        'LLAMADART_IMAGE_OUTPUT_DIR': '/evidence',
+      };
+
+      test(
+        'requires the transformer, split components and Metal device',
+        () async {
+          const pathError = '--model-path <Chroma1-HD transformer> is required';
+          for (final (arguments, environment, message) in [
+            (options, required, pathError),
+            ([...options, '--model-path', ' '], required, pathError),
+            for (final name in required.keys.where(
+              (name) => !name.endsWith('_DEVICE'),
+            )) ...[
+              (withModel, {...required}..remove(name), '$name is required'),
+              (withModel, {...required, name: ' '}, '$name is required'),
+            ],
+            (
+              withModel,
+              {...required}..remove('LLAMADART_CHROMA_DEVICE'),
+              'LLAMADART_CHROMA_DEVICE=gpu is required',
+            ),
+            for (final device in [' ', 'cpu', 'auto', 'metal'])
+              (
+                withModel,
+                {...required, 'LLAMADART_CHROMA_DEVICE': device},
+                'LLAMADART_CHROMA_DEVICE=gpu is required',
+              ),
+            for (final name in optional.keys)
+              (withModel, {...required, name: ' '}, '$name must not be blank'),
+          ]) {
+            final result = await runLocalE2e(
+              arguments,
+              projectRoot: '/repo',
+              environment: environment,
+            );
+            expect(result.exitCode, 64);
+            expect(result.stderr, contains('$message for image-chroma.'));
+          }
+        },
+      );
+
+      test(
+        'forwards every file and keeps a default output directory',
+        () async {
+          for (final extra in [const <String, String>{}, optional]) {
+            final env = {...required, ...extra};
+            final ready = await runLocalE2e(
+              withModel,
+              projectRoot: '/repo',
+              environment: env,
+              displayShell: LocalE2eDisplayShell.posix,
+            );
+            expect(ready.exitCode, 0, reason: ready.stderr);
+            expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
+            expect(
+              ready.stdout,
+              contains('-t local-only test/image_chroma_e2e_test.dart'),
+            );
+            expect(
+              ready.stdout,
+              contains('LLAMADART_CHROMA_DIFFUSION=/chroma.gguf'),
+            );
+            for (final entry in env.entries) {
+              expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+            }
+            if (extra.isEmpty) {
+              expect(
+                ready.stdout,
+                contains('LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-chroma'),
+              );
+              for (final name in optional.keys.where(
+                (name) => name != 'LLAMADART_IMAGE_OUTPUT_DIR',
+              )) {
+                expect(ready.stdout, isNot(contains('$name=')));
+              }
+            }
+          }
+        },
+      );
+    });
+
     test(
       'Nucleus qualification requires its split weights and CPU or GPU',
       () async {

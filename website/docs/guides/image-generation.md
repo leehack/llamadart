@@ -226,15 +226,14 @@ tensors and kernels. Do not assume arbitrary FP8/INT8 variants work; newer
 upstream and FP8 CPU qualification are tracked upstream.
 For FLUX.2 klein, a verifiable text-encoder width mismatch or a decoder that
 expects a different latent width throws `LlamaModelException` before native
-load. Encoder widths that the header cannot establish are left to the runtime.
+load. For Chroma, the same exception rejects a single text encoder when the
+headers prove its T5 width differs from the transformer input. Unknown widths
+are left to the runtime.
 `checkRuntime()` reports runtime/device availability, not support for every
 model. Use [Support](#support) and the recipe's platform evidence separately.
 The public model roles do not include LoRA, upscaler or external tokenizer
 inputs (adapters load through `ImageGenerationModel.loras` in the
 [LoRA recipe](./image-generation-advanced#lora-adapters)); `controlNet` loads only in the [ControlNet recipe](./image-generation-advanced#controlnet).
-
-For Chroma, loading rejects a single text encoder when the headers prove its
-T5 width differs from the transformer's input width.
 
 FP8 image weights (`F8_E4M3`/`F8_E5M2` in Safetensors, types 43/44 in
 GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later.
@@ -521,10 +520,14 @@ for the measured desktop presets and their qualification limits.
 ### Other families
 
 See [Other image model families](../examples/basic-app#other-image-model-families)
-for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image and Nucleus-Image recipes.
+for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD and Nucleus-Image recipes.
 The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
 qualifies only text-to-image on macOS arm64 Metal. Nucleus-Image supports
 text-to-image only and needs a matching full VAE.
+[Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
+uses a T5-XXL encoder and the FLUX.1 VAE on macOS arm64 Metal. Start at
+512×512, 20 steps and guidance 4.0 with the default Euler sampler and Flux
+schedule. Use dimensions in multiples of 8.
 The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 uses an eight-step custom sigma schedule. It was measured on Linux x64
 Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.

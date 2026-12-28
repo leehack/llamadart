@@ -175,16 +175,14 @@ description: >-
   Missing canonical components can use unsharded `.fp16.safetensors` on v0.5.0-4+.
   Older runtimes refuse that fallback. Use exact active paths in `hashes`.
   Keep the directory immutable through disposal. See [native upgrade notes](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation.md#fixed-seed-output-changes) and [the Diffusers guide](https://github.com/leehack/llamadart/blob/main/website/docs/guides/image-generation-advanced.md#local-diffusers-directories).
-- `ImageGenerationModel(mainSource, components: [...])` takes files from
-  `ModelSource.path`, HTTP(S) URLs or pinned `hf://owner/repo@sha/file` URLs.
-  Apps supply the files and settings. `load` reads GGUF or safetensors headers
-  to assign roles (`checkpoint`, `diffusionModel`, `vae`, `taesd`, `clipL`,
-  `clipG`, `t5xxl`, `llm`, `controlNet`), exposed in `engine.roles`. Pass
-  `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or
-  component for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs
-  TAESDXL, TAESD3 vs TAEF1). `load` refuses LoRA, upscaler, vision-projector
-  and `taesd_decoder.safetensors` files, duplicate roles, missing or duplicate
-  diffusion weights and mismatched decoder widths. Errors name file positions.
+- `ImageGenerationModel(mainSource, components: [...])` accepts local paths
+  (`ModelSource.path`), HTTP(S) or pinned `hf://owner/repo@sha/file` URLs. Apps supply files and settings.
+  `load` reads GGUF and Safetensors headers and exposes `engine.roles` (`checkpoint`,
+  `diffusionModel`, `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm`, `controlNet`).
+  Pass `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or component
+  for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs TAESDXL, TAESD3 vs TAEF1).
+  `load` refuses LoRA, upscaler, vision-projector and `taesd_decoder.safetensors` files,
+  duplicate roles, missing or duplicate diffusion weights and mismatched decoder widths. Errors name file positions.
   - SDXS-512 (`concedo/sdxs-512-tinySDdistilled-GGUF`,
     `sdxs-512-tinySDdistilled_Q8_0.gguf`, 683 MB): keep `steps: 1, guidanceScale: 1`.
   - SD-Turbo (`Green-Sky/SD-Turbo-GGUF` `sd_turbo-f16-q8_0.gguf`, 2.0 GB):
@@ -206,11 +204,14 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
-  - Chroma refuses a single T5 encoder when its header proves a width
-    mismatch with the transformer.
   - FLUX.2 klein 4B distilled and Base (Apache 2.0) use Qwen3-4B and FLUX.2 VAE
     on macOS arm64 Metal at 512x512 (distilled 4 steps at guidance 1, Base 20 at 4).
     Gated non-commercial 9B is unqualified. See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
+  - Chroma1-HD Q4_K_M (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and FLUX.1 VAE (`vae`)
+    qualify on macOS arm64 Metal. Use 512×512 (multiples of 8), 20 steps, guidance 4.0,
+    and default Euler and Flux. A proven single-encoder width mismatch fails at load.
+    A 16 GB Mac can warn when the resident estimate exceeds its Metal budget. Base, Flash,
+    Radiance, other quantizations, CPU, other platforms and Web are unqualified. See [pinned Apache 2.0 files](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md).
   - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
     `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
     `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors` ([pinned weights](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights)).

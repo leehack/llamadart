@@ -27,8 +27,9 @@ was tested.
 
 One transformer, the text encoder and the standard VAE total 5,293,871,164
 bytes (4.93 GiB) on disk. The small-decoder alternative includes both the
-encoder and the decoder. The decoder-only export is refused before native
-load because its tensors do not identify a known image-model file.
+encoder and the decoder. Automatic role assignment rejects the decoder-only
+export before native load because its tensors do not identify a known image-model
+file. With an explicit `vae` role, native loading fails with `LlamaModelException`.
 
 | Negative probe | Pinned file | SHA-256 |
 | --- | --- | --- |
