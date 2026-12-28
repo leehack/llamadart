@@ -1,3 +1,8 @@
+## Unreleased
+
+- Support llamadart 0.38.x in the adapter and its DartPad example.
+- Document the llamadart 0.38 image and download API changes in the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
+
 ## 3.22.0 - 2026-12-25
 
 - **Breaking:** Wrapped runtime errors also match `GenkitException`. Catch a supported core parent first if you rely on it. Exact catches for newer core subtypes can stop matching. Read the original through `LlamaDartErrorCause.exception` on `GenkitException.cause`. Warm-up still throws the original exception.

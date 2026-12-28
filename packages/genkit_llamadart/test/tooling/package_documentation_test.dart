@@ -64,6 +64,24 @@ void main() {
     });
   });
 
+  test('install guides share the DartPad manifest ceiling', () {
+    final manifest =
+        loadYaml(File('example/dartpad/pubspec.yaml').readAsStringSync())
+            as YamlMap;
+    final dependencies = manifest['dependencies'] as YamlMap;
+    final dartPadRange = dependencies['llamadart'] as String;
+    final ceiling = dartPadRange.split(' ').last;
+
+    expect(
+      File('example/dartpad/README.md').readAsStringSync(),
+      contains('`$dartPadRange`'),
+    );
+    expect(
+      File('README.md').readAsStringSync(),
+      contains('`>=0.21.0 $ceiling`'),
+    );
+  });
+
   test('image option tables match the advertised schema', () async {
     final plugin = LlamaDartMediaPlugin(
       models: [LlamaDartImageModel(name: 'image', engine: _ImageEngine())],

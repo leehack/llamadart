@@ -1,5 +1,24 @@
 # Migration guide
 
+## Using llamadart 0.38
+
+The adapter and DartPad example in this checkout accept llamadart 0.38.x.
+Published genkit_llamadart 3.22.0 still requires core below 0.38.0.
+Upgrade installed Apple runtime companions to the same minor as core.
+
+- Code reading `ImageUpscalerParams.tileSize` must handle null. Null uses the
+  host limit, exposed through `ImageUpscalerCapabilities.maxTileSize` after load.
+- Image capability fakes need `supportedControlNetTypes`. Return an empty set
+  when SDXL ControlNet Union is unavailable.
+- Custom implementations of `DefaultModelDownloadManager` need
+  `removePartialDownload(String cacheKey, {Duration? maxAge, String? cacheDirectory})`.
+- When loading an image engine before registration, handle
+  `LlamaUnsupportedException` for local Diffusers directories with unsupported
+  UNet conditioning. Handle `LlamaImageOutOfMemoryException` through
+  `LlamaInferenceException` or catch the subtype for allocation failures.
+  See the [core migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md#037x---0380-apple-companions-and-image-apis)
+  for affected tensors and fixed-seed output changes.
+
 ## Using llamadart 0.37
 
 The adapter and DartPad example accept llamadart 0.37.x. Upgrade installed
