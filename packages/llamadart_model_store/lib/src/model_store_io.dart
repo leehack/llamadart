@@ -154,9 +154,9 @@ final class ModelStore implements ModelDownloadManager {
   /// that another app references throws [LlamaModelException] and keeps the
   /// shared file in place.
   ///
-  /// With a background executor, [ModelLoadOptions.cancelToken] and a throwing
-  /// [onProgress] also cancel the transfer unless another call waits for it. A
-  /// failed transfer throws
+  /// With a background executor, [ModelLoadOptions.cancelToken] also cancels
+  /// the transfers, and a throwing [onProgress] the one it was reporting,
+  /// unless another call waits for them. A failed transfer throws
   /// [LlamaModelException], and one that [release], [remove], [clear] or the
   /// platform cancels throws [LlamaStateException].
   ///
