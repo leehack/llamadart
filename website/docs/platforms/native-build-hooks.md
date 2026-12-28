@@ -315,9 +315,9 @@ if (runtime == null) {
     );
   }
 }
-await engine.loadModel(
-  modelPath,
-  modelParams: ModelParams(
+final engine = await LlamaEngine.load(
+  LlamaModel(ModelSource.path(modelPath)),
+  params: ModelParams(
     preferredBackend: runtime == null ? GpuBackend.auto : GpuBackend.cuda,
     cudaRuntimeDir: runtime?.directory,
   ),
