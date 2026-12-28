@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 
 /// Size and SHA-256 of one file [extractFlatTarGz] wrote.
@@ -12,11 +13,14 @@ typedef ExtractedFile = ({int size, String sha256});
 const int maxTarContentBytes = 4 * 1024 * 1024 * 1024;
 
 const int _blockBytes = 512;
+// Tar pads to its record size, 10 KiB by default.
+const int _maxEndBytes = 64 * 1024;
+const int _gzipFrameBytes = 18;
 
 /// Streams the gzipped tar [archive] into the existing directory
 /// [destination], which must hold none of [expectedNames].
 ///
-/// The archive must hold each of [expectedNames] once as a regular file at its
+/// The archive must be a single gzip member with its trailer, and hold each of [expectedNames] once as a regular file at its
 /// top level, optionally after a `./`, and nothing else but the `./` directory
 /// entry. Links, long-name and extended headers, name prefixes and a missing
 /// end marker are refused with a [FormatException], as is content over
@@ -33,6 +37,9 @@ Future<Map<String, ExtractedFile>> extractFlatTarGz({
   int maxBytes = maxTarContentBytes,
 }) async {
   final reader = _TarReader(destination, expectedNames, maxBytes);
+  final trailer = await _readGzipTrailer(archive);
+  var crc = 0;
+  var tarBytes = 0;
   var compressedBytes = 0;
   final tar = archive
       .openRead()
@@ -45,11 +52,36 @@ Future<Map<String, ExtractedFile>> extractFlatTarGz({
   try {
     await for (final chunk in tar) {
       throwIfCancelled?.call();
+      // The decoder also accepts further members and a cut-off trailer, so
+      // the last bytes of the file must describe everything it produced.
+      crc = getCrc32(chunk, crc);
+      tarBytes += chunk.length;
       await reader.add(chunk is Uint8List ? chunk : Uint8List.fromList(chunk));
     }
-    return reader.finish();
+    final files = reader.finish();
+    if (trailer.getUint32(0, Endian.little) != crc ||
+        trailer.getUint32(4, Endian.little) != tarBytes % 0x100000000) {
+      throw const FormatException('The archive is not one complete gzip.');
+    }
+    return files;
   } finally {
     await reader.close();
+  }
+}
+
+/// The CRC and size that end the gzip [archive].
+Future<ByteData> _readGzipTrailer(File archive) async {
+  final input = await archive.open();
+  try {
+    final magic = await input.read(2);
+    final length = await input.length();
+    if (length < _gzipFrameBytes || magic[0] != 0x1f || magic[1] != 0x8b) {
+      throw const FormatException('The archive is not a gzip file.');
+    }
+    await input.setPosition(length - 8);
+    return ByteData.sublistView(await input.read(8));
+  } finally {
+    await input.close();
   }
 }
 
@@ -124,6 +156,9 @@ final class _TarReader {
   Future<void> _readHeader() async {
     if (_header.every((byte) => byte == 0)) {
       _endBlocks += 1;
+      if (_endBlocks * _blockBytes > _maxEndBytes) {
+        throw const FormatException('The archive is padded past its end.');
+      }
       return;
     }
     if (_endBlocks > 0) {
@@ -220,6 +255,7 @@ final class _OpenEntry {
   }
 
   Future<ExtractedFile> finish() async {
+    await _file.flush();
     await _file.close();
     _hash.close();
     return (size: _size, sha256: _digest.value.toString());

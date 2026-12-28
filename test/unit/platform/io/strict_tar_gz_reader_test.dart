@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -162,11 +163,74 @@ void main() {
     await expectRejected(
       tarGz([
         tarEntry('a.dll', a),
-        tarEntry('b.dll', b),
         List<int>.filled(1024, 0),
-        tarEntry('a.dll', a),
+        tarEntry('b.dll', b),
       ]),
     );
+  });
+
+  test('rejects more padding after the end marker than tar writes', () async {
+    await expectRejected(
+      tarGz([tarEntry('a.dll', a), tarEntry('b.dll', b)], endBlocks: 200),
+    );
+  });
+
+  test('rejects a second gzip member', () async {
+    final entries = [tarEntry('a.dll', a), tarEntry('b.dll', b)];
+    final whole = tarGz(entries);
+    await expectRejected([
+      ...gzip.encode(entries.first),
+      ...gzip.encode([...entries.last, ...List<int>.filled(1024, 0)]),
+    ]);
+    await expectRejected([...whole, ...gzip.encode(const [])]);
+    await expectRejected([...whole, ...whole]);
+  });
+
+  test('rejects a zlib stream', () async {
+    await expectRejected(
+      zlib.encode([
+        ...tarEntry('a.dll', a),
+        ...tarEntry('b.dll', b),
+        ...List<int>.filled(1024, 0),
+      ]),
+    );
+  });
+
+  test('rejects a gzip with a missing or wrong trailer', () async {
+    final bytes = tarGz([tarEntry('a.dll', a), tarEntry('b.dll', b)]);
+    await expectRejected(bytes.sublist(0, bytes.length - 8));
+    await expectRejected(bytes.sublist(0, bytes.length - 4));
+    await expectRejected([...bytes]..[bytes.length - 8] ^= 1);
+    await expectRejected([...bytes]..[bytes.length - 1] ^= 1);
+    await expectRejected([...bytes, 0]);
+  });
+
+  test('flushes each file before closing it', () async {
+    final calls = <String>[];
+    final archive = File(path.join(root.path, 'a.tar.gz'));
+    await archive.writeAsBytes(
+      tarGz([tarEntry('a.dll', a), tarEntry('b.dll', b)]),
+    );
+
+    await IOOverrides.runZoned(
+      () => extractFlatTarGz(
+        archive: archive,
+        destination: destination,
+        expectedNames: names,
+      ),
+      createFile: (file) {
+        final real = Zone.root.run(() => File(file));
+        return file.endsWith('.dll') ? _RecordingFile(real, calls) : real;
+      },
+    );
+
+    expect(calls.where((call) => !call.startsWith('write')), [
+      'flush a.dll',
+      'close a.dll',
+      'flush b.dll',
+      'close b.dll',
+    ]);
+    expect(File(path.join(destination.path, 'a.dll')).readAsBytesSync(), a);
   });
 
   test('rejects a tar cut before its end marker', () async {
@@ -199,4 +263,55 @@ void main() {
     await destination.delete(recursive: true);
     await destination.create();
   });
+}
+
+class _RecordingFile implements File {
+  _RecordingFile(this._file, this._calls);
+
+  final File _file;
+  final List<String> _calls;
+
+  @override
+  String get path => _file.path;
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
+      _RecordingOutput(await _file.open(mode: mode), _calls);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RecordingOutput implements RandomAccessFile {
+  _RecordingOutput(this._output, this._calls);
+
+  final RandomAccessFile _output;
+  final List<String> _calls;
+
+  String get _name => _output.path.split(Platform.pathSeparator).last;
+
+  @override
+  Future<RandomAccessFile> writeFrom(
+    List<int> buffer, [
+    int start = 0,
+    int? end,
+  ]) {
+    _calls.add('write $_name');
+    return _output.writeFrom(buffer, start, end);
+  }
+
+  @override
+  Future<RandomAccessFile> flush() {
+    _calls.add('flush $_name');
+    return _output.flush();
+  }
+
+  @override
+  Future<void> close() {
+    _calls.add('close $_name');
+    return _output.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -17,6 +17,7 @@ import 'model_download_manager_io.dart';
 import 'model_file_sha256.dart';
 import 'strict_tar_gz_reader.dart';
 import 'windows_delete_refusal.dart';
+import 'windows_long_path.dart';
 
 /// Signature of [extractFlatTarGz].
 typedef CudaRuntimeExtractor =
@@ -32,11 +33,20 @@ typedef CudaRuntimeExtractor =
 typedef CudaDirectoryRename =
     Future<void> Function(Directory directory, String newPath);
 
+/// Throws a [FileSystemException] when [directory] cannot be listed.
+typedef CudaDirectoryCheck = Future<void> Function(Directory directory);
+
 const String _recordFileName = 'llamadart-runtime.json';
 const int _recordSchemaVersion = 1;
 const int _maxRecordBytes = 64 * 1024;
 const String _stagingMarker = '.staging-';
 const String _removingMarker = '.removing-';
+final RegExp _leftoverSuffix = RegExp(r'\.(staging|removing)-[^/\\]*$');
+// The download manager reports a file system failure as a failed download.
+final RegExp _fileSystemFailure = RegExp(
+  r'\b(FileSystemException|Path[A-Za-z]*Exception):',
+);
+final RegExp _osError = RegExp(r'OS Error: .*?, errno = -?\d+');
 const Set<int> _renameRefusals = <int>{5, ...windowsFileInUseErrors};
 const List<Duration> _renameRetryDelays = <Duration>[
   Duration(milliseconds: 100),
@@ -85,6 +95,7 @@ final class LlamaCppCudaRuntimeStore {
     ModelCacheEntryLocker? locker,
     CudaRuntimeExtractor? extract,
     CudaDirectoryRename? rename,
+    CudaDirectoryCheck? checkListable,
     List<Duration> renameRetryDelays = _renameRetryDelays,
     int maxRetries = 3,
   }) : _directory = directory,
@@ -95,6 +106,7 @@ final class LlamaCppCudaRuntimeStore {
        _locker = locker ?? modelCacheEntryLocker,
        _extract = extract ?? extractFlatTarGz,
        _rename = rename ?? _renameDirectory,
+       _checkListable = checkListable ?? _listPlainly,
        _retryDelays = renameRetryDelays,
        _maxRetries = maxRetries;
 
@@ -106,6 +118,7 @@ final class LlamaCppCudaRuntimeStore {
   final ModelCacheEntryLocker _locker;
   final CudaRuntimeExtractor _extract;
   final CudaDirectoryRename _rename;
+  final CudaDirectoryCheck _checkListable;
   final List<Duration> _retryDelays;
   final int _maxRetries;
 
@@ -135,9 +148,11 @@ final class LlamaCppCudaRuntimeStore {
   /// would return null. Call it only with the user's consent: the archive is
   /// several hundred megabytes of NVIDIA and llama.cpp libraries.
   ///
+  /// It also deletes what interrupted installs and removals left behind.
+  ///
   /// Cancelling [cancelToken] throws [LlamaStateException]; a later call
-  /// resumes the download. Other failures throw
-  /// [LlamaCppCudaRuntimeException].
+  /// resumes the download. What [onProgress] throws passes through. Other
+  /// failures throw [LlamaCppCudaRuntimeException].
   Future<LlamaCppCudaRuntimeInstallation> install(
     LlamaCppCudaVariant variant, {
     void Function(LlamaCppCudaRuntimeProgress progress)? onProgress,
@@ -151,68 +166,88 @@ final class LlamaCppCudaRuntimeStore {
     throwIfCancelled();
     final download = describe(variant);
     final target = _installationDirectory(download);
-    return _guardStorage(() async {
-      await target.parent.create(recursive: true);
-      final lock = await _locker(
-        '${target.path}.lock',
-        throwIfCancelled: throwIfCancelled,
-      );
-      try {
-        final installed = await _readCurrent(target);
-        if (installed != null) return installed;
-        if (lock != null) await _deleteLeftovers(target);
-        if (await _type(target.path) != FileSystemEntityType.notFound) {
-          await _discard(target);
-        }
-
-        final downloads = path.join(rootDirectory, 'downloads');
-        // The download manager reports an unusable directory as a failed
-        // download.
-        await Directory(downloads).create();
-        final manager = DefaultModelDownloadManager(
-          defaultCacheDirectory: downloads,
-        );
-        // The short file name keeps Windows paths under the cache short.
-        final source = ModelSource.url(
-          download.url,
-          fileName: '${download.sha256.substring(0, 16)}.tar.gz',
-        );
-        final archive = await _fetch(
-          manager,
-          source,
-          download,
-          onProgress,
-          cancelToken,
+    final downloads = path.join(rootDirectory, 'downloads');
+    final manager = DefaultModelDownloadManager(
+      defaultCacheDirectory: downloads,
+    );
+    // The short file name keeps Windows paths under the cache short.
+    final source = ModelSource.url(
+      download.url,
+      fileName: '${download.sha256.substring(0, 16)}.tar.gz',
+    );
+    final downloadEntry = Directory(
+      path.join(downloads, source.cacheDirectoryName),
+    );
+    final report = onProgress == null
+        ? null
+        : (LlamaCppCudaRuntimeProgress progress) {
+            try {
+              onProgress(progress);
+            } catch (error, stackTrace) {
+              throw _CallerFailure(error, stackTrace);
+            }
+          };
+    try {
+      return await _guardStorage(() async {
+        await target.parent.create(recursive: true);
+        final lock = await _locker(
+          '${target.path}.lock',
+          throwIfCancelled: throwIfCancelled,
         );
         try {
-          await _extractInto(
-            target,
-            archive,
+          if (lock != null) {
+            await _deleteLeftovers(target);
+            await _sweepLeftovers(held: target);
+          }
+          final installed = await _readCurrent(target);
+          if (installed != null) {
+            // A process that stopped after publishing left its archive.
+            if (lock != null) await _tryDelete(downloadEntry);
+            return installed;
+          }
+          if (await _type(target.path) != FileSystemEntityType.notFound) {
+            await _discard(target);
+          }
+          await _requireListable(downloadEntry);
+
+          final archive = await _fetch(
+            manager,
+            source,
             download,
-            onProgress,
-            throwIfCancelled,
+            report,
+            cancelToken,
           );
-        } on FormatException catch (error) {
-          await _removeArchive(manager, source);
-          throw LlamaCppCudaRuntimeException(
-            'The CUDA runtime archive is not the expected one.',
-            reason: LlamaCppCudaRuntimeFailure.invalidArchive,
-            details: error.message,
-          );
+          try {
+            await _extractInto(
+              target,
+              archive,
+              download,
+              report,
+              throwIfCancelled,
+            );
+          } on FormatException catch (error) {
+            await _tryDelete(downloadEntry);
+            throw LlamaCppCudaRuntimeException(
+              'The CUDA runtime archive is not the expected one.',
+              reason: LlamaCppCudaRuntimeFailure.invalidArchive,
+              details: error.message,
+            );
+          }
+          await _tryDelete(downloadEntry);
+          final extracted = await _readCurrent(target);
+          if (extracted == null) {
+            throw _storage(
+              'The extracted CUDA runtime changed while it was installed.',
+            );
+          }
+          return extracted;
+        } finally {
+          await lock?.release();
         }
-        await _removeArchive(manager, source);
-        final extracted = await _readCurrent(target);
-        if (extracted == null) {
-          throw LlamaCppCudaRuntimeException(
-            'The extracted CUDA runtime changed while it was installed.',
-            reason: LlamaCppCudaRuntimeFailure.storage,
-          );
-        }
-        return extracted;
-      } finally {
-        await lock?.release();
-      }
-    });
+      });
+    } on _CallerFailure catch (failure) {
+      Error.throwWithStackTrace(failure.error, failure.stackTrace);
+    }
   }
 
   /// Every complete installation in the cache, including those of other
@@ -250,21 +285,27 @@ final class LlamaCppCudaRuntimeStore {
     });
   }
 
-  /// Deletes [installation], doing nothing when it is already gone. Throws
+  /// Deletes [installation] and what an interrupted removal of it left,
+  /// doing nothing when both are already gone. Throws
   /// [LlamaCppCudaRuntimeException] while it is being installed or a process
   /// has one of its files open or loaded.
   Future<void> remove(LlamaCppCudaRuntimeInstallation installation) async {
     _requireWindowsX64();
     final directory = await _confined(installation);
     await _guardStorage(() async {
-      if (await _type(directory.path) == FileSystemEntityType.notFound) return;
+      if (!await directory.parent.exists()) return;
       final lock = await _locker(
         '${directory.path}.lock',
         throwIfCancelled: () => throw _inUse(directory),
       );
       try {
-        if (lock != null) await _deleteLeftovers(directory);
-        await _discard(directory);
+        if (await _type(directory.path) != FileSystemEntityType.notFound) {
+          await _discard(directory);
+        }
+        if (lock != null) {
+          if (!await _deleteLeftovers(directory)) throw _inUse(directory);
+          await _sweepLeftovers(held: directory);
+        }
       } finally {
         await lock?.release();
       }
@@ -358,13 +399,21 @@ final class LlamaCppCudaRuntimeStore {
       return File(entry.filePath);
     } on LlamaStateException {
       if (cancelToken?.isCancelled ?? false) throw _cancelled();
-      rethrow;
+      throw _storage('Cannot use the CUDA runtime download directory.');
     } on LlamaModelException catch (error) {
       final from = sourceUrlDisplay('${download.url}');
       if (error.message.startsWith('Checksum mismatch')) {
         throw LlamaCppCudaRuntimeException(
           'The CUDA runtime downloaded from $from has the wrong SHA-256.',
           reason: LlamaCppCudaRuntimeFailure.digestMismatch,
+        );
+      }
+      final details = '${error.details}';
+      if (error.message.startsWith('Cannot create the model cache directory') ||
+          _fileSystemFailure.hasMatch(details)) {
+        throw _storage(
+          'Cannot write the CUDA runtime download.',
+          details: _osError.firstMatch(details)?[0],
         );
       }
       throw LlamaCppCudaRuntimeException(
@@ -461,7 +510,7 @@ final class LlamaCppCudaRuntimeStore {
     }
     // Windows deletes the other files of a directory before it refuses a
     // loaded DLL, so look for one first.
-    await for (final entity in directory.list(followLinks: false)) {
+    await for (final entity in listAnyLength(directory)) {
       if (entity is! File) continue;
       try {
         await (await entity.open(mode: FileMode.append)).close();
@@ -496,14 +545,66 @@ final class LlamaCppCudaRuntimeStore {
     return true;
   }
 
-  /// Deletes what interrupted installs and removals of [target] left. Call it
-  /// only while holding the entry lock.
-  Future<void> _deleteLeftovers(Directory target) async {
+  /// Deletes what interrupted installs and removals of [target] left, and
+  /// returns whether all of it is gone. Call it only while holding the entry
+  /// lock.
+  Future<bool> _deleteLeftovers(Directory target) async {
+    var deleted = true;
     for (final directory in await _directories(target.parent)) {
-      if (directory.path.startsWith('${target.path}$_stagingMarker') ||
-          directory.path.startsWith('${target.path}$_removingMarker')) {
-        await _tryDelete(directory);
+      if (_isLeftover(directory.path) &&
+          directory.path.replaceFirst(_leftoverSuffix, '') == target.path) {
+        deleted = await _tryDelete(directory) && deleted;
       }
+    }
+    return deleted;
+  }
+
+  /// [_deleteLeftovers] for every other entry, of any package version, that
+  /// no one holds the lock of. [held] is the entry this caller has locked.
+  Future<void> _sweepLeftovers({required Directory held}) async {
+    try {
+      for (final tag in await _directories(Directory(_runtimesDirectory))) {
+        final entries = {
+          for (final directory in await _directories(tag))
+            if (_isLeftover(directory.path))
+              directory.path.replaceFirst(_leftoverSuffix, ''),
+        }..remove(held.path);
+        for (final entry in entries) {
+          final ModelCacheEntryLock? lock;
+          try {
+            lock = await _locker(
+              '$entry.lock',
+              throwIfCancelled: () => throw const _EntryBusy(),
+            );
+          } on _EntryBusy {
+            continue;
+          }
+          if (lock == null) continue;
+          try {
+            await _deleteLeftovers(Directory(entry));
+          } finally {
+            await lock.release();
+          }
+        }
+      }
+    } on FileSystemException {
+      // Another entry's leftovers must not fail this operation.
+    }
+  }
+
+  /// Creates [directory], which the download manager lists, and refuses it
+  /// before downloading when the system cannot.
+  Future<void> _requireListable(Directory directory) async {
+    await directory.create(recursive: true);
+    try {
+      await _checkListable(directory);
+    } on FileSystemException catch (error) {
+      throw _storage(
+        'Cannot list the CUDA runtime download directory. Windows without '
+        'long path support cannot list paths of 258 characters or more: pass '
+        'a shorter directory to LlamaCppCudaRuntimeStore.',
+        details: error.osError?.message,
+      );
     }
   }
 
@@ -522,7 +623,7 @@ final class LlamaCppCudaRuntimeStore {
       if (record == null) return null;
       var count = 0;
       var bytes = 0;
-      await for (final entity in directory.list(followLinks: false)) {
+      await for (final entity in listAnyLength(directory)) {
         final name = path.basename(entity.path);
         if (entity is! File) return null;
         if (name == _recordFileName) continue;
@@ -606,29 +707,18 @@ final class LlamaCppCudaRuntimeStore {
   static Future<List<Directory>> _directories(Directory parent) async {
     if (!await parent.exists()) return const [];
     return [
-      await for (final entity in parent.list(followLinks: false))
+      await for (final entity in listAnyLength(parent))
         if (entity is Directory) entity,
     ];
   }
 
-  static Future<void> _removeArchive(
-    DefaultModelDownloadManager manager,
-    ModelSource source,
-  ) async {
-    try {
-      await manager.remove(source.cacheKey);
-    } on ModelCacheEntryInUseException {
-      // The installation is complete; the next one reuses the archive.
-    } on FileSystemException {
-      // As above.
-    }
-  }
-
-  static Future<void> _tryDelete(Directory directory) async {
+  static Future<bool> _tryDelete(Directory directory) async {
     try {
       if (await directory.exists()) await directory.delete(recursive: true);
+      return true;
     } on FileSystemException {
-      // The next install of this entry deletes it.
+      // A later install deletes it.
+      return false;
     }
   }
 
@@ -636,9 +726,8 @@ final class LlamaCppCudaRuntimeStore {
     try {
       return await action();
     } on FileSystemException catch (error) {
-      throw LlamaCppCudaRuntimeException(
+      throw _storage(
         'Cannot read or write the CUDA runtime cache.',
-        reason: LlamaCppCudaRuntimeFailure.storage,
         details: '${error.message}: ${error.osError?.message ?? 'no detail'}',
       );
     }
@@ -647,10 +736,11 @@ final class LlamaCppCudaRuntimeStore {
   static Future<FileSystemEntityType> _type(String entity) =>
       FileSystemEntity.type(entity, followLinks: false);
 
-  static bool _isLeftover(String directory) {
-    final name = path.basename(directory);
-    return name.contains(_stagingMarker) || name.contains(_removingMarker);
-  }
+  static bool _isLeftover(String directory) =>
+      _leftoverSuffix.hasMatch(directory);
+
+  static Future<void> _listPlainly(Directory directory) =>
+      directory.list(followLinks: false).drain<void>();
 
   static String _suffix() =>
       Random().nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
@@ -664,6 +754,15 @@ final class LlamaCppCudaRuntimeStore {
 
   static LlamaStateException _cancelled() =>
       LlamaStateException('The CUDA runtime install was cancelled.');
+
+  static LlamaCppCudaRuntimeException _storage(
+    String message, {
+    Object? details,
+  }) => LlamaCppCudaRuntimeException(
+    message,
+    reason: LlamaCppCudaRuntimeFailure.storage,
+    details: details,
+  );
 
   static LlamaCppCudaRuntimeException _inUse(
     Directory directory, {
@@ -692,4 +791,17 @@ final class LlamaCppCudaRuntimeStore {
       sha256: spec.sha256,
     );
   }
+}
+
+/// Carries what a progress callback threw past the handlers for this
+/// package's own failures.
+final class _CallerFailure implements Exception {
+  _CallerFailure(this.error, this.stackTrace);
+
+  final Object error;
+  final StackTrace stackTrace;
+}
+
+final class _EntryBusy implements Exception {
+  const _EntryBusy();
 }
