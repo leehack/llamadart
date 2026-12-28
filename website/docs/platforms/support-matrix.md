@@ -81,6 +81,10 @@ remain unqualified for this recipe.
 is qualified on macOS arm64 Metal with the Q4_K_M transformer, T5-XXL
 Q4_K_M encoder and FLUX.1 VAE. Other Chroma variants and quantizations,
 CPU, other platforms and Web are unqualified.
+[PixArt-Σ text-to-image](../maintainers/feature-validation#pixart-sigma-text-to-image)
+is qualified on macOS arm64 Metal with the XL-2 1024-MS transformer, T5-XXL
+Q4_K_M encoder and repository VAE. Other PixArt checkpoints, CPU, other
+platforms and Web are unqualified.
 [Nucleus-Image text-to-image](../maintainers/feature-validation#nucleus-image-text-to-image)
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.

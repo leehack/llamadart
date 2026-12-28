@@ -335,10 +335,10 @@ tensor to verify its width. Each file gets one `ImageModelRole`:
 | Role | Files | Used by |
 | --- | --- | --- |
 | `checkpoint` | A single file with diffusion weights, usually with its VAE and text encoders | SD 1.x, 2.x, SDXL, SD 3.5 Medium |
-| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, FLUX.2 klein, Chroma, Z-Image, Qwen-Image, Nucleus-Image |
+| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, FLUX.2 klein, Chroma, PixArt-Σ, Z-Image, Qwen-Image, Nucleus-Image |
 | `vae` | A VAE | Split models; replaces a checkpoint's own |
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
-| `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX, Chroma (uses `t5xxl`) |
+| `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX, Chroma and PixArt-Σ (use `t5xxl`) |
 | `llm` | A language-model text encoder | FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 
@@ -520,7 +520,8 @@ for the measured desktop presets and their qualification limits.
 ### Other families
 
 See [Other image model families](../examples/basic-app#other-image-model-families)
-for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD and Nucleus-Image recipes.
+for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD, PixArt-Σ and
+Nucleus-Image recipes.
 The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
 qualifies only text-to-image on macOS arm64 Metal. Nucleus-Image supports
 text-to-image only and needs a matching full VAE.
@@ -528,6 +529,9 @@ text-to-image only and needs a matching full VAE.
 uses a T5-XXL encoder and the FLUX.1 VAE on macOS arm64 Metal. Start at
 512×512, 20 steps and guidance 4.0 with the default Euler sampler and Flux
 schedule. Use dimensions in multiples of 8.
+[PixArt-Σ XL-2 1024-MS](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md)
+uses a T5-XXL encoder and its own VAE on macOS arm64 Metal. Use 1024×1024,
+20 steps and guidance 4.5, in multiples of 16.
 The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 uses an eight-step custom sigma schedule. It was measured on Linux x64
 Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.

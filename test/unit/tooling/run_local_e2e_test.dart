@@ -4471,6 +4471,99 @@ dev_dependencies:
       );
     });
 
+    group('PixArt qualification', () {
+      const options = ['--scenario', 'image-pixart', '--dry-run'];
+      const withModel = [...options, '--model-path', '/pixart.safetensors'];
+      const required = {
+        'LLAMADART_PIXART_T5XXL': '/encoder.gguf',
+        'LLAMADART_PIXART_VAE': '/vae.safetensors',
+        'LLAMADART_PIXART_DEVICE': 'gpu',
+      };
+      const optional = {
+        'LLAMADART_PIXART_WRONG_T5': '/flan-small.safetensors',
+        'LLAMADART_PIXART_MISMATCHED_DECODER': '/flux2-vae.safetensors',
+        'LLAMADART_IMAGE_OUTPUT_DIR': '/evidence',
+      };
+
+      test(
+        'requires the transformer, split components and Metal device',
+        () async {
+          const pathError =
+              '--model-path <PixArt-Sigma transformer> is required';
+          for (final (arguments, environment, message) in [
+            (options, required, pathError),
+            ([...options, '--model-path', ' '], required, pathError),
+            for (final name in required.keys.where(
+              (name) => !name.endsWith('_DEVICE'),
+            )) ...[
+              (withModel, {...required}..remove(name), '$name is required'),
+              (withModel, {...required, name: ' '}, '$name is required'),
+            ],
+            (
+              withModel,
+              {...required}..remove('LLAMADART_PIXART_DEVICE'),
+              'LLAMADART_PIXART_DEVICE=gpu is required',
+            ),
+            for (final device in [' ', 'cpu', 'auto', 'metal'])
+              (
+                withModel,
+                {...required, 'LLAMADART_PIXART_DEVICE': device},
+                'LLAMADART_PIXART_DEVICE=gpu is required',
+              ),
+            for (final name in optional.keys)
+              (withModel, {...required, name: ' '}, '$name must not be blank'),
+          ]) {
+            final result = await runLocalE2e(
+              arguments,
+              projectRoot: '/repo',
+              environment: environment,
+            );
+            expect(result.exitCode, 64);
+            expect(result.stderr, contains('$message for image-pixart.'));
+          }
+        },
+      );
+
+      test(
+        'forwards every file and keeps a default output directory',
+        () async {
+          for (final extra in [const <String, String>{}, optional]) {
+            final env = {...required, ...extra};
+            final ready = await runLocalE2e(
+              withModel,
+              projectRoot: '/repo',
+              environment: env,
+              displayShell: LocalE2eDisplayShell.posix,
+            );
+            expect(ready.exitCode, 0, reason: ready.stderr);
+            expect(ready.stdout, contains('test/image_generation_smoke.yaml'));
+            expect(
+              ready.stdout,
+              contains('-t local-only test/image_pixart_e2e_test.dart'),
+            );
+            expect(
+              ready.stdout,
+              contains('LLAMADART_PIXART_DIFFUSION=/pixart.safetensors'),
+            );
+            for (final entry in env.entries) {
+              expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+            }
+            if (extra.isEmpty) {
+              expect(
+                ready.stdout,
+                contains('LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-pixart'),
+              );
+              for (final name in optional.keys.where(
+                (name) => name != 'LLAMADART_IMAGE_OUTPUT_DIR',
+              )) {
+                expect(ready.stdout, isNot(contains('$name=')));
+              }
+            }
+          }
+        },
+      );
+    });
+
     test(
       'Nucleus qualification requires its split weights and CPU or GPU',
       () async {

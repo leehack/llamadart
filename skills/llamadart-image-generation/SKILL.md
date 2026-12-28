@@ -3,7 +3,7 @@ name: llamadart-image-generation
 description: >-
   Use for Preview ImageGenerationEngine text-to-image with SDXS, SD-Turbo (TAESD),
   SDXL-Lightning, FLUX.1-schnell, SD 3.5 Large Turbo, Z-Image-Turbo, Nucleus-Image,
-  FLUX.2 klein or Chroma. Covers stable_diffusion setup, pinned files or local paths,
+  FLUX.2 klein, Chroma or PixArt-Σ. Covers stable_diffusion setup, pinned files or local paths,
   progress, cancellation, saving PNGs, and platform, memory and concurrency errors.
 ---
 
@@ -198,20 +198,20 @@ description: >-
     `madebyollin/taef1` can replace `ae`; `steps: 4`); SD 3.5 Large Turbo
     (`city96/stable-diffusion-3.5-large-turbo-gguf` Q4_0, the same encoders
     plus `clip_g`, and `madebyollin/taesd3` since the SD 3.5 VAE is gated;
-    `steps: 4`); Z-Image-Turbo (`leejet/Z-Image-Turbo-GGUF` Q4_K,
-    `unsloth/Qwen3-4B-Instruct-2507-GGUF` Q4_K_M and the FLUX `ae`;
-    `steps: 8`). The memory check asks for about 8.6 GiB for
-    SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
-    FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
-    16 GB Mac under Metal's working-set cap).
-  - FLUX.2 klein 4B distilled and Base (Apache 2.0) use Qwen3-4B and FLUX.2 VAE
-    on macOS arm64 Metal at 512x512 (distilled 4 steps at guidance 1, Base 20 at 4).
-    Gated non-commercial 9B is unqualified. See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
-  - Chroma1-HD Q4_K_M (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and FLUX.1 VAE (`vae`)
-    qualify on macOS arm64 Metal. Use 512×512 (multiples of 8), 20 steps, guidance 4.0,
-    and default Euler and Flux. A proven single-encoder width mismatch fails at load, as for PixArt.
-    A 16 GB Mac can warn when the resident estimate exceeds its Metal budget. Base, Flash,
+    `steps: 4`); Z-Image-Turbo (`leejet/Z-Image-Turbo-GGUF` Q4_K, `unsloth/Qwen3-4B-Instruct-2507-GGUF`
+    Q4_K_M and the FLUX `ae`; `steps: 8`). The memory check asks for about 8.6 GiB for SDXL-Lightning,
+    8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for FLUX.1-schnell and SD 3.5 Large Turbo
+    (`load` refuses those two on a 16 GB Mac under Metal's working-set cap).
+  - FLUX.2 klein 4B distilled and Base (Apache 2.0) use Qwen3-4B and FLUX.2 VAE on macOS arm64 Metal
+    at 512x512 (distilled 4 steps at guidance 1, Base 20 at 4). Gated non-commercial 9B is unqualified.
+    See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
+  - Chroma1-HD Q4_K_M (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and FLUX.1 VAE (`vae`) qualify on macOS arm64 Metal.
+    Use 512×512 (multiples of 8), 20 steps, guidance 4.0, default Euler and Flux. A proven single-encoder width mismatch
+    fails at load, as for PixArt. A 16 GB Mac can warn when the resident estimate exceeds its Metal budget. Base, Flash,
     Radiance, other quantizations, CPU, other platforms and Web are unqualified. See [pinned Apache 2.0 files](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md).
+  - PixArt-Σ XL-2 1024-MS (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and its VAE (Open RAIL++-M)
+    qualify on macOS arm64 Metal: 1024×1024 (multiples of 16), 20 steps, guidance 4.5. PixArt-α 512
+    does not work. See [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
   - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
     `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
     `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors` ([pinned weights](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights)).

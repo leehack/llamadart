@@ -687,6 +687,16 @@ const _chromaOptionalVariables = [
   'LLAMADART_CHROMA_MISMATCHED_DECODER',
 ];
 
+const _pixArtComponentVariables = [
+  'LLAMADART_PIXART_T5XXL',
+  'LLAMADART_PIXART_VAE',
+];
+
+const _pixArtOptionalVariables = [
+  'LLAMADART_PIXART_WRONG_T5',
+  'LLAMADART_PIXART_MISMATCHED_DECODER',
+];
+
 const _nucleusComponentVariables = [
   'LLAMADART_NUCLEUS_LLM',
   'LLAMADART_NUCLEUS_VAE',
@@ -2430,6 +2440,45 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-chroma',
           },
           description: 'Chroma1-HD text-to-image qualification',
+          inheritStdio: true,
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-pixart',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify PixArt-Sigma XL 2 1024-MS text-to-image on macOS arm64 Metal. '
+          '--model-path is the transformer. See doc/image_pixart.md for '
+          'the pinned files and negative probes.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '--reporter',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_pixart_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_PIXART_DIFFUSION': context.modelPath!,
+            'LLAMADART_PIXART_DEVICE':
+                context.environment['LLAMADART_PIXART_DEVICE']!,
+            for (final name in _pixArtComponentVariables)
+              name: context.environment[name]!,
+            for (final name in _pixArtOptionalVariables)
+              name: ?context.environment[name],
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                '${context.projectRoot}/build/image-pixart',
+          },
+          description: 'PixArt-Sigma text-to-image qualification',
           inheritStdio: true,
         ),
       ],
@@ -5960,6 +6009,41 @@ Future<LocalE2eResult> runLocalE2e(
         return LocalE2eResult(
           64,
           stderr: '$name must not be blank for image-chroma.\n',
+        );
+      }
+    }
+  }
+  if (scenario.name == 'image-pixart') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath?.trim().isNotEmpty != true) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <PixArt-Sigma transformer> is required for image-pixart.\n',
+      );
+    }
+    for (final name in _pixArtComponentVariables) {
+      if (env[name]?.trim().isNotEmpty != true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name is required for image-pixart.\n',
+        );
+      }
+    }
+    if (env['LLAMADART_PIXART_DEVICE'] != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr: 'LLAMADART_PIXART_DEVICE=gpu is required for image-pixart.\n',
+      );
+    }
+    for (final name in [
+      ..._pixArtOptionalVariables,
+      'LLAMADART_IMAGE_OUTPUT_DIR',
+    ]) {
+      if (env[name]?.trim().isEmpty == true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name must not be blank for image-pixart.\n',
         );
       }
     }

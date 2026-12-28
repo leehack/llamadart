@@ -62,6 +62,9 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 - [Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
   uses an 8-pixel multiple. The Metal recipe starts at 512×512, 20 steps and
   guidance 4.0 with the native Euler sampler and Flux schedule.
+- [PixArt-Σ XL-2 1024-MS](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md)
+  starts at 1024×1024, 20 steps and guidance 4.5 with the native Euler sampler
+  and discrete schedule.
 - A `null` seed picks one at random. `result.seed` reports the seed used, and
   image `i` of `count` used `seed + i`. The same seed, size, steps and model
   reproduce the same pixels.

@@ -118,6 +118,7 @@ using them commercially. Terms vary by file.
 | Z-Image-Turbo | Apache 2.0, per [`Tongyi-MAI/Z-Image-Turbo`](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) and [`leejet/Z-Image-Turbo-GGUF`](https://huggingface.co/leejet/Z-Image-Turbo-GGUF) | Qwen3-4B-Instruct-2507: [Apache 2.0](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE) ([`unsloth/Qwen3-4B-Instruct-2507-GGUF`](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF)); `ae` as for FLUX.1-schnell |
 | FLUX.2 klein 4B and Base 4B | Apache 2.0 | Qwen3-4B encoder and FLUX.2 VAE, both Apache 2.0. See the [pinned files and licenses](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md#weights). |
 | Chroma1-HD | Apache 2.0 ([Chroma1-HD GGUF](https://huggingface.co/silveroxides/Chroma1-HD-GGUF/tree/d3b77bf4eb5b84c0b50e9a1e83f6e8074ed85f82)) | T5 v1.1 XXL and FLUX.1 VAE, both Apache 2.0. See the [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md#runtime-and-weights). |
+| PixArt-Σ XL-2 1024-MS | [CreativeML Open RAIL++-M](https://huggingface.co/PixArt-alpha/PixArt-Sigma-XL-2-1024-MS/tree/e102b3591cc82e97071b8b4cb90d834d0c487207) | T5 v1.1 XXL: Apache 2.0. VAE: Open RAIL++-M. See the [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md#runtime-and-weights). |
 | Nucleus-Image | Apache 2.0 ([`stduhpf/Nucleus-Image-sdcpp`](https://huggingface.co/stduhpf/Nucleus-Image-sdcpp/tree/932ebda8391a1a6829407c34bd9637ea018e12f3)) | Qwen3-VL encoder and Qwen-Image VAE, both Apache 2.0 ([Qwen](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF/tree/f982a07559d4a2f6c8744d840bf6fccab30eea96), [Comfy-Org](https://huggingface.co/Comfy-Org/Qwen-Image/tree/1f12b17be14c89b026c51a91d67c32f84bb047bc)) |
 | Qwen Image 2.1 Turbo | [Qwen Research License](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo/blob/main/LICENSE) (research or evaluation only) | Qwen3-VL encoder: Apache 2.0. Qwen Image 2.1 BF16 VAE: Qwen Research License. See the [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md#weights). |
 
@@ -134,12 +135,17 @@ qualified on macOS only.
 | Qwen-Image | `Qwen_Image-Q4_0.gguf`, `qwen_image_vae.safetensors`, `Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf` | 1024x1024, 20 steps, guidance 2.5, `flowShift: 3` |
 | FLUX.2 klein 4B and Base 4B | `flux-2-klein-4b-Q4_0.gguf` or `flux-2-klein-base-4b-Q4_0.gguf` (`diffusionModel`), `Qwen3-4B-Q4_K_M.gguf` (`llm`), `flux2-vae.safetensors` (`vae`) | Text-to-image on macOS arm64 Metal at 512×512. Distilled uses 4 steps and guidance 1.0. Base uses 20 steps and guidance 4.0. Leave sampler and scheduler unset for Euler and the FLUX.2 schedule. [Qualification recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md) |
 | Chroma1-HD | `Chroma1-HD-Q4_K_M.gguf` (`diffusionModel`), `t5-v1_1-xxl-encoder-Q4_K_M.gguf` (`t5xxl`), FLUX.1 `ae.safetensors` (`vae`) | macOS arm64 Metal text-to-image. 512×512, 20 steps, guidance 4.0, default Euler and Flux schedule. |
+| PixArt-Σ XL-2 1024-MS | `transformer/diffusion_pytorch_model.safetensors` (`diffusionModel`), `t5-v1_1-xxl-encoder-Q4_K_M.gguf` (`t5xxl`), `vae/diffusion_pytorch_model.safetensors` (`vae`) | macOS arm64 Metal text-to-image. 1024×1024, 20 steps, guidance 4.5, default Euler and discrete schedule. Multiples of 16. |
 | Nucleus-Image | `Nucleus-Image-Q5_1.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_vae.safetensors` (`vae`) | Text-to-image only. Guidance 4.5. Metal 768x768 at 24 steps, CPU 512x512 at 8 steps. Peak RSS was 16.78 GiB on Metal and 16.51 GiB on CPU. The CPU memory check estimates 21.4 GiB and refuses a 16 GB Mac. |
 | Qwen Image 2.1 Turbo | `Qwen-Image-2.1-Turbo-Q8_0.gguf` (`diffusionModel`), `Qwen3VL-8B-Instruct-Q4_K_M.gguf` (`llm`), `qwen_image_2.1_vae_bf16.safetensors` (`vae`) | Text-to-image only. Euler, guidance 1, [eight explicit sigma steps](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md#run-on-linux-vulkan). Measured at 2048×2048 on Linux x64 Vulkan (NVIDIA L4), with the encoder on CPU, and once at 512×512 on CPU. |
 
 Chroma1-HD qualification covers the listed weights on macOS arm64 Metal.
 Base, Flash, Radiance, other quantizations, CPU, other platforms and Web
 are unqualified. See the [Chroma1-HD recipe](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md).
+
+PixArt qualification covers only the Σ XL-2 1024-MS files on macOS arm64 Metal.
+PixArt-α 512 does not work, and the other checkpoints are unqualified. See the
+[PixArt-Σ recipe](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
 
 Q5_1 is qualified for Nucleus-Image. The available Q8_0 GGUF and FP8
 safetensors weights remain unqualified. See the exact pinned revisions and
