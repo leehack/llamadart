@@ -91,21 +91,20 @@ or shipping runtimes the app does not use.
   survives app updates; no `path_provider` setup is needed. To move every
   default download, for example to `getApplicationSupportDirectory()`, set
   `DefaultModelDownloadManager.globalCacheDirectory` at startup before the
-  first load, in every isolate that creates engines. A manager you build yourself goes to
-  `LlamaEngine(..., modelDownloadManager:)` too, so loads and cache inspection
-  agree. Resolve OS-provided directories on every launch: an iOS update can
-  move the app container. Persist the `ModelSource`, rather than a cache root
-  or `entry.filePath`. Native `list()`/`get()` report retained entries at their
-  current paths before any load, without rewriting metadata. For verified
-  offline reuse, call `ensureModel(source, options:
+  first load, in every isolate that creates engines. A manager you build
+  yourself goes to `LlamaEngine(..., modelDownloadManager:)` too, so loads and
+  cache inspection agree. Resolve OS-provided directories on every launch: an
+  iOS update can move the app container. Persist the `ModelSource`, rather than
+  a cache root or `entry.filePath`. Native `list()`/`get()` report retained
+  entries at their current paths before any load, without rewriting metadata.
+  For verified offline reuse, call `ensureModel(source, options:
   ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly))` on that manager;
   it checks the retained file's recorded length and any stored or supplied
   SHA-256. A manager configured with `appPrivate()` can reuse a prior SHA-256
   check while the digest, file size and timestamps match its marker. Android
-  can hash on the worker isolate through the native wrapper's optional
-  version 1 file SHA-256 API and uses Dart verification if unavailable. On web the
-  default manager's operations throw
-  `LlamaUnsupportedException`.
+  can hash on the worker isolate through the native wrapper's optional version
+  1 file SHA-256 API and uses Dart verification if unavailable. On web the
+  default manager's operations throw `LlamaUnsupportedException`.
 - For a model the user picks or grants (Android Storage Access Framework, iOS
   document picker), open the file in platform code and pass its descriptor to
   `engine.setModelFromFileDescriptor(fd, size: length)`: a single-file GGUF
@@ -200,12 +199,13 @@ or shipping runtimes the app does not use.
   arm64 also takes `cpu_profile: compact`). A backend list that names a module
   the bundle lacks is discarded whole with a warning and the defaults (`cpu`,
   `vulkan`) are bundled. Windows x64 downloads the CUDA runtime, a separate
-  archive of about 688 MiB, only when `cuda` is selected. Without it, install
-  one after the user agrees (`LlamaCppCudaRuntimeStore`,
-  `ModelParams.cudaRuntimeDir`). Its files are NVIDIA's, under the [CUDA
-  Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html); the app
-  developer is responsible for accepting and passing on those terms. Apple
-  llama.cpp is one consolidated CPU and Metal runtime and is not configurable.
+  archive of about 688 MiB, only when `cuda` is selected. Without it, check the
+  PC with `checkHost`, then install one after the user agrees
+  (`LlamaCppCudaRuntimeStore`, `ModelParams.cudaRuntimeDir`). Its files are
+  NVIDIA's, under the [CUDA Toolkit
+  EULA](https://docs.nvidia.com/cuda/eula/index.html); the app developer is
+  responsible for accepting and passing on those terms. Apple llama.cpp is one
+  consolidated CPU and Metal runtime and is not configurable.
 - macOS x86_64, Rosetta included: llama.cpp `ComputeDevice.auto` and
   `GpuBackend.auto` run on the CPU with 0 GPU layers, because Metal returns
   garbled output on Intel Macs with AMD GPUs. `GpuBackend.metal` or

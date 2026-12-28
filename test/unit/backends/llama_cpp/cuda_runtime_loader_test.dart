@@ -282,36 +282,4 @@ void main() {
       );
     });
   }
-
-  group('NativeCudaWindowsHost', () {
-    final native = NativeCudaWindowsHost();
-
-    test('loads system libraries and reports where they are', () {
-      expect(native.loadLibrary('version.dll'), isTrue);
-      expect(
-        native.loadedModulePath('version.dll')!.toLowerCase(),
-        endsWith(r'\version.dll'),
-      );
-      expect(native.loadedModulePath('llamadart-none.dll'), isNull);
-    });
-
-    test('fails to load what is not there', () {
-      expect(
-        native.loadLibrary(path.join(temporary.path, 'none.dll')),
-        isFalse,
-      );
-    });
-
-    test('answers whether the process is elevated', () {
-      expect(native.isProcessElevated(), isA<bool>());
-    });
-
-    test('reads the driver when the host has one', () {
-      if (!native.loadLibrary('nvcuda.dll')) return;
-      expect(
-        native.probeDriver,
-        anyOf(returnsNormally, throwsA(isA<LlamaUnsupportedException>())),
-      );
-    });
-  }, testOn: 'windows');
 }

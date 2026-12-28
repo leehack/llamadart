@@ -18,6 +18,7 @@ void main() {
 
   test('every method is unsupported', () async {
     expect(() => store.describe(variant), unsupported);
+    await expectLater(store.checkHost(variant), unsupported);
     await expectLater(store.find(variant), unsupported);
     await expectLater(store.install(variant), unsupported);
     await expectLater(store.list(), unsupported);

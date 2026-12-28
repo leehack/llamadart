@@ -8,6 +8,7 @@ import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
+import '../../backends/llama_cpp/cuda_windows_host.dart';
 import '../../core/exceptions.dart';
 import '../../core/models/model_load_options.dart';
 import '../../core/models/model_source.dart';
@@ -263,6 +264,7 @@ final class LlamaCppCudaRuntimeStore {
     CudaRuntimeExtractor? extract,
     CudaDirectoryRename? rename,
     CudaDirectoryCheck? checkListable,
+    CudaWindowsHost? host,
     List<Duration> renameRetryDelays = _renameRetryDelays,
     int maxRetries = 3,
   }) : _directory = directory,
@@ -274,6 +276,7 @@ final class LlamaCppCudaRuntimeStore {
        _extract = extract ?? extractFlatTarGz,
        _rename = rename ?? _renameDirectory,
        _checkListable = checkListable ?? _listPlainly,
+       _host = host ?? NativeCudaWindowsHost(),
        _retryDelays = renameRetryDelays,
        _maxRetries = maxRetries;
 
@@ -286,6 +289,7 @@ final class LlamaCppCudaRuntimeStore {
   final CudaRuntimeExtractor _extract;
   final CudaDirectoryRename _rename;
   final CudaDirectoryCheck _checkListable;
+  final CudaWindowsHost _host;
   final List<Duration> _retryDelays;
   final int _maxRetries;
 
@@ -311,6 +315,25 @@ final class LlamaCppCudaRuntimeStore {
   LlamaCppCudaRuntimeDownload describe(LlamaCppCudaVariant variant) =>
       _describe(variant);
 
+  /// Checks, without downloading, that this process can use [variant]: the
+  /// NVIDIA driver, a GPU, that the process is not elevated and, unless it is
+  /// already installed, the free disk space. [install] checks the same before
+  /// it downloads.
+  ///
+  /// Throws [LlamaUnsupportedException] naming what the host lacks, or
+  /// [LlamaCppCudaRuntimeException] when the disk is too full. It does not
+  /// check the Visual C++ runtime, or that the app's core is the pinned one.
+  Future<void> checkHost(LlamaCppCudaVariant variant) async {
+    _requireWindowsX64();
+    _requireUsableHost(variant);
+    final download = describe(variant);
+    final target = _installationDirectory(download);
+    await _guardStorage(() async {
+      if (await _readCurrent(target) != null) return;
+      await _requireDiskSpace(download, target);
+    });
+  }
+
   /// The complete installation of the pinned [variant], or null. Opens no
   /// connection and compares file names and sizes, not contents.
   Future<LlamaCppCudaRuntimeInstallation?> find(
@@ -326,6 +349,9 @@ final class LlamaCppCudaRuntimeStore {
   /// several hundred megabytes of NVIDIA and llama.cpp libraries.
   ///
   /// It also deletes what interrupted installs and removals left behind.
+  ///
+  /// Before downloading it makes the checks of [checkHost], with the same
+  /// exceptions. An installation that [find] returns is returned unchecked.
   ///
   /// Cancelling [cancelToken] throws [LlamaStateException]; a later call
   /// resumes the download. What [onProgress] throws passes through. Other
@@ -345,18 +371,11 @@ final class LlamaCppCudaRuntimeStore {
     final target = _installationDirectory(download);
     final tooLong = cudaRuntimePathTooLong(target.path, variant);
     if (tooLong != null) throw _storage(tooLong);
-    final downloads = path.join(rootDirectory, 'downloads');
     final manager = DefaultModelDownloadManager(
-      defaultCacheDirectory: downloads,
+      defaultCacheDirectory: _downloadsDirectory,
     );
-    // The short file name keeps Windows paths under the cache short.
-    final source = ModelSource.url(
-      download.url,
-      fileName: '${download.sha256.substring(0, 16)}.tar.gz',
-    );
-    final downloadEntry = Directory(
-      path.join(downloads, source.cacheDirectoryName),
-    );
+    final source = _source(download);
+    final downloadEntry = _downloadEntry(source);
     final report = onProgress == null
         ? null
         : (LlamaCppCudaRuntimeProgress progress) {
@@ -384,9 +403,11 @@ final class LlamaCppCudaRuntimeStore {
             if (lock != null) await _tryDelete(downloadEntry);
             return installed;
           }
+          _requireUsableHost(variant);
           if (await _type(target.path) != FileSystemEntityType.notFound) {
             await _discard(target);
           }
+          await _requireDiskSpace(download, target);
           await _requireListable(downloadEntry);
 
           final archive = await _fetch(
@@ -534,6 +555,65 @@ final class LlamaCppCudaRuntimeStore {
         '$_operatingSystem ($_abi).',
       );
     }
+  }
+
+  String get _downloadsDirectory => path.join(rootDirectory, 'downloads');
+
+  // The short file name keeps Windows paths under the cache short.
+  ModelSource _source(LlamaCppCudaRuntimeDownload download) => ModelSource.url(
+    download.url,
+    fileName: '${download.sha256.substring(0, 16)}.tar.gz',
+  );
+
+  Directory _downloadEntry(ModelSource source) =>
+      Directory(path.join(_downloadsDirectory, source.cacheDirectoryName));
+
+  /// Throws [LlamaUnsupportedException] unless this process could load
+  /// [variant].
+  void _requireUsableHost(LlamaCppCudaVariant variant) {
+    requireUnelevated(_host);
+    requireCudaGpu(_host, variant);
+  }
+
+  /// Refuses a disk that cannot hold the archive and its files, which are
+  /// never smaller than it. A disk that passes can still fill up.
+  Future<void> _requireDiskSpace(
+    LlamaCppCudaRuntimeDownload download,
+    Directory target,
+  ) async {
+    var existing = Directory(rootDirectory);
+    while (!await existing.exists() && existing.parent.path != existing.path) {
+      existing = existing.parent;
+    }
+    final free = _host.freeDiskBytes(existing.path);
+    if (free == null) return;
+    // What an interrupted install holds is reused or deleted.
+    var held = await _sizeOf(_downloadEntry(_source(download)));
+    held += await _sizeOf(target);
+    for (final directory in await _directories(target.parent)) {
+      if (_isLeftover(directory.path) &&
+          directory.path.replaceFirst(_leftoverSuffix, '') == target.path) {
+        held += await _sizeOf(directory);
+      }
+    }
+    final needed = 2 * download.sizeInBytes - held;
+    if (free < needed) {
+      int mebibytes(int bytes) => (bytes / (1 << 20)).ceil();
+      throw _storage(
+        'Not enough free disk space for the CUDA runtime: installing it needs '
+        'at least ${mebibytes(needed)} MiB, and the drive of the cache has '
+        '${free >> 20} MiB free.',
+      );
+    }
+  }
+
+  static Future<int> _sizeOf(Directory directory) async {
+    if (!await directory.exists()) return 0;
+    var bytes = 0;
+    await for (final entity in listAnyLength(directory)) {
+      if (entity is File) bytes += await entity.length();
+    }
+    return bytes;
   }
 
   Directory _installationDirectory(LlamaCppCudaRuntimeDownload download) =>

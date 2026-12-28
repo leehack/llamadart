@@ -14,6 +14,9 @@ final class LlamaCppCudaRuntimeStore {
   LlamaCppCudaRuntimeDownload describe(LlamaCppCudaVariant variant) =>
       _unsupported();
 
+  /// Checks that this process can use [variant].
+  Future<void> checkHost(LlamaCppCudaVariant variant) async => _unsupported();
+
   /// The complete installation of [variant], or null.
   Future<LlamaCppCudaRuntimeInstallation?> find(
     LlamaCppCudaVariant variant,

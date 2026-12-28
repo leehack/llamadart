@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
+import 'package:llamadart/src/backends/llama_cpp/cuda_windows_host.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
@@ -19,6 +20,7 @@ import 'package:llamadart/src/platform/io/strict_tar_gz_reader.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
+import '../../../support/cuda_runtime_fixture.dart';
 import '../../../support/tar_gz_fixture.dart';
 
 const _variant = LlamaCppCudaVariant.cuda12;
@@ -60,8 +62,10 @@ LlamaCppCudaRuntimeStore _store(
   CudaRuntimeExtractor? extract,
   CudaDirectoryRename? rename,
   CudaDirectoryCheck? checkListable,
+  CudaWindowsHost? host,
 }) => LlamaCppCudaRuntimeStore.forTesting(
   directory: root,
+  host: host ?? FakeCudaHost(),
   operatingSystem: operatingSystem,
   abi: abi,
   describe: (_) => download,
@@ -867,6 +871,146 @@ void main() {
     ),
   );
 
+  group('checkHost', () {
+    late FakeCudaHost host;
+
+    setUp(() => host = FakeCudaHost());
+
+    LlamaCppCudaRuntimeStore checked({
+      String operatingSystem = 'windows',
+      Abi abi = Abi.windowsX64,
+    }) => _store(
+      root,
+      _download(url(), _archive()),
+      host: host,
+      operatingSystem: operatingSystem,
+      abi: abi,
+    );
+
+    Matcher unsupported(String message) => throwsA(
+      isA<LlamaUnsupportedException>().having(
+        (error) => error.message,
+        'message',
+        contains(message),
+      ),
+    );
+
+    final refusals = <String, void Function(FakeCudaHost host)>{
+      'elevated': (host) => host.elevated = true,
+      'NVIDIA driver': (host) => host.failing.add('nvcuda.dll'),
+      '11.8': (host) => host.report = (
+        driverVersion: 11080,
+        computeCapabilities: [(major: 7, minor: 5)],
+      ),
+      'compute capability': (host) => host.report = (
+        driverVersion: 13000,
+        computeCapabilities: [(major: 3, minor: 5)],
+      ),
+    };
+
+    test('accepts a host that can run it, without downloading', () async {
+      await checked().checkHost(_variant);
+
+      expect(host.probes, 1);
+      expect(requests, 0);
+      expect(Directory(root).existsSync(), isFalse);
+    });
+
+    for (final MapEntry(key: reason, value: refuse) in refusals.entries) {
+      test('and install refuse a host: $reason', () async {
+        refuse(host);
+
+        await expectLater(checked().checkHost(_variant), unsupported(reason));
+        await expectLater(checked().install(_variant), unsupported(reason));
+
+        expect(requests, 0);
+        expect(downloadedFiles(), isEmpty);
+        expect(directories(), isEmpty);
+      });
+    }
+
+    test('refuses every host but Windows x64 without probing', () async {
+      await expectLater(
+        checked(
+          operatingSystem: 'linux',
+          abi: Abi.linuxX64,
+        ).checkHost(_variant),
+        unsupported('Windows x64'),
+      );
+      expect(host.calls, isEmpty);
+    });
+
+    test('install returns an installation without checking again', () async {
+      final installed = await checked().install(_variant);
+      host.elevated = true;
+      host.freeBytes = 0;
+
+      expect(
+        (await checked().install(_variant)).directory,
+        installed.directory,
+      );
+    });
+
+    // Extracted files are never smaller than their archive.
+    int needed() => 2 * _archive().length;
+
+    test('and install refuse a disk too small for the files', () async {
+      host.freeBytes = needed() - 1;
+
+      await expectLater(
+        checked().checkHost(_variant),
+        _fails(LlamaCppCudaRuntimeFailure.storage),
+      );
+      await expectLater(
+        checked().install(_variant),
+        throwsA(
+          isA<LlamaCppCudaRuntimeException>()
+              .having((e) => e.message, 'message', contains('free disk space'))
+              .having((e) => '$e', 'text', isNot(contains(temporary.path))),
+        ),
+      );
+      expect(requests, 0);
+    });
+
+    test('accepts a disk that may hold the files', () async {
+      for (final free in [needed(), null]) {
+        host.freeBytes = free;
+        await checked().checkHost(_variant);
+      }
+      // Asked about the nearest directory that exists.
+      expect(host.freeBytesAsked.toSet(), {temporary.path});
+    });
+
+    test('counts what an interrupted install already holds', () async {
+      final part = File(path.join(downloadEntry().path, 'cuda.part'));
+      await part.create(recursive: true);
+      await part.writeAsBytes(List.filled(10, 0));
+      final staging = await Directory(
+        '${entry().path}.staging-1-abc',
+      ).create(recursive: true);
+      await File(
+        path.join(staging.path, 'ggml-cuda.dll'),
+      ).writeAsBytes(List.filled(20, 0));
+      host.freeBytes = needed() - 30;
+
+      await checked().checkHost(_variant);
+      host.freeBytes = needed() - 31;
+      await expectLater(
+        checked().checkHost(_variant),
+        _fails(LlamaCppCudaRuntimeFailure.storage),
+      );
+    });
+
+    test('needs no free space for an installed runtime', () async {
+      await checked().install(_variant);
+      host.freeBytesAsked.clear();
+
+      await checked().checkHost(_variant);
+
+      expect(host.freeBytesAsked, isEmpty);
+    });
+  });
+
   test('reports a file at the download entry as storage', () async {
     await Directory(path.join(root, 'downloads')).create(recursive: true);
     File(downloadEntry().path).writeAsStringSync('not a directory');
@@ -1094,6 +1238,7 @@ void main() {
     () async {
       final runtimes = LlamaCppCudaRuntimeStore.forTesting(
         directory: root,
+        host: FakeCudaHost(),
         operatingSystem: 'windows',
         abi: Abi.windowsX64,
       );

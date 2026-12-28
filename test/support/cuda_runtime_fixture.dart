@@ -49,6 +49,8 @@ Directory writeCudaRuntime(Directory directory, {String? nativeTag}) {
 /// A Windows host that loads nothing and records what it was asked.
 final class FakeCudaHost implements CudaWindowsHost {
   bool elevated = false;
+  int? freeBytes;
+  final List<String> freeBytesAsked = [];
   CudaDriverReport report = (
     driverVersion: 13000,
     computeCapabilities: [(major: 7, minor: 5)],
@@ -79,6 +81,12 @@ final class FakeCudaHost implements CudaWindowsHost {
     loaded.add(library);
     modules.putIfAbsent(name, () => library);
     return true;
+  }
+
+  @override
+  int? freeDiskBytes(String directory) {
+    freeBytesAsked.add(directory);
+    return freeBytes;
   }
 
   @override

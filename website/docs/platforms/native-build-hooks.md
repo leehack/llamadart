@@ -307,12 +307,17 @@ const variant = LlamaCppCudaVariant.cuda12;
 final store = LlamaCppCudaRuntimeStore();
 var runtime = await store.find(variant);
 if (runtime == null) {
-  final download = store.describe(variant);
-  if (await askUser(download.sizeInBytes, download.licenseNotice)) {
-    runtime = await store.install(
-      variant,
-      onProgress: (progress) => showProgress(progress.fraction),
-    );
+  try {
+    await store.checkHost(variant);
+    final download = store.describe(variant);
+    if (await askUser(download.sizeInBytes, download.licenseNotice)) {
+      runtime = await store.install(
+        variant,
+        onProgress: (progress) => showProgress(progress.fraction),
+      );
+    }
+  } on LlamaException catch (error) {
+    showMessage(error.message); // Carry on without CUDA.
   }
 }
 final engine = await LlamaEngine.load(
@@ -324,7 +329,7 @@ final engine = await LlamaEngine.load(
 );
 ```
 
-`askUser` and `showProgress` stand for the app's own UI.
+`askUser`, `showProgress` and `showMessage` stand for the app's own UI.
 
 **NVIDIA terms.** NVIDIA publishes the CUDA runtime files (`cudart`, `cublas`,
 `cublasLt`) under the
@@ -336,6 +341,11 @@ users.
 
 - `install()` is the only call that downloads. The engine never downloads, and
   `GpuBackend.auto` never starts one.
+- `checkHost()` checks the NVIDIA driver, the GPU, that the process is not
+  elevated and the free disk space, without downloading. `install()` makes the
+  same checks before it downloads, and both throw `LlamaUnsupportedException`,
+  or `LlamaCppCudaRuntimeException` with `storage` for a full disk. Neither
+  checks the Visual C++ runtime or a `llamadart_native_tag` override.
 - The archive comes from the pinned `llamadart-native` release, about 750 MiB,
   and takes about 1 GiB once extracted. Installing needs room for both.
 - The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
