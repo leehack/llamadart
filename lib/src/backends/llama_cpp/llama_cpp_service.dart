@@ -3977,8 +3977,12 @@ class LlamaCppService {
   }
 
   bool _registerCudaModule(Pointer<ggml_backend_reg> reg) {
+    final before = _ggmlBackendRegCount();
     if (!_registerBackendRegBestEffort(reg)) return false;
-    LlamaLogger.instance.info('Registered the downloaded CUDA backend.');
+    // ggml ignores a backend another engine of the process already registered.
+    if (_ggmlBackendRegCount() > before) {
+      LlamaLogger.instance.info('Registered the downloaded CUDA backend.');
+    }
     return true;
   }
 

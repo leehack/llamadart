@@ -257,6 +257,8 @@ void main() {
 
     expect(load, unsupported('one CUDA'));
     expect(registered, isEmpty);
+    // Nothing uses the other module's file name, so no warning about it.
+    expect(diagnostics, isEmpty);
     expect(File(path.join(install.path, cudaRecordName)).existsSync(), isTrue);
   });
 

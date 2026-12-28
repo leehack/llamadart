@@ -133,7 +133,7 @@ void main() {
     expect(records.single.message, contains('bundled CUDA'));
   });
 
-  test('the registrar reports that llama.cpp took no backend', () async {
+  test('the registrar logs a new backend and reports a refused one', () async {
     Future<String> run(String executable, List<String> arguments) async {
       final result = await Process.run(executable, arguments);
       expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
@@ -176,7 +176,12 @@ void main() {
 
     final output = await run(Platform.resolvedExecutable, [kernel]);
 
-    expect(const LineSplitter().convert(output), ['true', 'false', '[16]']);
+    expect(const LineSplitter().convert(output), [
+      'true 1',
+      'true 1',
+      'false 1',
+      '[16]',
+    ]);
   }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('refuses another host before looking for a bundled module', () {

@@ -98,8 +98,9 @@ final class CudaRuntimeLoader {
     if (loaded == null) {
       _loadLibraries(folder, installation.variant, onDiagnostic);
       // Engines load in their own isolates, so another may have loaded its
-      // module meanwhile. Both DLLs then stay loaded, but GetModuleHandleW
-      // gives every engine the same one by name, and only that is registered.
+      // module meanwhile. GetModuleHandleW then gives both the same one by
+      // name. Measured with two directories: that engine loads, the other is
+      // refused, and both sets of DLLs stay loaded.
       loaded = _host.loadedModulePath(_moduleLibrary);
     }
     if (loaded != null && !path.equals(loaded, modulePath)) {
@@ -134,7 +135,10 @@ final class CudaRuntimeLoader {
         throw _loadFailure(folder, 'Windows could not load $name.');
       }
       final used = _host.loadedModulePath(name);
-      if (used != null && !path.equals(used, library)) {
+      // The caller refuses another ggml-cuda.dll.
+      if (name != _moduleLibrary &&
+          used != null &&
+          !path.equals(used, library)) {
         onDiagnostic(
           '$name was already loaded from another directory, and ggml-cuda.dll '
           'uses that one.',
