@@ -4,6 +4,7 @@ library;
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/cuda_runtime_loader.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/exceptions.dart';
@@ -23,7 +24,7 @@ void main() {
   late Directory runtime;
   late Directory modules;
   late FakeCudaHost host;
-  late List<String> registered;
+  late List<Pointer<ggml_backend_reg>> registered;
   late LlamaCppService service;
   late String model;
 
@@ -37,8 +38,8 @@ void main() {
           operatingSystem: operatingSystem,
           abi: Abi.windowsX64,
         ),
-        cudaModuleRegistrar: (modulePath) {
-          registered.add(modulePath);
+        cudaModuleRegistrar: (reg) {
+          registered.add(reg);
           return true;
         },
       );
@@ -52,6 +53,7 @@ void main() {
     host = FakeCudaHost();
     registered = [];
     service = start();
+    addTearDown(host.close);
     addTearDown(() => temporary.deleteSync(recursive: true));
   });
 
@@ -76,7 +78,11 @@ void main() {
     bundle('cpu');
     load();
 
-    expect(registered, [path.join(runtime.path, 'ggml-cuda.dll')]);
+    expect(registered, [host.registry]);
+    expect(
+      host.exportsAsked,
+      contains((path.join(runtime.path, 'ggml-cuda.dll'), 'ggml_backend_init')),
+    );
     expect(service.getAvailableBackendInfo(), contains('CUDA'));
     expect(
       service.debugTryLoadBackendModuleForTesting(

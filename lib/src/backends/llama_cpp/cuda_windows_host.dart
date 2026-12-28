@@ -17,6 +17,10 @@ abstract interface class CudaWindowsHost {
   /// The path of the loaded module [name], or null.
   String? loadedModulePath(String name);
 
+  /// The address of the export [symbol] of the loaded module at the path
+  /// [module], or null.
+  Pointer<Void>? moduleExport(String module, String symbol);
+
   /// Loads [library], searching only its own directory and System32.
   bool loadLibrary(String library);
 
@@ -108,20 +112,39 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
     });
   }
 
+  late final int Function(Pointer<Utf16>) _moduleHandle = _kernel32
+      .lookupFunction<
+        IntPtr Function(Pointer<Utf16>),
+        int Function(Pointer<Utf16>)
+      >('GetModuleHandleW');
+
+  @override
+  Pointer<Void>? moduleExport(String module, String symbol) {
+    final procAddress = _kernel32
+        .lookupFunction<
+          Pointer<Void> Function(IntPtr, Pointer<Utf8>),
+          Pointer<Void> Function(int, Pointer<Utf8>)
+        >('GetProcAddress');
+    return using((arena) {
+      final handle = _moduleHandle(module.toNativeUtf16(allocator: arena));
+      if (handle == 0) return null;
+      final address = procAddress(
+        handle,
+        symbol.toNativeUtf8(allocator: arena),
+      );
+      return address == nullptr ? null : address;
+    });
+  }
+
   @override
   String? loadedModulePath(String name) {
-    final moduleHandle = _kernel32
-        .lookupFunction<
-          IntPtr Function(Pointer<Utf16>),
-          int Function(Pointer<Utf16>)
-        >('GetModuleHandleW');
     final moduleFileName = _kernel32
         .lookupFunction<
           Uint32 Function(IntPtr, Pointer<Utf16>, Uint32),
           int Function(int, Pointer<Utf16>, int)
         >('GetModuleFileNameW');
     return using((arena) {
-      final handle = moduleHandle(name.toNativeUtf16(allocator: arena));
+      final handle = _moduleHandle(name.toNativeUtf16(allocator: arena));
       if (handle == 0) return null;
       final buffer = arena<Uint16>(_maxModulePath).cast<Utf16>();
       final length = moduleFileName(handle, buffer, _maxModulePath);

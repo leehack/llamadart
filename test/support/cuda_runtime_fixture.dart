@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/cuda_driver_probe.dart';
 import 'package:llamadart/src/backends/llama_cpp/cuda_runtime_loader.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
@@ -61,6 +64,52 @@ final class FakeCudaHost implements CudaWindowsHost {
   final List<String> calls = [];
   int probes = 0;
 
+  /// What the stand-in module's `ggml_backend_init` returns, and what else it
+  /// exports.
+  final Pointer<ggml_backend_reg> registry = calloc<Int32>(8).cast();
+  int apiVersion = 3;
+  bool exportsInit = true;
+  bool initReturnsNull = false;
+  int? score;
+  final List<(String, String)> exportsAsked = [];
+  final List<NativeCallable<Function>> _callables = [];
+
+  /// Runs before a library is loaded.
+  void Function(String library)? beforeLoad;
+
+  /// Releases the native stand-ins.
+  void close() {
+    for (final callable in _callables) {
+      callable.close();
+    }
+    calloc.free(registry);
+  }
+
+  @override
+  Pointer<Void>? moduleExport(String module, String symbol) {
+    exportsAsked.add((module, symbol));
+    final NativeCallable<Function> callable;
+    switch (symbol) {
+      case 'ggml_backend_init' when exportsInit:
+        callable =
+            NativeCallable<Pointer<ggml_backend_reg> Function()>.isolateLocal(
+              () {
+                registry.cast<Int32>().value = apiVersion;
+                return initReturnsNull ? nullptr : registry;
+              },
+            );
+      case 'ggml_backend_score' when score != null:
+        callable = NativeCallable<Int32 Function()>.isolateLocal(
+          () => score!,
+          exceptionalReturn: 0,
+        );
+      default:
+        return null;
+    }
+    _callables.add(callable);
+    return callable.nativeFunction.cast();
+  }
+
   @override
   bool isProcessElevated() {
     calls.add('elevation');
@@ -76,6 +125,7 @@ final class FakeCudaHost implements CudaWindowsHost {
   @override
   bool loadLibrary(String library) {
     calls.add('load $library');
+    beforeLoad?.call(library);
     final name = path.basename(library);
     if (failing.contains(name)) return false;
     loaded.add(library);

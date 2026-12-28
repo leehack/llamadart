@@ -4,6 +4,7 @@ library;
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/cuda_runtime_loader.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/runtime/llama_cpp_cuda_runtime.dart';
@@ -17,7 +18,7 @@ void main() {
   late Directory temporary;
   late Directory install;
   late FakeCudaHost host;
-  late List<String> registered;
+  late List<Pointer<ggml_backend_reg>> registered;
   late List<String> diagnostics;
   late bool registers;
 
@@ -31,6 +32,7 @@ void main() {
     registered = [];
     diagnostics = [];
     registers = true;
+    addTearDown(host.close);
     addTearDown(() => temporary.deleteSync(recursive: true));
   });
 
@@ -52,8 +54,8 @@ void main() {
   }) => (using ?? loader()).load(
     directory ?? install.path,
     coreBuildIdentity: core == '' ? identity : core,
-    register: (modulePath) {
-      registered.add(modulePath);
+    register: (reg) {
+      registered.add(reg);
       return registers;
     },
     onDiagnostic: diagnostics.add,
@@ -84,8 +86,70 @@ void main() {
       path.join(install.path, 'cublas64_12.dll'),
       module,
     ]);
-    expect(registered, [module]);
+    expect(registered, [host.registry]);
     expect(diagnostics, isEmpty);
+  });
+
+  // ggml would decode a path with the ANSI code page, so none reaches it.
+  test('registers the loaded module of a non-ASCII directory', () {
+    final directory = writeCudaRuntime(
+      Directory(path.join(temporary.path, 'José 홍길동')),
+    );
+
+    final module = load(directory: directory.path);
+
+    expect(host.exportsAsked, contains((module, 'ggml_backend_init')));
+    expect(registered, [host.registry]);
+  });
+
+  for (final (name, broken, says) in [
+    (
+      'exports no ggml_backend_init',
+      (FakeCudaHost host) => host.exportsInit = false,
+      'no ggml_backend_init',
+    ),
+    (
+      'returns no backend',
+      (FakeCudaHost host) => host.initReturnsNull = true,
+      'returned null',
+    ),
+    (
+      'has another backend API version',
+      (FakeCudaHost host) => host.apiVersion = 2,
+      'API version 2',
+    ),
+    (
+      'scores this system unsupported',
+      (FakeCudaHost host) => host.score = 0,
+      'not supported',
+    ),
+  ]) {
+    test('does not register a module that $name', () {
+      broken(host);
+
+      expect(
+        load,
+        throwsA(
+          isA<LlamaCppCudaRuntimeException>()
+              .having(
+                (e) => e.reason,
+                'reason',
+                LlamaCppCudaRuntimeFailure.loadFailed,
+              )
+              .having((e) => e.message, 'message', contains(says)),
+        ),
+      );
+      expect(registered, isEmpty);
+      expect(diagnostics.single, contains(says));
+    });
+  }
+
+  test('registers a module that scores this system supported', () {
+    host.score = 1;
+
+    load();
+
+    expect(registered, [host.registry]);
   });
 
   test('refuses every host but Windows x64 before reading anything', () {
@@ -210,7 +274,7 @@ void main() {
 
     expect(host.loaded, isEmpty);
     expect(host.probes, 0);
-    expect(registered, [path.join(install.path, 'ggml-cuda.dll')]);
+    expect(registered, [host.registry]);
   });
 
   test('loads only the driver when it cannot run the runtime', () {

@@ -1,8 +1,10 @@
 @TestOn('vm')
 library;
 
+import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/llama_cpp/cuda_windows_host.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/runtime/llama_cpp_cuda_runtime.dart';
@@ -63,6 +65,27 @@ void main() {
       );
     });
 
+    test('finds the exports of a module under a non-ASCII path', () {
+      final directory = Directory(path.join(temporary.path, 'José 홍길동'))
+        ..createSync();
+      final module = File(
+        path.join(Platform.environment['SystemRoot']!, 'System32/version.dll'),
+      ).copySync(path.join(directory.path, 'llamadart_probe.dll')).path;
+      // Windows cannot delete a loaded library.
+      addTearDown(() => _free(module));
+
+      expect(native.loadLibrary(module), isTrue);
+      expect(native.moduleExport(module, 'GetFileVersionInfoW'), isNot(isNull));
+      expect(native.moduleExport(module, 'llamadart_none'), isNull);
+      expect(
+        native.moduleExport(
+          path.join(temporary.path, 'none.dll'),
+          'GetFileVersionInfoW',
+        ),
+        isNull,
+      );
+    });
+
     test('answers whether the process is elevated', () {
       expect(native.isProcessElevated(), isA<bool>());
     });
@@ -83,4 +106,16 @@ void main() {
       );
     });
   }, testOn: 'windows');
+}
+
+void _free(String module) {
+  final kernel32 = DynamicLibrary.open('kernel32.dll');
+  final handle = kernel32
+      .lookupFunction<
+        IntPtr Function(Pointer<Utf16>),
+        int Function(Pointer<Utf16>)
+      >('GetModuleHandleW');
+  final free = kernel32
+      .lookupFunction<Int32 Function(IntPtr), int Function(int)>('FreeLibrary');
+  using((arena) => free(handle(module.toNativeUtf16(allocator: arena))));
 }

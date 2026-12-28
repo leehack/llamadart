@@ -400,7 +400,7 @@ class LlamaCppService {
     LlamaCppHexagonResolver? hexagonResolver,
     LlamaCppOpenVinoResolver? openVinoResolver,
     CudaRuntimeLoader? cudaRuntimeLoader,
-    bool Function(String modulePath)? cudaModuleRegistrar,
+    bool Function(Pointer<ggml_backend_reg> reg)? cudaModuleRegistrar,
   }) : _cudaRuntimeLoader = cudaRuntimeLoader,
        _cudaModuleRegistrar = cudaModuleRegistrar,
        _backendInit = backendInit ?? (() => llama_backend_init()),
@@ -606,7 +606,7 @@ class LlamaCppService {
   int _nextHandle = 1;
   String? _backendModuleDirectory;
   final CudaRuntimeLoader? _cudaRuntimeLoader;
-  final bool Function(String modulePath)? _cudaModuleRegistrar;
+  final bool Function(Pointer<ggml_backend_reg> reg)? _cudaModuleRegistrar;
   bool _usesDownloadedCuda = false;
   bool _warnedBundledCuda = false;
   final Set<String> _loadedBackendModules = <String>{};
@@ -3976,16 +3976,10 @@ class LlamaCppService {
     LlamaLogger.instance.warning(message);
   }
 
-  bool _registerCudaModule(String modulePath) {
-    final libraryPath = modulePath.toNativeUtf8();
-    try {
-      final reg = _ggmlLoadBackendLibrary(libraryPath.cast());
-      if (reg == null || reg == nullptr) return false;
-      _registerBackendRegBestEffort(reg);
-      return true;
-    } finally {
-      malloc.free(libraryPath);
-    }
+  bool _registerCudaModule(Pointer<ggml_backend_reg> reg) {
+    if (!_registerBackendRegBestEffort(reg)) return false;
+    LlamaLogger.instance.info('Registered the downloaded CUDA backend.');
+    return true;
   }
 
   /// Runs the `cudaRuntimeDir` step of a model load with [moduleDirectory] as
