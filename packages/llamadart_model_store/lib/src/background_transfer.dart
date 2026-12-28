@@ -105,9 +105,13 @@ abstract interface class BackgroundTransferExecutor {
 
   /// Starts the transfer of [request]. When one with the same id is already
   /// running, gives it the request's credentials again without restarting it.
+  /// Does nothing for a completed one that was not discarded, which keeps its
+  /// staged file.
   ///
   /// Throws [LlamaUnsupportedException] for a request the platform cannot
-  /// carry, such as custom headers on iOS.
+  /// carry, such as custom headers on iOS. A [LlamaException] thrown here
+  /// reaches the caller unchanged, so its message must not hold the URL or a
+  /// credential. The store reports only the type of anything else thrown.
   Future<void> start(BackgroundTransferRequest request);
 
   /// Every transfer not yet discarded, including ones from earlier runs of
@@ -120,9 +124,14 @@ abstract interface class BackgroundTransferExecutor {
 
   /// Stops the transfer with [id], if there is one. Nothing is reported for it
   /// after this returns.
+  ///
+  /// The store starts no other transfer of [id] until this and [discard]
+  /// return, and a call stops waiting for them after 30 seconds with a
+  /// [LlamaStateException].
   Future<void> cancel(String id);
 
-  /// Forgets the transfer with [id], if there is one, and deletes its staged
-  /// file. Nothing is reported for it after this returns.
+  /// Stops the transfer with [id] if it is running, forgets it and deletes its
+  /// staged file. Does nothing for an unknown id. Nothing is reported for it
+  /// after this returns.
   Future<void> discard(String id);
 }

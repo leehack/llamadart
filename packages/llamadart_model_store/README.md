@@ -150,9 +150,12 @@ With a supported executor:
   imports the finished file, verifying `sha256` when set.
 - Calling `ensure` again after a restart adopts a finished transfer or
   re-attaches to a running one. `backgroundTransfers()` lists them.
-- Calls for one file share a transfer. The cancel token cancels and discards
-  it once no other call waits for it; `release`, `remove` and `clear` cancel
-  it unless another entry of the app needs the file.
+- Calls for one file share a transfer. The cancel token, or a throwing
+  `onProgress`, cancels and discards it once no other call waits for it;
+  `release`, `remove` and `clear` cancel it unless another entry of the app
+  needs the file or another store is waiting for it.
+- A new transfer waits until the executor has cancelled the previous one. A
+  call gives up after 30 seconds with a `LlamaStateException`.
 - A failed, cancelled or unknown transfer state fails the call.
 - A file another app finished first is kept and this transfer is discarded.
 - A bearer token, headers, or a URL with userinfo, a fragment or a query other

@@ -25,10 +25,17 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   Object? cancelError;
   Future<void>? startGate;
   Future<void>? cancelGate;
+  Future<void>? discardGate;
+  Future<void>? statusesGate;
 
   final _updates = StreamController<BackgroundTransferStatus>.broadcast(
     sync: true,
   );
+  final _statusesRead = Completer<void>();
+
+  /// Completes once [statuses] has been called.
+  Future<void> get statusesRead => _statusesRead.future;
+
   final _startWaiters = <(int, Completer<void>)>[];
 
   /// Completes once [start] has been called [count] times.
@@ -61,7 +68,10 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   @override
   Future<List<BackgroundTransferStatus>> statuses() async {
     if (statusesError case final error?) throw error;
-    return transfers.values.toList();
+    final snapshot = transfers.values.toList();
+    if (!_statusesRead.isCompleted) _statusesRead.complete();
+    await statusesGate;
+    return snapshot;
   }
 
   @override
@@ -74,6 +84,7 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   @override
   Future<void> discard(String id) async {
     discarded.add(id);
+    await discardGate;
     final path = transfers.remove(id)?.filePath;
     if (path != null && File(path).existsSync()) {
       File(path).deleteSync();

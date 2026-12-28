@@ -7,47 +7,117 @@ import 'background_transfer.dart';
 
 /// One background transfer that every `ensure` of a file in this isolate
 /// waits on, whichever store it was called on: transfer ids are per app.
+///
+/// Cancels and discards of one id run one after another, and no new job starts
+/// until they have: a late one would otherwise stop the transfer that replaced
+/// the one it was meant for.
 final class TransferJob {
-  TransferJob._(this._executor, this._request) {
+  TransferJob._(this._executor, this._request)
+    : _generation = (_generations[_request.id] ?? 0) + 1 {
+    _generations[_request.id] = _generation;
     _done.future.ignore();
   }
 
+  /// How long a call waits for the executor to cancel or discard.
+  static Duration cleanupTimeout = const Duration(seconds: 30);
+
   static final Map<String, TransferJob> _active = <String, TransferJob>{};
+  static final Map<String, int> _generations = <String, int>{};
+  static final Map<String, Future<void>> _cleanups = <String, Future<void>>{};
+
+  /// The stores with a call using each id.
+  static final Map<String, List<String>> _owners = <String, List<String>>{};
 
   /// Joins the job for [request], starting one when none is running. The
-  /// caller must decrement [waiters] when done with it.
+  /// caller, a store named by [owner], must [leave] it.
   static Future<TransferJob> join(
     BackgroundTransferExecutor executor,
     BackgroundTransferRequest request,
+    String owner,
   ) async {
-    while (true) {
-      var job = _active[request.id];
-      if (job == null) {
-        job = _active[request.id] = TransferJob._(executor, request);
-        job._running = job._run();
-      }
-      final aborted = job._aborted;
-      if (aborted == null) {
-        job.waiters++;
-        return job;
-      }
-      await aborted;
+    final id = request.id;
+    for (
+      var pending = _cleanups[id];
+      pending != null;
+      pending = _cleanups[id]
+    ) {
+      await _bounded(pending);
     }
+    var job = _active[id];
+    if (job == null) {
+      job = _active[id] = TransferJob._(executor, request);
+      job._running = job._run();
+    }
+    job.waiters++;
+    (_owners[id] ??= <String>[]).add(owner);
+    return job;
   }
 
-  /// Cancels and discards the transfer [id], whether or not a call waits on
-  /// it, returning what the executor threw.
+  /// Ends one [join] by [owner].
+  void leave(String owner) {
+    waiters--;
+    final owners = _owners[_id]!..remove(owner);
+    if (owners.isEmpty) _owners.remove(_id);
+  }
+
+  /// Cancels and discards the transfer [id] for the store [owner], unless
+  /// another store still waits for it, returning what the executor threw.
   static Future<LlamaException?> cancel(
     BackgroundTransferExecutor executor,
     String id,
+    String owner,
   ) async {
-    final job = _active[id];
-    if (job != null) {
-      return job.abort();
+    if (_owners[id]?.any((other) => other != owner) ?? false) {
+      return null;
     }
-    return await _attempt(() => executor.cancel(id)) ??
-        await _attempt(() => executor.discard(id));
+    final job = _active[id];
+    return job != null ? job.abort() : _cancelAndDiscard(executor, id);
   }
+
+  static Future<LlamaException?> _cancelAndDiscard(
+    BackgroundTransferExecutor executor,
+    String id, [
+    Future<void>? after,
+  ]) => _cleanUp(id, () async {
+    await after;
+    final cancelFailure = await _attempt(() => executor.cancel(id));
+    final discardFailure = await _attempt(() => executor.discard(id));
+    return cancelFailure ?? discardFailure;
+  });
+
+  /// Runs [calls] after the earlier cleanups of [id], returning their failure
+  /// or that the executor took too long. New jobs keep waiting for it to
+  /// answer either way.
+  static Future<LlamaException?> _cleanUp(
+    String id,
+    Future<LlamaException?> Function() calls,
+  ) async {
+    final previous = _cleanups[id];
+    final result = () async {
+      await previous;
+      return calls();
+    }();
+    final tail = result.then<void>((_) {}, onError: (_) {});
+    _cleanups[id] = tail;
+    unawaited(
+      tail.then((_) {
+        if (identical(_cleanups[id], tail)) _cleanups.remove(id);
+      }),
+    );
+    try {
+      return await _bounded(result);
+    } on LlamaException catch (error) {
+      return error;
+    }
+  }
+
+  static Future<T> _bounded<T>(Future<T> answer) => answer.timeout(
+    cleanupTimeout,
+    onTimeout: () => throw LlamaStateException(
+      'The background transfer executor has not finished cancelling or '
+      'discarding a transfer. Try again once it has.',
+    ),
+  );
 
   /// Runs an executor call, turning what it throws into a [LlamaException]
   /// that repeats none of its text, which could hold the URL.
@@ -81,9 +151,14 @@ final class TransferJob {
 
   final BackgroundTransferExecutor _executor;
   final BackgroundTransferRequest _request;
+  final int _generation;
 
   /// The calls using this job.
   int waiters = 0;
+
+  /// The imports the store rejected, by the pinned SHA-256.
+  final Map<String?, LlamaModelException> rejected =
+      <String?, LlamaModelException>{};
 
   /// The store directories the finished file was imported into.
   final Set<String> importedInto = <String>{};
@@ -107,12 +182,16 @@ final class TransferJob {
 
   String get _id => _request.id;
 
+  /// Whether no newer job owns the id.
+  bool get _isCurrent => _generations[_id] == _generation;
+
   /// Waits for the completed status, until [token] is cancelled.
   Future<BackgroundTransferStatus> wait(
     ModelDownloadCancelToken? token,
     ModelDownloadProgressCallback? onProgress,
   ) async {
     final stopped = Completer<BackgroundTransferStatus>();
+    (Object, StackTrace)? progressFailure;
     void stop(Object error, StackTrace stackTrace) {
       if (!stopped.isCompleted) stopped.completeError(error, stackTrace);
     }
@@ -126,6 +205,7 @@ final class TransferJob {
           ),
         );
       } catch (error, stackTrace) {
+        progressFailure = (error, stackTrace);
         stop(error, stackTrace);
       }
     }
@@ -141,10 +221,17 @@ final class TransferJob {
           });
     try {
       final status = await Future.any([_done.future, stopped.future]);
+      if (progressFailure case (final error, final stackTrace)?) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
       if (token?.isCancelled ?? false) {
         throw cancelledError(_request.fileName);
       }
       return status;
+    } catch (_) {
+      // No transfer is left running for nobody.
+      if (stopped.isCompleted && waiters == 1) await abort();
+      rethrow;
     } finally {
       poll?.cancel();
       await subscription.cancel();
@@ -153,21 +240,22 @@ final class TransferJob {
 
   /// Forgets the finished transfer and its staged file.
   Future<void> discard() async {
-    await _attempt(() => _executor.discard(_id));
+    // A newer job has taken over the transfer, and discards it itself.
+    if (!_isCurrent) return;
+    await _cleanUp(_id, () => _attempt(() => _executor.discard(_id)));
   }
 
   /// Fails the waiting calls, then cancels and discards the transfer.
-  Future<LlamaException?> abort() => _aborted ??= () async {
+  Future<LlamaException?> abort() => _aborted ??= () {
     _end();
+    _remove();
     if (!_done.isCompleted) {
       _done.completeError(cancelledError(_request.fileName));
     }
     // A start in flight must return first, or it would outlive the cancel.
-    await _running;
-    final cancelFailure = await _attempt(() => _executor.cancel(_id));
-    final discardFailure = await _attempt(() => _executor.discard(_id));
-    _remove();
-    return cancelFailure ?? discardFailure;
+    return _isCurrent
+        ? _cancelAndDiscard(_executor, _id, _running)
+        : Future<LlamaException?>.value();
   }();
 
   Future<void> _run() async {
@@ -186,10 +274,11 @@ final class TransferJob {
         case BackgroundTransferState.running:
           _listen(existing!);
           // The executor may have lost the credentials with its process.
-          if (_request.bearerToken != null ||
-              _request.headers.isNotEmpty ||
-              _request.url.userInfo.isNotEmpty ||
-              _request.url.hasQuery) {
+          if (!_ended &&
+              (_request.bearerToken != null ||
+                  _request.headers.isNotEmpty ||
+                  _request.url.userInfo.isNotEmpty ||
+                  _request.url.hasQuery)) {
             await _executor.start(_request);
           }
         case BackgroundTransferState.completed
@@ -198,7 +287,7 @@ final class TransferJob {
         case null:
           await _start();
         case BackgroundTransferState.unknown:
-          await _executor.cancel(_id);
+          await _require(() => _executor.cancel(_id));
           await _restart();
         case BackgroundTransferState.completed:
         case BackgroundTransferState.failed:
@@ -221,8 +310,15 @@ final class TransferJob {
   }
 
   Future<void> _restart() async {
-    await _executor.discard(_id);
+    await _require(() => _executor.discard(_id));
     if (!_ended) await _start();
+  }
+
+  /// Runs a cleanup that must succeed before this job goes on.
+  Future<void> _require(Future<void> Function() call) async {
+    if (_ended) return;
+    final failure = await _cleanUp(_id, () => _attempt(call));
+    if (failure != null) throw failure;
   }
 
   Future<void> _start() async {
@@ -309,9 +405,11 @@ final class TransferJob {
   }) async {
     if (_ended) return;
     _end();
-    if (cancel) await _attempt(() => _executor.cancel(_id));
-    await discard();
     _remove();
+    await _cleanUp(_id, () async {
+      if (cancel) await _attempt(() => _executor.cancel(_id));
+      return _attempt(() => _executor.discard(_id));
+    });
     if (!_done.isCompleted) _done.completeError(error);
   }
 

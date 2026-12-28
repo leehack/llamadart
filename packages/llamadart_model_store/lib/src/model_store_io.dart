@@ -153,8 +153,9 @@ final class ModelStore implements ModelDownloadManager {
   /// that another app references throws [LlamaModelException] and keeps the
   /// shared file in place.
   ///
-  /// With a background executor, [ModelLoadOptions.cancelToken] also cancels
-  /// the transfer unless another call waits for it. A failed transfer throws
+  /// With a background executor, [ModelLoadOptions.cancelToken] and a throwing
+  /// [onProgress] also cancel the transfer unless another call waits for it. A
+  /// failed transfer throws
   /// [LlamaModelException], and one that [release], [remove], [clear] or the
   /// platform cancels throws [LlamaStateException].
   ///
@@ -340,7 +341,11 @@ final class ModelStore implements ModelDownloadManager {
         return cached;
       }
       _throwIfCancelled(options);
-      final job = await TransferJob.join(executor, _request(source, options));
+      final job = await TransferJob.join(
+        executor,
+        _request(source, options),
+        _transferOwner,
+      );
       try {
         final status = await job.wait(options.cancelToken, onProgress);
         final imported = await _importTransfer(job, source, status, options);
@@ -364,10 +369,12 @@ final class ModelStore implements ModelDownloadManager {
         }
         rethrow;
       } finally {
-        job.waiters--;
+        job.leave(_transferOwner);
       }
     }
   }
+
+  String get _transferOwner => '$directory\n$appId';
 
   /// Moves a completed transfer into the store, or returns null when its
   /// staged file no longer exists.
@@ -378,21 +385,30 @@ final class ModelStore implements ModelDownloadManager {
     ModelLoadOptions options,
   ) {
     return _withFileLock(source, options, () async {
-      final staged = status.filePath!;
+      final ModelLoadOptions effective;
       try {
-        final effective = await _effectiveOptions(source, options);
-        // A waiter of the same job may have just refreshed the file.
-        if (options.cachePolicy != ModelCachePolicy.refresh ||
-            job.importedInto.contains(directory)) {
-          final cached = await _probe(source, effective);
-          if (cached != null) {
-            await job.discard();
-            return cached;
-          }
+        effective = await _effectiveOptions(source, options);
+      } on LlamaModelException {
+        await job.discard();
+        rethrow;
+      }
+      // A waiter of the same job may have just refreshed the file.
+      if (options.cachePolicy != ModelCachePolicy.refresh ||
+          job.importedInto.contains(directory)) {
+        final cached = await _probe(source, effective);
+        if (cached != null) {
+          await job.discard();
+          return cached;
         }
-        if (!await File(staged).exists()) {
-          return null;
-        }
+      }
+      if (job.rejected[effective.sha256] case final error?) {
+        throw error;
+      }
+      final staged = status.filePath!;
+      if (!await File(staged).exists()) {
+        return null;
+      }
+      try {
         final entry = await _files.importDownloadedFile(
           source,
           staged,
@@ -417,6 +433,7 @@ final class ModelStore implements ModelDownloadManager {
         // Details mean the file could not be moved, so a retry can still use
         // it. Without them the file itself was rejected.
         if (error.details == null) {
+          job.rejected[effective.sha256] = error;
           await job.discard();
         }
         rethrow;
@@ -462,13 +479,23 @@ final class ModelStore implements ModelDownloadManager {
     return TransferJob.guard(executor.statuses);
   }
 
-  Future<bool> _appReferences(String cacheKey) => _lock.run(
-    () async => (await _readEntries()).any(
-      (entry) =>
-          (entry.cacheKeys?.contains(cacheKey) ?? false) &&
-          entry.references.any((reference) => reference.appId == appId),
-    ),
-  );
+  /// Reads only this app's references, so that another app's unreadable one
+  /// does not fail a release.
+  Future<bool> _appReferences(String cacheKey) => _lock.run(() async {
+    await for (final entity in Directory(_entriesDirectory).list()) {
+      final id = p.basename(entity.path);
+      if ((await _entryCacheKeys(id)).contains(cacheKey) &&
+          await _referenceFile(id).exists()) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  Future<List<String>> _entryCacheKeys(String id) async {
+    final file = File(p.join(_entriesDirectory, id, _entryFileName));
+    return _cacheKeysOf(await _readJson(file), id) ?? const <String>[];
+  }
 
   /// Cancels the transfers of [cacheKeys] that no entry of this app still
   /// needs, returning the first error the executor threw.
@@ -480,7 +507,11 @@ final class ModelStore implements ModelDownloadManager {
     LlamaException? failure;
     for (final cacheKey in cacheKeys) {
       if (!await _appReferences(cacheKey)) {
-        final error = await TransferJob.cancel(executor, cacheKey);
+        final error = await TransferJob.cancel(
+          executor,
+          cacheKey,
+          _transferOwner,
+        );
         failure ??= error;
       }
     }
@@ -724,11 +755,7 @@ final class ModelStore implements ModelDownloadManager {
       );
     }
     return _releasing((cacheKeys) async {
-      for (final record in await _readEntries()) {
-        if (record.id == entryId) {
-          cacheKeys.addAll(record.cacheKeys ?? const <String>[]);
-        }
-      }
+      cacheKeys.addAll(await _entryCacheKeys(entryId));
       await _dropReference(entryId);
       await _collect(<String>{entryId});
     });
