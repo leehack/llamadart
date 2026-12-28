@@ -172,6 +172,8 @@ void main() {
     }
     for (final rejected in [
       params.copyWith(cudaRuntimeDir: ' '),
+      params.copyWith(cudaRuntimeDir: 'runtimes/cuda'),
+      params.copyWith(cudaRuntimeDir: r'runtimes\cuda'),
       params.copyWith(preferredBackend: GpuBackend.cpu),
       params.copyWith(preferredBackend: GpuBackend.vulkan),
       params.copyWith(device: ComputeDevice.cpu),
@@ -187,6 +189,12 @@ void main() {
           ),
         ),
         reason: '${rejected.preferredBackend} ${rejected.device}',
+      );
+    }
+    for (final absolute in [r'\\server\share\cuda', '/opt/cuda']) {
+      expect(
+        params.copyWith(cudaRuntimeDir: absolute).validate,
+        returnsNormally,
       );
     }
     expect(const ModelParams().cudaRuntimeDir, isNull);

@@ -39,6 +39,9 @@ typedef CudaDirectoryRename =
 /// Throws a [FileSystemException] when [directory] cannot be listed.
 typedef CudaDirectoryCheck = Future<void> Function(Directory directory);
 
+/// The type of what is at [path], following links.
+typedef CudaPathType = Future<FileSystemEntityType> Function(String path);
+
 const String _recordFileName = 'llamadart-runtime.json';
 const int _recordSchemaVersion = 1;
 const int _maxRecordBytes = 64 * 1024;
@@ -251,12 +254,9 @@ typedef _Record = ({
 final class LlamaCppCudaRuntimeStore {
   /// Creates a store under [directory], by default
   /// `%LOCALAPPDATA%\llamadart\runtimes`, which apps of one user share.
-  LlamaCppCudaRuntimeStore({String? directory})
-    : this.forTesting(directory: directory);
+  LlamaCppCudaRuntimeStore({String? directory}) : this._(directory: directory);
 
-  /// Creates a store with its host, pins and file system operations replaced.
-  @visibleForTesting
-  LlamaCppCudaRuntimeStore.forTesting({
+  LlamaCppCudaRuntimeStore._({
     String? directory,
     String? operatingSystem,
     Abi? abi,
@@ -266,6 +266,7 @@ final class LlamaCppCudaRuntimeStore {
     CudaRuntimeExtractor? extract,
     CudaDirectoryRename? rename,
     CudaDirectoryCheck? checkListable,
+    CudaPathType? typeOfPath,
     CudaWindowsHost? host,
     List<Duration> renameRetryDelays = _renameRetryDelays,
     int maxRetries = 3,
@@ -278,6 +279,7 @@ final class LlamaCppCudaRuntimeStore {
        _extract = extract ?? extractFlatTarGz,
        _rename = rename ?? _renameDirectory,
        _checkListable = checkListable ?? _listPlainly,
+       _typeOfPath = typeOfPath ?? FileSystemEntity.type,
        _host = host ?? NativeCudaWindowsHost(),
        _retryDelays = renameRetryDelays,
        _maxRetries = maxRetries;
@@ -291,13 +293,12 @@ final class LlamaCppCudaRuntimeStore {
   final CudaRuntimeExtractor _extract;
   final CudaDirectoryRename _rename;
   final CudaDirectoryCheck _checkListable;
+  final CudaPathType _typeOfPath;
   final CudaWindowsHost _host;
   final List<Duration> _retryDelays;
   final int _maxRetries;
 
-  /// The absolute cache root.
-  @visibleForTesting
-  late final String rootDirectory = _normalize(
+  late final String _rootDirectory = _normalize(
     _directory ?? _defaultDirectory(),
   );
 
@@ -305,7 +306,7 @@ final class LlamaCppCudaRuntimeStore {
       ? normalizeWindowsDirectory(directory)
       : path.normalize(path.absolute(directory));
 
-  late final String _runtimesDirectory = path.join(rootDirectory, 'llama_cpp');
+  late final String _runtimesDirectory = path.join(_rootDirectory, 'llama_cpp');
 
   /// What [install] would download for [variant]. Does no I/O.
   ///
@@ -560,7 +561,7 @@ final class LlamaCppCudaRuntimeStore {
     }
   }
 
-  String get _downloadsDirectory => path.join(rootDirectory, 'downloads');
+  String get _downloadsDirectory => path.join(_rootDirectory, 'downloads');
 
   // The short file name keeps Windows paths under the cache short.
   ModelSource _source(LlamaCppCudaRuntimeDownload download) => ModelSource.url(
@@ -589,11 +590,20 @@ final class LlamaCppCudaRuntimeStore {
     LlamaCppCudaRuntimeDownload download,
     Directory target,
   ) async {
-    var existing = Directory(rootDirectory);
-    while (!await existing.exists() && existing.parent.path != existing.path) {
-      existing = existing.parent;
+    var existing = _rootDirectory;
+    var type = await _typeOfPath(existing);
+    while (type == FileSystemEntityType.notFound &&
+        path.dirname(existing) != existing) {
+      existing = path.dirname(existing);
+      type = await _typeOfPath(existing);
     }
-    final free = _host.freeDiskBytes(existing.path);
+    if (type != FileSystemEntityType.directory) {
+      throw _storage(
+        'The CUDA runtime cache cannot be created: its drive or share does not '
+        'exist, or a file is in its path.',
+      );
+    }
+    final free = _host.freeDiskBytes(existing);
     if (free == null) return;
     // What an interrupted install holds is reused or deleted.
     var held = await _sizeOf(_downloadEntry(_source(download)));
@@ -988,6 +998,43 @@ final class LlamaCppCudaRuntimeStore {
     details: details,
   );
 }
+
+/// A store with its host, pins and file system operations replaced.
+@visibleForTesting
+LlamaCppCudaRuntimeStore createCudaRuntimeStoreForTesting({
+  String? directory,
+  String? operatingSystem,
+  Abi? abi,
+  Map<String, String>? environment,
+  LlamaCppCudaRuntimeDownload Function(LlamaCppCudaVariant variant)? describe,
+  ModelCacheEntryLocker? locker,
+  CudaRuntimeExtractor? extract,
+  CudaDirectoryRename? rename,
+  CudaDirectoryCheck? checkListable,
+  CudaPathType? typeOfPath,
+  CudaWindowsHost? host,
+  List<Duration> renameRetryDelays = _renameRetryDelays,
+  int maxRetries = 3,
+}) => LlamaCppCudaRuntimeStore._(
+  directory: directory,
+  operatingSystem: operatingSystem,
+  abi: abi,
+  environment: environment,
+  describe: describe,
+  locker: locker,
+  extract: extract,
+  rename: rename,
+  checkListable: checkListable,
+  typeOfPath: typeOfPath,
+  host: host,
+  renameRetryDelays: renameRetryDelays,
+  maxRetries: maxRetries,
+);
+
+/// The absolute cache root of [store].
+@visibleForTesting
+String cudaRuntimeStoreRoot(LlamaCppCudaRuntimeStore store) =>
+    store._rootDirectory;
 
 final class _DigestSink implements Sink<Digest> {
   late final Digest value;

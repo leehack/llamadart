@@ -63,7 +63,7 @@ LlamaCppCudaRuntimeStore _store(
   CudaDirectoryRename? rename,
   CudaDirectoryCheck? checkListable,
   CudaWindowsHost? host,
-}) => LlamaCppCudaRuntimeStore.forTesting(
+}) => createCudaRuntimeStoreForTesting(
   directory: root,
   host: host ?? FakeCudaHost(),
   operatingSystem: operatingSystem,
@@ -203,10 +203,9 @@ void main() {
   });
 
   test('caches under the local, never the roaming, app data directory', () {
-    String rootFor(Map<String, String> environment) =>
-        LlamaCppCudaRuntimeStore.forTesting(
-          environment: environment,
-        ).rootDirectory;
+    String rootFor(Map<String, String> environment) => cudaRuntimeStoreRoot(
+      createCudaRuntimeStoreForTesting(environment: environment),
+    );
 
     expect(
       rootFor({'LOCALAPPDATA': temporary.path, 'APPDATA': 'roaming'}),
@@ -885,6 +884,66 @@ void main() {
     expect(cudaRuntimePathTooLong(directory(251), _variant), contains('251'));
   });
 
+  // native-build-hooks.md gives this number.
+  test('takes a cache directory of 177 characters and no longer', () async {
+    Future<void> check(int length) {
+      final prefix = path.rootPrefix(path.current);
+      return createCudaRuntimeStoreForTesting(
+        directory: '$prefix${'a' * (length - prefix.length)}',
+        operatingSystem: 'windows',
+        abi: Abi.windowsX64,
+        host: FakeCudaHost(),
+      ).checkHost(_variant);
+    }
+
+    await check(177);
+    await expectLater(check(178), _fails(LlamaCppCudaRuntimeFailure.storage));
+  });
+
+  test('checkHost refuses a cache root under a file', () async {
+    final file = File(path.join(temporary.path, 'file'))..createSync();
+
+    await expectLater(
+      _store(
+        path.join(file.path, 'cache'),
+        _download(Uri.parse('http://127.0.0.1:9/a'), _archive()),
+      ).checkHost(_variant),
+      _fails(LlamaCppCudaRuntimeFailure.storage),
+    );
+  });
+
+  // What Windows reports for a drive or share that is not there.
+  test('checkHost refuses a cache root with no existing ancestor', () async {
+    final host = FakeCudaHost();
+    final store = createCudaRuntimeStoreForTesting(
+      directory: root,
+      operatingSystem: 'windows',
+      abi: Abi.windowsX64,
+      host: host,
+      typeOfPath: (_) async => FileSystemEntityType.notFound,
+    );
+
+    await expectLater(
+      store.checkHost(_variant),
+      _fails(LlamaCppCudaRuntimeFailure.storage),
+    );
+    expect(host.freeBytesAsked, isEmpty);
+  });
+
+  test('checkHost refuses a drive that does not exist', () async {
+    final drive = [
+      for (final letter in 'ZYXWVUT'.split('')) '$letter:\\',
+    ].firstWhere((drive) => !Directory(drive).existsSync());
+
+    await expectLater(
+      _store(
+        '${drive}cache',
+        _download(Uri.parse('http://127.0.0.1:9/a'), _archive()),
+      ).checkHost(_variant),
+      _fails(LlamaCppCudaRuntimeFailure.storage),
+    );
+  }, testOn: 'windows');
+
   group('checkHost', () {
     late FakeCudaHost host;
 
@@ -1264,7 +1323,7 @@ void main() {
   test(
     'installs the pinned release archive',
     () async {
-      final runtimes = LlamaCppCudaRuntimeStore.forTesting(
+      final runtimes = createCudaRuntimeStoreForTesting(
         directory: root,
         host: FakeCudaHost(),
         operatingSystem: 'windows',

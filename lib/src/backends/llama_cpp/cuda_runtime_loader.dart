@@ -89,13 +89,22 @@ final class CudaRuntimeLoader {
       );
     }
     final tooLong = cudaRuntimePathTooLong(folder, installation.variant);
-    if (tooLong != null) throw LlamaUnsupportedException(tooLong);
+    if (tooLong != null) {
+      throw LlamaCppCudaRuntimeException(
+        tooLong,
+        reason: LlamaCppCudaRuntimeFailure.storage,
+      );
+    }
     final modulePath = path.join(folder, _moduleLibrary);
-    final loaded = _host.loadedModulePath(_moduleLibrary);
+    var loaded = _host.loadedModulePath(_moduleLibrary);
     if (loaded == null) {
       _loadLibraries(folder, installation.variant, onDiagnostic);
-    } else if (!path.equals(loaded, modulePath)) {
-      throw LlamaStateException(
+      // Engines load in their own isolates, so another one may have loaded
+      // its module meanwhile. Windows answers both with the same one.
+      loaded = _host.loadedModulePath(_moduleLibrary);
+    }
+    if (loaded != null && !path.equals(loaded, modulePath)) {
+      throw LlamaUnsupportedException(
         'Another ggml-cuda.dll is already loaded, and a process can hold one '
         'CUDA backend. Restart the app to use this directory.',
       );

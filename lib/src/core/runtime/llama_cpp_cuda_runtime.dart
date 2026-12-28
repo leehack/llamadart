@@ -1,6 +1,8 @@
 import '../exceptions.dart';
 
 /// A CUDA build of the llama.cpp backend published for Windows x64.
+///
+/// Later versions may add values, so a `switch` needs a default case.
 enum LlamaCppCudaVariant {
   /// Built with CUDA 12.
   cuda12,
@@ -81,6 +83,8 @@ final class LlamaCppCudaRuntimeInstallation {
 }
 
 /// The step of an install that is running.
+///
+/// Later versions may add values, so a `switch` needs a default case.
 enum LlamaCppCudaRuntimeStage {
   /// The archive is being downloaded.
   downloading,
@@ -116,6 +120,8 @@ final class LlamaCppCudaRuntimeProgress {
 }
 
 /// Why a CUDA runtime operation failed.
+///
+/// Later versions may add values, so a `switch` needs a default case.
 enum LlamaCppCudaRuntimeFailure {
   /// The archive could not be downloaded.
   network,

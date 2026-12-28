@@ -247,7 +247,18 @@ void main() {
       Directory(directory.substring(0, 250).replaceAll(RegExp(r'/$'), 'a')),
     );
 
-    expect(() => load(directory: long.path), unsupported('limit 250'));
+    expect(
+      () => load(directory: long.path),
+      throwsA(
+        isA<LlamaCppCudaRuntimeException>()
+            .having(
+              (e) => e.reason,
+              'reason',
+              LlamaCppCudaRuntimeFailure.storage,
+            )
+            .having((e) => e.message, 'message', contains('limit 250')),
+      ),
+    );
     expect(host.loaded, isEmpty);
   });
 
@@ -257,7 +268,7 @@ void main() {
     expect(
       load,
       throwsA(
-        isA<LlamaStateException>().having(
+        isA<LlamaUnsupportedException>().having(
           (error) => error.message,
           'message',
           allOf(contains('one CUDA'), isNot(contains(temporary.path))),
@@ -265,6 +276,19 @@ void main() {
       ),
     );
     expect(host.loaded, isEmpty);
+  });
+
+  // Each engine loads in its own isolate, so another can load between the
+  // check and this load.
+  test('registers nothing when another directory was loaded first', () {
+    host.beforeLoad = (library) {
+      if (path.basename(library) != 'ggml-cuda.dll') return;
+      host.modules['ggml-cuda.dll'] = path.join(temporary.path, 'other.dll');
+    };
+
+    expect(load, unsupported('one CUDA'));
+    expect(registered, isEmpty);
+    expect(File(path.join(install.path, cudaRecordName)).existsSync(), isTrue);
   });
 
   test('registers libraries already loaded from the directory', () {

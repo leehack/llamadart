@@ -28,6 +28,8 @@ void main() {
   late LlamaCppService service;
   late String model;
 
+  void Function()? onRegister;
+
   LlamaCppService start({String operatingSystem = 'windows'}) =>
       LlamaCppService(
         buildIdentity: () =>
@@ -40,6 +42,7 @@ void main() {
         ),
         cudaModuleRegistrar: (reg) {
           registered.add(reg);
+          onRegister?.call();
           return true;
         },
       );
@@ -52,6 +55,7 @@ void main() {
     File(model).writeAsBytesSync([...'GGUF'.codeUnits, 3, 0, 0, 0]);
     host = FakeCudaHost();
     registered = [];
+    onRegister = null;
     service = start();
     addTearDown(host.close);
     addTearDown(() => temporary.deleteSync(recursive: true));
@@ -149,6 +153,37 @@ void main() {
       ),
     );
     expect(registered, isEmpty);
+  });
+
+  // llama.cpp prefers the backend registered first for a GPU that CUDA and
+  // Vulkan both drive.
+  test('a model load registers CUDA before the bundled modules', () {
+    bundle('cpu');
+    // Sets the module directory without touching the modules under test.
+    service.debugTryLoadBackendModuleForTesting(
+      'blas',
+      moduleDirectory: modules.path,
+    );
+    String bundledAttempts() => service
+        .getStartupDiagnostics()
+        .where((line) => line.contains('module `cpu`'))
+        .join('\n');
+    String? attemptedBefore;
+    onRegister = () => attemptedBefore = bundledAttempts();
+
+    expect(
+      () => service.loadModel(
+        model,
+        ModelParams(
+          preferredBackend: GpuBackend.cuda,
+          cudaRuntimeDir: runtime.path,
+        ),
+      ),
+      throwsA(anything),
+    );
+
+    expect(attemptedBefore, isEmpty);
+    expect(bundledAttempts(), isNotEmpty);
   });
 
   for (final (app, bundled) in [

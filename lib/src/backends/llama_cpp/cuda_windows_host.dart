@@ -1,6 +1,7 @@
 import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 
 import '../../core/exceptions.dart';
@@ -65,6 +66,13 @@ const int _maxModulePath = 32768;
 
 /// [CudaWindowsHost] over kernel32 and advapi32.
 final class NativeCudaWindowsHost implements CudaWindowsHost {
+  /// Creates a host, with `LoadLibraryExW` replaced in tests.
+  NativeCudaWindowsHost({
+    @visibleForTesting bool Function(String library, int flags)? loadWithFlags,
+  }) : _loadWithFlags = loadWithFlags;
+
+  final bool Function(String library, int flags)? _loadWithFlags;
+
   late final DynamicLibrary _kernel32 = DynamicLibrary.open('kernel32.dll');
 
   @override
@@ -154,6 +162,14 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
 
   @override
   bool loadLibrary(String library) {
+    // Windows refuses the DLL directory flag for a bare name.
+    final flags = path.isAbsolute(library)
+        ? _loadLibrarySearchDllLoadDir | _loadLibrarySearchSystem32
+        : _loadLibrarySearchSystem32;
+    return (_loadWithFlags ?? _loadLibraryEx)(library, flags);
+  }
+
+  bool _loadLibraryEx(String library, int flags) {
     final setErrorMode = _kernel32
         .lookupFunction<Uint32 Function(Uint32), int Function(int)>(
           'SetErrorMode',
@@ -163,10 +179,6 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
           IntPtr Function(Pointer<Utf16>, IntPtr, Uint32),
           int Function(Pointer<Utf16>, int, int)
         >('LoadLibraryExW');
-    // Windows refuses the DLL directory flag for a bare name.
-    final flags = path.isAbsolute(library)
-        ? _loadLibrarySearchDllLoadDir | _loadLibrarySearchSystem32
-        : _loadLibrarySearchSystem32;
     return using((arena) {
       final name = library.toNativeUtf16(allocator: arena);
       final previous = setErrorMode(_semFailCriticalErrors);

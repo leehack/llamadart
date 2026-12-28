@@ -40,6 +40,24 @@ void main() {
     expect(host.probes, 0);
   });
 
+  // Without these flags Windows also searches the current directory and PATH
+  // for the libraries an import names.
+  test('loads a library searching only its directory and System32', () {
+    final asked = <(String, int)>[];
+    final host = NativeCudaWindowsHost(
+      loadWithFlags: (library, flags) {
+        asked.add((library, flags));
+        return true;
+      },
+    );
+    final runtime = path.join(path.current, 'cudart64_12.dll');
+
+    host.loadLibrary(runtime);
+    host.loadLibrary('nvcuda.dll');
+
+    expect(asked, [(runtime, 0x100 | 0x800), ('nvcuda.dll', 0x800)]);
+  });
+
   group('NativeCudaWindowsHost', () {
     final native = NativeCudaWindowsHost();
     late Directory temporary;

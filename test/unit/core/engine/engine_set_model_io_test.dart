@@ -157,6 +157,25 @@ void main() {
     );
   });
 
+  test('a relative cudaRuntimeDir reaches the caller as an argument error', () {
+    final model = LlamaModel(ModelSource.path('model.gguf'));
+
+    return expectLater(
+      LlamaEngine.load(
+        model,
+        params: const ModelParams(cudaRuntimeDir: 'runtime'),
+        backend: MockLlamaBackend(),
+      ),
+      throwsA(
+        isA<LlamaArgumentException>().having(
+          (e) => e.name,
+          'name',
+          'cudaRuntimeDir',
+        ),
+      ),
+    );
+  });
+
   group('a model cache directory that cannot be created', () {
     late String cacheRoot;
     late ModelLoadOptions blocked;

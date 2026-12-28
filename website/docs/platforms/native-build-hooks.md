@@ -284,7 +284,7 @@ Selection rules:
   release lists no CUDA archive, selecting `cuda` fails the build with
   `NativeHookContractException` instead of falling back. The pinned
   `v0.8.0` is a contract 2 release: its `windows-x64` archive is about
-  15 MiB, and the CUDA archive adds about 688 MiB. Contract 1 releases ship
+  15 MiB, and the CUDA archive adds about 748 MiB. Contract 1 releases ship
   CUDA inside a `windows-x64` archive of about 700 MiB, which the hook
   downloads even when `cuda` is not selected.
   Archives are cached under the llamadart package's
@@ -344,8 +344,8 @@ users.
 - `checkHost()` checks the NVIDIA driver, the GPU, that the process is not
   elevated and the free disk space, without downloading. `install()` makes the
   same checks before it downloads, and both throw `LlamaUnsupportedException`,
-  or `LlamaCppCudaRuntimeException` with `storage` for a full disk or a long
-  directory. Neither
+  or `LlamaCppCudaRuntimeException` with `storage` for a full disk, a missing
+  drive or a long directory. Neither
   checks the Visual C++ runtime or a `llamadart_native_tag` override.
 - The archive comes from the pinned `llamadart-native` release, about 750 MiB,
   and takes about 1 GiB once extracted. Installing needs room for both, about
@@ -370,9 +370,11 @@ users.
 - a process without administrator rights, since any program of the user can
   write the cache. An elevated app must bundle CUDA instead.
 
-A directory that cannot be loaded fails the model load with
-`LlamaCppCudaRuntimeException` or `LlamaUnsupportedException`; llamadart does
-not fall back to another backend. After a `digestMismatch`, restart the app and
+A load compares file names and sizes with the installation's record, not
+contents; call `verify()` to re-hash them. A directory that cannot be loaded
+fails the model load with `LlamaCppCudaRuntimeException` or
+`LlamaUnsupportedException`, and a relative path with
+`LlamaArgumentException`; llamadart does not fall back to another backend. After a `digestMismatch`, restart the app and
 call `install()` again. A process loads one CUDA backend and keeps it until it
 exits. With `GpuBackend.auto`, an earlier load that registered Vulkan keeps the
 GPU on Vulkan, so pass `GpuBackend.cuda` to require CUDA. `remove()` reports

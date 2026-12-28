@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as path;
+
 import '../../exceptions.dart';
 import '../config/compute_device.dart';
 import '../config/embedding_pooling_type.dart';
@@ -713,9 +715,11 @@ class ModelParams {
   /// [device] [ComputeDevice.auto] or [ComputeDevice.gpu]. A CUDA module
   /// bundled with the app is used instead, with a diagnostic. A directory that
   /// cannot be loaded fails the load: [LlamaCppCudaRuntimeException] for the
-  /// files, [LlamaUnsupportedException] for the host, driver, GPU, core or an
-  /// elevated process. A process loads one CUDA backend and keeps it until it
-  /// exits.
+  /// directory and its files, [LlamaUnsupportedException] for the host,
+  /// driver, GPU, core or an elevated process. A process loads one CUDA backend
+  /// and keeps it until it exits, so another directory is also
+  /// [LlamaUnsupportedException]. A load compares file names and sizes, not
+  /// contents; `LlamaCppCudaRuntimeStore.verify` re-hashes them.
   ///
   /// With [GpuBackend.auto], an earlier load in the process that registered
   /// Vulkan keeps the GPU on Vulkan; pass [GpuBackend.cuda] to require CUDA.
@@ -943,8 +947,8 @@ class ModelParams {
   ///   [device] is not [ComputeDevice.npu].
   /// - a blank [openVinoCacheDir], a cache on a non-NPU device, or a cache
   ///   combined with [hexagonAssetsDir].
-  /// - a blank [cudaRuntimeDir], or one with a [preferredBackend] or [device]
-  ///   that cannot use CUDA.
+  /// - a blank or relative [cudaRuntimeDir], or one with a [preferredBackend]
+  ///   or [device] that cannot use CUDA.
   ///
   /// It also checks [gpuDevices] and [tensorSplit] as their documentation
   /// describes.
@@ -989,6 +993,15 @@ class ModelParams {
       throw LlamaArgumentException(
         'ModelParams.cudaRuntimeDir must be non-blank and requires '
         'preferredBackend auto or cuda and device auto or gpu.',
+        name: 'cudaRuntimeDir',
+      );
+    }
+    // A relative path would resolve against the current directory.
+    if (cudaRuntimeDir != null &&
+        !path.windows.isAbsolute(cudaRuntimeDir!) &&
+        !path.posix.isAbsolute(cudaRuntimeDir!)) {
+      throw LlamaArgumentException(
+        'ModelParams.cudaRuntimeDir must be an absolute path.',
         name: 'cudaRuntimeDir',
       );
     }

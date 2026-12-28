@@ -199,7 +199,7 @@ or shipping runtimes the app does not use.
   arm64 also takes `cpu_profile: compact`). A backend list that names a module
   the bundle lacks is discarded whole with a warning and the defaults (`cpu`,
   `vulkan`) are bundled. Windows x64 downloads the CUDA runtime, a separate
-  archive of about 688 MiB, only when `cuda` is selected. Without it, check the
+  archive of about 748 MiB, only when `cuda` is selected. Without it, check the
   PC with `checkHost`, then install one after the user agrees
   (`LlamaCppCudaRuntimeStore`, `ModelParams.cudaRuntimeDir`). Its files are
   NVIDIA's, under the [CUDA Toolkit
