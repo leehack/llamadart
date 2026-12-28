@@ -1121,12 +1121,19 @@ On Linux, this local-only row requires `host-shutdown-loaded`,
 generations decoding in one batch) and `host-shutdown-loading` to pass. A model-owning
 isolate disposes its engine; the control isolate waits for its actual VM exit
 notification before calling C `exit`. A shutdown requested during load waits
-for the pending load before disposal. `--backend cpu` is the default; use
-`--backend vulkan` or `--backend cuda` with the corresponding runtime build.
+for the pending load before disposal. Select `--backend cpu` for the CPU lane,
+or `--backend vulkan` or `--backend cuda` with the corresponding runtime build.
 Every run must report its requested backend and `EXIT_PROBE_HOST_SHUTDOWN_COMPLETE`.
-Raw C exit with live isolates remains a separately invocable diagnostic and
-is excluded from Linux qualification. These subprocess checks do not prove
-Flutter engine shutdown ordering.
+
+Linux Vulkan and CUDA hardware builds with llamadart-native `v1.2.0-4` or
+later also require a clean `quit-linux-gpu-generating` raw C exit. The probe
+resolves a v1.2.0-4 export from the loaded library, selects a hardware GPU,
+requires offloaded layers and calls C `exit` during streaming generation.
+A run without a hardware GPU skips that case. The suite uses the repository
+pin by default. Set `EXIT_TEARDOWN_NATIVE_TAG` to the actual release tag
+when running against an override. With older releases, use `quit-generating`
+directly as a diagnostic. The subprocess checks exercise native exit behavior
+outside a Flutter engine.
 
 On macOS, `EXIT_TEARDOWN_TTS_MODEL`, `EXIT_TEARDOWN_TTS_MMPROJ` and
 `EXIT_TEARDOWN_TTS_ADAPTER` (`qwen3-tts`, `lfm3-audio`, `soprano`,

@@ -1216,7 +1216,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Check macOS Metal exit teardown and Linux cooperative worker '
-          'shutdown before C exit, including three parallel generations.',
+          'shutdown before C exit, including three parallel generations, '
+          'plus raw Linux hardware GPU exit on supporting runtimes.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(

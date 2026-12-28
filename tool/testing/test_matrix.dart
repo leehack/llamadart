@@ -274,7 +274,9 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     mode: 'local-only',
     covers:
         'Linux cooperative load/generation/idle shutdown awaits disposal and '
-        'the model-owning isolate exit before C exit; macOS Metal process '
+        'the model-owning isolate exit before C exit; raw C exit during '
+        'generation on Linux Vulkan/CUDA hardware from llamadart-native '
+        'v1.2.0-4; macOS Metal process '
         'ends with llama.cpp objects alive: C exit '
         'through FFI with a model idle, generating or loading and optionally '
         'with a projector or a decision head, three parallel generations, an '
