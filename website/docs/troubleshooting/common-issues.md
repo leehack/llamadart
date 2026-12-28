@@ -81,15 +81,39 @@ Give the build machine access to GitHub release downloads. If backend
 configuration changed recently, run `flutter clean` once. How the hook
 resolves binaries: [Native runtime configuration](../platforms/native-build-hooks).
 
-### `llama.cpp runtime could not be loaded on windows-x64`
+### `llama.cpp runtime could not be loaded on …`
 
 `LlamaBackendInitializationException`, which the load wraps in
-`LlamaModelException`: Windows could not load a DLL that llama.cpp imports,
-and the message names the Visual C++ runtime DLLs that did not load, such as
-`msvcp140.dll` or `vcruntime140.dll`. The llama.cpp bundle ships those DLLs
-next to `llamadart.dll`, so this means the app's copies were removed or not
-packaged. Restore them, or install the latest Microsoft Visual C++ v14
-Redistributable for the app's architecture
+`LlamaModelException`. macOS, Linux and Windows name their own platform here.
+The message usually gives one of these codes in parentheses and a fix, followed
+by the loader's full message:
+
+| Code | Cause |
+| --- | --- |
+| `ARTIFACT_MISSING` | The library file the loader was given is not there. |
+| `BINARY_INCOMPATIBLE` | A library does not match the process architecture or format. |
+| `DEPENDENCY_UNAVAILABLE` | A library that llama.cpp needs did not load. |
+| `GLIBC_VERSION_MISMATCH` | The Linux C or C++ library is too old for the build. |
+| `VULKAN_LOADER_MISSING`, `CUDA_RUNTIME_MISSING` | The Vulkan loader or a CUDA library is absent. |
+| `MACOS_CODESIGN_OR_QUARANTINE` | macOS refused the library's signature or origin. |
+| `PATH_BLOCKED_OR_PERMISSION_DENIED` | Permissions or policy blocked the file. |
+| `SYMBOL_MISSING` | The library lacks a function, as with a mismatched override. |
+| `LOADER_FAILED` | Unrecognised; read the loader message. |
+
+`dart run llamadart:doctor --check` checks the same libraries. A message saying
+the runtime is not bundled means the build has no llama.cpp asset: set
+`llamadart_native_runtimes` to `all`, or add `llama_cpp` to its list, and
+rebuild. A list replaces the default `llama_cpp` and `litert_lm`.
+
+A message saying llama.cpp symbols are not linked into the process comes from a
+macOS app or host test that expects them from `llamadart_llama_cpp_flutter`;
+see [Apple setup](../platforms/apple-setup).
+
+On Windows, a message naming Visual C++ runtime DLLs such as `msvcp140.dll` or
+`vcruntime140.dll` has no code. The llama.cpp bundle ships those DLLs next to
+`llamadart.dll`, so this means the app's copies were removed or not packaged.
+Restore them, or install the latest Microsoft Visual C++ v14 Redistributable for
+the app's architecture
 ([`vc_redist.x64.exe`](https://aka.ms/vc14/vc_redist.x64.exe), or
 [`vc_redist.arm64.exe`](https://aka.ms/vc14/vc_redist.arm64.exe) on Windows
 arm64) on that machine; an installed copy must be at least as new as the build

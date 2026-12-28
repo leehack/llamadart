@@ -394,4 +394,46 @@ void main() {
       }
     }, skip: !Platform.isMacOS ? 'Requires the macOS dyld loader.' : false);
   }
+
+  test('reads dyld resolved paths only when asked to', () {
+    const artifact = 'llamadart.framework/llamadart';
+    const resolved = '/app/Contents/Frameworks/$artifact';
+    NativeLoaderFailure classify(String reason, {required bool search}) =>
+        classifyNativeLoaderFailure(
+          "dlopen($artifact, 0x0001): tried: '$artifact' (no such file), "
+          "'$resolved' ($reason)",
+          os: 'macos',
+          artifact: artifact,
+          acceptDyldSearch: search,
+        );
+
+    for (final reason in ['no such file', 'errno=13']) {
+      expect(classify(reason, search: false).code, 'LOADER_FAILED');
+    }
+    expect(classify('no such file', search: true).code, 'ARTIFACT_MISSING');
+    expect(
+      classifyNativeLoaderFailure(
+        "dlopen($artifact, 0x0001): tried: '/Bob's Mac/$artifact' (errno=13)",
+        os: 'macos',
+        artifact: artifact,
+        acceptDyldSearch: true,
+      ).code,
+      'PATH_BLOCKED_OR_PERMISSION_DENIED',
+    );
+    expect(
+      classify('errno=13', search: true).code,
+      'PATH_BLOCKED_OR_PERMISSION_DENIED',
+    );
+    // An absolute path is still judged on its own entry alone.
+    expect(
+      classifyNativeLoaderFailure(
+        "dlopen(/a/lib.dylib, 0x0001): tried: '/a/lib.dylib' (no such file), "
+        "'/OS/a/lib.dylib' (errno=13)",
+        os: 'macos',
+        artifact: '/a/lib.dylib',
+        acceptDyldSearch: true,
+      ).code,
+      'LOADER_FAILED',
+    );
+  });
 }
