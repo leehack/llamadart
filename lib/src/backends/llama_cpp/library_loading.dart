@@ -935,8 +935,8 @@ String probeCandidateIdentity(String candidate) {
 }
 
 /// Runs [init], the first call that loads the llama.cpp runtime, and replaces
-/// a Windows load failure with [llamaCppWindowsLoadFailure] when that names
-/// the missing Visual C++ runtime; any other error is rethrown unchanged.
+/// a load failure that [llamaCppLoadFailure] recognises; any other error is
+/// rethrown unchanged.
 void runLlamaBackendInit(
   void Function() init, {
   required Abi abi,
@@ -946,7 +946,7 @@ void runLlamaBackendInit(
   try {
     init();
   } on ArgumentError catch (error) {
-    final failure = llamaCppWindowsLoadFailure(
+    final failure = llamaCppLoadFailure(
       error: error,
       abi: abi,
       missingWindowsLibraries: missingWindowsLibraries,
@@ -957,6 +957,105 @@ void runLlamaBackendInit(
     throw failure;
   }
 }
+
+/// Maps a failure to load the llama.cpp runtime on a desktop [abi] to its
+/// cause and fix, under the same codes as `llamadart:doctor`.
+///
+/// Returns `null` on mobile and for any error that is not a load or symbol
+/// lookup failure.
+LlamaBackendInitializationException? llamaCppLoadFailure({
+  required ArgumentError error,
+  required Abi abi,
+  List<String> Function(List<String> names) missingWindowsLibraries =
+      findMissingWindowsLibraries,
+  bool Function(String path) fileExists = _libraryFileExists,
+}) {
+  final visualCppFailure = llamaCppWindowsLoadFailure(
+    error: error,
+    abi: abi,
+    missingWindowsLibraries: missingWindowsLibraries,
+  );
+  if (visualCppFailure != null) {
+    return visualCppFailure;
+  }
+  final (os, architecture) = switch (abi) {
+    Abi.macosX64 => ('macos', 'x64'),
+    Abi.macosArm64 => ('macos', 'arm64'),
+    Abi.linuxX64 => ('linux', 'x64'),
+    Abi.linuxArm64 => ('linux', 'arm64'),
+    Abi.windowsX64 => ('windows', 'x64'),
+    Abi.windowsArm64 => ('windows', 'arm64'),
+    _ => (null, null),
+  };
+  if (os == null || architecture == null) {
+    return null;
+  }
+  final detail = '${error.message ?? error}';
+  final loader = 'Loader: ${detail.split('\n').first.trimRight()}';
+  if (detail.contains('No asset with id')) {
+    return LlamaBackendInitializationException(
+      'llama.cpp runtime is not bundled for $os-$architecture; include '
+      '`llama_cpp` in '
+      '`hooks.user_defines.llamadart.llamadart_native_runtimes` and rebuild. '
+      '$loader',
+    );
+  }
+
+  final NativeLoaderFailure failure;
+  if (detail.contains('Failed to lookup symbol')) {
+    failure = (
+      code: 'SYMBOL_MISSING',
+      osError: null,
+      version: null,
+      dependency: null,
+    );
+  } else {
+    // The Dart loader wraps the failure once per path it resolved; the last
+    // wrapper names the file the OS loader was given.
+    final wrapper = RegExp(
+      r"Failed to load dynamic library '([^'\r\n]+)': ",
+    ).allMatches(detail).lastOrNull;
+    if (wrapper == null) {
+      return null;
+    }
+    final artifact = wrapper[1]!;
+    final style = os == 'windows' ? path.windows : path.posix;
+    failure = style.isAbsolute(artifact) && !fileExists(artifact)
+        ? (
+            code: 'ARTIFACT_MISSING',
+            osError: null,
+            version: null,
+            dependency: null,
+          )
+        : classifyNativeLoaderFailure(
+            detail
+                .substring(wrapper.start)
+                .trimRight()
+                .replaceFirst(RegExp(r'\.+$'), ''),
+            os: os,
+            artifact: artifact,
+          );
+  }
+  final advice = nativeLoadFailureAdvice(
+    code: failure.code,
+    operatingSystem: os,
+    architecture: architecture,
+    runtime: 'llama_cpp',
+    expectedReleaseTag: llamaCppTag,
+    dependency: failure.dependency,
+    version: failure.version,
+    osError: failure.osError,
+  )!;
+  // The LOADER_FAILED fix is to read the loader line, which follows anyway.
+  final fix = failure.code == 'LOADER_FAILED' ? '' : ' Fix: ${advice.fix}';
+  return LlamaBackendInitializationException(
+    'llama.cpp runtime could not be loaded on $os-$architecture '
+    '(${failure.code}): ${advice.problem}$fix Verify the installed runtimes '
+    'with dart run llamadart:doctor --check. $loader',
+  );
+}
+
+bool _libraryFileExists(String library) => File(library).existsSync();
 
 /// Maps a failure to load the llama.cpp runtime on Windows to the Visual C++
 /// runtime it lacks.
