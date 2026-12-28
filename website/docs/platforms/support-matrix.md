@@ -95,6 +95,9 @@ Per-platform requirements, validated models, memory figures and the bounded
 recipes for tiling, editing, hires fix, reference editing, seamless textures,
 module placement, the conditioning cache, FP8 weights and local checkpoint sets are in
 [Image generation](../guides/image-generation#support).
+[Diffusion flash attention](../guides/image-generation-settings#vulkan-flash-attention)
+defaults to on for Vulkan only when every candidate diffusion GPU is
+identified as NVIDIA.
 [Local Diffusers directories](../guides/image-generation-advanced#local-diffusers-directories)
 admit SD 1.x, SD 2.x, SDXS 512-DS and SDXL Base text-to-image with
 unsharded Safetensors weights, the native beta schedule and 49,408 rows per

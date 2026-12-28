@@ -884,8 +884,6 @@ class ImageGenerationEngine
       }
       throwIfCancelled();
     }
-    final flashAttention =
-        params.flashAttention ?? _flashAttentionByDefault(backendName);
     final vaeDirectConvolution =
         params.vaeDirectConvolution ??
         _vaeDirectConvolutionByDefault(
@@ -901,7 +899,7 @@ class ImageGenerationEngine
         backendName == 'CPU' &&
         _isQualifiedRuntime(runtime) &&
         assignment.controlNetRecipeVerified &&
-        !flashAttention &&
+        params.flashAttention == false &&
         !vaeDirectConvolution;
     final unionTypeCount = assignment.sdxlUnionControlNetTypeCount;
     final sdxlUnionVerified =
@@ -968,6 +966,8 @@ class ImageGenerationEngine
     for (final (index, path) in loraPaths.indexed) {
       weightBytes += _loraFileSize(driver, loras[index].id, path);
     }
+    final runtimePicksGpu =
+        params.device == ComputeDevice.auto && placement.autoFit;
     if (params.checkMemory) {
       final memoryDevice = switch (backendName) {
         _ when _isMetal(backendName) => ImageGenerationComputeDevice.metal,
@@ -979,13 +979,13 @@ class ImageGenerationEngine
       if (memoryDevice == ImageGenerationComputeDevice.otherGpu &&
           (!readGpus || sources.any((source) => !source.isLocal))) {
         gpus = await driver.readGpuMemory();
+        readGpus = true;
       }
       _checkMemory(
         weightBytes,
         await driver.memoryLimits(
           memoryDevice,
-          runtimePicksGpu:
-              params.device == ComputeDevice.auto && placement.autoFit,
+          runtimePicksGpu: runtimePicksGpu,
           gpus: gpus,
         ),
         // The RunPlan carry can stream automatic GPU components on Apple.
@@ -1004,6 +1004,19 @@ class ImageGenerationEngine
             !placement.vaeOnCpu,
       );
     }
+    if (params.flashAttention == null &&
+        backendName.toLowerCase().startsWith('vulkan') &&
+        !readGpus) {
+      gpus = await driver.readGpuMemory();
+      throwIfCancelled();
+    }
+    final flashAttention =
+        params.flashAttention ??
+        _flashAttentionByDefault(
+          backendName,
+          gpus,
+          runtimePicksGpu: runtimePicksGpu,
+        );
     final files = <String, String>{
       for (final MapEntry(key: role, value: index) in assignment.roles.entries)
         _runtimeRoleNames[role]!: paths[index],
@@ -2168,10 +2181,32 @@ class ImageGenerationEngine
     return name.startsWith('mtl') || name.startsWith('metal');
   }
 
-  /// Flash attention stays off on Vulkan: it was faster on an NVIDIA L4, but
-  /// AMD and Intel GPUs are unmeasured and it changes fixed-seed images (#804).
-  static bool _flashAttentionByDefault(String backendName) =>
-      !isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName);
+  static final _nvidiaVulkanDevice = RegExp(
+    r'^Vulkan[0-9]+ \(NVIDIA\b',
+    caseSensitive: false,
+  );
+
+  static bool _flashAttentionByDefault(
+    String backendName,
+    List<StableDiffusionGpuMemory>? gpus, {
+    required bool runtimePicksGpu,
+  }) {
+    if (!isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName)) {
+      return true;
+    }
+    if (!backendName.toLowerCase().startsWith('vulkan') ||
+        gpus == null ||
+        gpus.isEmpty) {
+      return false;
+    }
+    if (runtimePicksGpu) {
+      // Auto-fit selects at generation time from a live budget and can choose
+      // an integrated GPU when no discrete GPU has enough usable memory.
+      return gpus.every((gpu) => _nvidiaVulkanDevice.hasMatch(gpu.name));
+    }
+    final gpu = gpus.where((gpu) => !gpu.integrated).firstOrNull ?? gpus.first;
+    return _nvidiaVulkanDevice.hasMatch(gpu.name);
+  }
 
   /// Direct VAE convolutions are much slower on Metal, and cost time for
   /// little memory with a tiny autoencoder.

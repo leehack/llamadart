@@ -2,6 +2,14 @@
 
 This document covers the major breaking upgrade paths.
 
+## NVIDIA Vulkan image generation
+
+Diffusion flash attention now defaults to on when Vulkan can select only
+NVIDIA GPUs for diffusion. Fixed-seed images on those setups change. Load
+with `ImageModelParams(flashAttention: false)` to reproduce earlier output
+with the same model and settings. With automatic selection on a mixed-vendor
+Vulkan host, the default is off. Set `flashAttention: true` to opt in there.
+
 ## `0.37.x` -> `0.38.0`: Apple companions and image APIs
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

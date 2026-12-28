@@ -275,7 +275,11 @@ void main() {
             params: ImageModelParams(
               device: device,
               threads: _threads,
-              flashAttention: options == _Load.explicitOff ? false : null,
+              // Keep the Vulkan parity and mask thresholds tied to their
+              // original regular-attention measurements.
+              flashAttention: options == _Load.explicitOff || (gpu && !metal)
+                  ? false
+                  : null,
               vaeDirectConvolution: switch (options) {
                 _Load.explicitOff => false,
                 _Load.directVae => true,

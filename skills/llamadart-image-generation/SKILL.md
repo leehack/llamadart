@@ -275,12 +275,12 @@ description: >-
 - `ImageModelParams(device: ComputeDevice.auto | cpu | gpu, threads: 0)`.
   `gpu` without a GPU (Android, CPU builds) and `npu` throw
   `LlamaUnsupportedException`. `auto` uses the CPU on macOS x86_64.
-  `flashAttention` and `vaeDirectConvolution` default to `null`, which picks
-  per device: flash attention on for the CPU and Metal, off on Vulkan; direct
-  VAE convolutions on except on Metal (about 7 times slower there) and when
-  a tiny autoencoder decodes (a `taesd` file, or a checkpoint embedding one,
-  as SDXS does). On NVIDIA L4 with v0.5.0-6, explicit flash attention cut sampling
-  time by 31–61% across six recipes and changed pixels. [Vulkan results](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  Flash attention defaults on for CPU and Metal, and on Vulkan when every
+  candidate diffusion GPU is NVIDIA. Mixed-vendor or unknown Vulkan selection
+  leaves it off. Set `flashAttention: true` to opt in. Fixed-seed NVIDIA Vulkan
+  images change. Set `flashAttention: false` for earlier output. [NVIDIA L4 measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  Direct VAE convolutions default on except on Metal (about 7 times slower)
+  or with a tiny autoencoder, whether supplied as `taesd` or embedded as in SDXS.
   Direct VAE convolutions preserve pixels on CPU and round on Metal. `vaeDirectConvolution:
   true` on iOS Metal throws `LlamaUnsupportedException` at load: every decode
   tripped the GPU watchdog and returned a corrupt image
