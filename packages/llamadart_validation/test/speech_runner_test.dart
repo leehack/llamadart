@@ -1062,6 +1062,29 @@ List<double> shifted(List<double> series, int offset) => [
 
 void main() {
   test(
+    'an async speech progress failure stops checks and still disposes',
+    () async {
+      final adapter = FakeSpeech();
+      final failure = StateError('Cannot persist progress');
+
+      await expectLater(
+        runSpeechValidation(
+          adapter,
+          footprintBytes: stableFootprintBytes,
+          onCheckFinished: (id, _) async {
+            if (id == 'load') {
+              await Future<void>.delayed(Duration.zero);
+              throw failure;
+            }
+          },
+        ),
+        throwsA(same(failure)),
+      );
+      expect(adapter.calls, ['load', 'dispose']);
+    },
+  );
+
+  test(
     'speech input rejection accepts contract errors, not inference failures',
     () async {
       for (final error in [

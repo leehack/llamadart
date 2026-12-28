@@ -31,6 +31,7 @@ Future<void> main(List<String> arguments) async {
         '    Desktop build preview: --dry-run\n'
         '    Android LiteRT or GGUF (cpu, vulkan) chat staging: --model <private-local-file>\n'
         '    DDP iOS LiteRT or GGUF (cpu, metal) chat staging: --model <private-local-file>\n'
+        '    DDP speech staging: --model <file> and --projector <file> or --tokenizer <file>\n'
         '    Android NPU: --kit <directory> --model <file> [--execution-path public_api|native_c_api]\n'
         '  local --profile <id> [--model <path>] [--projector <path>] [--out <new-directory>]\n'
         '  web --bundle <directory> --out <new-directory> [--profile <id>] [--local-model <path>] [--headed] [--port <port>]\n'
@@ -114,6 +115,8 @@ Future<void> main(List<String> arguments) async {
             'kind',
             'run_id',
             'assertions_passed',
+            if (result.containsKey('speech_functional_passed'))
+              'speech_functional_passed',
             if (result.containsKey('device_hardware_type'))
               'device_hardware_type',
             'qualified',
@@ -121,7 +124,10 @@ Future<void> main(List<String> arguments) async {
             key: result[key],
         }),
       );
-      if (result['qualified'] != true) exitCode = 1;
+      if (result['qualified'] != true &&
+          result['speech_functional_passed'] != true) {
+        exitCode = 1;
+      }
     } else if (command == 'voice') {
       final result = await executeCommand(
         Platform.resolvedExecutable,
@@ -196,6 +202,8 @@ Future<void> main(List<String> arguments) async {
         team: options['team'],
         npuKit: options['kit'],
         model: options['model'],
+        projector: options['projector'],
+        tokenizer: options['tokenizer'],
         executionPath: options['execution-path'] ?? 'public_api',
         internalDiagnosticRunId: options['internal-diagnostic-run-id'],
         dryRun: dryRun,
@@ -304,6 +312,8 @@ Future<void> main(List<String> arguments) async {
         if (manifest['android_staged_model'] == true)
           'android_staged_model': true,
         if (manifest['ios_staged_model'] == true) 'ios_staged_model': true,
+        if (manifest.containsKey('speech_lock_sha256'))
+          'speech_validation': true,
         'bundle_sha256':
             (await sha256
                     .bind(
@@ -316,7 +326,7 @@ Future<void> main(List<String> arguments) async {
       };
       final plan = RemotePlan(json);
       plan.validateBudget(DateTime.now().toUtc());
-      if (plan.consumerVariant != null) {
+      if (plan.consumerVariant != null || plan.speechValidation) {
         requireRemoteBundleTarget(plan, manifest);
       }
       File(required('out')).writeAsStringSync(
@@ -381,12 +391,16 @@ Future<void> main(List<String> arguments) async {
             'device_hardware_type': ?deviceHardware,
             if (deviceHardware == 'VIRTUAL')
               'packaging_passed': state['packaging_passed'],
+            if (state.containsKey('speech_functional_passed'))
+              'speech_functional_passed': state['speech_functional_passed'],
             'cleanup': state['cleanup'],
             'collection': state['collection'],
             'error': state['error'],
           }),
         );
-        if (state['qualified'] != true && state['packaging_passed'] != true) {
+        if (state['qualified'] != true &&
+            state['packaging_passed'] != true &&
+            state['speech_functional_passed'] != true) {
           exitCode = 1;
         }
       } finally {
@@ -442,6 +456,7 @@ Map<String, String> _options(
           'profile',
           'model',
           'projector',
+          'tokenizer',
           'kit',
           'execution-path',
           'internal-diagnostic-run-id',

@@ -2949,13 +2949,67 @@ listening-quality assertion. Its first playable audio is
 the final buffer, never a progress callback. The voice report preserves the
 transcript and chat response and writes the synthesized response WAV.
 
-These new speech commands are **diagnostic local runners**, not yet portable
-bundle/Firebase adapters or accepted qualification-report imports. They never
-set `qualified=true`. Exit zero means the selected functional assertions passed,
-not accelerator or perceptual qualification. Full microphone/playback,
-noise/language/voice fixtures, mobile/Web speech packaging, and historical
-speech dashboards remain open. A supported backend request still requires
-actual hardware execution evidence before marking a platform/backend row green.
+The desktop commands and DDP mobile speech profiles produce diagnostic
+evidence. A successful exit means that the selected functional assertions
+passed. Full microphone/playback, noise/language/voice fixtures, Web speech
+packaging, and historical speech dashboards remain open. Android Vulkan TTS
+([#322](https://github.com/leehack/llamadart/issues/322)) and the remote scope
+tracked in [#327](https://github.com/leehack/llamadart/issues/327) are separate.
+
+### Mobile speech profiles (DDP Android and iOS)
+
+The chat app's speech integration test uses the existing speech locks and
+bundled JFK fixture. Build from a clean commit with the pinned Flutter SDK and
+an Xcode signing team for iOS. Stage the exact two files named in each lock.
+Both payloads stay outside the APKs and XCTest archive. A staged run fails
+if either file is missing or has the wrong bytes.
+
+| Profile | DDP target | Staged inputs |
+| --- | --- | --- |
+| `speech-litert-asr-cpu` | Android and iOS | `--model` Moonshine TFLite and `--tokenizer` JSON |
+| `speech-stt-cpu` | Android | `--model` Qwen3-ASR GGUF and `--projector` GGUF |
+| `speech-tts-cpu` | Android | `--model` Qwen3-TTS GGUF and `--projector` GGUF |
+| `speech-stt-metal` | iOS | `--model` Qwen3-ASR GGUF and `--projector` GGUF |
+| `speech-tts-metal` | iOS | `--model` Qwen3-TTS GGUF and `--projector` GGUF |
+
+For a staged ASR canary, put the locked files in the local model cache and
+select `platform=android` or `platform=ios`. Use the matching DDP configuration
+with a physical device, timeout and current budget receipt. Run one session
+at a time, starting with ASR on each platform.
+
+```sh
+platform=android
+models=.dart_tool/validation/model-cache
+bundle=".dart_tool/validation/bundles/${platform}-speech-litert-asr"
+plan=".dart_tool/validation/${platform}-speech-litert-asr-plan.json"
+
+dart run tool/testing/validation.dart build --target "$platform" \
+  --profile speech-litert-asr-cpu --out "$bundle" \
+  --model "$models/moonshine_tiny_5s_i8.tflite" \
+  --tokenizer "$models/moonshine_tokenizer.json"
+dart run tool/testing/validation.dart plan --target "ddp-$platform" \
+  --config ".dart_tool/validation/ddp-$platform.json" \
+  --bundle "$bundle" --out "$plan"
+run_id="$(jq -er '.run_id' "$plan")"
+dart run tool/testing/validation.dart run --plan "$plan" --dry-run
+dart run tool/testing/validation.dart run --plan "$plan"
+dart run tool/testing/validation.dart reassess --run-id "$run_id" \
+  --out "/tmp/reassess-$run_id"
+```
+
+The app deadline is two minutes before the DDP limit for each profile. Set
+`test_timeout_minutes` to at least 10 for ASR on either platform, 25 for Android
+STT, 30 for Android TTS, 20 for iOS STT, and 25 for iOS TTS. The app flushes a
+line in `speech-progress.jsonl` and logs each completed check. A run with
+progress but no final report is incomplete.
+
+The collector checks one `speech-results.json` against the planned profile, backend, clean
+source and native pins, model lock, and staging provenance. It saves the raw
+report and writes `report/speech-verdict.json` with a reason for each skipped
+memory check. Offline reassessment rechecks the saved evidence. A DDP run
+with passing assertions, successful collection and verified cleanup records
+`speech_functional_passed: true`. Speech results always record
+`qualified: false`.
 
 ### Speech to text: validated behavior
 

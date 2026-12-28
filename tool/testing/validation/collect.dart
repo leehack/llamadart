@@ -13,6 +13,7 @@ import 'bundle.dart';
 import 'image_profile.dart';
 import 'process.dart';
 import 'remote.dart';
+import 'speech_profile.dart';
 
 /// Normalizes pulled journals or complete console records, then re-runs the
 /// shared report validator. Provider results alone never prove Dart assertions.
@@ -29,6 +30,7 @@ Future<bool> assessCollectedRun(
   final packageConfig = File(p.join(package, '.dart_tool/package_config.json'));
   if (offline) _requirePreparedAssessmentDependencies(packageConfig);
   final source = Directory(p.join(run.path, 'remote-results'));
+  if (plan.speechValidation) return _assessCollectedSpeech(package, plan, run);
   if (!source.existsSync()) return false;
   if (plan.consumerVariant case final variant?) {
     final session = File(p.join(source.path, 'session.json'));
@@ -684,6 +686,62 @@ String _redactedTail(String text) {
       );
 }
 
+bool _assessCollectedSpeech(String package, RemotePlan plan, Directory run) {
+  final report = Directory(p.join(run.path, 'report'))
+    ..createSync(recursive: true);
+  final retained = File(p.join(report.path, 'speech-results.json'));
+  if (retained.existsSync()) retained.deleteSync();
+  try {
+    final directory = Directory(plan.bundle);
+    final manifestBytes = File(
+      p.join(directory.path, 'bundle-manifest.json'),
+    ).readAsBytesSync();
+    if (sha256.convert(manifestBytes).toString() !=
+        plan.json['bundle_sha256']) {
+      throw const FormatException('Speech bundle changed after planning');
+    }
+    final bundle =
+        jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
+    requireRemoteBundleTarget(plan, bundle);
+    final profileBytes = File(
+      p.join(directory.path, 'profile.json'),
+    ).readAsBytesSync();
+    final files = bundle['files'] as Map;
+    if ((files['profile.json'] as Map?)?['sha256'] !=
+        sha256.convert(profileBytes).toString()) {
+      throw const FormatException('Speech profile changed after planning');
+    }
+    final profile = jsonDecode(utf8.decode(profileBytes)) as Map;
+    final speech = requireSpeechBundle(directory, bundle, files, profile);
+    return gradeCollectedSpeechRun(
+      run,
+      package,
+      speech.profile,
+      speech.lock,
+      bundle,
+      stagedSource: plan.androidStagedModel
+          ? 'android_staged'
+          : plan.iosStagedModel
+          ? 'ios_staged'
+          : null,
+    );
+  } catch (_) {
+    File(p.join(report.path, 'speech-verdict.json')).writeAsStringSync(
+      jsonEncode({
+        'schema_version': 1,
+        'kind': 'speech_verdict',
+        'profile': plan.profile,
+        'qualified': false,
+        'speech_functional_passed': false,
+        'skipped_memory_checks': [],
+        'problems': ['Speech bundle or profile differs from the saved plan'],
+      }),
+      flush: true,
+    );
+    return false;
+  }
+}
+
 /// Replays saved raw evidence into a new directory without provider calls or
 /// dependency resolution. Cached lifecycle observations retain their age.
 Future<Map<String, dynamic>> reassessSavedRun(
@@ -772,6 +830,12 @@ Future<Map<String, dynamic>> reassessSavedRun(
   final remote = state['remote'] as Map;
   final providerPassed = savedProviderPassed(plan, remote);
   final deviceHardware = remote['device_hardware_type'];
+  final passed =
+      assertions &&
+      providerPassed &&
+      state['collection'] == 'COMPLETE' &&
+      state['cleanup'] == 'VERIFIED' &&
+      state['error'] == null;
   final result = <String, dynamic>{
     'schema_version': 1,
     'kind': 'offline_reassessment_with_historical_lifecycle',
@@ -790,12 +854,8 @@ Future<Map<String, dynamic>> reassessSavedRun(
       'error': state['error'],
     },
     'qualified':
-        assertions &&
-        providerPassed &&
-        deviceHardware != 'VIRTUAL' &&
-        state['collection'] == 'COMPLETE' &&
-        state['cleanup'] == 'VERIFIED' &&
-        state['error'] == null,
+        passed && !plan.speechValidation && deviceHardware != 'VIRTUAL',
+    if (plan.speechValidation) 'speech_functional_passed': passed,
   };
   File(
     p.join(output.path, 'reassessment.json'),

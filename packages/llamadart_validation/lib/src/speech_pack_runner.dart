@@ -28,6 +28,7 @@ Future<Map<String, Object?>> runLockedSpeechPack(
   bool requireSuppliedPaths = false,
   Map<String, Object?>? environment,
   Duration timeout = const Duration(minutes: 5),
+  Future<void> Function(String id, String status)? onCheckFinished,
   int? threads,
 }) async {
   final pack = lock['pack'];
@@ -129,6 +130,7 @@ Future<Map<String, Object?>> runLockedSpeechPack(
     backend.name,
     os,
     edges,
+    onCheckFinished: onCheckFinished,
   );
   result.addAll({
     if (!dedicated)
@@ -208,8 +210,9 @@ Future<Map<String, Object?>> runLockedSpeechChecks(
   String pack,
   String backend,
   String os,
-  List<SpeechEdgeFixture> edges,
-) => runSpeechValidation(
+  List<SpeechEdgeFixture> edges, {
+  Future<void> Function(String id, String status)? onCheckFinished,
+}) => runSpeechValidation(
   adapter,
   checkBytes: ggufSpeechTranscriptionAdapters.containsKey(pack),
   edgeFixtures: edges,
@@ -218,6 +221,7 @@ Future<Map<String, Object?>> runLockedSpeechChecks(
   checkCapabilities: true,
   operatingSystem: os,
   backend: backend,
+  onCheckFinished: onCheckFinished,
 );
 
 Future<Uint8List> _readFixture(File? file, Map<String, Object?> lock) async {

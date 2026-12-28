@@ -83,17 +83,21 @@ String androidImageProfileDirectory(Map<dynamic, dynamic> profile) =>
     : androidImageEvidenceDirectory;
 
 /// The bundled profile file for [id]: text profiles live in `profiles/`,
-/// image-generation profiles in `image_profiles/`, and an ID names one file.
+/// image and speech profiles in their own directories. An ID names one file.
 File validationProfileFile(String package, String id) {
   final candidates = [
-    for (final directory in ['profiles', 'image_profiles'])
+    for (final directory in ['profiles', 'image_profiles', 'speech_profiles'])
       File(p.join(package, 'assets', directory, '$id.json')),
   ].where((file) => file.existsSync()).toList();
   if (candidates.length != 1) {
     throw FormatException(
       candidates.isEmpty
           ? 'Unknown validation profile: $id'
-          : 'Validation profile $id exists as both a text and an image profile',
+          : candidates.length == 2 &&
+                p.basename(p.dirname(candidates.first.path)) == 'profiles' &&
+                p.basename(p.dirname(candidates.last.path)) == 'image_profiles'
+          ? 'Validation profile $id exists as both a text and an image profile'
+          : 'Validation profile $id exists in more than one profile directory',
     );
   }
   return candidates.single;

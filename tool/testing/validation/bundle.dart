@@ -19,6 +19,7 @@ import 'image_profile.dart';
 import 'internal_diagnostic.dart';
 import 'npu.dart';
 import 'runtime_bundle.dart';
+import 'speech_profile.dart';
 
 const androidStagedModelPayload = 'staged-model.litertlm';
 const androidStagedGgufPayload = 'staged-model.gguf';
@@ -114,9 +115,10 @@ Map<String, dynamic> _lockedStagedModel(
 Future<void> _stageModel(
   String source,
   Directory destination,
-  Map<String, dynamic> lock,
-  String platform,
-) async {
+  Map<String, Object?> lock,
+  String platform, {
+  String? payload,
+}) async {
   try {
     final input = File(source);
     if (await input.length() != lock['bytes']) {
@@ -124,7 +126,7 @@ Future<void> _stageModel(
     }
     await destination.create(recursive: true);
     final copy = await input.copy(
-      p.join(destination.path, androidStagedModelPayloadFor(lock)),
+      p.join(destination.path, payload ?? androidStagedModelPayloadFor(lock)),
     );
     if (await copy.length() != lock['bytes'] ||
         (await sha256.bind(copy.openRead()).first).toString() !=
@@ -310,6 +312,8 @@ Future<Directory> buildValidationBundle(
   String? team,
   String? npuKit,
   String? model,
+  String? projector,
+  String? tokenizer,
   String executionPath = 'public_api',
   String? internalDiagnosticRunId,
   bool dryRun = false,
@@ -347,6 +351,47 @@ Future<Directory> buildValidationBundle(
       'The video profile requires a supported desktop ABI.',
     );
   }
+  final speech = isSpeechProfile(selectedProfile);
+  List<SpeechArtifact> speechArtifacts = const [];
+  List<int>? speechLockBytes;
+  final speechInputs = {
+    'model': model,
+    'projector': projector,
+    'tokenizer': tokenizer,
+  };
+  if (speech) {
+    final speechProfile = requireSpeechProfile(selectedProfile, target);
+    if (internalDiagnosticRunId != null ||
+        npuKit != null ||
+        executionPath != 'public_api') {
+      throw const FormatException(
+        'Speech bundles require the shared speech test',
+      );
+    }
+    final pack = speechProfile.pack;
+    speechLockBytes = File(
+      p.join(package, 'assets', 'speech', '$pack.json'),
+    ).readAsBytesSync();
+    speechArtifacts = speechArtifactLocks(
+      jsonDecode(utf8.decode(speechLockBytes)) as Map,
+      pack: pack,
+    );
+    final supplied = speechInputs.entries.where((entry) => entry.value != null);
+    if (supplied.isNotEmpty &&
+        (supplied.length != speechArtifacts.length ||
+            !speechArtifacts.every(
+              (artifact) => speechInputs[artifact.role] != null,
+            ))) {
+      throw const FormatException(
+        'Speech staging requires both locked artifacts',
+      );
+    }
+  } else if (tokenizer != null) {
+    throw const FormatException(
+      'Bundle tokenizer input requires a speech profile',
+    );
+  }
+  final speechStaged = speech && model != null;
   final image = isImageGenerationProfile(selectedProfile);
   if (image) {
     requireImageGenerationProfile(selectedProfile, target);
@@ -356,16 +401,21 @@ Future<Directory> buildValidationBundle(
       );
     }
   }
-  final testTarget = image
+  final testTarget = speech
+      ? speechValidationTestTarget
+      : image
       ? imageProfileTestTarget(selectedProfile)
       : 'integration_test/validation_test.dart';
   final npu = selectedProfile['backend'] == 'npu';
   final privateNpuModel = _stagesPrivateNpuModel(selectedProfile);
   final androidStagedModel =
-      target == 'android' && (!npu || privateNpuModel) && model != null
+      !speech &&
+          target == 'android' &&
+          (!npu || privateNpuModel) &&
+          model != null
       ? _androidStagedModelLock(selectedProfile)
       : null;
-  final iosStagedModel = target == 'ios' && model != null
+  final iosStagedModel = !speech && target == 'ios' && model != null
       ? _iosStagedModelLock(selectedProfile)
       : null;
   if (androidStagedModel != null && internalDiagnosticRunId != null) {
@@ -373,13 +423,15 @@ Future<Directory> buildValidationBundle(
       'Android staged models require the shared validation instrumentation target',
     );
   }
-  requireExecutableValidationProfile(
-    selectedProfile,
-    supportsLocalModelPath: target == 'desktop',
-    web: target == 'web',
-    verifiedAndroidKit:
-        npu && target == 'android' && npuKit != null && model != null,
-  );
+  if (!speech) {
+    requireExecutableValidationProfile(
+      selectedProfile,
+      supportsLocalModelPath: target == 'desktop',
+      web: target == 'web',
+      verifiedAndroidKit:
+          npu && target == 'android' && npuKit != null && model != null,
+    );
+  }
   if (executionPath == 'native_c_api' &&
       npu &&
       npuEvidenceKind(selectedProfile['npu_target'] as Map) == placementAbi1) {
@@ -407,6 +459,23 @@ Future<Directory> buildValidationBundle(
     ),
   )..createSync(recursive: true);
   try {
+    if (speechLockBytes != null) {
+      await destination.create();
+      await File(
+        p.join(destination.path, speechLockFile),
+      ).writeAsBytes(speechLockBytes);
+      if (speechStaged) {
+        for (final artifact in speechArtifacts) {
+          await _stageModel(
+            speechInputs[artifact.role]!,
+            destination,
+            artifact.lock,
+            target,
+            payload: artifact.payload,
+          );
+        }
+      }
+    }
     if (iosStagedModel != null) {
       await _stageModel(model!, destination, iosStagedModel, 'iOS');
     }
@@ -447,8 +516,14 @@ Future<Directory> buildValidationBundle(
       'profile': profile,
       'execution_path': executionPath,
       'mode': ['desktop', 'web', 'ios'].contains(target) ? 'release' : mode,
-      if (androidStagedModel != null) 'android_staged_model': true,
-      if (iosStagedModel != null) 'ios_staged_model': true,
+      if (androidStagedModel != null || speechStaged && target == 'android')
+        'android_staged_model': true,
+      if (iosStagedModel != null || speechStaged && target == 'ios')
+        'ios_staged_model': true,
+      if (speechLockBytes != null) ...{
+        'test_target': testTarget,
+        'speech_lock_sha256': sha256.convert(speechLockBytes).toString(),
+      },
       if (image) ...{
         'test_target': testTarget,
         'stable_diffusion_tag': readStableDiffusionTag(root),
@@ -464,6 +539,8 @@ Future<Directory> buildValidationBundle(
       'VALIDATION_BRIDGE_TAG=${provenance['bridge_tag']}',
       'VALIDATION_HOOK_SHA256=${provenance['hook_sha256']}',
       if (image) ...imageProfileDefines(selectedProfile),
+      if (speech)
+        'VALIDATION_SPEECH_LOCK_SHA256=${provenance['speech_lock_sha256']}',
     ];
     if (internalDiagnosticRunId != null) {
       final contract = await deriveInternalDiagnosticContract(
@@ -621,7 +698,7 @@ Future<Directory> buildValidationBundle(
       await command('flutter', ['pub', 'get'], app);
       destination.createSync(recursive: true);
       // The interactive app runs text profiles only.
-      if (!image) {
+      if (!image && !speech) {
         await command(
           'flutter',
           [
@@ -648,7 +725,7 @@ Future<Directory> buildValidationBundle(
           ),
         ).copySync(p.join(destination.path, 'qa-app.apk'));
       }
-      if (androidStagedModel != null) {
+      if (androidStagedModel != null || speechStaged) {
         defines.add('VALIDATION_ANDROID_STAGED_MODEL=true');
       }
       await command(
@@ -704,7 +781,7 @@ Future<Directory> buildValidationBundle(
       ], root);
       copyDirectory(Directory(p.join(app, 'build', 'web')), destination);
     } else if (target == 'ios') {
-      if (iosStagedModel != null) {
+      if (iosStagedModel != null || speechStaged) {
         defines.add('VALIDATION_IOS_STAGED_MODEL=true');
       }
       final configuredTeams = RegExp(r'DEVELOPMENT_TEAM = ([A-Z0-9]{10});')
@@ -752,12 +829,16 @@ Future<Directory> buildValidationBundle(
         'build-for-testing',
         'DEVELOPMENT_TEAM=$signingTeam',
       ], p.join(app, 'ios'));
+      final products = p.join(scratch.path, 'Build', 'Products');
+      if (speech) {
+        await command('python3', ['-c', _speechXctestEnvironment], products);
+      }
       destination.createSync(recursive: true);
       await command('zip', [
         '-r',
         p.join(destination.path, 'tests.zip'),
         '.',
-      ], p.join(scratch.path, 'Build', 'Products'));
+      ], products);
     } else if (target == 'ios-inputs') {
       destination.createSync(recursive: true);
       // Source inputs have no signing keys and are reproducible from the commit.
@@ -809,7 +890,7 @@ Future<Directory> buildValidationBundle(
     }
     provenance['source_dirty'] =
         provenance['source_dirty'] == true || finalStatus.output.isNotEmpty;
-    selectedProfile['execution_path'] = executionPath;
+    if (!speech) selectedProfile['execution_path'] = executionPath;
     File(
       p.join(destination.path, 'profile.json'),
     ).writeAsStringSync(jsonEncode(selectedProfile));
@@ -833,7 +914,9 @@ Future<Directory> buildValidationBundle(
     File(p.join(destination.path, 'RUN.txt')).writeAsStringSync(
       'llamadart validation bundle\nTarget: $target\nSource: $source\n'
       'Desktop: bin/llamadart-validate --profile $profile --environment-file environment.json --out results\n'
-      '${privateNpuModel
+      '${speechStaged
+          ? 'Both locked speech artifacts are staged outside the app and test archives.'
+          : privateNpuModel
           ? 'The verified NPU model sidecar requires local Android instrumentation and app-private staging. '
                 'See ${profile == tensorG6NpuProfile ? tensorG6NpuScenario : 'NPU input preparation in the cross-platform validation runbook'}.'
           : npu
@@ -843,7 +926,9 @@ Future<Directory> buildValidationBundle(
           : iosStagedModel != null
           ? 'DDP pushes the SHA256-verified model sidecar before XCTest. tests.zip contains no model weights.'
           : 'Models are downloaded and SHA256-verified; weights are not in this bundle.'}\n'
-      '${image
+      '${speech
+          ? 'Speech: app.apk plus test.apk (or tests.zip) run $testTarget.'
+          : image
           ? 'Image generation: app.apk plus test.apk (or tests.zip) run $testTarget; there is no qa-app.apk.'
           : privateNpuModel
           ? 'Android: install the matched app.apk and test.apk instrumentation pair.'
@@ -952,6 +1037,46 @@ void copyDirectory(Directory source, Directory destination) {
   }
 }
 
+const _speechXctestEnvironment = r'''
+import pathlib, plistlib
+files = list(pathlib.Path('.').glob('*.xctestrun'))
+if not files:
+    raise SystemExit('Missing XCTest run configuration')
+for path in files:
+    run = plistlib.loads(path.read_bytes())
+    if 'TestConfigurations' in run:
+        targets = [target for config in run['TestConfigurations']
+                   for target in config['TestTargets']]
+    else:
+        targets = [target for name, target in run.items()
+                   if not name.startswith('__') and isinstance(target, dict)]
+    if not targets:
+        raise SystemExit('Missing XCTest targets')
+    for target in targets:
+        target.setdefault('EnvironmentVariables', {})['MallocLargeCache'] = '0'
+    path.write_bytes(plistlib.dumps(run))
+''';
+
+void _requireBundleStaging(
+  Directory directory,
+  Map<String, dynamic> manifest,
+  Map<String, dynamic> files,
+) {
+  if (files.containsKey(speechLockFile) ||
+      manifest.containsKey('speech_lock_sha256') ||
+      isMobileSpeechProfileId(manifest['profile'] as String? ?? '') ||
+      manifest['test_target'] == speechValidationTestTarget) {
+    final profile =
+        jsonDecode(
+              File(p.join(directory.path, 'profile.json')).readAsStringSync(),
+            )
+            as Map;
+    requireSpeechBundle(directory, manifest, files, profile);
+  } else {
+    _requireStagedModel(directory, manifest, files);
+  }
+}
+
 /// Records every shipped file, including native code assets.
 Future<void> writeBundleManifest(
   Directory directory,
@@ -973,7 +1098,7 @@ Future<void> writeBundleManifest(
       'bytes': await entity.length(),
     };
   }
-  _requireStagedModel(directory, provenance, inventory);
+  _requireBundleStaging(directory, provenance, inventory);
   _requireConsumerBundle(directory, provenance, inventory);
   File(p.join(directory.path, 'bundle-manifest.json')).writeAsStringSync(
     const JsonEncoder.withIndent(
@@ -1027,7 +1152,7 @@ Future<Map<String, dynamic>> verifyBundle(Directory directory) async {
       throw FormatException('Bundle checksum mismatch: ${entry.key}');
     }
   }
-  _requireStagedModel(directory, manifest, files);
+  _requireBundleStaging(directory, manifest, files);
   _requireConsumerBundle(directory, manifest, files);
   return manifest;
 }
