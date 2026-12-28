@@ -5,9 +5,11 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/webgpu/webgpu_backend.dart';
 import 'package:llamadart/src/backends/webgpu/webgpu_speculative.dart';
 import 'package:test/test.dart';
 
+import '../../../support/fake_cross_origin_isolation.dart';
 import '../../../support/fake_webgpu_feature_bridge.dart';
 
 void main() {
@@ -26,10 +28,10 @@ void main() {
         SpeculativeDecodingStrategy.values.toSet()
           ..remove(SpeculativeDecodingStrategy.backendDefault),
       );
-      expect(
-        webGpuSpeculativeStrategyNames.values.toSet(),
-        fakeSpeculativeStrategies.toSet(),
-      );
+      expect(<String>{
+        ...webGpuSpeculativeStrategyNames.values,
+        webGpuDflash2StrategyName,
+      }, fakeSpeculativeStrategies.toSet());
     });
 
     test('reports nothing for a missing or malformed probe', () {
@@ -190,6 +192,139 @@ void main() {
         'probe',
         'draft:unload',
       ]);
+    });
+  });
+
+  group('DFlash2 drafts', () {
+    late FakeFeatureBridge fake;
+    late LlamaEngine engine;
+
+    setUp(() async {
+      addTearDown(fakeCrossOriginIsolation());
+      fake = FakeFeatureBridge()
+        ..draftArchitecture = 'dflash'
+        ..draftStrategy = 'draft-dflash2'
+        ..draftRuns = <String>{'draft-dflash2'};
+      engine = LlamaEngine(
+        WebGpuLlamaBackend(bridgeFactory: ([_]) => fake.bridge),
+      );
+      addTearDown(engine.dispose);
+      await engine.loadModelFromUrl('https://example.com/target.gguf');
+    });
+
+    Future<void> generate([SpeculativeDecodingConfig? config]) => engine
+        .generate(
+          'Once',
+          params: GenerationParams(
+            speculativeDecodingConfig:
+                config ??
+                const SpeculativeDecodingConfig.draftDflash(
+                  draftModelPath: 'https://example.com/draft.gguf',
+                ),
+          ),
+        )
+        .drain<void>();
+
+    List<Object?>? sentStrategies() =>
+        (fake.completionOption('speculativeDecoding') as Map?)?['strategies']
+            as List<Object?>?;
+
+    test('runs draftDflash as draft-dflash2 and keeps the draft', () async {
+      expect(
+        (await engine.capabilities).speculativeDecodingStrategies,
+        contains(SpeculativeDecodingStrategy.draftDflash),
+      );
+      await generate();
+      expect(sentStrategies(), <String>['draft-dflash2']);
+      await generate();
+      expect(sentStrategies(), <String>['draft-dflash2']);
+      expect(fake.draftLoads, hasLength(1));
+    });
+
+    test('keeps the other strategies of a mixed request', () async {
+      await generate(
+        const SpeculativeDecodingConfig.mixed(
+          strategies: <SpeculativeDecodingStrategy>[
+            SpeculativeDecodingStrategy.ngramMod,
+            SpeculativeDecodingStrategy.draftDflash,
+          ],
+          draftModelPath: 'https://example.com/draft.gguf',
+        ),
+      );
+      expect(sentStrategies(), <String>['ngram-mod', 'draft-dflash2']);
+    });
+
+    test('keeps draft-dflash for a plain DFlash draft', () async {
+      fake
+        ..draftStrategy = 'draft-dflash'
+        ..draftRuns = <String>{'draft-dflash'};
+      await generate();
+      expect(sentStrategies(), <String>['draft-dflash']);
+    });
+
+    test('names the needed bridge when the probe lacks dflash2', () async {
+      fake.withDflash2Flag = false;
+      await expectLater(
+        generate(
+          const SpeculativeDecodingConfig.mixed(
+            strategies: <SpeculativeDecodingStrategy>[
+              SpeculativeDecodingStrategy.ngramMod,
+              SpeculativeDecodingStrategy.draftDflash,
+            ],
+            draftModelPath: 'https://example.com/draft.gguf',
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('draft-dflash2'), contains('v0.1.117+')),
+          ),
+        ),
+      );
+      expect(fake.completionCalls, 0);
+      expect(fake.loadedDraft, isNull);
+    });
+
+    for (final (path, errorName) in <(String, String?)>[
+      ('direct', null),
+      ('worker', 'Error'),
+    ]) {
+      test('types an older bridge DFlash2 load refusal ($path)', () async {
+        final error = JSObject()
+          ..['message'] =
+              'Failed to load draft model (-6): DFlash2 is unsupported by '
+                      'this bridge version'
+                  .toJS;
+        if (errorName != null) error['name'] = errorName.toJS;
+        fake.draftLoadRejection = error;
+        await expectLater(
+          generate(),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(contains('draft-dflash2'), contains('v0.1.117+')),
+            ),
+          ),
+        );
+        expect(fake.completionCalls, 0);
+      });
+    }
+
+    test('refuses LiliCorr drafts as unsupported', () async {
+      fake.draftLoadError = 'LiliCorr is unsupported by this bridge version';
+      await expectLater(
+        generate(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('LiliCorr'),
+          ),
+        ),
+      );
+      expect(fake.completionCalls, 0);
     });
   });
 }

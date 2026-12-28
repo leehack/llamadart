@@ -130,6 +130,10 @@ Future<void> printBrowserSetupReport() async {
   runtime lacks the appropriate probe. Keep the sources readable and
   unchanged until unload, and close any OPFS writers before load.
   Include `ModelSourceKind.webFile` in exhaustive switches on `ModelSource.kind`.
+- `SpeculativeDecodingConfig.draftDflash` also runs a DFlash2 draft with bridge
+  assets v0.1.117+; older assets and LiliCorr drafts throw
+  `LlamaUnsupportedException`. With v0.1.117+ assets, diffusion language models
+  (LLaDA, Dream) refuse text generation and scoring but still embed.
 - The runtime fetches model, projector, draft, LoRA and n-gram URLs. Use
   `ModelSource.parse('https://...')` for a remote model or projector; a
   `ModelSource.path` for one is a URL relative to the document, or a `blob:`

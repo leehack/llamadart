@@ -26,6 +26,15 @@ const Map<SpeculativeDecodingStrategy, String> webGpuSpeculativeStrategyNames =
       SpeculativeDecodingStrategy.draftDspark: 'draft-dspark',
     };
 
+/// The `--spec-type` name that runs a DFlash2 draft, which
+/// [SpeculativeDecodingStrategy.draftDflash] also selects on native llama.cpp.
+const String webGpuDflash2StrategyName = 'draft-dflash2';
+
+const String _dflash2Required =
+    'WebGPU runs a DFlash2 draft as draft-dflash2, which needs '
+    'llama-web-bridge assets v0.1.117+ whose getCompletionCapabilities() '
+    'reports speculativeDecoding draft-dflash2; the loaded assets do not.';
+
 const Set<SpeculativeDecodingStrategy> _ngramStrategies =
     <SpeculativeDecodingStrategy>{
       SpeculativeDecodingStrategy.ngramSimple,
@@ -144,6 +153,16 @@ class WebGpuSpeculativeRequest {
     required this.draftModelSource,
     required this.sourceUrls,
   });
+
+  /// Sends the draft strategy to the bridge as [name].
+  void runDraftAs(String name) {
+    options.strategies = <JSString>[
+      for (final strategy in options.strategies.toDart)
+        strategy.toDart == webGpuSpeculativeStrategyNames[draftStrategy]
+            ? name.toJS
+            : strategy,
+    ].toJS;
+  }
 
   /// The `speculativeDecoding` completion option.
   final WebGpuSpeculativeDecodingOptions options;
@@ -410,44 +429,59 @@ LlamaException webGpuSpeculativeCompletionError(
 /// generations.
 class WebGpuDraftModel {
   Object? _source;
+  bool _isDflash2 = false;
 
   /// Releases the cached source when the model or bridge is freed.
-  void forget() => _source = null;
+  void forget() {
+    _source = null;
+    _isDflash2 = false;
+  }
 
   /// Loads the draft at [url], unless this loaded it last and the bridge
-  /// still reports [strategy], and checks that the bridge can run [strategy]
-  /// with it.
+  /// still reports [strategy], checks that the bridge can run [strategy] with
+  /// it, and returns the name the bridge runs it under.
   ///
   /// Throws [LlamaModelException] when the draft cannot be fetched or loaded,
   /// [LlamaStateException] when the bridge refuses the load for its state,
   /// and [LlamaUnsupportedException] when the bridge rejects the draft for the
   /// loaded model's hidden size, or cannot run [strategy] with the draft,
   /// which it then unloads. Aborting [signal] cancels the load.
-  Future<void> prepare(
+  Future<String> prepare(
     LlamaWebGpuBridge bridge,
     String? url,
     SpeculativeDecodingStrategy strategy, {
     WebModelSource? webSource,
     JSAny? signal,
   }) async {
-    final name = webGpuSpeculativeStrategyNames[strategy]!;
     if (url != null) url = webGpuDocumentUrl(url);
     final source = webSource ?? url!;
-    if (_source == source && await _reports(bridge, name)) return;
+    if (_source == source) {
+      final cached = _runName(strategy);
+      if (await _reports(bridge, cached)) return cached;
+    }
     final architecture = await _load(bridge, source, signal);
-    if (await _reports(bridge, name)) return;
+    final name = _runName(strategy);
+    if (await _reports(bridge, name)) return name;
     try {
       await _settle(bridge.unloadDraftModel());
     } catch (_) {
       // The rejection below names the cause; the next load replaces the draft.
     }
     forget();
+    if (name == webGpuDflash2StrategyName) {
+      throw LlamaUnsupportedException(_dflash2Required);
+    }
     throw LlamaUnsupportedException(
       'WebGPU $name cannot run with the draft model, whose architecture is '
       '${architecture ?? 'unknown'}: the bridge reports $name unsupported '
       'for it.',
     );
   }
+
+  String _runName(SpeculativeDecodingStrategy strategy) =>
+      _isDflash2 && strategy == SpeculativeDecodingStrategy.draftDflash
+      ? webGpuDflash2StrategyName
+      : webGpuSpeculativeStrategyNames[strategy]!;
 
   Future<String?> _load(
     LlamaWebGpuBridge bridge,
@@ -472,6 +506,15 @@ class WebGpuDraftModel {
             : bridge.loadDraftModel(cacheUrl ?? url!, options),
       );
     } catch (error) {
+      final refusal = webGpuBridgeErrorText(error);
+      if (refusal.contains('DFlash2 is unsupported')) {
+        throw LlamaUnsupportedException(_dflash2Required);
+      }
+      if (refusal.contains('LiliCorr is unsupported')) {
+        throw LlamaUnsupportedException(
+          'WebGPU does not run LiliCorr draft models.',
+        );
+      }
       if (source is WebModelSource) {
         throw webGpuCallerSourceError(
           error,
@@ -500,7 +543,13 @@ class WebGpuDraftModel {
     }
     _source = source;
     if (raw == null || !raw.isA<JSObject>()) return null;
-    final architecture = (raw as WebGpuDraftModelInfo).architecture;
+    final info = raw as WebGpuDraftModelInfo;
+    final blockStrategy = info.strategy;
+    _isDflash2 =
+        blockStrategy != null &&
+        blockStrategy.isA<JSString>() &&
+        (blockStrategy as JSString).toDart == webGpuDflash2StrategyName;
+    final architecture = info.architecture;
     return architecture != null && architecture.isA<JSString>()
         ? (architecture as JSString).toDart
         : null;

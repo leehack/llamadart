@@ -15,6 +15,7 @@ const List<String> fakeSpeculativeStrategies = <String>[
   'draft-mtp',
   'draft-dflash',
   'draft-dspark',
+  'draft-dflash2',
   'ngram-simple',
   'ngram-map-k',
   'ngram-map-k4v',
@@ -104,6 +105,23 @@ class FakeFeatureBridge {
   /// `architecture` that `loadDraftModel` resolves to.
   String draftArchitecture = 'llama';
 
+  /// `strategy` that `loadDraftModel` resolves to, or null to omit it.
+  String? draftStrategy;
+
+  /// Whether `speculativeDecoding` has a `draft-dflash2` key, which bridge
+  /// assets older than v0.1.117+ lack.
+  bool withDflash2Flag = true;
+
+  /// `diffusionModel` reported after a model load; null omits it, as bridge
+  /// assets older than v0.1.117+ do.
+  bool? diffusionModel;
+
+  /// Metadata `getModelMetadata` reports.
+  Map<String, String> modelMetadata = <String, String>{};
+
+  /// When set, `createCompletion` rejects with it.
+  JSObject? completionRejection;
+
   /// URL of the loaded draft model, or null.
   String? loadedDraft;
 
@@ -156,6 +174,9 @@ class FakeFeatureBridge {
       loraClearError,
       draftLoadError,
       draftUnloadError;
+
+  /// When set, `loadDraftModel` rejects with it.
+  JSObject? draftLoadRejection;
 
   /// Rejection messages for `loadLoraAdapter` calls, by source.
   final Map<String, String> loraLoadErrorsBySource = <String, String>{};
@@ -216,6 +237,8 @@ class FakeFeatureBridge {
         ((String prompt, JSObject options) {
           completionCalls += 1;
           lastCompletionOptions = options;
+          final rejection = completionRejection;
+          if (rejection != null) return rejectWith(rejection);
           final error = completionError;
           if (error != null) return rejectWithMessage(error);
           final onToken = options.getProperty<JSAny?>('onToken'.toJS);
@@ -262,7 +285,10 @@ class FakeFeatureBridge {
       )
       ..setProperty('supportsVision'.toJS, (() => false).toJS)
       ..setProperty('supportsAudio'.toJS, (() => false).toJS)
-      ..setProperty('getModelMetadata'.toJS, (() => JSObject()).toJS)
+      ..setProperty(
+        'getModelMetadata'.toJS,
+        (() => modelMetadata.jsify()! as JSObject).toJS,
+      )
       ..setProperty('getContextSize'.toJS, (() => 4096).toJS)
       ..setProperty('isGpuActive'.toJS, (() => false).toJS)
       ..setProperty('getBackendName'.toJS, (() => 'WebGPU (Fake)').toJS)
@@ -309,12 +335,20 @@ class FakeFeatureBridge {
         if (speculative != null) {
           final strategies = JSObject();
           for (final name in fakeSpeculativeStrategies) {
+            if (name == 'draft-dflash2' && !withDflash2Flag) continue;
             final reported = name.startsWith('draft-') && name != 'draft-mtp'
                 ? loadedDraft != null && draftRuns.contains(name)
                 : speculative[name] ?? false;
             strategies.setProperty(name.toJS, (_modelLoaded && reported).toJS);
           }
           flags.setProperty('speculativeDecoding'.toJS, strategies);
+        }
+        final diffusion = diffusionModel;
+        if (diffusion != null) {
+          flags.setProperty(
+            'diffusionModel'.toJS,
+            _modelLoaded ? diffusion.toJS : null,
+          );
         }
         return Future<JSObject>.value(flags).toJS;
       }).toJS,
@@ -423,13 +457,18 @@ class FakeFeatureBridge {
             if (aborted.isA<JSBoolean>() && (aborted as JSBoolean).toDart) {
               return rejectWithMessage('Draft model load was cancelled.');
             }
+            final rejection = draftLoadRejection;
+            if (rejection != null) return rejectWith(rejection);
             final error = draftLoadError;
             if (error != null) return rejectWithMessage(error);
             loadedDraft = url;
-            return Future<JSAny?>.value(
-              JSObject()
-                ..setProperty('architecture'.toJS, draftArchitecture.toJS),
-            ).toJS;
+            final info = JSObject()
+              ..setProperty('architecture'.toJS, draftArchitecture.toJS);
+            final strategy = draftStrategy;
+            if (strategy != null) {
+              info.setProperty('strategy'.toJS, strategy.toJS);
+            }
+            return Future<JSAny?>.value(info).toJS;
           }
 
           final gate = draftLoadGate;
