@@ -355,6 +355,7 @@ abstract final class ImageModelHeaders {
     String prefix = '',
     String dtype = 'F16',
     bool ltxAudio = false,
+    bool patchEmbed = true,
     List<FixtureTensor> embedded = const [],
   }) {
     final tensors = <FixtureTensor>[
@@ -366,7 +367,7 @@ abstract final class ImageModelHeaders {
         ('${prefix}final_layer.linear.bias', [32]),
       ] else ...[
         ('${prefix}adaln_single.emb.timestep_embedder.linear_1.bias', [1152]),
-        ('${prefix}pos_embed.proj.weight', [2, 2, 4, 1152]),
+        if (patchEmbed) ('${prefix}pos_embed.proj.weight', [2, 2, 4, 1152]),
         ('${prefix}adaln_single.linear.weight', [1152, 6912]),
         ('${prefix}caption_projection.linear_1.weight', [4096, 1152]),
         ('${prefix}transformer_blocks.0.attn1.to_q.weight', [1152, 1152]),

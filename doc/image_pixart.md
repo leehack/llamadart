@@ -82,7 +82,8 @@ The seed-42 fox PNG matched byte for byte on repeat, after cancellation, and
 after reload. Its RGB SHA-256,
 `99f140d7c87e6ae19e4f6f4c6b94a7ec803906d84e14d4ea5b4de942474e35f4`, matched a
 direct C API run of the published dylib on the same files and request. The
-images showed a red fox among autumn leaves and a tabby holding a sign; the
+scenario pins that hash from an M4 Max; another GPU may render different pixels.
+The images showed a red fox among autumn leaves and a tabby holding a sign; the
 sign's requested word was not legible. A 1032×1024 request was refused. The
 wrong-width T5 gave `LlamaModelException` in 5 ms and the scenario exited
 normally. The optional mismatched-decoder probe was not run.

@@ -484,6 +484,17 @@ void main() {
       }
     });
 
+    test('LTX-AV without a PixArt patch embedding rules out PixArt', () async {
+      await _assign([
+        (
+          ImageModelHeaders.pixArtDiffusion(patchEmbed: false),
+          ImageModelRole.diffusionModel,
+        ),
+        narrow,
+        vae,
+      ]);
+    });
+
     test('a single checkpoint can supply the embedded T5', () async {
       final checkpoint = ImageModelHeaders.pixArtDiffusion(
         prefix: 'model.diffusion_model.',
