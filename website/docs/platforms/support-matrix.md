@@ -170,6 +170,13 @@ before model download. LiteRT-LM ASR is CPU-only streaming recognition. Decision
 discard an already-dispatched answer after the backend finishes; they do not
 add native interruption or support on LiteRT-LM.
 
+In the 2026-12-28 DDP fixture runs, Moonshine Tiny CPU ASR passed on a Pixel 9
+Pro with Android 15 and an iPhone 16 Pro with iOS 18.3. Locked Qwen3-ASR GGUF
+passed on Android CPU and iOS Metal. Qwen3-TTS passed on iOS Metal. The Android
+CPU TTS run failed its 500 ms in-flight cancellation check at 2.27 s, and the
+failure remains open. All six reports record `qualified: false`.
+[Device results and limits](https://github.com/leehack/llamadart/blob/main/doc/cross_platform_validation.md#mobile-speech-validation-on-ddp-2026-12-28)
+
 Native Android Vulkan Qwen3.5 supports the same features as other models with
 the bundled runtime; on GPUs with a subgroup size below 32 other than 8 its
 image encoder runs on the CPU. A llama.cpp runtime older than ggml `0.28.0`
