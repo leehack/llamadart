@@ -224,6 +224,9 @@ weight data or prove the architecture, dtype or quantization runs on the active
 backend. F16/F32/BF16 Safetensors and GGUF quantization still need compatible
 tensors and kernels. Do not assume arbitrary FP8/INT8 variants work; newer
 upstream and FP8 CPU qualification are tracked upstream.
+For FLUX.2 klein, a verifiable text-encoder width mismatch or a decoder that
+expects a different latent width throws `LlamaModelException` before native
+load. Encoder widths that the header cannot establish are left to the runtime.
 `checkRuntime()` reports runtime/device availability, not support for every
 model. Use [Support](#support) and the recipe's platform evidence separately.
 The public model roles do not include LoRA, upscaler or external tokenizer

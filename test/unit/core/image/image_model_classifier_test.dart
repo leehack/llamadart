@@ -66,6 +66,346 @@ Matcher _modelError(Object messageMatcher) => throwsA(
 );
 
 void main() {
+  group('FLUX.2 component compatibility', () {
+    final klein = ImageModelHeaders.flux2Diffusion();
+    final vae = ImageModelHeaders.flux2Vae();
+    final valid = ImageModelHeaders.flux2TextEncoder(2560);
+
+    for (final gguf in [true, false]) {
+      final format = gguf ? 'GGUF' : 'Safetensors';
+      final diffusion = ImageModelHeaders.flux2Diffusion(gguf: gguf);
+
+      test('$format refuses narrower and wider encoder tensors', () async {
+        for (final width in [2048, 4096]) {
+          await expectLater(
+            _assign([
+              diffusion,
+              ImageModelHeaders.flux2TextEncoder(width, gguf: gguf),
+              vae,
+            ]),
+            _modelError(
+              allOf(
+                contains('FLUX.2 klein'),
+                contains('component 1'),
+                contains('$width'),
+                contains('2560'),
+              ),
+            ),
+          );
+        }
+      });
+
+      test('$format accepts matching encoders with 26 or 36 layers', () async {
+        for (final layers in [26, 36]) {
+          final encoder = ImageModelHeaders.flux2TextEncoder(
+            2560,
+            gguf: gguf,
+            layers: layers,
+          );
+          final result = await _assign([encoder, vae, diffusion]);
+          expect(result.roles[ImageModelRole.llm], 0);
+          expect(result.roles[ImageModelRole.diffusionModel], 2);
+        }
+      });
+
+      test('$format refuses VAE and TAESD latent mismatch', () async {
+        for (final (decoder, channels) in [
+          (ImageModelHeaders.fluxVae, 16),
+          (ImageModelHeaders.sdxlVae, 4),
+          (ImageModelHeaders.taesd, 4),
+        ]) {
+          await expectLater(
+            _assign([diffusion, valid, decoder]),
+            _modelError(
+              allOf(
+                contains('decodes $channels-channel latents'),
+                contains('32-channel latents'),
+              ),
+            ),
+          );
+        }
+        final result = await _assign([
+          diffusion,
+          valid,
+          ImageModelHeaders.flux2Vae(smallDecoder: true),
+        ]);
+        expect(result.roles[ImageModelRole.vae], 2);
+      });
+    }
+
+    final taef2 = safetensorsHeader([
+      ('decoder.layers.0.weight', [64, 32, 3, 3]),
+    ]);
+    for (final dev in [false, true]) {
+      final family = dev ? 'FLUX.2 dev' : 'FLUX.2 klein';
+      final diffusion = ImageModelHeaders.flux2Diffusion(dev: dev);
+      test('$family accepts a matched TAESD beside an unused VAE', () async {
+        final assignment = await _assign([
+          diffusion,
+          valid,
+          ImageModelHeaders.fluxVae,
+          taef2,
+        ]);
+        expect(assignment.roles[ImageModelRole.vae], 2);
+        expect(assignment.roles[ImageModelRole.taesd], 3);
+        expect(assignment.decodesWithTinyAutoencoder, isTrue);
+      });
+
+      test('$family checks a selected TAESD or a standalone VAE', () async {
+        await expectLater(
+          _assign([diffusion, valid, vae, ImageModelHeaders.taesd]),
+          _modelError(
+            allOf(contains('taesd'), contains('decodes 4-channel latents')),
+          ),
+        );
+        await expectLater(
+          _assign([diffusion, valid, ImageModelHeaders.fluxVae]),
+          _modelError(
+            allOf(contains('vae'), contains('decodes 16-channel latents')),
+          ),
+        );
+      });
+    }
+
+    test('other families still validate both explicit decoders', () async {
+      await expectLater(
+        _assign([
+          ImageModelHeaders.sd15Checkpoint(),
+          ImageModelHeaders.fluxVae,
+          ImageModelHeaders.taesd,
+        ]),
+        _modelError(contains('decodes 16-channel latents')),
+      );
+    });
+
+    test('derives the wider encoder width from the 9B transformer', () async {
+      final diffusion = ImageModelHeaders.flux2Diffusion(contextWidth: 12288);
+      final wider = ImageModelHeaders.flux2TextEncoder(4096);
+      await expectLater(
+        _assign([diffusion, valid, vae]),
+        _modelError(allOf(contains('2560'), contains('4096'))),
+      );
+      expect(
+        (await _assign([diffusion, wider, vae])).roles[ImageModelRole.llm],
+        1,
+      );
+    });
+
+    test('allows encoders whose token table cannot be read', () async {
+      for (final encoder in [
+        Uint8List.fromList([0x50, 0x4b, 3, 4]),
+        Uint8List.fromList(
+          '{"weight_map":{"model.embed_tokens.weight":"missing.safetensors"}}'
+              .codeUnits,
+        ),
+        ggufHeader(metadata: {'general.architecture': 'qwen3'}),
+      ]) {
+        final result = await _assign([
+          klein,
+          (encoder, ImageModelRole.llm),
+          vae,
+        ]);
+        expect(result.roles[ImageModelRole.llm], 1);
+      }
+    });
+
+    test(
+      'allows packed transformer headers with an unproven context width',
+      () async {
+        final packed = safetensorsHeader([
+          ('double_blocks.0.img_attn.qkv.weight', [9216, 1536]),
+          ('double_stream_modulation_img.lin.weight', [18432, 1536]),
+          ('txt_in.weight', [3072, 3840]),
+          ('final_layer.linear.weight', [128, 1536]),
+        ], dtype: 'I8');
+        expect(
+          (await _assign([packed, valid, vae])).roles[ImageModelRole.llm],
+          1,
+        );
+      },
+    );
+
+    test(
+      'allows a transformer context width that is not divisible by three',
+      () async {
+        final diffusion = ImageModelHeaders.flux2Diffusion(contextWidth: 7681);
+        final encoder = ImageModelHeaders.flux2TextEncoder(2048);
+        expect(
+          (await _assign([diffusion, encoder, vae])).roles[ImageModelRole.llm],
+          1,
+        );
+      },
+    );
+
+    test(
+      'allows a truncated GGUF encoder after its role was detected',
+      () async {
+        final truncated = Uint8List.sublistView(valid, 0, valid.length - 1);
+        await expectLater(
+          readImageModelFileHeader(
+            _reader(truncated),
+            stopAtLanguageModelArchitecture: false,
+          ),
+          throwsFormatException,
+        );
+        final assignment = await _assign([klein, truncated, vae]);
+        expect(assignment.roles[ImageModelRole.llm], 1);
+      },
+    );
+
+    test('allows ambiguous text encoder embedding widths', () async {
+      final encoder = safetensorsHeader([
+        ('model.embed_tokens.weight', [151936, 2048]),
+        ('model.language_model.embed_tokens.weight', [151936, 4096]),
+        ('model.layers.0.self_attn.q_proj.weight', [4096, 4096]),
+      ]);
+      expect(
+        (await _assign([klein, encoder, vae])).roles[ImageModelRole.llm],
+        1,
+      );
+    });
+
+    test('checks the nested language_model embedding name', () async {
+      final encoder = safetensorsHeader([
+        ('model.language_model.embed_tokens.weight', [151936, 2048]),
+        ('model.layers.0.self_attn.q_proj.weight', [4096, 2048]),
+      ]);
+      await expectLater(
+        _assign([klein, encoder, vae]),
+        _modelError(allOf(contains('2048'), contains('2560'))),
+      );
+    });
+
+    test('ignores an unprefixed embedding tensor in a checkpoint', () async {
+      final checkpoint = safetensorsHeader([
+        (
+          'model.diffusion_model.double_stream_modulation_img.lin.weight',
+          [18432, 3072],
+        ),
+        ('model.diffusion_model.txt_in.weight', [3072, 7680]),
+        ('model.embed_tokens.weight', [151936, 2048]),
+      ]);
+      final assignment = await _assign([
+        (checkpoint, ImageModelRole.checkpoint),
+      ]);
+      expect(assignment.roles, {ImageModelRole.checkpoint: 0});
+    });
+
+    test('recognizes the Diffusers projection aliases', () async {
+      Uint8List transformer({bool dev = false}) => safetensorsHeader([
+        ('transformer_blocks.0.attn.to_q.weight', [3072, 3072]),
+        ('double_stream_modulation_img.lin.weight', [18432, 3072]),
+        ('context_embedder.weight', [3072, 7680]),
+        ('proj_out.weight', [128, 3072]),
+        if (dev)
+          ('single_transformer_blocks.47.attn.to_q.weight', [3072, 3072]),
+      ]);
+      final wrong = ImageModelHeaders.flux2TextEncoder(2048, gguf: false);
+      await expectLater(
+        _assign([transformer(), wrong, vae]),
+        _modelError(allOf(contains('2048'), contains('2560'))),
+      );
+      expect(
+        (await _assign([
+          transformer(dev: true),
+          wrong,
+          vae,
+        ])).roles[ImageModelRole.llm],
+        1,
+      );
+    });
+
+    test('checks embedded encoder or an explicit fallback role', () async {
+      final wrong = ImageModelHeaders.flux2TextEncoder(2048, gguf: false);
+      final checkpoint = ImageModelHeaders.flux2Diffusion(
+        prefix: 'model.diffusion_model.',
+        embeddedEncoderWidth: 2048,
+      );
+      await expectLater(
+        _assign([checkpoint]),
+        _modelError(
+          allOf(contains('the main file'), contains('2048'), contains('2560')),
+        ),
+      );
+      final matchingCheckpoint = ImageModelHeaders.flux2Diffusion(
+        prefix: 'model.diffusion_model.',
+        embeddedEncoderWidth: 2560,
+      );
+      expect((await _assign([matchingCheckpoint])).roles, {
+        ImageModelRole.checkpoint: 0,
+      });
+      await expectLater(
+        _assign([klein, (wrong, ImageModelRole.clipL), vae]),
+        _modelError(
+          allOf(contains('clipL'), contains('2048'), contains('2560')),
+        ),
+      );
+    });
+
+    test(
+      'takes the first present encoder role even when its width is unknown',
+      () async {
+        final wrong = ImageModelHeaders.flux2TextEncoder(2048);
+        final opaque = Uint8List.fromList([0x50, 0x4b, 3, 4]);
+        final result = await _assign([
+          (wrong, ImageModelRole.clipL),
+          klein,
+          (opaque, ImageModelRole.llm),
+          vae,
+        ]);
+        expect(result.roles[ImageModelRole.llm], 2);
+      },
+    );
+
+    const order = [
+      ImageModelRole.llm,
+      ImageModelRole.checkpoint,
+      ImageModelRole.clipL,
+      ImageModelRole.t5xxl,
+      ImageModelRole.clipG,
+    ];
+    for (var index = 0; index < order.length - 1; index++) {
+      final earlier = order[index];
+      final later = order[index + 1];
+      test('selects ${earlier.name} ahead of ${later.name}', () async {
+        const checkpoint = ImageModelRole.checkpoint;
+        final primary = earlier == checkpoint || later == checkpoint
+            ? ImageModelHeaders.flux2Diffusion(
+                prefix: 'model.diffusion_model.',
+                embeddedEncoderWidth: earlier == checkpoint ? 2560 : 2048,
+              )
+            : klein;
+        final assignment = await _assign([
+          if (later != checkpoint)
+            (ImageModelHeaders.flux2TextEncoder(2048), later),
+          primary,
+          if (earlier != checkpoint) (valid, earlier),
+        ]);
+        expect(assignment.roles.keys, containsAll([earlier, later]));
+      });
+    }
+
+    test(
+      'keeps FLUX.2 dev, SeFi-Image and Z-Image encoder admission',
+      () async {
+        final wrongForKlein = ImageModelHeaders.flux2TextEncoder(2048);
+        for (final diffusion in [
+          ImageModelHeaders.flux2Diffusion(dev: true),
+          ImageModelHeaders.flux2Diffusion(sefi: true),
+          ImageModelHeaders.zImageDiffusion,
+        ]) {
+          final result = await _assign([diffusion, wrongForKlein]);
+          expect(result.roles[ImageModelRole.llm], 1);
+        }
+        final dev = ImageModelHeaders.flux2Diffusion(dev: true);
+        expect(
+          (await _assign([dev, wrongForKlein, vae])).roles[ImageModelRole.vae],
+          2,
+        );
+      },
+    );
+  });
+
   group('SDXL ControlNet Union headers', () {
     for (final gguf in [false, true]) {
       final format = gguf ? 'GGUF' : 'safetensors';
