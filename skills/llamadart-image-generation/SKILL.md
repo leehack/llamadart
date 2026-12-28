@@ -279,9 +279,9 @@ description: >-
   per device: flash attention on for the CPU and Metal, off on Vulkan; direct
   VAE convolutions on except on Metal (about 7 times slower there) and when
   a tiny autoencoder decodes (a `taesd` file, or a checkpoint embedding one,
-  as SDXS does, seen from its header). Leave them `null` unless measuring. Direct VAE
-  convolutions leave the image identical on the CPU and change it by rounding
-  on Metal; flash attention changes pixels slightly. `vaeDirectConvolution:
+  as SDXS does). On NVIDIA L4 with v0.5.0-6, explicit flash attention cut sampling
+  time by 31–61% across six recipes and changed pixels. [Vulkan results](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  Direct VAE convolutions preserve pixels on CPU and round on Metal. `vaeDirectConvolution:
   true` on iOS Metal throws `LlamaUnsupportedException` at load: every decode
   tripped the GPU watchdog and returned a corrupt image
   ([#1044](https://github.com/leehack/llamadart/issues/1044)). Full-VAE Metal

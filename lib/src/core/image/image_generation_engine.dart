@@ -2168,8 +2168,8 @@ class ImageGenerationEngine
     return name.startsWith('mtl') || name.startsWith('metal');
   }
 
-  /// Flash attention was measured faster or neutral on the CPU and Metal;
-  /// other GPU backends keep the runtime default until measured.
+  /// Flash attention stays off on Vulkan: it was faster on an NVIDIA L4, but
+  /// AMD and Intel GPUs are unmeasured and it changes fixed-seed images (#804).
   static bool _flashAttentionByDefault(String backendName) =>
       !isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName);
 

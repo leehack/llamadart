@@ -20,16 +20,22 @@ class ImageModelParams {
   /// `LlamaImageMemoryException`.
   final bool checkMemory;
 
-  /// Whether the diffusion model uses flash attention, which needs less
-  /// memory and is often faster, with output that differs only in rounding.
+  /// Whether the diffusion model uses flash attention. This can change
+  /// sampling speed, peak memory and the generated pixels.
   ///
-  /// `null` turns it on for the CPU and Metal, where it was measured, and
-  /// leaves it off on other GPUs such as Vulkan. On an M4 Max it made
-  /// SD 3.5 Medium sampling 1.6 times as fast and cut its compute buffer
+  /// `null` turns it on for the CPU and Metal and leaves it off on Vulkan
+  /// and other GPUs. On an M4 Max it made SD 3.5 Medium sampling 1.6
+  /// times as fast and cut its compute buffer
   /// from 1.8 GiB to 0.3 GiB, sped up FLUX and SDXL slightly and left
   /// SD 1.x and 2.x sampling time unchanged; on its CPU, SD-Turbo sampling
-  /// was about a fifth faster. Pixels change slightly. The runtime falls back
-  /// to regular attention where the device lacks a kernel.
+  /// was about a fifth faster.
+  ///
+  /// On an NVIDIA L4 with stable-diffusion-native v0.5.0-6, explicit `true`
+  /// cut sampling time by 31–61% across six recipes. For SDXS at 512×512,
+  /// the mean absolute RGB channel difference was 1.70 out of 255. See the
+  /// [Vulkan measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  /// for the other models and the device limits. The runtime can fall back
+  /// to regular attention for unsupported kernels.
   final bool? flashAttention;
 
   /// Whether the VAE decoder runs its convolutions directly instead of
