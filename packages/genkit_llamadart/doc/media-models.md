@@ -149,6 +149,12 @@ The choices added in core 0.37 are native only and depend on the loaded model.
 Check the engine's `supportedSamplers` and `supportedSchedulers` capabilities.
 Core refuses unsupported choices with `LlamaUnsupportedException`. The media
 plugin returns a sanitized Genkit failure with status `UNIMPLEMENTED`.
+With core 0.38, local Diffusers loading refuses UNets containing
+`class_embedding.*` or `encoder_hid_proj.*` tensors. Handle this refusal when
+loading the engine before registration. An explicit runtime allocation failure
+during generation can report `LlamaImageOutOfMemoryException` in core, which
+the media plugin reports as a sanitized Genkit `INTERNAL` error.
+
 Image runtime operations share a process-wide slot, so avoid using other image
 engines or model loads concurrently.
 

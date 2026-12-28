@@ -41,7 +41,8 @@ flowchart TD
 
 The Genkit package now lives under `packages/genkit_llamadart` in this repository.
 Its package name, `package:genkit_llamadart/...` imports, version and changelog
-remain independent. See the
+remain independent. The unreleased adapter on main accepts
+`llamadart >=0.21.0 <0.39.0`, including core 0.38.x. See the
 [package documentation](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/README.md).
 Flutter Edge AI and its connector remain owned by their upstream repository.
 
