@@ -550,7 +550,7 @@ class ImageGenerationEngine
   /// - [LlamaUnsupportedException], [LlamaImageGenerationException], or
   ///   [LlamaModelException] for LoRA adapter load refusals. See
   ///   [ImageGenerationModel.loras] for the SD 1.x recipe on macOS arm64
-  ///   CPU or Metal and Linux x64 CPU or Vulkan.
+  ///   CPU or Metal and Linux x64 or Windows x64 CPU or Vulkan.
   /// - [LlamaUnsupportedException] for FP8 GGUF/Safetensors weights on
   ///   Metal (including automatic Metal selection) when the runtime is older
   ///   than stable-diffusion-native v0.3.0-1; v0.3.0-1 and newer load them as
@@ -670,10 +670,9 @@ class ImageGenerationEngine
       final qualifiedBackend = switch (platform) {
         'macos' =>
           !driver.isMacosX64 && (backendName == 'CPU' || _isMetal(backendName)),
-        'linux' =>
-          driver.isLinuxX64 &&
-              (backendName == 'CPU' ||
-                  backendName.toLowerCase().startsWith('vulkan')),
+        'linux' || 'windows' when driver.isLinuxX64 || driver.isWindowsX64 =>
+          backendName == 'CPU' ||
+              backendName.toLowerCase().startsWith('vulkan'),
         _ => false,
       };
       if (model is LocalImageSetModel ||
@@ -2032,8 +2031,8 @@ class ImageGenerationEngine
       LlamaUnsupportedException(
         'LoRA adapters require the pinned stable_diffusion '
         '$stableDiffusionReleaseTag runtime, which fails a generation whose '
-        'adapter applies no tensor, on macOS arm64 (CPU or Metal) or Linux '
-        'x64 (CPU or Vulkan), and exactly an SD 1.x checkpoint '
+        'adapter applies no tensor, on macOS arm64 (CPU or Metal), Linux x64 '
+        'or Windows x64 (CPU or Vulkan), and exactly an SD 1.x checkpoint '
         'with its embedded full VAE and no other component. This load runs '
         'on $backendName. Other families, components, decoders, devices and '
         'platforms are not qualified.',

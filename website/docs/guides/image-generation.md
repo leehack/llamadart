@@ -5,7 +5,8 @@ description: Generate images from text prompts on device with the Preview ImageG
 ---
 
 The [Image upscaling](./image-upscaling) guide covers ESRGAN and
-PixelShuffle MoSR. MoSR runs on macOS arm64 CPU and Metal.
+PixelShuffle MoSR on macOS arm64 CPU and Metal and on Linux and Windows x64
+CPU and Vulkan.
 
 :::warning Preview
 Image generation is a Preview.
@@ -52,7 +53,7 @@ admission requirements. The v0.5.0 runtime reports
 [FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing).
 Use `LoraImageGenerationRequest` with the
 [SD 1.x LoRA recipe](./image-generation-advanced#lora-adapters) on macOS arm64
-CPU or Metal, or Linux x64 CPU or Vulkan.
+CPU or Metal, or Linux and Windows x64 CPU or Vulkan.
 
 Use `PreviewImageGenerationRequest` to see rough RGB projections while a
 supported model samples. Check `(await engine.capabilities).supportsSamplingPreviews`

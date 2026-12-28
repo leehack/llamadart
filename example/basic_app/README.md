@@ -66,8 +66,8 @@ start if `draftModel` is missing.
 
 For an RGB upscaling example, see the
 [image upscaling guide](https://llamadart.leehack.com/docs/guides/image-upscaling).
-Pass an ESRGAN weights file or, on macOS arm64 with the bundled runtime, a
-PixelShuffle MoSR weights file to the same example.
+Pass an ESRGAN or PixelShuffle MoSR weights file. On Linux and Windows x64,
+select Vulkan with `ComputeDevice.gpu`.
 
 ## Inspect Android LiteRT-LM NPU placement
 

@@ -5,13 +5,13 @@ description: Upscale RGB images with llamadart's Preview ESRGAN or PixelShuffle 
 
 # Image upscaling
 
-Bundle the opt-in `stable_diffusion` runtime in the app's pubspec. ESRGAN
-requires stable-diffusion-native v0.5.0-2 or later on macOS arm64 CPU or
-Metal, or Windows x64 or Linux x64 CPU or Vulkan. Call `ImageUpscalerEngine.checkRuntime` before
-resolving model files. `ComputeDevice.auto` uses CPU on Windows
-and Linux x64. Pass `ComputeDevice.gpu` for Vulkan.
-PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
-v0.5.0-5 or later, including for runtime overrides.
+Bundle the opt-in `stable_diffusion` runtime in the app's pubspec. ESRGAN and
+PixelShuffle MoSR run on macOS arm64 CPU or Metal and on Windows and Linux
+x64 CPU or Vulkan. Call `ImageUpscalerEngine.checkRuntime` before resolving
+model files. `ComputeDevice.auto` uses CPU on Windows and Linux x64. Pass
+`ComputeDevice.gpu` for Vulkan.
+ESRGAN requires stable-diffusion-native v0.5.0-2 or later. PixelShuffle MoSR
+requires v0.5.0-5 or later, including for runtime overrides.
 The runtime probe cannot detect an older override that reports the same
 source commit and upscaler exports.
 Use a caller-supplied single weight file with `ModelSource.format` unset.

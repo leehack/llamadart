@@ -1944,9 +1944,9 @@ pinned reference. See [the fixture, gates and provenance](image_editing.md).
 
 ### Image upscaling
 
-The `image-upscaling` row checks ESRGAN on macOS arm64 CPU and Metal, and
-Windows x64 and Linux x64 CPU and Vulkan. Set `LLAMADART_UPSCALE_FAMILY=mosr`
-to qualify a 4× PixelShuffle MoSR checkpoint on macOS arm64 CPU and Metal.
+The `image-upscaling` row checks ESRGAN and PixelShuffle MoSR on macOS arm64
+CPU and Metal and on Windows and Linux x64 CPU and Vulkan. Set
+`LLAMADART_UPSCALE_FAMILY=mosr` for the 4× PixelShuffle MoSR checkpoint.
 It compares tiled and untiled output with the matching `sd-cli`, checks
 progress, cancellation, reuse and reload, and calls C exit during a native
 upscale. It also checks typed refusals for swapped or corrupt weights. See
@@ -1970,12 +1970,12 @@ for required inputs and measured scope.
 ### Bounded LoRA adapters
 
 `image-lora` checks an SD 1.x full-VAE checkpoint plus LoRA on macOS arm64
-CPU or Metal and Linux x64 CPU or Vulkan. It covers effect and scale, reset,
-two adapters, refusal by adapter id, cancellation, reuse and reload. Set
+CPU or Metal and Linux or Windows x64 CPU or Vulkan. It covers effect and
+scale, reset, two adapters, refusal by adapter id, cancellation, reuse and reload. Set
 `LLAMADART_LORA_DEVICE=cpu` or `gpu`, and pass `LLAMADART_LORA_CLI` for five RGB
-comparisons. The Vulkan row also calls C `exit()` while an adapter request
-samples. For a runtime pin that changes LoRA retention, also sample process
-footprint after distinct scales, a repeated scale and a request without
+comparisons. The Linux Vulkan and both Windows rows call C `exit()` while an
+adapter request samples. For a runtime pin that changes LoRA retention, also
+sample process footprint after distinct scales, a repeated scale and a request without
 adapters. See [the recipe and measurements](image_lora.md).
 
 ### Bounded hires fix

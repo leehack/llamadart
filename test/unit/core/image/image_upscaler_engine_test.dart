@@ -377,11 +377,20 @@ void main() {
     },
   );
 
-  for (final (device, backend) in [
-    (ComputeDevice.cpu, 'cpu'),
-    (ComputeDevice.gpu, 'MTL0'),
+  for (final (target, devices, device, backend, tileLimit) in [
+    ('macos-arm64', ['CPU', 'MTL0'], ComputeDevice.cpu, 'cpu', 128),
+    ('macos-arm64', ['CPU', 'MTL0'], ComputeDevice.gpu, 'MTL0', 128),
+    ('linux-x64', ['CPU', 'Vulkan0'], ComputeDevice.cpu, 'cpu', 96),
+    ('linux-x64', ['CPU', 'Vulkan0'], ComputeDevice.gpu, 'Vulkan0', 96),
+    ('linux-x64', ['CPU', 'Vulkan0'], ComputeDevice.auto, 'cpu', 96),
+    ('windows-x64', ['CPU', 'Vulkan1'], ComputeDevice.cpu, 'cpu', 80),
+    ('windows-x64', ['CPU', 'Vulkan1'], ComputeDevice.gpu, 'Vulkan1', 80),
+    ('windows-x64', ['CPU', 'Vulkan1'], ComputeDevice.auto, 'cpu', 80),
   ]) {
-    test('macOS arm64 runs PixelShuffle MoSR on $backend', () async {
+    test('$target runs PixelShuffle MoSR with ${device.name}', () async {
+      driver
+        ..target = target
+        ..devices = devices;
       driver.session.info = (architecture: 'mosr', scale: 4);
       final engine = await ImageUpscalerEngine.load(
         model,
@@ -392,6 +401,8 @@ void main() {
       expect(caps.architecture, 'mosr');
       expect(caps.scale, 4);
       expect(caps.backendName, backend);
+      expect(caps.maxTileSize, tileLimit);
+      expect(driver.startedTileSize, tileLimit);
       final task = engine.startUpscale(_request(4, 4));
       driver.session.complete();
       expect((await task.result).scale, 4);
@@ -399,22 +410,37 @@ void main() {
   }
 
   for (final target in ['linux-x64', 'windows-x64']) {
-    for (final device in [ComputeDevice.cpu, ComputeDevice.gpu]) {
-      test('$target refuses MoSR on ${device.name} at load', () async {
-        driver
-          ..target = target
-          ..devices = ['CPU', 'Vulkan0'];
-        driver.session.info = (architecture: 'mosr', scale: 4);
+    test('$target refuses MoSR on an unreported Vulkan device', () async {
+      driver
+        ..target = target
+        ..devices = ['CPU', 'CUDA0'];
+      driver.session.info = (architecture: 'mosr', scale: 4);
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: const ImageUpscalerParams(device: ComputeDevice.gpu),
+        ),
+        throwsA(
+          unsupported.having((e) => e.message, 'message', contains('Vulkan')),
+        ),
+      );
+      expect(driver.starts, 0);
+    });
+
+    for (final family in ['mosr-gps', 'mosr-dys']) {
+      test('$target refuses $family at load', () async {
+        driver.target = target;
+        driver.session.info = (architecture: family, scale: 4);
         await expectLater(
           ImageUpscalerEngine.load(
             model,
-            params: ImageUpscalerParams(device: device),
+            params: const ImageUpscalerParams(device: ComputeDevice.cpu),
           ),
           throwsA(
             unsupported.having(
               (e) => e.message,
               'message',
-              allOf(contains('MoSR'), contains(target)),
+              allOf(contains(family), contains(target)),
             ),
           ),
         );

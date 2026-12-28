@@ -37,7 +37,8 @@ void main() {
             'message',
             allOf(
               contains('Web'),
-              contains('PixelShuffle MoSR requires macOS arm64 CPU or Metal.'),
+              contains('PixelShuffle MoSR'),
+              contains('macOS arm64, Windows x64 or Linux x64'),
             ),
           ),
         ),

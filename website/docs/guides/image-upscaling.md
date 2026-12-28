@@ -4,11 +4,11 @@ description: Upscale RGB images with ESRGAN or PixelShuffle MoSR using the opt-i
 ---
 
 `ImageUpscalerEngine` upscales an existing RGB image with caller-supplied
-weights. ESRGAN is in Preview on macOS arm64 CPU and Metal, and on Windows
-x64 and Linux x64 CPU and Vulkan. ESRGAN requires all five upscaler exports
-from stable-diffusion-native v0.5.0-2 or later.
-PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
-v0.5.0-5 or later, including when you override the bundled library.
+weights. ESRGAN and PixelShuffle MoSR are in Preview on macOS arm64 CPU and
+Metal and on Windows and Linux x64 CPU and Vulkan. ESRGAN requires all five
+upscaler exports from stable-diffusion-native v0.5.0-2 or later. PixelShuffle
+MoSR requires v0.5.0-5 or later, including when you override the bundled library.
+The Linux and Windows MoSR qualification uses the bundled v0.5.0-6 runtime.
 The runtime probe cannot detect an older override that reports the same
 source commit and upscaler exports.
 
@@ -97,6 +97,6 @@ the same runtime. Dispose and reload any session that reports such a
 failure.
 
 Browser and mobile runtimes, Linux arm64, macOS x64, NPUs and direct
-convolution throw `LlamaUnsupportedException`. Loading PixelShuffle MoSR
-outside macOS arm64 also throws this error. MoSR gps and dys weights
-produce a `LlamaModelException` at load.
+convolution throw `LlamaUnsupportedException`. MoSR gps and dys weights
+produce a `LlamaModelException` at load. The Linux and Windows Vulkan
+qualification used NVIDIA L4. AMD and Intel GPUs are untested for MoSR.
