@@ -193,6 +193,7 @@ final class ModelStore implements ModelDownloadManager {
         if (projector != null)
           await _ensureFile(projector, projectorOptions, onProgress),
       ];
+      await _checkStillStored(files);
     } catch (error, stackTrace) {
       var settling = false;
       try {
@@ -216,6 +217,18 @@ final class ModelStore implements ModelDownloadManager {
       projector: files.length > 1 ? files[1] : null,
       references: await _readReferences(id),
     );
+  }
+
+  /// A release during the call keeps the reference for it, but may have
+  /// deleted a file the call had already downloaded.
+  Future<void> _checkStillStored(List<ModelCacheEntry> files) async {
+    for (final file in files) {
+      if (!await File(file.filePath).exists()) {
+        throw LlamaStateException(
+          'The model was released while ensure was still running.',
+        );
+      }
+    }
   }
 
   Future<ModelCacheEntry> _ensureFile(
@@ -330,6 +343,8 @@ final class ModelStore implements ModelDownloadManager {
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
   ) async {
+    final releaseKey = '$_transferOwner\n${source.cacheKey}';
+    final releases = _releases[releaseKey] ?? 0;
     for (var attempt = 0; ; attempt++) {
       final cached = await _withFileLock(source, options, () async {
         final effective = await _effectiveOptions(source, options);
@@ -341,14 +356,19 @@ final class ModelStore implements ModelDownloadManager {
         return cached;
       }
       _throwIfCancelled(options);
-      final job = await TransferJob.join(
+      final claim = await TransferJob.join(
         executor,
         _request(source, options),
         _transferOwner,
       );
       try {
-        final status = await job.wait(options.cancelToken, onProgress);
-        final imported = await _importTransfer(job, source, status, options);
+        final status = await claim.wait(options.cancelToken, onProgress);
+        final imported = await _importTransfer(
+          claim.job,
+          source,
+          status,
+          options,
+        );
         if (imported != null) {
           return imported;
         }
@@ -360,16 +380,16 @@ final class ModelStore implements ModelDownloadManager {
             '"${source.fileName}" disappeared.',
           );
         }
-        if (!await _appReferences(source.cacheKey)) {
+        if ((_releases[releaseKey] ?? 0) != releases) {
           throw TransferJob.cancelledError(source.fileName);
         }
       } catch (_) {
-        if ((options.cancelToken?.isCancelled ?? false) && job.waiters == 1) {
-          await job.abort();
+        if ((options.cancelToken?.isCancelled ?? false) && claim.isLast) {
+          await claim.job.abort();
         }
         rethrow;
       } finally {
-        job.leave(_transferOwner);
+        claim.leave();
       }
     }
   }
@@ -480,8 +500,8 @@ final class ModelStore implements ModelDownloadManager {
   }
 
   /// Reads only this app's references, so that another app's unreadable one
-  /// does not fail a release.
-  Future<bool> _appReferences(String cacheKey) => _lock.run(() async {
+  /// does not fail a release. Call it under the store lock.
+  Future<bool> _appReferences(String cacheKey) async {
     await for (final entity in Directory(_entriesDirectory).list()) {
       final id = p.basename(entity.path);
       if ((await _entryCacheKeys(id)).contains(cacheKey) &&
@@ -490,49 +510,79 @@ final class ModelStore implements ModelDownloadManager {
       }
     }
     return false;
-  });
+  }
 
   Future<List<String>> _entryCacheKeys(String id) async {
     final file = File(p.join(_entriesDirectory, id, _entryFileName));
     return _cacheKeysOf(await _readJson(file), id) ?? const <String>[];
   }
 
-  /// Cancels the transfers of [cacheKeys] that no entry of this app still
-  /// needs, returning the first error the executor threw.
+  /// Cancels the transfers of [cacheKeys], returning the first error the
+  /// executor threw.
   Future<LlamaException?> _cancelTransfers(Set<String> cacheKeys) async {
-    final executor = _executor;
-    if (executor == null || !executor.isSupported) {
-      return null;
-    }
     LlamaException? failure;
     for (final cacheKey in cacheKeys) {
-      if (!await _appReferences(cacheKey)) {
-        final error = await TransferJob.cancel(
-          executor,
-          cacheKey,
-          _transferOwner,
-        );
-        failure ??= error;
-      }
+      final error = await TransferJob.cancel(
+        _executor!,
+        cacheKey,
+        _transferOwner,
+      );
+      failure ??= error;
     }
     return failure;
   }
 
-  /// Runs [action] under the store lock, then cancels the transfers of the
-  /// cache keys it added, even when it failed.
+  /// Runs [action], which drops references, under the store lock, even when it
+  /// fails then: keeps the reference of every entry an `ensure` of this app is
+  /// still running for, and cancels the transfers of the cache keys it added
+  /// that no entry of this app still needs.
   Future<void> _releasing(
-    Future<void> Function(Set<String> cacheKeys) action,
+    Future<void> Function(Set<String> entryIds, Set<String> cacheKeys) action,
   ) async {
+    final entryIds = <String>{};
     final cacheKeys = <String>{};
+    final unneeded = <String>{};
     LlamaException? failure;
     try {
-      await _lock.run(() => action(cacheKeys));
+      await _lock.run(() async {
+        try {
+          await action(entryIds, cacheKeys);
+        } finally {
+          final executor = _executor;
+          if (executor != null && executor.isSupported) {
+            for (final cacheKey in cacheKeys) {
+              if (!await _appReferences(cacheKey)) {
+                unneeded.add(cacheKey);
+                final releaseKey = '$_transferOwner\n$cacheKey';
+                _releases[releaseKey] = (_releases[releaseKey] ?? 0) + 1;
+              }
+            }
+          }
+          for (final id in entryIds) {
+            await _keepForPending(id);
+          }
+        }
+      });
     } finally {
-      failure = await _cancelTransfers(cacheKeys);
+      failure = await _cancelTransfers(unneeded);
     }
     if (failure != null) {
       throw failure;
     }
+  }
+
+  /// Writes the reference to [id] again while an `ensure` of it runs, for that
+  /// call to keep when it succeeds and to drop when it fails.
+  Future<void> _keepForPending(String id) async {
+    final claims = _claims[_referenceFile(id).path];
+    if (claims == null) {
+      return;
+    }
+    final (_, token) = await _writeReference(id, claims.cacheKeys);
+    claims
+      ..baseline = null
+      ..succeeded = false
+      ..tokens.add(token);
   }
 
   Future<ModelLoadOptions> _sharedFileOptions(
@@ -735,6 +785,10 @@ final class ModelStore implements ModelDownloadManager {
   /// references it any more, deletes the entry and every file of it that no
   /// other referenced entry holds.
   ///
+  /// While an [ensure] of this app is still running for the entry, the
+  /// reference stays for that call: it keeps it when it succeeds and drops it
+  /// when it fails. It fails when a file it needs was already deleted.
+  ///
   /// Throws [LlamaArgumentException] when [entryId] is not an id from
   /// [entryIdFor] or [ModelStoreEntry.id]. When a file could not be deleted,
   /// the reference and the entry are gone anyway and the file stays, intact
@@ -754,7 +808,8 @@ final class ModelStore implements ModelDownloadManager {
         invalidValue: entryId,
       );
     }
-    return _releasing((cacheKeys) async {
+    return _releasing((entryIds, cacheKeys) async {
+      entryIds.add(entryId);
       cacheKeys.addAll(await _entryCacheKeys(entryId));
       await _dropReference(entryId);
       await _collect(<String>{entryId});
@@ -822,12 +877,13 @@ final class ModelStore implements ModelDownloadManager {
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
     _rejectCacheDirectory(cacheDirectory);
-    return _releasing((cacheKeys) async {
+    return _releasing((entryIds, cacheKeys) async {
       cacheKeys.add(cacheKey);
       final holders = <String>{
         for (final record in await _readEntries())
           if (record.cacheKeys?.contains(cacheKey) ?? false) record.id,
       };
+      entryIds.addAll(holders);
       for (final id in holders) {
         await _dropReference(id);
       }
@@ -846,9 +902,10 @@ final class ModelStore implements ModelDownloadManager {
   @override
   Future<void> clear({String? cacheDirectory}) async {
     _rejectCacheDirectory(cacheDirectory);
-    return _releasing((cacheKeys) async {
+    return _releasing((entryIds, cacheKeys) async {
       final records = await _readEntries();
       for (final record in records) {
+        entryIds.add(record.id);
         cacheKeys.addAll(record.cacheKeys ?? const <String>[]);
         await _dropReference(record.id);
       }
@@ -1066,6 +1123,30 @@ final class ModelStore implements ModelDownloadManager {
   /// Records this app's reference to [id], rewriting an entry file this
   /// version cannot read, and returns the token it wrote.
   Future<String> _addReference(String id, List<String> cacheKeys) async {
+    final file = _referenceFile(id);
+    final (current, token) = await _writeReference(id, cacheKeys);
+    // Looked up only now: a call that succeeded meanwhile may have ended
+    // the record.
+    final claims = _claims[file.path] ??= _ReferenceClaims(cacheKeys);
+    if (!claims.wrote(current)) {
+      // A release, or another process of this app, changed the reference
+      // since these calls wrote it: failing calls go back to that state.
+      claims
+        ..baseline = current
+        ..succeeded = false;
+    }
+    claims
+      ..inFlight += 1
+      ..tokens.add(token);
+    return token;
+  }
+
+  /// Writes this app's reference to [id], returning the contents it replaced
+  /// and the token it wrote.
+  Future<(String?, String)> _writeReference(
+    String id,
+    List<String> cacheKeys,
+  ) async {
     final entryDirectory = p.join(_entriesDirectory, id);
     final entryFile = File(p.join(entryDirectory, _entryFileName));
     if (_cacheKeysOf(await _readJson(entryFile), id) == null) {
@@ -1092,20 +1173,7 @@ final class ModelStore implements ModelDownloadManager {
         'token': token,
       }),
     );
-    // Looked up only now: a call that succeeded meanwhile may have ended
-    // the record.
-    final claims = _claims[file.path] ??= _ReferenceClaims();
-    if (!claims.wrote(current)) {
-      // A release, or another process of this app, changed the reference
-      // since these calls wrote it: failing calls go back to that state.
-      claims
-        ..baseline = current
-        ..succeeded = false;
-    }
-    claims
-      ..inFlight += 1
-      ..tokens.add(token);
-    return token;
+    return (current, token);
   }
 
   /// Ends one `ensure` of [id] in this isolate's record, returning the record
@@ -1375,6 +1443,9 @@ final class ModelStore implements ModelDownloadManager {
 
   static final Random _random = Random.secure();
 
+  /// How often each app released a file whose transfer it then cancelled.
+  static final Map<String, int> _releases = <String, int>{};
+
   static final Map<String, _ReferenceClaims> _claims =
       <String, _ReferenceClaims>{};
 
@@ -1394,6 +1465,10 @@ final class _PartialInventory {
 
 /// This isolate's `ensure` calls in flight for one reference file.
 final class _ReferenceClaims {
+  _ReferenceClaims(this.cacheKeys);
+
+  final List<String> cacheKeys;
+
   /// The reference file before the first of these calls or, when it changed
   /// since their last write, before the next one; null when there was none.
   String? baseline;

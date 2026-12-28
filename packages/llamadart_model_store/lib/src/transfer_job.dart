@@ -28,9 +28,9 @@ final class TransferJob {
   /// The stores with a call using each id.
   static final Map<String, List<String>> _owners = <String, List<String>>{};
 
-  /// Joins the job for [request], starting one when none is running. The
-  /// caller, a store named by [owner], must [leave] it.
-  static Future<TransferJob> join(
+  /// Claims the job for [request], starting one when none is running. The
+  /// caller, a store named by [owner], must [TransferClaim.leave] it.
+  static Future<TransferClaim> join(
     BackgroundTransferExecutor executor,
     BackgroundTransferRequest request,
     String owner,
@@ -48,16 +48,9 @@ final class TransferJob {
       job = _active[id] = TransferJob._(executor, request);
       job._running = job._run();
     }
-    job.waiters++;
+    job._claims++;
     (_owners[id] ??= <String>[]).add(owner);
-    return job;
-  }
-
-  /// Ends one [join] by [owner].
-  void leave(String owner) {
-    waiters--;
-    final owners = _owners[_id]!..remove(owner);
-    if (owners.isEmpty) _owners.remove(_id);
+    return TransferClaim._(job, owner);
   }
 
   /// Cancels and discards the transfer [id] for the store [owner], unless
@@ -153,8 +146,12 @@ final class TransferJob {
   final BackgroundTransferRequest _request;
   final int _generation;
 
-  /// The calls using this job.
-  int waiters = 0;
+  /// The claims on this job, and how many of them stopped waiting.
+  int _claims = 0;
+  int _stopped = 0;
+
+  /// Whether the transfer has not ended yet.
+  bool get isUnfinished => !_ended;
 
   /// The imports the store rejected, by the pinned SHA-256.
   final Map<String?, LlamaModelException> rejected =
@@ -185,15 +182,18 @@ final class TransferJob {
   /// Whether no newer job owns the id.
   bool get _isCurrent => _generations[_id] == _generation;
 
-  /// Waits for the completed status, until [token] is cancelled.
-  Future<BackgroundTransferStatus> wait(
+  Future<BackgroundTransferStatus> _wait(
+    TransferClaim claim,
     ModelDownloadCancelToken? token,
     ModelDownloadProgressCallback? onProgress,
   ) async {
     final stopped = Completer<BackgroundTransferStatus>();
     (Object, StackTrace)? progressFailure;
     void stop(Object error, StackTrace stackTrace) {
-      if (!stopped.isCompleted) stopped.completeError(error, stackTrace);
+      if (stopped.isCompleted) return;
+      // Counted now: callers that stop on the same event must all see it.
+      claim._stop();
+      stopped.completeError(error, stackTrace);
     }
 
     void report(BackgroundTransferStatus status) {
@@ -230,7 +230,7 @@ final class TransferJob {
       return status;
     } catch (_) {
       // No transfer is left running for nobody.
-      if (stopped.isCompleted && waiters == 1) await abort();
+      if (stopped.isCompleted && claim.isLast) await abort();
       rethrow;
     } finally {
       poll?.cancel();
@@ -428,5 +428,40 @@ final class TransferJob {
 
   void _remove() {
     if (identical(_active[_id], this)) _active.remove(_id);
+  }
+}
+
+/// One call's use of a [TransferJob].
+final class TransferClaim {
+  TransferClaim._(this.job, this._owner);
+
+  /// The claimed job.
+  final TransferJob job;
+
+  final String _owner;
+  bool _stopped = false;
+
+  /// Whether no other call still waits for the job.
+  bool get isLast => job._claims - job._stopped - (_stopped ? 0 : 1) == 0;
+
+  /// Waits for the completed status, until [token] is cancelled.
+  Future<BackgroundTransferStatus> wait(
+    ModelDownloadCancelToken? token,
+    ModelDownloadProgressCallback? onProgress,
+  ) => job._wait(this, token, onProgress);
+
+  /// Ends the claim.
+  void leave() {
+    job._claims--;
+    if (_stopped) job._stopped--;
+    final id = job._id;
+    final owners = TransferJob._owners[id]!..remove(_owner);
+    if (owners.isEmpty) TransferJob._owners.remove(id);
+  }
+
+  void _stop() {
+    if (_stopped) return;
+    _stopped = true;
+    job._stopped++;
   }
 }

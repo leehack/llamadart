@@ -99,6 +99,9 @@ when it cannot be created, written or locked.
   entry's files silently). A file the OS refuses to delete, such as one in a
   read-only directory, stays intact and reusable; the call deletes the rest
   and then throws that `FileSystemException`.
+- A `release`, `remove` or `clear` during an `ensure` of the same app leaves
+  the reference for that call, which keeps it on success. The call fails when a
+  file it needs was already deleted, or its background transfer was cancelled.
 - `prune` deletes only unreferenced files, by age then by size, and file
   metadata whose file is gone. With `maxAge`, it also deletes an unreferenced
   partial when every file in its directory is older than the limit. A byte

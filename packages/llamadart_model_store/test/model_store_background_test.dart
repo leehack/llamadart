@@ -555,7 +555,7 @@ void main() {
     final store = await open();
     final alone = store.ensure(model);
     await soon(executor.startedCount(1));
-    final both = expectLater(store.ensure(pair), completes);
+    final both = store.ensure(pair);
     await Future<void>.delayed(const Duration(milliseconds: 200));
     await soon(store.release(ModelStore.entryIdFor(pair)));
     expect(executor.cancelled, isNot(contains(id)));
@@ -563,7 +563,7 @@ void main() {
     await soon(alone);
     await soon(executor.startedCount(2));
     executor.complete(pair.projector!.cacheKey, bytes);
-    await soon(both);
+    expect((await soon(both)).references, isNotEmpty);
   });
 
   test('release reports a cancel that throws', () async {
@@ -946,7 +946,8 @@ void main() {
       await soon(store.release(ModelStore.entryIdFor(model)));
       expect(executor.cancelled, isEmpty);
       executor.complete(id, bytes);
-      await soon(mine);
+      final entry = await soon(mine);
+      expect(entry.references.map((r) => r.appId), contains('app.a'));
       // The first import moved the file, so a second directory transfers it.
       if (name == 'another directory') {
         await soon(executor.startedCount(2));
@@ -992,6 +993,139 @@ void main() {
     await soon(kept);
     expect(executor.cancelled, isEmpty);
   });
+
+  test('two throwing onProgress calls leave no transfer behind', () async {
+    final store = await open();
+    final calls = [
+      for (var i = 0; i < 2; i++)
+        expectLater(
+          store.ensure(model, onProgress: (_) => throw const FormatException()),
+          throwsFormatException,
+        ),
+    ];
+    await soon(executor.startedCount(1));
+    await pause();
+    reportRunning();
+    await soon(Future.wait(calls));
+    expect(executor.cancelled, [id]);
+    expect(executor.transfers, isEmpty);
+  });
+
+  test('a later cleanup waits for the one still running', () async {
+    final store = await open();
+    final first = store.ensure(model);
+    await soon(executor.startedCount(1));
+    executor.complete(id, bytes);
+    final entry = await soon(first);
+    final gate = Completer<void>();
+    executor.cancelGate = gate.future;
+    final released = store.release(entry.id);
+    await pause();
+    executor.cancelGate = null;
+    final removed = store.remove(id);
+    await pause();
+    final next = store.ensure(model);
+    await pause();
+    expect(executor.started, hasLength(1));
+    gate.complete();
+    await soon(released);
+    await soon(removed);
+    await soon(executor.startedCount(2));
+    executor.complete(id, bytes);
+    await soon(next);
+  });
+
+  test('an older job does not discard the transfer of a newer one', () async {
+    final store = await open();
+    final mine = store.ensure(model);
+    await soon(executor.startedCount(1));
+    final unlock = await holdImport(store);
+    executor.complete(id, bytes);
+    executor.transfers.remove(id);
+    final other = (await open(
+      directory: p.join(staging.path, 'other-store'),
+    )).ensure(model);
+    await soon(executor.startedCount(2));
+    executor.discarded.clear();
+    await unlock();
+    await soon(mine);
+    expect(executor.discarded, isEmpty);
+    executor.complete(id, bytes);
+    await soon(other);
+  });
+
+  test('fails when a leftover transfer cannot be discarded', () async {
+    executor.transfers[id] = BackgroundTransferStatus(
+      id: id,
+      state: BackgroundTransferState.failed,
+    );
+    executor.discardError = StateError('channel');
+    await expectLater(
+      soon((await open()).ensure(model)),
+      throwsModel('StateError'),
+    );
+    expect(executor.started, isEmpty);
+  });
+
+  test('a rejected digest does not reject another caller', () async {
+    final store = await open();
+    final (wrong, wrongJoined) = joining(
+      store,
+      options: ModelLoadOptions(sha256: '${sha256.convert(wrongBytes)}'),
+    );
+    final rejected = expectLater(wrong, throwsModel('Checksum'));
+    final (right, rightJoined) = joining(
+      store,
+      options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+    );
+    await soon(executor.startedCount(1));
+    reportRunning();
+    await soon(Future.wait([wrongJoined, rightJoined]));
+    executor.complete(id, bytes);
+    await soon(rejected);
+    await soon(executor.startedCount(2));
+    executor.complete(id, bytes);
+    await soon(right);
+  });
+
+  for (final releasedFirstFile in <bool>[false, true]) {
+    test('a foreground ensure released while downloading '
+        '${releasedFirstFile ? 'fails when a file is gone' : 'keeps its '
+                  'reference'}', () async {
+      final server = await ModelServer.start({
+        '/model.gguf': bytes,
+        '/mmproj.gguf': wrongBytes,
+      });
+      addTearDown(server.close);
+      final gate = Completer<void>();
+      final held = releasedFirstFile ? '/mmproj.gguf' : '/model.gguf';
+      server.gates[held] = gate.future;
+      final store = await ModelStore.open(directory: root.path, appId: 'app.a');
+      final served = LlamaModel(
+        ModelSource.url(server.url('/model.gguf')),
+        projector: releasedFirstFile
+            ? ModelSource.url(server.url('/mmproj.gguf'))
+            : null,
+      );
+      final call = store.ensure(served);
+      final outcome = releasedFirstFile
+          ? expectLater(call, throwsState())
+          : expectLater(call, completes);
+      while (server.requests[held] == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      // Throws once the download has a partial file to keep.
+      await store
+          .release(ModelStore.entryIdFor(served))
+          .onError<ModelCacheEntryInUseException>((_, _) {});
+      gate.complete();
+      await soon(outcome);
+      final entries = await store.entries();
+      expect([
+        for (final entry in entries) ...entry.references.map((r) => r.appId),
+      ], releasedFirstFile ? isEmpty : ['app.a']);
+    });
+  }
 
   test('two calls with one wrong digest download once', () async {
     final store = await open();

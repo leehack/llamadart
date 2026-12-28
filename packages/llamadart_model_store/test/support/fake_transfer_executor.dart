@@ -23,6 +23,7 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   Object? startError;
   Object? statusesError;
   Object? cancelError;
+  Object? discardError;
   Future<void>? startGate;
   Future<void>? cancelGate;
   Future<void>? discardGate;
@@ -85,6 +86,7 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   Future<void> discard(String id) async {
     discarded.add(id);
     await discardGate;
+    if (discardError case final error?) throw error;
     final path = transfers.remove(id)?.filePath;
     if (path != null && File(path).existsSync()) {
       File(path).deleteSync();
