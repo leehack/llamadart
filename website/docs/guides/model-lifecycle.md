@@ -206,11 +206,15 @@ BLAS driver workers before exit too.
 
 For Linux llama.cpp GPU work, llamadart-native `v1.2.0-4` or later waits up
 to 5.25 seconds by default for guarded work before driver teardown. The
-published bundle passed the raw Vulkan exit check on an NVIDIA L4 with
-driver 580. CUDA development builds exited cleanly before and after the
-fix. CUDA, AMD, Intel, arm64 GPUs and musl were outside the published bundle
-check. Driver discovery, unguarded calls and work past the deadline can
-still crash. Dispose engines and await worker shutdown before C `exit()`.
+published `v1.2.0-5` bundle passed the raw Vulkan exit checks on an NVIDIA L4
+with driver 580 ([numbers](https://github.com/leehack/llamadart/pull/3456)).
+CUDA development builds exited cleanly before and after the fix. CUDA, AMD,
+Intel, arm64 GPUs and musl were outside the published bundle check. Driver
+discovery, unguarded calls and work past the deadline can still crash. The fix
+covers the NVIDIA driver crash only: the Dart VM can still abort on a raw C
+`exit()` with a running isolate
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
+Dispose engines and await worker shutdown before C `exit()`.
 [Native exit fix](https://github.com/leehack/llamadart-native/pull/377).
 
 For Linux Vulkan image work, stable-diffusion-native v0.5.0-5 or later requests

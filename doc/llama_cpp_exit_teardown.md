@@ -4,9 +4,11 @@ ggml-metal aborts in its static destructor
 (`GGML_ASSERT([rsets->data count] == 0)`) when a process exits while a Metal
 buffer is still allocated. `libllamadart` (`llamadart-native` `v0.5.0-1` and
 later) keeps a registry of live objects and, on Apple platforms, frees what is
-left of it during C `exit`, before that destructor. On other platforms nothing
-runs at exit. The native contract is `src/llama_dart_wrapper.h` in
-`llamadart-native`.
+left of it during C `exit`, before that destructor. On Linux (not Android) with
+a GPU, `v1.2.0-4` and later instead wait for guarded calls before driver
+teardown and free nothing (see [Linux GPU exit wait](#linux-gpu-exit-wait)).
+Otherwise nothing runs at exit. The native contract is
+`src/llama_dart_wrapper.h` in `llamadart-native`.
 
 ## Dart side
 
@@ -394,12 +396,23 @@ device list can still use driver-owned memory with zero offloaded layers.
 
 On an NVIDIA L4 with driver 580.196.07, all eight pre-fix Vulkan GPU exits
 crashed. The owner's fixed-build matrix recorded 40 of 40 clean native exits
-and 14 of 14 clean Dart exits. The published `v1.2.0-4` bundle passed all ten
-L4 checks, including five Vulkan C exits and CPU, disposal and Dart exit
-controls. CUDA exited cleanly before and after the fix on development
-builds. Published-bundle qualification covers the Vulkan fix. CUDA, AMD,
-Intel, arm64 GPUs and musl were outside that release check.
+and 14 of 14 clean Dart exits. CUDA exited cleanly before and after the fix
+on development builds.
 [Owner fix](https://github.com/leehack/llamadart-native/pull/377).
+
+The published `v1.2.0-5` bundle passed all ten release checks on the same GPU
+and driver: five Vulkan C exits, three CPU C exits, one disposal before C exit
+and one Dart exit. `v1.2.0-3` aborted in both control runs. The
+`native-exit-teardown` row then recorded 25 of 25 clean exits, including 5 of 5
+for `quit-linux-gpu-generating`. CUDA, AMD, Intel, arm64 GPUs and musl were
+outside these checks. The numbers are in the body of
+[PR #3456](https://github.com/leehack/llamadart/pull/3456).
+
+The wait fixes the GPU driver crash, not the Dart VM. A raw C `exit()` with a
+running isolate can still abort: the same probe, started directly while
+`nvidia-smi` polled heavily, aborted 3 of 3 times inside the VM while it was
+compiling (`handles_impl.h: 39: error: unreachable code`), not in the driver
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
 
 Dispose engines and join their workers before exit. The wait cannot protect
 work during driver discovery, calls outside the native guard, work that
