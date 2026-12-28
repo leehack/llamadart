@@ -200,9 +200,11 @@ Before a native host calls C `exit()`, await all engine disposals, stop and
 join other native workers, then shut down its Dart isolates or Flutter engine
 and await native finalizers. llama.cpp and image-worker disposal await actual
 worker exit, including concurrent disposal calls. An isolate kill request
-cannot interrupt synchronous native work. Direct C exit with live Dart
-isolates can abort the VM even without a loaded model. Stop Linux GPU and
-BLAS driver workers before exit too.
+cannot interrupt synchronous native work. A raw C `exit()` while Dart isolates
+are live is outside the supported contract on every platform, because the Dart
+VM itself can abort ([#977](https://github.com/leehack/llamadart/issues/977)).
+Dispose the engines or stop the isolates first. Stop Linux GPU and BLAS driver
+workers before exit too.
 
 For Linux llama.cpp GPU work, llamadart-native `v1.2.0-4` or later waits up
 to 5.25 seconds by default for guarded work before driver teardown. The

@@ -1135,6 +1135,13 @@ when running against an override. With older releases, use `quit-generating`
 directly as a diagnostic. The subprocess checks exercise native exit behavior
 outside a Flutter engine.
 
+`quit-linux-gpu-generating` can also fail through a Dart VM abort, which is
+outside the supported contract
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)):
+exit code 134 with `runtime/vm/handles_impl.h: 39: error: unreachable code`
+after `EXIT_PROBE_REACHED` and no ggml assert. A ggml assert or a crash inside
+the GPU driver is a teardown fault.
+
 On macOS, `EXIT_TEARDOWN_TTS_MODEL`, `EXIT_TEARDOWN_TTS_MMPROJ` and
 `EXIT_TEARDOWN_TTS_ADAPTER` (`qwen3-tts`, `lfm3-audio`, `soprano`,
 `chatterbox` or `pocket-tts`) add
