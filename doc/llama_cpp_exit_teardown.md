@@ -186,9 +186,9 @@ last guarded call ends, then frees the tracked objects. It knows nothing about
 other native calls:
 
 - An unguarded call on a tracked object (metadata reads, sampler
-  construction without a native wrapper, and on a runtime older than
-  `v0.6.0-1` also tokenize, detokenize, sampler accept, memory clear and
-  media decode) that is in flight when teardown runs is not protected,
+  construction without a native wrapper, `llama_set_abort_callback`, and on a
+  runtime older than `v0.6.0-1` also tokenize, detokenize, sampler accept,
+  memory clear and media decode) that is in flight when teardown runs is not protected,
   however short it is. Teardown frees the object under it.
 - A guarded call that outlasts the wait (an image or audio
   evaluation, a long batch) makes teardown free nothing, and ggml-metal

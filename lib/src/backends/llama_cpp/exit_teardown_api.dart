@@ -552,6 +552,28 @@ final class LlamaCppObjectCalls {
     llama_set_embeddings(context, enabled);
   }
 
+  /// Sets the prompt abort hook on a usable context.
+  void setPromptAbortCallback(
+    Pointer<llama_context> context,
+    ggml_abort_callback callback,
+    Pointer<Int8> flag,
+  ) {
+    try {
+      failures.ensureUsable(context, 'This text-to-speech context');
+    } on LlamaStateException {
+      if (callback == nullptr) return;
+      rethrow;
+    }
+    _setAbortCallback(context, callback, flag.cast());
+  }
+
+  final void Function(
+    Pointer<llama_context>,
+    ggml_abort_callback,
+    Pointer<Void>,
+  )
+  _setAbortCallback;
+
   /// Copies exactly n_cls_out values; an embedding width must never be used.
   List<double> rerankingOutput(
     Pointer<llama_context> context,
@@ -1487,7 +1509,11 @@ final class LlamaCppObjectCalls {
     bool Function(Pointer<llama_context>)? contextCanShift,
     bool? infillSamplerAvailable,
     LlamaCppFimTokens? Function(Pointer<llama_model>)? fimTokens,
-  }) : _mixedBatchResolver = mixedBatchResolver,
+    void Function(Pointer<llama_context>, ggml_abort_callback, Pointer<Void>)
+        setAbortCallback =
+        llama_set_abort_callback,
+  }) : _setAbortCallback = setAbortCallback,
+       _mixedBatchResolver = mixedBatchResolver,
        _modelFdResolver = modelFdResolver,
        _contextThreadpoolResolver = contextThreadpoolResolver,
        _imageTokenBudgetResolver = imageTokenBudgetResolver,
@@ -1521,6 +1547,9 @@ final class LlamaCppObjectCalls {
     int Function(Pointer<llama_model>)? modelInputWidth,
     int Function(Pointer<llama_context>)? contextSequenceCapacity,
     bool Function(Pointer<llama_context>)? contextCanShift,
+    void Function(Pointer<llama_context>, ggml_abort_callback, Pointer<Void>)
+        setAbortCallback =
+        llama_set_abort_callback,
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
     final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
@@ -1537,6 +1566,7 @@ final class LlamaCppObjectCalls {
       modelInputWidth: modelInputWidth,
       contextSequenceCapacity: contextSequenceCapacity,
       contextCanShift: contextCanShift,
+      setAbortCallback: setAbortCallback,
       loadModel: (path, params) {
         final model = exit.modelLoadFromFile(path, params);
         if (model == nullptr) {

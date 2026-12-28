@@ -470,8 +470,11 @@ class TextToSpeechTask {
   /// Whether cancellation has been requested.
   bool get isCancellationRequested => _cancelled;
 
-  /// Requests cooperative cancellation of this task. Calling this more than
-  /// once is safe.
+  /// Requests cooperative cancellation. Calling this more than once is safe.
+  ///
+  /// Native llama.cpp CPU prompt decoding can stop between compute nodes.
+  /// Qwen3-TTS waveform decoding checks at scheduler chunk boundaries, so
+  /// cancellation can wait for a large matrix multiplication to finish.
   void cancel() {
     if (_cancelled || _doneCompleter.isCompleted) {
       return;

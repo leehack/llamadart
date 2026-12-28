@@ -13850,11 +13850,9 @@ class LlamaCppService {
   /// Synthesizes complete float32 PCM with the stable native TTS wrapper.
   ///
   /// [cancelFlagAddress] is the address of a one-byte flag that another
-  /// isolate sets to nonzero to cancel. It is read before the native task is
-  /// created and, when the runtime exports `llama_dart_tts_set_cancel_flag`,
-  /// attached to the task after startup so native code reads it while a step
-  /// runs. It must stay allocated until this future completes; it is last read
-  /// before then.
+  /// isolate sets to nonzero to cancel. It must stay allocated until this
+  /// future completes, when both the task and the context have finished
+  /// using it.
   Future<BackendTextToSpeechResult> synthesizeTextToSpeech(
     int contextHandle,
     int mmContextHandle,
@@ -13986,6 +13984,7 @@ class LlamaCppService {
     var framesGenerated = 0;
     var truncated = false;
     var streamedSamples = 0;
+    var abortInstalled = false;
 
     llama_set_embeddings(context.pointer, true);
     try {
@@ -14048,6 +14047,29 @@ class LlamaCppService {
       requestPointer.ref.temperature = request.temperature;
       requestPointer.ref.seed = request.seed;
 
+      final setCancelFlag = api.setCancelFlag;
+      var attachAfterStart = false;
+      if (setCancelFlag != null) {
+        final status = llama_dart_tts_status.fromValue(
+          setCancelFlag(task, cancelFlag),
+        );
+        // Older wrappers only accept a flag once the task is running.
+        attachAfterStart =
+            status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_INVALID_STATE;
+        if (!attachAfterStart) {
+          _throwForTtsStatus(
+            status,
+            operation: 'Text-to-speech cancel flag attachment',
+            api: api,
+            task: task,
+          );
+        }
+      }
+      if (cancelFlag.value != 0) {
+        throw LlamaTextToSpeechException(
+          'Text-to-speech synthesis was cancelled.',
+        );
+      }
       _throwForTtsStatus(
         llama_dart_tts_status.fromValue(
           startStreaming != null
@@ -14066,18 +14088,29 @@ class LlamaCppService {
             : 'llama_dart_tts_start_with_voice',
         context: context.pointer,
       );
-      api.setCancelFlag?.call(task, cancelFlag);
+      if (attachAfterStart) {
+        _throwForTtsStatus(
+          llama_dart_tts_status.fromValue(setCancelFlag!(task, cancelFlag)),
+          operation: 'Text-to-speech cancel flag attachment',
+          api: api,
+          task: task,
+        );
+      }
+      if (api.abortCallback != nullptr) {
+        _calls.setPromptAbortCallback(
+          context.pointer,
+          api.abortCallback,
+          cancelFlag,
+        );
+        abortInstalled = true;
+      }
 
+      var inPrompt = true;
       while (true) {
         progress.ref.struct_size = sizeOf<llama_dart_tts_progress>();
         final status = llama_dart_tts_status.fromValue(
           api.step(task, progress),
         );
-        if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_CANCELLED) {
-          throw LlamaTextToSpeechException(
-            'Text-to-speech synthesis was cancelled.',
-          );
-        }
         _throwForTtsStatus(
           status,
           operation: 'Text-to-speech generation',
@@ -14085,10 +14118,18 @@ class LlamaCppService {
           task: task,
           barrierCall: 'llama_dart_tts_step',
           context: context.pointer,
+          promptCancelFlag: abortInstalled && inPrompt ? cancelFlag : null,
         );
         framesGenerated = progress.ref.frames_generated;
         truncated = progress.ref.truncated;
         final state = llama_dart_tts_state.fromValue(progress.ref.state);
+        inPrompt =
+            state ==
+            llama_dart_tts_state.LLAMA_DART_TTS_STATE_PROCESSING_PROMPT;
+        if (abortInstalled && !inPrompt) {
+          _calls.setPromptAbortCallback(context.pointer, nullptr, nullptr);
+          abortInstalled = false;
+        }
         if (state == llama_dart_tts_state.LLAMA_DART_TTS_STATE_COMPLETED) {
           if (startStreaming != null) {
             final tail = _readTtsPcmSince(api, task, streamedSamples);
@@ -14191,6 +14232,12 @@ class LlamaCppService {
         malloc.free(outputInfo);
       }
     } finally {
+      if (abortInstalled) {
+        // On prompt failure, preserve the original error while detaching.
+        try {
+          _calls.setPromptAbortCallback(context.pointer, nullptr, nullptr);
+        } catch (_) {}
+      }
       if (task != nullptr) {
         try {
           api.reset(task);
@@ -14236,6 +14283,7 @@ class LlamaCppService {
     Pointer<llama_dart_tts>? task,
     String? barrierCall,
     Pointer<llama_context>? context,
+    Pointer<Int8>? promptCancelFlag,
   }) {
     if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_OK) {
       return;
@@ -14247,6 +14295,10 @@ class LlamaCppService {
         LlamaTextToSpeechException.new,
         freeOnly: [?context],
       );
+      // Older wrappers report aborted prompt decoding as an upstream error.
+      if (promptCancelFlag != null && promptCancelFlag.value != 0) {
+        status = llama_dart_tts_status.LLAMA_DART_TTS_STATUS_CANCELLED;
+      }
     }
     final details = api != null && task != null && task != nullptr
         ? _ttsLastError(api, task)

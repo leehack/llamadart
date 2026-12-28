@@ -109,6 +109,21 @@ void main() {
     expect(mirror.getField(#listsVoices).reflectee, isFalse);
     expect(mirror.getField(#evalCallback).reflectee, nullptr);
     expect(mirror.getField(#setCancelFlag).reflectee, isNull);
+    expect(mirror.getField(#abortCallback).reflectee, nullptr);
+  });
+
+  test('binds the optional prompt abort callback from the TTS asset', () {
+    final requested = <String>[];
+    final api = _load((name) {
+      requested.add(name);
+      return version.nativeFunction;
+    });
+    expect(requested, contains('llama_dart_cancel_flag_abort_callback'));
+    expect(
+      reflect(api).getField(#abortCallback).reflectee,
+      version.nativeFunction
+          .cast<NativeFunction<llama.ggml_abort_callbackFunction>>(),
+    );
   });
 
   test('the context-aware probe export is optional', () {
@@ -206,6 +221,8 @@ void main() {
   group('real bundled native asset without filesystem fallbacks', () {
     late Directory temp;
     late String kernel;
+    late String primaryAsset;
+    late String wrapperAsset;
 
     setUpAll(() async {
       temp = Directory.systemTemp.createTempSync('tts-asset-discovery-');
@@ -213,14 +230,24 @@ void main() {
       final assets = _nativeAssets();
       final mapping =
           (assets['native-assets'] as Map)[Abi.current().toString()] as Map;
-      // Exercise the Windows wrapper binding on every host with the same real
-      // published binary, without claiming Windows execution qualification.
       final selected =
           mapping[Platform.isWindows
-              ? 'package:llamadart/llamadart_wrapper'
-              : 'package:llamadart/llamadart'];
+                  ? 'package:llamadart/llamadart_wrapper'
+                  : 'package:llamadart/llamadart']
+              as List;
+      expect(selected.first, 'absolute');
+      primaryAsset = selected[1] as String;
+      // A second load of the same file would alias both asset addresses.
+      wrapperAsset = path.join(
+        temp.path,
+        'wrapper-${path.basename(primaryAsset)}',
+      );
+      File(primaryAsset).copySync(wrapperAsset);
       mapping['package:llamadart/llamadart'] = selected;
-      mapping['package:llamadart/llamadart_wrapper'] = selected;
+      mapping['package:llamadart/llamadart_wrapper'] = [
+        'absolute',
+        wrapperAsset,
+      ];
       final nativeAssets = File(path.join(temp.path, 'assets.json'))
         ..writeAsStringSync(jsonEncode(assets));
       kernel = path.join(temp.path, 'checks.dill');
@@ -251,19 +278,24 @@ void main() {
       test(
         '$mode resolves the complete real ABI from its code asset',
         () async {
-          final selected =
-              ((_nativeAssets()['native-assets'] as Map)[Abi.current()
-                          .toString()]
-                      as Map)[Platform.isWindows
-                      ? 'package:llamadart/llamadart_wrapper'
-                      : 'package:llamadart/llamadart']
-                  as List;
-          final assetPath = selected[1] as String;
-          final result = await Process.run(Platform.resolvedExecutable, [
-            kernel,
-            mode,
-            assetPath,
-          ], workingDirectory: temp.path);
+          final selected = mode == 'primary' ? primaryAsset : wrapperAsset;
+          final bundle = path.dirname(primaryAsset);
+          final result = await Process.run(
+            Platform.resolvedExecutable,
+            [kernel, mode, primaryAsset, wrapperAsset],
+            workingDirectory: temp.path,
+            environment: {
+              if (Platform.isWindows)
+                'PATH': '$bundle;${Platform.environment['PATH'] ?? ''}',
+              if (Platform.isLinux)
+                'LD_LIBRARY_PATH': [
+                  bundle,
+                  if (Platform.environment['LD_LIBRARY_PATH'] case final paths?
+                      when paths.isNotEmpty)
+                    paths,
+                ].join(':'),
+            },
+          );
           expect(
             result.exitCode,
             0,
@@ -271,7 +303,7 @@ void main() {
           );
           expect(result.stdout, contains('ABI=1 required=12'));
           final bundleHasStreaming = latin1
-              .decode(File(assetPath).readAsBytesSync())
+              .decode(File(selected).readAsBytesSync())
               .contains('llama_dart_tts_start_streaming');
           expect(
             result.stdout,

@@ -474,6 +474,74 @@ void main() {
     }
   }
 
+  for (final (pack, backend, latency, budget, passes) in [
+    ('tts', 'cpu', 950.0, 1500.0, true),
+    ('tts', 'cpu', 1500.0, 1500.0, true),
+    ('tts', 'cpu', 1500.001, 1500.0, false),
+    ('tts', 'cpu', 2266.769, 1500.0, false),
+    ('tts', 'metal', 600.0, 500.0, false),
+    ('stt', 'cpu', 500.0, 500.0, true),
+    ('stt', 'cpu', 500.001, 500.0, false),
+    ('stt', 'metal', 500.0, 500.0, true),
+    ('stt', 'metal', 500.001, 500.0, false),
+    ('litert-asr', 'cpu', 500.0, 500.0, true),
+    ('litert-asr', 'cpu', 500.001, 500.0, false),
+  ]) {
+    test(
+      'verifies $pack/$backend in-flight latency $latency against $budget',
+      () async {
+        final report = _copy(switch ((pack, backend)) {
+          ('tts', 'cpu') => android,
+          ('tts', _) => tts,
+          ('stt', 'cpu') => await _report('stt', 'cpu', fixture, os: 'android'),
+          ('stt', _) => stt,
+          _ => asr,
+        });
+        cancelEdit(report, immediate: false, latency: latency);
+        _row(report, 'cancel_latency_bound')['budget_ms'] = budget;
+        report['bounds']['cancel_latency_ms']['budget'] = budget;
+        final problems = verifySpeechReport(
+          report,
+          lock: _lock(pack),
+          expectedBackend: backend,
+          fixtureBytes: fixture,
+        );
+        expect(
+          problems,
+          passes ? isEmpty : contains(contains('worst time or budget differs')),
+        );
+      },
+    );
+  }
+
+  for (final latency in [500.0, 500.001]) {
+    test('verifies tts/cpu immediate and teardown latency $latency', () {
+      final report = _copy(android);
+      cancelEdit(report, immediate: true, latency: latency);
+      for (final id in [
+        'unload_during_synthesis',
+        'dispose_during_synthesis',
+      ]) {
+        _row(report, id)['teardown_latency_ms'] = latency;
+      }
+      final problems = verify(report, pack: 'tts');
+      if (latency == 500) {
+        expect(problems, isEmpty);
+      } else {
+        expect(problems, contains(contains('worst time or budget differs')));
+        for (final id in [
+          'unload_during_synthesis',
+          'dispose_during_synthesis',
+        ]) {
+          expect(
+            problems,
+            contains(contains('TTS teardown evidence differs at $id')),
+          );
+        }
+      }
+    });
+  }
+
   for (final immediate in [true, false]) {
     rejectedFor(
       'consistent ${immediate ? 'immediate' : 'in-flight'} over-budget latency',

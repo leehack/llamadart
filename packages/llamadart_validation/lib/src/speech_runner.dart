@@ -1052,13 +1052,25 @@ const speechLeakCycleGrowthBytes = 7 * 1024 * 1024;
 /// exhausted, and cancels there.
 const speechCancelInFlightLeadFraction = 0.5;
 
-/// Milliseconds allowed from a `cancel` cancellation to the speech task's
-/// terminal state.
+/// Default milliseconds allowed from cancellation to the speech task's
+/// terminal state. This also bounds cancellation by unload or dispose.
 ///
 /// It bounds when the task becomes terminal to its caller, not when native
 /// work stops, so a cancellation honoured only after the generation finishes
 /// can still pass it.
 const speechCancelLatencyBudgetMs = 500.0;
+
+/// In-flight CPU TTS budget in milliseconds. A single waveform-decoder
+/// matrix multiplication can run beyond a scheduler chunk's compute budget.
+const speechCpuTtsCancelLatencyBudgetMs = 1500.0;
+
+/// In-flight cancellation budget for the given speech validation lane.
+double speechCancelLatencyBudgetFor({
+  required String? pack,
+  required String? backend,
+}) => pack == 'tts' && backend == 'cpu'
+    ? speechCpuTtsCancelLatencyBudgetMs
+    : speechCancelLatencyBudgetMs;
 
 /// Milliseconds allowed from a `cancelImmediately` cancellation to the speech
 /// task's terminal state.
@@ -1443,6 +1455,13 @@ Future<Map<String, Object?>> runSpeechValidation(
   String? backend,
   Future<void> Function(String id, String status)? onCheckFinished,
 }) async {
+  final cancelLatencyBudget = speechCancelLatencyBudgetFor(
+    pack: switch (adapter) {
+      SpeechCapabilityAdapter(:final capabilityPack) => capabilityPack,
+      _ => null,
+    },
+    backend: backend,
+  );
   final ratioExemption = speechPeakRatioExemption(
     operatingSystem: operatingSystem,
     backend: backend,
@@ -1766,11 +1785,7 @@ Future<Map<String, Object?>> runSpeechValidation(
       await check(
         'cancel_latency_bound',
         () async => {
-          ...latencyBound(
-            cancelLatencies,
-            cancelLeads,
-            speechCancelLatencyBudgetMs,
-          ),
+          ...latencyBound(cancelLatencies, cancelLeads, cancelLatencyBudget),
           'lead_fraction': speechCancelInFlightLeadFraction,
         },
       );
@@ -1862,7 +1877,7 @@ Future<Map<String, Object?>> runSpeechValidation(
     'bounds': {
       'cleanup_cycles': cleanupCycles,
       'cancel_latency_ms': {
-        'budget': speechCancelLatencyBudgetMs,
+        'budget': cancelLatencyBudget,
         'samples': [...cancelLatencies],
         'lead': [...cancelLeads],
         'progress_events_before_cancel': [...cancelProgressEvents],

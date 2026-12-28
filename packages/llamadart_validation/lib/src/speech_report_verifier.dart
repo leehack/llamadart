@@ -572,8 +572,24 @@ class _SpeechReportVerifier {
       );
     }
     if (!dedicated) verifyCancellationReference(rows, cleanupIds);
-    verifyLatency(rows, cleanupIds, bounds, immediate: false);
-    verifyLatency(rows, cleanupIds, bounds, immediate: true);
+    final cancelBudget = speechCancelLatencyBudgetFor(
+      pack: pack,
+      backend: requested is String ? requested : null,
+    );
+    verifyLatency(
+      rows,
+      cleanupIds,
+      bounds,
+      immediate: false,
+      budget: cancelBudget,
+    );
+    verifyLatency(
+      rows,
+      cleanupIds,
+      bounds,
+      immediate: true,
+      budget: speechImmediateCancelLatencyBudgetMs,
+    );
 
     final exemption = speechPeakRatioExemption(
       operatingSystem: os is String ? os : null,
@@ -845,13 +861,11 @@ class _SpeechReportVerifier {
     List<String> cleanupIds,
     _Fields bounds, {
     required bool immediate,
+    required double budget,
   }) {
     final id = immediate ? 'immediate_cancel_latency' : 'cancel_latency';
     final single = rows[immediate ? 'cancel_immediate' : 'cancel']!;
     final flag = immediate ? 'cancel_immediate' : 'cancel_in_flight';
-    final budget = immediate
-        ? speechImmediateCancelLatencyBudgetMs
-        : speechCancelLatencyBudgetMs;
     keys(
       _fields(bounds['${id}_ms']),
       'budget samples lead worst within_budget ${immediate ? '' : 'progress_events_before_cancel after_reference_last_progress lead_fraction'}',

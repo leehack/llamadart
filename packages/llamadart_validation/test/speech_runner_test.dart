@@ -108,6 +108,20 @@ class FakeEdgeSpeech extends FakeSpeech implements SpeechEdgeCaseAdapter {
   }
 }
 
+class _FakePackSpeech extends FakeInterruptSpeech
+    implements SpeechCapabilityAdapter {
+  _FakePackSpeech(this.capabilityPack, this.capabilityBackend);
+
+  @override
+  final String capabilityPack;
+
+  @override
+  final String capabilityBackend;
+
+  @override
+  Future<Map<String, Object?>> executeCapabilities() async => {};
+}
+
 const qwen3TtsCapabilities = BackendTextToSpeechCapabilities(
   isSupported: true,
   model: BackendTextToSpeechModel.qwen3Tts,
@@ -1301,6 +1315,54 @@ void main() {
       );
     },
   );
+  for (final (pack, backend, latency, budget, passes) in [
+    ('tts', 'cpu', 950.0, 1500.0, true),
+    ('tts', 'cpu', 1500.0, 1500.0, true),
+    ('tts', 'cpu', 1500.001, 1500.0, false),
+    ('tts', 'cpu', 2266.769, 1500.0, false),
+    ('tts', 'metal', 600.0, 500.0, false),
+    ('stt', 'cpu', 500.0, 500.0, true),
+    ('stt', 'cpu', 500.001, 500.0, false),
+    ('litert-asr', 'cpu', 500.0, 500.0, true),
+    ('litert-asr', 'cpu', 500.001, 500.0, false),
+  ]) {
+    test('$pack/$backend in-flight latency $latency against $budget', () async {
+      final result = await runSpeechValidation(
+        _FakePackSpeech(pack, backend)..cancelLatencyMs = latency,
+        backend: backend,
+        footprintBytes: stableFootprintBytes,
+      );
+      final row = checkRow(result, 'cancel_latency_bound');
+      final bounds = (result['bounds'] as Map)['cancel_latency_ms'] as Map;
+      expect(row['status'], passes ? 'PASS' : 'FAIL');
+      expect(row['budget_ms'], budget);
+      expect(bounds['budget'], budget);
+      expect(bounds['within_budget'], passes);
+    });
+  }
+
+  for (final latency in [500.0, 500.001]) {
+    test('tts/cpu immediate and teardown latency $latency', () async {
+      final result = await runSpeechValidation(
+        _FakePackSpeech('tts', 'cpu')
+          ..immediateCancelLatencyMs = latency
+          ..teardownReport = {'teardown_latency_ms': latency},
+        backend: 'cpu',
+        checkSynthesisInterrupts: true,
+        footprintBytes: stableFootprintBytes,
+      );
+      for (final id in [
+        'immediate_cancel_latency_bound',
+        'unload_during_synthesis',
+        'dispose_during_synthesis',
+      ]) {
+        final row = checkRow(result, id);
+        expect(row['budget_ms'], 500.0, reason: id);
+        expect(row['status'], latency == 500 ? 'PASS' : 'FAIL', reason: id);
+      }
+    });
+  }
+
   test('a cancellation far past the budget fails the run', () async {
     final stalled = FakeSpeech()..cancelLatencyMs = 4000;
     final result = await runSpeechValidation(
