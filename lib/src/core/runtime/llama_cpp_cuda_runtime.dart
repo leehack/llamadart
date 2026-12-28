@@ -15,6 +15,7 @@ final class LlamaCppCudaRuntimeDownload {
     required this.archive,
     required this.url,
     required this.sha256,
+    required this.sizeInBytes,
   });
 
   /// The CUDA variant.
@@ -31,6 +32,21 @@ final class LlamaCppCudaRuntimeDownload {
 
   /// SHA-256 the downloaded archive must have.
   final String sha256;
+
+  /// Size of the archive. Its extracted files take more.
+  final int sizeInBytes;
+
+  /// Publisher of the CUDA runtime files: `cudart`, `cublas` and `cublasLt`.
+  String get publisher => 'NVIDIA';
+
+  /// The NVIDIA CUDA Toolkit EULA.
+  Uri get licenseUrl => Uri.https('docs.nvidia.com', '/cuda/eula/index.html');
+
+  /// What to tell whoever decides whether to download.
+  String get licenseNotice =>
+      'The CUDA runtime files (cudart, cublas, cublasLt) are published by '
+      'NVIDIA under the CUDA Toolkit EULA: $licenseUrl. The app developer is '
+      'responsible for accepting those terms and passing them on.';
 }
 
 /// A CUDA runtime directory in the cache.
@@ -115,6 +131,12 @@ enum LlamaCppCudaRuntimeFailure {
 
   /// The cache could not be read or written, for example on a full disk.
   storage,
+
+  /// The directory is not a complete installation this package version pins.
+  invalidInstallation,
+
+  /// Windows or llama.cpp could not load the installed libraries.
+  loadFailed,
 }
 
 /// Exception thrown when a CUDA runtime operation fails.

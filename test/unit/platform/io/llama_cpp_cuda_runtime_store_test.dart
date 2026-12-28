@@ -48,6 +48,7 @@ LlamaCppCudaRuntimeDownload _download(Uri url, List<int> archive) =>
       archive: _spec.archive,
       url: url,
       sha256: sha256.convert(archive).toString(),
+      sizeInBytes: archive.length,
     );
 
 LlamaCppCudaRuntimeStore _store(
@@ -188,6 +189,7 @@ void main() {
     expect(download.nativeTag, llamaCppTag);
     expect(download.archive, _spec.archive);
     expect(download.sha256, _spec.sha256);
+    expect(download.sizeInBytes, _spec.size);
     expect(
       download.url.toString(),
       'https://github.com/leehack/llamadart-native/releases/download/'
@@ -714,40 +716,116 @@ void main() {
     return path.join(directory, 'x' * (length - directory.length - 1));
   }
 
-  // From 202 characters the installation directory reaches the 258 at which
-  // Windows stops listing without long path support; the download directory
-  // reaches it at 214.
-  for (final length in [202, 210, 213]) {
-    test('installs and recovers under a $length character root', () async {
-      final long = longRoot(length);
-      expect(long.length, length);
-      final runtimes = _store(long, _download(url(), _archive()));
+  // Windows loads no DLL whose path passes 259 characters.
+  int longestRoot() =>
+      259 - (path.join(entry().path, 'cublaslt64_12.dll').length - root.length);
 
-      final installed = await runtimes.install(_variant);
-      await runtimes.verify(installed);
+  test('installs and recovers under the longest loadable root', () async {
+    final long = longRoot(longestRoot());
+    expect(long.length, longestRoot());
+    final runtimes = _store(long, _download(url(), _archive()));
 
-      expect((await runtimes.find(_variant))!.directory, installed.directory);
-      expect((await runtimes.list()).single.directory, installed.directory);
-      expect((await runtimes.install(_variant)).directory, installed.directory);
-      expect(requests, 1);
-      await runtimes.remove(installed);
-      expect(await runtimes.list(), isEmpty);
-    });
+    final installed = await runtimes.install(_variant);
+    await runtimes.verify(installed);
+
+    expect(path.join(installed.directory, 'cublaslt64_12.dll').length, 259);
+    expect((await runtimes.find(_variant))!.directory, installed.directory);
+    expect((await runtimes.list()).single.directory, installed.directory);
+    expect((await runtimes.install(_variant)).directory, installed.directory);
+    expect(requests, 1);
+    await runtimes.remove(installed);
+    expect(await runtimes.list(), isEmpty);
+  });
+
+  for (final over in [1, 135]) {
+    test(
+      'refuses a root $over characters too long before downloading',
+      () async {
+        final long = longRoot(longestRoot() + over);
+
+        await expectLater(
+          _store(long, _download(url(), _archive())).install(_variant),
+          throwsA(
+            isA<LlamaCppCudaRuntimeException>()
+                .having(
+                  (error) => error.reason,
+                  'reason',
+                  LlamaCppCudaRuntimeFailure.storage,
+                )
+                .having((e) => e.message, 'message', contains('259')),
+          ),
+        );
+
+        expect(requests, 0);
+        expect(Directory(long).existsSync(), isFalse);
+      },
+    );
   }
 
-  test('installs or refuses before downloading under a longer root', () async {
-    final runtimes = _store(longRoot(320), _download(url(), _archive()));
+  Future<ModelCacheEntryLock?> unlocked(
+    String lockPath, {
+    required void Function() throwIfCancelled,
+  }) async => null;
 
-    try {
-      final installed = await runtimes.install(_variant);
-      expect((await runtimes.find(_variant))!.directory, installed.directory);
-      await runtimes.remove(installed);
-    } on LlamaCppCudaRuntimeException catch (error) {
-      expect(Platform.isWindows, isTrue, reason: '$error');
-      expect(error.reason, LlamaCppCudaRuntimeFailure.storage);
-      expect(requests, 0);
-    }
+  test(
+    'returns what another process installed when its own install fails',
+    () async {
+      LlamaCppCudaRuntimeInstallation? winner;
+      final loser = store(
+        locker: unlocked,
+        extract:
+            ({
+              required archive,
+              required destination,
+              required expectedNames,
+              onBytes,
+              throwIfCancelled,
+            }) async {
+              winner = await store(locker: unlocked).install(_variant);
+              throw const FileSystemException('the archive vanished');
+            },
+      );
+
+      final installed = await loser.install(_variant);
+
+      expect(installed.directory, winner!.directory);
+      expect(directories(), [path.basename(entry().path)]);
+    },
+  );
+
+  test('keeps a local path out of the details of a storage failure', () async {
+    await expectLater(
+      store(
+        rename: (directory, newPath) async => throw FileSystemException(
+          "Cannot rename file to '$newPath'",
+          directory.path,
+          const OSError('No such file or directory', 2),
+        ),
+      ).install(_variant),
+      throwsA(
+        isA<LlamaCppCudaRuntimeException>()
+            .having(
+              (error) => error.reason,
+              'reason',
+              LlamaCppCudaRuntimeFailure.storage,
+            )
+            .having((e) => '${e.details}', 'details', contains('OS Error'))
+            .having((e) => '$e', 'text', isNot(contains(temporary.path))),
+      ),
+    );
   });
+
+  test('installs under a root with a folder ending in a dot', () async {
+    final runtimes = _store(
+      path.join(temporary.path, 'dotted.', 'runtimes'),
+      _download(url(), _archive()),
+    );
+
+    final installed = await runtimes.install(_variant);
+
+    expect((await runtimes.find(_variant))!.directory, installed.directory);
+    expect((await runtimes.list()).single.directory, installed.directory);
+  }, testOn: 'windows');
 
   test('refuses a download directory it cannot list', () async {
     await expectLater(
@@ -765,7 +843,7 @@ void main() {
               'reason',
               LlamaCppCudaRuntimeFailure.storage,
             )
-            .having((e) => e.message, 'message', contains('shorter'))
+            .having((e) => e.message, 'message', isNot(contains('shorter')))
             .having((e) => '${e.details}', 'details', isNot(contains(root))),
       ),
     );
