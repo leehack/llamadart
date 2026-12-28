@@ -72,6 +72,11 @@ automatically by `ImageGenerationEngine`. CPU-only builds need no preflight.
 Studio runs this preflight before probing and loading its default Linux Vulkan
 image runtime and disables Image Studio with the returned reason.
 The table’s phone, Linux and Windows image-generation measurements predate v0.4.0.
+[FLUX.2 klein 4B and Base 4B text-to-image](../maintainers/feature-validation#flux2-klein-text-to-image)
+are qualified on macOS arm64 Metal with the Q4_0 transformers, Qwen3-4B Q4_K_M
+encoder and 32-channel FLUX.2 VAE. The runs used 512×512 and the native
+Euler and FLUX.2 schedule defaults. CPU, other GPU backends, mobile and 9B
+remain unqualified for this recipe.
 [Nucleus-Image text-to-image](../maintainers/feature-validation#nucleus-image-text-to-image)
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.

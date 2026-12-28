@@ -686,6 +686,20 @@ const _nucleusOptionalDecoderVariables = [
   'LLAMADART_NUCLEUS_WRONG_VAE',
 ];
 
+const _flux2KleinComponentVariables = [
+  'LLAMADART_FLUX2_KLEIN_LLM',
+  'LLAMADART_FLUX2_KLEIN_VAE',
+  'LLAMADART_FLUX2_KLEIN_WRONG_LLM',
+];
+
+const _flux2KleinOptionalVariables = [
+  'LLAMADART_FLUX2_KLEIN_OTHER_LLM',
+  'LLAMADART_FLUX2_KLEIN_WRONG_VAE',
+  'LLAMADART_FLUX2_KLEIN_WRONG_TAESD',
+  'LLAMADART_FLUX2_KLEIN_DECODER_ONLY',
+  'LLAMADART_FLUX2_KLEIN_SMALL_DECODER',
+];
+
 /// Scenarios whose Dart tests run under `dart test -p chrome*`; those pages are
 /// not served with COOP/COEP headers.
 const Set<String> _dartWebE2eScenarios = {
@@ -2407,6 +2421,49 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           description: 'Nucleus-Image text-to-image qualification',
           inheritStdio: true,
         ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-flux2-klein',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify FLUX.2 klein 4B distilled and Base on macOS arm64 Metal. '
+          '--model-path is the distilled transformer. '
+          'See doc/image_flux2_klein.md for the other files.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        for (final (variant, model) in [
+          ('distilled', context.modelPath!),
+          ('base', context.environment['LLAMADART_FLUX2_KLEIN_BASE']!),
+        ])
+          LocalE2eCommandStep(
+            workingDirectory: '${context.projectRoot}/example/basic_app',
+            executable: 'dart',
+            arguments: const [
+              'test',
+              '--configuration',
+              'test/image_generation_smoke.yaml',
+              '--reporter',
+              'expanded',
+              '-t',
+              'local-only',
+              'test/image_flux2_klein_e2e_test.dart',
+            ],
+            environment: {
+              'LLAMADART_FLUX2_KLEIN_VARIANT': variant,
+              'LLAMADART_FLUX2_KLEIN_MODEL': model,
+              for (final name in _flux2KleinComponentVariables)
+                name: context.environment[name]!,
+              if (variant == 'distilled')
+                for (final name in _flux2KleinOptionalVariables)
+                  name: ?context.environment[name],
+              'LLAMADART_IMAGE_OUTPUT_DIR':
+                  context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                  '${context.projectRoot}/build/image-flux2-klein',
+            },
+            description: 'FLUX.2 klein 4B $variant text-to-image qualification',
+            inheritStdio: true,
+          ),
       ],
     ),
     LocalE2eScenario(
@@ -5836,6 +5893,23 @@ Future<LocalE2eResult> runLocalE2e(
             '${_nucleusComponentVariables.join(', ')} and '
             'LLAMADART_NUCLEUS_DEVICE=cpu|gpu are required for image-nucleus. '
             'See doc/image_nucleus.md.\n',
+      );
+    }
+  }
+  if (scenario.name == 'image-flux2-klein') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        env['LLAMADART_FLUX2_KLEIN_BASE']?.trim().isNotEmpty != true ||
+        _flux2KleinComponentVariables.any(
+          (name) => env[name]?.trim().isNotEmpty != true,
+        )) {
+      return LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <FLUX.2 klein 4B distilled transformer>, '
+            'LLAMADART_FLUX2_KLEIN_BASE and '
+            '${_flux2KleinComponentVariables.join(', ')} are required for '
+            'image-flux2-klein. See doc/image_flux2_klein.md.\n',
       );
     }
   }

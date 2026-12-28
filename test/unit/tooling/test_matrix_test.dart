@@ -1119,6 +1119,20 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-nucleus'));
     expect(row.command, contains('LLAMADART_NUCLEUS_DEVICE='));
   });
+  test('FLUX.2 klein matrix covers both 4B variants on macOS arm64 Metal', () {
+    final row = testMatrixRows.singleWhere((r) => r.id == 'image-flux2-klein');
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('4B distilled and Base on macOS arm64 Metal'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (s) => s.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-flux2-klein'));
+    expect(row.command, contains('LLAMADART_FLUX2_KLEIN_BASE='));
+    expect(row.command, contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM='));
+  });
   test('reference-editing matrix identifies the v0.4.0 Metal refusal', () {
     final row = testMatrixRows.singleWhere(
       (r) => r.id == 'image-reference-editing',

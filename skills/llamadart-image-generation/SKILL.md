@@ -209,14 +209,14 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
-  - Nucleus-Image, text-to-image on macOS only. `diffusionModel` is
-    `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`, `llm` is
+  - FLUX.2 klein 4B distilled and Base (Apache 2.0) use Qwen3-4B and FLUX.2 VAE
+    on macOS arm64 Metal at 512x512 (distilled 4 steps at guidance 1, Base 20 at 4).
+    Gated non-commercial 9B is unqualified. See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
+  - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
     `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
-    `vae` is `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors`. See the
-    [pinned revisions and hashes](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights).
-    Use guidance 4.5 with runtime defaults (Euler, discrete, shift 1.0). Metal
-    used 768x768 at 24 steps and 16.78 GiB peak RSS. CPU used 512x512 at 8 steps
-    and 16.51 GiB peak RSS. The CPU check estimates 21.4 GiB and refuses a 16 GB Mac.
+    `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors` ([pinned weights](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights)).
+    Use guidance 4.5, Euler, discrete and shift 1.0. Metal used 768x768 at 24 steps and 16.78 GiB peak RSS.
+    CPU used 512x512 at 8 steps and 16.51 GiB peak RSS. Its 21.4 GiB memory check refuses a 16 GB Mac.
 - `ImageGenerationEngine.load(model, params:, download:, onProgress:,
   store:)`: `params` (`ImageModelParams`) holds runtime settings; `download`
   (`ModelLoadOptions`, the same type as `LlamaEngine`) sets the cache policy

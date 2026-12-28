@@ -55,6 +55,9 @@ fails the task with `LlamaImageOutOfMemoryException`, which
   of 1 skips the negative prompt and halves the work per step. `sampler`,
   `scheduler` and `flowShift` default to the runtime's choice for the
   model.
+- FLUX.2 klein defaults to Euler and the FLUX.2 schedule when `sampler` and
+  `scheduler` are unset. The 512×512 Metal recipe uses 4 steps and guidance
+  1.0 for distilled 4B, or 20 steps and guidance 4.0 for Base 4B.
 - A `null` seed picks one at random. `result.seed` reports the seed used, and
   image `i` of `count` used `seed + i`. The same seed, size, steps and model
   reproduce the same pixels.

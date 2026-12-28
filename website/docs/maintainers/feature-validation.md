@@ -448,6 +448,28 @@ reports about 3 minutes for SD 3.5 Medium and about 11 minutes for Qwen-Image
 per 1024x1024 image on an M4 Max. Qwen-Image used the native CLI. See the
 [files and settings](../examples/basic-app#other-image-model-families).
 
+### FLUX.2 klein text-to-image
+
+The distilled and Base 4B Q4_0 transformers, Qwen3-4B Q4_K_M encoder and
+32-channel FLUX.2 VAE ran on an Apple M4 Max with 64 GiB RAM and macOS 27.2.1
+using Metal `MTL0` and stable-diffusion-native `v0.5.0-6`
+(stable-diffusion.cpp `da52b0f2ccd6`). Both generated at 512×512 with native
+Euler and the FLUX.2 schedule, seed 42, and two threads. Exact files, hashes
+and the local-only scenario are in the
+[qualification recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
+
+| Variant | Steps / guidance | Load | First image | Peak test-process RSS through reload |
+| --- | --- | --- | --- | --- |
+| Distilled 4B | 4 / 1.0 | 11.227 s | 4.528 s | 5.10 GiB |
+| Base 4B | 20 / 4.0 | 5.376 s | 37.225 s | 5.14 GiB |
+
+The PNGs showed the prompted red fox sitting among sunlit autumn leaves.
+Each variant reproduced its initial PNG on repeat, after cancellation and
+after reloading. Cancellation after the first sampling step took 0.784 s
+for distilled and 1.674 s for Base. Wrong-width encoders and a 520×520
+request raised typed errors. The run exited normally. The gated 9B variants
+and all other platforms and backends remain unqualified for this recipe.
+
 ### Nucleus-Image text-to-image
 
 The split Q5_1 transformer, Qwen3-VL Q4_K_M text encoder, and Qwen-Image full
