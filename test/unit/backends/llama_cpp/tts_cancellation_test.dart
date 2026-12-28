@@ -54,12 +54,15 @@ class _Synthesis {
   static const _projector = 1;
   var _started = false;
   var _steps = 0;
-  bool olderRuntime = false;
+  bool hasSetCancelFlag = true;
   bool hasAbortCallback = true;
   bool cancelOnAttach = false;
   bool clearThrows = false;
   void Function()? onPrompt;
   void Function()? onGenerate;
+  llama_dart_tts_status idleAttachStatus = _ok;
+  llama_dart_tts_status activeAttachStatus = _ok;
+  llama_dart_tts_status startStatus = _ok;
   llama_dart_tts_status promptStatus = _ok;
   llama_dart_tts_status generationStatus = _ok;
 
@@ -144,7 +147,7 @@ class _Synthesis {
       #start: (Pointer<llama_dart_tts> _, Pointer<llama_dart_tts_request> _) {
         calls.add('start');
         _started = true;
-        return _ok.value;
+        return startStatus.value;
       },
       #step:
           (
@@ -194,12 +197,14 @@ class _Synthesis {
             return _ok.value;
           },
       #lastError: (Pointer<llama_dart_tts> _) => _error.cast<Char>(),
-      #setCancelFlag: (Pointer<llama_dart_tts> _, Pointer<Int8> flag) {
-        expect(flag, this.flag);
-        calls.add(_started ? 'attach active' : 'attach idle');
-        if (cancelOnAttach) flag.value = 1;
-        return (olderRuntime && !_started ? _invalidState : _ok).value;
-      },
+      #setCancelFlag: hasSetCancelFlag
+          ? (Pointer<llama_dart_tts> _, Pointer<Int8> flag) {
+              expect(flag, this.flag);
+              calls.add(_started ? 'attach active' : 'attach idle');
+              if (cancelOnAttach) flag.value = 1;
+              return (_started ? activeAttachStatus : idleAttachStatus).value;
+            }
+          : null,
       #abortCallback: hasAbortCallback
           ? _abort.nativeFunction
           : nullptr.cast<NativeFunction<ggml_abort_callbackFunction>>(),
@@ -271,7 +276,7 @@ void main() {
   );
 
   test('retries flag attachment after start on INVALID_STATE', () async {
-    synthesis.olderRuntime = true;
+    synthesis.idleAttachStatus = _invalidState;
     await synthesis.run();
     expect(synthesis.calls.take(5), [
       'init',
@@ -280,6 +285,52 @@ void main() {
       'attach active',
       'install abort',
     ]);
+  });
+
+  for (final afterStart in [false, true]) {
+    test('reports flag attachment failure afterStart=$afterStart', () async {
+      synthesis.idleAttachStatus = afterStart ? _invalidState : _upstreamError;
+      synthesis.activeAttachStatus = _upstreamError;
+      await expectLater(
+        synthesis.run(),
+        throwsA(
+          isA<LlamaTextToSpeechException>().having(
+            (error) => error.message,
+            'message',
+            'Text-to-speech cancel flag attachment failed.',
+          ),
+        ),
+      );
+      expect(synthesis.calls, [
+        'init',
+        'attach idle',
+        if (afterStart) ...['start', 'attach active'],
+        'reset',
+        'free',
+      ]);
+    });
+  }
+
+  test('synthesizes without the optional set cancel flag export', () async {
+    synthesis.hasSetCancelFlag = false;
+    expect((await synthesis.run()).samples, [0.5]);
+    expect(synthesis.calls, [
+      'init',
+      'start',
+      'install abort',
+      'prompt 1',
+      'prompt 2',
+      'clear abort',
+      'generate',
+      'reset',
+      'free',
+    ]);
+  });
+
+  test('reports CANCELLED from startup as normal cancellation', () async {
+    synthesis.startStatus = _cancelled;
+    await expectLater(synthesis.run(), throwsA(_cancelError));
+    expect(synthesis.calls, ['init', 'attach idle', 'start', 'reset', 'free']);
   });
 
   test('checks the cancel byte again before start', () async {
@@ -308,7 +359,8 @@ void main() {
 
   for (final status in [_cancelled, _upstreamError]) {
     test('treats $status with a raised byte as prompt cancellation', () async {
-      synthesis.olderRuntime = status == _upstreamError;
+      final legacy = status == _upstreamError;
+      if (legacy) synthesis.idleAttachStatus = _invalidState;
       synthesis.promptStatus = status;
       synthesis.onPrompt = () => synthesis.flag.value = 1;
       await expectLater(synthesis.run(), throwsA(_cancelError));
@@ -316,7 +368,7 @@ void main() {
         'init',
         'attach idle',
         'start',
-        if (synthesis.olderRuntime) 'attach active',
+        if (legacy) 'attach active',
         'install abort',
         'prompt 1',
         'clear abort',
@@ -325,6 +377,39 @@ void main() {
       ]);
     });
   }
+
+  test(
+    'keeps a prompt failure with a raised byte if no callback was installed',
+    () async {
+      synthesis.hasAbortCallback = false;
+      synthesis.promptStatus = _upstreamError;
+      synthesis.onPrompt = () => synthesis.flag.value = 1;
+      await expectLater(
+        synthesis.run(),
+        throwsA(
+          isA<LlamaTextToSpeechException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'Text-to-speech generation failed.',
+              )
+              .having(
+                (error) => error.details,
+                'details',
+                'fake prompt failure',
+              ),
+        ),
+      );
+      expect(synthesis.calls, [
+        'init',
+        'attach idle',
+        'start',
+        'prompt 1',
+        'reset',
+        'free',
+      ]);
+    },
+  );
 
   test(
     'surfaces a genuine prompt failure and clears before releasing the task',

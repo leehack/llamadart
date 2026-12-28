@@ -6,6 +6,18 @@ import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 void main(List<String> args) {
   final mode = args.first;
   final isWindows = mode == 'windows-wrapper';
+  // Load the original first so dyld cannot use the copy's install name for it.
+  final primary = DynamicLibrary.open(args[1]);
+  final wrapper = DynamicLibrary.open(args[2]);
+  final selected = isWindows ? wrapper : primary;
+  const abortSymbol = 'llama_dart_cancel_flag_abort_callback';
+  final primaryAbort = primary.lookup<NativeType>(abortSymbol);
+  final wrapperAbort = wrapper.lookup<NativeType>(abortSymbol);
+  if (primaryAbort == wrapperAbort) {
+    throw StateError(
+      'The two native assets share the same $abortSymbol address',
+    );
+  }
   final service = LlamaCppService(isWindows: isWindows);
   final library = reflectClass(LlamaCppService).owner as LibraryMirror;
   final api = reflect(service).invoke(
@@ -38,7 +50,7 @@ void main(List<String> args) {
   final streams = api.getField(#startStreaming).reflectee != null;
   final abort = api.getField(#abortCallback).reflectee as Pointer<NativeType>;
   var pinned = false;
-  if (streams && args.length > 1) {
+  if (streams) {
     final resolvedAddress =
         (library
                     .invoke(
@@ -49,9 +61,9 @@ void main(List<String> args) {
                     .reflectee
                 as Pointer<NativeType>)
             .address;
-    final expectedAddress = DynamicLibrary.open(
-      args[1],
-    ).lookup<NativeType>('llama_dart_tts_start_streaming').address;
+    final expectedAddress = selected
+        .lookup<NativeType>('llama_dart_tts_start_streaming')
+        .address;
     if (resolvedAddress != expectedAddress) {
       throw StateError(
         'llama_dart_tts_start_streaming bound to $resolvedAddress, '
@@ -60,15 +72,9 @@ void main(List<String> args) {
     }
     pinned = true;
   }
-  if (args.length > 1) {
-    const symbol = 'llama_dart_cancel_flag_abort_callback';
-    final library = DynamicLibrary.open(args[1]);
-    final expected = library.providesSymbol(symbol)
-        ? library.lookup<NativeType>(symbol)
-        : nullptr;
-    if (abort != expected) {
-      throw StateError('$symbol bound to $abort, expected $expected');
-    }
+  final expected = isWindows ? wrapperAbort : primaryAbort;
+  if (abort != expected) {
+    throw StateError('$abortSymbol bound to $abort, expected $expected');
   }
   print(
     'TTS_ASSET_DISCOVERY $mode ABI=$version required=12 '

@@ -14118,7 +14118,7 @@ class LlamaCppService {
           task: task,
           barrierCall: 'llama_dart_tts_step',
           context: context.pointer,
-          promptCancelFlag: inPrompt ? cancelFlag : null,
+          promptCancelFlag: abortInstalled && inPrompt ? cancelFlag : null,
         );
         framesGenerated = progress.ref.frames_generated;
         truncated = progress.ref.truncated;
