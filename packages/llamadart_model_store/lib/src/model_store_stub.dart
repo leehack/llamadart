@@ -1,5 +1,6 @@
 import 'package:llamadart/llamadart.dart';
 
+import 'background_transfer.dart';
 import 'entry_id.dart';
 import 'model_store_entry.dart';
 
@@ -15,6 +16,8 @@ final class ModelStore extends ThrowingModelDownloadManager {
   static Future<ModelStore> open({
     required String directory,
     required String appId,
+    BackgroundTransferExecutor? backgroundDownloads,
+    bool allowCredentials = false,
   }) async {
     throw LlamaUnsupportedException(
       'ModelStore needs a file system shared between apps, which this '
@@ -39,6 +42,11 @@ final class ModelStore extends ThrowingModelDownloadManager {
     ModelDownloadProgressCallback? onProgress,
   }) async {
     throw unsupported('ensure');
+  }
+
+  /// Unsupported on this platform.
+  Future<List<BackgroundTransferStatus>> backgroundTransfers() async {
+    throw unsupported('backgroundTransfers');
   }
 
   /// Unsupported on this platform.

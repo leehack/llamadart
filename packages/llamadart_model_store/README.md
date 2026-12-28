@@ -121,8 +121,8 @@ when it cannot be created, written or locked.
   neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
   the ids of the others. URLs, tokens and headers are never written.
-- Downloads run in the foreground. Background transfers need platform
-  executors that are not part of this version.
+- Downloads run in the foreground: no platform executor for background
+  transfers ships yet. See [Background transfers](#background-transfers).
 - Use a store from one isolate per process. Its lock excludes other
   processes but, on Linux, macOS, Android and iOS, not another isolate of the
   same process, and the store does not detect one: calls from two isolates
@@ -136,6 +136,32 @@ when it cannot be created, written or locked.
   honor app references. Persist model sources or entry ids, not file paths.
 - On iOS, finish or cancel downloads before the app is suspended. Downloads
   hold per-file locks in the App Group container.
+
+## Background transfers
+
+`ModelStore.open` takes an optional `BackgroundTransferExecutor` as
+`backgroundDownloads`. **No Android or iOS executor ships yet**
+([#1499](https://github.com/leehack/llamadart/issues/1499)): without one of
+your own, downloads run in the foreground.
+
+With a supported executor:
+
+- `ensure` starts a transfer per file, holds no file lock while it runs, then
+  imports the finished file, verifying `sha256` when set.
+- Calling `ensure` again after a restart adopts a finished transfer or
+  re-attaches to a running one. `backgroundTransfers()` lists them.
+- Calls for one file share a transfer. The cancel token cancels and discards
+  it once no other call waits for it; `release`, `remove` and `clear` cancel
+  it unless another entry of the app needs the file.
+- A failed, cancelled or unknown transfer state fails the call.
+- A file another app finished first is kept and this transfer is discarded.
+- A bearer token, headers, or a URL with userinfo, a fragment or a query other
+  than `download=true` throws `LlamaUnsupportedException` unless the store is
+  opened with `allowCredentials: true`. The store never writes them to disk;
+  an executor may have to hand them to the OS, and may refuse what it cannot
+  carry.
+- `cacheOnly` and an executor with `isSupported` false use the foreground
+  path.
 
 ## Layout
 

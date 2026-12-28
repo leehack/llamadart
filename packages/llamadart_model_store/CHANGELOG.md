@@ -13,3 +13,5 @@
 - Reclaim unreferenced partial downloads through `release`, `remove`, `clear`,
   and age-based `prune`. Keep active downloads and unowned legacy partials.
   Require `llamadart` 0.38 for partial removal under the cache entry lock.
+- Add `BackgroundTransferExecutor`, `ModelStore.open(backgroundDownloads:)` and
+  `backgroundTransfers()`. No platform executor ships yet.
