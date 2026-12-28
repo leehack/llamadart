@@ -325,6 +325,218 @@ void main() {
     });
   });
 
+  group('PixArt component compatibility', () {
+    final pixArt = ImageModelHeaders.pixArtDiffusion();
+    final vae = ImageModelHeaders.sdxlVae;
+    final valid = ImageModelHeaders.t5Encoder(4096);
+    final narrow = ImageModelHeaders.t5Encoder(512);
+
+    for (final original in [false, true]) {
+      for (final diffusionGguf in [true, false]) {
+        for (final encoderGguf in [true, false]) {
+          for (final role in [
+            ImageModelRole.t5xxl,
+            ImageModelRole.llm,
+            ImageModelRole.clipL,
+            ImageModelRole.clipG,
+          ]) {
+            test('original layout: $original, diffusion GGUF: $diffusionGguf, '
+                'encoder GGUF: $encoderGguf, role: ${role.name}', () async {
+              final diffusion = ImageModelHeaders.pixArtDiffusion(
+                original: original,
+                gguf: diffusionGguf,
+              );
+              final assignment = await _assign([
+                diffusion,
+                (ImageModelHeaders.t5Encoder(4096, gguf: encoderGguf), role),
+                vae,
+              ]);
+              expect(assignment.roles, {
+                ImageModelRole.diffusionModel: 0,
+                role: 1,
+                ImageModelRole.vae: 2,
+              });
+              await expectLater(
+                _assign([
+                  diffusion,
+                  (ImageModelHeaders.t5Encoder(512, gguf: encoderGguf), role),
+                  vae,
+                ]),
+                _modelError(
+                  contains(
+                    'The ${role.name} text encoder (component 1) has width '
+                    '512, but this PixArt model requires width 4096.',
+                  ),
+                ),
+              );
+            });
+          }
+        }
+      }
+    }
+
+    test('every diffusion tensor prefix is recognized', () async {
+      for (final prefix in [
+        'model.diffusion_model.',
+        'diffusion_model.',
+        'transformer.',
+        'unet.',
+      ]) {
+        for (final original in [false, true]) {
+          await expectLater(
+            _assign([
+              (
+                ImageModelHeaders.pixArtDiffusion(
+                  original: original,
+                  prefix: prefix,
+                ),
+                ImageModelRole.diffusionModel,
+              ),
+              narrow,
+              vae,
+            ]),
+            _modelError(contains('this PixArt model requires width 4096')),
+          );
+        }
+      }
+    });
+
+    test(
+      'multiple text sources leave native T5 tensor selection intact',
+      () async {
+        final assignment = await _assign([
+          pixArt,
+          (valid, ImageModelRole.llm),
+          (narrow, ImageModelRole.t5xxl),
+          vae,
+        ]);
+        expect(assignment.roles[ImageModelRole.t5xxl], 2);
+      },
+    );
+
+    test('a missing T5 is left to native load', () async {
+      final assignment = await _assign([pixArt, vae]);
+      expect(assignment.roles, {
+        ImageModelRole.diffusionModel: 0,
+        ImageModelRole.vae: 1,
+      });
+    });
+
+    test('opaque, packed and ambiguous widths fall through', () async {
+      for (final encoder in [
+        Uint8List.fromList([1, 2, 3]),
+        ggufHeader(),
+        ImageModelHeaders.t5Encoder(512, gguf: false, dtype: 'I8'),
+        ggufHeader(
+          tensors: [
+            ('enc.blk.0.ffn_gate.weight', [512, 10240]),
+            ('encoder.blk.0.ffn_gate.weight', [4096, 10240]),
+          ],
+        ),
+      ]) {
+        final assignment = await _assign([
+          pixArt,
+          (encoder, ImageModelRole.t5xxl),
+          vae,
+        ]);
+        expect(assignment.roles[ImageModelRole.t5xxl], 1);
+      }
+      await _assign([
+        ImageModelHeaders.pixArtDiffusion(gguf: false, dtype: 'I8'),
+        narrow,
+        vae,
+      ]);
+    });
+
+    test(
+      'two aliases for the transformer projection do not prove its width',
+      () async {
+        for (final name in [
+          'transformer.caption_projection.linear_1.weight',
+          'transformer.y_embedder.y_proj.fc1.weight',
+        ]) {
+          await _assign([
+            ImageModelHeaders.pixArtDiffusion(
+              embedded: [
+                (name, [4096, 1152]),
+              ],
+            ),
+            narrow,
+            vae,
+          ]);
+        }
+      },
+    );
+
+    test('the LTX-AV audio projection rules out PixArt', () async {
+      for (final original in [false, true]) {
+        await _assign([
+          (
+            ImageModelHeaders.pixArtDiffusion(
+              original: original,
+              ltxAudio: true,
+            ),
+            ImageModelRole.diffusionModel,
+          ),
+          narrow,
+          vae,
+        ]);
+      }
+    });
+
+    test('a single checkpoint can supply the embedded T5', () async {
+      final checkpoint = ImageModelHeaders.pixArtDiffusion(
+        prefix: 'model.diffusion_model.',
+        embedded: [
+          (
+            'text_encoders.t5xxl.transformer.enc.blk.0.ffn_gate.weight',
+            [512, 10240],
+          ),
+        ],
+      );
+      await expectLater(
+        _assign([(checkpoint, ImageModelRole.checkpoint), vae]),
+        _modelError(
+          contains('checkpoint text encoder (the main file) has width 512'),
+        ),
+      );
+      await _assign([(checkpoint, ImageModelRole.checkpoint), vae, valid]);
+    });
+
+    test('other diffusion families keep native T5 handling', () async {
+      for (final diffusion in [
+        ImageModelHeaders.wideTransformer,
+        ImageModelHeaders.sd35Diffusion,
+        ImageModelHeaders.fluxDiffusion,
+        ImageModelHeaders.fluxKontextDiffusion,
+        ImageModelHeaders.fluxFillDiffusion,
+        ImageModelHeaders.zImageDiffusion,
+        ImageModelHeaders.nucleusImageDiffusion,
+        ImageModelHeaders.nucleusImageDiffusionSafetensors,
+        ImageModelHeaders.qwenImage21Diffusion,
+        ImageModelHeaders.flux2Diffusion(dev: true),
+      ]) {
+        final assignment = await _assign([
+          diffusion,
+          (narrow, ImageModelRole.t5xxl),
+        ]);
+        expect(assignment.roles.length, 2);
+        expect(assignment.roles[ImageModelRole.t5xxl], 1);
+      }
+    });
+
+    test('decoder width is left to native load', () async {
+      for (final decoder in [
+        ImageModelHeaders.sdxlVae,
+        ImageModelHeaders.fluxVae,
+        ImageModelHeaders.flux2Vae(),
+      ]) {
+        final assignment = await _assign([pixArt, valid, decoder]);
+        expect(assignment.roles[ImageModelRole.vae], 2);
+      }
+    });
+  });
+
   group('FLUX.2 component compatibility', () {
     final klein = ImageModelHeaders.flux2Diffusion();
     final vae = ImageModelHeaders.flux2Vae();

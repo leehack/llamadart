@@ -186,6 +186,41 @@ void main() {
     },
   );
 
+  test('PixArt requires 16-pixel dimensions', () async {
+    final runtime = FakeStableDiffusionRuntime()..modelVersion = 'PixArt';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    worker.checkRequest(_request(width: 1024, height: 1024));
+    worker.checkRequest(_request(width: 1040, height: 1024));
+    for (final (width, height) in [(1032, 1024), (1024, 1032)]) {
+      expect(
+        () => worker.checkRequest(_request(width: width, height: height)),
+        throwsA(
+          isA<LlamaImageGenerationException>().having(
+            (error) => error.message,
+            'message',
+            'PixArt requires width and height to be multiples of 16.',
+          ),
+        ),
+      );
+    }
+  });
+
+  test('SDXL continues to accept 8-pixel dimensions', () async {
+    final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SDXL';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    worker.checkRequest(_request(width: 1032, height: 1024));
+  });
+
   test('FLUX.2 dev continues to accept 8-pixel dimensions', () async {
     final runtime = FakeStableDiffusionRuntime()..modelVersion = 'Flux.2';
     addTearDown(runtime.close);
@@ -3852,7 +3887,7 @@ void main() {
         error.message,
         contains('llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein'),
       );
-      expect(error.message, contains('t5xxl for Chroma'));
+      expect(error.message, contains('t5xxl for Chroma and PixArt'));
       expect(error.message, isNot(contains('vae or taesd')));
       expect(error.details, 'files: diffusionModel, vae');
     });

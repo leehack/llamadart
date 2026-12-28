@@ -44,9 +44,10 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 `task.result` throws.
 
 - Width and height are multiples of 8 from 64 to 2048, and default to 512.
-  FLUX.2 klein requires multiples of 16 and rejects sizes that would round up.
-  Use the model's native size: 512x512 for SDXS and SD-Turbo, 1024x1024 for
-  the desktop models in the recipes. SDXS and SD-Turbo also work at 256.
+  FLUX.2 klein and PixArt require multiples of 16 and reject sizes that would
+  round up. Use the model's native size: 512x512 for SDXS and SD-Turbo,
+  1024x1024 for the desktop models in the recipes. SDXS and SD-Turbo also work
+  at 256.
   The runtime rounds the size up to a multiple of 64 for these models, so a
   200x136 request produces
   256x192; `GeneratedImage.width` and `height` report the real size.

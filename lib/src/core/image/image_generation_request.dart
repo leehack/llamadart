@@ -44,7 +44,7 @@ class ImageGenerationRequest {
   final String negativePrompt;
 
   /// Output width in pixels: a multiple of 8 from [minDimension] to
-  /// [maxDimension]. FLUX.2 klein requires a multiple of 16.
+  /// [maxDimension]. FLUX.2 klein and PixArt require a multiple of 16.
   /// `null` uses [defaultDimension]. Use the model's native
   /// size: 512 for SD 1.x and 2.x models such as SDXS and SD-Turbo, 1024 for
   /// SDXL and newer families. The runtime rounds SD 1.x and 2.x sizes up to a
