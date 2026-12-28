@@ -115,8 +115,8 @@ LLAMADART_DIFFUSERS_NATIVE_RUNTIME="$runtime" \
 
 The scenario checks exact public Dart and direct-C RGB parity and the signed
 weight margin on macOS arm64 CPU/Metal and Linux/Windows x64 CPU/Vulkan.
-SD 2.1 also exercises
-the default flash attention mode on CPU and Metal. Vulkan defaults to off.
+SD 2.1 also exercises the default flash attention mode on CPU and Metal.
+The fp16 Vulkan comparison keeps flash attention explicitly off.
 The default margins use the fixtures listed above (Animagine XL for `sdxl`).
 For other pinned exports, set `LLAMADART_DIFFUSERS_FP16_EXPECTED_MARGIN_MIB`
 to the independently measured signed margin. Use separate digest manifests
@@ -163,9 +163,19 @@ dart run tool/testing/run_local_e2e.dart --scenario image-local-diffusers-sd2 \
   --model-path "$sd_turbo"
 ```
 
-On Vulkan the scenario also compares a one-step SD-Turbo image using the
+On Vulkan the scenario also compares a four-step SD-Turbo image using the
 app's default flash attention and direct VAE convolution settings with
-direct C. The scenario compares Dart RGB with direct C on CPU and the host
+direct C. With a single visible NVIDIA Vulkan GPU, add `--backend vulkan` and set
+`LLAMADART_DIFFUSERS_VULKAN_DEVICE=NVIDIA` to require the NVIDIA device
+and use flash attention in the direct-C default comparison. The scenario
+also checks that explicitly disabling flash attention in direct C changes
+the pixels at the same seed and that Dart with `flashAttention: false`
+matches that comparison.
+The new NVIDIA Vulkan default changes fixed-seed images. Pass
+`flashAttention: false` to reproduce earlier output. Automatic
+GPU selection on a mixed-vendor Vulkan host leaves it off unless the
+caller explicitly passes `flashAttention: true`.
+The scenario compares Dart RGB with direct C on CPU and the host
 GPU backend and writes
 image and numeric evidence under `build/image-local-diffusers-sd2`. The
 Linux and Windows SD-Turbo CPU tests give the direct C directory oracle,

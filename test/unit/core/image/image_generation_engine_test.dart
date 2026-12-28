@@ -35,6 +35,18 @@ const _locon = '/models/locon.safetensors';
 const _fullDiff = '/models/diff.safetensors';
 const _biasDiff = '/models/diff-b.safetensors';
 const _gib = 1 << 30;
+const _nvidiaDevices = 'Vulkan0\tNVIDIA L4\nCPU\tHost\n';
+
+StableDiffusionGpuMemory _gpuMemory(String name, {bool integrated = false}) => (
+  name: name,
+  totalBytes: 8 * _gib,
+  freeBytes: 8 * _gib,
+  integrated: integrated,
+);
+
+List<StableDiffusionGpuMemory> _nvidiaMemory() => [
+  _gpuMemory('Vulkan0 (NVIDIA L4)'),
+];
 
 ModelSource _local(String path) => ModelSource.path(path);
 
@@ -528,7 +540,8 @@ void main() {
               ..operatingSystem = os
               ..isLinuxX64 = os == 'linux'
               ..isWindowsX64 = os == 'windows'
-              ..status = _available('Vulkan0\tL4\nCPU\tHost\n');
+              ..status = _available(_nvidiaDevices)
+              ..gpuMemoryOverride = _nvidiaMemory;
             driver.session.modelVersion = family;
             final engine = await load(
               ImageGenerationModel(_local(path)),
@@ -537,8 +550,19 @@ void main() {
             final capabilities = await engine.capabilities;
             expect(capabilities.backendName, backend);
             expect(capabilities.supportsImageEditing, isTrue);
+            expect(driver.started.single.flashAttention, isTrue);
             await engine.generateImage(edit());
-            expect(driver.session.requests.single.strength, 0.5);
+            await engine.generateImage(
+              edit(
+                mask: ImageEditingPixels.mask(
+                  width: 64,
+                  height: 64,
+                  pixels: Uint8List(64 * 64)..[5] = 255,
+                ),
+              ),
+            );
+            expect(driver.session.requests.last.mask, isNotNull);
+            expect(driver.session.requests.last.strength, 0.5);
           });
         }
       }
@@ -1179,10 +1203,9 @@ void main() {
             driver.status = _available('MTL0\tApple M4\n');
           }
           if (kind == 'vulkan') {
-            driver.status = _available(
-              'Vulkan0\tRTX\nCPU\tCPU\n',
-              commit: 'be48649',
-            );
+            driver
+              ..status = _available(_nvidiaDevices, commit: 'be48649')
+              ..gpuMemoryOverride = _nvidiaMemory;
           }
           if (kind == 'legacy session') {
             driver.sessionOverride = _LegacySession(driver.session);
@@ -1218,6 +1241,9 @@ void main() {
             isFalse,
             reason: kind,
           );
+          if (kind == 'vulkan') {
+            expect(driver.started.single.flashAttention, isTrue);
+          }
           await expectLater(
             engine.generate(edit()),
             throwsA(
@@ -1538,25 +1564,31 @@ void main() {
       expect(driver.memoryGpus.last, hasLength(1));
     });
 
-    test('the memory check alone reads the GPU memory once, and without '
-        'one it reads none', () async {
-      driver.status = _available(vulkan);
-      await load(
-        _sdxs(),
-        params: const ImageModelParams(device: ComputeDevice.gpu),
-      );
-      expect(driver.gpuMemoryReads, 1);
+    test(
+      'explicit flash attention needs a GPU read only for the memory check',
+      () async {
+        driver.status = _available(vulkan);
+        await load(
+          _sdxs(),
+          params: const ImageModelParams(
+            device: ComputeDevice.gpu,
+            flashAttention: true,
+          ),
+        );
+        expect(driver.gpuMemoryReads, 1);
 
-      driver.gpuMemoryReads = 0;
-      await load(
-        _sdxs(),
-        params: const ImageModelParams(
-          device: ComputeDevice.gpu,
-          checkMemory: false,
-        ),
-      );
-      expect(driver.gpuMemoryReads, 0);
-    });
+        driver.gpuMemoryReads = 0;
+        await load(
+          _sdxs(),
+          params: const ImageModelParams(
+            device: ComputeDevice.gpu,
+            checkMemory: false,
+            flashAttention: true,
+          ),
+        );
+        expect(driver.gpuMemoryReads, 0);
+      },
+    );
 
     test('refuses a GPU budget with the fit off, which aborts the runtime, '
         'before file resolution', () async {
@@ -2323,6 +2355,7 @@ void main() {
           'runtime',
           'auto device',
           'gpu device',
+          'Vulkan',
           'default flash attention',
           'default direct convolution',
           'flash attention',
@@ -2337,6 +2370,13 @@ void main() {
           debugImageGenerationDriverOverride = driver;
           driver.session.modelVersion = 'SD 1.x';
           if (kind == 'host') driver.operatingSystem = 'linux';
+          if (kind == 'Vulkan') {
+            driver
+              ..operatingSystem = 'linux'
+              ..isLinuxX64 = true
+              ..status = _available(_nvidiaDevices)
+              ..gpuMemoryOverride = _nvidiaMemory;
+          }
           if (kind == 'runtime') {
             driver.status = StableDiffusionRuntimeStatus.available(
               version: 'unknown',
@@ -2368,7 +2408,7 @@ void main() {
               params: ImageModelParams(
                 device: switch (kind) {
                   'auto device' => ComputeDevice.auto,
-                  'gpu device' => ComputeDevice.gpu,
+                  'gpu device' || 'Vulkan' => ComputeDevice.gpu,
                   _ => ComputeDevice.cpu,
                 },
                 flashAttention: switch (kind) {
@@ -2524,6 +2564,31 @@ void main() {
   });
 
   group('seamless textures', () {
+    test('Vulkan stays outside the SDXS seamless recipe', () async {
+      driver
+        ..status = _available(_nvidiaDevices)
+        ..gpuMemoryOverride = _nvidiaMemory
+        ..headers[_model] = ImageModelHeaders.sdxsCheckpoint;
+      driver.session.modelVersion = 'SDXS (512-DS)';
+      for (final flash in [null, false]) {
+        final engine = await load(
+          _sdxs(),
+          params: ImageModelParams(flashAttention: flash),
+        );
+        expect(driver.started.last.flashAttention, flash ?? true);
+        await expectLater(
+          engine.generate(
+            const SeamlessImageGenerationRequest(
+              prompt: 'stone',
+              circularX: true,
+            ),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      expect(driver.session.requests, isEmpty);
+    });
+
     test(
       'circular flags survive resolution and ordinary requests reset them',
       () async {
@@ -3098,17 +3163,18 @@ void main() {
         String devices,
         ImageGenerationModel model, {
         ImageModelParams params = const ImageModelParams(),
+        ImageModelPlacement placement = const ImageModelPlacement(),
       }) async {
         driver
           ..status = _available(devices)
           ..started.clear();
-        await load(model, params: params);
+        await load(model, params: params, placement: placement);
         return driver.started.single;
       }
 
       final checkpoint = _sdxs();
       const metal = 'MTL0\tApple M4\nBLAS\tAccelerate\nCPU\tApple M4\n';
-      const vulkan = 'Vulkan0\tNVIDIA L4\nCPU\tHost\n';
+      const vulkan = _nvidiaDevices;
       const cpu = 'CPU\tCortex-A78\n';
 
       test('Metal uses flash attention and keeps the unfolded VAE', () async {
@@ -3118,12 +3184,136 @@ void main() {
         expect(config.vaeDirectConvolution, isFalse);
       });
 
-      test('Vulkan uses direct VAE convolutions and leaves flash attention '
-          'off', () async {
-        final config = await startedWith(vulkan, checkpoint);
+      const nvidia = 'Vulkan0 (NVIDIA L4)';
+      const amd = 'Vulkan1 (AMD Radeon RX 7900 XTX)';
+      const intel = 'Vulkan1 (Intel(R) UHD Graphics)';
 
+      for (final (label, names, device, autoFit, expected) in [
+        ('NVIDIA only', [nvidia], ComputeDevice.auto, true, true),
+        (
+          'two NVIDIA',
+          [nvidia, 'Vulkan1 (nvidia GeForce RTX 4090)'],
+          ComputeDevice.auto,
+          true,
+          true,
+        ),
+        ('AMD only', ['Vulkan0 (AMD Radeon)'], ComputeDevice.auto, true, false),
+        (
+          'Intel only',
+          ['Vulkan0 (Intel Arc)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'llvmpipe',
+          ['Vulkan0 (llvmpipe (LLVM 19.1.7, 256 bits))'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        ('empty description', ['Vulkan0 ()'], ComputeDevice.auto, true, false),
+        ('missing description', ['Vulkan0'], ComputeDevice.auto, true, false),
+        ('missing enumeration', null, ComputeDevice.auto, true, false),
+        ('empty enumeration', <String>[], ComputeDevice.auto, true, false),
+        (
+          'NVIDIA substring',
+          ['Vulkan0 (Other GPU xNVIDIAx)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'NVIDIA word in the middle',
+          ['Vulkan0 (Other GPU NVIDIA compatible)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'NVIDIA prefix without a word boundary',
+          ['Vulkan0 (NVIDIAX GPU)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        ('NVIDIA plus AMD', [nvidia, amd], ComputeDevice.auto, true, false),
+        (
+          'NVIDIA plus Intel iGPU',
+          [nvidia, intel],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        ('NVIDIA pinned', [nvidia, amd], ComputeDevice.gpu, true, true),
+        ('AMD pinned', [amd, nvidia], ComputeDevice.gpu, true, false),
+        (
+          'NVIDIA pinned with auto-fit off',
+          [nvidia, amd],
+          ComputeDevice.auto,
+          false,
+          true,
+        ),
+        (
+          'AMD pinned with auto-fit off',
+          [amd, nvidia],
+          ComputeDevice.auto,
+          false,
+          false,
+        ),
+        (
+          'NVIDIA pinned after Intel iGPU',
+          [intel, nvidia],
+          ComputeDevice.gpu,
+          true,
+          true,
+        ),
+      ]) {
+        test('Vulkan flash attention default with $label', () async {
+          driver.gpuMemoryOverride = () => names == null
+              ? null
+              : [
+                  for (final name in names)
+                    _gpuMemory(name, integrated: name == intel),
+                ];
+          final config = await startedWith(
+            vulkan,
+            checkpoint,
+            params: ImageModelParams(device: device),
+            placement: ImageModelPlacement(autoFit: autoFit),
+          );
+
+          expect(config.flashAttention, expected);
+          expect(config.vaeDirectConvolution, isTrue);
+          expect(config.backend, device == ComputeDevice.gpu ? 'gpu' : null);
+          expect(driver.gpuMemoryReads, 1);
+        });
+      }
+
+      test(
+        'Vulkan reads devices for the default with memory checks disabled',
+        () async {
+          driver.gpuMemoryOverride = _nvidiaMemory;
+          final config = await startedWith(
+            vulkan,
+            checkpoint,
+            params: const ImageModelParams(checkMemory: false),
+          );
+          expect(config.flashAttention, isTrue);
+          expect(driver.gpuMemoryReads, 1);
+          expect(driver.budgetDevices, isEmpty);
+        },
+      );
+
+      test('explicit false overrides the NVIDIA Vulkan default', () async {
+        driver.gpuMemoryOverride = _nvidiaMemory;
+        final config = await startedWith(
+          vulkan,
+          checkpoint,
+          params: const ImageModelParams(flashAttention: false),
+        );
         expect(config.flashAttention, isFalse);
-        expect(config.vaeDirectConvolution, isTrue);
+        expect(driver.gpuMemoryReads, 1);
       });
 
       test('the CPU uses both', () async {
@@ -6641,11 +6831,13 @@ final class _FakeDriver
   bool? discreteGpu = true;
   bool mixedGpus = false;
   int gpuMemoryReads = 0;
+  List<StableDiffusionGpuMemory>? Function()? gpuMemoryOverride;
   final List<List<StableDiffusionGpuMemory>?> memoryGpus = [];
 
   @override
   Future<List<StableDiffusionGpuMemory>?> readGpuMemory() async {
     gpuMemoryReads++;
+    if (gpuMemoryOverride case final override?) return override();
     if (mixedGpus) {
       return [
         for (final integrated in [true, false])

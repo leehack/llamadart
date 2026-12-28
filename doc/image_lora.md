@@ -85,9 +85,10 @@ each; then a synthetic adapter whose one tensor pair names no SD 1.x layer,
 which must be refused by id; a 12-step generation cancelled during sampling;
 and a reload with and without adapters. With `LLAMADART_LORA_CLI` set, the
 first free image, each of the three scales and the two-adapter image are
-compared to `sd-cli`. CPU and Vulkan require exact RGB. Metal requires CLI
-MAE at most 1 and a maximum byte difference at most 2. PNGs and JSON go
-under `build/image-lora` or `LLAMADART_IMAGE_OUTPUT_DIR`.
+compared to `sd-cli`. The Vulkan comparisons set flash attention off to
+reproduce the published results. CPU and Vulkan require exact RGB. Metal
+requires CLI MAE at most 1 and a maximum byte difference at most 2. PNGs and
+JSON go under `build/image-lora` or `LLAMADART_IMAGE_OUTPUT_DIR`.
 
 Measured inputs:
 

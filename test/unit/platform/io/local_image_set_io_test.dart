@@ -398,6 +398,36 @@ void main() {
       expect(driver.memoryChecks, 0);
     },
   );
+  test(
+    'local checkpoint sets still require macOS CPU on an NVIDIA host',
+    () async {
+      final driver = _RecordingSetDriver()
+        ..operatingSystem = 'linux'
+        ..devices = 'Vulkan0\tNVIDIA L4\nCPU\tHost\n';
+      debugImageGenerationDriverOverride = driver;
+      addTearDown(() => debugImageGenerationDriverOverride = null);
+      await expectLater(
+        ImageGenerationEngine.load(
+          model(),
+          params: const ImageModelParams(
+            device: ComputeDevice.gpu,
+            flashAttention: false,
+            vaeDirectConvolution: false,
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('macOS CPU'),
+          ),
+        ),
+      );
+      expect(driver.starts, 0);
+      expect(driver.memoryChecks, 0);
+    },
+  );
+
   test('store exceptions do not echo source canaries', () async {
     final resolver = _ThrowingResolver();
     await expectLater(
@@ -645,8 +675,9 @@ class _RecordingSetDriver
     implements ImageGenerationDriver {
   int starts = 0;
   int memoryChecks = 0;
+  String devices = 'CPU\tCPU\n';
   @override
-  String get operatingSystem => 'macos';
+  String operatingSystem = 'macos';
 
   @override
   bool get isMacosX64 => false;
@@ -661,7 +692,7 @@ class _RecordingSetDriver
       StableDiffusionRuntimeStatus.available(
         version: 'unknown',
         commit: 'da52b0f',
-        devices: parseStableDiffusionDeviceList('CPU\tCPU\n'),
+        devices: parseStableDiffusionDeviceList(devices),
       );
   @override
   int? fileSize(String path) => File(path).lengthSync();

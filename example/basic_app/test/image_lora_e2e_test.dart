@@ -62,7 +62,18 @@ void main() {
       }
 
       final requestedDevice = ComputeDevice.values.byName(device);
-      final params = ImageModelParams(device: requestedDevice, threads: 4);
+      final vulkan =
+          requestedDevice != ComputeDevice.cpu &&
+          (await ImageGenerationEngine.checkRuntime()).backendName?.startsWith(
+                'Vulkan',
+              ) ==
+              true;
+      final params = ImageModelParams(
+        device: requestedDevice,
+        threads: 4,
+        // The Vulkan CLI oracle and published comparisons use regular attention.
+        flashAttention: vulkan ? false : null,
+      );
       Future<ImageGenerationEngine> load({bool withLoras = true}) =>
           ImageGenerationEngine.load(
             ImageGenerationModel(

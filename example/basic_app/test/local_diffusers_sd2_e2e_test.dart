@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
 import 'package:llamadart/src/core/image/local_diffusers_model.dart';
 import 'package:test/test.dart';
 
@@ -58,10 +59,30 @@ void main() {
       ? 'Run image-local-diffusers-sd2 with pinned files.'
       : null;
   late String executable;
+  var vulkanFlash = false;
 
   setUpAll(() async {
     if (missing) return;
     expectLocalDiffusersHost();
+    if (!Platform.isMacOS && requested != 'cpu') {
+      final gpus = readStableDiffusionGpuMemory();
+      final gpu =
+          gpus?.where((gpu) => !gpu.integrated).firstOrNull ??
+          gpus?.firstOrNull;
+      vulkanFlash =
+          gpu != null &&
+          RegExp(
+            r'^Vulkan[0-9]+ \(NVIDIA\b',
+            caseSensitive: false,
+          ).hasMatch(gpu.name);
+      if (env['LLAMADART_DIFFUSERS_VULKAN_DEVICE'] == 'NVIDIA') {
+        expect(
+          vulkanFlash,
+          isTrue,
+          reason: 'Expected an NVIDIA Vulkan device.',
+        );
+      }
+    }
     await Directory(output!).create(recursive: true);
     final scratch = await Directory.systemTemp.createTemp('sd2-reference-');
     addTearDown(() => scratch.delete(recursive: true));
@@ -80,6 +101,7 @@ void main() {
     required int cfg,
     required String prediction,
     bool directVae = false,
+    bool flash = false,
   }) async {
     final raw = '$output/$name.rgb';
     final result = await runLocalDiffusersReference(executable, runtime!, [
@@ -92,6 +114,7 @@ void main() {
       '$size',
       '$size',
       prediction,
+      flash ? 'diffusion' : 'off',
     ], directVae: directVae);
     final log = localDiffusersReferenceLog(result);
     await File('$output/$name.log').writeAsString(log);
@@ -116,13 +139,14 @@ void main() {
       ('eps', epsilon, _epsilonHashes, 512, gpu ? 4 : 1, 1, false),
       ('v', velocity, _velocityHashes, gpu ? 768 : 512, gpu ? 20 : 2, 7, false),
       if (gpu && !Platform.isMacOS)
-        ('eps', epsilon, _epsilonHashes, 512, 1, 1, true),
+        ('eps', epsilon, _epsilonHashes, 512, 4, 1, true),
     ]) {
       final name = 'sd2-$prediction-$backend${defaults ? '-defaults' : ''}';
 
       Future<Uint8List> generateDirectory({
         Uint8List? native,
         Map<String, num>? weightEvidence,
+        bool? flashAttention,
       }) async {
         final load = Stopwatch()..start();
         final engine = await ImageGenerationEngine.load(
@@ -130,7 +154,7 @@ void main() {
           params: ImageModelParams(
             device: gpu ? ComputeDevice.gpu : ComputeDevice.cpu,
             threads: 2,
-            flashAttention: defaults ? null : false,
+            flashAttention: flashAttention ?? (defaults ? null : false),
             vaeDirectConvolution: defaults ? null : false,
           ),
         );
@@ -169,6 +193,7 @@ void main() {
               'size': size,
               'steps': steps,
               'appDefaultOptions': defaults,
+              'referenceFlashAttention': defaults && vulkanFlash,
               'weightEstimate': weightEvidence!,
               'loadMillis': load.elapsedMilliseconds,
               'generateMillis': generation.elapsedMilliseconds,
@@ -195,6 +220,7 @@ void main() {
         cfg: cfg,
         prediction: prediction,
         directVae: defaults,
+        flash: defaults && vulkanFlash,
       );
 
       Future<Uint8List> compareDirectoryWithNative([
@@ -294,6 +320,28 @@ void main() {
 
       test('$name matches direct C', () async {
         final pixels = await compareDirectoryWithNative();
+        if (defaults && vulkanFlash) {
+          final regularAttention = await reference(
+            name: '$name-regular-attention',
+            source: source!,
+            backend: backend,
+            size: size,
+            steps: steps,
+            cfg: cfg,
+            prediction: prediction,
+            directVae: true,
+          );
+          final (mae, maxDiff) = _difference(pixels, regularAttention);
+          expect(maxDiff, greaterThan(0));
+          final explicitOff = await generateDirectory(flashAttention: false);
+          final explicitOffRgb = sha256.convert(explicitOff);
+          expect(explicitOffRgb, sha256.convert(regularAttention));
+          await receipt('$name-regular-attention', {
+            'mae': mae,
+            'maxDiff': maxDiff,
+            'explicitOffRgbSha256': explicitOffRgb.toString(),
+          });
+        }
         if (!defaults && gpu && prediction == 'eps') {
           final (mae, maxDiff) = await compareGguf(pixels);
           await receipt('$name-gguf', {'mae': mae, 'maxDiff': maxDiff});

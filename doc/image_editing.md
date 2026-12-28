@@ -163,8 +163,10 @@ threads an SD-Turbo edit took 28–34 s and an SD 1.5 edit 46–70 s. On the L4
 they took 1.4–2.5 s and 2.8–4.7 s, after a first text-to-image
 request on the new machine that took 66 s. Placing the VAE or text encoder on
 the CPU beside Vulkan was not measured. Cancellation, reset, reuse and reload
-passed. By default the library leaves flash attention off on Vulkan, so the CLI
-comparison does the same.
+passed. Both sides of the Vulkan comparison used regular attention. The editing
+parity harness sets `flashAttention: false` on Vulkan to reproduce those
+measurements. The current NVIDIA Vulkan default uses flash attention when all
+candidate diffusion GPUs are NVIDIA, which changes fixed-seed images.
 
 ## Linux x64 Vulkan results
 

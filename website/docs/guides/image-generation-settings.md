@@ -143,7 +143,7 @@ Left `null`, the engine picks them for the device it loads on:
 
 | Setting | Automatic choice | Measured |
 | --- | --- | --- |
-| `flashAttention` (diffusion model) | On for the CPU and Metal, off on Vulkan | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. See [Vulkan flash attention](#vulkan-flash-attention) for the L4 results |
+| `flashAttention` (diffusion model) | On for CPU and Metal, and on Vulkan when every candidate diffusion GPU is NVIDIA | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. See [Vulkan flash attention](#vulkan-flash-attention) for the L4 results |
 | `vaeDirectConvolution` (VAE decode) | On, except on Metal and when a tiny autoencoder decodes: a `taesd` file, or a checkpoint whose header shows an embedded one, as SDXS's does | NVIDIA L4 Vulkan, 1024x1024, stable-diffusion.cpp's native CLI: decode 23 to 56 s to about 1 s, 4 to 5 GiB less device memory. M4 Max CPU, SD-Turbo 512x512: about 5% slower end to end, peak 3.6 GiB to 2.7 GiB. Galaxy S24 and Pixel 9 Pro CPU, SD-Turbo 512x512: peak 3.7 to 4.0 GiB to 2.8 to 3.1 GiB, time unchanged within thermal noise (about 56 s per image on the S24). Metal: about 7 times slower. Identical output on the CPU; on M4 Max Metal, SD-Turbo at 256x256 and 512x512 differed by at most 2 of 255 per channel. `true` on iOS Metal throws `LlamaUnsupportedException`: on an iPhone 16 Pro every decode tripped the GPU watchdog and returned a corrupt image ([#1044](https://github.com/leehack/llamadart/issues/1044)) |
 
 The phone figures are from the chat app's settings comparison on real devices.
@@ -177,12 +177,24 @@ true` where that memory matters more.
 
 ### Vulkan flash attention
 
+Vulkan enables diffusion flash attention by default when every device the
+runtime could select for diffusion is identified as NVIDIA. Under automatic
+GPU selection, a mixed-vendor system leaves it off, including when an Intel
+integrated GPU can be selected because the discrete GPU has too little usable
+memory. Set `ImageModelParams(flashAttention: true)` to enable it explicitly.
+The default is also off when the runtime cannot identify the Vulkan device.
+
+Fixed-seed images change with the new NVIDIA Vulkan default. Set
+`ImageModelParams(flashAttention: false)` to reproduce the earlier output
+with the same model and generation settings.
+
 On an NVIDIA L4 with Linux x64, driver 580.196.07 and stable-diffusion-native
-v0.5.0-6, `ImageModelParams(flashAttention: true)` reduced sampling time by
-31–61% across six recipes. Vulkan defaults to regular attention. SDXL-Lightning
-used 11 MiB more peak VRAM with flash attention enabled. The 512×512 models
+v0.5.0-6, enabling flash attention reduced sampling time by 30.8–61.2% across
+six recipes. SDXL-Lightning used 11 MiB more peak VRAM with flash attention
+enabled. The 512×512 models
 had mean absolute RGB channel differences of 0.54 and 1.70 out of 255, above
 the 0.07–0.16 reported in the earlier M4 Max Metal comparison.
+[NVIDIA L4 comparison](https://github.com/leehack/llamadart/pull/3442),
 [Metal comparison](https://github.com/leehack/llamadart/pull/807)
 
 Each setting ran in its own process with one warm-up and three measured

@@ -822,6 +822,8 @@ void main() {
           if (canFit) {
             engines.add(await loading);
             expect(driver.starts, 1);
+            expect(driver.lastConfig!.flashAttention, isTrue);
+            expect(driver.lastConfig!.autoFit, isTrue);
             expect(
               logs.map((record) => record.message),
               contains(
@@ -1260,6 +1262,7 @@ final class _RecordingDriver
 
   final FakeStableDiffusionRuntime runtime;
   int starts = 0;
+  ImageGenerationSessionConfig? lastConfig;
   int probes = 0;
   String? operatingSystemOverride;
   String runtimeCommit = 'fixture';
@@ -1331,6 +1334,7 @@ final class _RecordingDriver
   @override
   Future<ImageGenerationSession> start(ImageGenerationSessionConfig config) {
     starts++;
+    lastConfig = config;
     onStart?.call();
     return StableDiffusionImageWorker.start(
       config,
