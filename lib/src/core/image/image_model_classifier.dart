@@ -1159,7 +1159,11 @@ Future<ImageModelAssignment> assignImageModelRoles(
   }
   final diffusionChannels = flux2Widths?.latentChannels ?? latents[diffusion];
   if (diffusionChannels != null) {
+    // For FLUX.2 the runtime uses the TAESD path in place of the VAE path.
+    final usesFlux2Taesd =
+        flux2Widths != null && roles.containsKey(ImageModelRole.taesd);
     for (final decoder in const [ImageModelRole.vae, ImageModelRole.taesd]) {
+      if (usesFlux2Taesd && decoder == ImageModelRole.vae) continue;
       final channels = latents[decoder];
       if (channels != null && channels != diffusionChannels) {
         throw LlamaModelException(
