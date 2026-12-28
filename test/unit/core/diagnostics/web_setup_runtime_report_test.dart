@@ -3,6 +3,20 @@ import 'package:test/test.dart';
 
 void main() {
   _statusCases();
+  test('the constructed runtime list cannot be replaced', () {
+    final report = _report();
+    final dynamic snapshot = report;
+    expect(
+      () => snapshot.runtimes = <LlamaWebRuntimeReport>[],
+      throwsA(isA<NoSuchMethodError>()),
+    );
+    expect(report.runtimes.map((runtime) => runtime.name), [
+      _llama,
+      _lite,
+      _image,
+    ]);
+  });
+
   test('Wasm CSP advice reflects where each runtime compiles', () {
     final report = _report(compile: 'blocked_csp');
     for (final runtime in report.runtimes) {
