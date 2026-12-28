@@ -804,6 +804,8 @@ Future<void> main(List<String> args) async {
         expect(protocol.stderr, contains('FormatException'));
       },
       skip: Platform.isWindows ? 'Uses a POSIX executable shim.' : false,
+      // Compiles and runs the CLI five times in a row.
+      timeout: const Timeout(Duration(minutes: 2)),
     );
 
     test('process launch errors remain failures', () async {
