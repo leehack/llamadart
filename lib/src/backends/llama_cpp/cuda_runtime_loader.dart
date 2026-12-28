@@ -97,8 +97,9 @@ final class CudaRuntimeLoader {
     var loaded = _host.loadedModulePath(_moduleLibrary);
     if (loaded == null) {
       _loadLibraries(folder, installation.variant, onDiagnostic);
-      // Engines load in their own isolates, so another one may have loaded
-      // its module meanwhile. Windows answers both with the same one.
+      // Engines load in their own isolates, so another may have loaded its
+      // module meanwhile. Both DLLs then stay loaded, but GetModuleHandleW
+      // gives every engine the same one by name, and only that is registered.
       loaded = _host.loadedModulePath(_moduleLibrary);
     }
     if (loaded != null && !path.equals(loaded, modulePath)) {

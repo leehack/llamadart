@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -131,6 +132,52 @@ void main() {
     expect(records.single.level, LlamaLogLevel.warn);
     expect(records.single.message, contains('bundled CUDA'));
   });
+
+  test('the registrar reports that llama.cpp took no backend', () async {
+    Future<String> run(String executable, List<String> arguments) async {
+      final result = await Process.run(executable, arguments);
+      expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+      return '${result.stdout}';
+    }
+
+    final sdk = path.dirname(path.dirname(Platform.resolvedExecutable));
+    // The Dart executable exports no ggml symbol.
+    final assets = File(path.join(temporary.path, 'assets.json'))
+      ..writeAsStringSync(
+        jsonEncode({
+          'format-version': [1, 0, 0],
+          'native-assets': {
+            '${Abi.current()}': {
+              'package:llamadart/llamadart': ['executable'],
+            },
+          },
+        }),
+      );
+    final kernel = path.join(temporary.path, 'registrar.dill');
+    await run(
+      path.join(
+        sdk,
+        'bin',
+        Platform.isWindows ? 'dartaotruntime.exe' : 'dartaotruntime',
+      ),
+      [
+        path.join(sdk, 'bin', 'snapshots', 'gen_kernel_aot.dart.snapshot'),
+        '--platform',
+        path.join(sdk, 'lib', '_internal', 'vm_platform_strong.dill'),
+        '--packages',
+        path.absolute('.dart_tool/package_config.json'),
+        '--native-assets',
+        assets.path,
+        '--output',
+        kernel,
+        'test/fixtures/cuda_registrar_checks.dart',
+      ],
+    );
+
+    final output = await run(Platform.resolvedExecutable, [kernel]);
+
+    expect(const LineSplitter().convert(output), ['true', 'false', '[16]']);
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('refuses another host before looking for a bundled module', () {
     service = start(operatingSystem: 'linux');

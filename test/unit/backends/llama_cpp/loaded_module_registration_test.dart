@@ -5,6 +5,7 @@ import 'dart:ffi';
 
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/loaded_module_registration.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
 
 import '../../../support/cuda_runtime_fixture.dart';
@@ -73,6 +74,24 @@ void main() {
       expect(registered, isEmpty);
     });
   }
+
+  // The header bundle omits ggml-backend-impl.h, so the version is read by
+  // hand, again whenever the admitted llama.cpp moves.
+  test('takes the backend API version of the admitted llama.cpp', () {
+    expect(
+      admittedLlamaCppCommit,
+      '7b923e60af99239b876f33c192b736623ab573cf',
+      reason:
+          'Read GGML_BACKEND_API_VERSION in ggml/src/ggml-backend-impl.h at '
+          'the new commit, update loaded_module_registration.dart and the '
+          'version below, then this commit.',
+    );
+
+    host.apiVersion = 3;
+    expect(register(), isNull);
+    host.apiVersion = 4;
+    expect(register(), contains('not 3'));
+  });
 
   test('reports a registry that takes no backend', () {
     registers = false;
