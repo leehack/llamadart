@@ -2168,8 +2168,8 @@ class ImageGenerationEngine
     return name.startsWith('mtl') || name.startsWith('metal');
   }
 
-  /// The NVIDIA L4 comparison in #804 exceeded the measured Metal
-  /// pixel-difference range.
+  /// Flash attention stays off on Vulkan: it was faster on an NVIDIA L4, but
+  /// AMD and Intel GPUs are unmeasured and it changes fixed-seed images (#804).
   static bool _flashAttentionByDefault(String backendName) =>
       !isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName);
 
