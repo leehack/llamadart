@@ -2,15 +2,15 @@
 
 ## Using llamadart 0.38
 
-The adapter and DartPad example in this checkout accept llamadart 0.38.x.
-Published genkit_llamadart 3.22.0 still requires core below 0.38.0.
+The `genkit_llamadart` 3.23.0 release and its DartPad example support
+llamadart 0.38.x.
 Upgrade installed Apple runtime companions to the same minor as core.
 
 - Code reading `ImageUpscalerParams.tileSize` must handle null. Null uses the
   host limit, exposed through `ImageUpscalerCapabilities.maxTileSize` after load.
 - Image capability fakes need `supportedControlNetTypes`. Return an empty set
   when SDXL ControlNet Union is unavailable.
-- Custom implementations of `DefaultModelDownloadManager` need
+- Custom implementations of `DefaultModelDownloadManager` must implement
   `removePartialDownload(String cacheKey, {Duration? maxAge, String? cacheDirectory})`.
 - When loading an image engine before registration, handle
   `LlamaUnsupportedException` for local Diffusers directories with unsupported
@@ -55,8 +55,8 @@ Apple runtime companions to the same minor.
 
 ## Using llamadart 0.36
 
-This checkout supports llamadart 0.36.x. Upgrade installed Apple runtime
-companions to the same minor.
+The adapter supports llamadart 0.36.x. Upgrade installed Apple runtime
+companions to 0.36.x alongside core.
 
 - The adapter re-exports `GpuBackend`. Add an arm for `GpuBackend.rpc` in any
   exhaustive switches in your app.
@@ -83,15 +83,15 @@ companions to the same minor.
 
 ## Using llamadart 0.35
 
-This checkout supports llamadart 0.35.x. Upgrade any installed Apple runtime
-companions to the same minor. Regenerate saved llama.cpp state from the
+The adapter supports llamadart 0.35.x. Upgrade any installed Apple runtime
+companions to 0.35.x alongside core. Regenerate saved llama.cpp state from the
 original prompt if it was written when automatic flash attention fell back to
 disabled. Direct native loads of incompatible KV layouts report a
 `LlamaStateException` with a KV layout mismatch.
 
 ## Using llamadart 0.32 through 0.34
 
-The adapter in this checkout supports llamadart 0.32.x through 0.34.x. Upgrade
+The adapter supports llamadart 0.32.x through 0.34.x. Upgrade
 any installed Apple runtime companions to the same minor version as core.
 
 ## Using llamadart 0.28 through 0.31
@@ -102,14 +102,14 @@ core.
 
 ## Using llamadart 0.27
 
-The adapter in this repository supports llamadart 0.27.x. Upgrade any installed
+The adapter supports llamadart 0.27.x. Upgrade any installed
 Apple runtime companions to 0.27.x alongside core. See
 [llamadart's migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md)
 for the Apple companion and diffusion language model changes.
 
 ## Using llamadart 0.26
 
-The adapter in this checkout supports llamadart 0.26.x. Upgrade any installed
+The adapter supports llamadart 0.26.x. Upgrade any installed
 Apple runtime companions to 0.26.x alongside core. See
 [llamadart's migration guide](https://github.com/leehack/llamadart/blob/main/MIGRATION.md#025x---0260-llamacpp-v111-runtime-and-apple-companions)
 for the native runtime and Apple companion requirements.
