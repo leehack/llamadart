@@ -2,6 +2,7 @@
 /// directory.
 library;
 
+export 'src/background_transfer.dart';
 export 'src/model_store_entry.dart';
 export 'src/model_store_stub.dart'
     if (dart.library.io) 'src/model_store_io.dart';
