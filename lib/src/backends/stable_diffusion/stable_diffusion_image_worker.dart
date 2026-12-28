@@ -678,8 +678,8 @@ LlamaModelException stableDiffusionModelLoadFailure(
             'an SD 3.5 Medium GGUF, is an ImageModelRole.checkpoint.',
       if (!_textEncoderRoles.any(files.containsKey))
         'Standalone diffusion weights need their text encoders: clipL, '
-            'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, and llm '
-            'for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein.',
+            'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, t5xxl for Chroma, '
+            'and llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein.',
     ],
   ];
   final message = [

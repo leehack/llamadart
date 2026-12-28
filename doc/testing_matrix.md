@@ -1988,6 +1988,13 @@ second-pass cancellation/reuse and reload, with optional exact direct-C
 references. See [the fixture, gates and provenance](image_hires_fix.md). No
 other family, decoder, host, device or upscaler qualification is inferred.
 
+### Chroma1-HD text-to-image
+
+`image-chroma` qualifies Chroma1-HD Q4_K_M with a T5-XXL Q4_K_M encoder and
+FLUX.1 VAE on macOS arm64 Metal. It checks automatic roles, exact 520×512
+output, byte-identical output on repeat, after cancellation, and after
+reload, plus typed refusals. See [the pinned files and run command](image_chroma.md).
+
 ### Nucleus-Image text-to-image
 
 `image-nucleus` loads the Q5_1 transformer, Qwen3-VL text encoder and

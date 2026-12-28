@@ -4025,6 +4025,109 @@ void main() {
           ],
         );
 
+    group('Chroma split model', () {
+      const chroma = '/models/chroma.gguf';
+      const vae = '/models/flux1-ae.safetensors';
+      const t5 = '/models/t5xxl.gguf';
+      const wrongT5 = '/models/wrong-t5.gguf';
+      const wrongVae = '/models/flux2-vae.safetensors';
+
+      setUp(() {
+        driver
+          ..sizes.addAll({
+            chroma: _gib,
+            vae: _gib,
+            t5: _gib,
+            wrongT5: _gib,
+            wrongVae: _gib,
+          })
+          ..headers.addAll({
+            chroma: ImageModelHeaders.chromaDiffusion(),
+            vae: ImageModelHeaders.fluxVae,
+            t5: ImageModelHeaders.t5Encoder(4096),
+            wrongT5: ImageModelHeaders.t5Encoder(512),
+            wrongVae: ImageModelHeaders.flux2Vae(),
+          });
+        driver.session.modelVersion = 'Chroma';
+      });
+
+      test(
+        'refuses wrong encoder or VAE width before starting the runtime',
+        () async {
+          await expectLater(
+            load(split(chroma, [vae, wrongT5])),
+            throwsA(
+              _plainModelException(
+                contains(
+                  'has width 512, but this Chroma model requires width 4096',
+                ),
+              ),
+            ),
+          );
+          expect(driver.started, isEmpty);
+          await expectLater(
+            load(split(chroma, [wrongVae, t5])),
+            throwsA(
+              _plainModelException(contains('produce 16-channel latents')),
+            ),
+          );
+          expect(driver.started, isEmpty);
+        },
+      );
+
+      test(
+        'loads matching files and keeps text-to-image capabilities',
+        () async {
+          final engine = await load(split(t5, [vae, chroma]));
+          final capabilities = await engine.capabilities;
+          expect(capabilities.modelVersion, 'Chroma');
+          expect(capabilities.supportsImageEditing, isFalse);
+          expect(capabilities.supportsReferenceImageEditing, isFalse);
+          expect(capabilities.supportsSamplingPreviews, isFalse);
+          expect(capabilities.supportsHiresFix, isFalse);
+          expect(capabilities.supportsControlNet, isFalse);
+          expect(capabilities.supportsLoras, isFalse);
+
+          final pixels = ImageEditingPixels.rgb(
+            width: 64,
+            height: 64,
+            pixels: Uint8List(64 * 64 * 3),
+          );
+          for (final request in [
+            ImageEditingRequest(prompt: 'edit', initialImage: pixels),
+            ReferenceImageEditingRequest(
+              prompt: 'edit',
+              recipe: ImageReferenceEditingRecipe.fluxKontext,
+              references: [pixels],
+            ),
+            ControlNetImageGenerationRequest(
+              prompt: 'control',
+              control: ImageControlNetCondition(image: pixels),
+            ),
+            const SeamlessImageGenerationRequest(
+              prompt: 'seamless',
+              circularX: true,
+            ),
+            const PreviewImageGenerationRequest(prompt: 'preview'),
+            const HiresFixImageGenerationRequest(
+              prompt: 'hires',
+              hiresFix: ImageHiresFix.scale(1.5),
+            ),
+            const TiledImageGenerationRequest(
+              prompt: 'tile',
+              vaeTiling: ImageVaeTiling(),
+            ),
+          ]) {
+            await expectLater(
+              engine.generate(request),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          }
+          expect(driver.session.requests, isEmpty);
+        },
+      );
+    });
+
     group('FLUX.2 klein split model', () {
       const klein = '/models/klein.gguf';
       const vae = '/models/flux2-vae.safetensors';

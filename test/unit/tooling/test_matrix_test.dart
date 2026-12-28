@@ -1106,6 +1106,22 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-hires-fix'));
     expect(row.command, contains('LLAMADART_HIRES_DEVICE='));
   });
+  test('Chroma matrix matches the Metal-only local scenario', () {
+    final row = testMatrixRows.singleWhere((row) => row.id == 'image-chroma');
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('macOS arm64 Metal'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (scenario) => scenario.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-chroma --model-path'));
+    expect(row.command, contains('LLAMADART_CHROMA_DEVICE=gpu'));
+    expect(row.command, contains('LLAMADART_CHROMA_T5XXL='));
+    expect(row.command, contains('LLAMADART_CHROMA_VAE='));
+  });
+
   test('Nucleus matrix identifies local macOS CPU and Metal qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-nucleus');
     expect(row.tier, 'targeted');

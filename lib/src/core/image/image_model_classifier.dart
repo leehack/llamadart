@@ -878,6 +878,14 @@ int? _diffusionLatentChannels(
   return patches == 4 || patches == 16 ? patches : null;
 }
 
+const _diffusionTensorPrefixes = [
+  '',
+  'model.diffusion_model.',
+  'diffusion_model.',
+  'transformer.',
+  'unet.',
+];
+
 ({int? latentChannels, int? encoderWidth})? _flux2ComponentWidths(
   ImageModelFileHeader? header,
 ) {
@@ -889,13 +897,7 @@ int? _diffusionLatentChannels(
   )) {
     return null;
   }
-  for (final prefix in [
-    '',
-    'model.diffusion_model.',
-    'diffusion_model.',
-    'transformer.',
-    'unet.',
-  ]) {
+  for (final prefix in _diffusionTensorPrefixes) {
     if (!byName.containsKey(
       '${prefix}double_stream_modulation_img.lin.weight',
     )) {
@@ -932,22 +934,28 @@ int? _diffusionLatentChannels(
   return null;
 }
 
+Future<ImageModelFileHeader?> _completeImageModelHeader(
+  ImageModelFileHeader? header,
+  ImageModelFileReader read,
+) async {
+  if (header?.stoppedAtArchitecture != true) return header;
+  try {
+    return await readImageModelFileHeader(
+      read,
+      stopAtLanguageModelArchitecture: false,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 Future<int?> _imageTextEncoderWidth(
   ImageModelFileHeader? header,
   ImageModelFileReader read, {
   required bool embedded,
 }) async {
+  header = await _completeImageModelHeader(header, read);
   if (header == null) return null;
-  if (header.stoppedAtArchitecture) {
-    try {
-      header = await readImageModelFileHeader(
-        read,
-        stopAtLanguageModelArchitecture: false,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
   const prefix = 'text_encoders.llm.';
   final widths = <int>{};
   for (final tensor in header.tensors) {
@@ -962,6 +970,112 @@ Future<int?> _imageTextEncoderWidth(
       final width = _linearShape(tensor, header.isGguf)?.$2;
       if (width != null && width > 0) widths.add(width);
     }
+  }
+  return widths.length == 1 ? widths.single : null;
+}
+
+({String family, int width})? _chromaTextProjection(
+  ImageModelFileHeader? header,
+) {
+  if (header == null) return null;
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  if (_diffusionTensorPrefixes.any(
+    (prefix) =>
+        byName.containsKey('${prefix}double_stream_modulation_img.lin.weight'),
+  )) {
+    return null;
+  }
+  final projections = [
+    for (final prefix in _diffusionTensorPrefixes)
+      for (final name in ['txt_in.weight', 'context_embedder.weight'])
+        if (byName.containsKey('$prefix$name')) '$prefix$name',
+  ];
+  if (projections.length != 1) return null;
+  for (final prefix in _diffusionTensorPrefixes) {
+    final radiance = byName.keys.any(
+      (name) => name.startsWith('${prefix}nerf_final_layer_conv.'),
+    );
+    final chroma =
+        byName.containsKey(
+          '${prefix}distilled_guidance_layer.in_proj.weight',
+        ) &&
+        byName.keys.any(
+          (name) =>
+              name.startsWith('${prefix}double_blocks.') ||
+              name.startsWith('${prefix}single_transformer_blocks.'),
+        );
+    if (!radiance && !chroma) continue;
+    final projection = byName['${prefix}txt_in.weight'];
+    final width = _linearShape(projection, header.isGguf)?.$2;
+    if (projection?.dtype == 'I8' || width == null || width <= 0) {
+      return null;
+    }
+    return (family: radiance ? 'Chroma Radiance' : 'Chroma', width: width);
+  }
+  return null;
+}
+
+final _standaloneT5TensorName = RegExp(
+  r'^(?:(?:encoder|decoder)\.(?:block\.\d+\.layer\.\d+\.'
+  r'(?:(?:SelfAttention|EncDecAttention)\.(?:[qkvo]|relative_attention_bias)|'
+  r'DenseReluDense\.(?:wi(?:_[01])?|wo)|layer_norm)|final_layer_norm|embed_tokens)'
+  r'|(?:enc|dec|encoder|decoder)\.(?:blk\.\d+\.'
+  r'(?:attn_(?:[qkvo]|rel_b|norm)|cross_attn_(?:[qkvo]|rel_b|norm)|'
+  r'ffn_(?:gate|up|down|norm))|output_norm)'
+  r'|shared|token_embd|lm_head|output)\.weight$',
+);
+
+int? _chromaT5Width(ImageModelFileHeader header, ImageModelRole role) {
+  const canonical = 'text_encoders.t5xxl.transformer.';
+  const legacy = 'te3.';
+  const projections = {
+    'encoder.block.0.layer.1.DenseReluDense.wi_0.weight',
+    'enc.blk.0.ffn_gate.weight',
+    'encoder.blk.0.ffn_gate.weight',
+  };
+  bool hasPrefix(String prefix) =>
+      header.tensors.any((tensor) => tensor.name.startsWith(prefix));
+  // The base path adds a T5 prefix to an otherwise unprefixed T5. An
+  // explicit t5xxl path adds it before legacy alias conversion.
+  final hasConditionerPrefix = const [
+    'cond_stage_model.',
+    'conditioner.embedders.',
+    'text_encoders.',
+    'te.',
+    'clip_l.',
+  ].any(hasPrefix);
+  final checkpoint = role == ImageModelRole.checkpoint;
+  // Native prefixes bare encoder blocks only if no diffusion family was
+  // detected. Known T5 tensor names prove that without guessing on mixed files.
+  final useBare =
+      role == ImageModelRole.t5xxl ||
+      (!checkpoint &&
+          !hasConditionerPrefix &&
+          const ['encoder.block.', 'enc.blk.', 'encoder.blk.'].any(hasPrefix) &&
+          header.tensors.every(
+            (tensor) => _standaloneT5TensorName.hasMatch(tensor.name),
+          ));
+  final useLegacy =
+      role != ImageModelRole.t5xxl &&
+      (hasConditionerPrefix ||
+          (checkpoint && hasPrefix('model.diffusion_model.')));
+
+  // The first gated FFN projection sets model_dim after the embedding
+  // table and the first attention Q projection in the native T5 config.
+  final widths = <int>{};
+  for (final tensor in header.tensors) {
+    final name = tensor.name;
+    final projection = name.startsWith(canonical)
+        ? name.substring(canonical.length)
+        : useLegacy && name.startsWith(legacy)
+        ? name.substring(legacy.length)
+        : useBare
+        ? name
+        : '';
+    if (!projections.contains(projection)) continue;
+    final width = _linearShape(tensor, header.isGguf)?.$2;
+    if (tensor.dtype == 'I8' || width == null || width <= 0) return null;
+    widths.add(width);
   }
   return widths.length == 1 ? widths.single : null;
 }
@@ -1030,7 +1144,8 @@ class ImageModelAssignment {
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
 /// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
-/// width mismatch for FLUX.2 klein. Errors omit local paths.
+/// width mismatch for FLUX.2 klein or a single Chroma encoder. Errors omit
+/// local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
@@ -1155,6 +1270,33 @@ Future<ImageModelAssignment> assignImageModelRoles(
         );
       }
       break;
+    }
+  }
+  if (_chromaTextProjection(headers[diffusion]) case final chroma?) {
+    final textRoles = const [
+      ImageModelRole.t5xxl,
+      ImageModelRole.llm,
+      ImageModelRole.checkpoint,
+      ImageModelRole.clipL,
+      ImageModelRole.clipG,
+    ].where(roles.containsKey).toList();
+    // Native can merge tensors from several text sources. A single file
+    // lets us prove the width without interpreting that merge.
+    if (textRoles.length == 1) {
+      final role = textRoles.first;
+      final index = roles[role]!;
+      final header = await _completeImageModelHeader(
+        headers[role],
+        files[index].read,
+      );
+      final actual = header == null ? null : _chromaT5Width(header, role);
+      if (actual != null && actual != chroma.width) {
+        throw LlamaModelException(
+          'The ${role.name} text encoder (${describeImageModelFile(index)}) '
+          'has width $actual, but this ${chroma.family} model requires width '
+          '${chroma.width}. Use a T5 encoder that fits this model.',
+        );
+      }
     }
   }
   final diffusionChannels = flux2Widths?.latentChannels ?? latents[diffusion];

@@ -58,6 +58,9 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 - FLUX.2 klein defaults to Euler and the FLUX.2 schedule when `sampler` and
   `scheduler` are unset. The 512×512 Metal recipe uses 4 steps and guidance
   1.0 for distilled 4B, or 20 steps and guidance 4.0 for Base 4B.
+- [Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
+  uses an 8-pixel multiple. The Metal recipe starts at 512×512, 20 steps and
+  guidance 4.0 with the native Euler sampler and Flux schedule.
 - A `null` seed picks one at random. `result.seed` reports the seed used, and
   image `i` of `count` used `seed + i`. The same seed, size, steps and model
   reproduce the same pixels.

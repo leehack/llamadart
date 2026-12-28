@@ -66,6 +66,265 @@ Matcher _modelError(Object messageMatcher) => throwsA(
 );
 
 void main() {
+  group('Chroma component compatibility', () {
+    final chroma = ImageModelHeaders.chromaDiffusion();
+    final vae = ImageModelHeaders.fluxVae;
+    final valid = ImageModelHeaders.t5Encoder(4096);
+
+    for (final diffusionGguf in [true, false]) {
+      for (final encoderGguf in [true, false]) {
+        for (final role in [
+          ImageModelRole.t5xxl,
+          ImageModelRole.llm,
+          ImageModelRole.clipL,
+          ImageModelRole.clipG,
+        ]) {
+          test(
+            'diffusion GGUF: $diffusionGguf, encoder GGUF: $encoderGguf, role: ${role.name}, with a decoder',
+            () async {
+              final diffusion = ImageModelHeaders.chromaDiffusion(
+                gguf: diffusionGguf,
+              );
+              final roles = (await _assign([
+                (
+                  ImageModelHeaders.t5Encoder(
+                    4096,
+                    gguf: encoderGguf,
+                    withDecoder: true,
+                  ),
+                  role,
+                ),
+                vae,
+                diffusion,
+              ])).roles;
+              expect(roles, {
+                role: 0,
+                ImageModelRole.vae: 1,
+                ImageModelRole.diffusionModel: 2,
+              });
+              await expectLater(
+                _assign([
+                  diffusion,
+                  (
+                    ImageModelHeaders.t5Encoder(
+                      512,
+                      gguf: encoderGguf,
+                      withDecoder: true,
+                    ),
+                    role,
+                  ),
+                  vae,
+                ]),
+                _modelError(
+                  contains(
+                    'The ${role.name} text encoder (component 1) has width 512, '
+                    'but this Chroma model requires width 4096.',
+                  ),
+                ),
+              );
+            },
+          );
+        }
+      }
+    }
+
+    test(
+      'multiple text sources leave native T5 tensor selection intact',
+      () async {
+        for (final prefix in ['', 'te3.']) {
+          final assignment = await _assign([
+            chroma,
+            (valid, ImageModelRole.llm),
+            (
+              ImageModelHeaders.t5Encoder(512, gguf: false, prefix: prefix),
+              ImageModelRole.t5xxl,
+            ),
+            vae,
+          ]);
+          expect(assignment.roles[ImageModelRole.t5xxl], 2);
+        }
+        final assignment = await _assign([
+          chroma,
+          valid,
+          ImageModelHeaders.clipL,
+          vae,
+        ]);
+        expect(assignment.roles[ImageModelRole.clipL], 2);
+      },
+    );
+
+    test(
+      'a standalone Chroma transformer leaves missing T5 to native load',
+      () async {
+        final assignment = await _assign([chroma, vae]);
+        expect(assignment.roles, {
+          ImageModelRole.diffusionModel: 0,
+          ImageModelRole.vae: 1,
+        });
+      },
+    );
+
+    test(
+      'opaque, empty, packed, unrecognized and ambiguous widths fall through',
+      () async {
+        for (final encoder in [
+          Uint8List.fromList([1, 2, 3]),
+          Uint8List.fromList(
+            '{"weight_map":{"x":"part.safetensors"}}'.codeUnits,
+          ),
+          ggufHeader(),
+          ggufHeader(
+            metadata: {'general.architecture': 'qwen3'},
+            tensors: [
+              ('token_embd.weight', [2560, 32768]),
+            ],
+          ),
+          (ggufHeader(
+            metadata: {'general.architecture': 'qwen3'},
+            tensors: [
+              ('enc.blk.0.ffn_gate.weight', [512, 10240]),
+            ],
+          )..buffer.asByteData().setUint32(8, 2, Endian.little)),
+          ImageModelHeaders.t5Encoder(512, gguf: false, dtype: 'I8'),
+          ImageModelHeaders.t5Encoder(512, gguf: false, prefix: 'te3.'),
+          ggufHeader(
+            tensors: [
+              ('enc.blk.0.ffn_gate.weight', [512, 10240]),
+              ('encoder.blk.0.ffn_gate.weight', [4096, 10240]),
+            ],
+          ),
+        ]) {
+          final assignment = await _assign([
+            chroma,
+            (encoder, ImageModelRole.t5xxl),
+            vae,
+          ]);
+          expect(assignment.roles[ImageModelRole.t5xxl], 1);
+        }
+        await _assign([
+          ImageModelHeaders.chromaDiffusion(gguf: false, dtype: 'I8'),
+          ImageModelHeaders.t5Encoder(512),
+          vae,
+        ]);
+      },
+    );
+
+    test(
+      'mixed fallback tensor layouts do not prove the loaded width',
+      () async {
+        final mixed = ggufHeader(
+          tensors: [
+            ('enc.blk.0.ffn_gate.weight', [512, 10240]),
+            ('te3.enc.blk.0.ffn_gate.weight', [4096, 10240]),
+            (
+              'model.diffusion_model.double_blocks.0.img_attn.qkv.weight',
+              [3072, 9216],
+            ),
+          ],
+        );
+        await _assign([chroma, (mixed, ImageModelRole.llm), vae]);
+      },
+    );
+
+    test(
+      'two aliases for the transformer projection do not prove its width',
+      () async {
+        final mixed = ImageModelHeaders.chromaDiffusion(
+          embedded: [
+            ('transformer.context_embedder.weight', [512, 3072]),
+          ],
+        );
+        await _assign([mixed, ImageModelHeaders.t5Encoder(512), vae]);
+      },
+    );
+
+    test('GGUF width can be read after the architecture probe', () async {
+      final encoder = ggufHeader(
+        metadata: {'general.architecture': 'qwen3'},
+        tensors: [
+          ('enc.blk.0.ffn_gate.weight', [512, 10240]),
+        ],
+      );
+      await expectLater(
+        _assign([chroma, (encoder, ImageModelRole.t5xxl), vae]),
+        _modelError(
+          contains('has width 512, but this Chroma model requires width 4096'),
+        ),
+      );
+    });
+
+    test('a single checkpoint can supply the embedded T5', () async {
+      for (final prefix in ['text_encoders.t5xxl.transformer.', 'te3.']) {
+        final checkpoint = ImageModelHeaders.chromaDiffusion(
+          prefix: 'model.diffusion_model.',
+          embedded: [
+            ('${prefix}enc.blk.0.ffn_gate.weight', [512, 10240]),
+          ],
+        );
+        await expectLater(
+          _assign([(checkpoint, ImageModelRole.checkpoint), vae]),
+          _modelError(
+            contains('checkpoint text encoder (the main file) has width 512'),
+          ),
+        );
+        await _assign([(checkpoint, ImageModelRole.checkpoint), vae, valid]);
+      }
+    });
+
+    test('Chroma Radiance checks the T5 without a VAE', () async {
+      final radiance = (
+        ImageModelHeaders.chromaDiffusion(radiance: true),
+        ImageModelRole.diffusionModel,
+      );
+      await _assign([radiance, valid]);
+      await expectLater(
+        _assign([radiance, ImageModelHeaders.t5Encoder(512)]),
+        _modelError(contains('this Chroma Radiance model requires width 4096')),
+      );
+    });
+
+    test('FLUX.1 retains native handling of a narrow T5', () async {
+      final flux = ggufHeader(
+        tensors: [
+          ('double_blocks.0.img_attn.qkv.weight', [3072, 9216]),
+          ('txt_in.weight', [4096, 3072]),
+          ('final_layer.linear.bias', [64]),
+        ],
+      );
+      final assignment = await _assign([
+        flux,
+        ImageModelHeaders.t5Encoder(512),
+        vae,
+      ]);
+      expect(assignment.roles[ImageModelRole.t5xxl], 1);
+    });
+
+    test('the FLUX.2 discriminator rules out Chroma', () async {
+      await _assign([
+        ImageModelHeaders.chromaDiffusion(flux2: true),
+        ImageModelHeaders.t5Encoder(512),
+      ]);
+    });
+
+    test('existing decoder checks refuse 4 and 32 latent channels', () async {
+      for (final (decoder, channels) in [
+        (ImageModelHeaders.sdxlVae, 4),
+        (ImageModelHeaders.taesd, 4),
+        (ImageModelHeaders.flux2Vae(), 32),
+      ]) {
+        await expectLater(
+          _assign([chroma, valid, decoder]),
+          _modelError(
+            allOf(
+              contains('decodes $channels-channel latents'),
+              contains('produce 16-channel latents'),
+            ),
+          ),
+        );
+      }
+    });
+  });
+
   group('FLUX.2 component compatibility', () {
     final klein = ImageModelHeaders.flux2Diffusion();
     final vae = ImageModelHeaders.flux2Vae();

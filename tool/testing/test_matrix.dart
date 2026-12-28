@@ -1148,6 +1148,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'HiresFixImageGenerationRequest, ImageHiresFix limits, supportsHiresFix, two-pass progress or sd_hires_params_t native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-chroma',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Chroma1-HD Q4_K_M text-to-image on macOS arm64 Metal: automatic roles, exact dimensions, byte-identical repeat, cancellation and reload, unsupported requests and split-weight diagnostics',
+    command:
+        'LLAMADART_CHROMA_T5XXL=<t5xxl.gguf> LLAMADART_CHROMA_VAE=<ae.safetensors> LLAMADART_CHROMA_DEVICE=gpu dart run tool/testing/run_local_e2e.dart --scenario image-chroma --model-path <Chroma1-HD-Q4_K_M.gguf>',
+    useWhen:
+        'Chroma text conditioning, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_chroma.md.',
+  ),
+  TestMatrixRow(
     id: 'image-nucleus',
     tier: 'targeted',
     mode: 'local-only',

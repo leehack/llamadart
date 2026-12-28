@@ -676,6 +676,17 @@ const List<String> _referenceEditComponentVariables = [
   'LLAMADART_REFERENCE_EDIT_T5XXL',
 ];
 
+const _chromaComponentVariables = [
+  'LLAMADART_CHROMA_T5XXL',
+  'LLAMADART_CHROMA_VAE',
+];
+
+const _chromaOptionalVariables = [
+  'LLAMADART_CHROMA_WRONG_T5',
+  'LLAMADART_CHROMA_NON_T5_ENCODER',
+  'LLAMADART_CHROMA_MISMATCHED_DECODER',
+];
+
 const _nucleusComponentVariables = [
   'LLAMADART_NUCLEUS_LLM',
   'LLAMADART_NUCLEUS_VAE',
@@ -2381,6 +2392,45 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-hires-fix',
           },
           description: 'Bounded hires-fix qualification',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-chroma',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify Chroma1-HD Q4_K_M text-to-image on macOS arm64 Metal. '
+          '--model-path is the transformer. See doc/image_chroma.md for '
+          'the pinned files and negative probes.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '--reporter',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_chroma_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_CHROMA_DIFFUSION': context.modelPath!,
+            'LLAMADART_CHROMA_DEVICE':
+                context.environment['LLAMADART_CHROMA_DEVICE']!,
+            for (final name in _chromaComponentVariables)
+              name: context.environment[name]!,
+            for (final name in _chromaOptionalVariables)
+              name: ?context.environment[name],
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                '${context.projectRoot}/build/image-chroma',
+          },
+          description: 'Chroma1-HD text-to-image qualification',
+          inheritStdio: true,
         ),
       ],
     ),
@@ -5878,6 +5928,41 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path <sd15-checkpoint> and LLAMADART_SD15_LORA are '
           'required for image-lora; see doc/image_lora.md.\n',
     );
+  }
+  if (scenario.name == 'image-chroma') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath?.trim().isNotEmpty != true) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <Chroma1-HD transformer> is required for image-chroma.\n',
+      );
+    }
+    for (final name in _chromaComponentVariables) {
+      if (env[name]?.trim().isNotEmpty != true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name is required for image-chroma.\n',
+        );
+      }
+    }
+    if (env['LLAMADART_CHROMA_DEVICE'] != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr: 'LLAMADART_CHROMA_DEVICE=gpu is required for image-chroma.\n',
+      );
+    }
+    for (final name in [
+      ..._chromaOptionalVariables,
+      'LLAMADART_IMAGE_OUTPUT_DIR',
+    ]) {
+      if (env[name]?.trim().isEmpty == true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name must not be blank for image-chroma.\n',
+        );
+      }
+    }
   }
   if (scenario.name == 'image-nucleus') {
     final env = environment ?? Platform.environment;

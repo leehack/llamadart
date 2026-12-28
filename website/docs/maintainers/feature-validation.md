@@ -470,6 +470,21 @@ for distilled and 1.674 s for Base. Wrong-width encoders and a 520×520
 request raised typed errors. The run exited normally. The gated 9B variants
 and all other platforms and backends remain unqualified for this recipe.
 
+### Chroma1-HD text-to-image
+
+Chroma1-HD Q4_K_M, T5 v1.1 XXL Q4_K_M and the 16-channel FLUX.1 VAE passed
+text-to-image on Apple M4 Max with 64 GiB and macOS 27.2.1, using the bundled
+stable-diffusion-native `v0.5.0-6` runtime. Load took 13.478 s and the first
+512×512 image at 20 steps took 97.611 s. Test-process peak RSS was 8.25 GiB.
+The seed-42 output matched upstream `sd-cli` RGB and
+produced identical PNGs on repeat, after cancellation, and after reload.
+The scenario also verified exact 520×512 output and typed refusals for
+missing components and a verified single-encoder width mismatch.
+See [the weights, procedure and measurements](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md).
+
+Base, Flash, Radiance, other quantizations, other decoders, CPU, non-macOS
+platforms, and Web are unqualified.
+
 ### Nucleus-Image text-to-image
 
 The split Q5_1 transformer, Qwen3-VL Q4_K_M text encoder, and Qwen-Image full

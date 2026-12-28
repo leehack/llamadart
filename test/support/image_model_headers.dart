@@ -320,6 +320,65 @@ abstract final class ImageModelHeaders {
     ],
   );
 
+  /// Chroma diffusion header in the original transformer layout.
+  static Uint8List chromaDiffusion({
+    bool gguf = true,
+    String prefix = '',
+    String dtype = 'F16',
+    bool radiance = false,
+    bool flux2 = false,
+    List<FixtureTensor> embedded = const [],
+  }) {
+    final tensors = <FixtureTensor>[
+      ('${prefix}double_blocks.0.img_attn.qkv.weight', [3072, 9216]),
+      ('${prefix}distilled_guidance_layer.in_proj.weight', [64, 5120]),
+      ('${prefix}txt_in.weight', [4096, 3072]),
+      if (!radiance) ('${prefix}final_layer.linear.bias', [64]),
+      if (radiance) ('${prefix}nerf_final_layer_conv.weight', [64, 16]),
+      if (flux2)
+        ('${prefix}double_stream_modulation_img.lin.weight', [3072, 3072]),
+      ...embedded,
+    ];
+    return gguf
+        ? ggufHeader(tensors: tensors)
+        : safetensorsHeader([
+            for (final (name, shape) in tensors)
+              (name, shape.reversed.toList()),
+          ], dtype: dtype);
+  }
+
+  /// First gated T5 projection in GGUF or Safetensors axis order.
+  static Uint8List t5Encoder(
+    int width, {
+    bool gguf = true,
+    String prefix = '',
+    String dtype = 'F16',
+    bool withDecoder = false,
+  }) => gguf
+      ? ggufHeader(
+          metadata: {'general.architecture': 't5encoder'},
+          tensors: [
+            ('${prefix}enc.blk.0.ffn_gate.weight', [width, 10240]),
+            if (withDecoder) ...[
+              ('${prefix}dec.blk.0.ffn_gate.weight', [width, 10240]),
+              ('${prefix}output.weight', [width, 32128]),
+            ],
+          ],
+        )
+      : safetensorsHeader([
+          (
+            '${prefix}encoder.block.0.layer.1.DenseReluDense.wi_0.weight',
+            [10240, width],
+          ),
+          if (withDecoder) ...[
+            (
+              '${prefix}decoder.block.0.layer.2.DenseReluDense.wi_0.weight',
+              [10240, width],
+            ),
+            ('${prefix}lm_head.weight', [32128, width]),
+          ],
+        ], dtype: dtype);
+
   /// FLUX.1-Kontext-dev GGUF diffusion transformer: the FLUX.1-schnell
   /// layout plus a guidance embedder.
   static final Uint8List fluxKontextDiffusion = ggufHeader(
