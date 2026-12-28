@@ -79,12 +79,51 @@ Chrome with a signal and does not wait on DevTools.
 ## Background executors
 
 `BackgroundTransferExecutor` is the seam for platform downloads
-([#1499](https://github.com/leehack/llamadart/issues/1499)); no
-implementation ships yet. The executors will live in this package behind a
-second entrypoint, so the main library stays free of `package:flutter`.
+([#1499](https://github.com/leehack/llamadart/issues/1499)). Executors live in
+this package behind `platform_transfers.dart`, so the main library stays free
+of `package:flutter`. Android 14+ is implemented in `android/`; iOS is not.
 Android 10 to 13 stays foreground only. The store imports a finished file with
 core's `DefaultModelDownloadManager.importDownloadedFile`; native code never
 hashes or writes into `files/`.
+
+### Android checks
+
+CI runs only the Dart tests, with a fake executor. With an Android 14+
+emulator or device you may use for testing:
+
+```bash
+dart run tool/testing/run_local_e2e.dart \
+  --scenario android-model-store-transfers --device <adb-serial>
+```
+
+It builds a throwaway app, runs the on-device transfer checks and the Kotlin
+unit tests (`:llamadart_model_store:testDebugUnitTest`), then deletes the app.
+
+Process death and stops are checked by hand. Serve a slow file from the host,
+forward the port and install the app that ensures it on every launch:
+
+```bash
+dart packages/llamadart_model_store/tool/android_e2e/paced_server.dart 8765 64 512
+adb -s <serial> reverse tcp:8765 tcp:8765
+dart run tool/testing/model_store_android_e2e.dart --device <serial> \
+  --manual-url http://127.0.0.1:8765/model.gguf
+adb -s <serial> logcat -s flutter
+```
+
+The package is `com.leehack.e2e.model_store_e2e`; grant it
+`android.permission.POST_NOTIFICATIONS` with `adb shell pm grant`. While it
+downloads, check in turn:
+
+| Action | Expected |
+| --- | --- |
+| Home | The transfer continues. |
+| `run-as <package> kill -9 <pid>` | Android restarts the job, which resumes with `Range`. `am kill` leaves a process that runs a job alive. |
+| `cmd jobscheduler timeout -n com.leehack.llamadart_model_store <package>` | It resumes with `Range` after the backoff. |
+| `am force-stop <package>`, or Stop in the system's active apps list, then relaunch | It resumes with `Range`. |
+| Cancel on the notification | `ensure` fails as cancelled and no job or file is left. |
+
+Force-stop the app before uninstalling it: an Android 14 emulator restarted its
+system server when a job posted a notification during the uninstall.
 
 ## Open design questions
 

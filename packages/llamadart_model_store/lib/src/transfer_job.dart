@@ -53,16 +53,16 @@ final class TransferJob {
     return TransferClaim._(job, owner);
   }
 
-  /// Cancels and discards the transfer [id] for the store [owner], unless
-  /// another store still waits for it, returning what the executor threw.
+  /// Whether a store other than [owner] waits for the transfer [id].
+  static bool isAwaitedElsewhere(String id, String owner) =>
+      _owners[id]?.any((other) => other != owner) ?? false;
+
+  /// Cancels and discards the transfer [id], returning what the executor
+  /// threw.
   static Future<LlamaException?> cancel(
     BackgroundTransferExecutor executor,
     String id,
-    String owner,
   ) async {
-    if (_owners[id]?.any((other) => other != owner) ?? false) {
-      return null;
-    }
     final job = _active[id];
     return job != null ? job.abort() : _cancelAndDiscard(executor, id);
   }
@@ -273,14 +273,9 @@ final class TransferJob {
       switch (existing?.state) {
         case BackgroundTransferState.running:
           _listen(existing!);
-          // The executor may have lost the credentials with its process.
-          if (!_ended &&
-              (_request.bearerToken != null ||
-                  _request.headers.isNotEmpty ||
-                  _request.url.userInfo.isNotEmpty ||
-                  _request.url.hasQuery)) {
-            await _executor.start(_request);
-          }
+          // The platform may have dropped it, or the credentials, with the
+          // app's process.
+          if (!_ended) await _executor.start(_request);
         case BackgroundTransferState.completed
             when _isStaged(existing!.filePath):
           _succeed(existing);

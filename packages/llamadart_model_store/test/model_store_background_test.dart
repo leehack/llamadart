@@ -85,6 +85,9 @@ void main() {
     BackgroundTransferStatus(id: id, state: BackgroundTransferState.running),
   );
 
+  Future<void> pause() =>
+      Future<void>.delayed(const Duration(milliseconds: 200));
+
   Matcher throwsState() => throwsA(isA<LlamaStateException>());
   Matcher throwsModel([String? text]) => throwsA(
     isA<LlamaModelException>().having(
@@ -133,7 +136,7 @@ void main() {
     expect(executor.discarded, [id]);
   });
 
-  test('attaches to a running transfer without starting another', () async {
+  test('attaches to a running transfer, making sure it is scheduled', () async {
     executor.transfers[id] = BackgroundTransferStatus(
       id: id,
       state: BackgroundTransferState.running,
@@ -149,7 +152,8 @@ void main() {
     await soon(attached.future);
     executor.complete(id, bytes);
     await soon(call);
-    expect(executor.started, isEmpty);
+    expect(executor.started.single.id, id);
+    expect(executor.cancelled, isEmpty);
   });
 
   for (final state in <BackgroundTransferState>[
@@ -555,15 +559,13 @@ void main() {
     final store = await open();
     final alone = store.ensure(model);
     await soon(executor.startedCount(1));
-    final both = store.ensure(pair);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final both = expectLater(store.ensure(pair), throwsState());
+    await soon(executor.startedCount(2));
     await soon(store.release(ModelStore.entryIdFor(pair)));
-    expect(executor.cancelled, isNot(contains(id)));
+    expect(executor.cancelled, [pair.projector!.cacheKey]);
     executor.complete(id, bytes);
     await soon(alone);
-    await soon(executor.startedCount(2));
-    executor.complete(pair.projector!.cacheKey, bytes);
-    expect((await soon(both)).references, isNotEmpty);
+    await soon(both);
   });
 
   test('release reports a cancel that throws', () async {
@@ -575,6 +577,113 @@ void main() {
     executor.cancelError = StateError('channel');
     await expectLater(soon(store.release(entry.id)), throwsModel('StateError'));
     await expectNoReference(store);
+  });
+
+  group('a model with a projector', () {
+    final pair = LlamaModel(
+      model.source,
+      projector: ModelSource.parse('https://models.test/mmproj.gguf'),
+    );
+    final projectorId = pair.projector!.cacheKey;
+
+    test('schedules both transfers before either completes', () async {
+      final call = (await open()).ensure(pair);
+      await soon(executor.startedCount(2));
+      expect(executor.started.map((r) => r.id), [id, projectorId]);
+      executor.complete(projectorId, wrongBytes);
+      executor.complete(id, bytes);
+      final entry = await soon(call);
+      expect(await File(entry.model.filePath).readAsBytes(), bytes);
+      expect(await File(entry.projector!.filePath).readAsBytes(), wrongBytes);
+      expect(executor.started, hasLength(2));
+    });
+
+    test("reports the model's progress, then the projector's", () async {
+      final progress = <int>[];
+      final call = (await open()).ensure(
+        pair,
+        onProgress: (p) => progress.add(p.receivedBytes),
+      );
+      await soon(executor.startedCount(2));
+      for (final (transfer, received) in [(projectorId, 2), (id, 1)]) {
+        executor.report(
+          BackgroundTransferStatus(
+            id: transfer,
+            state: BackgroundTransferState.running,
+            receivedBytes: received,
+          ),
+        );
+      }
+      executor.complete(id, bytes);
+      await pause();
+      executor.complete(projectorId, wrongBytes);
+      await soon(call);
+      expect(progress, [1, bytes.length, 2, wrongBytes.length]);
+    });
+
+    test('cancels the projector transfer when the model fails', () async {
+      final store = await open();
+      final call = expectLater(store.ensure(pair), throwsModel('HTTP 404'));
+      await soon(executor.startedCount(2));
+      executor.report(
+        BackgroundTransferStatus(
+          id: id,
+          state: BackgroundTransferState.failed,
+          httpStatusCode: 404,
+        ),
+      );
+      await soon(call);
+      expect(executor.cancelled, [projectorId]);
+      expect(executor.transfers, isEmpty);
+      await expectNoReference(store);
+    });
+
+    test('keeps a finished projector when the model cannot move', () async {
+      final store = await open();
+      Directory(
+        p.join(
+          store.directory,
+          'files',
+          model.source.cacheDirectoryName,
+          'model.gguf',
+          'occupied',
+        ),
+      ).createSync(recursive: true);
+      final call = expectLater(store.ensure(pair), throwsModel('Cannot move'));
+      await soon(executor.startedCount(2));
+      executor.complete(projectorId, wrongBytes);
+      executor.complete(id, bytes);
+      await soon(call);
+      expect(executor.transfers.keys, containsAll([id, projectorId]));
+      expect(executor.cancelled, isEmpty);
+    });
+
+    test('cancels both transfers with the cancel token', () async {
+      final store = await open();
+      final token = ModelDownloadCancelToken();
+      final call = expectLater(
+        store.ensure(pair, options: ModelLoadOptions(cancelToken: token)),
+        throwsState(),
+      );
+      await soon(executor.startedCount(2));
+      token.cancel();
+      await soon(call);
+      expect(executor.cancelled, unorderedEquals([id, projectorId]));
+      expect(executor.transfers, isEmpty);
+      await expectNoReference(store);
+    });
+
+    test('checks credentials for both files before starting one', () async {
+      final gated = LlamaModel(
+        model.source,
+        projector: ModelSource.parse('https://models.test/m.gguf?sig=hunter2'),
+      );
+      await expectLater(
+        soon((await open()).ensure(gated)),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(executor.started, isEmpty);
+    });
   });
 
   group('credentials', () {
@@ -734,9 +843,6 @@ void main() {
       expect(await File((await other.get(id))!.filePath).readAsBytes(), bytes);
     });
   });
-
-  Future<void> pause() =>
-      Future<void>.delayed(const Duration(milliseconds: 200));
 
   /// Holds the lock an import into [store] waits for, until the returned
   /// function is called.
@@ -946,13 +1052,14 @@ void main() {
       await soon(store.release(ModelStore.entryIdFor(model)));
       expect(executor.cancelled, isEmpty);
       executor.complete(id, bytes);
-      final entry = await soon(mine);
-      expect(entry.references.map((r) => r.appId), contains('app.a'));
-      // The first import moved the file, so a second directory transfers it.
+      // Whichever directory imports first moves the file, so the other one
+      // transfers it again.
       if (name == 'another directory') {
         await soon(executor.startedCount(2));
         executor.complete(id, bytes);
       }
+      final entry = await soon(mine);
+      expect(entry.references.map((r) => r.appId), contains('app.a'));
       await soon(theirs);
     });
   }

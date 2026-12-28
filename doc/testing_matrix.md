@@ -147,6 +147,7 @@ Pick targeted rows based on the touched surface:
 | --- | --- |
 | Genkit adapter, its gateway docs, or independent publication | `genkit-contracts`, `genkit-native-cpu`, `genkit-release`; see [package maintenance](../website/docs/maintainers/genkit-package.md) |
 | Shared model store package or its guide | `model-store-contracts` |
+| Model store Android transfer jobs | `android-model-store-transfers` |
 | Native sync tooling under `tool/native/`, `lib/src/hook/native_release_pins.dart`, `sync_native_bindings.yml`, an Apple companion `Package.swift`, or a runtime pin constant | `native-sync-python-suites`, `native-release-digests` |
 | Native-assets hook, runtime pin, bundle layout | `native-hook-bundles`, `litert-lm-engine-smoke`, and relevant `platform` rows such as `android-arm64-device-smoke` |
 | Android llama.cpp Hexagon sidecar or HTP routing | [`android-llama-cpp-hexagon`](#android-llamacpp-hexagon) |

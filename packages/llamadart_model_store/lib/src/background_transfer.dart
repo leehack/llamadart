@@ -90,9 +90,9 @@ final class BackgroundTransferStatus {
 /// Downloads files with a platform transfer that keeps running while the app
 /// is in the background, for `ModelStore.open`.
 ///
-/// This package ships no implementation yet. One belongs to one app: it
-/// reports only that app's transfers, and keeps each, with its staged file,
-/// until [discard], across restarts where the platform allows.
+/// `platform_transfers.dart` has the Android implementation. One belongs to one
+/// app: it reports only that app's transfers, and keeps each, with its staged
+/// file, until [discard], across restarts where the platform allows.
 ///
 /// An executor follows HTTP redirects without forwarding
 /// [BackgroundTransferRequest.bearerToken] or
@@ -103,10 +103,12 @@ abstract interface class BackgroundTransferExecutor {
   /// store downloads in the foreground and calls nothing else here.
   bool get isSupported;
 
-  /// Starts the transfer of [request]. When one with the same id is already
-  /// running, gives it the request's credentials again without restarting it.
-  /// Does nothing for a completed one that was not discarded, which keeps its
-  /// staged file.
+  /// Starts the transfer of [request]. The store also calls this for a
+  /// transfer reported as running: the executor then gives it the request's
+  /// credentials again and, when the platform dropped it, such as with the
+  /// app's process, schedules it again, without restarting one that is
+  /// downloading. Does nothing for a completed one that was not discarded,
+  /// which keeps its staged file.
   ///
   /// Throws [LlamaUnsupportedException] for a request the platform cannot
   /// carry, such as custom headers on iOS. A [LlamaException] thrown here

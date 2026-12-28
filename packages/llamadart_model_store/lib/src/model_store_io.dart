@@ -68,8 +68,9 @@ final class ModelStore implements ModelDownloadManager {
   ///
   /// With a [backgroundDownloads] executor that is supported, [ensure]
   /// downloads through it and imports the finished file; calling [ensure]
-  /// again after a restart adopts or re-attaches to the transfer. This package
-  /// ships no executor yet. A URL with a query (other than `download=true`),
+  /// again after a restart adopts or re-attaches to the transfer. The package's
+  /// Android executor is `PlatformBackgroundTransferExecutor`, in
+  /// `platform_transfers.dart`. A URL with a query (other than `download=true`),
   /// userinfo or a fragment, a bearer token or headers reach the executor only
   /// with [allowCredentials].
   ///
@@ -188,11 +189,20 @@ final class ModelStore implements ModelDownloadManager {
     );
     final List<ModelCacheEntry> files;
     try {
-      files = <ModelCacheEntry>[
-        await _ensureFile(model.source, options, onProgress),
-        if (projector != null)
-          await _ensureFile(projector, projectorOptions, onProgress),
+      final requested = [
+        (model.source, options),
+        if (projector != null) (projector, projectorOptions),
       ];
+      final executor = _executor;
+      files =
+          executor != null &&
+              executor.isSupported &&
+              options.cachePolicy != ModelCachePolicy.cacheOnly
+          ? await _ensureInBackground(executor, requested, onProgress)
+          : [
+              for (final (source, sourceOptions) in requested)
+                await _ensureFile(source, sourceOptions, onProgress),
+            ];
       await _checkStillStored(files);
     } catch (error, stackTrace) {
       var settling = false;
@@ -236,12 +246,6 @@ final class ModelStore implements ModelDownloadManager {
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
   ) {
-    final executor = _executor;
-    if (executor != null &&
-        executor.isSupported &&
-        options.cachePolicy != ModelCachePolicy.cacheOnly) {
-      return _ensureInBackground(executor, source, options, onProgress);
-    }
     return _withFileLock(
       source,
       options,
@@ -334,61 +338,89 @@ final class ModelStore implements ModelDownloadManager {
     }
   }
 
-  /// Downloads [source] through [executor]. No file lock is held while the
-  /// transfer runs: iOS terminates an app suspended with one in an App Group
-  /// container.
-  Future<ModelCacheEntry> _ensureInBackground(
+  /// Downloads [files] through [executor]. Every transfer is started before
+  /// the first is awaited: Android schedules them only while the app is
+  /// visible. No file lock is held while one runs: iOS terminates an app
+  /// suspended with one in an App Group container.
+  Future<List<ModelCacheEntry>> _ensureInBackground(
     BackgroundTransferExecutor executor,
-    ModelSource source,
-    ModelLoadOptions options,
+    List<(ModelSource, ModelLoadOptions)> files,
     ModelDownloadProgressCallback? onProgress,
   ) async {
-    final releaseKey = '$_transferOwner\n${source.cacheKey}';
-    final releases = _releases[releaseKey] ?? 0;
-    for (var attempt = 0; ; attempt++) {
-      final cached = await _withFileLock(source, options, () async {
-        final effective = await _effectiveOptions(source, options);
-        return options.cachePolicy == ModelCachePolicy.refresh
-            ? null
-            : _probe(source, effective);
-      });
-      if (cached != null) {
-        return cached;
-      }
-      _throwIfCancelled(options);
-      final claim = await TransferJob.join(
-        executor,
-        _request(source, options),
-        _transferOwner,
-      );
-      try {
-        final status = await claim.wait(options.cancelToken, onProgress);
-        final imported = await _importTransfer(
-          claim.job,
-          source,
-          status,
-          options,
-        );
-        if (imported != null) {
-          return imported;
-        }
-        // The staged file is gone, such as after another store directory
-        // imported it: transfer once more, unless this app released it.
-        if (attempt > 0) {
-          throw LlamaModelException(
-            'The staged file of the background download of '
-            '"${source.fileName}" disappeared.',
+    final token = files.first.$2.cancelToken;
+    final releaseKeys = [
+      for (final (source, _) in files) '$_transferOwner\n${source.cacheKey}',
+    ];
+    final releases = [for (final key in releaseKeys) _releases[key] ?? 0];
+    final results = [
+      for (final (source, options) in files)
+        await _withFileLock(source, options, () async {
+          final effective = await _effectiveOptions(source, options);
+          return options.cachePolicy == ModelCachePolicy.refresh
+              ? null
+              : _probe(source, effective);
+        }),
+    ];
+    final requests = [
+      for (final (index, (source, options)) in files.indexed)
+        results[index] == null ? _request(source, options) : null,
+    ];
+    _throwIfCancelled(files.first.$2);
+    final claims = List<TransferClaim?>.filled(files.length, null);
+    var failed = true;
+    try {
+      for (final (index, request) in requests.indexed) {
+        if (request != null) {
+          claims[index] = await TransferJob.join(
+            executor,
+            request,
+            _transferOwner,
           );
         }
-        if ((_releases[releaseKey] ?? 0) != releases) {
-          throw TransferJob.cancelledError(source.fileName);
+      }
+      for (final (index, (source, options)) in files.indexed) {
+        for (var attempt = 0; results[index] == null; attempt++) {
+          final claim = claims[index]!;
+          final status = await claim.wait(token, onProgress);
+          results[index] = await _importTransfer(
+            claim.job,
+            source,
+            status,
+            options,
+          );
+          if (results[index] != null) {
+            break;
+          }
+          // The staged file is gone, such as after another store directory
+          // imported it: transfer once more, unless this app released it.
+          if (attempt > 0) {
+            throw LlamaModelException(
+              'The staged file of the background download of '
+              '"${source.fileName}" disappeared.',
+            );
+          }
+          if ((_releases[releaseKeys[index]] ?? 0) != releases[index]) {
+            throw TransferJob.cancelledError(source.fileName);
+          }
+          claims[index] = null;
+          claim.leave();
+          claims[index] = await TransferJob.join(
+            executor,
+            requests[index]!,
+            _transferOwner,
+          );
         }
-      } catch (_) {
-        if ((options.cancelToken?.isCancelled ?? false) && claim.isLast) {
+      }
+      failed = false;
+      return results.cast<ModelCacheEntry>();
+    } finally {
+      for (final claim in claims.nonNulls) {
+        // A transfer that ended stays staged for a retry, unless cancelled.
+        if (failed &&
+            ((token?.isCancelled ?? false) || claim.job.isUnfinished) &&
+            claim.isLast) {
           await claim.job.abort();
         }
-        rethrow;
-      } finally {
         claim.leave();
       }
     }
@@ -517,16 +549,18 @@ final class ModelStore implements ModelDownloadManager {
     return _cacheKeysOf(await _readJson(file), id) ?? const <String>[];
   }
 
-  /// Cancels the transfers of [cacheKeys], returning the first error the
-  /// executor threw.
+  /// Cancels the transfers of [cacheKeys] that no other store waits for,
+  /// returning the first error the executor threw.
   Future<LlamaException?> _cancelTransfers(Set<String> cacheKeys) async {
     LlamaException? failure;
     for (final cacheKey in cacheKeys) {
-      final error = await TransferJob.cancel(
-        _executor!,
-        cacheKey,
-        _transferOwner,
-      );
+      if (TransferJob.isAwaitedElsewhere(cacheKey, _transferOwner)) {
+        continue;
+      }
+      // Tells this app's calls not to start the transfer again.
+      final releaseKey = '$_transferOwner\n$cacheKey';
+      _releases[releaseKey] = (_releases[releaseKey] ?? 0) + 1;
+      final error = await TransferJob.cancel(_executor!, cacheKey);
       failure ??= error;
     }
     return failure;
@@ -553,8 +587,6 @@ final class ModelStore implements ModelDownloadManager {
             for (final cacheKey in cacheKeys) {
               if (!await _appReferences(cacheKey)) {
                 unneeded.add(cacheKey);
-                final releaseKey = '$_transferOwner\n$cacheKey';
-                _releases[releaseKey] = (_releases[releaseKey] ?? 0) + 1;
               }
             }
           }

@@ -124,8 +124,9 @@ when it cannot be created, written or locked.
   neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
   the ids of the others. URLs, tokens and headers are never written.
-- Downloads run in the foreground: no platform executor for background
-  transfers ships yet. See [Background transfers](#background-transfers).
+- Downloads run in the foreground unless the store is given a background
+  executor. One ships, for Android 14 and later. See
+  [Background transfers](#background-transfers).
 - Use a store from one isolate per process. Its lock excludes other
   processes but, on Linux, macOS, Android and iOS, not another isolate of the
   same process, and the store does not detect one: calls from two isolates
@@ -143,9 +144,25 @@ when it cannot be created, written or locked.
 ## Background transfers
 
 `ModelStore.open` takes an optional `BackgroundTransferExecutor` as
-`backgroundDownloads`. **No Android or iOS executor ships yet**
-([#1499](https://github.com/leehack/llamadart/issues/1499)): without one of
-your own, downloads run in the foreground.
+`backgroundDownloads`. Without one, or where it is unsupported, downloads run
+in the foreground.
+
+| Platform | `PlatformBackgroundTransferExecutor` |
+| --- | --- |
+| Android 14+ (API 34) | User-initiated data transfer job |
+| Android 13 and earlier | Unsupported: foreground download |
+| iOS | No executor yet ([#1499](https://github.com/leehack/llamadart/issues/1499)): foreground download |
+| Linux, macOS, Windows, Web | Not applicable |
+
+```dart
+import 'package:llamadart_model_store/platform_transfers.dart';
+
+final store = await ModelStore.open(
+  directory: directory,
+  appId: 'com.example.chat',
+  backgroundDownloads: await PlatformBackgroundTransferExecutor.create(),
+);
+```
 
 With a supported executor:
 
@@ -168,6 +185,31 @@ With a supported executor:
   carry.
 - `cacheOnly` and an executor with `isSupported` false use the foreground
   path.
+- A model and its projector transfer at the same time.
+
+### Android
+
+- The plugin adds `INTERNET`, `ACCESS_NETWORK_STATE` and
+  `RUN_USER_INITIATED_JOBS`, a job service and a receiver to the app. It needs
+  no foreground service and no Play declaration.
+- Call `ensure` while the app is visible. Android refuses to schedule a
+  transfer from the background, and `ensure` throws `LlamaStateException`.
+- A running transfer shows a notification with a cancel action. Request
+  `POST_NOTIFICATIONS` for it to appear in the notification drawer.
+- A job needs a network (unmetered with `requiresUnmeteredNetwork`) and storage
+  that is not low, and resumes with `Range` and `If-Range` after a stop.
+- A connection cut after new bytes resumes at once. Android delays other
+  retries with a growing backoff; `ensure` after an app restart skips it.
+- `http` URLs, redirects included, need the app's network security
+  configuration to permit cleartext for the host. A bearer token and headers
+  are sent only to the URL's own origin.
+- A bearer token, headers and a URL with credentials are kept in memory only.
+  If the process ends, that transfer waits until `ensure` supplies them again;
+  others continue without the app.
+- Stopping the app from the system's task manager, or a force stop, ends the
+  job. The next `ensure` resumes from the bytes kept.
+- A request the server rejects, a full disk or eight attempts without progress
+  fail the transfer.
 
 ## Layout
 
