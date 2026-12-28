@@ -887,7 +887,7 @@ void main() {
   // native-build-hooks.md gives this number.
   test('takes a cache directory of 177 characters and no longer', () async {
     Future<void> check(int length) {
-      final prefix = path.rootPrefix(path.current);
+      final prefix = path.rootPrefix(temporary.path);
       return createCudaRuntimeStoreForTesting(
         directory: '$prefix${'a' * (length - prefix.length)}',
         operatingSystem: 'windows',
