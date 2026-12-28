@@ -76,13 +76,19 @@ reporting its results
 ([#1702](https://github.com/leehack/llamadart/issues/1702)). `dart test` stops
 Chrome with a signal and does not wait on DevTools.
 
+## Background executors
+
+`BackgroundTransferExecutor` is the seam for platform downloads
+([#1499](https://github.com/leehack/llamadart/issues/1499)); no
+implementation ships yet. The executors will live in this package behind a
+second entrypoint, so the main library stays free of `package:flutter`.
+Android 10 to 13 stays foreground only. The store imports a finished file with
+core's `DefaultModelDownloadManager.importDownloadedFile`; native code never
+hashes or writes into `files/`.
+
 ## Open design questions
 
-These need a maintainer decision before the platform executors land. The user-facing behavior and limits are in [Share models between apps](../guides/model-store).
-
-The handoff of a file a platform executor downloaded is settled: core's
-`DefaultModelDownloadManager.importDownloadedFile` verifies it and moves it
-into place under the entry lock.
+The user-facing behavior and limits are in [Share models between apps](../guides/model-store).
 
 1. **Stale references.** Whether a user-facing app may drop other apps'
    references, for example after confirming with the user, or references

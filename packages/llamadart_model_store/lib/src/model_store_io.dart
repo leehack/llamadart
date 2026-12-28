@@ -7,9 +7,11 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 
+import 'background_transfer.dart';
 import 'entry_id.dart';
 import 'model_store_entry.dart';
 import 'store_lock.dart';
+import 'transfer_job.dart';
 
 const int _schemaVersion = 1;
 const String _entryFileName = 'entry.json';
@@ -37,15 +39,21 @@ final RegExp _transientDirectory = RegExp(r'-[0-9a-f]{12}-nocache-[0-9]+$');
 /// are not serialized, so a release in one can delete files a concurrent
 /// call in the other is about to return.
 ///
-/// Downloads run in the foreground, as with [DefaultModelDownloadManager].
+/// Downloads run in the foreground, as with [DefaultModelDownloadManager],
+/// unless [open] is given a [BackgroundTransferExecutor].
 final class ModelStore implements ModelDownloadManager {
-  ModelStore._(this.directory, this.appId)
-    : _files = DefaultModelDownloadManager(
-        defaultCacheDirectory: p.join(directory, 'files'),
-      ),
-      _entriesDirectory = p.join(directory, 'entries'),
-      _fileLocksDirectory = p.join(directory, 'file-locks'),
-      _lock = StoreLock(p.join(directory, 'store.lock'));
+  ModelStore._(
+    this.directory,
+    this.appId,
+    this._executor, {
+    required bool allowCredentials,
+  }) : _allowCredentials = allowCredentials,
+       _files = DefaultModelDownloadManager(
+         defaultCacheDirectory: p.join(directory, 'files'),
+       ),
+       _entriesDirectory = p.join(directory, 'entries'),
+       _fileLocksDirectory = p.join(directory, 'file-locks'),
+       _lock = StoreLock(p.join(directory, 'store.lock'));
 
   /// Opens the store in [directory] for the app named [appId], creating the
   /// directory when needed.
@@ -58,12 +66,21 @@ final class ModelStore implements ModelDownloadManager {
   /// store's references, for example its bundle or application id. Every app
   /// can read the ids of the others.
   ///
+  /// With a [backgroundDownloads] executor that is supported, [ensure]
+  /// downloads through it and imports the finished file; calling [ensure]
+  /// again after a restart adopts or re-attaches to the transfer. This package
+  /// ships no executor yet. A URL with a query (other than `download=true`),
+  /// userinfo or a fragment, a bearer token or headers reach the executor only
+  /// with [allowCredentials].
+  ///
   /// Throws [LlamaArgumentException] when [appId] is blank or contains a
   /// control character, and [LlamaUnsupportedException] when [directory]
   /// cannot be created, written or locked.
   static Future<ModelStore> open({
     required String directory,
     required String appId,
+    BackgroundTransferExecutor? backgroundDownloads,
+    bool allowCredentials = false,
   }) async {
     if (appId.trim().isEmpty || appId.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
       throw LlamaArgumentException(
@@ -76,7 +93,12 @@ final class ModelStore implements ModelDownloadManager {
       // Every spelling of the directory, such as one through a symbolic
       // link, must reach the same lock queue.
       final root = await Directory(requested).create(recursive: true);
-      final store = ModelStore._(await root.resolveSymbolicLinks(), appId);
+      final store = ModelStore._(
+        await root.resolveSymbolicLinks(),
+        appId,
+        backgroundDownloads,
+        allowCredentials: allowCredentials,
+      );
       await Directory(store._entriesDirectory).create();
       await Directory(store._files.defaultCacheDirectory).create();
       await Directory(store._fileLocksDirectory).create();
@@ -96,6 +118,8 @@ final class ModelStore implements ModelDownloadManager {
   /// The app this store handle records references for.
   final String appId;
 
+  final BackgroundTransferExecutor? _executor;
+  final bool _allowCredentials;
   final DefaultModelDownloadManager _files;
   final String _entriesDirectory;
   final String _fileLocksDirectory;
@@ -129,9 +153,16 @@ final class ModelStore implements ModelDownloadManager {
   /// that another app references throws [LlamaModelException] and keeps the
   /// shared file in place.
   ///
+  /// With a background executor, [ModelLoadOptions.cancelToken] and a throwing
+  /// [onProgress] also cancel the transfer unless another call waits for it. A
+  /// failed transfer throws
+  /// [LlamaModelException], and one that [release], [remove], [clear] or the
+  /// platform cancels throws [LlamaStateException].
+  ///
   /// Throws [LlamaUnsupportedException] for a local [ModelSource.path] file,
   /// [ModelCachePolicy.noCache] or a [ModelLoadOptions.cacheDirectory]: the
-  /// store holds remote files in its own directory.
+  /// store holds remote files in its own directory. Also throws it when a
+  /// background transfer would carry credentials without `allowCredentials`.
   Future<ModelStoreEntry> ensure(
     LlamaModel model, {
     ModelLoadOptions options = ModelLoadOptions.defaults,
@@ -192,53 +223,316 @@ final class ModelStore implements ModelDownloadManager {
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
   ) {
-    final file = File(
-      p.join(
-        _files.defaultCacheDirectory,
-        source.cacheDirectoryName,
-        source.fileName,
+    final executor = _executor;
+    if (executor != null &&
+        executor.isSupported &&
+        options.cachePolicy != ModelCachePolicy.cacheOnly) {
+      return _ensureInBackground(executor, source, options, onProgress);
+    }
+    return _withFileLock(
+      source,
+      options,
+      () async => _files.ensureModel(
+        source,
+        options: await _effectiveOptions(source, options),
+        onProgress: onProgress,
       ),
-    );
-    // Core can delete cached bytes on a checksum failure. Other ensures of
-    // this file must wait from the reference check through the core call.
-    final lock = StoreLock(
-      p.join(_fileLocksDirectory, '${source.cacheKey}.lock'),
-    );
-    return lock.run(
-      () async {
-        final shared = await _lock.run(
-          () async => (await _readEntries()).any(
-            (entry) =>
-                entry.protectsUnknownFiles ||
-                ((entry.cacheKeys?.contains(source.cacheKey) ?? false) &&
-                    entry.references.any(
-                      (reference) => reference.appId != appId,
-                    )),
-          ),
-        );
-        return _files.ensureModel(
-          source,
-          options: shared
-              ? await _sharedFileOptions(source, file, options)
-              : options,
-          onProgress: onProgress,
-        );
-      },
-      // A blocking per-file wait can make fcntl report a deadlock when a
-      // different call in this process also holds the reference lock.
-      nonBlocking: true,
-      checkCancelled: options.cancelToken == null
-          ? null
-          : () => _throwIfCancelled(options),
       beforeFileLock: options.cachePolicy == ModelCachePolicy.cacheOnly
           ? () async {
-              if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              if (await FileSystemEntity.type(
+                    _cachedFile(source).path,
+                    followLinks: false,
+                  ) !=
                   FileSystemEntityType.file) {
                 throw LlamaStateException('No cached model is available.');
               }
             }
           : null,
     );
+  }
+
+  File _cachedFile(ModelSource source) => File(
+    p.join(
+      _files.defaultCacheDirectory,
+      source.cacheDirectoryName,
+      source.fileName,
+    ),
+  );
+
+  /// Core can delete cached bytes on a checksum failure. Other ensures of this
+  /// file must wait from the reference check through the core call.
+  Future<T> _withFileLock<T>(
+    ModelSource source,
+    ModelLoadOptions options,
+    Future<T> Function() action, {
+    Future<void> Function()? beforeFileLock,
+  }) {
+    final lock = StoreLock(
+      p.join(_fileLocksDirectory, '${source.cacheKey}.lock'),
+    );
+    return lock.run(
+      action,
+      // A blocking per-file wait can make fcntl report a deadlock when a
+      // different call in this process also holds the reference lock.
+      nonBlocking: true,
+      checkCancelled: options.cancelToken == null
+          ? null
+          : () => _throwIfCancelled(options),
+      beforeFileLock: beforeFileLock,
+    );
+  }
+
+  /// [options], pinned to the shared file's digest when another app
+  /// references the file.
+  Future<ModelLoadOptions> _effectiveOptions(
+    ModelSource source,
+    ModelLoadOptions options,
+  ) async {
+    final shared = await _lock.run(
+      () async => (await _readEntries()).any(
+        (entry) =>
+            entry.protectsUnknownFiles ||
+            ((entry.cacheKeys?.contains(source.cacheKey) ?? false) &&
+                entry.references.any((reference) => reference.appId != appId)),
+      ),
+    );
+    return shared
+        ? _sharedFileOptions(source, _cachedFile(source), options)
+        : options;
+  }
+
+  /// The store's usable copy of [source], or null.
+  Future<ModelCacheEntry?> _probe(
+    ModelSource source,
+    ModelLoadOptions options,
+  ) async {
+    try {
+      return await _files.ensureModel(
+        source,
+        options: _copyOptions(
+          options,
+          cachePolicy: ModelCachePolicy.cacheOnly,
+          sha256: options.sha256,
+        ),
+      );
+    } on LlamaStateException {
+      _throwIfCancelled(options);
+      return null;
+    }
+  }
+
+  /// Downloads [source] through [executor]. No file lock is held while the
+  /// transfer runs: iOS terminates an app suspended with one in an App Group
+  /// container.
+  Future<ModelCacheEntry> _ensureInBackground(
+    BackgroundTransferExecutor executor,
+    ModelSource source,
+    ModelLoadOptions options,
+    ModelDownloadProgressCallback? onProgress,
+  ) async {
+    for (var attempt = 0; ; attempt++) {
+      final cached = await _withFileLock(source, options, () async {
+        final effective = await _effectiveOptions(source, options);
+        return options.cachePolicy == ModelCachePolicy.refresh
+            ? null
+            : _probe(source, effective);
+      });
+      if (cached != null) {
+        return cached;
+      }
+      _throwIfCancelled(options);
+      final job = await TransferJob.join(
+        executor,
+        _request(source, options),
+        _transferOwner,
+      );
+      try {
+        final status = await job.wait(options.cancelToken, onProgress);
+        final imported = await _importTransfer(job, source, status, options);
+        if (imported != null) {
+          return imported;
+        }
+        // The staged file is gone, such as after another store directory
+        // imported it: transfer once more, unless this app released it.
+        if (attempt > 0) {
+          throw LlamaModelException(
+            'The staged file of the background download of '
+            '"${source.fileName}" disappeared.',
+          );
+        }
+        if (!await _appReferences(source.cacheKey)) {
+          throw TransferJob.cancelledError(source.fileName);
+        }
+      } catch (_) {
+        if ((options.cancelToken?.isCancelled ?? false) && job.waiters == 1) {
+          await job.abort();
+        }
+        rethrow;
+      } finally {
+        job.leave(_transferOwner);
+      }
+    }
+  }
+
+  String get _transferOwner => '$directory\n$appId';
+
+  /// Moves a completed transfer into the store, or returns null when its
+  /// staged file no longer exists.
+  Future<ModelCacheEntry?> _importTransfer(
+    TransferJob job,
+    ModelSource source,
+    BackgroundTransferStatus status,
+    ModelLoadOptions options,
+  ) {
+    return _withFileLock(source, options, () async {
+      final ModelLoadOptions effective;
+      try {
+        effective = await _effectiveOptions(source, options);
+      } on LlamaModelException {
+        await job.discard();
+        rethrow;
+      }
+      // A waiter of the same job may have just refreshed the file.
+      if (options.cachePolicy != ModelCachePolicy.refresh ||
+          job.importedInto.contains(directory)) {
+        final cached = await _probe(source, effective);
+        if (cached != null) {
+          await job.discard();
+          return cached;
+        }
+      }
+      if (job.rejected[effective.sha256] case final error?) {
+        throw error;
+      }
+      final staged = status.filePath!;
+      if (!await File(staged).exists()) {
+        return null;
+      }
+      try {
+        final entry = await _files.importDownloadedFile(
+          source,
+          staged,
+          options: effective,
+          expectedBytes: status.totalBytes,
+          etag: status.etag,
+          lastModified: status.lastModified,
+        );
+        job.importedInto.add(directory);
+        await job.discard();
+        return entry;
+      } on FileSystemException {
+        // Another store directory moved it first.
+        if (!await File(staged).exists()) {
+          return null;
+        }
+        rethrow;
+      } on LlamaModelException catch (error) {
+        if (!await File(staged).exists()) {
+          return null;
+        }
+        // Details mean the file could not be moved, so a retry can still use
+        // it. Without them the file itself was rejected.
+        if (error.details == null) {
+          job.rejected[effective.sha256] = error;
+          await job.discard();
+        }
+        rethrow;
+      }
+    });
+  }
+
+  BackgroundTransferRequest _request(
+    ModelSource source,
+    ModelLoadOptions options,
+  ) {
+    final url = source.resolvedUri!;
+    if (!_allowCredentials &&
+        (options.bearerToken != null ||
+            options.headers.isNotEmpty ||
+            url.userInfo.isNotEmpty ||
+            url.hasFragment ||
+            (url.hasQuery && url.query != 'download=true'))) {
+      throw LlamaUnsupportedException(
+        'ModelStore does not hand credentials to a background transfer by '
+        'default: "${source.fileName}" has a bearer token, headers or a URL '
+        'with a query, userinfo or fragment. Open the store with '
+        'allowCredentials: true, or without backgroundDownloads.',
+      );
+    }
+    return BackgroundTransferRequest(
+      id: source.cacheKey,
+      url: url,
+      fileName: source.fileName,
+      bearerToken: options.bearerToken,
+      headers: options.headers,
+    );
+  }
+
+  /// The background transfers of the executor passed to [open], including ones
+  /// from earlier runs that no [ensure] has imported yet. Empty without a
+  /// supported executor.
+  Future<List<BackgroundTransferStatus>> backgroundTransfers() async {
+    final executor = _executor;
+    if (executor == null || !executor.isSupported) {
+      return const <BackgroundTransferStatus>[];
+    }
+    return TransferJob.guard(executor.statuses);
+  }
+
+  /// Reads only this app's references, so that another app's unreadable one
+  /// does not fail a release.
+  Future<bool> _appReferences(String cacheKey) => _lock.run(() async {
+    await for (final entity in Directory(_entriesDirectory).list()) {
+      final id = p.basename(entity.path);
+      if ((await _entryCacheKeys(id)).contains(cacheKey) &&
+          await _referenceFile(id).exists()) {
+        return true;
+      }
+    }
+    return false;
+  });
+
+  Future<List<String>> _entryCacheKeys(String id) async {
+    final file = File(p.join(_entriesDirectory, id, _entryFileName));
+    return _cacheKeysOf(await _readJson(file), id) ?? const <String>[];
+  }
+
+  /// Cancels the transfers of [cacheKeys] that no entry of this app still
+  /// needs, returning the first error the executor threw.
+  Future<LlamaException?> _cancelTransfers(Set<String> cacheKeys) async {
+    final executor = _executor;
+    if (executor == null || !executor.isSupported) {
+      return null;
+    }
+    LlamaException? failure;
+    for (final cacheKey in cacheKeys) {
+      if (!await _appReferences(cacheKey)) {
+        final error = await TransferJob.cancel(
+          executor,
+          cacheKey,
+          _transferOwner,
+        );
+        failure ??= error;
+      }
+    }
+    return failure;
+  }
+
+  /// Runs [action] under the store lock, then cancels the transfers of the
+  /// cache keys it added, even when it failed.
+  Future<void> _releasing(
+    Future<void> Function(Set<String> cacheKeys) action,
+  ) async {
+    final cacheKeys = <String>{};
+    LlamaException? failure;
+    try {
+      await _lock.run(() => action(cacheKeys));
+    } finally {
+      failure = await _cancelTransfers(cacheKeys);
+    }
+    if (failure != null) {
+      throw failure;
+    }
   }
 
   Future<ModelLoadOptions> _sharedFileOptions(
@@ -386,9 +680,17 @@ final class ModelStore implements ModelDownloadManager {
     if (pin == options.sha256) {
       return options;
     }
+    return _copyOptions(options, cachePolicy: options.cachePolicy, sha256: pin);
+  }
+
+  static ModelLoadOptions _copyOptions(
+    ModelLoadOptions options, {
+    required ModelCachePolicy cachePolicy,
+    required String? sha256,
+  }) {
     return ModelLoadOptions(
-      cachePolicy: options.cachePolicy,
-      sha256: pin,
+      cachePolicy: cachePolicy,
+      sha256: sha256,
       bearerToken: options.bearerToken,
       headers: options.headers,
       cancelToken: options.cancelToken,
@@ -440,6 +742,10 @@ final class ModelStore implements ModelDownloadManager {
   /// the [FileSystemException] of a file the OS refuses to delete, after
   /// deleting the others, else [ModelCacheEntryInUseException] for a file
   /// downloading elsewhere.
+  ///
+  /// Also cancels the background transfers of the entry's files that no other
+  /// entry of this app needs, as [remove] and [clear] do for theirs, and throws
+  /// a [LlamaException] when the executor cannot.
   Future<void> release(String entryId) async {
     if (!_entryIdPattern.hasMatch(entryId)) {
       throw LlamaArgumentException(
@@ -448,7 +754,8 @@ final class ModelStore implements ModelDownloadManager {
         invalidValue: entryId,
       );
     }
-    return _lock.run(() async {
+    return _releasing((cacheKeys) async {
+      cacheKeys.addAll(await _entryCacheKeys(entryId));
       await _dropReference(entryId);
       await _collect(<String>{entryId});
     });
@@ -515,7 +822,8 @@ final class ModelStore implements ModelDownloadManager {
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
     _rejectCacheDirectory(cacheDirectory);
-    return _lock.run(() async {
+    return _releasing((cacheKeys) async {
+      cacheKeys.add(cacheKey);
       final holders = <String>{
         for (final record in await _readEntries())
           if (record.cacheKeys?.contains(cacheKey) ?? false) record.id,
@@ -538,9 +846,10 @@ final class ModelStore implements ModelDownloadManager {
   @override
   Future<void> clear({String? cacheDirectory}) async {
     _rejectCacheDirectory(cacheDirectory);
-    return _lock.run(() async {
+    return _releasing((cacheKeys) async {
       final records = await _readEntries();
       for (final record in records) {
+        cacheKeys.addAll(record.cacheKeys ?? const <String>[]);
         await _dropReference(record.id);
       }
       await _collect(<String>{
