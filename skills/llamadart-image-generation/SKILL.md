@@ -209,7 +209,7 @@ description: >-
     Gated non-commercial 9B is unqualified. See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
   - Chroma1-HD Q4_K_M (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and FLUX.1 VAE (`vae`)
     qualify on macOS arm64 Metal. Use 512×512 (multiples of 8), 20 steps, guidance 4.0,
-    and default Euler and Flux. A proven single-encoder width mismatch fails at load.
+    and default Euler and Flux. A proven single-encoder width mismatch fails at load, as for PixArt.
     A 16 GB Mac can warn when the resident estimate exceeds its Metal budget. Base, Flash,
     Radiance, other quantizations, CPU, other platforms and Web are unqualified. See [pinned Apache 2.0 files](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md).
   - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
@@ -320,7 +320,7 @@ description: >-
   `generate`), and completes normally when `dispose()` cancels it.
 - `await engine.generate(request)` returns the running `ImageGenerationTask`;
   invalid requests throw `LlamaImageGenerationException` first. Width and
-  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein). Use the
+  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein and PixArt). Use the
   model's native size (512x512 for SDXS and SD-Turbo, 1024x1024 for desktop models). 256 is
   fine for SDXS and SD-Turbo; the runtime rounds up to 64, so read the size
   from `GeneratedImage`. Steps are 1 to 150, guidance 0 to 30, count 1 to 16.

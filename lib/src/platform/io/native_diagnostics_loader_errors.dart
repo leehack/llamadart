@@ -103,6 +103,10 @@ final _pathOrQuote = RegExp(
 );
 
 /// Extracts only facts with a bounded wire representation from a load failure.
+///
+/// [acceptDyldSearch] is for an app's own load error rather than a probe of a
+/// known file: a relative [artifact] is judged on the paths dyld resolved it
+/// to, and a bare `errno` counts as a denial.
 NativeLoaderFailure classifyNativeLoaderFailure(
   Object error, {
   required String os,
@@ -110,6 +114,7 @@ NativeLoaderFailure classifyNativeLoaderFailure(
   Iterable<String> privateNames = const [],
   List<String> Function(List<String>)? missingWindowsLibraries,
   List<String> windowsDependencies = const [],
+  bool acceptDyldSearch = false,
 }) {
   final raw = error is ArgumentError && error.message is String
       ? error.message as String
@@ -216,21 +221,33 @@ NativeLoaderFailure classifyNativeLoaderFailure(
       final attempts = message.substring('tried: '.length).trimRight();
       final recognized = <String>{};
       var iosMissing = false;
-      // Only the parenthesised reason for the exact requested path is used.
+      final searched = acceptDyldSearch && !path.posix.isAbsolute(artifact);
+      final directory = searched ? r"(?:(?:(?!' \()[^\r\n])*?/)?" : '';
+      // Only the parenthesised reason for the requested path is used.
       final attempt = RegExp(
-        "(?:^|(?<=\\), ))'${RegExp.escape(artifact)}' \\((.*?)\\)(?=, '|\$)",
+        "(?:^|(?<=\\), ))'$directory${RegExp.escape(artifact)}' "
+        "\\((.*?)\\)(?=, '|\$)",
         dotAll: true,
       );
+      final denied = RegExp(
+        acceptDyldSearch
+            ? r'^(?:open\(\) failed with )?errno=(?:1|13)$'
+            : r'^open\(\) failed with errno=(?:1|13)$',
+      );
+      var attempted = false;
+      var found = false;
       for (final match in attempt.allMatches(attempts)) {
         final reason = match[1]!;
+        attempted = true;
+        found |= !reason.startsWith('no such file');
         iosMissing |= reason == 'no such file';
-        final code =
-            RegExp(r'^open\(\) failed with errno=(?:1|13)$').hasMatch(reason)
+        final code = denied.hasMatch(reason)
             ? 'PATH_BLOCKED_OR_PERMISSION_DENIED'
             : reasonCode(stripNames(reason).trim());
         if (code != null) recognized.add(code);
       }
       if (recognized.length == 1) return failure(recognized.single);
+      if (searched && attempted && !found) return failure('ARTIFACT_MISSING');
       if (os == 'ios' && iosMissing && recognized.isEmpty) {
         return failure('NOT_INSTALLED');
       }

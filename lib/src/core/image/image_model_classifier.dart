@@ -1106,6 +1106,43 @@ Future<Set<int>> _imageTextEncoderWidths(
   return null;
 }
 
+({String family, int width})? _pixArtTextProjection(
+  ImageModelFileHeader? header,
+) {
+  if (header == null) return null;
+  const original = 'y_embedder.y_proj.fc1.weight';
+  const diffusers = 'caption_projection.linear_1.weight';
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  final projections = [
+    for (final prefix in _diffusionTensorPrefixes)
+      for (final name in [original, diffusers])
+        if (byName.containsKey('$prefix$name')) '$prefix$name',
+  ];
+  if (projections.length != 1) return null;
+  for (final prefix in _diffusionTensorPrefixes) {
+    bool has(String name) => byName.containsKey('$prefix$name');
+    // LTX-AV shares the Diffusers timestep embedding.
+    if (has('audio_patchify_proj.weight')) continue;
+    final String projectionName;
+    if (has('t_block.1.weight') && has('x_embedder.proj.weight')) {
+      projectionName = original;
+    } else if (has('adaln_single.emb.timestep_embedder.linear_1.bias') &&
+        has('pos_embed.proj.weight') &&
+        has('adaln_single.linear.weight')) {
+      projectionName = diffusers;
+    } else {
+      continue;
+    }
+    final projection = byName['$prefix$projectionName'];
+    final width = _linearShape(projection, header.isGguf)?.$2;
+    if (projection?.dtype == 'I8' || width == null || width <= 0) {
+      return null;
+    }
+    return (family: 'PixArt', width: width);
+  }
+  return null;
+}
+
 final _standaloneT5TensorName = RegExp(
   r'^(?:(?:encoder|decoder)\.(?:block\.\d+\.layer\.\d+\.'
   r'(?:(?:SelfAttention|EncDecAttention)\.(?:[qkvo]|relative_attention_bias)|'
@@ -1233,8 +1270,9 @@ class ImageModelAssignment {
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
 /// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
-/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image, Nucleus-Image
-/// or a single Chroma encoder. Errors omit local paths.
+/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image or Nucleus-Image,
+/// or for the single text encoder of a Chroma or PixArt model. Errors omit
+/// local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
@@ -1361,7 +1399,10 @@ Future<ImageModelAssignment> assignImageModelRoles(
       break;
     }
   }
-  if (_chromaTextProjection(headers[diffusion]) case final chroma?) {
+  final t5Projection =
+      _chromaTextProjection(headers[diffusion]) ??
+      _pixArtTextProjection(headers[diffusion]);
+  if (t5Projection != null) {
     final textRoles = const [
       ImageModelRole.t5xxl,
       ImageModelRole.llm,
@@ -1379,11 +1420,11 @@ Future<ImageModelAssignment> assignImageModelRoles(
         files[index].read,
       );
       final actual = header == null ? null : _chromaT5Width(header, role);
-      if (actual != null && actual != chroma.width) {
+      if (actual != null && actual != t5Projection.width) {
         throw LlamaModelException(
           'The ${role.name} text encoder (${describeImageModelFile(index)}) '
-          'has width $actual, but this ${chroma.family} model requires width '
-          '${chroma.width}. Use a T5 encoder that fits this model.',
+          'has width $actual, but this ${t5Projection.family} model requires '
+          'width ${t5Projection.width}. Use a T5 encoder that fits this model.',
         );
       }
     }

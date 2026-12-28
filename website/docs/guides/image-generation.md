@@ -227,11 +227,11 @@ upstream and FP8 CPU qualification are tracked upstream.
 For FLUX.2, SeFi-Image, Z-Image (including L2P), Qwen-Image (including
 Layered) and Nucleus-Image, a verifiable text-encoder width mismatch throws
 `LlamaModelException` before native load, as does a FLUX.2 klein decoder that
-expects a different latent width. For Chroma, the same exception rejects a
-single text encoder when the headers prove its T5 width differs from the
-transformer input. A language-model encoder with several embedding tables is
-refused only when none has the required width. Widths the headers do not prove
-are left to the runtime, which can fail to load or abort the process.
+expects a different latent width. For Chroma and PixArt, the same exception
+rejects a single text encoder when the headers prove its T5 width differs from
+the transformer input. A language-model encoder with several embedding tables
+is refused only when none has the required width. Widths the headers do not
+prove are left to the runtime, which can fail to load or abort the process.
 `checkRuntime()` reports runtime/device availability, not support for every
 model. Use [Support](#support) and the recipe's platform evidence separately.
 The public model roles do not include LoRA, upscaler or external tokenizer

@@ -351,6 +351,42 @@ abstract final class ImageModelHeaders {
           ], dtype: dtype);
   }
 
+  /// PixArt transformer tensors in the Diffusers or original layout, with
+  /// shapes in GGUF axis order.
+  static Uint8List pixArtDiffusion({
+    bool gguf = true,
+    bool original = false,
+    String prefix = '',
+    String dtype = 'F16',
+    bool ltxAudio = false,
+    List<FixtureTensor> embedded = const [],
+  }) {
+    final tensors = <FixtureTensor>[
+      if (original) ...[
+        ('${prefix}x_embedder.proj.weight', [2, 2, 4, 1152]),
+        ('${prefix}t_block.1.weight', [1152, 6912]),
+        ('${prefix}y_embedder.y_proj.fc1.weight', [4096, 1152]),
+        ('${prefix}blocks.0.attn.qkv.weight', [1152, 3456]),
+        ('${prefix}final_layer.linear.bias', [32]),
+      ] else ...[
+        ('${prefix}adaln_single.emb.timestep_embedder.linear_1.bias', [1152]),
+        ('${prefix}pos_embed.proj.weight', [2, 2, 4, 1152]),
+        ('${prefix}adaln_single.linear.weight', [1152, 6912]),
+        ('${prefix}caption_projection.linear_1.weight', [4096, 1152]),
+        ('${prefix}transformer_blocks.0.attn1.to_q.weight', [1152, 1152]),
+        ('${prefix}proj_out.bias', [32]),
+      ],
+      if (ltxAudio) ('${prefix}audio_patchify_proj.weight', [128, 2048]),
+      ...embedded,
+    ];
+    return gguf
+        ? ggufHeader(tensors: tensors)
+        : safetensorsHeader([
+            for (final (name, shape) in tensors)
+              (name, shape.reversed.toList()),
+          ], dtype: dtype);
+  }
+
   /// First gated T5 projection in GGUF or Safetensors axis order; with
   /// [withDecoder], every tensor name pattern of a full `flan-t5-small` file
   /// or its GGUF equivalents.

@@ -46,6 +46,8 @@ import '../../core/template/resolved_thinking_budget.dart';
 import '../../core/template/tool_call_grammar_utils.dart';
 import '../../hook/native_release_pins.dart';
 import '../../platform/io/ios_simulator.dart';
+import '../../platform/io/native_diagnostics_loader_errors.dart';
+import '../../platform/io/native_load_failure_advice.dart';
 import 'build_identity.dart';
 import 'context_shift.dart';
 import 'context_threadpool_api.dart';
