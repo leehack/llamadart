@@ -91,20 +91,22 @@ LlamaCppCudaRuntimeDownload _pinnedDownload(LlamaCppCudaVariant variant) {
 List<String> cudaRuntimeFileNames(LlamaCppCudaVariant variant) =>
     _runtimeFiles[variant]!;
 
-/// Windows loads no DLL whose path is longer than this.
-const int _maxDllPathLength = 259;
+// cublasLt fails to initialise from a longer path with Windows error 206,
+// below the 259 characters Windows itself loads.
+const int _maxDllPathLength = 250;
 
-/// Why Windows could not load the [variant] libraries from [directory], or
-/// null when every path is short enough.
+/// Why the [variant] libraries could not load from [directory], or null when
+/// every path is short enough.
 String? cudaRuntimePathTooLong(String directory, LlamaCppCudaVariant variant) {
   final longest = cudaRuntimeFileNames(
     variant,
   ).map((name) => path.join(directory, name).length).reduce(max);
   return longest <= _maxDllPathLength
       ? null
-      : 'The CUDA runtime directory is too long for Windows to load its '
-            'libraries ($longest characters, limit $_maxDllPathLength). Pass a '
-            'shorter directory to LlamaCppCudaRuntimeStore.';
+      : 'The CUDA runtime directory is too long for its libraries to load '
+            '($longest characters, limit $_maxDllPathLength, measured with '
+            'NVIDIA cublasLt rather than documented). Pass a shorter directory '
+            'to LlamaCppCudaRuntimeStore.';
 }
 
 /// The complete installation in [directory], or null unless it holds exactly
@@ -316,18 +318,20 @@ final class LlamaCppCudaRuntimeStore {
       _describe(variant);
 
   /// Checks, without downloading, that this process can use [variant]: the
-  /// NVIDIA driver, a GPU, that the process is not elevated and, unless it is
-  /// already installed, the free disk space. [install] checks the same before
-  /// it downloads.
+  /// NVIDIA driver, a GPU, that the process is not elevated, the length of the
+  /// cache directory and, unless it is already installed, the free disk space.
+  /// [install] checks the same before it downloads.
   ///
   /// Throws [LlamaUnsupportedException] naming what the host lacks, or
-  /// [LlamaCppCudaRuntimeException] when the disk is too full. It does not
+  /// [LlamaCppCudaRuntimeException] when the directory is too long or the disk
+  /// too full. It does not
   /// check the Visual C++ runtime, or that the app's core is the pinned one.
   Future<void> checkHost(LlamaCppCudaVariant variant) async {
     _requireWindowsX64();
     _requireUsableHost(variant);
     final download = describe(variant);
     final target = _installationDirectory(download);
+    _requireLoadablePath(target, variant);
     await _guardStorage(() async {
       if (await _readCurrent(target) != null) return;
       await _requireDiskSpace(download, target);
@@ -369,8 +373,7 @@ final class LlamaCppCudaRuntimeStore {
     throwIfCancelled();
     final download = describe(variant);
     final target = _installationDirectory(download);
-    final tooLong = cudaRuntimePathTooLong(target.path, variant);
-    if (tooLong != null) throw _storage(tooLong);
+    _requireLoadablePath(target, variant);
     final manager = DefaultModelDownloadManager(
       defaultCacheDirectory: _downloadsDirectory,
     );
@@ -568,6 +571,11 @@ final class LlamaCppCudaRuntimeStore {
   Directory _downloadEntry(ModelSource source) =>
       Directory(path.join(_downloadsDirectory, source.cacheDirectoryName));
 
+  void _requireLoadablePath(Directory target, LlamaCppCudaVariant variant) {
+    final tooLong = cudaRuntimePathTooLong(target.path, variant);
+    if (tooLong != null) throw _storage(tooLong);
+  }
+
   /// Throws [LlamaUnsupportedException] unless this process could load
   /// [variant].
   void _requireUsableHost(LlamaCppCudaVariant variant) {
@@ -575,8 +583,8 @@ final class LlamaCppCudaRuntimeStore {
     requireCudaGpu(_host, variant);
   }
 
-  /// Refuses a disk that cannot hold the archive and its files, which are
-  /// never smaller than it. A disk that passes can still fill up.
+  /// Refuses a disk without 2.5 times the archive's size: installing peaks
+  /// near 2.3 times, the archive and its files together.
   Future<void> _requireDiskSpace(
     LlamaCppCudaRuntimeDownload download,
     Directory target,
@@ -596,12 +604,12 @@ final class LlamaCppCudaRuntimeStore {
         held += await _sizeOf(directory);
       }
     }
-    final needed = 2 * download.sizeInBytes - held;
+    final needed = download.sizeInBytes * 5 ~/ 2 - held;
     if (free < needed) {
       int mebibytes(int bytes) => (bytes / (1 << 20)).ceil();
       throw _storage(
         'Not enough free disk space for the CUDA runtime: installing it needs '
-        'at least ${mebibytes(needed)} MiB, and the drive of the cache has '
+        '${mebibytes(needed)} MiB, and the drive of the cache has '
         '${free >> 20} MiB free.',
       );
     }

@@ -344,14 +344,18 @@ users.
 - `checkHost()` checks the NVIDIA driver, the GPU, that the process is not
   elevated and the free disk space, without downloading. `install()` makes the
   same checks before it downloads, and both throw `LlamaUnsupportedException`,
-  or `LlamaCppCudaRuntimeException` with `storage` for a full disk. Neither
+  or `LlamaCppCudaRuntimeException` with `storage` for a full disk or a long
+  directory. Neither
   checks the Visual C++ runtime or a `llamadart_native_tag` override.
 - The archive comes from the pinned `llamadart-native` release, about 750 MiB,
-  and takes about 1 GiB once extracted. Installing needs room for both.
+  and takes about 1 GiB once extracted. Installing needs room for both, about
+  1.8 GB; `checkHost()` and `install()` ask for 2.5 times the archive, about
+  2 GB.
 - The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
   llamadart apps. `LlamaCppCudaRuntimeStore(directory: ...)` replaces it. Keep
-  it short: Windows loads no DLL whose path passes 259 characters, and
-  `install()` refuses such a directory before downloading.
+  it to 177 characters or fewer: NVIDIA's cublasLt does not load from a DLL
+  path over 250 characters (measured, not documented), and `checkHost()` and
+  `install()` refuse a longer directory before downloading.
 - Cancelled or interrupted downloads resume. `verify()` re-hashes every file.
 - A package upgrade that pins another runtime needs a new `install()`. Remove
   old ones with `list()` and `remove()`, where `isCurrent` is false.

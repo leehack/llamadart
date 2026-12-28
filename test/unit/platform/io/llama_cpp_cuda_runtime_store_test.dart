@@ -720,9 +720,9 @@ void main() {
     return path.join(directory, 'x' * (length - directory.length - 1));
   }
 
-  // Windows loads no DLL whose path passes 259 characters.
+  // NVIDIA's cublasLt does not load from a path over 250 characters.
   int longestRoot() =>
-      259 - (path.join(entry().path, 'cublaslt64_12.dll').length - root.length);
+      250 - (path.join(entry().path, 'cublaslt64_12.dll').length - root.length);
 
   test('installs and recovers under the longest loadable root', () async {
     final long = longRoot(longestRoot());
@@ -732,7 +732,7 @@ void main() {
     final installed = await runtimes.install(_variant);
     await runtimes.verify(installed);
 
-    expect(path.join(installed.directory, 'cublaslt64_12.dll').length, 259);
+    expect(path.join(installed.directory, 'cublaslt64_12.dll').length, 250);
     expect((await runtimes.find(_variant))!.directory, installed.directory);
     expect((await runtimes.list()).single.directory, installed.directory);
     expect((await runtimes.install(_variant)).directory, installed.directory);
@@ -756,7 +756,11 @@ void main() {
                   'reason',
                   LlamaCppCudaRuntimeFailure.storage,
                 )
-                .having((e) => e.message, 'message', contains('259')),
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(contains('limit 250'), contains('measured')),
+                ),
           ),
         );
 
@@ -871,6 +875,16 @@ void main() {
     ),
   );
 
+  test('allows a DLL path of 250 characters and no more', () {
+    // cublaslt64_12.dll is the longest name, 17 characters and a separator.
+    String directory(int length) =>
+        path.join(path.separator, 'a' * (length - 19));
+
+    expect(path.join(directory(250), 'cublaslt64_12.dll').length, 250);
+    expect(cudaRuntimePathTooLong(directory(250), _variant), isNull);
+    expect(cudaRuntimePathTooLong(directory(251), _variant), contains('251'));
+  });
+
   group('checkHost', () {
     late FakeCudaHost host;
 
@@ -929,6 +943,20 @@ void main() {
       });
     }
 
+    test('refuses a cache root its libraries cannot load from', () async {
+      final runtimes = _store(
+        longRoot(longestRoot() + 1),
+        _download(url(), _archive()),
+        host: host,
+      );
+
+      await expectLater(
+        runtimes.checkHost(_variant),
+        _fails(LlamaCppCudaRuntimeFailure.storage),
+      );
+      expect(requests, 0);
+    });
+
     test('refuses every host but Windows x64 without probing', () async {
       await expectLater(
         checked(
@@ -951,8 +979,8 @@ void main() {
       );
     });
 
-    // Extracted files are never smaller than their archive.
-    int needed() => 2 * _archive().length;
+    // Installing peaks near 2.3 times the archive.
+    int needed() => _archive().length * 5 ~/ 2;
 
     test('and install refuse a disk too small for the files', () async {
       host.freeBytes = needed() - 1;

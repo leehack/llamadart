@@ -608,6 +608,7 @@ class LlamaCppService {
   final CudaRuntimeLoader? _cudaRuntimeLoader;
   final bool Function(String modulePath)? _cudaModuleRegistrar;
   bool _usesDownloadedCuda = false;
+  bool _warnedBundledCuda = false;
   final Set<String> _loadedBackendModules = <String>{};
   final Set<String> _failedBackendModules = <String>{};
   final Map<String, DynamicLibrary> _loadedBackendLibraries =
@@ -3950,24 +3951,29 @@ class LlamaCppService {
     final loader = _cudaRuntimeLoader ?? CudaRuntimeLoader();
     loader.requireHost();
     if (_backendModuleDirectory != null && _hasBackendModuleFile('cuda')) {
-      _recordStartupDiagnostic(
-        'Using the bundled CUDA backend; ModelParams.cudaRuntimeDir is '
-        'ignored.',
-      );
+      if (!_warnedBundledCuda) {
+        _warnedBundledCuda = true;
+        _warnCudaRuntime(
+          'Using the bundled CUDA backend; ModelParams.cudaRuntimeDir is '
+          'ignored.',
+        );
+      }
       return;
     }
     loader.load(
       directory,
       coreBuildIdentity: _buildIdentity,
       register: _cudaModuleRegistrar ?? _registerCudaModule,
-      onDiagnostic: (message) {
-        _recordStartupDiagnostic(message);
-        LlamaLogger.instance.warning(message);
-      },
+      onDiagnostic: _warnCudaRuntime,
     );
     _usesDownloadedCuda = true;
     _loadedBackendModules.add('cuda');
     _failedBackendModules.remove('cuda');
+  }
+
+  void _warnCudaRuntime(String message) {
+    _recordStartupDiagnostic(message);
+    LlamaLogger.instance.warning(message);
   }
 
   bool _registerCudaModule(String modulePath) {

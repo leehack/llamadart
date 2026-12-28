@@ -1362,7 +1362,7 @@
       "exemption": {
         "id": "llama-cpp-downloaded-cuda",
         "issue": "https://github.com/leehack/llamadart/issues/339",
-        "reason": "VM tests cover the installer, and the engine's checks and load order with stand-in files and replaced Windows calls; the Windows lane runs the kernel32 and advapi32 calls without a GPU. The loader flags were tried by hand on an RTX 2080. End-to-end generation from a downloaded runtime on an NVIDIA GPU is not yet verified, and no validation pack runs it."
+        "reason": "VM tests cover the installer, and the engine's checks and load order with stand-in files and replaced Windows calls; the Windows lane runs the kernel32 and advapi32 calls without a GPU. Download, load and generation were run by hand on one RTX 2080 (driver 621.47); other GPUs, older drivers, elevated processes, compiled apps and non-ASCII cache paths were not, and no validation pack runs it."
       }
     },
     {

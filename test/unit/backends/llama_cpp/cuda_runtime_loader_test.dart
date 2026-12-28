@@ -183,7 +183,7 @@ void main() {
       Directory(directory.substring(0, 250).replaceAll(RegExp(r'/$'), 'a')),
     );
 
-    expect(() => load(directory: long.path), unsupported('259'));
+    expect(() => load(directory: long.path), unsupported('limit 250'));
     expect(host.loaded, isEmpty);
   });
 

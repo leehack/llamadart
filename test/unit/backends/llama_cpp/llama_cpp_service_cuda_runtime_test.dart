@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:llamadart/src/backends/llama_cpp/cuda_runtime_loader.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/llama_logger.dart';
+import 'package:llamadart/src/core/models/config/log_level.dart';
 import 'package:llamadart/src/core/models/config/compute_device.dart';
 import 'package:llamadart/src/core/models/config/gpu_backend.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
@@ -97,6 +99,27 @@ void main() {
       service.getStartupDiagnostics().join('\n'),
       contains('bundled CUDA'),
     );
+  });
+
+  test('warns once that a bundled module wins over cudaRuntimeDir', () {
+    final records = <LlamaLogRecord>[];
+    final level = LlamaLogger.instance.level;
+    LlamaLogger.instance
+      ..setLevel(LlamaLogLevel.warn)
+      ..setHandler(records.add);
+    addTearDown(
+      () => LlamaLogger.instance
+        ..setLevel(level)
+        ..setHandler(null),
+    );
+    bundle('cpu');
+    bundle('cuda');
+
+    load();
+    load();
+
+    expect(records.single.level, LlamaLogLevel.warn);
+    expect(records.single.message, contains('bundled CUDA'));
   });
 
   test('refuses another host before looking for a bundled module', () {
