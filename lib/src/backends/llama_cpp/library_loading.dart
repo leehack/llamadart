@@ -1329,11 +1329,14 @@ extension _LlamaCppLibraryLoading on LlamaCppService {
     }
   }
 
-  bool _isBackendModuleBundled(String backend) {
-    final backendModuleDirectory = _backendModuleDirectory;
-    if (backendModuleDirectory == null) {
-      return true;
-    }
+  bool _isBackendModuleBundled(String backend) =>
+      _backendModuleDirectory == null ||
+      (backend == 'cuda' && _usesDownloadedCuda) ||
+      _hasBackendModuleFile(backend);
+
+  /// Whether the module directory, which must be set, holds [backend].
+  bool _hasBackendModuleFile(String backend) {
+    final backendModuleDirectory = _backendModuleDirectory!;
 
     final fileNameCandidates = _libraryCandidates.backend(backend);
     if (fileNameCandidates.isEmpty) {

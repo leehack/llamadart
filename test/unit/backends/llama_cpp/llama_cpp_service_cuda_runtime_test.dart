@@ -1,0 +1,147 @@
+@TestOn('vm')
+library;
+
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:llamadart/src/backends/llama_cpp/cuda_runtime_loader.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/config/compute_device.dart';
+import 'package:llamadart/src/core/models/config/gpu_backend.dart';
+import 'package:llamadart/src/core/models/inference/model_params.dart';
+import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:path/path.dart' as path;
+import 'package:test/test.dart';
+
+import '../../../support/cuda_runtime_fixture.dart';
+
+void main() {
+  late Directory temporary;
+  late Directory runtime;
+  late Directory modules;
+  late FakeCudaHost host;
+  late List<String> registered;
+  late LlamaCppService service;
+  late String model;
+
+  LlamaCppService start({String operatingSystem = 'windows'}) =>
+      LlamaCppService(
+        buildIdentity: () =>
+            'llamadart-native-build/1;owner=$llamaCppNativeCommit;'
+            'llama.cpp=$admittedLlamaCppCommit;',
+        cudaRuntimeLoader: CudaRuntimeLoader(
+          host: host,
+          operatingSystem: operatingSystem,
+          abi: Abi.windowsX64,
+        ),
+        cudaModuleRegistrar: (modulePath) {
+          registered.add(modulePath);
+          return true;
+        },
+      );
+
+  setUp(() {
+    temporary = Directory.systemTemp.createTempSync('llamadart_cuda_service_');
+    runtime = writeCudaRuntime(Directory(path.join(temporary.path, 'runtime')));
+    modules = Directory(path.join(temporary.path, 'modules'))..createSync();
+    model = path.join(temporary.path, 'model.gguf');
+    File(model).writeAsBytesSync([...'GGUF'.codeUnits, 3, 0, 0, 0]);
+    host = FakeCudaHost();
+    registered = [];
+    service = start();
+    addTearDown(() => temporary.deleteSync(recursive: true));
+  });
+
+  void load({Directory? moduleDirectory}) =>
+      service.debugLoadCudaRuntimeForTesting(
+        runtime.path,
+        moduleDirectory: (moduleDirectory ?? modules).path,
+      );
+
+  void bundle(String backend) {
+    // Every name the host's library candidates accept for the module.
+    for (final name in [
+      'libggml-$backend.so',
+      'libggml-$backend.dylib',
+      'ggml-$backend.dll',
+    ]) {
+      File(path.join(modules.path, name)).createSync();
+    }
+  }
+
+  test('registers the downloaded module and lists CUDA', () {
+    bundle('cpu');
+    load();
+
+    expect(registered, [path.join(runtime.path, 'ggml-cuda.dll')]);
+    expect(service.getAvailableBackendInfo(), contains('CUDA'));
+    expect(
+      service.debugTryLoadBackendModuleForTesting(
+        'cuda',
+        moduleDirectory: modules.path,
+      ),
+      isTrue,
+    );
+  });
+
+  test('a bundled CUDA module wins, with a diagnostic', () {
+    bundle('cpu');
+    bundle('cuda');
+
+    load();
+
+    expect(registered, isEmpty);
+    expect(host.calls, isEmpty);
+    expect(
+      service.getStartupDiagnostics().join('\n'),
+      contains('bundled CUDA'),
+    );
+  });
+
+  test('refuses another host before looking for a bundled module', () {
+    service = start(operatingSystem: 'linux');
+    bundle('cuda');
+
+    expect(load, throwsA(isA<LlamaUnsupportedException>()));
+  });
+
+  test('a model load uses cudaRuntimeDir and does not fall back', () {
+    host.elevated = true;
+
+    expect(
+      () => service.loadModel(model, ModelParams(cudaRuntimeDir: runtime.path)),
+      throwsA(
+        isA<LlamaUnsupportedException>().having(
+          (e) => e.message,
+          'message',
+          contains('elevated'),
+        ),
+      ),
+    );
+    expect(registered, isEmpty);
+  });
+
+  // The bundled-CUDA app, the default app asking for CUDA, hook-cache test
+  // runs and the other platforms all leave cudaRuntimeDir unset.
+  test('a model load without cudaRuntimeDir never consults the host', () {
+    host.elevated = true;
+    for (final params in [
+      const ModelParams(),
+      const ModelParams(preferredBackend: GpuBackend.cuda),
+      const ModelParams(device: ComputeDevice.cpu),
+    ]) {
+      // The stand-in model has no tensors, so llama.cpp refuses it, after
+      // the backends were prepared.
+      expect(
+        () => service.loadModel(model, params),
+        throwsA(
+          predicate((e) => '$e'.contains('Failed to load model (size=8')),
+        ),
+        reason: '${params.preferredBackend} ${params.device}',
+      );
+    }
+    expect(host.calls, isEmpty);
+    expect(registered, isEmpty);
+  });
+}
