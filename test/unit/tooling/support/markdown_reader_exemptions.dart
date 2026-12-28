@@ -52,6 +52,10 @@ const Map<String, String> _studioSourceFiles = {
       '.md | SKILL | skills/ @180688e9',
 };
 
+const Map<String, String> _longPathListing = {
+  'lib/src/platform/io/windows_long_path.dart': 'list @83330211',
+};
+
 const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
 
 const Map<String, String> _ciToolFiles = {
@@ -416,6 +420,11 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {..._pinTableFiles},
     gate: null,
   ),
+  'test/unit/platform/io/llama_cpp_cuda_runtime_store_test.dart': (
+    reason: 'Lists CUDA runtime directories under a temporary cache root.',
+    evidence: _longPathListing,
+    gate: null,
+  ),
   'test/unit/platform/io/local_diffusers_io_test.dart': (
     reason: 'Writes an ignored README sibling in a temporary model directory.',
     evidence: {
@@ -430,6 +439,11 @@ const Map<String, Exemption> suiteExemptions = {
       'test/unit/platform/io/native_diagnostics_test.dart':
           'listSync @51ca9ca1',
     },
+    gate: null,
+  ),
+  'test/unit/platform/io/windows_long_path_test.dart': (
+    reason: 'Lists a temporary directory it fills.',
+    evidence: _longPathListing,
     gate: null,
   ),
   'test/unit/public_entrypoints_test.dart': (
