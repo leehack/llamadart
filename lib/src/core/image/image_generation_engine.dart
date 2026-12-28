@@ -2168,8 +2168,8 @@ class ImageGenerationEngine
     return name.startsWith('mtl') || name.startsWith('metal');
   }
 
-  /// Flash attention was measured faster or neutral on the CPU and Metal;
-  /// other GPU backends keep the runtime default until measured.
+  /// The NVIDIA L4 comparison in #804 exceeded the measured Metal
+  /// pixel-difference range.
   static bool _flashAttentionByDefault(String backendName) =>
       !isStableDiffusionGpuDeviceName(backendName) || _isMetal(backendName);
 

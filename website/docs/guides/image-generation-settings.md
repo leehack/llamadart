@@ -137,12 +137,12 @@ worker discards the images. Load a new engine when changing families.
 
 Two runtime settings in `ImageModelParams` change speed and memory.
 Direct VAE convolutions leave the image identical on the CPU and change it
-by rounding on Metal; flash attention changes pixels slightly, by rounding.
+by rounding on Metal. Flash attention can change image details at a fixed seed.
 Left `null`, the engine picks them for the device it loads on:
 
 | Setting | Automatic choice | Measured |
 | --- | --- | --- |
-| `flashAttention` (diffusion model) | On for the CPU and Metal, off on Vulkan | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. Pixels change slightly |
+| `flashAttention` (diffusion model) | On for the CPU and Metal, off on Vulkan | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. See [Vulkan flash attention](#vulkan-flash-attention) for the L4 results |
 | `vaeDirectConvolution` (VAE decode) | On, except on Metal and when a tiny autoencoder decodes: a `taesd` file, or a checkpoint whose header shows an embedded one, as SDXS's does | NVIDIA L4 Vulkan, 1024x1024, stable-diffusion.cpp's native CLI: decode 23 to 56 s to about 1 s, 4 to 5 GiB less device memory. M4 Max CPU, SD-Turbo 512x512: about 5% slower end to end, peak 3.6 GiB to 2.7 GiB. Galaxy S24 and Pixel 9 Pro CPU, SD-Turbo 512x512: peak 3.7 to 4.0 GiB to 2.8 to 3.1 GiB, time unchanged within thermal noise (about 56 s per image on the S24). Metal: about 7 times slower. Identical output on the CPU; on M4 Max Metal, SD-Turbo at 256x256 and 512x512 differed by at most 2 of 255 per channel. `true` on iOS Metal throws `LlamaUnsupportedException`: on an iPhone 16 Pro every decode tripped the GPU watchdog and returned a corrupt image ([#1044](https://github.com/leehack/llamadart/issues/1044)) |
 
 The phone figures are from the chat app's settings comparison on real devices.
@@ -174,9 +174,40 @@ on an M4 Max CPU they took 1.4 to 1.7 s per 512x512 SDXS image against 1.2
 to 1.3 s, for 0.24 GiB less peak process memory. Set `vaeDirectConvolution:
 true` where that memory matters more.
 
-Vulkan flash attention has not been compared with regular attention, so it stays off there;
-pass `flashAttention: true` to try it. The runtime falls back to regular
-attention where a device has no kernel for it.
+### Vulkan flash attention
+
+On an NVIDIA L4 with Linux x64, driver 580.196.07 and stable-diffusion-native
+v0.5.0-6, `ImageModelParams(flashAttention: true)` reduced sampling time by
+31–61% across six recipes. Vulkan defaults to regular attention. SDXL-Lightning
+used 11 MiB more peak VRAM with flash attention enabled. The 512×512 models
+had mean absolute RGB channel differences of 0.54 and 1.70 out of 255, above
+the 0.07–0.16 reported in the earlier M4 Max Metal comparison.
+[Metal comparison](https://github.com/leehack/llamadart/pull/807)
+
+Each setting ran in its own process with one warm-up and three measured
+generations at seed 42 and guidance 1. The setting that ran first alternated
+by model. Sampling time sums the native step timings. The table gives the
+median sampling and wall times of the three measured images. Wall time
+excludes model load and PNG encoding. Peak VRAM includes load, warm-up and
+generation, sampled every 50 ms by `nvidia-smi`. Separate Vulkan traces
+checked for execution of `FLASH_ATTN_EXT` with the option enabled and its
+absence with the option disabled. The weights follow the basic app presets,
+including TAESD3 for SD 3.5 Large Turbo.
+[Basic app presets](../examples/basic-app#image-generation-presets)
+
+| Model | Size, steps | Sampling time (s), off → on | Wall time (s), off → on | Peak VRAM (MiB), off → on | Mean / max RGB difference out of 255 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SDXS Q8_0 | 512×512, 1 | 0.066 → 0.046 | 0.151 → 0.124 | 1,208 → 1,208 | 1.70 / 193 |
+| SD-Turbo Q8_0 | 512×512, 4 | 0.546 → 0.352 | 0.812 → 0.612 | 2,653 → 2,653 | 0.54 / 78 |
+| SDXL-Lightning | 1024×1024, 4 | 3.023 → 1.882 | 4.434 → 3.296 | 10,018 → 10,029 | 0.86 / 110 |
+| FLUX.1-schnell Q4_0 | 1024×1024, 4 | 21.059 → 12.192 | 22.220 → 13.310 | 14,386 → 14,231 | 2.19 / 254 |
+| SD 3.5 Large Turbo Q4_0 | 1024×1024, 4 | 15.950 → 6.186 | 16.367 → 6.553 | 13,598 → 12,488 | 0.61 / 52 |
+| Z-Image-Turbo Q4_K | 1024×1024, 8 | 29.784 → 18.940 | 31.149 → 20.070 | 9,096 → 8,914 | 0.75 / 137 |
+
+The Vulkan runtime can use regular attention for unsupported kernels.
+It can also run flash attention without cooperative matrices. The L4
+reported cooperative-matrix support. AMD and Intel Vulkan GPUs remain
+unmeasured and may be slower with flash attention enabled.
 
 ### VAE tiling
 
