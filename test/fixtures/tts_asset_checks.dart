@@ -36,6 +36,7 @@ void main(List<String> args) {
   final free = api.getField(#freeAddress).reflectee as Pointer<NativeType>;
   if (free == nullptr) throw StateError('Unresolved TTS release address');
   final streams = api.getField(#startStreaming).reflectee != null;
+  final abort = api.getField(#abortCallback).reflectee as Pointer<NativeType>;
   var pinned = false;
   if (streams && args.length > 1) {
     final resolvedAddress =
@@ -58,6 +59,16 @@ void main(List<String> args) {
       );
     }
     pinned = true;
+  }
+  if (args.length > 1) {
+    const symbol = 'llama_dart_cancel_flag_abort_callback';
+    final library = DynamicLibrary.open(args[1]);
+    final expected = library.providesSymbol(symbol)
+        ? library.lookup<NativeType>(symbol)
+        : nullptr;
+    if (abort != expected) {
+      throw StateError('$symbol bound to $abort, expected $expected');
+    }
   }
   print(
     'TTS_ASSET_DISCOVERY $mode ABI=$version required=12 '

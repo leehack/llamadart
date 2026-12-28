@@ -109,6 +109,21 @@ void main() {
     expect(mirror.getField(#listsVoices).reflectee, isFalse);
     expect(mirror.getField(#evalCallback).reflectee, nullptr);
     expect(mirror.getField(#setCancelFlag).reflectee, isNull);
+    expect(mirror.getField(#abortCallback).reflectee, nullptr);
+  });
+
+  test('binds the optional prompt abort callback from the TTS asset', () {
+    final requested = <String>[];
+    final api = _load((name) {
+      requested.add(name);
+      return version.nativeFunction;
+    });
+    expect(requested, contains('llama_dart_cancel_flag_abort_callback'));
+    expect(
+      reflect(api).getField(#abortCallback).reflectee,
+      version.nativeFunction
+          .cast<NativeFunction<llama.ggml_abort_callbackFunction>>(),
+    );
   });
 
   test('the context-aware probe export is optional', () {

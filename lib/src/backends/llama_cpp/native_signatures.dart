@@ -939,6 +939,14 @@ Pointer<NativeType> _ttsAssetSymbol(
         : Native.addressOf<NativeFunction<_TtsSetCancelFlagNative>>(
             _primaryTtsSetCancelFlag,
           ),
+  'llama_dart_cancel_flag_abort_callback' =>
+    isWindows
+        ? Native.addressOf<NativeFunction<ggml_abort_callbackFunction>>(
+            _wrapperCancelFlagAbortCallback,
+          )
+        : Native.addressOf<NativeFunction<ggml_abort_callbackFunction>>(
+            llama_dart_cancel_flag_abort_callback,
+          ),
   'llama_dart_tts_supported_model_types' =>
     isWindows
         ? Native.addressOf<NativeFunction<_TtsSupportedModelTypesNative>>(
@@ -1310,6 +1318,12 @@ external int _wrapperTtsSetCancelFlag(
   Pointer<llama_dart_tts> tts,
   Pointer<Int8> flag,
 );
+
+@Native<ggml_abort_callbackFunction>(
+  assetId: 'package:llamadart/llamadart_wrapper',
+  symbol: 'llama_dart_cancel_flag_abort_callback',
+)
+external bool _wrapperCancelFlagAbortCallback(Pointer<Void> data);
 
 @Native<_TtsSupportedModelTypesNative>(
   assetId: 'package:llamadart/llamadart_wrapper',

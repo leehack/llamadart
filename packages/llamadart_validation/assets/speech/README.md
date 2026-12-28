@@ -32,8 +32,12 @@ After the single-shot lifecycle checks, a run whose `load` check passes repeats
 `speech-results.json` reports the bounds under `bounds`, and
 `immediate_cancel_latency_bound`, `cancel_latency_bound`, `peak_memory_bound`
 and `leak_slope_bound` are ordinary checks that fail the run when a budget is
-exceeded. The budgets are `speechImmediateCancelLatencyBudgetMs`,
-`speechCancelLatencyBudgetMs`, `speechPeakFootprintGrowthBudget` and
+exceeded. CPU `tts` has a 1,500 ms in-flight budget
+(`speechCpuTtsCancelLatencyBudgetMs`) because a single waveform-decoder
+matrix multiplication can exceed the scheduler chunk's compute budget.
+The default in-flight and teardown budget (`speechCancelLatencyBudgetMs`)
+and the immediate cancellation budget (`speechImmediateCancelLatencyBudgetMs`)
+are 500 ms. The memory budgets are `speechPeakFootprintGrowthBudget` and
 `speechLeakCycleGrowthBytes` in `lib/src/speech_runner.dart`.
 
 The single-shot checks and every cycle each cancel twice:

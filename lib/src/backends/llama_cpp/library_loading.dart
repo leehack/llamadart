@@ -15,6 +15,7 @@ class _TtsApi {
   final _TtsReadPcmDart readPcm;
   final _TtsLastErrorDart lastError;
   final _TtsSetCancelFlagDart? setCancelFlag;
+  final ggml_abort_callback abortCallback;
   final ggml_backend_sched_eval_callback evalCallback;
 
   // Model-type opt-in (llamadart-native v0.8.0). Older wrappers lack it and
@@ -51,6 +52,7 @@ class _TtsApi {
     required this.readPcm,
     required this.lastError,
     required this.setCancelFlag,
+    required this.abortCallback,
     required this.evalCallback,
     required this.supportedModelTypes,
     required this.getInfoExt,
@@ -127,6 +129,9 @@ class _TtsApi {
                   .cast<NativeFunction<_TtsSetCancelFlagNative>>()
                   .asFunction<_TtsSetCancelFlagDart>()
             : null,
+        abortCallback: has('llama_dart_cancel_flag_abort_callback')
+            ? symbol('llama_dart_cancel_flag_abort_callback').cast()
+            : nullptr,
         supportedModelTypes: has('llama_dart_tts_supported_model_types')
             ? symbol('llama_dart_tts_supported_model_types')
                   .cast<NativeFunction<_TtsSupportedModelTypesNative>>()

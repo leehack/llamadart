@@ -429,8 +429,11 @@ responsible for its own files, byte buffers, permissions, and disclosures.
 ## Cancellation, concurrency, and buffering
 
 Call `task.cancel()` to request cooperative cancellation of that synthesis.
-Cancelling only the event-stream subscription does not cancel synthesis. On native llama.cpp, a cancel
-stops a Qwen3-TTS audio decode in progress at its next chunk boundary.
+Cancelling only the event-stream subscription does not cancel synthesis.
+On native llama.cpp, CPU prompt decoding can stop between compute nodes.
+Qwen3-TTS waveform decoding checks for cancellation between scheduler chunks
+on CPU and GPU. Cancellation can wait for a large matrix multiplication to
+finish, particularly on thermally constrained mobile CPUs.
 `LlamaEngine.unloadModel()` and `dispose()` cancel an active synthesis the same
 way, and its task reports `cancelled`.
 

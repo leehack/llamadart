@@ -2918,6 +2918,10 @@ yield it three times. Two truncation checks follow: `jfk.wav` with
 `LlamaSpeechTranscriptTruncatedException` at that limit and a partial
 transcript that is a strict prefix of the expected one, and the next
 recognition on the same engine must pass.
+In-flight cancellation allows 1,500 ms for CPU `tts` to account for large
+waveform-decoder compute nodes. Other in-flight and all immediate
+cancellations allow 500 ms.
+
 GGUF TTS adds three interrupt checks after `leak_slope_bound`, then
 `interrupt_memory_bound`. `unload_during_synthesis` and
 `dispose_during_synthesis` call `unloadModel()` or `dispose()` once a progress
