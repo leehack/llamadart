@@ -84,6 +84,15 @@ final class CudaRuntimeLoader {
         'Run the app without administrator rights, or bundle CUDA with it.',
       );
     }
+    final pinned = 'llamadart-native-build/1;owner=$_pinnedCommit;';
+    if (_pinnedCommit.isEmpty ||
+        !(coreBuildIdentity?.startsWith(pinned) ?? false)) {
+      throw LlamaUnsupportedException(
+        'The downloaded CUDA runtime needs the llamadart-native build this '
+        'package pins ($llamaCppTag), and the loaded core is another one, for '
+        'example one chosen with the llamadart_native_tag user define.',
+      );
+    }
     final folder = Platform.isWindows
         ? normalizeWindowsDirectory(directory)
         : path.normalize(directory);
@@ -98,16 +107,6 @@ final class CudaRuntimeLoader {
     }
     final tooLong = cudaRuntimePathTooLong(folder, installation.variant);
     if (tooLong != null) throw LlamaUnsupportedException(tooLong);
-    final pinned = 'llamadart-native-build/1;owner=$_pinnedCommit;';
-    if (_pinnedCommit.isEmpty ||
-        !(coreBuildIdentity?.startsWith(pinned) ?? false)) {
-      throw LlamaUnsupportedException(
-        'The downloaded CUDA runtime needs the llamadart-native build this '
-        'package pins ($llamaCppTag), and the loaded core is another one, for '
-        'example one chosen with the llamadart_native_tag user define.',
-      );
-    }
-
     final modulePath = path.join(folder, _moduleLibrary);
     final loaded = _host.loadedModulePath(_moduleLibrary);
     if (loaded == null) {

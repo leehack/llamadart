@@ -767,9 +767,12 @@ void main() {
     required void Function() throwIfCancelled,
   }) async => null;
 
-  test(
-    'returns what another process installed when its own install fails',
-    () async {
+  for (final failure in const <Exception>[
+    FileSystemException('the archive vanished'),
+    FormatException('the archive ends early'),
+  ]) {
+    test('returns what another process installed when its own install fails '
+        'with a ${failure.runtimeType}', () async {
       LlamaCppCudaRuntimeInstallation? winner;
       final loser = store(
         locker: unlocked,
@@ -782,7 +785,7 @@ void main() {
               throwIfCancelled,
             }) async {
               winner = await store(locker: unlocked).install(_variant);
-              throw const FileSystemException('the archive vanished');
+              throw failure;
             },
       );
 
@@ -790,8 +793,8 @@ void main() {
 
       expect(installed.directory, winner!.directory);
       expect(directories(), [path.basename(entry().path)]);
-    },
-  );
+    });
+  }
 
   test('keeps a local path out of the details of a storage failure', () async {
     await expectLater(
