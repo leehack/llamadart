@@ -304,6 +304,12 @@ final class StableDiffusionImageWorker
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
+    if (modelVersion == 'Flux.2 klein' &&
+        (request.width % 16 != 0 || request.height % 16 != 0)) {
+      throw LlamaImageGenerationException(
+        'FLUX.2 klein requires width and height to be multiples of 16.',
+      );
+    }
     if (request.preview != null) _checkGenerationState();
   }
 
@@ -673,7 +679,7 @@ LlamaModelException stableDiffusionModelLoadFailure(
       if (!_textEncoderRoles.any(files.containsKey))
         'Standalone diffusion weights need their text encoders: clipL, '
             'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, and llm '
-            'for Z-Image, Qwen-Image and Nucleus-Image.',
+            'for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein.',
     ],
   ];
   final message = [

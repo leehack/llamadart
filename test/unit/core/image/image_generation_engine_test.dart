@@ -3835,6 +3835,92 @@ void main() {
           ],
         );
 
+    group('FLUX.2 klein split model', () {
+      const klein = '/models/klein.gguf';
+      const vae = '/models/flux2-vae.safetensors';
+      const wrongQwen = '/models/wrong-qwen.gguf';
+      const wrongVae = '/models/flux1-vae.safetensors';
+
+      setUp(() {
+        driver
+          ..sizes.addAll({
+            klein: _gib,
+            vae: _gib,
+            qwen: _gib,
+            wrongQwen: _gib,
+            wrongVae: _gib,
+          })
+          ..headers.addAll({
+            klein: ImageModelHeaders.flux2Diffusion(),
+            vae: ImageModelHeaders.flux2Vae(),
+            qwen: ImageModelHeaders.flux2TextEncoder(2560),
+            wrongQwen: ImageModelHeaders.flux2TextEncoder(2048),
+            wrongVae: ImageModelHeaders.fluxVae,
+          });
+        driver.session.modelVersion = 'Flux.2 klein';
+      });
+
+      test(
+        'refuses wrong encoder or VAE width before starting the runtime',
+        () async {
+          await expectLater(
+            load(split(klein, [vae, wrongQwen])),
+            throwsA(
+              _plainModelException(allOf(contains('2048'), contains('2560'))),
+            ),
+          );
+          expect(driver.started, isEmpty);
+          await expectLater(
+            load(split(klein, [wrongVae, qwen])),
+            throwsA(_plainModelException(contains('32-channel latents'))),
+          );
+          expect(driver.started, isEmpty);
+        },
+      );
+
+      test(
+        'loads matching files and keeps text-to-image capabilities',
+        () async {
+          final engine = await load(split(klein, [vae, qwen]));
+          final capabilities = await engine.capabilities;
+          expect(capabilities.modelVersion, 'Flux.2 klein');
+          expect(capabilities.supportsImageEditing, isFalse);
+          expect(capabilities.supportsReferenceImageEditing, isFalse);
+          expect(capabilities.supportsSamplingPreviews, isFalse);
+          expect(capabilities.supportsHiresFix, isFalse);
+
+          final pixels = ImageEditingPixels.rgb(
+            width: 64,
+            height: 64,
+            pixels: Uint8List(64 * 64 * 3),
+          );
+          for (final request in [
+            ImageEditingRequest(prompt: 'edit', initialImage: pixels),
+            ReferenceImageEditingRequest(
+              prompt: 'edit',
+              recipe: ImageReferenceEditingRecipe.fluxKontext,
+              references: [pixels],
+            ),
+            const PreviewImageGenerationRequest(prompt: 'preview'),
+            const HiresFixImageGenerationRequest(
+              prompt: 'hires',
+              hiresFix: ImageHiresFix.scale(1.5),
+            ),
+            const TiledImageGenerationRequest(
+              prompt: 'tile',
+              vaeTiling: ImageVaeTiling(),
+            ),
+          ]) {
+            await expectLater(
+              engine.generate(request),
+              throwsA(isA<LlamaUnsupportedException>()),
+            );
+          }
+          expect(driver.session.requests, isEmpty);
+        },
+      );
+    });
+
     group('Nucleus-Image split model', () {
       setUp(() {
         driver

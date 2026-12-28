@@ -40,6 +40,8 @@ const _config = ImageGenerationSessionConfig(
 );
 
 ImageGenerationSessionRequest _request({
+  int width = 8,
+  int height = 8,
   int steps = 2,
   int count = 1,
   ImageGenerationSampler? sampler,
@@ -58,8 +60,8 @@ ImageGenerationSessionRequest _request({
 }) => ImageGenerationSessionRequest(
   prompt: 'a red fox',
   negativePrompt: '',
-  width: 8,
-  height: 8,
+  width: width,
+  height: height,
   steps: steps,
   guidanceScale: 1,
   seed: 7,
@@ -148,6 +150,53 @@ const _generateCalls = [
 // bundle; example/basic_app/test/image_generation_e2e_test.dart covers it.
 // The tests below run the worker's two isolates on a recording stand-in.
 void main() {
+  test(
+    'FLUX.2 klein requires 16-pixel dimensions and keeps sampling capabilities',
+    () async {
+      final runtime = FakeStableDiffusionRuntime()
+        ..modelVersion = 'Flux.2 klein';
+      addTearDown(runtime.close);
+      final worker = await StableDiffusionImageWorker.start(
+        _config,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      expect(worker.supportedSamplers, contains(ImageGenerationSampler.euler));
+      expect(
+        worker.supportedSchedulers,
+        contains(ImageGenerationScheduler.beta),
+      );
+      expect(worker.supportsCustomSigmas, isTrue);
+      expect(worker.supportsImageEditing, isFalse);
+      expect(worker.supportsReferenceImageEditing, isFalse);
+      expect(worker.supportsSamplingPreviews, isFalse);
+      worker.checkRequest(_request(width: 512, height: 512));
+      for (final (width, height) in [(520, 512), (512, 520)]) {
+        expect(
+          () => worker.checkRequest(_request(width: width, height: height)),
+          throwsA(
+            isA<LlamaImageGenerationException>().having(
+              (error) => error.message,
+              'message',
+              contains('multiples of 16'),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('FLUX.2 dev continues to accept 8-pixel dimensions', () async {
+    final runtime = FakeStableDiffusionRuntime()..modelVersion = 'Flux.2';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    worker.checkRequest(_request(width: 520, height: 512));
+  });
+
   test('worker advertises and enforces the pinned sampling families', () async {
     for (final (family, exports, sde, heun, beta, ays) in [
       ('SD 1.x', true, true, true, true, true),
@@ -3801,7 +3850,7 @@ void main() {
 
       expect(
         error.message,
-        contains('llm for Z-Image, Qwen-Image and Nucleus-Image'),
+        contains('llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein'),
       );
       expect(error.message, isNot(contains('vae or taesd')));
       expect(error.details, 'files: diffusionModel, vae');

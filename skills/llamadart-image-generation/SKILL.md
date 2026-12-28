@@ -320,8 +320,8 @@ description: >-
   `generate`), and completes normally when `dispose()` cancels it.
 - `await engine.generate(request)` returns the running `ImageGenerationTask`;
   invalid requests throw `LlamaImageGenerationException` first. Width and
-  height are multiples of 8 from 64 to 2048; use the model's native size
-  (512x512 for SDXS and SD-Turbo, 1024x1024 for the desktop models). 256 is
+  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein). Use the
+  model's native size (512x512 for SDXS and SD-Turbo, 1024x1024 for desktop models). 256 is
   fine for SDXS and SD-Turbo; the runtime rounds up to 64, so read the size
   from `GeneratedImage`. Steps are 1 to 150, guidance 0 to 30, count 1 to 16.
   `seed: null` is random; `result.seed` reports it, image `i` used `seed + i`,

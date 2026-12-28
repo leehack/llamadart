@@ -522,6 +522,78 @@ abstract final class ImageModelHeaders {
     ],
   );
 
+  /// FLUX.2 transformer tensor shapes in either supported axis order.
+  static Uint8List flux2Diffusion({
+    bool gguf = true,
+    bool dev = false,
+    bool sefi = false,
+    int contextWidth = 7680,
+    String prefix = '',
+    int? embeddedEncoderWidth,
+  }) {
+    final hidden = contextWidth == 7680 ? 3072 : 4096;
+    final tensors = <FixtureTensor>[
+      ('${prefix}double_blocks.0.img_attn.qkv.weight', [3 * hidden, hidden]),
+      (
+        '${prefix}double_stream_modulation_img.lin.weight',
+        [6 * hidden, hidden],
+      ),
+      ('${prefix}txt_in.weight', [hidden, contextWidth]),
+      ('${prefix}final_layer.linear.weight', [sefi ? 144 : 128, hidden]),
+      if (dev)
+        ('${prefix}single_blocks.47.linear1.weight', [7 * hidden, hidden]),
+      if (sefi)
+        (
+          '${prefix}dual_time_embed.semantic_embedder.linear_1.weight',
+          [hidden, 16],
+        ),
+      if (embeddedEncoderWidth != null) ...[
+        (
+          'text_encoders.llm.model.embed_tokens.weight',
+          [151936, embeddedEncoderWidth],
+        ),
+        ('first_stage_model.decoder.conv_in.weight', [512, 32, 3, 3]),
+      ],
+    ];
+    return gguf
+        ? ggufHeader(
+            tensors: [
+              for (final (name, shape) in tensors)
+                (name, shape.reversed.toList()),
+            ],
+          )
+        : safetensorsHeader(tensors);
+  }
+
+  /// Standard or small-decoder FLUX.2 VAE.
+  static Uint8List flux2Vae({bool smallDecoder = false}) => safetensorsHeader([
+    ('encoder.conv_in.weight', [128, 3, 3, 3]),
+    ('decoder.conv_in.weight', [smallDecoder ? 384 : 512, 32, 3, 3]),
+  ]);
+
+  /// Qwen3 encoder with the hidden width stored in its token table.
+  static Uint8List flux2TextEncoder(
+    int width, {
+    bool gguf = true,
+    int layers = 36,
+  }) => gguf
+      ? ggufHeader(
+          metadata: {
+            'general.architecture': 'qwen3',
+            'qwen3.embedding_length': 2560,
+            'qwen3.block_count': layers,
+            'tokenizer.ggml.tokens': ['token'],
+          },
+          tensors: [
+            ('token_embd.weight', [width, 151936]),
+            ('blk.${layers - 1}.attn_q.weight', [width, 4096]),
+          ],
+        )
+      : safetensorsHeader([
+          ('model.embed_tokens.weight', [151936, width]),
+          ('model.layers.${layers - 1}.self_attn.q_proj.weight', [4096, width]),
+        ]);
+
   /// A LoRA adapter for an SDXL UNet.
   static final Uint8List lora = safetensorsHeader([
     ('lora_unet_down_blocks_0_attentions_0_proj_in.lora_down.weight', [4, 320]),

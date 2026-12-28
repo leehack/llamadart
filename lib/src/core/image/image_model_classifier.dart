@@ -878,6 +878,94 @@ int? _diffusionLatentChannels(
   return patches == 4 || patches == 16 ? patches : null;
 }
 
+({int? latentChannels, int? encoderWidth})? _flux2ComponentWidths(
+  ImageModelFileHeader? header,
+) {
+  if (header == null) return null;
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  if (byName.keys.any(
+    (name) =>
+        name.endsWith('dual_time_embed.semantic_embedder.linear_1.weight'),
+  )) {
+    return null;
+  }
+  for (final prefix in [
+    '',
+    'model.diffusion_model.',
+    'diffusion_model.',
+    'transformer.',
+    'unet.',
+  ]) {
+    if (!byName.containsKey(
+      '${prefix}double_stream_modulation_img.lin.weight',
+    )) {
+      continue;
+    }
+    final output = _linearShape(
+      byName['${prefix}final_layer.linear.weight'] ??
+          byName['${prefix}proj_out.weight'],
+      header.isGguf,
+    )?.$1;
+    final projection =
+        byName['${prefix}txt_in.weight'] ??
+        byName['${prefix}context_embedder.weight'];
+    final context = _linearShape(projection, header.isGguf)?.$2;
+    final dev =
+        byName.containsKey('${prefix}single_blocks.47.linear1.weight') ||
+        byName.containsKey(
+          '${prefix}single_transformer_blocks.47.attn.to_q.weight',
+        );
+    return (
+      latentChannels: output == 128 ? 32 : null,
+      // Packed I8 can store two input features per byte. Its stored axis
+      // alone cannot prove the logical context width.
+      encoderWidth:
+          !dev &&
+              projection?.dtype != 'I8' &&
+              context != null &&
+              context > 0 &&
+              context % 3 == 0
+          ? context ~/ 3
+          : null,
+    );
+  }
+  return null;
+}
+
+Future<int?> _imageTextEncoderWidth(
+  ImageModelFileHeader? header,
+  ImageModelFileReader read, {
+  required bool embedded,
+}) async {
+  if (header == null) return null;
+  if (header.stoppedAtArchitecture) {
+    try {
+      header = await readImageModelFileHeader(
+        read,
+        stopAtLanguageModelArchitecture: false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+  const prefix = 'text_encoders.llm.';
+  final widths = <int>{};
+  for (final tensor in header.tensors) {
+    final name = tensor.name.startsWith(prefix)
+        ? tensor.name.substring(prefix.length)
+        : embedded
+        ? ''
+        : tensor.name;
+    if (name == 'model.embed_tokens.weight' ||
+        name == 'model.language_model.embed_tokens.weight' ||
+        name == 'token_embd.weight') {
+      final width = _linearShape(tensor, header.isGguf)?.$2;
+      if (width != null && width > 0) widths.add(width);
+    }
+  }
+  return widths.length == 1 ? widths.single : null;
+}
+
 /// One file to assign: its explicit role, if any, and a reader of its local
 /// copy.
 class ImageModelFileInput {
@@ -941,11 +1029,13 @@ class ImageModelAssignment {
 /// diffusion weights or with both a checkpoint and separate diffusion
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
-/// eight-type SDXL ControlNet Union ProMax. Errors omit local paths.
+/// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
+/// width mismatch for FLUX.2 klein. Errors omit local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
   final roles = <ImageModelRole, int>{};
+  final headers = <ImageModelRole, ImageModelFileHeader>{};
   final latents = <ImageModelRole, int>{};
   final contextWidths = <ImageModelRole, int>{};
   int? controlHintChannels;
@@ -957,9 +1047,10 @@ Future<ImageModelAssignment> assignImageModelRoles(
   for (final (index, file) in files.indexed) {
     final name = describeImageModelFile(index);
     final explicit = file.role;
+    ImageModelFileHeader? header;
     ImageModelFileClassification? classification;
     try {
-      final header = await readImageModelFileHeader(file.read);
+      header = await readImageModelFileHeader(file.read);
       classification = classifyImageModelFile(header);
       if (classification.role == ImageModelRole.checkpoint &&
           (explicit == null || explicit == ImageModelRole.checkpoint)) {
@@ -995,6 +1086,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
       );
     }
     roles[role] = index;
+    if (header != null) headers[role] = header;
     final channels = classification?.role == role
         ? classification!.latentChannels
         : null;
@@ -1038,7 +1130,34 @@ Future<ImageModelAssignment> assignImageModelRoles(
       'checkpoint or diffusion model.',
     );
   }
-  final diffusionChannels = latents[diffusion];
+  final flux2Widths = _flux2ComponentWidths(headers[diffusion]);
+  if (flux2Widths?.encoderWidth case final expected?) {
+    // The runtime uses the first supplied path, even if Dart cannot inspect it.
+    for (final encoder in const [
+      ImageModelRole.llm,
+      ImageModelRole.checkpoint,
+      ImageModelRole.clipL,
+      ImageModelRole.t5xxl,
+      ImageModelRole.clipG,
+    ]) {
+      final index = roles[encoder];
+      if (index == null) continue;
+      final actual = await _imageTextEncoderWidth(
+        headers[encoder],
+        files[index].read,
+        embedded: encoder == ImageModelRole.checkpoint,
+      );
+      if (actual != null && actual != expected) {
+        throw LlamaModelException(
+          'The ${encoder.name} text encoder (${describeImageModelFile(index)}) '
+          'has width $actual, but this FLUX.2 klein model requires width '
+          '$expected. Use a text encoder that fits this model.',
+        );
+      }
+      break;
+    }
+  }
+  final diffusionChannels = flux2Widths?.latentChannels ?? latents[diffusion];
   if (diffusionChannels != null) {
     for (final decoder in const [ImageModelRole.vae, ImageModelRole.taesd]) {
       final channels = latents[decoder];
