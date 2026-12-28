@@ -13,3 +13,4 @@ export 'src/report.dart';
 export 'src/speech_capability_evidence.dart';
 export 'src/speech_catalog.dart';
 export 'src/speech_report_verifier.dart';
+export 'src/speech_profile.dart';

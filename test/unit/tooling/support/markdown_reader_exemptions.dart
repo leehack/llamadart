@@ -122,7 +122,8 @@ const Map<String, String> _ciToolFiles = {
   'tool/testing/test_matrix.dart':
       '.md | CHANGELOG | CONTRIBUTING | README | doc/ @1bd85f51',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
-  'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
+  'tool/testing/validation/bundle.dart':
+      'git archive | glob | listSync @80c627a2',
   'tool/testing/validation/coverage_catalog.dart': '.md @e8e57e8f',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
   'tool/testing/validation/remote.dart': 'listSync @98b30580',
@@ -141,7 +142,8 @@ const Map<String, String> _validationFiles = {
   'packages/llamadart_validation/bin/run.dart': 'listSync @d3f3b320',
   'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
   'scripts/build_chat_app_web.sh': 'git diff @cc11519e',
-  'tool/testing/validation/bundle.dart': 'git archive @f1d894f0',
+  'tool/testing/validation/bundle.dart':
+      'git archive | glob | listSync @80c627a2',
   'tool/testing/validation/internal_diagnostic.dart': 'ls-files @3da4a048',
 };
 
@@ -738,6 +740,18 @@ const Map<String, Exemption> suiteExemptions = {
         'validation manifest only through static imports.',
     evidence: {
       'packages/llamadart_validation/lib/src/manifest.dart': '.md @13678482',
+    },
+    gate: null,
+  ),
+  'test/unit/tooling/validation_speech_profile_test.dart': (
+    reason:
+        'Builds temporary bundles from pins and locked JSON profiles, edits '
+        'a temporary XCTest plist, and grades synthetic speech reports.',
+    evidence: {
+      ..._studioSourceFiles,
+      ..._validationFiles,
+      ..._pinTableFiles,
+      'tool/testing/validation/remote.dart': 'listSync @98b30580',
     },
     gate: null,
   ),

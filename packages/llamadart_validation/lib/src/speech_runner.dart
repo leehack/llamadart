@@ -1441,6 +1441,7 @@ Future<Map<String, Object?>> runSpeechValidation(
   int? Function() footprintBytes = memoryFootprintBytes,
   String? operatingSystem,
   String? backend,
+  Future<void> Function(String id, String status)? onCheckFinished,
 }) async {
   final ratioExemption = speechPeakRatioExemption(
     operatingSystem: operatingSystem,
@@ -1518,6 +1519,9 @@ Future<Map<String, Object?>> runSpeechValidation(
       footprintMeasurable = false;
     } else {
       footprintSamples.add({'id': id, 'footprint_bytes': sampled});
+    }
+    if (onCheckFinished != null) {
+      await onCheckFinished(id, results.last['status'] as String);
     }
   }
 
