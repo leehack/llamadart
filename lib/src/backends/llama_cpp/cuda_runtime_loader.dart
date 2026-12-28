@@ -10,13 +10,11 @@ import '../../platform/io/llama_cpp_cuda_runtime_store.dart';
 import '../../platform/io/windows_long_path.dart';
 import 'bindings.dart';
 import 'cuda_windows_host.dart';
+import 'loaded_module_registration.dart';
 
 export 'cuda_windows_host.dart';
 
 const String _moduleLibrary = 'ggml-cuda.dll';
-
-// GGML_BACKEND_API_VERSION of the pinned llama.cpp.
-const int _backendApiVersion = 3;
 
 /// Loads the CUDA runtime that [LlamaCppCudaRuntimeStore] installed.
 final class CudaRuntimeLoader {
@@ -109,42 +107,17 @@ final class CudaRuntimeLoader {
         'CUDA backend. Restart the app to use this directory.',
       );
     }
-    final refusal = _register(modulePath, register);
+    final refusal = registerLoadedBackendModule(
+      modulePath,
+      moduleExport: _host.moduleExport,
+      register: register,
+    );
     if (refusal != null) {
       final what = 'llama.cpp did not register ggml-cuda.dll: $refusal.';
       onDiagnostic(what);
       throw _loadFailure(folder, what);
     }
     return modulePath;
-  }
-
-  /// The steps of `ggml_backend_load` on the module Windows already loaded,
-  /// because ggml decodes a path with the ANSI code page, which cannot name
-  /// every user's directory. Returns why the module was not registered.
-  String? _register(
-    String modulePath,
-    bool Function(Pointer<ggml_backend_reg> reg) register,
-  ) {
-    final score = _host.moduleExport(modulePath, 'ggml_backend_score');
-    if (score != null &&
-        score
-                .cast<NativeFunction<Int32 Function()>>()
-                .asFunction<int Function()>()() ==
-            0) {
-      return 'its ggml_backend_score says this system is not supported';
-    }
-    final init = _host.moduleExport(modulePath, 'ggml_backend_init');
-    if (init == null) return 'it exports no ggml_backend_init';
-    final reg = init
-        .cast<NativeFunction<Pointer<ggml_backend_reg> Function()>>()
-        .asFunction<Pointer<ggml_backend_reg> Function()>()();
-    if (reg == nullptr) return 'ggml_backend_init returned null';
-    // api_version is the first member of the struct, which is opaque here.
-    final version = reg.cast<Int32>().value;
-    if (version != _backendApiVersion) {
-      return 'it has backend API version $version, not $_backendApiVersion';
-    }
-    return register(reg) ? null : 'ggml_backend_register is unavailable';
   }
 
   void _loadLibraries(

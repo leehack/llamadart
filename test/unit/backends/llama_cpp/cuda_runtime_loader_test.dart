@@ -102,54 +102,23 @@ void main() {
     expect(registered, [host.registry]);
   });
 
-  for (final (name, broken, says) in [
-    (
-      'exports no ggml_backend_init',
-      (FakeCudaHost host) => host.exportsInit = false,
-      'no ggml_backend_init',
-    ),
-    (
-      'returns no backend',
-      (FakeCudaHost host) => host.initReturnsNull = true,
-      'returned null',
-    ),
-    (
-      'has another backend API version',
-      (FakeCudaHost host) => host.apiVersion = 2,
-      'API version 2',
-    ),
-    (
-      'scores this system unsupported',
-      (FakeCudaHost host) => host.score = 0,
-      'not supported',
-    ),
-  ]) {
-    test('does not register a module that $name', () {
-      broken(host);
+  test('reports why llama.cpp did not register the module', () {
+    host.apiVersion = 2;
 
-      expect(
-        load,
-        throwsA(
-          isA<LlamaCppCudaRuntimeException>()
-              .having(
-                (e) => e.reason,
-                'reason',
-                LlamaCppCudaRuntimeFailure.loadFailed,
-              )
-              .having((e) => e.message, 'message', contains(says)),
-        ),
-      );
-      expect(registered, isEmpty);
-      expect(diagnostics.single, contains(says));
-    });
-  }
-
-  test('registers a module that scores this system supported', () {
-    host.score = 1;
-
-    load();
-
-    expect(registered, [host.registry]);
+    expect(
+      load,
+      throwsA(
+        isA<LlamaCppCudaRuntimeException>()
+            .having(
+              (e) => e.reason,
+              'reason',
+              LlamaCppCudaRuntimeFailure.loadFailed,
+            )
+            .having((e) => e.message, 'message', contains('API version 2')),
+      ),
+    );
+    expect(registered, isEmpty);
+    expect(diagnostics.single, contains('API version 2'));
   });
 
   test('refuses every host but Windows x64 before reading anything', () {
