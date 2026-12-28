@@ -126,6 +126,49 @@ void main() {
     expect(status.receivedBytes, 7);
   });
 
+  test('executors share one event stream, in any order', () async {
+    MockStreamHandlerEventSink? sink;
+    var cancels = 0;
+    messenger.setMockStreamHandler(
+      events,
+      MockStreamHandler.inline(
+        onListen: (_, events) => sink = events,
+        onCancel: (_) {
+          cancels++;
+          sink = null;
+        },
+      ),
+    );
+    final first = await PlatformBackgroundTransferExecutor.create();
+    final second = await PlatformBackgroundTransferExecutor.create();
+    Future<void> emit(int received) async {
+      sink?.success(<String, Object?>{
+        'id': 'a',
+        'state': 'running',
+        'receivedBytes': received,
+      });
+      await pumpEventQueue();
+    }
+
+    for (final (earlier, later) in [(first, second), (second, first)]) {
+      final seen = <int>[];
+      final alsoSeen = <int>[];
+      final one = earlier.updates.listen((s) => seen.add(s.receivedBytes));
+      final two = later.updates.listen((s) => alsoSeen.add(s.receivedBytes));
+      await pumpEventQueue();
+      await emit(1);
+      expect(seen, [1]);
+      expect(alsoSeen, [1]);
+      // The other keeps receiving whichever stops listening first.
+      await (earlier == first ? two : one).cancel();
+      await emit(2);
+      expect(earlier == first ? seen : alsoSeen, [1, 2]);
+      await (earlier == first ? one : two).cancel();
+      await pumpEventQueue();
+    }
+    expect(cancels, 2);
+  });
+
   test('maps platform errors to llamadart exceptions', () async {
     final executor = await PlatformBackgroundTransferExecutor.create();
     failure = PlatformException(code: 'unsupported', message: 'no cleartext');

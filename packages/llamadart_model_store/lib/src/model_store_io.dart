@@ -415,10 +415,12 @@ final class ModelStore implements ModelDownloadManager {
       return results.cast<ModelCacheEntry>();
     } finally {
       for (final claim in claims.nonNulls) {
+        final cancelled = token?.isCancelled ?? false;
+        // Another file's failure says nothing about this transfer until the
+        // executor has answered for it: one it cannot start is kept.
+        if (failed && !cancelled) await claim.job.answered;
         // A transfer that ended stays staged for a retry, unless cancelled.
-        if (failed &&
-            ((token?.isCancelled ?? false) || claim.job.isUnfinished) &&
-            claim.isLast) {
+        if (failed && (cancelled || claim.job.isUnfinished) && claim.isLast) {
           await claim.job.abort();
         }
         claim.leave();

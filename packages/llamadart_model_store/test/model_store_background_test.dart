@@ -638,6 +638,28 @@ void main() {
       await expectNoReference(store);
     });
 
+    test('keeps both adopted transfers when neither can start', () async {
+      final store = await open();
+      for (final transfer in [id, projectorId]) {
+        executor.transfers[transfer] = BackgroundTransferStatus(
+          id: transfer,
+          state: BackgroundTransferState.running,
+        );
+      }
+      executor.startError = LlamaStateException('The app is not visible.');
+      // The model's refusal arrives first.
+      final gate = Completer<void>();
+      executor.startGates[projectorId] = gate.future;
+      final call = expectLater(store.ensure(pair), throwsState());
+      await soon(executor.startedCount(2));
+      await pause();
+      gate.complete();
+      await soon(call);
+      expect(executor.cancelled, isEmpty);
+      expect(executor.discarded, isEmpty);
+      expect(executor.transfers.keys, unorderedEquals([id, projectorId]));
+    });
+
     test('keeps a finished projector when the model cannot move', () async {
       final store = await open();
       Directory(
@@ -1141,6 +1163,26 @@ void main() {
     executor.complete(id, bytes);
     await soon(next);
   });
+
+  test(
+    'a release during a refresh that then fails leaves no reference',
+    () async {
+      final store = await open();
+      executor.stage(id, bytes);
+      final entry = await soon(store.ensure(model));
+      final call = expectLater(
+        store.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+        ),
+        throwsState(),
+      );
+      await soon(executor.startedCount(1));
+      await soon(store.release(entry.id));
+      await soon(call);
+      await expectNoReference(store);
+    },
+  );
 
   test('an older job does not discard the transfer of a newer one', () async {
     final store = await open();

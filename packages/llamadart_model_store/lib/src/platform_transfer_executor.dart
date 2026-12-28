@@ -8,6 +8,9 @@ const MethodChannel _methods = MethodChannel('llamadart_model_store/transfers');
 const EventChannel _events = EventChannel(
   'llamadart_model_store/transfer_events',
 );
+// One per isolate: listening on the channel again would replace the handler of
+// the listeners already there.
+final Stream<Object?> _eventStream = _events.receiveBroadcastStream();
 
 /// Background model downloads run by the platform: on Android 14 and later, a
 /// user-initiated data transfer job. Other platforms have no implementation,
@@ -54,9 +57,9 @@ final class PlatformBackgroundTransferExecutor
   final bool requiresUnmeteredNetwork;
 
   @override
-  late final Stream<BackgroundTransferStatus> updates = _events
-      .receiveBroadcastStream()
-      .map((event) => _status(event as Map<Object?, Object?>));
+  late final Stream<BackgroundTransferStatus> updates = _eventStream.map(
+    (event) => _status(event! as Map<Object?, Object?>),
+  );
 
   @override
   Future<void> start(BackgroundTransferRequest request) =>

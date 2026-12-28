@@ -153,6 +153,11 @@ final class TransferJob {
   /// Whether the transfer has not ended yet.
   bool get isUnfinished => !_ended;
 
+  /// Completes once the executor has answered for this transfer, or after
+  /// [cleanupTimeout].
+  Future<void> get answered =>
+      _running.timeout(cleanupTimeout, onTimeout: () {});
+
   /// The imports the store rejected, by the pinned SHA-256.
   final Map<String?, LlamaModelException> rejected =
       <String?, LlamaModelException>{};
