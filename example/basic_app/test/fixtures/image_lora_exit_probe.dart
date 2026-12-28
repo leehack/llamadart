@@ -40,8 +40,12 @@ Future<void> main(List<String> args) async {
       );
       await stdout.flush();
       // dart:io exit bypasses the native destructors under test.
-      DynamicLibrary.process()
-          .lookupFunction<Void Function(Int), void Function(int)>('exit')(0);
+      final cExit =
+          (Platform.isWindows
+                  ? DynamicLibrary.open('ucrtbase.dll')
+                  : DynamicLibrary.process())
+              .lookupFunction<Void Function(Int), void Function(int)>('exit');
+      cExit(0);
       throw StateError('C exit returned');
     }
   }

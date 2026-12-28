@@ -283,7 +283,6 @@ void main() {
           ('$fixtureDir/mosr-gps.safetensors', isA<LlamaModelException>()),
           if (isMoSR)
             ('$fixtureDir/mosr-dys.safetensors', isA<LlamaModelException>()),
-          if (!Platform.isMacOS) (mosr, isA<LlamaUnsupportedException>()),
         ]) {
           await expectLater(
             ImageUpscalerEngine.load(

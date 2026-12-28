@@ -1118,7 +1118,7 @@
       "exemption": {
         "id": "bounded-image-lora",
         "issue": "https://github.com/leehack/llamadart/issues/3165",
-        "reason": "Unit tests cover platform and backend admission, native family refusal, adapter headers, request ordering, and the required-LoRA worker mapping and errors. The local-only image-lora scenario exercises SD 1.5 with LCM-LoRA on macOS arm64 CPU or Metal and Linux x64 CPU or Vulkan. New platform rows compare RGB with sd-cli and check active C exit on Vulkan (doc/image_lora.md). A versioned validation-pack profile is not yet defined."
+        "reason": "Unit tests cover platform and backend admission, native family refusal, adapter headers, request ordering, and the required-LoRA worker mapping and errors. The local-only image-lora scenario compares SD 1.5 with LCM-LoRA to sd-cli on macOS arm64 CPU or Metal and Linux or Windows x64 CPU or Vulkan. It checks active C exit on Linux Vulkan and Windows CPU or Vulkan (doc/image_lora.md). A versioned validation-pack profile is not yet defined."
       }
     },
     {
@@ -1195,7 +1195,7 @@
       "exemption": {
         "id": "image-upscaling",
         "issue": "https://github.com/leehack/llamadart/issues/1069",
-        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with sd-cli using the same runtime for ESRGAN on macOS arm64 CPU and Metal and Windows x64 and Linux x64 CPU and Vulkan, and for PixelShuffle MoSR on macOS arm64 CPU and Metal. A versioned validation-pack profile is not yet defined."
+        "reason": "Unit, worker and Chrome tests cover guarded ABI admission, family and platform refusal, tile limits, RGB geometry, cancellation and disposal. The local-only image-upscaling scenario compares public API output with sd-cli using the same runtime for ESRGAN and PixelShuffle MoSR on macOS arm64 CPU and Metal and Windows or Linux x64 CPU and Vulkan (doc/image_upscaling.md). A versioned validation-pack profile is not yet defined."
       }
     },
     {

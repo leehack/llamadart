@@ -13,6 +13,8 @@ import 'package:image/image.dart' as image;
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
+import 'fixtures/image_runtime_qualification_windows.dart';
+
 const _size = 256;
 const _prompt = 'a red apple on a wooden table, photograph';
 
@@ -91,6 +93,9 @@ void main() {
           (await ImageGenerationEngine.checkRuntime()).backendName,
         _ => 'CPU',
       });
+      final windowsRuntimeSha256 = Platform.isWindows
+          ? await loadedWindowsImageRuntimeSha256()
+          : null;
 
       final records = <Map<String, Object>>[];
       final stopwatch = Stopwatch();
@@ -229,13 +234,14 @@ void main() {
               'lcm-0': ('<lora:a-lcm:0>', zero),
               'lcm-0.5-copy-0.5': ('<lora:a-lcm:0.5><lora:copy:0.5>', both),
             });
-      final activeExitMs = backend.startsWith('Vulkan')
+      final activeExitMs = (Platform.isWindows || backend.startsWith('Vulkan'))
           ? await _checkActiveExit(model!, lora, requestedDevice, backend)
           : null;
       final metrics = {
         'device': device,
         'backend': backend,
         'runtime': capabilities.runtimeVersion,
+        'loadedWindowsRuntimeSha256': ?windowsRuntimeSha256,
         'lcm1VsFreeMae': _mae(applied, free),
         'lcmHalfVsFreeMae': _mae(half, free),
         'lcmZeroVsFreeMae': _mae(zero, free),
@@ -253,8 +259,13 @@ void main() {
         );
       }
     },
-    skip: Abi.current() != Abi.linuxX64 && Abi.current() != Abi.macosArm64
-        ? 'The qualified recipe is Linux x64 or macOS arm64'
+    skip:
+        !const {
+          Abi.linuxX64,
+          Abi.macosArm64,
+          Abi.windowsX64,
+        }.contains(Abi.current())
+        ? 'The qualified recipe is Linux x64, macOS arm64 or Windows x64'
         : model == null || lora == null
         ? 'Set LLAMADART_SD15_MODEL and LLAMADART_SD15_LORA'
         : false,
@@ -349,9 +360,9 @@ Future<int> _checkActiveExit(
   ComputeDevice device,
   String backend,
 ) async {
-  final child = await Process.start(Platform.resolvedExecutable, [
-    'run',
-    'test/fixtures/image_lora_exit_probe.dart',
+  final probe = await imageExitProbe('image_lora_exit_probe');
+  final child = await Process.start(probe.executable, [
+    ...probe.arguments,
     model,
     lora,
     device.name,
@@ -371,7 +382,7 @@ Future<int> _checkActiveExit(
   try {
     code = await child.exitCode.timeout(const Duration(minutes: 3));
   } on TimeoutException {
-    child.kill(ProcessSignal.sigkill);
+    child.kill();
     fail('LoRA process did not exit: ${await stderr}');
   }
   active.stop();

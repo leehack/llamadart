@@ -104,11 +104,10 @@ final class ImageUpscaleTask {
   }
 }
 
-/// Preview on-device ESRGAN upscaling on macOS arm64 CPU and Metal, and
-/// Windows x64 and Linux x64 CPU and Vulkan.
+/// Preview on-device ESRGAN and PixelShuffle MoSR upscaling on macOS arm64
+/// CPU and Metal, and Windows x64 and Linux x64 CPU and Vulkan.
 ///
-/// PixelShuffle MoSR requires stable-diffusion-native v0.5.0-5 or later and
-/// macOS arm64 CPU or Metal.
+/// PixelShuffle MoSR requires stable-diffusion-native v0.5.0-5 or later.
 ///
 /// This engine owns its own model and runs one request at a time. Bundle the
 /// opt-in stable_diffusion runtime before calling [load].
@@ -134,7 +133,7 @@ final class ImageUpscalerEngine
   ImageUpscaleTask? _activeTask;
   Future<void>? _disposal;
 
-  static const _esrganTargets = {
+  static const _upscalingTargets = {
     'macos-arm64': (
       devices: {ComputeDevice.cpu, ComputeDevice.gpu},
       maxTileSize: 128,
@@ -170,13 +169,13 @@ final class ImageUpscalerEngine
     ImageUpscalerDriver driver,
     ComputeDevice device,
   ) async {
-    final target = _esrganTargets[driver.target];
+    final target = _upscalingTargets[driver.target];
     if (target == null ||
         (device != ComputeDevice.auto && !target.devices.contains(device))) {
       throw LlamaUnsupportedException(
         'Image upscaling on ${driver.target} with ${device.name} is unavailable. '
-        'ESRGAN requires macOS arm64 CPU or Metal, or Windows x64 or Linux '
-        'x64 CPU or Vulkan. PixelShuffle MoSR requires macOS arm64 CPU or Metal.',
+        'ESRGAN and PixelShuffle MoSR require macOS arm64 CPU or Metal, or '
+        'Windows x64 or Linux x64 CPU or Vulkan.',
       );
     }
     final status = await driver.probe();

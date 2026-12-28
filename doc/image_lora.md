@@ -5,8 +5,8 @@ under an id, and a `LoraImageGenerationRequest` applies the ones it names with
 a scale. An adapter containing only VAE or TAESD tensors or marked for a
 high-noise pass fails with `LlamaImageLoraException`. The bounded recipe uses
 stable-diffusion-native `v0.5.0-6` (upstream `da52b0f`) on macOS arm64 CPU or
-Metal and Linux x64 CPU or Vulkan, with exactly one SD 1.x checkpoint with
-an embedded full VAE and at most eight plain LoRA adapters. `ComputeDevice.auto`
+Metal and Linux or Windows x64 CPU or Vulkan, with exactly one SD 1.x checkpoint
+with an embedded full VAE and at most eight plain LoRA adapters. `ComputeDevice.auto`
 uses the first reported GPU or falls back to CPU. The platform and selected
 backend are checked before resolving weights. The native family check runs
 after the header checks and context creation. A session that reports a
@@ -58,7 +58,10 @@ adapter hashes below. For parity, build `sd-cli` from upstream
 `da52b0f2ccd6310d0466acc3add1402bdde4d3ed` against the same published library
 as Dart. Follow the [editing qualification](image_editing.md#reproduce) for
 the Linux Vulkan loader and `ldd`, or check `otool -L` and the mapped dylib
-with `DYLD_PRINT_LIBRARIES=1` on macOS.
+with `DYLD_PRINT_LIBRARIES=1` on macOS. On Windows, use the published Windows
+archive's import library and put the same DLL next to `sd-cli.exe`. Set
+`LLAMADART_WINDOWS_QUALIFICATION_EXPECTED_DLL` to its SHA-256 to verify the
+DLL Dart loads.
 
 ```bash
 dart run tool/testing/run_local_e2e.dart --list
@@ -69,8 +72,9 @@ LLAMADART_SD15_LORA="$lora" LLAMADART_LORA_DEVICE=cpu LLAMADART_LORA_CLI="$cli" 
 
 Run again with `LLAMADART_LORA_DEVICE=gpu` for Metal or Vulkan. Use
 `LLAMADART_LORA_DEVICE=auto` to exercise automatic device selection.
-On Linux Vulkan the harness calls C `exit()` during active LoRA sampling and
-requires code 0 within 15 seconds without a ggml assertion. The exit probe
+On Linux Vulkan and on Windows CPU and Vulkan the harness calls C `exit()`
+during active LoRA sampling and requires code 0 within 15 seconds without a
+ggml assertion. The exit probe
 tests active generation after driver discovery. See
 [image exit teardown](llama_cpp_exit_teardown.md#which-exits-are-covered-for-image-models).
 
@@ -138,6 +142,28 @@ The CLI SHA-256 was `5ef8cf709082ba5e5e9258f80af653c1df1728d1954969d13fc7afc2eeb
 Cancellation and the C `exit()` probe both reached sampling step 1. The
 exit probe returned code 0 in 377 ms. GPU utilization reached 100% during
 the scenario. AMD and Intel GPUs were not measured on this pin.
+
+## Windows x64 results
+
+Windows Server 2022 Datacenter (build 20348), Dart 3.13.1, a 16-vCPU Xeon
+at 2.20 GHz and an NVIDIA L4 with driver 621.40 in WDDM mode. Dart and the
+reference `sd-cli` loaded identical DLL bytes from the published v0.5.0-6
+archives. The CPU archive's `stable-diffusion.dll` SHA-256 was
+`2276bc6342f87b97a33e72d2f426705db3f9afbd71b2feec3181c240333f4ae4`
+and the Vulkan archive's DLL SHA-256 was
+`4c2213b8725ce317cf9d41572ca36f8cb0be514f11e073bcfcafffdca9a753bc`.
+
+| Backend and archive | Full / half vs free (MAE) | Two half vs one full (MAE) | Exact CLI RGB pairs | Active C exit | Dart image time |
+| --- | --- | ---: | ---: | --- | --- |
+| CPU, CPU archive | 52.58 / 24.83 | 1.17 | 10/10 | 209, 210 ms | 22.83–44.62 s |
+| CPU, Vulkan archive | 52.58 / 24.83 | 1.17 | 10/10 | 243, 216 ms | 23.04–46.40 s |
+| Vulkan, Vulkan archive | 52.71 / 25.20 | 2.59 | 10/10 | 484, 415 ms | 0.42–24.54 s |
+
+Each row ran twice. Scale zero matched generation without an adapter. The
+same-device RGB hashes matched across repetitions and across both archives
+in CPU mode, including reuse after cancellation and reload. Cancellation
+and C exit reached sampling step 1 on both backends. All exit probes
+returned code 0. AMD and Intel GPUs were untested on Windows.
 
 ## Earlier Linux results
 

@@ -1,13 +1,14 @@
 # Image upscaling qualification
 
-The Preview API admits ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and
-Linux x64 CPU and Vulkan. It requires the five guarded upscaler exports and a bundled
-stable-diffusion-native release of v0.5.0-2 or later. Null
+The Preview API admits ESRGAN and PixelShuffle MoSR on macOS arm64 CPU and
+Metal and on Windows and Linux x64 CPU and Vulkan. ESRGAN requires the five
+guarded upscaler exports in stable-diffusion-native v0.5.0-2 or later. Null
 `ImageUpscalerParams.tileSize` selects the host maximum of 128 pixels on
 macOS arm64, 96 on Linux x64 or 80 on Windows x64. An explicit value above the host maximum
 within 16–128 produces a `LlamaUnsupportedException`.
-PixelShuffle MoSR requires macOS arm64 CPU or Metal and stable-diffusion-native
-v0.5.0-5 or later, including for runtime overrides. Older overrides with the
+PixelShuffle MoSR requires stable-diffusion-native v0.5.0-5 or later,
+including for runtime overrides. The Linux and Windows measurements used
+the bundled v0.5.0-6 runtime. Older overrides with the
 same commit and exports pass the runtime probe but lack the MoSR layer
 validation introduced by [owner PR #98](https://github.com/leehack/stable-diffusion-native/pull/98).
 Web, mobile, Linux arm64, macOS x64 and other accelerators are unavailable.
@@ -145,7 +146,12 @@ the CPU archive for Dart. The Linux scenario runs the CPU unless
 `--backend vulkan` is passed, and uses the platform tile limit for the tiled checks. For an additional
 23-block run, set `LLAMADART_UPSCALE_LARGE_MODEL=1` and
 `LLAMADART_UPSCALE_OUTPUT` to a separate directory. It reports tile and exit
-timing for that checkpoint.
+timing for that checkpoint. For Windows x64, build `sd-cli.exe` from the same
+upstream revision and link the import library from the selected Windows x64
+runtime archive. Place the corresponding `stable-diffusion.dll` beside
+`sd-cli.exe`. Set `LLAMADART_WINDOWS_QUALIFICATION_EXPECTED_DLL` to the SHA-256
+of that DLL to check the library Dart loads. Use `--backend cpu` or
+`--backend vulkan` for a single row.
 
 ## Acceptance criteria
 
@@ -421,8 +427,8 @@ to baseline. Both C exit probes returned 0 after progress 1/130.
 
 Memory runs used fresh AOT processes with checks enabled, one native thread
 and a zero-filled RGB input. Peak is the larger of maximum RSS and peak
-memory footprint from macOS `/usr/bin/time -l`. The existing preflight
-estimate covered all measured MoSR runs.
+memory footprint from macOS `/usr/bin/time -l`. The preflight estimate
+covered the macOS runs below.
 
 | Backend | Tile size | Input → output, passes | Time | Observed peak | Request estimate |
 | --- | ---: | --- | ---: | ---: | ---: |
@@ -433,3 +439,56 @@ estimate covered all measured MoSR runs.
 | Metal | 96 | 96² → 384², 1 | 0.073 s | 238.0 MiB | 596.6 MiB |
 | Metal | 128 | 128² → 512², 1 | 0.159 s | 242.0 MiB | 823.2 MiB |
 | Metal | 128 | 512² → 8192², 2 | 34.573 s | 1,526.8 MiB | 2,353.2 MiB |
+
+### Linux x64 PixelShuffle MoSR
+
+The same 4× Nomos2 checkpoint passed on a 16-vCPU, 2.20 GHz Xeon with Ubuntu
+24.04.5, Dart 3.13.1 and an NVIDIA L4 with driver 580.196.07. Dart and `sd-cli`
+loaded identical library bytes from the v0.5.0-6 CPU and Vulkan archives.
+The CPU library SHA-256 was
+`cf8598e6644c8b3d7b59fe23368d341c29e9a356b49d4e4e04e532bd531233e8`
+and the Vulkan library SHA-256 was
+`1631aac12cd6555e94eaf84d1d57cc6ec4543132d5bf2088df6289b14e2acb1a`.
+
+| Backend and archive | 96-pixel tile, cold / warm across two runs | Peak host RSS | Largest seam ratio | Active C exit |
+| --- | --- | ---: | ---: | --- |
+| CPU, CPU archive | 8.629 / 8.636 s, 8.661 / 8.633 s | 720.1 MiB | 0.943× | 37, 39 ms |
+| CPU, Vulkan archive | 8.656 / 8.575 s, 8.624 / 8.591 s | 768.1 MiB | 0.943× | 69, 74 ms |
+| Vulkan, Vulkan archive | 0.133 / 0.040 s, 0.137 / 0.041 s | 718.2 MiB | 0.955× | 105, 115 ms |
+
+Peak host RSS includes Dart and runtime startup in a separate single-tile
+process. Its slowest 96-pixel CPU tile took 8.925 s with one thread. Its
+first Vulkan tile took 2.552 s, and the second took 0.040 s. L4 samples
+reached 91% utilization and 290 MiB of device memory. The measured CPU times
+keep the common Linux tile limit at 96 pixels.
+
+The tiled and untiled RGB bytes matched the same-device CLI exactly on every
+run. Reuse after cancellation and reload both reproduced the same output. The
+Vulkan and CPU-only archives also produced the same RGB bytes in CPU mode.
+AMD and Intel GPUs were untested for MoSR.
+
+### Windows x64 PixelShuffle MoSR
+
+The same checkpoint passed on Windows Server 2022 with a 16-vCPU, 2.20 GHz
+Xeon, Dart 3.13.1 and an NVIDIA L4 with driver 621.40 in WDDM mode.
+Dart and `sd-cli` used the same DLL from the published v0.5.0-6 archives.
+The CPU DLL SHA-256 was
+`2276bc6342f87b97a33e72d2f426705db3f9afbd71b2feec3181c240333f4ae4`
+and the Vulkan DLL SHA-256 was
+`4c2213b8725ce317cf9d41572ca36f8cb0be514f11e073bcfcafffdca9a753bc`.
+
+| Backend and archive | 80-pixel tile, cold / warm across two runs | Peak host RSS | Largest seam ratio | Active C exit |
+| --- | --- | ---: | ---: | --- |
+| CPU, CPU archive | 6.209 / 6.149 s, 6.207 / 6.123 s | 751.9 MiB | 1.339× | 5, 5 ms |
+| CPU, Vulkan archive | 6.319 / 6.233 s, 6.311 / 6.202 s | 752.2 MiB | 1.339× | 12, 9 ms |
+| Vulkan, Vulkan archive | 0.152 / 0.048 s, 0.150 / 0.045 s | 800.2 MiB | 1.332× | 70, 46 ms |
+
+Peak host RSS includes Dart and runtime startup in a separate single-tile
+process. In that process the first Vulkan tile took 8.513 s and the second
+took 0.135 s. The 80-pixel tile stayed below 10 s on both devices, including
+the first Vulkan run in that process. Windows keeps the 80-pixel limit.
+
+Both tiled and untiled RGB matched the same-device CLI exactly in every run.
+The CPU and Vulkan archives produced identical RGB in CPU mode. Both
+backends produced the same output after cancellation, reuse and reload.
+AMD and Intel GPUs were untested for MoSR.

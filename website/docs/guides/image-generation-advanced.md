@@ -484,7 +484,9 @@ if ((await engine.capabilities).supportsLoras) {
 ```
 
 The bounded recipe uses the pinned stable-diffusion-native runtime
-(`v0.5.0-6`) on macOS arm64 (CPU or Metal) and Linux x64 (CPU or Vulkan).
+(`v0.5.0-6`) on macOS arm64 (CPU or Metal) and Linux or Windows x64 (CPU or
+Vulkan). The Windows Vulkan qualification used NVIDIA L4. AMD and Intel GPUs
+are untested for LoRA on Windows.
 `ComputeDevice.auto` selects the runtime's first GPU when available, otherwise
 CPU. Pass `ComputeDevice.cpu` to select CPU explicitly.
 Use a single SD 1.x checkpoint with its embedded full VAE and at most eight
