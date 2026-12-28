@@ -99,13 +99,14 @@ Uint8List safetensorsHeader(
   Map<String, String>? metadata,
   int dataBytes = 0,
   String dtype = 'F16',
+  Map<String, String> dtypes = const {},
 }) {
   final header = utf8.encode(
     jsonEncode(<String, Object?>{
       '__metadata__': ?metadata,
       for (final (name, shape) in tensors)
         name: {
-          'dtype': dtype,
+          'dtype': dtypes[name] ?? dtype,
           'shape': shape,
           'data_offsets': [0, 0],
         },
@@ -766,6 +767,34 @@ abstract final class ImageModelHeaders {
   ]);
 
   /// Qwen3 encoder with the hidden width stored in its token table.
+  /// `pxyllvr/qwen3vl_8b_int8_convrot` `qwen3vl_8b_int8_convrot.safetensors`:
+  /// the embedding table and linear weights are `I8`.
+  static final Uint8List qwen3Vl8bInt8Llm = safetensorsHeader(
+    [
+      ('model.embed_tokens.weight_scale', [151936, 1]),
+      ('model.layers.0.self_attn.q_proj.weight_scale', [4096, 1]),
+      ('model.layers.0.input_layernorm.weight', [4096]),
+      ('model.norm.weight', [4096]),
+      ('model.visual.blocks.0.attn.qkv.weight', [3456, 1152]),
+      ('model.visual.merger.linear_fc2.weight', [4096, 4608]),
+      ('model.visual.patch_embed.proj.weight', [1152, 3, 2, 16, 16]),
+      ('model.visual.pos_embed.weight', [2304, 1152]),
+      ('lm_head.weight', [151936, 4096]),
+      ('model.embed_tokens.weight', [151936, 4096]),
+      ('model.layers.0.self_attn.q_proj.weight', [4096, 4096]),
+      ('model.embed_tokens.comfy_quant', [72]),
+    ],
+    dtype: 'BF16',
+    dtypes: {
+      'model.embed_tokens.weight_scale': 'F32',
+      'model.layers.0.self_attn.q_proj.weight_scale': 'F32',
+      'lm_head.weight': 'I8',
+      'model.embed_tokens.weight': 'I8',
+      'model.layers.0.self_attn.q_proj.weight': 'I8',
+      'model.embed_tokens.comfy_quant': 'U8',
+    },
+  );
+
   static Uint8List flux2TextEncoder(
     int width, {
     bool gguf = true,

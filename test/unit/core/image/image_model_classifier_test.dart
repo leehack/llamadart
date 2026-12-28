@@ -614,18 +614,6 @@ void main() {
       },
     );
 
-    test('allows ambiguous text encoder embedding widths', () async {
-      final encoder = safetensorsHeader([
-        ('model.embed_tokens.weight', [151936, 2048]),
-        ('model.language_model.embed_tokens.weight', [151936, 4096]),
-        ('model.layers.0.self_attn.q_proj.weight', [4096, 4096]),
-      ]);
-      expect(
-        (await _assign([klein, encoder, vae])).roles[ImageModelRole.llm],
-        1,
-      );
-    });
-
     test('checks the nested language_model embedding name', () async {
       final encoder = safetensorsHeader([
         ('model.language_model.embed_tokens.weight', [151936, 2048]),
@@ -819,15 +807,22 @@ void main() {
         });
       }
 
-      test('$name $width leaves packed I8 widths to the runtime', () async {
-        await _assign([
+      test('$name $width leaves a packed I8 transformer to the runtime', () {
+        return _assign([
           diffusion(gguf: false, dtype: 'I8'),
           ImageModelHeaders.flux2TextEncoder(wrong, gguf: false),
         ]);
-        await _assign([
-          diffusion(gguf: false),
-          ImageModelHeaders.flux2TextEncoder(wrong, gguf: false, dtype: 'I8'),
-        ]);
+      });
+
+      test('$name $width checks the stored width of I8 embeddings', () async {
+        Uint8List encoder(int width) =>
+            ImageModelHeaders.flux2TextEncoder(width, gguf: false, dtype: 'I8');
+        await expectLater(
+          _assign([diffusion(gguf: false), encoder(wrong)]),
+          _modelError(contains('width $wrong, but this $name model')),
+        );
+        final result = await _assign([diffusion(gguf: false), encoder(width)]);
+        expect(result.roles[ImageModelRole.llm], 1);
       });
     }
 
@@ -948,12 +943,59 @@ void main() {
       );
     });
 
-    test('another embedding table makes the width ambiguous', () async {
+    test('checks the published int8 8B encoder', () async {
+      final encoder = ImageModelHeaders.qwen3Vl8bInt8Llm;
+      for (final diffusion in [
+        ImageModelHeaders.flux2Diffusion(),
+        ImageModelHeaders.zImageDiffusionHeader(),
+      ]) {
+        await expectLater(
+          _assign([diffusion, encoder]),
+          _modelError(contains('width 4096, but this')),
+        );
+      }
+      final result = await _assign([
+        ImageModelHeaders.flux2Diffusion(contextWidth: 12288),
+        encoder,
+      ]);
+      expect(result.roles[ImageModelRole.llm], 1);
+    });
+
+    Uint8List twoTables(int text, int audio, {bool audioFirst = false}) {
+      final tables = <FixtureTensor>[
+        ('model.embed_tokens.weight', [151936, text]),
+        ('model.audio_tower.embed_tokens.weight', [128, audio]),
+      ];
+      return llm(audioFirst ? tables.reversed.toList() : tables);
+    }
+
+    test('refuses embedding tables that all have another width', () async {
+      for (final audioFirst in [false, true]) {
+        await expectLater(
+          _assign([
+            zImage,
+            (twoTables(1024, 768, audioFirst: audioFirst), ImageModelRole.llm),
+          ]),
+          _modelError(contains('width 768 and 1024')),
+        );
+      }
+    });
+
+    test('leaves embedding tables with one fitting width to load', () async {
+      for (final (text, audio) in [(2560, 768), (768, 2560)]) {
+        final result = await _assign([
+          zImage,
+          (twoTables(text, audio), ImageModelRole.llm),
+        ]);
+        expect(result.roles[ImageModelRole.llm], 1);
+      }
+    });
+
+    test('an unrecognized embedding table alone proves no width', () async {
       await _assign([
         zImage,
         (
           llm([
-            ('model.embed_tokens.weight', [151936, 1024]),
             ('model.audio_tower.embed_tokens.weight', [128, 768]),
           ]),
           ImageModelRole.llm,

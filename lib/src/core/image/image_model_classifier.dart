@@ -966,7 +966,7 @@ const _diffusionTensorPrefixes = [
     (name) =>
         name.endsWith('dual_time_embed.semantic_embedder.linear_1.weight'),
   );
-  if (!sefi && has('cap_embedder.0.weight')) {
+  if (has('cap_embedder.0.weight')) {
     // LLaDA-Image and Ming-Image share the caption embedder.
     final l2p = has('local_decoder.out_conv.weight');
     if (has('sigvq_embedder.1.weight') ||
@@ -1013,13 +1013,13 @@ Future<ImageModelFileHeader?> _completeImageModelHeader(
   }
 }
 
-Future<int?> _imageTextEncoderWidth(
+Future<Set<int>> _imageTextEncoderWidths(
   ImageModelFileHeader? header,
   ImageModelFileReader read, {
   required bool embedded,
 }) async {
   header = await _completeImageModelHeader(header, read);
-  if (header == null) return null;
+  if (header == null) return const {};
   const prefix = 'text_encoders.llm.';
   // With any of these the runtime does not file bare names under the language
   // model.
@@ -1050,8 +1050,8 @@ Future<int?> _imageTextEncoderWidth(
         : useBare
         ? tensor.name
         : '';
-    // The runtime sizes the model by any `embed_tokens` table, so another one
-    // makes the width ambiguous.
+    // The runtime sizes the model by any `embed_tokens` table, so each one is a
+    // candidate width.
     final known = tables.contains(name);
     if (!known &&
         (!name.endsWith('embed_tokens.weight') || name.contains('visual.'))) {
@@ -1059,11 +1059,10 @@ Future<int?> _imageTextEncoderWidth(
     }
     final width = _linearShape(tensor, header.isGguf)?.$2;
     if (width == null || width <= 0) continue;
-    if (tensor.dtype == 'I8') return null;
     named |= known;
     widths.add(width);
   }
-  return named && widths.length == 1 ? widths.single : null;
+  return named ? widths : const {};
 }
 
 ({String family, int width})? _chromaTextProjection(
@@ -1346,12 +1345,13 @@ Future<ImageModelAssignment> assignImageModelRoles(
     ]) {
       final index = roles[encoder];
       if (index == null) continue;
-      final actual = await _imageTextEncoderWidth(
+      final widths = await _imageTextEncoderWidths(
         headers[encoder],
         files[index].read,
         embedded: encoder == ImageModelRole.checkpoint,
       );
-      if (actual != null && actual != llm.width) {
+      if (widths.isNotEmpty && !widths.contains(llm.width)) {
+        final actual = (widths.toList()..sort()).join(' and ');
         throw LlamaModelException(
           'The ${encoder.name} text encoder (${describeImageModelFile(index)}) '
           'has width $actual, but this ${llm.family} model requires width '
