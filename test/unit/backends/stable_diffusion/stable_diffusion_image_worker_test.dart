@@ -3852,6 +3852,7 @@ void main() {
         error.message,
         contains('llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein'),
       );
+      expect(error.message, contains('t5xxl for Chroma'));
       expect(error.message, isNot(contains('vae or taesd')));
       expect(error.details, 'files: diffusionModel, vae');
     });

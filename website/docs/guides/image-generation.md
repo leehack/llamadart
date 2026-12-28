@@ -233,6 +233,9 @@ The public model roles do not include LoRA, upscaler or external tokenizer
 inputs (adapters load through `ImageGenerationModel.loras` in the
 [LoRA recipe](./image-generation-advanced#lora-adapters)); `controlNet` loads only in the [ControlNet recipe](./image-generation-advanced#controlnet).
 
+For Chroma, loading rejects a single text encoder when the headers prove its
+T5 width differs from the transformer's input width.
+
 FP8 image weights (`F8_E4M3`/`F8_E5M2` in Safetensors, types 43/44 in
 GGUF) load on Metal with stable-diffusion-native `v0.3.0-1` or later.
 `ImageModelParams.checkMemory` counts four bytes per FP8 lookup-table element
@@ -333,10 +336,10 @@ tensor to verify its width. Each file gets one `ImageModelRole`:
 | Role | Files | Used by |
 | --- | --- | --- |
 | `checkpoint` | A single file with diffusion weights, usually with its VAE and text encoders | SD 1.x, 2.x, SDXL, SD 3.5 Medium |
-| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
+| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, FLUX.2 klein, Chroma, Z-Image, Qwen-Image, Nucleus-Image |
 | `vae` | A VAE | Split models; replaces a checkpoint's own |
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
-| `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX |
+| `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX, Chroma (uses `t5xxl`) |
 | `llm` | A language-model text encoder | FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 

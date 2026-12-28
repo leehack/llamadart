@@ -1,13 +1,10 @@
 ---
 name: llamadart-image-generation
 description: >-
-  Use when generating images from text prompts in a llamadart app with the
-  Preview (experimental) ImageGenerationEngine: opting into the stable_diffusion
-  runtime, loading SDXS or SD-Turbo (with TAESD) or the desktop SDXL-Lightning,
-  FLUX.1-schnell, SD 3.5 Large Turbo and Z-Image-Turbo models from pinned
-  Hugging Face files or local paths, showing progress, cancelling, saving
-  PNGs, or handling unsupported platforms, memory refusals and
-  concurrent-generation errors.
+  Use when generating images with the Preview ImageGenerationEngine,
+  opting into stable_diffusion, loading pinned checkpoints or split weights,
+  showing progress, cancelling, saving PNGs, or handling platform, memory
+  and concurrency errors.
 ---
 
 # Image generation with llamadart
@@ -209,6 +206,8 @@ description: >-
     SDXL-Lightning, 8.3 GiB for Z-Image-Turbo, and 14.5 and 13.1 GiB for
     FLUX.1-schnell and SD 3.5 Large Turbo (`load` refuses those two on a
     16 GB Mac under Metal's working-set cap).
+  - Chroma refuses a single T5 encoder when its header proves a width
+    mismatch with the transformer.
   - FLUX.2 klein 4B distilled and Base (Apache 2.0) use Qwen3-4B and FLUX.2 VAE
     on macOS arm64 Metal at 512x512 (distilled 4 steps at guidance 1, Base 20 at 4).
     Gated non-commercial 9B is unqualified. See the [pinned recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md).
