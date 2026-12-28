@@ -296,6 +296,74 @@ Selection rules:
 Linux modules need system libraries; see
 [Linux prerequisites](./linux-prerequisites).
 
+## Download CUDA after install (Windows x64)
+
+An app can ship without the CUDA module and download it once its user agrees.
+Leave `cuda` out of `llamadart_native_backends`: a bundled CUDA module is used
+instead of a downloaded one. Only native llama.cpp (GGUF) uses it.
+
+```dart
+const variant = LlamaCppCudaVariant.cuda12;
+final store = LlamaCppCudaRuntimeStore();
+var runtime = await store.find(variant);
+if (runtime == null) {
+  final download = store.describe(variant);
+  if (await askUser(download.sizeInBytes, download.licenseNotice)) {
+    runtime = await store.install(
+      variant,
+      onProgress: (progress) => showProgress(progress.fraction),
+    );
+  }
+}
+await engine.loadModel(
+  modelPath,
+  modelParams: ModelParams(
+    preferredBackend: runtime == null ? GpuBackend.auto : GpuBackend.cuda,
+    cudaRuntimeDir: runtime?.directory,
+  ),
+);
+```
+
+`askUser` and `showProgress` stand for the app's own UI.
+
+**NVIDIA terms.** NVIDIA publishes the CUDA runtime files (`cudart`, `cublas`,
+`cublasLt`) under the
+[CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html). The app
+developer is responsible for accepting those terms and passing them on to
+users.
+
+**Download and cache.**
+
+- `install()` is the only call that downloads. The engine never downloads, and
+  `GpuBackend.auto` never starts one.
+- The archive comes from the pinned `llamadart-native` release, about 750 MiB,
+  and takes about 1 GiB once extracted. Installing needs room for both.
+- The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
+  llamadart apps. `LlamaCppCudaRuntimeStore(directory: ...)` replaces it. Keep
+  it short: Windows loads no DLL whose path passes 259 characters, and
+  `install()` refuses such a directory before downloading.
+- Cancelled or interrupted downloads resume. `verify()` re-hashes every file.
+- A package upgrade that pins another runtime needs a new `install()`. Remove
+  old ones with `list()` and `remove()`, where `isCurrent` is false.
+
+**Loading.** `cudaRuntimeDir` needs:
+
+- an NVIDIA driver for CUDA 12.0 or later (below 12.8, a diagnostic) and a GPU
+  of compute capability 5.0 or later;
+- the Microsoft Visual C++ runtime, which the bundle ships app-locally;
+- the native runtime this package pins: a `llamadart_native_tag` override is
+  refused;
+- a process without administrator rights, since any program of the user can
+  write the cache. An elevated app must bundle CUDA instead.
+
+A directory that cannot be loaded fails the model load with
+`LlamaCppCudaRuntimeException` or `LlamaUnsupportedException`; llamadart does
+not fall back to another backend. After a `digestMismatch`, restart the app and
+call `install()` again. A process loads one CUDA backend and keeps it until it
+exits. With `GpuBackend.auto`, an earlier load that registered Vulkan keeps the
+GPU on Vulkan, so pass `GpuBackend.cuda` to require CUDA. `remove()` reports
+`inUse` while a process has the files loaded.
+
 On Windows the bundles ship the Visual C++ runtime app-locally
 (`msvcp140.dll` and `vcruntime140.dll`, plus `vcruntime140_1.dll` and the
 OpenMP runtime `vcomp140.dll` on x64), so no Visual C++ Redistributable is

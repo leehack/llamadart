@@ -122,6 +122,25 @@ void main() {
     expect(registered, isEmpty);
   });
 
+  for (final (app, bundled) in [
+    ('an app that bundles CUDA', ['cpu', 'cuda']),
+    ('the default app', ['cpu']),
+  ]) {
+    test('$app lists the modules it bundles and no others', () {
+      bundled.forEach(bundle);
+      service.debugTryLoadBackendModuleForTesting(
+        'cpu',
+        moduleDirectory: modules.path,
+      );
+
+      expect(
+        service.getAvailableBackendInfo().contains('CUDA'),
+        bundled.contains('cuda'),
+      );
+      expect(host.calls, isEmpty);
+    });
+  }
+
   // The bundled-CUDA app, the default app asking for CUDA, hook-cache test
   // runs and the other platforms all leave cudaRuntimeDir unset.
   test('a model load without cudaRuntimeDir never consults the host', () {

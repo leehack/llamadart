@@ -189,6 +189,12 @@ export 'src/core/models/model_load_options.dart'
     show ModelCachePolicy, ModelDownloadCancelToken, ModelLoadOptions;
 export 'src/core/models/download/model_download_manager.dart';
 
+// Windows CUDA runtime download
+export 'src/core/runtime/llama_cpp_cuda_runtime.dart';
+export 'src/core/runtime/llama_cpp_cuda_runtime_store_stub.dart'
+    if (dart.library.io) 'src/platform/io/llama_cpp_cuda_runtime_store.dart'
+    show LlamaCppCudaRuntimeStore;
+
 // Models - Chat
 export 'src/core/models/chat/chat_message.dart';
 export 'src/core/models/chat/content_part.dart';

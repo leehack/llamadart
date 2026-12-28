@@ -240,9 +240,11 @@ typedef _Record = ({
 
 /// Downloads, verifies and caches the llama.cpp CUDA runtime for Windows x64.
 ///
-/// Only [install] opens a network connection. Nothing here loads a library.
-/// Every method except [describe] throws [LlamaUnsupportedException] on other
-/// hosts.
+/// An app can ship without CUDA, ask its user, [install] the runtime and pass
+/// the directory as `ModelParams.cudaRuntimeDir`. Only [install] opens a
+/// network connection, and nothing here loads a library. Every method except
+/// [describe] throws [LlamaUnsupportedException] on other native hosts; on the
+/// Web they all do.
 final class LlamaCppCudaRuntimeStore {
   /// Creates a store under [directory], by default
   /// `%LOCALAPPDATA%\llamadart\runtimes`, which apps of one user share.
@@ -300,6 +302,12 @@ final class LlamaCppCudaRuntimeStore {
   late final String _runtimesDirectory = path.join(rootDirectory, 'llama_cpp');
 
   /// What [install] would download for [variant]. Does no I/O.
+  ///
+  /// The CUDA runtime files (`cudart`, `cublas`, `cublasLt`) are published by
+  /// NVIDIA under the CUDA Toolkit EULA
+  /// (https://docs.nvidia.com/cuda/eula/index.html). The app developer is
+  /// responsible for accepting those terms and passing them on;
+  /// [LlamaCppCudaRuntimeDownload.licenseNotice] says so.
   LlamaCppCudaRuntimeDownload describe(LlamaCppCudaVariant variant) =>
       _describe(variant);
 

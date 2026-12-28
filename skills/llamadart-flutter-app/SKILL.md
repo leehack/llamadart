@@ -21,16 +21,15 @@ or shipping runtimes the app does not use.
   `initState` or a start method, and dispose it with the owner: cancel any
   download token and `engine.cancelGeneration()`, then `engine.dispose()`.
   `State.dispose` is synchronous, so wrap the call in `unawaited(...)`.
-  `dispose()` waits for an in-flight load or unload, then unloads the model
-  and releases the backend; that load then throws `LlamaStateException`.
-  It immediately marks the engine disposed, even inside logging or backend
-  hooks. Every call shares one future, including a failed teardown; disposal
-  does not retry cleanup after failure.
-  Model unload, replacement, and disposal also cancel active chat-session
-  requests: partial replies stay in history, while requests stopped before
-  output roll back and throw `LlamaStateException`. Tool loops report
-  `LlamaToolLoopStopReason.cancelled`, wait for running handlers, and roll back
-  unfinished tool turns before another model request.
+  `dispose()` waits for an in-flight load or unload, then unloads the model and
+  releases the backend; that load then throws `LlamaStateException`. It
+  immediately marks the engine disposed, even inside logging or backend hooks.
+  Every call shares one future, including a failed teardown; disposal does not
+  retry cleanup after failure. Model unload, replacement, and disposal also
+  cancel active chat-session requests: partial replies stay in history, while
+  requests stopped before output roll back and throw `LlamaStateException`.
+  Tool loops report `LlamaToolLoopStopReason.cancelled`, wait for running
+  handlers, and roll back unfinished tool turns before another model request.
 - Quitting a desktop app (Cmd-Q, closing the last window) does not run
   `State.dispose`. Also dispose `LlamaEngine`, `DecisionEngine` and
   `ImageGenerationEngine` instances from
@@ -55,11 +54,10 @@ or shipping runtimes the app does not use.
   host must also stop and join other native workers and shut down its Dart
   isolates or Flutter engine before C `exit()`; killing an isolate alone
   cannot interrupt a synchronous native call.
-- Keep inference state out of widgets. Put a plain Dart controller between
-  the engine and the UI (example below) and adapt it to `ChangeNotifier`,
-  `ValueNotifier`, BLoC or Riverpod. Loading, chat history and streaming
-  basics are in the llamadart-getting-started and llamadart-chat-streaming
-  skills.
+- Keep inference state out of widgets. Put a plain Dart controller between the
+  engine and the UI (example below) and adapt it to `ChangeNotifier`,
+  `ValueNotifier`, BLoC or Riverpod. Loading, chat history and streaming basics
+  are in the llamadart-getting-started and llamadart-chat-streaming skills.
 - Stream through a `StreamSubscription` stored on the owner so Stop and
   dispose can reach it. For Stop, call `engine.cancelGeneration()`: the stream
   ends normally with a partial reply on native backends, but `ChatSession`
@@ -108,14 +106,13 @@ or shipping runtimes the app does not use.
   version 1 file SHA-256 API and uses Dart verification if unavailable. On web the
   default manager's operations throw
   `LlamaUnsupportedException`.
-- For a model the user picks or grants (Android Storage Access Framework,
-  iOS document picker), open the file in platform code and pass its descriptor
-  to `engine.setModelFromFileDescriptor(fd, size: length)`: a single-file GGUF
+- For a model the user picks or grants (Android Storage Access Framework, iOS
+  document picker), open the file in platform code and pass its descriptor to
+  `engine.setModelFromFileDescriptor(fd, size: length)`: a single-file GGUF
   then loads without a copy. Close the descriptor after the call. On a
-  `LlamaException` (`LlamaUnsupportedException` on Windows or an older
-  runtime, `LlamaArgumentException` for a streamed provider,
-  `LlamaModelException` for a split GGUF), copy the file into the app cache and
-  `setModel` that path.
+  `LlamaException` (`LlamaUnsupportedException` on Windows or an older runtime,
+  `LlamaArgumentException` for a streamed provider, `LlamaModelException` for a
+  split GGUF), copy the file into the app cache and `setModel` that path.
 - Do not cancel downloads on every app pause or screen lock. Downloads are
   foreground Dart HTTP requests; a later session resumes from the `.part`
   file when the server allows it. Progress counts bytes received, so it can
@@ -193,18 +190,21 @@ or shipping runtimes the app does not use.
   runtime out there, and App Store Connect rejects the iOS framework the hook
   bundles when `stable_diffusion` is named. Details are in the
   llamadart-image-generation skill.
-- Native runtimes are downloaded by the build hook on the first
-  `flutter run` or `flutter build` for each target; no C++ toolchain is
-  needed. Expect a slower first build. After changing any
-  `hooks.user_defines.llamadart` key, run `flutter clean` once so stale native
-  assets are not reused.
+- Native runtimes are downloaded by the build hook on the first `flutter run`
+  or `flutter build` for each target; no C++ toolchain is needed. Expect a
+  slower first build. After changing any `hooks.user_defines.llamadart` key,
+  run `flutter clean` once so stale native assets are not reused.
 - Trim app size with `hooks.user_defines.llamadart`:
   `llamadart_native_runtimes` ships one model format, and
   `llamadart_native_backends` picks llama.cpp modules per platform (Android
-  arm64 also takes `cpu_profile: compact`). A backend list that names a
-  module the bundle lacks is discarded whole with a warning and the defaults
-  (`cpu`, `vulkan`) are bundled. Windows x64 downloads the CUDA runtime, a
-  separate archive of about 688 MiB, only when `cuda` is selected. Apple
+  arm64 also takes `cpu_profile: compact`). A backend list that names a module
+  the bundle lacks is discarded whole with a warning and the defaults (`cpu`,
+  `vulkan`) are bundled. Windows x64 downloads the CUDA runtime, a separate
+  archive of about 688 MiB, only when `cuda` is selected. Without it, install
+  one after the user agrees (`LlamaCppCudaRuntimeStore`,
+  `ModelParams.cudaRuntimeDir`). Its files are NVIDIA's, under the [CUDA
+  Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html); the app
+  developer is responsible for accepting and passing on those terms. Apple
   llama.cpp is one consolidated CPU and Metal runtime and is not configurable.
 - macOS x86_64, Rosetta included: llama.cpp `ComputeDevice.auto` and
   `GpuBackend.auto` run on the CPU with 0 GPU layers, because Metal returns
