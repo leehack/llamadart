@@ -37,6 +37,8 @@ const _vaeSha =
     '868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3';
 const _wrongEncoderSha =
     'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897';
+const _decoderOnlySha =
+    'ad783347747561d974f347f1b7377ebca15330621ace6a2e3f8dfaa83f5c211f';
 const _optionalWeights = {
   'OTHER_LLM':
       'c53fe6626c7165ebfd8de5db22edc3f719b813da001e662bc5cb453f2540a076',
@@ -44,8 +46,6 @@ const _optionalWeights = {
       'afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38',
   'WRONG_TAESD':
       'db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549',
-  'DECODER_ONLY':
-      'ad783347747561d974f347f1b7377ebca15330621ace6a2e3f8dfaa83f5c211f',
   'SMALL_DECODER':
       'ea4273f02d1fafbf8e1d1c2cf6018ed8748652eb0bf34f2dd91171f16f15ab62',
 };
@@ -192,22 +192,44 @@ Future<void> _checkUnsupportedRequests(
 void main() {
   final env = Platform.environment;
   final variant = env['LLAMADART_FLUX2_KLEIN_VARIANT'];
-
-  test('FLUX.2 klein 4B $variant qualifies on macOS arm64 Metal', () async {
+  final recipe = _recipes[variant];
+  late final String transformer;
+  late final String encoder;
+  setUpAll(() async {
     expect(Abi.current(), Abi.macosArm64);
-    final recipe = _recipes[variant];
     expect(recipe, isNotNull, reason: 'Run the image-flux2-klein scenario.');
-    final (modelSha, steps, guidance) = recipe!;
-    final transformer = await _verifiedFile(
+    transformer = await _verifiedFile(
       env['LLAMADART_FLUX2_KLEIN_MODEL'],
-      modelSha,
+      recipe!.$1,
       'transformer',
     );
-    final encoder = await _verifiedFile(
+    encoder = await _verifiedFile(
       env['LLAMADART_FLUX2_KLEIN_LLM'],
       _encoderSha,
       'text encoder',
     );
+  });
+
+  final decoderOnly = env['LLAMADART_FLUX2_KLEIN_DECODER_ONLY'];
+  if (variant == 'distilled' && decoderOnly != null) {
+    test('FLUX.2 klein refuses the decoder-only VAE export', () async {
+      final decoder = await _verifiedFile(
+        decoderOnly,
+        _decoderOnlySha,
+        'decoder-only VAE',
+      );
+      await _refuseLoad(
+        variant!,
+        transformer,
+        'decoder-only export',
+        [encoder, decoder],
+        ['not a known image-model file (no known image-model tensor names)'],
+      );
+    });
+  }
+
+  test('FLUX.2 klein 4B $variant qualifies on macOS arm64 Metal', () async {
+    final (modelSha, steps, guidance) = recipe!;
     final vae = await _verifiedFile(
       env['LLAMADART_FLUX2_KLEIN_VAE'],
       _vaeSha,
@@ -384,8 +406,6 @@ void main() {
                 [encoder, other],
                 ['decodes 4-channel latents'],
               ),
-            if (optional['DECODER_ONLY'] case final other?)
-              ('decoder-only export', [encoder, other], []),
           ]) {
         await _refuseLoad(variant, transformer, label, components, expected);
       }

@@ -4451,6 +4451,13 @@ dev_dependencies:
           'LLAMADART_FLUX2_KLEIN_VAE': '/vae.safetensors',
           'LLAMADART_FLUX2_KLEIN_WRONG_LLM': '/wrong.gguf',
         };
+        const optional = {
+          'LLAMADART_FLUX2_KLEIN_OTHER_LLM': '/other.gguf',
+          'LLAMADART_FLUX2_KLEIN_WRONG_VAE': '/wrong-vae.safetensors',
+          'LLAMADART_FLUX2_KLEIN_WRONG_TAESD': '/wrong-taesd.safetensors',
+          'LLAMADART_FLUX2_KLEIN_DECODER_ONLY': '/decoder.safetensors',
+          'LLAMADART_FLUX2_KLEIN_SMALL_DECODER': '/small.safetensors',
+        };
         const options = ['--scenario', 'image-flux2-klein', '--dry-run'];
         const withModel = [...options, '--model-path', '/distilled.gguf'];
         for (final (arguments, env) in [
@@ -4470,56 +4477,51 @@ dev_dependencies:
             expect(result.stderr, contains(name));
           }
         }
-        final ready = await runLocalE2e(
-          withModel,
-          projectRoot: '/repo',
-          displayShell: LocalE2eDisplayShell.posix,
-          environment: {
-            ...components,
-            'LLAMADART_FLUX2_KLEIN_SMALL_DECODER': '/small.safetensors',
-          },
-        );
-        expect(ready.exitCode, 0, reason: ready.stderr);
-        final launches = ready.stdout
-            .split('\n')
-            .where(
-              (line) => line.contains('test/image_flux2_klein_e2e_test.dart'),
-            )
-            .toList();
-        expect(launches, hasLength(2));
-        expect(
-          launches.first,
-          contains('LLAMADART_FLUX2_KLEIN_VARIANT=distilled'),
-        );
-        expect(
-          launches.first,
-          contains('LLAMADART_FLUX2_KLEIN_MODEL=/distilled.gguf'),
-        );
-        expect(
-          launches.first,
-          contains('LLAMADART_FLUX2_KLEIN_SMALL_DECODER=/small.safetensors'),
-        );
-        expect(launches.last, contains('LLAMADART_FLUX2_KLEIN_VARIANT=base'));
-        expect(
-          launches.last,
-          contains('LLAMADART_FLUX2_KLEIN_MODEL=/base.gguf'),
-        );
-        expect(
-          launches.last,
-          isNot(contains('LLAMADART_FLUX2_KLEIN_SMALL_DECODER=')),
-        );
-        for (final launch in launches) {
-          expect(launch, contains('test/image_generation_smoke.yaml'));
+        for (final output in [null, '/qualification-output']) {
+          final ready = await runLocalE2e(
+            withModel,
+            projectRoot: '/repo',
+            displayShell: LocalE2eDisplayShell.posix,
+            environment: {
+              ...components,
+              ...optional,
+              'LLAMADART_IMAGE_OUTPUT_DIR': ?output,
+            },
+          );
+          expect(ready.exitCode, 0, reason: ready.stderr);
+          final launches = ready.stdout
+              .split('\n')
+              .where(
+                (line) => line.contains('test/image_flux2_klein_e2e_test.dart'),
+              )
+              .toList();
+          expect(launches, hasLength(2));
           expect(
-            launch,
-            contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM=/wrong.gguf'),
+            launches.first,
+            contains('LLAMADART_FLUX2_KLEIN_VARIANT=distilled'),
           );
           expect(
-            launch,
-            contains(
-              'LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-flux2-klein',
-            ),
+            launches.first,
+            contains('LLAMADART_FLUX2_KLEIN_MODEL=/distilled.gguf'),
           );
+          expect(launches.last, contains('LLAMADART_FLUX2_KLEIN_VARIANT=base'));
+          expect(
+            launches.last,
+            contains('LLAMADART_FLUX2_KLEIN_MODEL=/base.gguf'),
+          );
+          for (final MapEntry(:key, :value) in optional.entries) {
+            expect(launches.first, contains('$key=$value'));
+            expect(launches.last, isNot(contains('$key=')));
+          }
+          final outputDir = output ?? '/repo/build/image-flux2-klein';
+          for (final launch in launches) {
+            expect(launch, contains('test/image_generation_smoke.yaml'));
+            expect(
+              launch,
+              contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM=/wrong.gguf'),
+            );
+            expect(launch, contains('LLAMADART_IMAGE_OUTPUT_DIR=$outputDir'));
+          }
         }
       },
     );

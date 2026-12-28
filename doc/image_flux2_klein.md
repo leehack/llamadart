@@ -27,7 +27,8 @@ was tested.
 
 One transformer, the text encoder and the standard VAE total 5,293,871,164
 bytes (4.93 GiB) on disk. The small-decoder alternative includes both the
-encoder and the decoder. The decoder-only export fails whole-VAE loading.
+encoder and the decoder. The decoder-only export is refused before native
+load because its tensors do not identify a known image-model file.
 
 | Negative probe | Pinned file | SHA-256 |
 | --- | --- | --- |
@@ -48,7 +49,8 @@ forest, sharp photograph”. Distilled uses 4 steps and guidance 1.0. Base uses
 for native Euler, the FLUX.2 schedule, and flow shift 1.0.
 
 Run the two variants via the same local-only scenario. It verifies pinned file
-hashes and starts a separate process for each variant.
+hashes and starts a separate process for each variant. Use absolute paths for
+all weights.
 
 ```bash
 export LLAMADART_FLUX2_KLEIN_BASE=/models/flux-2-klein-base-4b-Q4_0.gguf
@@ -89,9 +91,7 @@ The published macOS arm64 archive SHA-256 was
 the extracted library SHA-256 was
 `d4ce9cd5c19578fb5d59e7c39cf6193af639427244b279f894020bd74fdf6c0e`.
 Dart rewrote the install name and signed the staged copy. Its Mach-O UUID
-and all 24 file-backed sections matched the extracted library. The staged
-SHA-256 in this checkout was
-`a6bf9f4eb24e6c5092ef7a04b9dd396497a701a150a29be6172fa3e721cc5db1`.
+and all 24 file-backed sections matched the extracted library.
 
 | Variant | Load | First / same seed / after cancel / reload | Stop after cancellation | Peak RSS through reload |
 | --- | --- | --- | --- | --- |
