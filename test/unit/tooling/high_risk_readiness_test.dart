@@ -12,6 +12,7 @@ import '../../../tool/testing/check_webgpu_bridge_tag.dart';
 import '../../../tool/testing/classify_high_risk_changes.dart';
 import '../../../tool/testing/high_risk_readiness.dart';
 import '../../../tool/testing/release_metadata_readiness.dart';
+import 'support/analyzer_fixture.dart';
 import 'support/bounded_process.dart';
 
 const baseSha = '1111111111111111111111111111111111111111';
@@ -3275,6 +3276,22 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
     });
   });
 
+  test('analyzer compatibility fixture copies every imported file', () {
+    final scratch = Directory.systemTemp.createTempSync(
+      'readiness-analyzer-fixture-',
+    );
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final missing = [
+      for (final path in writeAnalyzerFixture(scratch.path))
+        if (File('${scratch.path}/$path').existsSync())
+          for (final target in localImports(path, scratch.path))
+            if (!File('${scratch.path}/$target').existsSync())
+              '$path imports $target',
+    ];
+
+    expect(missing, isEmpty, reason: 'The analyzer fixture omits imports.');
+  });
+
   test(
     'readiness AST supports explicitly requested allowed analyzer versions',
     () async {
@@ -3288,40 +3305,19 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
       }
       final versions = requested.split(',');
       expect(versions, everyElement(matches(r'^\d+\.\d+\.\d+$')));
-      final root = Directory.current;
-      const paths = [
-        'tool/testing/classify_high_risk_changes.dart',
-        'tool/testing/high_risk_readiness.dart',
-        'tool/testing/release_metadata_readiness.dart',
-        'lib/src/backends/linux_vulkan_probe_io.dart',
-        'lib/src/backends/linux_vulkan_probe_stub.dart',
-        'lib/src/backends/litert_lm/litert_lm_embedding_native.dart',
-        'lib/src/backends/litert_lm/litert_lm_runtime_facade.dart',
-        'test/unit/tooling/support/bounded_process.dart',
-        'test/unit/tooling/high_risk_readiness_test.dart',
-      ];
-      final source = File('${root.path}/pubspec.yaml').readAsStringSync();
+      final source = File('pubspec.yaml').readAsStringSync();
       for (final version in versions) {
         final scratch = Directory.systemTemp.createTempSync(
           'readiness-analyzer-compat-',
         );
         addTearDown(() => scratch.deleteSync(recursive: true));
         File('${scratch.path}/pubspec.yaml').writeAsStringSync(
-          source
-              .replaceFirst(
-                'name: llamadart',
-                'name: readiness_analyzer_compat',
-              )
-              .replaceFirst(
-                RegExp(r'^  analyzer:.*$', multiLine: true),
-                "  analyzer: '$version'",
-              ),
+          source.replaceFirst(
+            RegExp(r'^  analyzer:.*$', multiLine: true),
+            "  analyzer: '$version'",
+          ),
         );
-        for (final path in paths) {
-          final file = File('${scratch.path}/$path');
-          file.parent.createSync(recursive: true);
-          file.writeAsBytesSync(File('${root.path}/$path').readAsBytesSync());
-        }
+        writeAnalyzerFixture(scratch.path);
         Future<ProcessResult> run(List<String> args) => Process.run(
           Platform.resolvedExecutable,
           args,
@@ -3359,7 +3355,7 @@ final segment = '${Object()}ImageEditingRequest${Object()}';
           'vm',
           '-j',
           '1',
-          paths.last,
+          'test/unit/tooling/high_risk_readiness_test.dart',
           '--name',
           'Git-bound additive image export impacts|'
               'Git-bound additive Linux Vulkan SPI export impacts|'
