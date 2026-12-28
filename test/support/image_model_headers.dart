@@ -802,7 +802,6 @@ abstract final class ImageModelHeaders {
     ('decoder.conv_in.weight', [smallDecoder ? 384 : 512, 32, 3, 3]),
   ]);
 
-  /// Qwen3 encoder with the hidden width stored in its token table.
   /// `pxyllvr/qwen3vl_8b_int8_convrot` `qwen3vl_8b_int8_convrot.safetensors`:
   /// the embedding table and linear weights are `I8`.
   static final Uint8List qwen3Vl8bInt8Llm = safetensorsHeader(
@@ -831,6 +830,7 @@ abstract final class ImageModelHeaders {
     },
   );
 
+  /// Qwen3 encoder with the hidden width stored in its token table.
   static Uint8List flux2TextEncoder(
     int width, {
     bool gguf = true,
