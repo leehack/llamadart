@@ -1,4 +1,4 @@
-## Unreleased
+## 3.23.0 - 2026-12-27
 
 - Support llamadart 0.38.x in the adapter and its DartPad example.
 - Document the llamadart 0.38 image and download API changes in the [migration guide](https://github.com/leehack/llamadart/blob/main/packages/genkit_llamadart/doc/migration.md).
