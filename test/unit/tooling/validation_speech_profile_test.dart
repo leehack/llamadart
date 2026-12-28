@@ -728,8 +728,8 @@ void main() {
       expect(
         upload,
         containsAll([
-          h.file('bundle/staged-model.tflite').path,
-          h.file('bundle/staged-tokenizer.json').path,
+          p.normalize(h.file('bundle/staged-model.tflite').path),
+          p.normalize(h.file('bundle/staged-tokenizer.json').path),
         ]),
       );
       final pushes = submit
