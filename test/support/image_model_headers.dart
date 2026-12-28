@@ -274,15 +274,18 @@ abstract final class ImageModelHeaders {
 
   static Uint8List _fromSafetensorsOrder(
     bool gguf,
-    List<FixtureTensor> tensors,
-  ) => gguf
+    List<FixtureTensor> tensors, {
+    String dtype = 'F16',
+    Map<String, Object> metadata = const {},
+  }) => gguf
       ? ggufHeader(
+          metadata: metadata,
           tensors: [
             for (final (name, shape) in tensors)
               (name, shape.reversed.toList()),
           ],
         )
-      : safetensorsHeader(tensors);
+      : safetensorsHeader(tensors, dtype: dtype);
 
   /// An SD 1.x inpainting checkpoint: its UNet takes 9 input channels
   /// (latents, masked image and mask) and outputs 4 latent channels.
@@ -347,37 +350,83 @@ abstract final class ImageModelHeaders {
           ], dtype: dtype);
   }
 
-  /// First gated T5 projection in GGUF or Safetensors axis order.
+  /// First gated T5 projection in GGUF or Safetensors axis order; with
+  /// [withDecoder], every tensor name pattern of a full `flan-t5-small` file
+  /// or its GGUF equivalents.
   static Uint8List t5Encoder(
     int width, {
     bool gguf = true,
     String prefix = '',
     String dtype = 'F16',
     bool withDecoder = false,
-  }) => gguf
-      ? ggufHeader(
-          metadata: {'general.architecture': 't5encoder'},
-          tensors: [
-            ('${prefix}enc.blk.0.ffn_gate.weight', [width, 10240]),
-            if (withDecoder) ...[
-              ('${prefix}dec.blk.0.ffn_gate.weight', [width, 10240]),
-              ('${prefix}output.weight', [width, 32128]),
-            ],
-          ],
-        )
-      : safetensorsHeader([
-          (
-            '${prefix}encoder.block.0.layer.1.DenseReluDense.wi_0.weight',
-            [10240, width],
-          ),
-          if (withDecoder) ...[
+  }) {
+    final square = [width, width];
+    final feedForwardIn = [10240, width];
+    final embedding = [32128, width];
+    final List<FixtureTensor> tensors;
+    if (gguf) {
+      List<FixtureTensor> block(String stack, List<String> attentions) => [
+        for (final attention in attentions)
+          for (final part in ['q', 'k', 'v', 'o', 'rel_b', 'norm'])
+            ('$stack.blk.0.${attention}_$part.weight', square),
+        for (final part in ['up', 'down', 'norm'])
+          ('$stack.blk.0.ffn_$part.weight', feedForwardIn),
+      ];
+      tensors = [
+        ('enc.blk.0.ffn_gate.weight', feedForwardIn),
+        if (withDecoder) ...[
+          ('token_embd.weight', embedding),
+          ('output.weight', embedding),
+          ...block('enc', ['attn']),
+          ('enc.output_norm.weight', [width]),
+          ('dec.blk.0.ffn_gate.weight', feedForwardIn),
+          ...block('dec', ['attn', 'cross_attn']),
+          ('dec.output_norm.weight', [width]),
+          ('encoder.blk.0.attn_q.weight', square),
+          ('encoder.output_norm.weight', [width]),
+          ('decoder.output_norm.weight', [width]),
+        ],
+      ];
+    } else {
+      List<FixtureTensor> attention(String name) => [
+        for (final part in ['q', 'k', 'v', 'o']) ('$name.$part.weight', square),
+      ];
+      tensors = [
+        ('encoder.block.0.layer.1.DenseReluDense.wi_0.weight', feedForwardIn),
+        if (withDecoder) ...[
+          ('shared.weight', embedding),
+          ('lm_head.weight', embedding),
+          for (final stack in ['encoder', 'decoder']) ...[
+            ('$stack.embed_tokens.weight', embedding),
+            ...attention('$stack.block.0.layer.0.SelfAttention'),
             (
-              '${prefix}decoder.block.0.layer.2.DenseReluDense.wi_0.weight',
-              [10240, width],
+              '$stack.block.0.layer.0.SelfAttention.'
+                  'relative_attention_bias.weight',
+              [32, 8],
             ),
-            ('${prefix}lm_head.weight', [32128, width]),
+            ('$stack.block.0.layer.0.layer_norm.weight', [width]),
+            ('$stack.final_layer_norm.weight', [width]),
           ],
-        ], dtype: dtype);
+          ('encoder.block.0.layer.1.DenseReluDense.wi_1.weight', feedForwardIn),
+          ('encoder.block.0.layer.1.DenseReluDense.wi.weight', feedForwardIn),
+          ('encoder.block.0.layer.1.DenseReluDense.wo.weight', [width, 10240]),
+          ('encoder.block.0.layer.1.layer_norm.weight', [width]),
+          ...attention('decoder.block.0.layer.1.EncDecAttention'),
+          ('decoder.block.0.layer.1.layer_norm.weight', [width]),
+          ('decoder.block.0.layer.2.DenseReluDense.wi_0.weight', feedForwardIn),
+          ('decoder.block.0.layer.2.DenseReluDense.wi_1.weight', feedForwardIn),
+          ('decoder.block.0.layer.2.DenseReluDense.wo.weight', [width, 10240]),
+          ('decoder.block.0.layer.2.layer_norm.weight', [width]),
+        ],
+      ];
+    }
+    return _fromSafetensorsOrder(
+      gguf,
+      [for (final (name, shape) in tensors) ('$prefix$name', shape)],
+      dtype: dtype,
+      metadata: const {'general.architecture': 't5encoder'},
+    );
+  }
 
   /// FLUX.1-Kontext-dev GGUF diffusion transformer: the FLUX.1-schnell
   /// layout plus a guidance embedder.
@@ -581,48 +630,134 @@ abstract final class ImageModelHeaders {
     ],
   );
 
-  /// FLUX.2 transformer tensor shapes in either supported axis order.
+  /// FLUX.2 transformer tensor shapes in either supported axis order, under
+  /// the original or [diffusers] tensor names.
   static Uint8List flux2Diffusion({
     bool gguf = true,
     bool dev = false,
     bool sefi = false,
+    bool diffusers = false,
     int contextWidth = 7680,
     String prefix = '',
+    String dtype = 'F16',
     int? embeddedEncoderWidth,
   }) {
     final hidden = contextWidth == 7680 ? 3072 : 4096;
-    final tensors = <FixtureTensor>[
+    return _fromSafetensorsOrder(gguf, [
       ('${prefix}double_blocks.0.img_attn.qkv.weight', [3 * hidden, hidden]),
       (
         '${prefix}double_stream_modulation_img.lin.weight',
         [6 * hidden, hidden],
       ),
-      ('${prefix}txt_in.weight', [hidden, contextWidth]),
-      ('${prefix}final_layer.linear.weight', [sefi ? 144 : 128, hidden]),
+      (
+        '$prefix${diffusers ? 'context_embedder' : 'txt_in'}.weight',
+        [hidden, contextWidth],
+      ),
+      (
+        '$prefix${diffusers ? 'proj_out' : 'final_layer.linear'}.weight',
+        [sefi ? 144 : 128, hidden],
+      ),
       if (dev)
-        ('${prefix}single_blocks.47.linear1.weight', [7 * hidden, hidden]),
+        (
+          '$prefix${diffusers ? 'single_transformer_blocks.47.attn.to_q' : 'single_blocks.47.linear1'}.weight',
+          [7 * hidden, hidden],
+        ),
       if (sefi)
         (
           '${prefix}dual_time_embed.semantic_embedder.linear_1.weight',
           [hidden, 16],
         ),
-      if (embeddedEncoderWidth != null) ...[
-        (
-          'text_encoders.llm.model.embed_tokens.weight',
-          [151936, embeddedEncoderWidth],
-        ),
-        ('first_stage_model.decoder.conv_in.weight', [512, 32, 3, 3]),
-      ],
-    ];
-    return gguf
-        ? ggufHeader(
-            tensors: [
-              for (final (name, shape) in tensors)
-                (name, shape.reversed.toList()),
-            ],
-          )
-        : safetensorsHeader(tensors);
+      ..._embeddedEncoder(embeddedEncoderWidth),
+    ], dtype: dtype);
   }
+
+  static List<FixtureTensor> _embeddedEncoder(int? width) => [
+    if (width != null) ...[
+      ('text_encoders.llm.model.embed_tokens.weight', [151936, width]),
+      ('first_stage_model.decoder.conv_in.weight', [512, 32, 3, 3]),
+    ],
+  ];
+
+  /// Z-Image or Z-Image [l2p] transformer; [llada] and [mingConnector] add
+  /// the names of the families that share its caption embedder.
+  static Uint8List zImageDiffusionHeader({
+    bool gguf = true,
+    String prefix = '',
+    String dtype = 'F16',
+    int capWidth = 2560,
+    bool l2p = false,
+    bool xPadToken = true,
+    bool llada = false,
+    bool mingConnector = false,
+    int? embeddedEncoderWidth,
+  }) => _fromSafetensorsOrder(gguf, [
+    ('${prefix}cap_embedder.0.weight', [capWidth]),
+    ('${prefix}cap_embedder.1.weight', [3840, capWidth]),
+    ('${prefix}layers.0.attention.qkv.weight', [11520, 3840]),
+    ('${prefix}final_layer.linear.bias', [64]),
+    if (xPadToken) ('${prefix}x_pad_token', [1, 3840]),
+    if (l2p) ('${prefix}local_decoder.out_conv.weight', [3, 64, 3, 3]),
+    if (llada) ('${prefix}sigvq_embedder.1.weight', [3840, 1152]),
+    if (mingConnector)
+      (
+        'text_encoders.llm.connector.layers.0.self_attn.q_proj.weight',
+        [2560, 2560],
+      ),
+    ..._embeddedEncoder(embeddedEncoderWidth),
+  ], dtype: dtype);
+
+  /// Qwen-Image or Qwen-Image [layered] transformer; [qwen21] and [lens] add
+  /// the names of the families that share its modulation layer, as does a
+  /// 128-wide [imgInWidth] (Mage-Flow).
+  static Uint8List qwenImageDiffusionHeader({
+    bool gguf = true,
+    String prefix = '',
+    String dtype = 'F16',
+    int textWidth = 3584,
+    int? imgInWidth = 64,
+    bool layered = false,
+    bool qwen21 = false,
+    bool lens = false,
+    int? embeddedEncoderWidth,
+  }) => _fromSafetensorsOrder(gguf, [
+    if (imgInWidth != null) ('${prefix}img_in.weight', [3072, imgInWidth]),
+    ('${prefix}txt_in.weight', [3072, textWidth]),
+    ('${prefix}txt_norm.weight', [textWidth]),
+    ('${prefix}transformer_blocks.0.img_mod.1.weight', [18432, 3072]),
+    if (layered)
+      ('${prefix}time_text_embed.addition_t_embedding.weight', [2, 3072]),
+    if (qwen21) ('${prefix}txt_in.text_norm.weight', [textWidth]),
+    if (lens) ...[
+      ('${prefix}transformer_blocks.0.attn.norm_added_q.weight', [128]),
+      ('${prefix}transformer_blocks.0.img_mlp.w1.weight', [8192, 3072]),
+    ],
+    ..._embeddedEncoder(embeddedEncoderWidth),
+  ], dtype: dtype);
+
+  /// [nucleusImageDiffusion] with its text normalization, which sets the
+  /// encoder width.
+  static Uint8List nucleusImageDiffusionHeader({
+    bool gguf = true,
+    String prefix = '',
+    String dtype = 'F16',
+    int textWidth = 4096,
+    bool includeTxtNorm = true,
+    int? embeddedEncoderWidth,
+  }) => _fromSafetensorsOrder(gguf, [
+    ('${prefix}img_in.weight', [2048, 64]),
+    ('${prefix}proj_out.weight', [64, 2048]),
+    (
+      '${prefix}time_text_embed.timestep_embedder.linear_1.weight',
+      [8192, 2048],
+    ),
+    ('${prefix}transformer_blocks.0.img_mod.1.weight', [8192, 2048]),
+    (
+      '${prefix}transformer_blocks.3.img_mlp.experts.gate_up_proj',
+      [64, 2048, 2688],
+    ),
+    if (includeTxtNorm) ('${prefix}txt_norm.weight', [textWidth]),
+    ..._embeddedEncoder(embeddedEncoderWidth),
+  ], dtype: dtype);
 
   /// Standard or small-decoder FLUX.2 VAE.
   static Uint8List flux2Vae({bool smallDecoder = false}) => safetensorsHeader([
@@ -635,6 +770,7 @@ abstract final class ImageModelHeaders {
     int width, {
     bool gguf = true,
     int layers = 36,
+    String dtype = 'F16',
   }) => gguf
       ? ggufHeader(
           metadata: {
@@ -651,7 +787,7 @@ abstract final class ImageModelHeaders {
       : safetensorsHeader([
           ('model.embed_tokens.weight', [151936, width]),
           ('model.layers.${layers - 1}.self_attn.q_proj.weight', [4096, width]),
-        ]);
+        ], dtype: dtype);
 
   /// A LoRA adapter for an SDXL UNet.
   static final Uint8List lora = safetensorsHeader([
