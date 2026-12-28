@@ -1159,6 +1159,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Nucleus-Image admission, split-model load diagnostics or stable-diffusion-native changes affecting the recipe.',
   ),
   TestMatrixRow(
+    id: 'image-flux2-klein',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'FLUX.2 klein 4B distilled and Base on macOS arm64 Metal: same-seed RGB/PNG equality, sampling cancellation and reuse, reload, unsupported requests and incompatible split weights',
+    command:
+        'LLAMADART_FLUX2_KLEIN_BASE=<base.gguf> LLAMADART_FLUX2_KLEIN_LLM=<qwen3-4b.gguf> LLAMADART_FLUX2_KLEIN_VAE=<flux2-vae.safetensors> LLAMADART_FLUX2_KLEIN_WRONG_LLM=<qwen3-1.7b.gguf> dart run tool/testing/run_local_e2e.dart --scenario image-flux2-klein --model-path <distilled.gguf>',
+    useWhen:
+        'FLUX.2 klein component admission, dimension validation or stable-diffusion-native changes affecting the recipe.',
+  ),
+  TestMatrixRow(
     id: 'image-reference-editing',
     tier: 'targeted',
     mode: 'local-only',

@@ -326,17 +326,18 @@ or an explicit role.
 
 The engine reads only each file's header: the GGUF metadata and tensor
 names, or the safetensors header. A GGUF whose `general.architecture` names a
-llama.cpp language model, such as `qwen3`, is the `llm` text encoder; reading
-stops there. Each file gets one `ImageModelRole`:
+llama.cpp language model, such as `qwen3`, is the `llm` text encoder. For
+FLUX.2 klein, the engine also looks for the selected encoder's embedding
+tensor to verify its width. Each file gets one `ImageModelRole`:
 
 | Role | Files | Used by |
 | --- | --- | --- |
 | `checkpoint` | A single file with diffusion weights, usually with its VAE and text encoders | SD 1.x, 2.x, SDXL, SD 3.5 Medium |
-| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, Z-Image, Qwen-Image, Nucleus-Image |
+| `diffusionModel` | A split model's UNet or transformer | SD 3.5 Large, FLUX, FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
 | `vae` | A VAE | Split models; replaces a checkpoint's own |
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
 | `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX |
-| `llm` | A language-model text encoder | Z-Image, Qwen-Image, Nucleus-Image |
+| `llm` | A language-model text encoder | FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 
 The set needs exactly one `checkpoint` or `diffusionModel` and at most one
@@ -517,8 +518,10 @@ for the measured desktop presets and their qualification limits.
 ### Other families
 
 See [Other image model families](../examples/basic-app#other-image-model-families)
-for the SD 3.5 Medium, Qwen-Image and Nucleus-Image recipes. The Nucleus-Image
-recipe supports text-to-image only and needs a matching full VAE.
+for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image and Nucleus-Image recipes.
+The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
+qualifies text-to-image on macOS arm64 Metal. Nucleus-Image also supports
+text-to-image and needs a matching full VAE.
 The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
 uses an eight-step custom sigma schedule. It was measured on Linux x64
 Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.

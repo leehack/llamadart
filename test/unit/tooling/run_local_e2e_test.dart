@@ -4442,6 +4442,88 @@ dev_dependencies:
       },
     );
 
+    test(
+      'FLUX.2 klein qualification runs both pinned recipes separately',
+      () async {
+        const components = {
+          'LLAMADART_FLUX2_KLEIN_BASE': '/base.gguf',
+          'LLAMADART_FLUX2_KLEIN_LLM': '/encoder.gguf',
+          'LLAMADART_FLUX2_KLEIN_VAE': '/vae.safetensors',
+          'LLAMADART_FLUX2_KLEIN_WRONG_LLM': '/wrong.gguf',
+        };
+        const options = ['--scenario', 'image-flux2-klein', '--dry-run'];
+        const withModel = [...options, '--model-path', '/distilled.gguf'];
+        for (final (arguments, env) in [
+          (options, components),
+          for (final name in components.keys)
+            (withModel, {...components}..remove(name)),
+          (withModel, {...components, 'LLAMADART_FLUX2_KLEIN_BASE': ' '}),
+        ]) {
+          final result = await runLocalE2e(
+            arguments,
+            projectRoot: '/repo',
+            environment: env,
+          );
+          expect(result.exitCode, 64);
+          expect(result.stderr, contains('--model-path'));
+          for (final name in components.keys) {
+            expect(result.stderr, contains(name));
+          }
+        }
+        final ready = await runLocalE2e(
+          withModel,
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+          environment: {
+            ...components,
+            'LLAMADART_FLUX2_KLEIN_SMALL_DECODER': '/small.safetensors',
+          },
+        );
+        expect(ready.exitCode, 0, reason: ready.stderr);
+        final launches = ready.stdout
+            .split('\n')
+            .where(
+              (line) => line.contains('test/image_flux2_klein_e2e_test.dart'),
+            )
+            .toList();
+        expect(launches, hasLength(2));
+        expect(
+          launches.first,
+          contains('LLAMADART_FLUX2_KLEIN_VARIANT=distilled'),
+        );
+        expect(
+          launches.first,
+          contains('LLAMADART_FLUX2_KLEIN_MODEL=/distilled.gguf'),
+        );
+        expect(
+          launches.first,
+          contains('LLAMADART_FLUX2_KLEIN_SMALL_DECODER=/small.safetensors'),
+        );
+        expect(launches.last, contains('LLAMADART_FLUX2_KLEIN_VARIANT=base'));
+        expect(
+          launches.last,
+          contains('LLAMADART_FLUX2_KLEIN_MODEL=/base.gguf'),
+        );
+        expect(
+          launches.last,
+          isNot(contains('LLAMADART_FLUX2_KLEIN_SMALL_DECODER=')),
+        );
+        for (final launch in launches) {
+          expect(launch, contains('test/image_generation_smoke.yaml'));
+          expect(
+            launch,
+            contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM=/wrong.gguf'),
+          );
+          expect(
+            launch,
+            contains(
+              'LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-flux2-klein',
+            ),
+          );
+        }
+      },
+    );
+
     test('hires-fix qualification requires a checkpoint and a known recipe '
         'and device, and selects the maintained suite', () async {
       for (final (arguments, environment) in [
