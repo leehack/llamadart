@@ -769,9 +769,9 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-Native `v1.2.0-2` and `v1.2.0-3` each change the runtime build identity.
-After either upgrade, identities saved with the preceding build fail
-`matches()`. Evaluate the prompt again and save a new state file.
+Native `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5` each change the runtime build
+identity. After any of these upgrades, identities saved with the preceding
+build fail `matches()`. Evaluate the prompt again and save a new state file.
 
 The earlier `v1.2.0-1` fix changed the V layout when `FlashAttention.auto`
 resolves to disabled. Loading a `v1.2.0` auto-fallback state file directly
