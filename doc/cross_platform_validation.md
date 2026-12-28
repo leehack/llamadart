@@ -3019,8 +3019,11 @@ ran from clean source `b02c76aed18410b9edb617b4461d1a0e349af421`, with
 llamadart-native `v1.2.0-3` and LiteRT-LM `0.21.0-4`. Each session staged both
 files from the pack lock. The locked models were Moonshine Tiny int8 with its
 JSON tokenizer, Qwen3-ASR 0.6B Q8_0 with its projector, and Qwen3-TTS 1.7B
-Q4_K_M with its Q8_0 projector. Device Run reported Android 15 for Pixel 9 Pro
-(`caiman-35`) and iOS 18.3 for iPhone 16 Pro (`iphone16pro-18-3`).
+Q4_K_M with its Q8_0 projector. The devices were a Pixel 9 Pro with Android 15
+(`caiman-35`) and an iPhone 16 Pro from the iOS 18.3 catalog entry
+(`iphone16pro-18-3`), whose TTS log shows iOS 18.3.2. The Android bundles were
+debug builds and the iOS bundles release builds, so the timings do not compare
+the two platforms.
 
 | Physical device | Pack | Backend | Functional result | Generation (s / real-time factor) | DDP session |
 | --- | --- | --- | --- | ---: | --- |
@@ -3047,8 +3050,9 @@ initial generation check.
 
 The cancellation bounds were 500 ms each. Android CPU TTS exceeded the
 in-flight bound in five of nine samples after the last reference progress
-event. That failure remains open. Its immediate cancellation and memory
-checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
+event. That failure remains open in
+[llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379).
+Its immediate cancellation and memory checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
 sampled anonymous and shared RSS plus swap without `malloc_trim`. iOS
 reported `phys_footprint` including freed blocks retained by libmalloc.
 
