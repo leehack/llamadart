@@ -1015,6 +1015,16 @@ Future<int?> _imageTextEncoderWidth(
   return null;
 }
 
+final _standaloneT5TensorName = RegExp(
+  r'^(?:(?:encoder|decoder)\.(?:block\.\d+\.layer\.\d+\.'
+  r'(?:(?:SelfAttention|EncDecAttention)\.(?:[qkvo]|relative_attention_bias)|'
+  r'DenseReluDense\.(?:wi(?:_[01])?|wo)|layer_norm)|final_layer_norm|embed_tokens)'
+  r'|(?:enc|dec|encoder|decoder)\.(?:blk\.\d+\.'
+  r'(?:attn_(?:[qkvo]|rel_b|norm)|cross_attn_(?:[qkvo]|rel_b|norm)|'
+  r'ffn_(?:gate|up|down|norm))|output_norm)'
+  r'|shared|token_embd|lm_head|output)\.weight$',
+);
+
 int? _chromaT5Width(ImageModelFileHeader header, ImageModelRole role) {
   const canonical = 'text_encoders.t5xxl.transformer.';
   const legacy = 'te3.';
@@ -1035,16 +1045,15 @@ int? _chromaT5Width(ImageModelFileHeader header, ImageModelRole role) {
     'clip_l.',
   ].any(hasPrefix);
   final checkpoint = role == ImageModelRole.checkpoint;
+  // Native prefixes bare encoder blocks only if no diffusion family was
+  // detected. Known T5 tensor names prove that without guessing on mixed files.
   final useBare =
       role == ImageModelRole.t5xxl ||
       (!checkpoint &&
+          !hasConditionerPrefix &&
+          const ['encoder.block.', 'enc.blk.', 'encoder.blk.'].any(hasPrefix) &&
           header.tensors.every(
-            (tensor) => const [
-              'encoder.',
-              'enc.',
-              'shared.',
-              'token_embd.',
-            ].any(tensor.name.startsWith),
+            (tensor) => _standaloneT5TensorName.hasMatch(tensor.name),
           ));
   final useLegacy =
       role != ImageModelRole.t5xxl &&

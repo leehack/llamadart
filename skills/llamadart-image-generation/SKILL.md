@@ -1,10 +1,10 @@
 ---
 name: llamadart-image-generation
 description: >-
-  Use when generating images with the Preview ImageGenerationEngine,
-  opting into stable_diffusion, loading pinned checkpoints or split weights,
-  showing progress, cancelling, saving PNGs, or handling platform, memory
-  and concurrency errors.
+  Use for Preview ImageGenerationEngine text-to-image with SDXS, SD-Turbo (TAESD),
+  SDXL-Lightning, FLUX.1-schnell, SD 3.5 Large Turbo, Z-Image-Turbo, Nucleus-Image,
+  FLUX.2 klein or Chroma. Covers stable_diffusion setup, pinned files or local paths,
+  progress, cancellation, saving PNGs, and platform, memory and concurrency errors.
 ---
 
 # Image generation with llamadart

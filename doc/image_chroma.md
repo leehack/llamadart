@@ -62,7 +62,7 @@ of the following optional paths to add a negative probe.
 | Environment variable | Pinned input | Expected result |
 | --- | --- | --- |
 | `LLAMADART_CHROMA_WRONG_T5` | [Flan-T5-Small](https://huggingface.co/google/flan-t5-small/tree/0fc9ddf78a1e988dac52e2dac162b0ede4fd74ab) `model.safetensors` (`495fa51e204676f1a857a9fc13c4c89f3f5ba9f480b898cebca02add25e6d749`) | `LlamaModelException` before native load, naming its width 512 and the required 4096 |
-| `LLAMADART_CHROMA_NON_T5_ENCODER` | `Qwen3-4B-Q4_K_M.gguf` (`f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a`) | The pinned runtime loads and its generation failure surfaces as `LlamaInferenceException` |
+| `LLAMADART_CHROMA_NON_T5_ENCODER` | [Qwen3-4B-Q4_K_M.gguf](https://huggingface.co/unsloth/Qwen3-4B-GGUF/blob/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf) (`f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a`) | The pinned runtime loads and its generation failure surfaces as `LlamaInferenceException` |
 | `LLAMADART_CHROMA_MISMATCHED_DECODER` | 32-channel FLUX.2 `vae.safetensors` (`868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3`) | `LlamaModelException` naming the incompatible latent-channel count |
 
 Dart refuses a single text encoder at load when its header proves a T5 width

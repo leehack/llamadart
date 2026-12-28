@@ -73,15 +73,27 @@ void main() {
 
     for (final diffusionGguf in [true, false]) {
       for (final encoderGguf in [true, false]) {
-        for (final role in [ImageModelRole.t5xxl, ImageModelRole.llm]) {
+        for (final role in [
+          ImageModelRole.t5xxl,
+          ImageModelRole.llm,
+          ImageModelRole.clipL,
+          ImageModelRole.clipG,
+        ]) {
           test(
-            'diffusion GGUF: $diffusionGguf, encoder GGUF: $encoderGguf, role: ${role.name}',
+            'diffusion GGUF: $diffusionGguf, encoder GGUF: $encoderGguf, role: ${role.name}, with a decoder',
             () async {
               final diffusion = ImageModelHeaders.chromaDiffusion(
                 gguf: diffusionGguf,
               );
               final roles = (await _assign([
-                (ImageModelHeaders.t5Encoder(4096, gguf: encoderGguf), role),
+                (
+                  ImageModelHeaders.t5Encoder(
+                    4096,
+                    gguf: encoderGguf,
+                    withDecoder: true,
+                  ),
+                  role,
+                ),
                 vae,
                 diffusion,
               ])).roles;
@@ -93,7 +105,14 @@ void main() {
               await expectLater(
                 _assign([
                   diffusion,
-                  (ImageModelHeaders.t5Encoder(512, gguf: encoderGguf), role),
+                  (
+                    ImageModelHeaders.t5Encoder(
+                      512,
+                      gguf: encoderGguf,
+                      withDecoder: true,
+                    ),
+                    role,
+                  ),
                   vae,
                 ]),
                 _modelError(
@@ -262,6 +281,22 @@ void main() {
         _assign([radiance, ImageModelHeaders.t5Encoder(512)]),
         _modelError(contains('this Chroma Radiance model requires width 4096')),
       );
+    });
+
+    test('FLUX.1 retains native handling of a narrow T5', () async {
+      final flux = ggufHeader(
+        tensors: [
+          ('double_blocks.0.img_attn.qkv.weight', [3072, 9216]),
+          ('txt_in.weight', [4096, 3072]),
+          ('final_layer.linear.bias', [64]),
+        ],
+      );
+      final assignment = await _assign([
+        flux,
+        ImageModelHeaders.t5Encoder(512),
+        vae,
+      ]);
+      expect(assignment.roles[ImageModelRole.t5xxl], 1);
     });
 
     test('the FLUX.2 discriminator rules out Chroma', () async {

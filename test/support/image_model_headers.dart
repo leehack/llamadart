@@ -353,11 +353,16 @@ abstract final class ImageModelHeaders {
     bool gguf = true,
     String prefix = '',
     String dtype = 'F16',
+    bool withDecoder = false,
   }) => gguf
       ? ggufHeader(
           metadata: {'general.architecture': 't5encoder'},
           tensors: [
             ('${prefix}enc.blk.0.ffn_gate.weight', [width, 10240]),
+            if (withDecoder) ...[
+              ('${prefix}dec.blk.0.ffn_gate.weight', [width, 10240]),
+              ('${prefix}output.weight', [width, 32128]),
+            ],
           ],
         )
       : safetensorsHeader([
@@ -365,6 +370,13 @@ abstract final class ImageModelHeaders {
             '${prefix}encoder.block.0.layer.1.DenseReluDense.wi_0.weight',
             [10240, width],
           ),
+          if (withDecoder) ...[
+            (
+              '${prefix}decoder.block.0.layer.2.DenseReluDense.wi_0.weight',
+              [10240, width],
+            ),
+            ('${prefix}lm_head.weight', [32128, width]),
+          ],
         ], dtype: dtype);
 
   /// FLUX.1-Kontext-dev GGUF diffusion transformer: the FLUX.1-schnell
