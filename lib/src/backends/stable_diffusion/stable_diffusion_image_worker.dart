@@ -304,10 +304,15 @@ final class StableDiffusionImageWorker
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
-    if (modelVersion == 'Flux.2 klein' &&
+    final alignedFamily = switch (modelVersion) {
+      'Flux.2 klein' => 'FLUX.2 klein',
+      'PixArt' => 'PixArt',
+      _ => null,
+    };
+    if (alignedFamily != null &&
         (request.width % 16 != 0 || request.height % 16 != 0)) {
       throw LlamaImageGenerationException(
-        'FLUX.2 klein requires width and height to be multiples of 16.',
+        '$alignedFamily requires width and height to be multiples of 16.',
       );
     }
     if (request.preview != null) _checkGenerationState();
@@ -678,8 +683,9 @@ LlamaModelException stableDiffusionModelLoadFailure(
             'an SD 3.5 Medium GGUF, is an ImageModelRole.checkpoint.',
       if (!_textEncoderRoles.any(files.containsKey))
         'Standalone diffusion weights need their text encoders: clipL, '
-            'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, t5xxl for Chroma, '
-            'and llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein.',
+            'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, t5xxl for '
+            'Chroma and PixArt, and llm for Z-Image, Qwen-Image, Nucleus-Image '
+            'and FLUX.2 klein.',
     ],
   ];
   final message = [
