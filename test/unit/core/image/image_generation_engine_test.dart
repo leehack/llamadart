@@ -4025,6 +4025,33 @@ void main() {
           ],
         );
 
+    test(
+      'refuses a wrong-width PixArt T5 before starting the runtime',
+      () async {
+        const pixArt = '/models/pixart.safetensors';
+        const vae = '/models/pixart-vae.safetensors';
+        const wrongT5 = '/models/wrong-t5.gguf';
+        driver
+          ..sizes.addAll({pixArt: _gib, vae: _gib, wrongT5: _gib})
+          ..headers.addAll({
+            pixArt: ImageModelHeaders.pixArtDiffusion(gguf: false),
+            vae: ImageModelHeaders.sdxlVae,
+            wrongT5: ImageModelHeaders.t5Encoder(512),
+          });
+        await expectLater(
+          load(split(pixArt, [vae, wrongT5])),
+          throwsA(
+            _plainModelException(
+              contains(
+                'has width 512, but this PixArt model requires width 4096',
+              ),
+            ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+      },
+    );
+
     group('Chroma split model', () {
       const chroma = '/models/chroma.gguf';
       const vae = '/models/flux1-ae.safetensors';
