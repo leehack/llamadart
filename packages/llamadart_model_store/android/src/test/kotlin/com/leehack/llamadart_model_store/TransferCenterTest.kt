@@ -492,4 +492,74 @@ class TransferCenterTest {
             assertTrue(events.any { it["state"] == "running" && it["receivedBytes"] != 0L })
         }
     }
+
+    @Test
+    fun aHiddenAppLeavesAWaitingJobsNetworkUntilItCanReplaceIt() {
+        val center = center()
+        center.start("https://models.test/model.gguf")
+        scheduler.refuse = true
+        center.start(id, "https://models.test/model.gguf", "model.gguf", null, emptyMap(), true)
+        scheduler.refuse = false
+        center.runJob()
+        center.start(id, "https://models.test/model.gguf", "model.gguf", null, emptyMap(), true)
+        assertEquals(listOf(false, true), scheduler.unmetered)
+    }
+
+    /** Runs jobs until the transfer ends, or for long enough to show it would not. */
+    private fun TransferCenter.runToTheEnd() {
+        var jobs = 0
+        while (state() == "running" && jobs++ < 30) {
+            runJob()
+            download()
+        }
+    }
+
+    @Test
+    fun givesUpOnAServerThatNeverLetsItResume() {
+        // Each response is cut off later than the one before.
+        for (version in listOf<(Int) -> Map<String, String>>(
+            { emptyMap() },
+            { mapOf("ETag" to "\"$it\"") },
+        )) {
+            var responses = 0
+            FixtureServer {
+                responses++
+                send(it, 200, bytes.copyOf(responses * 100), version(responses), length = 5000)
+            }.use { server ->
+                val center = center()
+                center.start(server.url())
+                center.runToTheEnd()
+                assertEquals("failed", center.state())
+                assertEquals(
+                    "the server kept restarting it from the beginning",
+                    center.statuses().single()["failureReason"],
+                )
+                assertTrue("${server.requests.size}", server.requests.size <= 10)
+                center.discard(id)
+            }
+        }
+    }
+
+    @Test
+    fun keepsTheRestartCountUntilTheTransferStartsAgain() {
+        var responses = 0
+        FixtureServer {
+            responses++
+            send(it, 200, bytes.copyOf(responses * 100), length = 5000)
+        }.use { server ->
+            val url = server.url("/model.gguf?download=true")
+            val center = center()
+            center.start(url)
+            center.runToTheEnd()
+            val used = server.requests.size
+            // A new process reads the same record, so starting again counts afresh.
+            val restarted = center()
+            restarted.start(url)
+            assertNull(restarted.statuses().single()["failureReason"])
+            restarted.runToTheEnd()
+            assertEquals("failed", restarted.state())
+            // The bytes left by the failed transfer cost one of the new restarts.
+            assertEquals(used - 1, server.requests.size - used)
+        }
+    }
 }

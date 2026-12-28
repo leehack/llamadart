@@ -10,6 +10,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.net.URL
 
 class DownloaderTest {
@@ -294,6 +295,28 @@ class DownloaderTest {
             )
             assertEquals(DownloadResult.Failed(), result)
             assertTrue(part().length() < large.size)
+        }
+    }
+
+    @Test
+    fun aWriteThatFailsOnAFullDiskIsFinal() {
+        for ((left, expected) in listOf(
+            0L to DownloadResult.Failed(),
+            Long.MAX_VALUE to DownloadResult.Retry(),
+        )) {
+            var checks = 0
+            val failing = object : DownloadListener by listener {
+                override fun onProgress(receivedBytes: Long): Unit =
+                    throw IOException("No space left on device")
+            }
+            FixtureServer { send(it, 200, bytes) }.use { server ->
+                val downloader = Downloader({ true }, { if (checks++ == 0) Long.MAX_VALUE else left })
+                val result = downloader.download(
+                    DownloadRequest(server.url(), null, emptyMap()),
+                    part(), Validators(null, null), failing, DownloadGate(),
+                )
+                assertEquals(expected, result)
+            }
         }
     }
 }

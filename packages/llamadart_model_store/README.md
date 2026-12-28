@@ -176,7 +176,9 @@ With a supported executor:
   needs the file or another store is waiting for it.
 - A new transfer waits until the executor has cancelled the previous one. A
   call gives up after 30 seconds with a `LlamaStateException`.
-- A failed, cancelled or unknown transfer state fails the call.
+- A failed, cancelled or unknown transfer state fails the call. A failed call
+  cancels the transfers it started; one it found running is kept, unless the
+  call was cancelled.
 - A file another app finished first is kept and this transfer is discarded.
 - A bearer token, headers, or a URL with userinfo, a fragment or a query other
   than `download=true` throws `LlamaUnsupportedException` unless the store is
@@ -210,8 +212,11 @@ With a supported executor:
   others continue without the app.
 - Stopping the app from the system's task manager, or a force stop, ends the
   job. The next `ensure` resumes from the bytes kept.
-- A request the server rejects, a full disk or eight attempts without progress
-  fail the transfer.
+- A rejected request, a full disk or one of two limits fails the transfer, and
+  `ensure` then discards its partial file. Eight job runs in a row that keep no
+  more bytes than before is one limit. Starting over from zero, because the
+  server gave no validator or another version of the file, is allowed eight
+  times.
 
 ## Layout
 

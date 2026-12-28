@@ -28,6 +28,9 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
 
   /// Holds the [start] of one id, after [startGate].
   final Map<String, Future<void>> startGates = <String, Future<void>>{};
+
+  /// Fails the [start] of one id.
+  final Map<String, Object> startErrors = <String, Object>{};
   Future<void>? cancelGate;
   Future<void>? discardGate;
   Future<void>? statusesGate;
@@ -63,7 +66,7 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
     }
     await startGate;
     await startGates[request.id];
-    if (startError case final error?) throw error;
+    if (startErrors[request.id] ?? startError case final error?) throw error;
     transfers[request.id] ??= BackgroundTransferStatus(
       id: request.id,
       state: BackgroundTransferState.running,

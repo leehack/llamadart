@@ -23,7 +23,8 @@ internal sealed class DownloadResult {
     /** Worth another attempt, from the bytes kept so far. */
     data class Retry(val httpStatus: Int? = null) : DownloadResult()
 
-    data class Failed(val httpStatus: Int? = null) : DownloadResult()
+    /** [reason] holds no URL or credential. */
+    data class Failed(val httpStatus: Int? = null, val reason: String? = null) : DownloadResult()
 }
 
 /** Stops one download: no bytes are written once [stop] returns. */
@@ -50,6 +51,9 @@ internal interface DownloadListener {
     fun onResponse(totalBytes: Long?, validators: Validators)
 
     fun onProgress(receivedBytes: Long)
+
+    /** Called before kept bytes are dropped to start over; false gives up. */
+    fun onRestart(): Boolean = true
 }
 
 internal class Downloader(
@@ -66,10 +70,10 @@ internal class Downloader(
         // If-Range takes no weak ETag.
         val validator =
             validators.etag?.takeUnless { it.startsWith("W/") } ?: validators.lastModified
-        // Without a validator, kept bytes could be from another file.
-        if (validator == null) gate.write { part.delete() }
-        var existing = part.length()
         return try {
+            // Without a validator, kept bytes could be from another file.
+            if (validator == null) startOver(part, listener, gate)?.let { return it }
+            var existing = part.length()
             val origin = URL(request.url)
             var url = origin
             var redirects = 0
@@ -148,12 +152,9 @@ internal class Downloader(
         var existing = requested
         val total: Long?
         var current = validators
-        fun drop(): DownloadResult? = when {
-            !gate.write { part.delete() } -> DownloadResult.Stopped
-            existing > 0 -> null
-            // Nothing was asked to continue, so asking again would not help.
-            else -> DownloadResult.Retry()
-        }
+        // Nothing asked to continue means asking again would not help.
+        fun drop(): DownloadResult? = startOver(part, listener, gate)
+            ?: if (existing > 0) null else DownloadResult.Retry()
         when {
             status == HttpURLConnection.HTTP_PARTIAL -> {
                 val range = CONTENT_RANGE.matchEntire(
@@ -168,7 +169,7 @@ internal class Downloader(
             }
             status == HttpURLConnection.HTTP_OK -> {
                 // Old bytes must be gone before the new validators are kept.
-                if (!gate.write { part.delete() }) return DownloadResult.Stopped
+                startOver(part, listener, gate)?.let { return it }
                 existing = 0
                 total = connection.contentLengthLong.takeIf { it >= 0 }
                 current = Validators(
@@ -215,6 +216,20 @@ internal class Downloader(
         }
         if (total != null && received != total) return DownloadResult.Retry()
         return DownloadResult.Completed
+    }
+
+    /** Drops the kept bytes, returning the result when the download must end instead. */
+    private fun startOver(
+        part: File,
+        listener: DownloadListener,
+        gate: DownloadGate,
+    ): DownloadResult? {
+        if (part.length() > 0 && !listener.onRestart()) {
+            return DownloadResult.Failed(
+                reason = "the server kept restarting it from the beginning",
+            )
+        }
+        return if (gate.write { part.delete() }) null else DownloadResult.Stopped
     }
 
     /** Whether a partial response belongs to the version the kept bytes are from. */

@@ -38,7 +38,12 @@ void main() {
             'etag': '"v"',
             'lastModified': 'today',
           },
-          {'id': 'b', 'state': 'paused', 'httpStatusCode': 401},
+          {
+            'id': 'b',
+            'state': 'paused',
+            'httpStatusCode': 401,
+            'failureReason': 'why',
+          },
         ];
       }
       return null;
@@ -107,6 +112,7 @@ void main() {
     expect(statuses.first.lastModified, 'today');
     expect(statuses.last.state, BackgroundTransferState.unknown);
     expect(statuses.last.httpStatusCode, 401);
+    expect(statuses.last.failureReason, 'why');
   });
 
   test('maps events to updates', () async {

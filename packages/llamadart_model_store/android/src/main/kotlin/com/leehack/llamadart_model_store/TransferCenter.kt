@@ -81,9 +81,13 @@ internal class TransferCenter(
         record.url = if (secretUrl) null else url
         record.needsCredentials = secretUrl || bearerToken != null || headers.isNotEmpty()
         record.unmetered = unmetered
-        if (record.state != TransferRecord.RUNNING) record.attempts = 0
+        if (record.state != TransferRecord.RUNNING) {
+            record.attempts = 0
+            record.restarts = 0
+        }
         record.state = TransferRecord.RUNNING
         record.httpStatusCode = null
+        record.failureReason = null
         records.save(record)
         requests[id] = DownloadRequest(url, bearerToken, headers)
 
@@ -93,13 +97,13 @@ internal class TransferCenter(
         // skips its backoff.
         if (running != null && previous?.unmetered == unmetered) return
         if (!scheduler.schedule(record.jobId, id, unmetered)) {
-            // Android refuses a hidden app, but the job it has still runs.
-            if (running != null) {
-                record.unmetered = !unmetered
+            // Android refuses a hidden app, but a job it has still runs, on the
+            // network it was scheduled for.
+            if (running != null || (!stalled && scheduler.isScheduled(record.jobId))) {
+                record.unmetered = previous?.unmetered ?: unmetered
                 records.save(record)
                 return
             }
-            if (!stalled && scheduler.isScheduled(record.jobId)) return
             requests.remove(id)
             if (stalled) waiting.add(id)
             if (previous == null) records.delete(id) else records.save(previous)
@@ -181,6 +185,15 @@ internal class TransferCenter(
                     }
                 }
 
+                override fun onRestart(): Boolean {
+                    var allowed = true
+                    update(run) {
+                        allowed = ++it.restarts <= MAX_RESTARTS
+                        records.save(it)
+                    }
+                    return allowed
+                }
+
                 override fun onProgress(receivedBytes: Long) {
                     val now = clock()
                     if (now - reported < PROGRESS_MILLIS) return
@@ -250,6 +263,7 @@ internal class TransferCenter(
                 is DownloadResult.Failed -> {
                     record.state = TransferRecord.FAILED
                     record.httpStatusCode = result.httpStatus
+                    record.failureReason = result.reason
                 }
                 DownloadResult.Stopped -> return@update
             }
@@ -287,6 +301,7 @@ internal class TransferCenter(
             "etag" to record.etag,
             "lastModified" to record.lastModified,
             "httpStatusCode" to record.httpStatusCode,
+            "failureReason" to record.failureReason,
         )
     }
 
@@ -299,6 +314,9 @@ internal class TransferCenter(
 
     private companion object {
         const val MAX_ATTEMPTS = 8
+
+        /** How often a transfer may drop its kept bytes and start over. */
+        const val MAX_RESTARTS = 8
         const val PROGRESS_MILLIS = 500L
         val ID = Regex("[0-9a-f]{64}")
     }

@@ -115,6 +115,7 @@ final class PlatformBackgroundTransferExecutor
       etag: status['etag'] as String?,
       lastModified: status['lastModified'] as String?,
       httpStatusCode: (status['httpStatusCode'] as num?)?.toInt(),
+      failureReason: status['failureReason'] as String?,
     );
   }
 }

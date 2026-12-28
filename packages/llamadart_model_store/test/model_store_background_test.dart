@@ -660,6 +660,44 @@ void main() {
       expect(executor.transfers.keys, unorderedEquals([id, projectorId]));
     });
 
+    test('keeps an adopted projector when the model cannot start', () async {
+      final store = await open();
+      executor.transfers[projectorId] = BackgroundTransferStatus(
+        id: projectorId,
+        state: BackgroundTransferState.running,
+      );
+      executor.startErrors[id] = LlamaStateException('The app is not visible.');
+      await soon(expectLater(store.ensure(pair), throwsState()));
+      expect(executor.cancelled, isEmpty);
+      expect(executor.discarded, isNot(contains(projectorId)));
+      expect(executor.transfers.keys, [projectorId]);
+    });
+
+    test('cancels both when cancelled while waiting for an answer', () async {
+      final store = await open();
+      for (final transfer in [id, projectorId]) {
+        executor.transfers[transfer] = BackgroundTransferStatus(
+          id: transfer,
+          state: BackgroundTransferState.running,
+        );
+      }
+      executor.startError = LlamaStateException('The app is not visible.');
+      final gate = Completer<void>();
+      executor.startGates[projectorId] = gate.future;
+      final token = ModelDownloadCancelToken();
+      final call = expectLater(
+        store.ensure(pair, options: ModelLoadOptions(cancelToken: token)),
+        throwsState(),
+      );
+      await soon(executor.startedCount(2));
+      await pause();
+      token.cancel();
+      gate.complete();
+      await soon(call);
+      expect(executor.cancelled, unorderedEquals([id, projectorId]));
+      expect(executor.transfers, isEmpty);
+    });
+
     test('keeps a finished projector when the model cannot move', () async {
       final store = await open();
       Directory(
@@ -1162,6 +1200,22 @@ void main() {
     await soon(executor.startedCount(2));
     executor.complete(id, bytes);
     await soon(next);
+  });
+
+  test('says why a transfer failed when the executor knows', () async {
+    final call = expectLater(
+      (await open()).ensure(model),
+      throwsModel('failed: the server gave up.'),
+    );
+    await soon(executor.startedCount(1));
+    executor.report(
+      BackgroundTransferStatus(
+        id: id,
+        state: BackgroundTransferState.failed,
+        failureReason: 'the server gave up',
+      ),
+    );
+    await soon(call);
   });
 
   test(

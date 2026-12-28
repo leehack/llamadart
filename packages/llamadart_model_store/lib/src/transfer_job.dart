@@ -150,8 +150,9 @@ final class TransferJob {
   int _claims = 0;
   int _stopped = 0;
 
-  /// Whether the transfer has not ended yet.
-  bool get isUnfinished => !_ended;
+  /// Whether this job started a transfer that has not ended yet. One it found
+  /// on the platform is kept for a later call.
+  bool get isUnfinishedStart => _starting && !_ended;
 
   /// Completes once the executor has answered for this transfer, or after
   /// [cleanupTimeout].
@@ -365,11 +366,13 @@ final class TransferJob {
         }
       case BackgroundTransferState.failed:
         final code = status.httpStatusCode;
+        final reason = status.failureReason;
         unawaited(
           _discardAndFail(
             LlamaModelException(
               'Background download of "$name" failed'
-              '${code == null ? '' : ' with HTTP $code'}.',
+              '${code == null ? '' : ' with HTTP $code'}'
+              '${reason == null ? '' : ': $reason'}.',
             ),
           ),
         );

@@ -22,6 +22,8 @@ internal data class TransferRecord(
     var lastModified: String? = null,
     var httpStatusCode: Int? = null,
     var attempts: Int = 0,
+    var restarts: Int = 0,
+    var failureReason: String? = null,
 ) {
     companion object {
         const val RUNNING = "running"
@@ -74,6 +76,8 @@ internal class TransferRecords(
             httpStatusCode =
                 if (json.has("httpStatusCode")) json.getInt("httpStatusCode") else null,
             attempts = json.getInt("attempts"),
+            restarts = json.optInt("restarts"),
+            failureReason = json.text("failureReason"),
         )
     } catch (error: IOException) {
         null
@@ -96,6 +100,8 @@ internal class TransferRecords(
             .put("unmetered", record.unmetered)
             .put("state", record.state)
             .put("attempts", record.attempts)
+            .put("restarts", record.restarts)
+            .put("failureReason", record.failureReason)
             // put drops a null value.
             .put("url", record.url)
             .put("totalBytes", record.totalBytes)

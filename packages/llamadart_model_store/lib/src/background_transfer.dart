@@ -60,6 +60,7 @@ final class BackgroundTransferStatus {
     this.etag,
     this.lastModified,
     this.httpStatusCode,
+    this.failureReason,
   });
 
   /// The [BackgroundTransferRequest.id] of the transfer.
@@ -85,6 +86,10 @@ final class BackgroundTransferStatus {
 
   /// The HTTP status that failed the transfer, when one did.
   final int? httpStatusCode;
+
+  /// Why the transfer failed, when the executor can say, without a URL or
+  /// credential: the store repeats it in its error.
+  final String? failureReason;
 }
 
 /// Downloads files with a platform transfer that keeps running while the app
