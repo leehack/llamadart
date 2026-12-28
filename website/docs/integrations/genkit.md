@@ -11,19 +11,17 @@ and its guides are canonical for adapter behavior.
 
 ## Install the published combination
 
-This example uses **genkit_llamadart 3.22.0** and **Genkit 1.0.0** on Dart
-**3.12+**. The adapter supports `llamadart >=0.21.0 <0.38.0`.
-Use core `0.37.0` and compatible `0.37.x` Apple companions with this adapter.
-The unreleased adapter on main accepts `llamadart >=0.21.0 <0.39.0`,
-including core 0.38.x and its matching Apple companions.
+This example uses **genkit_llamadart 3.23.0** and **Genkit 1.0.0** on Dart
+**3.12+**. The adapter supports `llamadart >=0.21.0 <0.39.0`.
+Use core `0.38.0` and compatible `0.38.x` Apple companions.
 
 ```bash
-dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.22.0' 'llamadart:0.37.0'
+dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.23.0' 'llamadart:0.38.0'
 ```
 
 For a Flutter app use `flutter pub add`. Apple SwiftPM apps using GGUF also add
-`llamadart_llama_cpp_flutter:0.37.0` directly. Apple SwiftPM apps using LiteRT-LM add
-`llamadart_litert_lm_flutter:0.37.0`. See [installation](../getting-started/installation).
+`llamadart_llama_cpp_flutter:0.38.0` directly. Apple SwiftPM apps using LiteRT-LM add
+`llamadart_litert_lm_flutter:0.38.0`. See [installation](../getting-started/installation).
 iOS requires 16.4+ and macOS 14.0+. On Windows install the matching Microsoft
 Visual C++ runtime. CPU is the baseline; GPU placement needs its own qualification.
 

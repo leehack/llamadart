@@ -13,7 +13,7 @@ description: >-
 ## Guidelines
 
 - Add `genkit` and `genkit_llamadart` (`dart pub add genkit genkit_llamadart`).
-  This checkout accepts llamadart `>=0.21.0 <0.39.0`.
+  Version 3.23.0 supports llamadart `>=0.21.0 <0.39.0`.
   Import `package:genkit_llamadart/genkit_llamadart.dart`; it re-exports the
   llamadart types this plugin needs (`ModelParams`, `ModelSource`,
   `ModelLoadOptions`, `ModelCachePolicy`, observers, exceptions). Native
