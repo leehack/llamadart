@@ -459,7 +459,7 @@ class WebGpuDraftModel {
       final cached = _runName(strategy);
       if (await _reports(bridge, cached)) return cached;
     }
-    final architecture = await _load(bridge, source, signal);
+    final architecture = await _load(bridge, source, strategy, signal);
     final name = _runName(strategy);
     if (await _reports(bridge, name)) return name;
     try {
@@ -486,6 +486,7 @@ class WebGpuDraftModel {
   Future<String?> _load(
     LlamaWebGpuBridge bridge,
     Object source,
+    SpeculativeDecodingStrategy strategy,
     JSAny? signal,
   ) async {
     forget();
@@ -508,6 +509,12 @@ class WebGpuDraftModel {
     } catch (error) {
       final refusal = webGpuBridgeErrorText(error);
       if (refusal.contains('DFlash2 is unsupported')) {
+        if (strategy != SpeculativeDecodingStrategy.draftDflash) {
+          throw LlamaUnsupportedException(
+            'WebGPU ${webGpuSpeculativeStrategyNames[strategy]} cannot run a '
+            'DFlash2 draft; request SpeculativeDecodingStrategy.draftDflash.',
+          );
+        }
         throw LlamaUnsupportedException(_dflash2Required);
       }
       if (refusal.contains('LiliCorr is unsupported')) {

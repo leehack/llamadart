@@ -106,7 +106,7 @@ class FakeFeatureBridge {
   String draftArchitecture = 'llama';
 
   /// `strategy` that `loadDraftModel` resolves to, or null to omit it.
-  String? draftStrategy;
+  Object? draftStrategy;
 
   /// Whether `speculativeDecoding` has a `draft-dflash2` key, which bridge
   /// assets older than v0.1.117+ lack.
@@ -466,7 +466,7 @@ class FakeFeatureBridge {
               ..setProperty('architecture'.toJS, draftArchitecture.toJS);
             final strategy = draftStrategy;
             if (strategy != null) {
-              info.setProperty('strategy'.toJS, strategy.toJS);
+              info.setProperty('strategy'.toJS, strategy.jsify());
             }
             return Future<JSAny?>.value(info).toJS;
           }

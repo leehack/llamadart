@@ -410,8 +410,10 @@ The feature-by-runtime table is in the
   assets, text generation and next-token scoring throw
   `LlamaUnsupportedException`. Older assets cannot identify these models and
   return meaningless text.
-- A lazy-grammar string trigger is limited to 4096 UTF-8 bytes. A longer one
-  throws `LlamaArgumentException` and the model stays loaded.
+- With `v0.1.117+` assets, a lazy-grammar string trigger is limited to 4096
+  UTF-8 bytes. A longer one throws `LlamaArgumentException` and the model stays
+  loaded. Older assets accept some longer triggers (direct mode, and worker
+  mode just above the limit). Built-in chat handlers are unaffected.
 - Speculative decoding needs bridge assets whose
   `getCompletionCapabilities()` reports `speculativeDecoding` strategies:
   [llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153).
@@ -435,9 +437,11 @@ The feature-by-runtime table is in the
     target model stays usable
     ([llama-web-bridge#198](https://github.com/leehack/llama-web-bridge/pull/198)).
   - `draftDflash` also runs a DFlash2 draft, as native does, with `v0.1.117+`
-    assets. Older assets throw `LlamaUnsupportedException`. DFlash2 can be
-    slower than no drafting, notably on CPU. LiliCorr drafts throw
-    `LlamaUnsupportedException`.
+    assets. Older assets throw `LlamaUnsupportedException`. LiliCorr drafts
+    throw `LlamaUnsupportedException`. In our Web tests DFlash2 was slower than
+    no drafting on both CPU and WebGPU (WebGPU on an M4 Max with LFM3-1.7B:
+    about 1.5 times at `draftTokenMax: 3`, 4 to 4.5 times at 15), so measure
+    before enabling it.
   - `mtp` runs the model's own MTP layers, so load the model with
     `ModelParams(loadMtp: true)`; an MTP `draftModel` throws
     `LlamaUnsupportedException`.

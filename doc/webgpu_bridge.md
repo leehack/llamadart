@@ -960,7 +960,8 @@ Cancellation and inference failures also surface as `LlamaInferenceException`.
 
 `CORE_INPUT_TOO_LARGE` and the text embedding equivalent
 `EMBEDDING_INPUT_TOO_LARGE` surface as `LlamaInferenceException` with advice
-to shorten the input. `WORKER_METHOD_UNSUPPORTED` surfaces as
+to shorten the input, except an oversized lazy-grammar trigger, which surfaces
+as `LlamaArgumentException`. `WORKER_METHOD_UNSUPPORTED` surfaces as
 `LlamaUnsupportedException` with asset update instructions. The media
 embedding probe treats it as unavailable so legacy text embedding can continue.
 

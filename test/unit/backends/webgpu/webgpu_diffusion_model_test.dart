@@ -78,6 +78,14 @@ void main() {
     expect(fake.completionCalls, 1);
   });
 
+  test('treats a non-boolean probe value as unknown', () async {
+    fake.completionCapabilitiesResult = JSObject()
+      ..['diffusionModel'] = 'true'.toJS;
+    await load();
+    await engine.generate('Once').drain<void>();
+    expect(fake.completionCalls, 1);
+  });
+
   test('types the bridge refusal after a failed probe', () async {
     fake.completionProbeError = 'probe failed';
     await load();

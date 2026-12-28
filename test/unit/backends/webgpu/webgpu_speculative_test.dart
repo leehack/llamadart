@@ -286,6 +286,63 @@ void main() {
       expect(fake.loadedDraft, isNull);
     });
 
+    for (final (name, config) in <(String, SpeculativeDecodingConfig)>[
+      (
+        'draft-dspark',
+        const SpeculativeDecodingConfig.draftDspark(
+          draftModelPath: 'https://example.com/draft.gguf',
+        ),
+      ),
+      (
+        'draft-simple',
+        const SpeculativeDecodingConfig.draftSimple(
+          draftModelPath: 'https://example.com/draft.gguf',
+        ),
+      ),
+    ]) {
+      test('never runs a DFlash2 draft for $name', () async {
+        await expectLater(
+          generate(config),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('WebGPU $name cannot run'),
+            ),
+          ),
+        );
+        expect(fake.completionCalls, 0);
+        expect(fake.loadedDraft, isNull);
+      });
+
+      test('names $name, not the assets, on an older bridge', () async {
+        fake.draftLoadError = 'DFlash2 is unsupported by this bridge version';
+        await expectLater(
+          generate(config),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('WebGPU $name cannot run a DFlash2 draft'),
+                contains('draftDflash'),
+                isNot(contains('bridge assets')),
+              ),
+            ),
+          ),
+        );
+        expect(fake.completionCalls, 0);
+      });
+    }
+
+    test('ignores a draft strategy that is not a string', () async {
+      fake
+        ..draftStrategy = <String>['draft-dflash2']
+        ..draftRuns = <String>{'draft-dflash'};
+      await generate();
+      expect(sentStrategies(), <String>['draft-dflash']);
+    });
+
     for (final (path, errorName) in <(String, String?)>[
       ('direct', null),
       ('worker', 'Error'),
