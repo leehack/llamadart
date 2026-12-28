@@ -7,7 +7,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:llamadart/src/hook/native_release_pins.dart';
 import 'package:test/test.dart';
+
+import '../../support/linux_gpu_exit_probe.dart';
 
 /// Ends a child process in each way that leaves llama.cpp objects alive on
 /// Metal, where ggml-metal aborts at exit while a buffer is still allocated
@@ -31,6 +34,13 @@ void main() {
   final ttsProjector = environment['EXIT_TEARDOWN_TTS_MMPROJ'];
   final ttsAdapter = environment['EXIT_TEARDOWN_TTS_ADAPTER'];
   final runs = int.parse(environment['EXIT_TEARDOWN_RUNS'] ?? '3');
+  final linuxBackend = environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU';
+  final nativeTag = environment['EXIT_TEARDOWN_NATIVE_TAG'] ?? llamaCppTag;
+  final requireLinuxGpuExit = requiresLinuxGpuExitProbe(
+    isLinux: Platform.isLinux,
+    backend: linuxBackend,
+    nativeTag: nativeTag,
+  );
 
   // A scenario of test/fixtures/llama_cpp_exit_probe.dart with its remaining
   // arguments (null skips it), the exit code of a clean end, and the backend
@@ -38,30 +48,12 @@ void main() {
   for (final (scenario, arguments, exitCode, backend)
       in <(String, List<String?>, int, String?)>[
         if (Platform.isLinux) ...[
-          (
-            'host-shutdown-loaded',
-            [model],
-            0,
-            environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
-          ),
-          (
-            'host-shutdown-generating',
-            [model],
-            0,
-            environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
-          ),
-          (
-            'host-shutdown-parallel-generating',
-            [model],
-            0,
-            environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
-          ),
-          (
-            'host-shutdown-loading',
-            [model],
-            0,
-            environment['EXIT_TEARDOWN_BACKEND'] ?? 'CPU',
-          ),
+          ('host-shutdown-loaded', [model], 0, linuxBackend),
+          ('host-shutdown-generating', [model], 0, linuxBackend),
+          ('host-shutdown-parallel-generating', [model], 0, linuxBackend),
+          ('host-shutdown-loading', [model], 0, linuxBackend),
+          if (requireLinuxGpuExit)
+            (linuxGpuExitProbeScenario, [model, nativeTag], 0, linuxBackend),
         ] else ...[
           ('quit-loaded', [model], 0, 'Metal'),
           ('quit-generating', [model], 0, 'Metal'),
@@ -105,6 +97,20 @@ void main() {
         }
         final output = await stdout;
         final errors = await stderr;
+        if (scenario == linuxGpuExitProbeScenario) {
+          if (run == 0 &&
+              code == 0 &&
+              output.contains(linuxGpuExitNoHardware)) {
+            markTestSkipped('No hardware $backend GPU was found.');
+            return;
+          }
+          expect(output, contains(linuxGpuExitReady), reason: errors);
+          expect(
+            observedLinuxGpuOffload('$output\n$errors'),
+            isTrue,
+            reason: 'The native log must report positive GPU offload.\n$errors',
+          );
+        }
         expect(
           output,
           contains('EXIT_PROBE_REACHED $scenario'),

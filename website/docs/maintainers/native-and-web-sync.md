@@ -1103,6 +1103,13 @@ pins the new bundle and regenerates its wrapper bindings. The hook records
 companion `0.36.0` as the first matching SwiftPM release. Release prep sets
 the companion version and the core constraint `>=0.36.0 <0.37.0`.
 
+The [`v1.2.0-5` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-5)
+keeps the upstream commit. It waits for guarded GPU work at a Linux C `exit()`,
+cancels CPU text-to-speech audio decoding sooner and adds the
+`llama_dart_gpu_device_count` and `llama_dart_gpu_device_get_info` exports.
+Core regenerates the bindings; nothing calls the two exports yet. The hook
+records companion `0.39.0` as the first matching SwiftPM release.
+
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative
 rollback and model-creation ownership fixes. All three Apple companions are

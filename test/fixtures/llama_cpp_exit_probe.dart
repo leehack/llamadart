@@ -37,8 +37,10 @@ import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 
 import '../support/cooperative_exit_probe.dart';
+import '../support/linux_gpu_exit_probe.dart';
 
 const _parallelSlots = 3;
 
@@ -146,6 +148,8 @@ Future<void> main(List<String> args) async {
     case 'quit-generating':
       await _firstToken(await _load(modelPath));
       _quit(scenario);
+    case linuxGpuExitProbeScenario:
+      await _quitLinuxGpuGeneration(modelPath, extra.single);
     case 'quit-parallel-generating':
       final engine = await _load(modelPath, slots: _parallelSlots);
       await Future.wait([
@@ -174,6 +178,77 @@ Future<void> main(List<String> args) async {
     default:
       throw ArgumentError.value(scenario, 'scenario');
   }
+}
+
+// A release marker added alongside the Linux exit wait. Resolve its address
+// without using the device query, so an older loaded library cannot qualify.
+@Native<Int32 Function()>(
+  symbol: 'llama_dart_gpu_device_count',
+  assetId: 'package:llamadart/llamadart',
+)
+external int _linuxGpuExitReleaseMarker();
+
+Future<void> _quitLinuxGpuGeneration(String modelPath, String nativeTag) async {
+  final requested = Platform.environment['EXIT_TEARDOWN_BACKEND'];
+  if (!requiresLinuxGpuExitProbe(
+    isLinux: Platform.isLinux,
+    backend: requested ?? '',
+    nativeTag: nativeTag,
+  )) {
+    throw StateError(
+      'The raw Linux GPU check requires Vulkan or CUDA and '
+      'llamadart-native v1.2.0-4 or later.',
+    );
+  }
+  Native.addressOf<NativeFunction<Int32 Function()>>(
+    _linuxGpuExitReleaseMarker,
+  );
+  final backend = GpuBackend.values.byName(requested!.toLowerCase());
+  final service = LlamaCppService()..initializeBackend();
+  final devices = service.listGpuDevices(probeBackends: [backend]);
+  var vulkanHardware = const <String>{};
+  if (backend == GpuBackend.vulkan &&
+      devices.any((device) => device.backend == backend)) {
+    final probe = VulkanDeviceInfoApi.probeRuntime(isWindows: false);
+    final facts = probe.devices;
+    if (facts == null) throw StateError(probe.unavailableReason!);
+    vulkanHardware = {
+      for (final device in facts)
+        // Vulkan physical device types 1 and 2 are integrated and discrete GPUs.
+        if (device.deviceType == 1 || device.deviceType == 2) device.name,
+    };
+  }
+  final gpu = linuxGpuExitDevice(
+    devices,
+    backend,
+    hardwareVulkanNames: vulkanHardware,
+  );
+  if (gpu == null) {
+    stdout.writeln(linuxGpuExitNoHardware);
+    return;
+  }
+  await LlamaLogging.configure(nativeLevel: LlamaLogLevel.info);
+  final engine = await _load(modelPath, mainGpu: gpu.mainGpu);
+  final placement = await engine.getLoadReport();
+  if (placement == null ||
+      placement.device != ComputeDevice.gpu ||
+      placement.gpuLayers <= 0) {
+    await engine.dispose();
+    throw StateError(
+      'The raw exit probe did not resolve to GPU placement: $placement',
+    );
+  }
+  var chunks = 0;
+  await for (final _ in engine.create(_messages, params: _tokens(512))) {
+    if (++chunks == 5) {
+      stdout.writeln('$linuxGpuExitReady $nativeTag ${gpu.name}');
+      _reached(linuxGpuExitProbeScenario);
+      await stdout.flush();
+      _cExit();
+    }
+  }
+  await engine.dispose();
+  throw StateError('Generation ended before the raw Linux GPU exit probe.');
 }
 
 Future<void> _cooperativeShutdown((SendPort, List<String>) message) async {
@@ -265,7 +340,11 @@ GenerationParams _tokens(int count) => GenerationParams(
   streamBatchByteThreshold: 1,
 );
 
-Future<LlamaEngine> _load(String modelPath, {int slots = 1}) async {
+Future<LlamaEngine> _load(
+  String modelPath, {
+  int slots = 1,
+  int? mainGpu,
+}) async {
   final requested =
       Platform.environment['EXIT_TEARDOWN_BACKEND'] ??
       (Platform.isLinux ? 'cpu' : null);
@@ -276,6 +355,8 @@ Future<LlamaEngine> _load(String modelPath, {int slots = 1}) async {
       maxParallelGenerations: slots,
       numberOfThreads: 2,
       numberOfThreadsBatch: 2,
+      mainGpu: mainGpu ?? 0,
+      splitMode: mainGpu == null ? ModelSplitMode.layer : ModelSplitMode.none,
       preferredBackend: requested == null
           ? GpuBackend.auto
           : GpuBackend.values.byName(requested.toLowerCase()),

@@ -4,9 +4,11 @@ ggml-metal aborts in its static destructor
 (`GGML_ASSERT([rsets->data count] == 0)`) when a process exits while a Metal
 buffer is still allocated. `libllamadart` (`llamadart-native` `v0.5.0-1` and
 later) keeps a registry of live objects and, on Apple platforms, frees what is
-left of it during C `exit`, before that destructor. On other platforms nothing
-runs at exit. The native contract is `src/llama_dart_wrapper.h` in
-`llamadart-native`.
+left of it during C `exit`, before that destructor. On Linux (not Android) with
+a GPU, `v1.2.0-4` and later instead wait for guarded calls before driver
+teardown and free nothing (see [Linux GPU exit wait](#linux-gpu-exit-wait)).
+Otherwise nothing runs at exit. The native contract is
+`src/llama_dart_wrapper.h` in `llamadart-native`.
 
 ## Dart side
 
@@ -21,13 +23,11 @@ Failed llama.cpp startups retain their exit listener so later disposal also
 waits for a worker still finishing native initialization.
 
 On Linux this protocol preserves ordinary host exit callbacks and C output
-flushing. The runtime retains owned statics but does not force immediate
-process termination or automatically free live objects at C exit. External
-GPU/BLAS libraries still require all their workers to be joined. Direct C
-exit with live Dart isolates is outside this contract: a no-model control
-reproduces the Dart VM abort independently of llama.cpp. The Apple-specific
-teardown coverage below does not establish safety for arbitrary live-isolate
-exit on Linux.
+flushing. The host still needs to join external GPU and BLAS workers. From
+llamadart-native `v1.2.0-4`, raw C `exit()` can wait for guarded Linux GPU
+work before driver teardown. Dispose and await native workers first. Direct
+C exit with live Dart isolates can still abort the VM, as the no-model
+control shows.
 
 Linux Flutter hosts must explicitly dispose their engines before process exit.
 Flutter detaches its GTK windows when quitting `GApplication`; that alone does
@@ -367,7 +367,7 @@ refused or narrowed.
 | Flutter macOS quit (`-[NSApplication terminate:]`: the Quit menu item, a Quit Apple event, a last-window close, `exitApplication`) | The engine shuts the isolates down before C `exit`, so held objects are freed by their isolate. Teardown frees what no isolate held yet: a quit while a model loads, and a quit after a hot restart during a load, no longer abort. |
 | Dart program returns from `main` or dies of an unhandled error; an isolate is killed | The VM shuts the isolates down first. An object created by a native call the isolate never returned from in Dart is freed by teardown. A killed worker in a process that keeps running: see "Forced worker exit". |
 | `exit()` from `dart:io` | Runs no static destructors: no teardown and no abort. |
-| C `exit()` while an isolate is still running (through FFI, or a native host that skips the engine shutdown) | Covered only while the isolate is idle, freeing an object, or inside a guarded call that returns within the wait (five seconds by default). Inside an unguarded call it is a use after free; inside a longer guarded call ggml-metal aborts. |
+| C `exit()` while an isolate is still running (through FFI, or a native host that skips engine shutdown) | Apple teardown covers an idle isolate, a free, or guarded work that returns within its wait. On Linux, llamadart-native `v1.2.0-4` adds a bounded wait before GPU driver teardown. Unguarded calls and a Dart isolate executing Dart code can still crash. |
 
 In a Flutter macOS quit with models idle, either layer is enough alone
 (debug build on an M4 Max, each of the five quits `chat-app-macos-quit`
@@ -383,6 +383,41 @@ it.
 
 Image models have their own registry in `libstable-diffusion`: see
 "Image models".
+
+### Linux GPU exit wait
+
+From `v1.2.0-4`, the native handler arms after GPU discovery and guarded
+object creation or tracking. At C `exit()` it refuses new guarded GPU work
+and waits at most 5.25 seconds by default, including the 250 ms settle
+interval. The handler leaves live objects for the host or process termination
+and preserves host callbacks, C output flushing and the exit status. An
+explicit CPU-only model device list avoids the GPU decode wait. A default
+device list can still use driver-owned memory with zero offloaded layers.
+
+On an NVIDIA L4 with driver 580.196.07, all eight pre-fix Vulkan GPU exits
+crashed. The owner's fixed-build matrix recorded 40 of 40 clean native exits
+and 14 of 14 clean Dart exits. CUDA exited cleanly before and after the fix
+on development builds.
+[Owner fix](https://github.com/leehack/llamadart-native/pull/377).
+
+The published `v1.2.0-5` bundle passed all ten release checks on the same GPU
+and driver: five Vulkan C exits, three CPU C exits, one disposal before C exit
+and one Dart exit. `v1.2.0-3` aborted in both control runs. The
+`native-exit-teardown` row then recorded 25 of 25 clean exits, including 5 of 5
+for `quit-linux-gpu-generating`. CUDA, AMD, Intel, arm64 GPUs and musl were
+outside these checks. The numbers are in the body of
+[PR #3456](https://github.com/leehack/llamadart/pull/3456).
+
+The wait fixes the GPU driver crash, not the Dart VM. A raw C `exit()` with a
+running isolate can still abort: the same probe, started directly while
+`nvidia-smi` polled heavily, aborted 3 of 3 times inside the VM while it was
+compiling (`handles_impl.h: 39: error: unreachable code`), not in the driver
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
+
+Dispose engines and join their workers before exit. The wait cannot protect
+work during driver discovery, calls outside the native guard, work that
+exceeds the deadline, or a driver exit handler registered after the wrapper's
+last registration. The Dart VM can also abort independently of GPU teardown.
 
 ## Creation-time owner preparation
 
@@ -623,7 +658,9 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   `llama_cpp_service_native_release_test.dart` checks that `dispose()` frees
   a context's batch and sampler chain once.
 - `native-exit-teardown` in `doc/testing_matrix.md`: local-only process exits
-  on Metal, including a C `exit` while a service with a projector disposes,
+  on Metal and Linux. The Linux hardware Vulkan/CUDA lane requires a clean
+  raw C exit during generation with `v1.2.0-4` or later. Metal covers C `exit`
+  while a service with a projector disposes,
   while three parallel generations share one decode batch
   (`quit-parallel-generating`, `host-shutdown-parallel-generating` on Linux),
   and the exit teardown while the guarded end-of-generation read is in
