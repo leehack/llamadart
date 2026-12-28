@@ -40,11 +40,13 @@ void main() {
       Abi abi, {
       bool exists = true,
       List<String> Function(List<String>)? missingWindowsLibraries,
+      bool flutterTestHost = false,
     }) => llamaCppLoadFailure(
       error: error,
       abi: abi,
       missingWindowsLibraries: missingWindowsLibraries ?? (_) => const [],
       fileExists: (_) => exists,
+      isFlutterTestHost: () => flutterTestHost,
     )?.message;
 
     void expectFailure(
@@ -68,12 +70,7 @@ void main() {
           'dart run llamadart:doctor --check. Loader: ',
         ),
       );
-      expect(
-        message,
-        endsWith(
-          ' Loader: ${'${error.message}'.split('\n').first.trimRight()}',
-        ),
-      );
+      expect(message, endsWith(' Loader: ${'${error.message}'.trimRight()}'));
       expect(
         message,
         code == 'LOADER_FAILED' ? isNot(contains('Fix:')) : contains(' Fix: '),
@@ -202,10 +199,165 @@ void main() {
 
       expect(
         failureMessage(error, Abi.linuxArm64),
-        'llama.cpp runtime is not bundled for linux-arm64; include '
-        '`llama_cpp` in '
-        '`hooks.user_defines.llamadart.llamadart_native_runtimes` and '
-        'rebuild. Loader: ${error.message}',
+        'llama.cpp runtime is not bundled for linux-arm64; set '
+        'hooks.user_defines.llamadart.llamadart_native_runtimes to all, or '
+        'add llama_cpp to its list, and rebuild. A list replaces the default '
+        'llama_cpp and litert_lm. Loader: ${error.message}',
+      );
+    });
+
+    test('keeps every line of the loader text', () {
+      expectFailure(
+        ArgumentError(
+          "${prefix}Failed to load dynamic library '$macosLibrary': "
+          'dlopen($macosLibrary, 0x0001): Symbol not found: _dep\n'
+          '  Referenced from: $macosLibrary (built for macOS 30.0 which is '
+          'newer than running OS)\n'
+          '  Expected in: /usr/lib/libSystem.B.dylib',
+        ),
+        Abi.macosArm64,
+        'macos-arm64',
+        'LOADER_FAILED',
+      );
+      expectFailure(
+        windowsError('Access is denied.', 5),
+        Abi.windowsX64,
+        'windows-x64',
+        'PATH_BLOCKED_OR_PERMISSION_DENIED',
+      );
+    });
+
+    // A Flutter macOS hook build asks for a relative framework path; dyld
+    // gives the reason on the paths it resolved.
+    ArgumentError flutterMacosError(String resolved) {
+      const requested = 'llamadart.framework/llamadart';
+      const frameworks = '/Applications/app.app/Contents/Frameworks';
+      const flutter = '$frameworks/FlutterMacOS.framework/Versions/A';
+      final attempts = [
+        (requested, 'no such file'),
+        ('/System/Volumes/Preboot/Cryptexes/OS$requested', 'no such file'),
+        ('$flutter/./$requested', 'no such file'),
+        ('$flutter/../../../$requested', resolved),
+        ('/usr/lib/swift/$requested', 'no such file, not in dyld cache'),
+        ('$frameworks/$requested', resolved),
+        (requested, 'no such file'),
+      ].map((attempt) => "'${attempt.$1}' (${attempt.$2})").join(', ');
+      const wrapper = "Failed to load dynamic library '$requested': ";
+      return ArgumentError(
+        '$prefix$wrapper${wrapper}dlopen($requested, 0x0001): '
+        'tried: $attempts.',
+      );
+    }
+
+    test('reads the resolved paths of a relative framework', () {
+      for (final (reason, code) in [
+        ('no such file', 'ARTIFACT_MISSING'),
+        ('slice is not valid mach-o file', 'LOADER_FAILED'),
+        ('open() failed with errno=13', 'PATH_BLOCKED_OR_PERMISSION_DENIED'),
+        ('errno=13', 'PATH_BLOCKED_OR_PERMISSION_DENIED'),
+        (
+          'missing code signature in <326EC658-2F2E-3478-A4DC-2DEEA30747EA> '
+              "'/Applications/app.app/Contents/Frameworks/llamadart.framework/"
+              "Versions/A/llamadart'",
+          'MACOS_CODESIGN_OR_QUARANTINE',
+        ),
+        (
+          "mach-o file, but is an incompatible architecture (have 'x86_64', "
+              "need 'arm64e, arm64e.v1, arm64, arm64')",
+          'BINARY_INCOMPATIBLE',
+        ),
+      ]) {
+        expectFailure(
+          flutterMacosError(reason),
+          Abi.macosArm64,
+          'macos-arm64',
+          code,
+        );
+      }
+    });
+
+    test('does not call an in-process symbol lookup a loaded library', () {
+      final error = ArgumentError(
+        "${prefix}Failed to lookup symbol 'llama_backend_init': "
+        'dlsym(RTLD_DEFAULT, llama_backend_init): symbol not found.',
+      );
+
+      final app = failureMessage(error, Abi.macosArm64);
+      expect(
+        app,
+        startsWith(
+          'llama.cpp symbols are not linked into this macOS process. A Flutter '
+          'macOS app that depends on llamadart_llama_cpp_flutter',
+        ),
+      );
+      expect(app, contains('flutter config --enable-swift-package-manager'));
+      final host = failureMessage(error, Abi.macosArm64, flutterTestHost: true);
+      expect(
+        host,
+        startsWith(
+          'llama.cpp symbols are not linked into the flutter test host on '
+          'macOS: ',
+        ),
+      );
+      expect(host, contains('flutter test integration_test -d macos'));
+      for (final message in [app, host]) {
+        expect(message, isNot(contains('The library loaded')));
+        expect(message, endsWith(' Loader: ${error.message}'));
+      }
+    });
+
+    test('lets the loader permission reason win over an unseen file', () {
+      for (final (error, abi, platform) in [
+        (macosError('errno=13'), Abi.macosArm64, 'macos-arm64'),
+        (
+          macosError('open() failed with errno=13'),
+          Abi.macosArm64,
+          'macos-arm64',
+        ),
+        (
+          linuxError(
+            '$linuxLibrary: cannot open shared object file: Permission denied',
+          ),
+          Abi.linuxX64,
+          'linux-x64',
+        ),
+        (
+          ArgumentError(
+            "${prefix}Failed to load dynamic library "
+            r"'C:\app\llamadart.dll': "
+            'Access is denied.\r\n (error code: 5).\n',
+          ),
+          Abi.windowsX64,
+          'windows-x64',
+        ),
+      ]) {
+        expectFailure(
+          error,
+          abi,
+          platform,
+          'PATH_BLOCKED_OR_PERMISSION_DENIED',
+          exists: false,
+        );
+      }
+    });
+
+    test('names memory when glibc gives no reason for a failed mapping', () {
+      const note = 'The process may also be short of memory.';
+      expect(
+        failureMessage(
+          linuxError('$linuxLibrary: failed to map segment from shared object'),
+          Abi.linuxX64,
+        ),
+        contains(note),
+      );
+      expect(
+        failureMessage(
+          linuxError(
+            '$linuxLibrary: cannot open shared object file: Permission denied',
+          ),
+          Abi.linuxX64,
+        ),
+        isNot(contains(note)),
       );
     });
 
@@ -236,7 +388,18 @@ void main() {
           '${directory.path}${Platform.pathSeparator}garbage.bin',
         )..writeAsBytesSync(List.filled(4096, 0x61));
 
+        final locked = Directory('${directory.path}/locked')..createSync();
+        final unreadable = '${locked.path}/library.bin';
+        File(unreadable).writeAsBytesSync(const [0]);
+        if (!Platform.isWindows) {
+          Process.runSync('chmod', ['000', locked.path]);
+          addTearDown(() => Process.runSync('chmod', ['755', locked.path]));
+        }
+
         for (final (library, code) in [
+          // Root can traverse the directory anyway.
+          if (!Platform.isWindows && !File(unreadable).existsSync())
+            (unreadable, 'PATH_BLOCKED_OR_PERMISSION_DENIED'),
           (missing, 'ARTIFACT_MISSING'),
           (
             garbage.path,

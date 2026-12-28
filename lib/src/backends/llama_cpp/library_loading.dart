@@ -961,14 +961,17 @@ void runLlamaBackendInit(
 /// Maps a failure to load the llama.cpp runtime on a desktop [abi] to its
 /// cause and fix, under the same codes as `llamadart:doctor`.
 ///
-/// Returns `null` on mobile and for any error that is not a load or symbol
-/// lookup failure.
+/// The message ends with the whole loader text. Returns `null` on mobile and
+/// for any error that is not a load or symbol lookup failure.
+/// [isFlutterTestHost] marks a host `flutter test` run, which never links a
+/// Swift Package Manager companion.
 LlamaBackendInitializationException? llamaCppLoadFailure({
   required ArgumentError error,
   required Abi abi,
   List<String> Function(List<String> names) missingWindowsLibraries =
       findMissingWindowsLibraries,
   bool Function(String path) fileExists = _libraryFileExists,
+  bool Function() isFlutterTestHost = _isFlutterTestHost,
 }) {
   final visualCppFailure = llamaCppWindowsLoadFailure(
     error: error,
@@ -991,13 +994,33 @@ LlamaBackendInitializationException? llamaCppLoadFailure({
     return null;
   }
   final detail = '${error.message ?? error}';
-  final loader = 'Loader: ${detail.split('\n').first.trimRight()}';
+  final loader = 'Loader: ${detail.trimRight()}';
   if (detail.contains('No asset with id')) {
     return LlamaBackendInitializationException(
-      'llama.cpp runtime is not bundled for $os-$architecture; include '
-      '`llama_cpp` in '
-      '`hooks.user_defines.llamadart.llamadart_native_runtimes` and rebuild. '
-      '$loader',
+      'llama.cpp runtime is not bundled for $os-$architecture; set '
+      'hooks.user_defines.llamadart.llamadart_native_runtimes to all, or add '
+      'llama_cpp to its list, and rebuild. A list replaces the default '
+      'llama_cpp and litert_lm. $loader',
+    );
+  }
+  // An in-process lookup opened no library, so none "loaded".
+  if (os == 'macos' && detail.contains('dlsym(RTLD_DEFAULT')) {
+    const companion = 'llamadart_llama_cpp_flutter';
+    if (isFlutterTestHost()) {
+      return LlamaBackendInitializationException(
+        'llama.cpp symbols are not linked into the flutter test host on macOS: '
+        'host `flutter test` runs do not link Swift Package Manager companions '
+        'such as $companion. Load the model in an integration test on the '
+        'macOS app (`flutter test integration_test -d macos`). $loader',
+      );
+    }
+    return LlamaBackendInitializationException(
+      'llama.cpp symbols are not linked into this macOS process. A Flutter '
+      'macOS app that depends on $companion links them through Swift Package '
+      'Manager: enable it with '
+      '`flutter config --enable-swift-package-manager`, or remove $companion '
+      'to bundle the runtime through the build hook. Otherwise the runtime '
+      'does not match the pinned llamadart-native release. $loader',
     );
   }
 
@@ -1019,22 +1042,28 @@ LlamaBackendInitializationException? llamaCppLoadFailure({
       return null;
     }
     final artifact = wrapper[1]!;
+    final classified = classifyNativeLoaderFailure(
+      detail
+          .substring(wrapper.start)
+          .trimRight()
+          .replaceFirst(RegExp(r'\.+$'), ''),
+      os: os,
+      artifact: artifact,
+      acceptDyldSearch: true,
+    );
     final style = os == 'windows' ? path.windows : path.posix;
-    failure = style.isAbsolute(artifact) && !fileExists(artifact)
+    // A file in an unreadable directory looks absent too.
+    failure =
+        classified.code != 'PATH_BLOCKED_OR_PERMISSION_DENIED' &&
+            style.isAbsolute(artifact) &&
+            !fileExists(artifact)
         ? (
             code: 'ARTIFACT_MISSING',
             osError: null,
             version: null,
             dependency: null,
           )
-        : classifyNativeLoaderFailure(
-            detail
-                .substring(wrapper.start)
-                .trimRight()
-                .replaceFirst(RegExp(r'\.+$'), ''),
-            os: os,
-            artifact: artifact,
-          );
+        : classified;
   }
   final advice = nativeLoadFailureAdvice(
     code: failure.code,
@@ -1046,16 +1075,26 @@ LlamaBackendInitializationException? llamaCppLoadFailure({
     version: failure.version,
     osError: failure.osError,
   )!;
-  // The LOADER_FAILED fix is to read the loader line, which follows anyway.
+  // The LOADER_FAILED fix is to read the loader text, which follows anyway.
   final fix = failure.code == 'LOADER_FAILED' ? '' : ' Fix: ${advice.fix}';
+  // glibc gives no reason when a memory limit stops the mapping.
+  final memory =
+      RegExp(
+        r'failed to map segment from shared object\.*$',
+      ).hasMatch(detail.trimRight())
+      ? ' The process may also be short of memory.'
+      : '';
   return LlamaBackendInitializationException(
     'llama.cpp runtime could not be loaded on $os-$architecture '
-    '(${failure.code}): ${advice.problem}$fix Verify the installed runtimes '
+    '(${failure.code}): ${advice.problem}$fix$memory Verify the installed '
+    'runtimes '
     'with dart run llamadart:doctor --check. $loader',
   );
 }
 
 bool _libraryFileExists(String library) => File(library).existsSync();
+
+bool _isFlutterTestHost() => Platform.environment['FLUTTER_TEST'] == 'true';
 
 /// Maps a failure to load the llama.cpp runtime on Windows to the Visual C++
 /// runtime it lacks.

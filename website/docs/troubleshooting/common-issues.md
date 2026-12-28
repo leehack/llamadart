@@ -85,8 +85,8 @@ resolves binaries: [Native runtime configuration](../platforms/native-build-hook
 
 `LlamaBackendInitializationException`, which the load wraps in
 `LlamaModelException`. macOS, Linux and Windows name their own platform here.
-The message carries the loader's first line and usually one of these codes in
-parentheses, with a fix:
+The message usually gives one of these codes in parentheses and a fix, followed
+by the loader's full message:
 
 | Code | Cause |
 | --- | --- |
@@ -98,11 +98,16 @@ parentheses, with a fix:
 | `MACOS_CODESIGN_OR_QUARANTINE` | macOS refused the library's signature or origin. |
 | `PATH_BLOCKED_OR_PERMISSION_DENIED` | Permissions or policy blocked the file. |
 | `SYMBOL_MISSING` | The library lacks a function, as with a mismatched override. |
-| `LOADER_FAILED` | Unrecognised; read the loader line. |
+| `LOADER_FAILED` | Unrecognised; read the loader message. |
 
 `dart run llamadart:doctor --check` checks the same libraries. A message saying
-the runtime is not bundled means the build has no llama.cpp asset: include
-`llama_cpp` in `llamadart_native_runtimes` and rebuild.
+the runtime is not bundled means the build has no llama.cpp asset: set
+`llamadart_native_runtimes` to `all`, or add `llama_cpp` to its list, and
+rebuild. A list replaces the default `llama_cpp` and `litert_lm`.
+
+A message saying llama.cpp symbols are not linked into the process comes from a
+macOS app or host test that expects them from `llamadart_llama_cpp_flutter`;
+see [Apple setup](../platforms/apple-setup).
 
 On Windows, a message naming Visual C++ runtime DLLs such as `msvcp140.dll` or
 `vcruntime140.dll` has no code. The llama.cpp bundle ships those DLLs next to

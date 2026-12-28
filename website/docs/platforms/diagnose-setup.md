@@ -352,8 +352,8 @@ binary, C/C++ library version, permissions, or macOS signing policy.
 messages, child output and paths, and exposes only fixed loader facts such
 as an OS error number or an allowlisted dependency name. Full app loader
 errors can contain private paths. When llama.cpp fails to load in a desktop app,
-the exception message names the same loader codes and keeps the loader's first
-line. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
+the exception message names the same loader codes and keeps the loader's full
+message. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
 
 The default `doctor` report and `collectLlamaRuntimeSetupReport()` remain
 metadata-only. Broader diagnostics remain in
