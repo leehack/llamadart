@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class TransferCenterTest {
     @get:Rule
@@ -20,12 +21,14 @@ class TransferCenterTest {
     private class FakeScheduler : TransferScheduler {
         var refuse = false
         val scheduled = mutableListOf<Int>()
+        val unmetered = mutableListOf<Boolean>()
         val cancelled = mutableListOf<Int>()
         val pending = mutableSetOf<Int>()
 
         override fun schedule(jobId: Int, id: String, unmetered: Boolean): Boolean {
             if (refuse) return false
             scheduled.add(jobId)
+            this.unmetered.add(unmetered)
             pending.add(jobId)
             return true
         }
@@ -45,11 +48,18 @@ class TransferCenterTest {
     private val events = mutableListOf<Map<String, Any?>>()
     private val finished = mutableListOf<Boolean>()
 
+    private var diskFull = false
+    private var time = 0L
+
     /** A new one stands for a new process: the files stay, the memory does not. */
     private fun center(cleartext: Boolean = true) = TransferCenter(
-        TransferRecords(folder.root),
+        TransferRecords(folder.root) { file, text ->
+            if (diskFull) throw IOException("No space left on device")
+            file.writeText(text)
+        },
         scheduler,
         Downloader({ cleartext }),
+        clock = { time += 1000; time },
         launch = { downloads.add(it) },
     ).also { it.addListener(events::add) }
 
@@ -265,6 +275,221 @@ class TransferCenterTest {
             assertEquals(List(7) { true } + false, finished)
             assertEquals("failed", center.state())
             assertEquals(503, center.statuses().single()["httpStatusCode"])
+        }
+    }
+
+    @Test
+    fun aFullDiskFailsTheTransferWithoutThrowing() {
+        FixtureServer { send(it, 404) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            diskFull = true
+            download()
+            assertEquals("failed", center.state())
+            assertEquals("failed", events.last()["state"])
+            assertEquals(404, center.statuses().single()["httpStatusCode"])
+            assertEquals(listOf(false), finished)
+            center.discard(id)
+            assertTrue(center.statuses().isEmpty())
+        }
+    }
+
+    @Test
+    fun aFullDiskDoesNotEscapeFromACancelOrAStop() {
+        val center = center()
+        center.start("https://models.test/model.gguf")
+        diskFull = true
+        center.cancel(id, report = true)
+        assertEquals("cancelled", center.state())
+        assertEquals("cancelled", events.single()["state"])
+        diskFull = false
+        center.start("https://models.test/model.gguf")
+        val run = center.runJob()!!
+        diskFull = true
+        assertFalse(center.stop(run, byUser = true))
+        assertEquals("cancelled", center.state())
+    }
+
+    @Test
+    fun aStartOnAFullDiskStillRuns() {
+        val center = center()
+        diskFull = true
+        center.start("https://models.test/model.gguf")
+        assertEquals("running", center.state())
+        assertNotNull(center.runJob())
+    }
+
+    @Test
+    fun aFileCompletedOnAFullDiskIsStillCompletedInANewProcess() {
+        FixtureServer { send(it, 200, bytes) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            diskFull = true
+            download()
+            assertEquals("completed", center.state())
+            assertEquals("completed", events.last()["state"])
+            val restarted = center()
+            assertEquals("completed", restarted.state())
+            assertEquals(5000L, restarted.statuses().single()["totalBytes"])
+        }
+    }
+
+    @Test
+    fun aStopAfterARetryableFailureKeepsTheJob() {
+        FixtureServer { send(it, 503) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            val run = center.runJob()!!
+            download()
+            assertEquals(listOf(true), finished)
+            // The job hears of the stop before it hears of the finish.
+            assertTrue(center.stop(run, byUser = false))
+            assertEquals("running", center.state())
+            assertFalse(center.stop(run, byUser = true))
+            assertEquals("cancelled", center.state())
+        }
+    }
+
+    @Test
+    fun aStopOfAFinishedOrReplacedRunDoesNotReschedule() {
+        FixtureServer { send(it, 503) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            val first = center.runJob()!!
+            download()
+            center.runJob()
+            assertFalse(center.stop(first, byUser = false))
+            download()
+            center.cancel(id)
+            assertFalse(center.stop(first, byUser = false))
+        }
+    }
+
+    @Test
+    fun anUnmeteredStartReplacesARunningJobThatAllowsAnyNetwork() {
+        FixtureServer { send(it, 200, bytes) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            center.start(id, server.url(), "model.gguf", null, emptyMap(), true)
+            assertEquals(listOf(false, true), scheduler.unmetered)
+            download()
+            assertTrue(finished.isEmpty())
+            assertEquals(0L, center.statuses().single()["receivedBytes"])
+            assertNotNull(center.runJob())
+        }
+    }
+
+    @Test
+    fun aHiddenAppLeavesARunningJobUntilItCanReplaceIt() {
+        FixtureServer { send(it, 200, bytes) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            scheduler.refuse = true
+            center.start(id, server.url(), "model.gguf", null, emptyMap(), true)
+            scheduler.refuse = false
+            center.start(id, server.url(), "model.gguf", null, emptyMap(), true)
+            assertEquals(listOf(false, true), scheduler.unmetered)
+        }
+    }
+
+    @Test
+    fun userInfoAndAFragmentStayOffDisk() {
+        val center = center()
+        center.start("https://user:s3cret@models.test/model.gguf")
+        assertFalse(onDisk().contains("s3cret"))
+        center.discard(id)
+        center.start("https://models.test/model.gguf#fr4gment")
+        assertFalse(onDisk().contains("fr4gment"))
+        assertNull(center().runJob())
+    }
+
+    @Test
+    fun headersAloneAreCredentials() {
+        center().start("https://models.test/model.gguf", headers = mapOf("x-key" to "h3ad"))
+        assertNull(center().runJob())
+    }
+
+    @Test
+    fun keepsLastModifiedForTheNextAttempt() {
+        FixtureServer {
+            send(it, 200, bytes.copyOf(1000), mapOf("Last-Modified" to "Mon"), length = 5000)
+        }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            diskFull = false
+            download()
+            assertEquals("Mon", center.statuses().single()["lastModified"])
+            assertEquals("Mon", server.requests.last()["if-range"])
+        }
+    }
+
+    @Test
+    fun progressStartsTheAttemptCountAgain() {
+        var progress = false
+        var sent = false
+        FixtureServer {
+            if (progress && !sent) {
+                sent = true
+                send(it, 200, bytes.copyOf(1000), mapOf("ETag" to "\"v1\""), length = 5000)
+            } else {
+                send(it, 503)
+            }
+        }.use { server ->
+            val center = center()
+            center.start(server.url())
+            fun attempt() {
+                center.runJob()
+                download()
+            }
+            repeat(7) { attempt() }
+            progress = true
+            attempt()
+            progress = false
+            repeat(7) { attempt() }
+            assertEquals("running", center.state())
+            attempt()
+            assertEquals("failed", center.state())
+        }
+    }
+
+    @Test
+    fun givesEachTransferItsOwnJob() {
+        val center = center()
+        center.start("https://models.test/model.gguf")
+        center.start("b".repeat(64), "https://models.test/b.gguf", "b.gguf", null, emptyMap(), false)
+        assertEquals(listOf(1, 2), scheduler.scheduled)
+    }
+
+    @Test
+    fun aRefusedStartKeepsTheEarlierRecord() {
+        FixtureServer { send(it, 404) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            center.runJob()
+            download()
+            scheduler.pending.clear()
+            scheduler.refuse = true
+            assertThrows(TransferException::class.java) { center.start(server.url()) }
+            assertEquals("failed", center.state())
+            assertEquals(404, center.statuses().single()["httpStatusCode"])
+        }
+    }
+
+    @Test
+    fun reportsProgressWhileRunning() {
+        FixtureServer { send(it, 200, bytes) }.use { server ->
+            val center = center()
+            center.start(server.url())
+            val received = mutableListOf<Long>()
+            center.run(id, { bytes, _ -> received.add(bytes) }, {})
+            download()
+            assertEquals(5000L, received.last())
+            assertTrue(events.any { it["state"] == "running" && it["receivedBytes"] != 0L })
         }
     }
 }

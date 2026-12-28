@@ -144,6 +144,20 @@ void main() {
     expect(await File(entry.projector!.filePath).length(), bytes.length);
   });
 
+  testWidgets('stores with their own executors both finish', (_) async {
+    server.pace = const Duration(milliseconds: 40);
+    final second = await ModelStore.open(
+      directory: '${root.path}/second',
+      appId: 'e2e',
+      backgroundDownloads: await PlatformBackgroundTransferExecutor.create(),
+    );
+    final entries = await Future.wait([
+      (await open()).ensure(model()),
+      second.ensure(model()),
+    ]).timeout(const Duration(seconds: 60));
+    expect(entries, hasLength(2));
+  });
+
   testWidgets('a cut connection resumes with Range and If-Range', (_) async {
     server.truncate = 1 << 20;
     final entry = await (await open()).ensure(model());

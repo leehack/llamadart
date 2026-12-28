@@ -5,10 +5,12 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.net.URL
 
 class DownloaderTest {
     @get:Rule
@@ -64,7 +66,10 @@ class DownloaderTest {
             FixtureServer {
                 send(
                     it, 206, bytes.copyOfRange(2000, 5000),
-                    mapOf("Content-Range" to "bytes 2000-4999/5000"),
+                    mapOf(
+                        "Content-Range" to "bytes 2000-4999/5000",
+                        "ETag" to validators.etag!!,
+                    ),
                 )
             }.use { server ->
                 assertEquals(DownloadResult.Completed, download(server.url(), validators))
@@ -111,7 +116,7 @@ class DownloaderTest {
     fun takesAnUnsatisfiableRangeOfTheWholeFileAsComplete() {
         part().writeBytes(bytes)
         FixtureServer {
-            send(it, 416, headers = mapOf("Content-Range" to "bytes */5000"))
+            send(it, 416, headers = mapOf("ETag" to "\"v1\"", "Content-Range" to "bytes */5000"))
         }.use { server ->
             assertEquals(
                 DownloadResult.Completed, download(server.url(), Validators("\"v1\"", null)),
@@ -203,6 +208,92 @@ class DownloaderTest {
         FixtureServer { send(it, 200, bytes) }.use { server ->
             assertEquals(DownloadResult.Failed(), download(server.url(), free = 4999))
             assertFalse(part().exists())
+        }
+    }
+
+    @Test
+    fun comparesSchemeHostAndPort() {
+        fun same(first: String, second: String) = sameOrigin(URL(first), URL(second))
+        assertTrue(same("https://models.test/a", "https://MODELS.test:443/b"))
+        assertFalse(same("https://models.test:8080/a", "http://models.test:8080/a"))
+        assertFalse(same("https://models.test/a", "https://cdn.models.test/a"))
+        assertFalse(same("https://models.test/a", "https://models.test:444/a"))
+    }
+
+    @Test(timeout = 20_000)
+    fun givesUpAfterTooManyRedirects() {
+        FixtureServer { send(it, 302, headers = mapOf("Location" to "/again")) }.use { server ->
+            assertEquals(DownloadResult.Failed(302), download(server.url()))
+            assertEquals(11, server.requests.size)
+        }
+    }
+
+    @Test
+    fun refusesAPartialResponseToAFreshRequest() {
+        FixtureServer {
+            send(it, 206, bytes, mapOf("Content-Range" to "bytes 0-4999/5000"))
+        }.use { server ->
+            assertEquals(DownloadResult.Retry(), download(server.url()))
+            assertFalse(part().exists())
+        }
+    }
+
+    @Test
+    fun startsOverWhenAResumedResponseNamesAnotherVersion() {
+        for ((saved, changed) in listOf(
+            Validators("\"v1\"", null) to mapOf("ETag" to "\"v2\""),
+            Validators("\"v1\"", null) to emptyMap(),
+            Validators(null, "Mon") to mapOf("Last-Modified" to "Tue"),
+        )) {
+            for (partial in listOf(true, false)) {
+                part().writeBytes(ByteArray(2000))
+                FixtureServer {
+                    when {
+                        it.range == null -> send(it, 200, bytes)
+                        partial -> send(
+                            it, 206, bytes.copyOfRange(2000, 5000),
+                            changed + ("Content-Range" to "bytes 2000-4999/5000"),
+                        )
+                        else -> send(it, 416, headers = changed + ("Content-Range" to "bytes */2000"))
+                    }
+                }.use { server ->
+                    assertEquals(DownloadResult.Completed, download(server.url(), saved))
+                    assertArrayEquals(bytes, part().readBytes())
+                    assertEquals(2, server.requests.size)
+                    assertNull(server.requests.last()["range"])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun startsOverWhenTheFileShrank() {
+        part().writeBytes(ByteArray(6000))
+        FixtureServer {
+            if (it.range == null) {
+                send(it, 200, bytes)
+            } else {
+                send(it, 416, headers = mapOf("ETag" to "\"v1\"", "Content-Range" to "bytes */5000"))
+            }
+        }.use { server ->
+            assertEquals(
+                DownloadResult.Completed, download(server.url(), Validators("\"v1\"", null)),
+            )
+            assertArrayEquals(bytes, part().readBytes())
+        }
+    }
+
+    @Test
+    fun failsWhenTheDiskFillsDuringTheDownload() {
+        val large = ByteArray(20 shl 20)
+        var checks = 0
+        FixtureServer { send(it, 200, large) }.use { server ->
+            val result = Downloader({ true }, { if (checks++ == 0) Long.MAX_VALUE else 0 }).download(
+                DownloadRequest(server.url(), null, emptyMap()),
+                part(), Validators(null, null), listener, DownloadGate(),
+            )
+            assertEquals(DownloadResult.Failed(), result)
+            assertTrue(part().length() < large.size)
         }
     }
 }

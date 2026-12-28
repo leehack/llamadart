@@ -26,6 +26,9 @@ internal class TransferCenter(
 ) {
     class Run internal constructor(val id: String) {
         internal val gate = DownloadGate()
+
+        /** Set once the run ended with its transfer worth another job. */
+        internal var retries = false
     }
 
     /** Held in memory only, so they are lost with the process. */
@@ -74,6 +77,7 @@ internal class TransferCenter(
         val secretUrl = parsed.userInfo != null || parsed.ref != null ||
             (parsed.query != null && parsed.query != "download=true")
         val record = previous?.copy() ?: TransferRecord(id, nextJobId(), fileName)
+        val running = runs[id]
         record.url = if (secretUrl) null else url
         record.needsCredentials = secretUrl || bearerToken != null || headers.isNotEmpty()
         record.unmetered = unmetered
@@ -84,11 +88,17 @@ internal class TransferCenter(
         requests[id] = DownloadRequest(url, bearerToken, headers)
 
         val stalled = waiting.remove(id)
-        // Scheduling a job id again would stop the download it is running. A job
-        // that is only waiting is replaced, which skips its backoff.
-        if (runs.containsKey(id)) return
+        // Scheduling a job id again stops the download it is running, which only
+        // a change of network is worth. A waiting job is replaced, which also
+        // skips its backoff.
+        if (running != null && previous?.unmetered == unmetered) return
         if (!scheduler.schedule(record.jobId, id, unmetered)) {
-            // Android refuses a hidden app, but the waiting job still runs.
+            // Android refuses a hidden app, but the job it has still runs.
+            if (running != null) {
+                record.unmetered = !unmetered
+                records.save(record)
+                return
+            }
             if (!stalled && scheduler.isScheduled(record.jobId)) return
             requests.remove(id)
             if (stalled) waiting.add(id)
@@ -98,6 +108,7 @@ internal class TransferCenter(
                 "Android starts a background transfer only while the app is visible.",
             )
         }
+        runs.remove(id)?.gate?.stop()
     }
 
     @Synchronized
@@ -200,7 +211,12 @@ internal class TransferCenter(
     @Synchronized
     fun stop(run: Run, byUser: Boolean): Boolean {
         run.gate.stop()
-        if (runs[run.id] !== run) return false
+        // A run can end before its job hears of it, and the stop then replaces
+        // what [finished] asked of the job.
+        val current = runs[run.id] === run
+        val retriesAlone = run.retries && !runs.containsKey(run.id) &&
+            records.load(run.id)?.state == TransferRecord.RUNNING
+        if (!current && !retriesAlone) return false
         runs.remove(run.id)
         if (byUser) cancel(run.id, report = true)
         return !byUser
@@ -237,6 +253,7 @@ internal class TransferCenter(
                 }
                 DownloadResult.Stopped -> return@update
             }
+            run.retries = reschedule == true
             records.save(record)
             if (record.state != TransferRecord.RUNNING) {
                 requests.remove(run.id)

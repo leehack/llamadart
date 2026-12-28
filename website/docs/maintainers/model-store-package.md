@@ -121,6 +121,7 @@ downloads, check in turn:
 | `cmd jobscheduler timeout -n com.leehack.llamadart_model_store <package>` | It resumes with `Range` after the backoff. |
 | `am force-stop <package>`, or Stop in the system's active apps list, then relaunch | It resumes with `Range`. |
 | Cancel on the notification | `ensure` fails as cancelled and no job or file is left. |
+| Fill `/data` with `fallocate` during the download | `ensure` fails and the app keeps running. |
 
 Force-stop the app before uninstalling it: an Android 14 emulator restarted its
 system server when a job posted a notification during the uninstall.

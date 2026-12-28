@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
  * Android unit tests compile without the JDK's HTTP server.
  */
 internal class FixtureServer(private val handle: (Exchange) -> Unit) : Closeable {
-    class Exchange(val path: String, val socket: Socket)
+    class Exchange(val path: String, val socket: Socket, val range: String?)
 
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
     val requests = mutableListOf<Map<String, String>>()
@@ -39,7 +39,7 @@ internal class FixtureServer(private val handle: (Exchange) -> Unit) : Closeable
                 it.substringBefore(':').lowercase() to it.substringAfter(':').trim()
             }
         synchronized(requests) { requests.add(headers) }
-        handle(Exchange(path, socket))
+        handle(Exchange(path, socket, headers["range"]))
     }
 
     fun url(path: String = "/model.gguf") = "http://127.0.0.1:${server.localPort}$path"

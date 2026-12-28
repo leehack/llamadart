@@ -31,14 +31,34 @@ internal data class TransferRecord(
     }
 }
 
-internal class TransferRecords(private val directory: File) {
+internal class TransferRecords(
+    private val directory: File,
+    private val write: (File, String) -> Unit = { file, text -> file.writeText(text) },
+) {
+    /**
+     * Records that could not be written, such as on a full disk. Each stands
+     * for its file until one can be written or the process ends, so that no
+     * write failure reaches a caller.
+     */
+    private val unsaved = HashMap<String, TransferRecord>()
+
     fun part(id: String) = File(directory, "$id.part")
 
     fun staged(id: String) = File(directory, "$id.file")
 
     private fun record(id: String) = File(directory, "$id.json")
 
-    fun load(id: String): TransferRecord? = try {
+    fun load(id: String): TransferRecord? {
+        val record = unsaved[id]?.copy() ?: read(id) ?: return null
+        // A staged file stands for a completion that was not written.
+        if (record.state == TransferRecord.RUNNING && staged(id).isFile) {
+            record.state = TransferRecord.COMPLETED
+            record.totalBytes = staged(id).length()
+        }
+        return record
+    }
+
+    private fun read(id: String): TransferRecord? = try {
         val json = JSONObject(record(id).readText())
         TransferRecord(
             id = id,
@@ -61,9 +81,12 @@ internal class TransferRecords(private val directory: File) {
         null
     }
 
-    fun all(): List<TransferRecord> = (directory.listFiles() ?: emptyArray())
-        .filter { it.name.endsWith(".json") }
-        .mapNotNull { load(it.name.removeSuffix(".json")) }
+    fun all(): List<TransferRecord> {
+        val written = (directory.listFiles() ?: emptyArray())
+            .filter { it.name.endsWith(".json") }
+            .map { it.name.removeSuffix(".json") }
+        return (written + unsaved.keys).distinct().mapNotNull(::load)
+    }
 
     fun save(record: TransferRecord) {
         val json = JSONObject()
@@ -79,15 +102,24 @@ internal class TransferRecords(private val directory: File) {
             .put("etag", record.etag)
             .put("lastModified", record.lastModified)
             .put("httpStatusCode", record.httpStatusCode)
-        directory.mkdirs()
         val temporary = File(directory, "${record.id}.tmp")
-        temporary.writeText(json.toString())
-        if (!temporary.renameTo(record(record.id))) {
-            throw IOException("Cannot write a transfer record.")
+        val written = try {
+            directory.mkdirs()
+            write(temporary, json.toString())
+            temporary.renameTo(record(record.id))
+        } catch (error: IOException) {
+            false
+        }
+        if (written) {
+            unsaved.remove(record.id)
+        } else {
+            temporary.delete()
+            unsaved[record.id] = record.copy()
         }
     }
 
     fun delete(id: String) {
+        unsaved.remove(id)
         part(id).delete()
         staged(id).delete()
         record(id).delete()

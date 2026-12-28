@@ -197,7 +197,9 @@ With a supported executor:
 - A running transfer shows a notification with a cancel action. Request
   `POST_NOTIFICATIONS` for it to appear in the notification drawer.
 - A job needs a network (unmetered with `requiresUnmeteredNetwork`) and storage
-  that is not low, and resumes with `Range` and `If-Range` after a stop.
+  that is not low, and resumes with `Range` and `If-Range` after a stop. It
+  starts over when the response is for another version of the file. A running
+  job is replaced when a later `start` asks for a different network.
 - A connection cut after new bytes resumes at once. Android delays other
   retries with a growing backoff; `ensure` after an app restart skips it.
 - `http` URLs, redirects included, need the app's network security

@@ -67,8 +67,8 @@ internal class Downloader(
         val validator =
             validators.etag?.takeUnless { it.startsWith("W/") } ?: validators.lastModified
         // Without a validator, kept bytes could be from another file.
-        if (validator == null) part.delete()
-        val existing = part.length()
+        if (validator == null) gate.write { part.delete() }
+        var existing = part.length()
         return try {
             val origin = URL(request.url)
             var url = origin
@@ -89,9 +89,15 @@ internal class Downloader(
                     }
                     val status = connection.responseCode
                     if (status !in REDIRECTS) {
-                        return receive(
+                        val result = receive(
                             connection, status, part, existing, validators, listener, gate,
                         )
+                        if (result != null) return result
+                        // The kept bytes are gone: ask again for the whole file.
+                        existing = 0
+                        url = origin
+                        redirects = 0
+                        continue
                     }
                     val location = connection.getHeaderField("Location")
                     if (location == null || ++redirects > MAX_REDIRECTS) {
@@ -106,7 +112,11 @@ internal class Downloader(
             DownloadResult.Failed()
         } catch (error: IOException) {
             // Not reported: the message can hold the URL.
-            if (gate.stopped) DownloadResult.Stopped else DownloadResult.Retry()
+            when {
+                gate.stopped -> DownloadResult.Stopped
+                freeBytes(part.parentFile!!) < BUFFER_BYTES -> DownloadResult.Failed()
+                else -> DownloadResult.Retry()
+            }
         }
     }
 
@@ -125,6 +135,7 @@ internal class Downloader(
         connection.setRequestProperty("Authorization", authorization)
     }
 
+    /** Returns null after dropping kept bytes the response does not continue. */
     private fun receive(
         connection: HttpURLConnection,
         status: Int,
@@ -133,18 +144,25 @@ internal class Downloader(
         validators: Validators,
         listener: DownloadListener,
         gate: DownloadGate,
-    ): DownloadResult {
+    ): DownloadResult? {
         var existing = requested
         val total: Long?
         var current = validators
+        fun drop(): DownloadResult? = when {
+            !gate.write { part.delete() } -> DownloadResult.Stopped
+            existing > 0 -> null
+            // Nothing was asked to continue, so asking again would not help.
+            else -> DownloadResult.Retry()
+        }
         when {
             status == HttpURLConnection.HTTP_PARTIAL -> {
                 val range = CONTENT_RANGE.matchEntire(
                     connection.getHeaderField("Content-Range") ?: "",
                 )
-                if (existing == 0L || range?.groupValues?.get(1)?.toLong() != existing) {
-                    part.delete()
-                    return DownloadResult.Retry()
+                if (existing == 0L || range?.groupValues?.get(1)?.toLong() != existing ||
+                    !continues(validators, connection)
+                ) {
+                    return drop()
                 }
                 total = range.groupValues[2].toLong()
             }
@@ -160,20 +178,21 @@ internal class Downloader(
             }
             status == 416 -> {
                 val size = connection.getHeaderField("Content-Range")?.removePrefix("bytes */")
-                if (existing > 0 && size?.toLongOrNull() == existing) {
-                    return DownloadResult.Completed
-                }
-                part.delete()
-                return DownloadResult.Retry()
+                val whole = existing > 0 && size?.toLongOrNull() == existing &&
+                    continues(validators, connection)
+                return if (whole) DownloadResult.Completed else drop()
             }
             status == 408 || status == 429 || status >= 500 -> return DownloadResult.Retry(status)
             else -> return DownloadResult.Failed(status)
         }
         listener.onResponse(total, current)
-        if (total != null && freeBytes(part.parentFile!!) < total - existing) {
-            return DownloadResult.Failed()
-        }
+        val directory = part.parentFile!!
+        // Without a length, keep room for the next stretch of the file.
+        fun fits(received: Long) =
+            freeBytes(directory) >= (total?.minus(received) ?: SPACE_CHECK_BYTES)
+        if (total != null && !fits(existing)) return DownloadResult.Failed()
         var received = existing
+        var checked = existing
         connection.inputStream.use { input ->
             FileOutputStream(part, existing > 0).use { output ->
                 val buffer = ByteArray(BUFFER_BYTES)
@@ -185,6 +204,11 @@ internal class Downloader(
                     }
                     received += count
                     listener.onProgress(received)
+                    // Other writers can take the space that was there at the start.
+                    if (received - checked >= SPACE_CHECK_BYTES) {
+                        checked = received
+                        if (!fits(received)) return DownloadResult.Failed()
+                    }
                 }
                 output.fd.sync()
             }
@@ -193,18 +217,27 @@ internal class Downloader(
         return DownloadResult.Completed
     }
 
-    private fun sameOrigin(first: URL, second: URL): Boolean =
-        first.protocol == second.protocol &&
-            first.host.equals(second.host, ignoreCase = true) &&
-            port(first) == port(second)
-
-    private fun port(url: URL) = if (url.port == -1) url.defaultPort else url.port
+    /** Whether a partial response belongs to the version the kept bytes are from. */
+    private fun continues(saved: Validators, connection: HttpURLConnection) = when {
+        saved.etag != null -> connection.getHeaderField("ETag") == saved.etag
+        saved.lastModified != null ->
+            connection.getHeaderField("Last-Modified") == saved.lastModified
+        else -> true
+    }
 
     private companion object {
         const val TIMEOUT_MILLIS = 60_000
         const val MAX_REDIRECTS = 10
         const val BUFFER_BYTES = 256 * 1024
+        const val SPACE_CHECK_BYTES = 8L shl 20
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
         val CONTENT_RANGE = Regex("""bytes (\d+)-\d+/(\d+)""")
     }
 }
+
+internal fun sameOrigin(first: URL, second: URL): Boolean =
+    first.protocol == second.protocol &&
+        first.host.equals(second.host, ignoreCase = true) &&
+        port(first) == port(second)
+
+private fun port(url: URL) = if (url.port == -1) url.defaultPort else url.port

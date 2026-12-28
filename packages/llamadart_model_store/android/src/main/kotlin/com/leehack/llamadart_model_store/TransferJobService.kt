@@ -28,6 +28,7 @@ class TransferJobService : JobService() {
         // Android requires the notification soon after the job starts.
         notify(params, id, fileName, 0, null)
         var estimated = false
+        var started: TransferCenter.Run? = null
         val run = center.run(
             id,
             progress = { received, total ->
@@ -43,10 +44,15 @@ class TransferJobService : JobService() {
             },
             finished = { reschedule ->
                 main.post {
-                    if (runs.remove(params.jobId) != null) jobFinished(params, reschedule)
+                    // A stop or a new start of the job can have got here first.
+                    if (runs[params.jobId] === started) {
+                        runs.remove(params.jobId)
+                        jobFinished(params, reschedule)
+                    }
                 }
             },
         ) ?: return false
+        started = run
         runs[params.jobId] = run
         return true
     }
