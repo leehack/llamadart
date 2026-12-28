@@ -80,6 +80,24 @@ void main() {
     expect(prompts, 1);
   });
 
+  test('warmUp rethrows the original zero-token Web failure', () async {
+    _installLiteRtPreload(() => prompts++, droppedTurn: true);
+
+    await expectLater(
+      prepared.warmUp<Object?>(ai),
+      throwsA(
+        isA<llama.LlamaInferenceException>()
+            .having(
+              (error) => error.message,
+              'message',
+              contains('without processing any tokens'),
+            )
+            .having((error) => error is GenkitException, 'wrapped', false),
+      ),
+    );
+    expect(prompts, 1);
+  });
+
   test('explicit false refuses legacy LiteRT-LM Web chat', () async {
     await expectLater(
       prepared.warmUp<Object?>(
