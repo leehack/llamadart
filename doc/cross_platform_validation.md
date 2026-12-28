@@ -2942,8 +2942,9 @@ It targets the chunk-boundary decode cancellation of native `v0.4.1-1`
 lifecycle bounds keeps their reloads out of the lifecycle baselines and peak,
 and puts the lifecycle's own reload overhead in their baseline. Like the peak
 ratio, it records `SKIP` on Linux CUDA, where the interrupt checks then have
-no memory bound. A run executes 28 checks for `stt`, 25 for `tts` and 21 for
-`litert-asr`, and eight more when the second leak window runs.
+no memory bound. With the capability check, a run executes 29 checks for
+`stt`, 26 for `tts` and 22 for `litert-asr`, and eight more when the second
+leak window runs.
 TTS rejects silent, nonfinite or truncated output; playability is not a
 listening-quality assertion. Its first playable audio is
 the final buffer, never a progress callback. The voice report preserves the
@@ -3010,6 +3011,56 @@ memory check. Offline reassessment rechecks the saved evidence. A DDP run
 with passing assertions, successful collection and verified cleanup records
 `speech_functional_passed: true`. Speech results always record
 `qualified: false`.
+
+### Mobile speech validation on DDP (2026-12-28)
+
+The six fixture sessions for [#2877](https://github.com/leehack/llamadart/issues/2877)
+ran from clean source `b02c76aed18410b9edb617b4461d1a0e349af421`, with
+llamadart-native `v1.2.0-3` and LiteRT-LM `0.21.0-4`. Each session staged both
+files from the pack lock. The locked models were Moonshine Tiny int8 with its
+JSON tokenizer, Qwen3-ASR 0.6B Q8_0 with its projector, and Qwen3-TTS 1.7B
+Q4_K_M with its Q8_0 projector. The devices were a Pixel 9 Pro with Android 15
+(`caiman-35`) and an iPhone 16 Pro from the iOS 18.3 catalog entry
+(`iphone16pro-18-3`), whose TTS log shows iOS 18.3.2. The Android bundles were
+debug builds and the iOS bundles release builds, so the timings do not compare
+the two platforms.
+
+| Physical device | Pack | Backend | Functional result | Generation (s / real-time factor) | DDP session |
+| --- | --- | --- | --- | ---: | --- |
+| Pixel 9 Pro | `litert-asr` | CPU | PASS, 22/22 | 0.607 / 0.055 | `session-b7c82ca3-35a1-4cd2-8260-8c0949e2794d` |
+| iPhone 16 Pro | `litert-asr` | CPU | PASS, 22/22 | 0.630 / 0.057 | `session-866e1927-13d6-4ac8-b24e-d14b6ead7c34` |
+| Pixel 9 Pro | `stt` | CPU | PASS, 29/29 | 3.973 / 0.361 | `session-c0985adc-99ec-4754-910a-de55288bacf2` |
+| iPhone 16 Pro | `stt` | Metal | PASS, 29/29 | 2.007 / 0.182 | `session-6d486daa-03f0-4cc5-812e-48e9c60b4910` |
+| Pixel 9 Pro | `tts` | CPU | FAIL, 25/26 | 17.999 / 7.500 | `session-a8aa46e8-1a83-4bd8-adbe-c2c7e7e27c69` |
+| iPhone 16 Pro | `tts` | Metal | PASS, 26/26 | 6.542 / 2.478 | `session-fe17c33f-87b2-4c2c-b1d6-3973708eb542` |
+
+All four ASR rows returned zero word error rate on the locked JFK clip.
+The GGUF CPU reports recorded zero resolved GPU layers. The two Metal
+reports recorded 99. Generation time and real-time factor are from the
+initial generation check.
+
+| Physical device | Pack | Worst in-flight / immediate cancellation (ms) | Peak footprint (MiB / growth ratio) | Leak slope (MiB/cycle) |
+| --- | --- | ---: | ---: | ---: |
+| Pixel 9 Pro | `litert-asr` | 17.788 / 19.230 | 250.7 / 1.020 | 0.24 |
+| iPhone 16 Pro | `litert-asr` | 2.391 / 2.187 | 165.5 / 1.058 | -0.06 |
+| Pixel 9 Pro | `stt` | 4.692 / 37.334 | 1705.2 / 1.021 | -1.39 |
+| iPhone 16 Pro | `stt` | 0.137 / 0.667 | 885.3 / 1.011 | 0.25 |
+| Pixel 9 Pro | `tts` | **2266.769** / 7.739 | 3004.5 / 1.014 | 1.92 |
+| iPhone 16 Pro | `tts` | 154.508 / 0.618 | 1202.2 / 1.075 | -0.15 |
+
+The cancellation bounds were 500 ms each. Android CPU TTS exceeded the
+in-flight bound in five of nine samples after the last reference progress
+event. That failure remains open in
+[llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379).
+Its immediate cancellation and memory checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
+sampled anonymous and shared RSS plus swap without `malloc_trim`. iOS
+reported `phys_footprint` including freed blocks retained by libmalloc.
+
+The six runs produced complete progress streams and final reports. Offline
+reassessment reproduced each functional verdict, and cleanup verified all
+six run-owned buckets were removed. Every report records `qualified: false`.
+The fixture evidence covers the specific devices and locked models above.
+Perceptual TTS, microphone and speaker checks remain outside these runs.
 
 ### Speech to text: validated behavior
 
