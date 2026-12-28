@@ -1216,7 +1216,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Check macOS Metal exit teardown and Linux cooperative worker '
-          'shutdown before C exit, including three parallel generations.',
+          'shutdown before C exit, including three parallel generations, '
+          'plus raw Linux hardware GPU exit on supporting runtimes.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -5319,6 +5320,7 @@ Future<LocalE2eResult> runLocalE2e(
       'v1.2.0-1',
       'v1.2.0-2',
       'v1.2.0-3',
+      'v1.2.0-5',
     ];
     if (sha.length != 40 ||
         !RegExp(r'^[0-9a-f]{40}$').hasMatch(sha) ||

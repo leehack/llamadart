@@ -201,9 +201,21 @@ join other native workers, then shut down its Dart isolates or Flutter engine
 and await native finalizers. llama.cpp and image-worker disposal await actual
 worker exit, including concurrent disposal calls. An isolate kill request
 cannot interrupt synchronous native work. Direct C exit with live Dart
-isolates is outside the Linux shutdown contract; it can abort the VM even
-without a loaded model. Linux GPU and BLAS drivers require their own workers
-to be stopped too.
+isolates can abort the VM even without a loaded model. Stop Linux GPU and
+BLAS driver workers before exit too.
+
+For Linux llama.cpp GPU work, llamadart-native `v1.2.0-4` or later waits up
+to 5.25 seconds by default for guarded work before driver teardown. The
+published `v1.2.0-5` bundle passed the raw Vulkan exit checks on an NVIDIA L4
+with driver 580 ([numbers](https://github.com/leehack/llamadart/pull/3456)).
+CUDA development builds exited cleanly before and after the fix. CUDA, AMD,
+Intel, arm64 GPUs and musl were outside the published bundle check. Driver
+discovery, unguarded calls and work past the deadline can still crash. The fix
+covers the NVIDIA driver crash only: the Dart VM can still abort on a raw C
+`exit()` with a running isolate
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
+Dispose engines and await worker shutdown before C `exit()`.
+[Native exit fix](https://github.com/leehack/llamadart-native/pull/377).
 
 For Linux Vulkan image work, stable-diffusion-native v0.5.0-5 or later requests
 cancellation and waits up to 15 seconds by default for guarded GPU calls
@@ -761,9 +773,9 @@ if (!saved.matches(await engine.stateIdentity())) {
 }
 ```
 
-Native `v1.2.0-2` and `v1.2.0-3` each change the runtime build identity.
-After either upgrade, identities saved with the preceding build fail
-`matches()`. Evaluate the prompt again and save a new state file.
+Native `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5` each change the runtime build
+identity. After any of these upgrades, identities saved with the preceding
+build fail `matches()`. Evaluate the prompt again and save a new state file.
 
 The earlier `v1.2.0-1` fix changed the V layout when `FlashAttention.auto`
 resolves to disabled. Loading a `v1.2.0` auto-fallback state file directly

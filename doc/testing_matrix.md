@@ -1121,12 +1121,19 @@ On Linux, this local-only row requires `host-shutdown-loaded`,
 generations decoding in one batch) and `host-shutdown-loading` to pass. A model-owning
 isolate disposes its engine; the control isolate waits for its actual VM exit
 notification before calling C `exit`. A shutdown requested during load waits
-for the pending load before disposal. `--backend cpu` is the default; use
-`--backend vulkan` or `--backend cuda` with the corresponding runtime build.
+for the pending load before disposal. Select `--backend cpu` for the CPU lane,
+or `--backend vulkan` or `--backend cuda` with the corresponding runtime build.
 Every run must report its requested backend and `EXIT_PROBE_HOST_SHUTDOWN_COMPLETE`.
-Raw C exit with live isolates remains a separately invocable diagnostic and
-is excluded from Linux qualification. These subprocess checks do not prove
-Flutter engine shutdown ordering.
+
+Linux Vulkan and CUDA hardware builds with llamadart-native `v1.2.0-4` or
+later also require a clean `quit-linux-gpu-generating` raw C exit. The probe
+resolves a v1.2.0-4 export from the loaded library, selects a hardware GPU,
+requires offloaded layers and calls C `exit` during streaming generation.
+A run without a hardware GPU skips that case. The suite uses the repository
+pin by default. Set `EXIT_TEARDOWN_NATIVE_TAG` to the actual release tag
+when running against an override. With older releases, use `quit-generating`
+directly as a diagnostic. The subprocess checks exercise native exit behavior
+outside a Flutter engine.
 
 On macOS, `EXIT_TEARDOWN_TTS_MODEL`, `EXIT_TEARDOWN_TTS_MMPROJ` and
 `EXIT_TEARDOWN_TTS_ADAPTER` (`qwen3-tts`, `lfm3-audio`, `soprano`,
@@ -2046,7 +2053,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2` and `v1.2.0-3`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

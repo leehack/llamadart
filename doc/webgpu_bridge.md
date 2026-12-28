@@ -111,9 +111,9 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
-(`v1.2.0-3`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
+(`v1.2.0-5`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
 even though the bridge asset tag `v0.1.116` differs from the native runtime tag
-`v1.2.0-3`. Provenance for this immutable consumer artifact: release `494930936`,
+`v1.2.0-5`. Provenance for this immutable consumer artifact: release `494930936`,
 tag commit `46a0a10baa979f6514eaecc61f4b97c393fd90b3`, bridge source
 `72d7b1c5724dd5784ff272ef5f9664405a0ae6aa`, and manifest SHA-256
 `e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.

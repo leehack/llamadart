@@ -6624,6 +6624,17 @@ external bool llama_dart_ggml_backend_tensor_set(
   int size,
 );
 
+@ffi.Native<ffi.Int32 Function()>()
+external int llama_dart_gpu_device_count();
+
+@ffi.Native<
+  ffi.Int32 Function(ffi.Int32, ffi.Pointer<llama_dart_gpu_device_info>)
+>()
+external int llama_dart_gpu_device_get_info(
+  int index,
+  ffi.Pointer<llama_dart_gpu_device_info> out,
+);
+
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_image_token_budget_api_version();
 
@@ -12682,6 +12693,64 @@ enum llama_dart_fit_status {
     1 => LLAMA_DART_FIT_STATUS_FAILURE,
     2 => LLAMA_DART_FIT_STATUS_ERROR,
     _ => throw ArgumentError('Unknown value for llama_dart_fit_status: $value'),
+  };
+}
+
+final class llama_dart_gpu_device_info extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int type;
+
+  @ffi.Uint64()
+  external int free_bytes;
+
+  @ffi.Uint64()
+  external int total_bytes;
+
+  @ffi.Array.multi([64])
+  external ffi.Array<ffi.Char> name;
+
+  @ffi.Array.multi([256])
+  external ffi.Array<ffi.Char> description;
+}
+
+enum llama_dart_gpu_device_type {
+  LLAMA_DART_GPU_DEVICE_DISCRETE(1),
+  LLAMA_DART_GPU_DEVICE_INTEGRATED(2);
+
+  final int value;
+  const llama_dart_gpu_device_type(this.value);
+
+  static llama_dart_gpu_device_type fromValue(int value) => switch (value) {
+    1 => LLAMA_DART_GPU_DEVICE_DISCRETE,
+    2 => LLAMA_DART_GPU_DEVICE_INTEGRATED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_gpu_device_type: $value',
+    ),
+  };
+}
+
+enum llama_dart_gpu_status {
+  LLAMA_DART_GPU_OK(0),
+  LLAMA_DART_GPU_NO_BACKEND(-1),
+  LLAMA_DART_GPU_NO_DEVICE(-2),
+  LLAMA_DART_GPU_INVALID_ARGUMENT(-3),
+  LLAMA_DART_GPU_EXITING(-4),
+  LLAMA_DART_GPU_EXCEPTION(-5);
+
+  final int value;
+  const llama_dart_gpu_status(this.value);
+
+  static llama_dart_gpu_status fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_GPU_OK,
+    -1 => LLAMA_DART_GPU_NO_BACKEND,
+    -2 => LLAMA_DART_GPU_NO_DEVICE,
+    -3 => LLAMA_DART_GPU_INVALID_ARGUMENT,
+    -4 => LLAMA_DART_GPU_EXITING,
+    -5 => LLAMA_DART_GPU_EXCEPTION,
+    _ => throw ArgumentError('Unknown value for llama_dart_gpu_status: $value'),
   };
 }
 

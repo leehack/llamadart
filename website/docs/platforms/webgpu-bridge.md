@@ -635,7 +635,7 @@ This llamadart version pins bridge assets `v0.1.116`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.116` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-3`.
+- The pinned `v0.1.116` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-5`.
 - Large requests use the Wasm heap. Inputs the runtime cannot marshal throw
   `LlamaInferenceException` while the model stays loaded. If a mismatched
   worker lacks a required method, update the module, worker and core together.
