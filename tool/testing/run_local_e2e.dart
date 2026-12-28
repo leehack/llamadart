@@ -2183,8 +2183,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'image-upscaling',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Qualify ESRGAN and PixelShuffle MoSR upscaling against sd-cli. '
-          'MoSR qualification uses macOS arm64 CPU and Metal.',
+          'Qualify ESRGAN and PixelShuffle MoSR upscaling against sd-cli '
+          'on macOS arm64 CPU/Metal and Linux or Windows x64 CPU/Vulkan.',
       requiresDevice: false,
       stepsBuilder: (context) => [
         LocalE2eCommandStep(
@@ -2302,8 +2302,9 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
           'Qualify LoRA adapters with an SD 1.x full-VAE checkpoint on macOS '
-          'arm64 CPU/Metal or Linux x64 CPU/Vulkan: effect, scale, reset, '
-          'cancellation, reload, optional sd-cli parity and active Vulkan exit. '
+          'arm64 CPU/Metal and Linux or Windows x64 CPU/Vulkan: effect, scale, '
+          'reset, cancellation, reload, optional sd-cli parity and active exit '
+          'on Linux Vulkan and Windows. '
           'Set LLAMADART_SD15_LORA, LLAMADART_LORA_DEVICE (cpu, gpu, auto) '
           'and optionally LLAMADART_LORA_CLI.',
       requiresDevice: false,

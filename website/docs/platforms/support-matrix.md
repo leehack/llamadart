@@ -83,8 +83,9 @@ was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
 on macOS CPU, and SDXL Base with one six-type Union and an explicit control
 type on macOS arm64 Metal or CPU.
 [LoRA adapters](../guides/image-generation-advanced#lora-adapters) support
-SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux x64 CPU or
-Vulkan with the pinned stable-diffusion-native runtime.
+SD 1.x full-VAE checkpoints on macOS arm64 CPU or Metal and Linux and Windows
+x64 CPU or Vulkan with the pinned stable-diffusion-native runtime. Windows
+Vulkan qualification used NVIDIA L4. AMD and Intel GPUs are untested there.
 Per-platform requirements, validated models, memory figures and the bounded
 recipes for tiling, editing, hires fix, reference editing, seamless textures,
 module placement, the conditioning cache, FP8 weights and local checkpoint sets are in
@@ -288,13 +289,13 @@ and Pixel 8 Pro (`BP1A.250505.005.B1`) on Android 15. Those builds lacked
 Inkling 1 and 2 have llama.cpp v1.1.1 template fixtures. See the
 [model families guide](../getting-started/model-families).
 
-[Image upscaling (Preview)](../guides/image-upscaling) supports ESRGAN on
-macOS arm64 CPU and Metal (128-pixel maximum tile) and on Windows x64
-(80) and Linux x64 (96) CPU and Vulkan. ESRGAN requires stable-diffusion-native
-v0.5.0-2 or later with the five upscaler exports. PixelShuffle MoSR is available
-on macOS arm64 CPU and Metal (128-pixel maximum tile) with stable-diffusion-native
-v0.5.0-5 or later. Web, mobile, Linux arm64, macOS x64 and other accelerators
-are unavailable.
+[Image upscaling (Preview)](../guides/image-upscaling) supports ESRGAN and
+PixelShuffle MoSR on macOS arm64 CPU and Metal (128-pixel maximum tile) and on
+Windows x64 (80) and Linux x64 (96) CPU and Vulkan. ESRGAN requires the five
+upscaler exports in stable-diffusion-native v0.5.0-2 or later. PixelShuffle
+MoSR requires v0.5.0-5 or later. Vulkan qualification used NVIDIA L4. AMD and
+Intel GPUs are untested for MoSR. Web, mobile, Linux arm64, macOS x64 and other
+accelerators are unavailable.
 
 ## Features by runtime
 

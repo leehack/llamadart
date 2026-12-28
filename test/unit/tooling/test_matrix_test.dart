@@ -1147,7 +1147,7 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-controlnet'));
     expect(row.command, contains('LLAMADART_SD15_CONTROLNET='));
   });
-  test('LoRA matrix records bounded desktop and Vulkan exit qualification', () {
+  test('LoRA matrix records desktop backend and active-exit qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-lora');
     expect(row.tier, 'targeted');
     expect(row.mode, 'local-only');
@@ -1155,8 +1155,8 @@ with TemporaryDirectory() as directory:
       row.covers,
       allOf(
         contains('macOS arm64 CPU/Metal'),
-        contains('Linux x64 CPU/Vulkan'),
-        contains('active Vulkan exit'),
+        contains('Linux or Windows x64 CPU/Vulkan'),
+        contains('active exit on Linux Vulkan and Windows'),
       ),
     );
     final scenario = buildLocalE2eScenarios().singleWhere(

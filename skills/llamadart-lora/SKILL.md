@@ -216,7 +216,7 @@ Future<void> steer(LlamaEngine engine) async {
   [ImageLoraAdapter(ModelSource..., id: 'lcm')])` and check
   `(await engine.capabilities).supportsLoras`. Only an SD 1.x checkpoint with
   its embedded full VAE and no other component loads them, on macOS arm64
-  (CPU or Metal) or Linux x64 (CPU or Vulkan) with the pinned runtime. Auto uses
+  (CPU or Metal) or Linux and Windows x64 (CPU or Vulkan) with the pinned runtime. Auto uses
   the runtime's default device. Use at most eight plain LoRAs, including
   plain convolutional LoCon. LoHa, LoKr, DoRA, Tucker LoCon (`lora_mid`),
   full-difference adapters, and unsupported recipes throw

@@ -1726,11 +1726,17 @@ void main() {
       ('linux', 'vulkan1\tNVIDIA\n$cpu', ComputeDevice.gpu, 'vulkan1'),
       ('linux', vulkan + cpu, ComputeDevice.cpu, 'CPU'),
       ('linux', cpu, ComputeDevice.auto, 'CPU'),
+      ('windows', vulkan + cpu, ComputeDevice.cpu, 'CPU'),
+      ('windows', vulkan + cpu, ComputeDevice.gpu, 'Vulkan0'),
+      ('windows', vulkan + cpu, ComputeDevice.auto, 'Vulkan0'),
+      ('windows', 'vulkan1\tNVIDIA\n$cpu', ComputeDevice.gpu, 'vulkan1'),
+      ('windows', cpu, ComputeDevice.auto, 'CPU'),
     ]) {
       test('admits $host ${device.name} with $backend', () async {
         driver
           ..operatingSystem = host
           ..isLinuxX64 = host == 'linux'
+          ..isWindowsX64 = host == 'windows'
           ..status = _available(devices);
         final engine = await load(
           loraModel(),
@@ -1767,15 +1773,17 @@ void main() {
       ('linux', false, false, vulkan + cpu, 'Vulkan0'),
       ('linux', false, true, metal + cpu, 'MTL0'),
       ('linux', false, true, cuda + cpu, 'CUDA0'),
-      ('windows', false, false, cpu, 'CPU'),
-      ('windows', false, false, vulkan + cpu, 'Vulkan0'),
+      ('windows-arm64', false, false, cpu, 'CPU'),
+      ('windows-arm64', false, false, vulkan + cpu, 'Vulkan0'),
+      ('windows', false, false, cuda + cpu, 'CUDA0'),
+      ('windows', false, false, metal + cpu, 'MTL0'),
       ('android', false, false, cpu, 'CPU'),
       ('ios', false, false, metal + cpu, 'MTL0'),
     ]) {
       test('refuses $host $backend (macosX64=$macosX64, '
           'linuxX64=$linuxX64) before resolving files', () async {
         driver
-          ..operatingSystem = host
+          ..operatingSystem = host == 'windows-arm64' ? 'windows' : host
           ..isMacosX64 = macosX64
           ..isLinuxX64 = linuxX64
           ..isWindowsX64 = host == 'windows'

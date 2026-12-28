@@ -31,7 +31,7 @@ Future<void> main(List<String> arguments) async {
     if (!(await engine.capabilities).supportsLoras) {
       throw LlamaUnsupportedException(
         'Use a full-VAE SD 1.x checkpoint on macOS arm64 CPU or Metal, '
-        'or Linux x64 CPU or Vulkan.',
+        'or Linux x64 or Windows x64 CPU or Vulkan.',
       );
     }
     final result = await engine.generateImage(

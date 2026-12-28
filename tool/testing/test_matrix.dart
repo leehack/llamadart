@@ -1097,7 +1097,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'ESRGAN on macOS arm64 CPU and Metal, and Windows x64 and Linux x64 CPU and Vulkan. PixelShuffle MoSR on macOS arm64 CPU and Metal: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
+        'ESRGAN and PixelShuffle MoSR on macOS arm64 CPU/Metal and Linux or Windows x64 CPU/Vulkan: sd-cli pixel parity, tile limits, cancellation, reuse and active process exit',
     command:
         'LLAMADART_UPSCALE_FAMILY=<esrgan-or-mosr> dart run tool/testing/run_local_e2e.dart --scenario image-upscaling --model-path <weights.pth>',
     useWhen:
@@ -1130,7 +1130,7 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'targeted',
     mode: 'local-only',
     covers:
-        'SD 1.x full-VAE LoRA on macOS arm64 CPU/Metal and Linux x64 CPU/Vulkan: effect, scale, reset, typed refusal, cancellation, reload, sd-cli RGB parity and active Vulkan exit',
+        'SD 1.x full-VAE LoRA on macOS arm64 CPU/Metal and Linux or Windows x64 CPU/Vulkan: effect, scale, reset, typed refusal, cancellation, reload, sd-cli RGB parity and active exit on Linux Vulkan and Windows',
     command:
         'LLAMADART_SD15_LORA=<lora.safetensors> LLAMADART_LORA_DEVICE=<cpu|gpu> LLAMADART_LORA_CLI=<sd-cli> dart run tool/testing/run_local_e2e.dart --scenario image-lora --model-path <sd15.safetensors>',
     useWhen:
