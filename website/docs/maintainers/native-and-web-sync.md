@@ -265,9 +265,14 @@ default.
 Stable releases must provide `assets.json`, `SHA256SUMS`, every supported bundle,
 and hook contract version 1 or 2. Contract 2 publishes backend sidecars
 (`module: backend-*`, such as `windows-x64-cuda12`); the sync pins each one in
-`llamaCppBackendSidecarSpecs` from its release digest and records the contract
-in `llamaCppHookContractVersion`, so the hook fetches a sidecar only when its
-backend is selected. New stable or nightly wrapper forms require
+`llamaCppBackendSidecarSpecs` from its release digest, with the `size` its
+`assets.json` records, and records the contract in
+`llamaCppHookContractVersion`, so the hook fetches a sidecar only when its
+backend is selected. The sync writes the manifest's `native_commit` to
+`llamaCppNativeCommit`. It refuses a manifest without a valid commit, or with a
+sidecar whose size is missing or differs from the GitHub release asset. A legacy
+release without `assets.json` still syncs, with an empty
+`llamaCppNativeCommit` and no sidecars. New stable or nightly wrapper forms require
 `assets.json`, `native_release_tag`, and the retained `tag` compatibility alias;
 older base or legacy-wrapper manifests with only `tag` remain valid.
 Manifest checksums must agree with both `SHA256SUMS` and GitHub release asset

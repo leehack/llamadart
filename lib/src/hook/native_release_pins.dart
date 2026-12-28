@@ -7,6 +7,10 @@ library;
 /// `leehack/llamadart-native` release tag downloaded for the llama.cpp runtime.
 const llamaCppTag = 'v1.2.0-5';
 
+/// The `llamadart-native` commit the [llamaCppTag] release was built from, as
+/// its `assets.json` records it, or empty for a release without one.
+const llamaCppNativeCommit = '4cea4e3414369c8ef2c3c0e1255c17bf2e66d599';
+
 /// The first `llamadart_llama_cpp_flutter` release whose `Package.swift` pins
 /// [llamaCppTag].
 ///
@@ -85,12 +89,16 @@ class LlamaCppBackendSidecarSpec {
   /// SHA-256 of the published `.tar.gz` archive.
   final String sha256;
 
+  /// Size in bytes of the published `.tar.gz` archive.
+  final int size;
+
   /// Creates a spec for the [archive] sidecar.
   const LlamaCppBackendSidecarSpec({
     required this.bundle,
     required this.backend,
     required this.archive,
     required this.sha256,
+    required this.size,
   });
 }
 
@@ -101,18 +109,21 @@ const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[
     backend: 'hexagon',
     archive: 'android-arm64-hexagon',
     sha256: 'e23f5402eb9ec78348e2e4dcfdab0c9f91d11a4f0d078f068d99d6940e6fc364',
+    size: 6490948,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'linux-x64',
     backend: 'openvino',
     archive: 'linux-x64-openvino',
     sha256: 'a31c94b9ad0b6d16769484589fae4757ac35235baaabdade8102e7add35d1a99',
+    size: 12935250,
   ),
   LlamaCppBackendSidecarSpec(
     bundle: 'windows-x64',
     backend: 'cuda',
     archive: 'windows-x64-cuda12',
     sha256: 'aece3fdd52a7bc231d8eb38a53a1135976eb06582f6815681c7ebe9f6b330e00',
+    size: 784353310,
   ),
 ];
 

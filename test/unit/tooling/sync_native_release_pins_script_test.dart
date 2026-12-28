@@ -987,7 +987,9 @@ paths=(
     expect(synced.exitCode, 0, reason: '${synced.stdout}\n${synced.stderr}');
     expect(
       (await pinsFile.readAsString()).replaceAll('\r\n', '\n'),
-      contains(_llamaCppBundleDigestPins('b10514-1')),
+      contains(
+        _llamaCppBundleDigestPins('b10514-1', _hex('b').substring(0, 40)),
+      ),
     );
   });
 
@@ -3023,15 +3025,16 @@ String _llamaBundleDigest(String bundle, String tag) =>
     sha256.convert(utf8.encode('$bundle@$tag')).toString();
 
 /// The `llamaCppBundleSha256` pin block, with each bundle's [tag] fixture
-/// digest or zeros when [tag] is null, followed by the contract 1 hook
-/// contract and backend sidecar pins.
-String _llamaCppBundleDigestPins([String? tag]) => [
+/// digest or zeros when [tag] is null, followed by the native commit, contract
+/// 1 hook contract and backend sidecar pins.
+String _llamaCppBundleDigestPins([String? tag, String nativeCommit = '']) => [
   'const llamaCppBundleSha256 = <String, String>{',
   for (final bundle in _stableNativeBundles) ...[
     "  '$bundle':",
     "      '${tag == null ? _hex('0') : _llamaBundleDigest(bundle, tag)}',",
   ],
   '};',
+  "const llamaCppNativeCommit = '$nativeCommit';",
   'const llamaCppHookContractVersion = 1;',
   'const llamaCppBackendSidecarSpecs = <LlamaCppBackendSidecarSpec>[];',
   '',

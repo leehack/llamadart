@@ -4967,6 +4967,8 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         sidecar_artifacts: tuple[dict, ...] = (),
         apple_checksum: str | None = None,
         llama_cpp_commit: str | None = None,
+        native_commit: str | None = NATIVE_COMMIT,
+        asset_sizes: dict[str, int] | None = None,
     ) -> None:
         def asset(name: str) -> dict:
             digest = hashlib.sha256(name.encode()).hexdigest()
@@ -4995,6 +4997,11 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             *(asset(sidecar["file"]) for sidecar in sidecar_artifacts),
         ]
         sidecar_fields = {sidecar["file"]: sidecar for sidecar in sidecar_artifacts}
+        for bundle in bundles:
+            if "size" in sidecar_fields.get(bundle["name"], {}):
+                bundle["size"] = (
+                    asset_sizes or {}
+                ).get(bundle["name"], sidecar_fields[bundle["name"]]["size"])
         upstream_tag = pins.parse_native_release_tag(tag).upstream_tag
         manifest = {
             "native_release_tag": tag,
@@ -5004,7 +5011,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 llama_cpp_commit
                 or pins.LLAMA_CPP_REVIEWED_UPSTREAM_COMMITS.get(upstream_tag, "a" * 40)
             ),
-            "native_commit": NATIVE_COMMIT,
+            "native_commit": native_commit,
             "llama_cpp_tag": upstream_tag,
             "artifacts": [
                 {
@@ -5038,6 +5045,8 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
         sidecar_artifacts: tuple[dict, ...] = (),
         apple_checksum: str | None = None,
         llama_cpp_commit: str | None = None,
+        native_commit: str | None = NATIVE_COMMIT,
+        asset_sizes: dict[str, int] | None = None,
     ) -> subprocess.CompletedProcess[str]:
         self.write_release(
             tag,
@@ -5045,6 +5054,8 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             sidecar_artifacts=sidecar_artifacts,
             apple_checksum=apple_checksum,
             llama_cpp_commit=llama_cpp_commit,
+            native_commit=native_commit,
+            asset_sizes=asset_sizes,
         )
         return subprocess.run(
             [
@@ -5224,6 +5235,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             "arch": "x64",
             "backend": "cuda",
             "file": f"llamadart-native-windows-x64-cuda12-{tag}.tar.gz",
+            "size": 784353310,
             **fields,
         }
 
@@ -5235,6 +5247,7 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             "arch": "arm64",
             "backend": "hexagon",
             "file": f"llamadart-native-android-arm64-hexagon-{tag}.tar.gz",
+            "size": 6490948,
             **fields,
         }
 
@@ -5262,16 +5275,32 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
             "    backend: 'hexagon',\n"
             "    archive: 'android-arm64-hexagon',\n"
             f"    sha256: '{hashlib.sha256(hexagon_file.encode()).hexdigest()}',\n"
+            "    size: 6490948,\n"
             "  ),\n"
             "  LlamaCppBackendSidecarSpec(\n"
             "    bundle: 'windows-x64',\n"
             "    backend: 'cuda',\n"
             "    archive: 'windows-x64-cuda12',\n"
             f"    sha256: '{hashlib.sha256(sidecar_file.encode()).hexdigest()}',\n"
+            "    size: 784353310,\n"
             "  ),\n"
             "];",
             text,
         )
+        self.assertIn(
+            f"const llamaCppNativeCommit = '{NATIVE_COMMIT}';\n",
+            text,
+        )
+        again = self.run_sync(
+            target,
+            contract=2,
+            sidecar_artifacts=(
+                self.hexagon_sidecar(target),
+                self.cuda_sidecar(target),
+            ),
+        )
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.pins.read_text(encoding="utf-8"), text)
         self.assertEqual(pins.llama_cpp_bundle_names(text), list(pins._STABLE_NATIVE_BUNDLES))
 
         resync = self.run_sync(target)
@@ -5335,9 +5364,55 @@ class LlamaCppAppleCompanionCompatibilitySyncTest(unittest.TestCase):
                 self.assertIn(message, result.stderr)
                 self.assertEqual(self.pins.read_text(encoding="utf-8"), original)
 
+    def test_rejects_missing_or_disagreeing_commits_and_sizes(self) -> None:
+        target = self.next_wrapper_tag()
+        cuda = self.cuda_sidecar(target)
+        unsized = {key: value for key, value in cuda.items() if key != "size"}
+        cases = {
+            "has invalid native_commit: None": dict(native_commit=None),
+            "has invalid native_commit: 'abc'": dict(native_commit="abc"),
+            "has invalid size: None": dict(sidecar_artifacts=(unsized,)),
+            "has invalid size: '784353310'": dict(
+                sidecar_artifacts=(self.cuda_sidecar(target, size="784353310"),),
+            ),
+            "has invalid size: True": dict(
+                sidecar_artifacts=(self.cuda_sidecar(target, size=True),),
+            ),
+            "has invalid size: 0": dict(
+                sidecar_artifacts=(self.cuda_sidecar(target, size=0),),
+            ),
+            "size mismatch": dict(
+                sidecar_artifacts=(cuda,),
+                asset_sizes={cuda["file"]: 1},
+            ),
+        }
+        original = self.pins.read_text(encoding="utf-8")
+        for message, release in cases.items():
+            with self.subTest(message=message):
+                release.setdefault("sidecar_artifacts", (cuda,))
+                result = self.run_sync(target, contract=2, **release)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(self.pins.read_text(encoding="utf-8"), original)
+
+    def test_a_release_without_a_manifest_pins_no_native_commit(self) -> None:
+        manifest = pins.validate_native_release_manifest(
+            {"tag_name": "b9000", "assets": []}, "b9000"
+        )
+        self.assertIsNone(manifest.native_commit)
+        source = self.pins.read_text(encoding="utf-8")
+        cleared = pins.replace_llama_cpp_native_commit(source, None)
+        self.assertIn("const llamaCppNativeCommit = '';", cleared)
+        self.assertIn(
+            f"const llamaCppNativeCommit = '{NATIVE_COMMIT}';\n",
+            pins.replace_llama_cpp_native_commit(cleared, NATIVE_COMMIT),
+        )
+
     def test_sidecar_pins_require_their_constants(self) -> None:
         with self.assertRaisesRegex(ReleaseError, "llamaCppBackendSidecarSpecs"):
             pins.replace_llama_cpp_backend_sidecars("const llamaCppTag = 'v0.6.0';\n", [])
+        with self.assertRaisesRegex(ReleaseError, "native commit"):
+            pins.replace_llama_cpp_native_commit("const llamaCppTag = 'v0.6.0';\n", None)
         with self.assertRaisesRegex(ReleaseError, "hook contract version"):
             pins.replace_llama_cpp_hook_contract("const llamaCppTag = 'v0.6.0';\n", 2)
 

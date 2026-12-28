@@ -580,12 +580,14 @@ class NativeBackendSidecar(NamedTuple):
     bundle: str
     backend: str
     archive: str
+    size: int
 
 
 class NativeReleaseManifest(NamedTuple):
     checksums: dict[str, str]
     hook_contract_version: int
     sidecars: tuple[NativeBackendSidecar, ...]
+    native_commit: str | None
 
 
 def require_exact_keys(value: Any, expected: set[str], label: str) -> None:
@@ -1006,6 +1008,10 @@ def main() -> int:
                     repo=args.llamadart_native_repo,
                 ),
             )
+        pins_text = replace_llama_cpp_native_commit(
+            pins_text,
+            native_manifest.native_commit,
+        )
         pins_text = replace_llama_cpp_hook_contract(
             pins_text,
             native_manifest.hook_contract_version,
@@ -1951,8 +1957,9 @@ def validate_native_release_manifest(
 ) -> NativeReleaseManifest:
     """Validate the release manifest.
 
-    Returns its checksums by file name, its hook contract, and its backend
-    sidecars. A legacy release without assets.json is contract 1.
+    Returns its checksums by file name, its hook contract, its backend
+    sidecars, and its native commit. A legacy release without assets.json is
+    contract 1 with no recorded commit.
     """
     release_version = parse_native_release_tag(release_tag)
     is_new_wrapper_form = bool(
@@ -1966,7 +1973,7 @@ def validate_native_release_manifest(
                 f"Release {release_tag} is missing required assets.json "
                 "provenance and hook-contract metadata."
             )
-        return NativeReleaseManifest({}, 1, ())
+        return NativeReleaseManifest({}, 1, (), None)
     if release_version.channel == "stable":
         require_github_sha256_digest(
             manifest_asset,
@@ -2120,6 +2127,17 @@ def validate_native_release_manifest(
                 f"Release {release_tag} manifest lists unavailable bundle "
                 f"{file_name}"
             )
+        asset_size = release_asset.get("size")
+        if (
+            sidecar is not None
+            and asset_size is not None
+            and asset_size != sidecar.size
+        ):
+            raise ReleaseError(
+                f"Release {release_tag} size mismatch for {file_name}: "
+                f"assets.json records {sidecar.size}, GitHub release metadata "
+                f"{asset_size!r}."
+            )
         digest = release_asset.get("digest") or ""
         if release_version.channel == "stable":
             digest = (
@@ -2180,6 +2198,7 @@ def validate_native_release_manifest(
         manifest_checksums,
         hook_contract_version,
         tuple(sidecars),
+        manifest["native_commit"],
     )
 
 
@@ -2227,7 +2246,13 @@ def native_backend_sidecar(
             f"Release {release_tag} manifest sidecar {file_name} is not named "
             f"{prefix}<variant>{suffix}"
         )
-    return NativeBackendSidecar(bundle, fields["backend"], archive)
+    size = artifact.get("size")
+    if type(size) is not int or size <= 0:
+        raise ReleaseError(
+            f"Release {release_tag} manifest sidecar {file_name} has "
+            f"invalid size: {size!r}"
+        )
+    return NativeBackendSidecar(bundle, fields["backend"], archive, size)
 
 
 def normalize_litert_lm_release_tag(tag: str) -> str:
@@ -3826,6 +3851,16 @@ def replace_llama_cpp_hook_contract(pins_text: str, version: int) -> str:
     )
 
 
+def replace_llama_cpp_native_commit(pins_text: str, commit: str | None) -> str:
+    """Rewrite llamaCppNativeCommit as dart format lays it out."""
+    return replace_one(
+        pins_text,
+        r"const llamaCppNativeCommit =\s*'(?:[0-9a-f]{40})?';",
+        f"const llamaCppNativeCommit = '{commit or ''}';",
+        "native pins llama.cpp native commit",
+    )
+
+
 def replace_llama_cpp_backend_sidecars(
     pins_text: str,
     sidecars: list[tuple[NativeBackendSidecar, str]],
@@ -3840,6 +3875,7 @@ def replace_llama_cpp_backend_sidecars(
             f"    backend: '{sidecar.backend}',\n"
             f"    archive: '{sidecar.archive}',\n"
             f"    sha256: '{checksum}',\n"
+            f"    size: {sidecar.size},\n"
             "  ),\n"
             for sidecar, checksum in sidecars
         )
