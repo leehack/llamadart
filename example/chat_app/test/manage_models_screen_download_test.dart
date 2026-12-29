@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart'
     show
+        GpuBackend,
         LlamaEngineCapabilities,
         LlamaModelException,
         LlamaRuntime,
@@ -17,6 +18,7 @@ import 'package:llamadart_chat_example/models/chat_settings.dart';
 import 'package:llamadart_chat_example/models/downloadable_model.dart';
 import 'package:llamadart_chat_example/providers/chat_provider.dart';
 import 'package:llamadart_chat_example/screens/manage_models_screen.dart';
+import 'package:llamadart_chat_example/services/chat_service.dart';
 import 'package:llamadart_chat_example/services/model_download_ui_controller.dart';
 import 'package:llamadart_chat_example/services/model_service_base.dart';
 import 'package:path/path.dart' as p;
@@ -24,11 +26,67 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'mocks.dart';
+import 'support/fake_cuda_runtime.dart';
 
 // Web caches models in the browser with its own catalog, platform filter and
 // labels, so tests of the native download flow skip there.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('backend settings hide the CUDA download without a runtime', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await _pumpScreen(tester, modelService: _HoldingModelService(), models: []);
+    await _tapVisible(tester, find.text('Model parameters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Preferred backend'), findsOneWidget);
+    expect(find.text('CUDA runtime'), findsNothing);
+    expect(_backendChoices(tester), isNot(contains(GpuBackend.cuda)));
+  });
+
+  testWidgets(
+    'backend settings offer CUDA only after the runtime is installed',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final runtime = FakeCudaRuntime();
+      final controller = runtime.createController();
+      final provider = ChatProvider(
+        chatService: ChatService(
+          engine: MockLlamaEngine(),
+          cudaRuntime: controller,
+        ),
+        settingsService: MockSettingsService(),
+      );
+      addTearDown(provider.dispose);
+      await _pumpScreen(
+        tester,
+        modelService: _HoldingModelService(),
+        models: [],
+        provider: provider,
+      );
+      await _tapVisible(tester, find.text('Model parameters'));
+      await tester.pumpAndSettle();
+      expect(find.text('CUDA runtime'), findsOneWidget);
+      expect(_backendChoices(tester), isNot(contains(GpuBackend.cuda)));
+
+      final installing = controller.install();
+      runtime.pending!.complete(FakeCudaRuntime.installation);
+      await installing;
+      await tester.pumpAndSettle();
+      expect(_backendChoices(tester), contains(GpuBackend.cuda));
+      await provider.updatePreferredBackend(GpuBackend.cuda);
+      await tester.pumpAndSettle();
+      expect(_backendDropdown(tester).value, GpuBackend.cuda);
+
+      await provider.removeCudaRuntime();
+      await tester.pumpAndSettle();
+      expect(_backendChoices(tester), isNot(contains(GpuBackend.cuda)));
+      expect(provider.preferredBackend, GpuBackend.auto);
+      expect(_backendDropdown(tester).value, GpuBackend.auto);
+      await tester.pump(const Duration(milliseconds: 250));
+    },
+  );
 
   group('ManageModelsScreen deferred bridge cache scan', () {
     testWidgets('shows models before readiness and rescans once', (
@@ -1585,6 +1643,12 @@ class _ThinkingControlsEngine extends MockLlamaEngine {
 }
 
 const _testTimeout = Duration(seconds: 2);
+
+DropdownButton<GpuBackend> _backendDropdown(WidgetTester tester) =>
+    tester.widget(find.byType(DropdownButton<GpuBackend>));
+
+Iterable<GpuBackend?> _backendChoices(WidgetTester tester) =>
+    _backendDropdown(tester).items!.map((item) => item.value);
 
 Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);

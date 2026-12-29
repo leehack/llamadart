@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
+
 import '../models/chat_settings.dart';
+import 'cuda_runtime_controller.dart';
 
 /// Service for managing the LLM engine lifecycle.
 ///
@@ -11,9 +13,10 @@ import '../models/chat_settings.dart';
 /// For chat functionality, use [ChatSession] which is created by the provider.
 class ChatService {
   final LlamaEngine _engine;
+  final CudaRuntimeController? cudaRuntime;
   bool _disposed = false;
 
-  ChatService({LlamaEngine? engine})
+  ChatService({LlamaEngine? engine, this.cudaRuntime})
     : _engine = engine ?? LlamaEngine(LlamaBackend.withTextHistory());
 
   /// The underlying LlamaEngine instance.
@@ -76,9 +79,14 @@ class ChatService {
       );
     }
 
-    final modelParams = _buildModelParams(settings, liteRtLmCacheDir);
-
     try {
+      final cuda = cudaRuntime;
+      if (cuda != null &&
+          settings.preferredBackend == GpuBackend.cuda &&
+          !_isLiteRtLmModel(settings.modelPath)) {
+        await cuda.ready;
+      }
+      final modelParams = _buildModelParams(settings, liteRtLmCacheDir);
       _throwIfDisposed();
       final modelPath = settings.modelPath!;
       // setModel replaces a loaded model. A local file reports its whole size
@@ -293,6 +301,10 @@ class ChatService {
     return LlamaCppModelParams(
       gpuLayers: resolvedGpuLayers,
       preferredBackend: settings.preferredBackend,
+      cudaRuntimeDir:
+          settings.preferredBackend == GpuBackend.cuda && resolvedGpuLayers > 0
+          ? cudaRuntime?.usableDirectory
+          : null,
       contextSize: settings.contextSize,
       numberOfThreads: resolvedThreads,
       numberOfThreadsBatch: resolvedThreadsBatch,
@@ -371,7 +383,12 @@ class ChatService {
     if (_disposed) return;
     _disposed = true;
     _engine.cancelGeneration();
-    await _engine.dispose();
+    try {
+      await cudaRuntime?.stopDownload();
+    } finally {
+      cudaRuntime?.dispose();
+      await _engine.dispose();
+    }
   }
 
   /// Cancels any ongoing generation.

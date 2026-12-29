@@ -1,0 +1,94 @@
+@Tags(['local-only'])
+@Timeout(Duration(minutes: 15))
+library;
+
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart_chat_example/models/chat_settings.dart';
+import 'package:llamadart_chat_example/services/chat_service.dart';
+import 'package:llamadart_chat_example/services/cuda_runtime_controller.dart';
+import 'package:llamadart_chat_example/services/cuda_runtime_platform.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  const cache = String.fromEnvironment('CHAT_CUDA_TEST_CACHE');
+  const model = String.fromEnvironment('CHAT_CUDA_TEST_MODEL');
+  const remove = bool.fromEnvironment('CHAT_CUDA_TEST_REMOVE');
+
+  testWidgets('downloads, uses and removes CUDA in separate processes', (
+    tester,
+  ) async {
+    expect(
+      cache,
+      isNotEmpty,
+      reason: 'Supply a dedicated test cache directory.',
+    );
+    if (!remove) {
+      expect(await Directory(cache).exists(), isFalse);
+      expect(model, isNotEmpty, reason: 'Supply a small local GGUF model.');
+    }
+    final controller = createCudaRuntimeController(directory: cache)!;
+    final service = ChatService(cudaRuntime: controller);
+    addTearDown(service.dispose);
+    await controller.ready;
+    expect(controller.error, isNull);
+
+    if (remove) {
+      expect(controller.status, CudaRuntimeStatus.installed);
+      expect(await controller.remove(), isTrue);
+      expect(controller.status, CudaRuntimeStatus.available);
+      expect(controller.installation, isNull);
+      debugPrint('Removed the CUDA installation in a fresh process.');
+      return;
+    }
+
+    expect(controller.status, CudaRuntimeStatus.available);
+    debugPrint(controller.download.licenseNotice);
+    debugPrint('Downloading ${controller.download.sizeInBytes} bytes.');
+    await controller.install();
+    expect(controller.error, isNull);
+    expect(controller.status, CudaRuntimeStatus.installed);
+    final installation = controller.installation!;
+    debugPrint(
+      'Installed ${installation.nativeTag}, ${installation.sizeInBytes} bytes.',
+    );
+
+    const settings = ChatSettings(
+      modelPath: model,
+      contextSize: 512,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+      gpuLayers: 99,
+    );
+    await service.engine.getAvailableBackends();
+    await service.init(settings.copyWith(preferredBackend: GpuBackend.cuda));
+    final backend = await service.engine.getBackendName();
+    final layers = await service.engine.getResolvedGpuLayers();
+    expect(backend, contains('CUDA'));
+    expect(layers, greaterThan(0));
+    final output = await service.engine
+        .generate(
+          'Once upon a time',
+          params: const GenerationParams(maxTokens: 24, temp: 0, seed: 1),
+        )
+        .join();
+    expect(output.trim(), isNotEmpty);
+    debugPrint('Backend $backend, offloaded layers $layers, output $output');
+
+    expect(await controller.remove(), isFalse);
+    expect(
+      controller.error,
+      isA<LlamaCppCudaRuntimeException>().having(
+        (error) => error.reason,
+        'reason',
+        LlamaCppCudaRuntimeFailure.inUse,
+      ),
+    );
+    debugPrint('Removal while loaded returned inUse.');
+  }, skip: !Platform.isWindows || cache.isEmpty);
+}

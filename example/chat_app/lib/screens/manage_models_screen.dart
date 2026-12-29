@@ -17,6 +17,7 @@ import '../services/model_download_controller_adapter.dart';
 import '../services/model_download_ui_controller.dart';
 import '../services/model_service_base.dart';
 import '../utils/backend_utils.dart';
+import '../widgets/cuda_runtime_controls.dart';
 import '../widgets/model_card.dart';
 import '../widgets/tool_declarations_dialog.dart';
 
@@ -2319,6 +2320,9 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<GpuBackend>(
+                      key: provider.cudaRuntime == null
+                          ? null
+                          : ValueKey(selectedBackend),
                       initialValue: selectedBackend,
                       decoration: const InputDecoration(
                         labelText: 'Preferred backend',
@@ -2350,6 +2354,13 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                         ),
                       ),
                     ),
+                    if (provider.cudaRuntime case final cuda?) ...[
+                      const SizedBox(height: 10),
+                      CudaRuntimeControls(
+                        controller: cuda,
+                        onRemove: provider.removeCudaRuntime,
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -2774,6 +2785,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       devices: provider.availableDevices,
       activeBackend: provider.activeBackend,
       includeAuto: true,
+      includeCuda: provider.hasDownloadedCuda,
     );
   }
 

@@ -21,6 +21,8 @@ import '../services/chat_service.dart';
 import '../services/chat_generation_service.dart';
 import '../services/chat_session_service.dart';
 import '../services/conversation_state_service.dart';
+import '../services/cuda_runtime_controller.dart';
+import '../services/cuda_runtime_platform.dart';
 import '../services/host_tool_service.dart';
 import '../services/runtime_profile_service.dart';
 import '../services/settings_service.dart';
@@ -292,6 +294,7 @@ class ChatProvider extends ChangeNotifier {
   int? _lastNativeReusedGraphs;
 
   List<String> _availableDevices = [];
+  bool _hasDownloadedCuda = false;
 
   // Getters
   List<ChatMessage> get messages => List.unmodifiable(_messages);
@@ -306,6 +309,8 @@ class ChatProvider extends ChangeNotifier {
   ChatSettings get settings => _settings;
   String? get modelPath => _settings.modelPath;
   GpuBackend get preferredBackend => _settings.preferredBackend;
+  CudaRuntimeController? get cudaRuntime => _chatService.cudaRuntime;
+  bool get hasDownloadedCuda => _hasDownloadedCuda;
   String get activeBackend => _activeBackend;
   bool get isInitializing => _isInitializing;
   double get loadingProgress => _loadingProgress;
@@ -662,7 +667,9 @@ class ChatProvider extends ChangeNotifier {
     HostToolService? hostToolService,
     ChatSettings? initialSettings,
     bool? enableWebModelPrefetch,
-  }) : _chatService = chatService ?? ChatService(),
+  }) : _chatService =
+           chatService ??
+           ChatService(cudaRuntime: createCudaRuntimeController()),
        _audioRecordingService =
            audioRecordingService ?? AudioRecordingService(),
        _chatGenerationService =
@@ -687,6 +694,9 @@ class ChatProvider extends ChangeNotifier {
        _settings = initialSettings ?? const ChatSettings() {
     _createInitialConversation();
     _rebuildDeclaredToolsFromSettings();
+    _hasDownloadedCuda = cudaRuntime?.usableDirectory != null;
+    cudaRuntime?.addListener(_onCudaRuntimeChanged);
+    unawaited(cudaRuntime?.ready);
     if (chatService == null && settingsService == null) {
       _init();
     }
@@ -5025,8 +5035,26 @@ class ChatProvider extends ChangeNotifier {
     return Future<void>.value();
   }
 
+  void _onCudaRuntimeChanged() {
+    final available = cudaRuntime?.usableDirectory != null;
+    if (_isDisposed || _hasDownloadedCuda == available) return;
+    _hasDownloadedCuda = available;
+    notifyListeners();
+  }
+
+  Future<void> removeCudaRuntime() async {
+    if (await cudaRuntime?.remove() != true || _isDisposed) return;
+    if (preferredBackend == GpuBackend.cuda &&
+        !BackendUtils.availableBackends(
+          devices: availableDevices,
+        ).contains(GpuBackend.cuda)) {
+      await updatePreferredBackend(GpuBackend.auto);
+    }
+  }
+
   @override
   void dispose() {
+    cudaRuntime?.removeListener(_onCudaRuntimeChanged);
     _modelLoad?.cancellation.cancel();
     _projectorVerification?.cancel();
     _isDisposed = true;
