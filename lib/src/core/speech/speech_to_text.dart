@@ -984,6 +984,9 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
           libraryPath: adapter.libraryPath,
         );
         if (!support.isSupported) {
+          if (support.initializationError case final error?) {
+            throw error;
+          }
           throw LlamaUnsupportedException(
             support.unsupportedReason ??
                 'Dedicated LiteRT-LM speech recognition is unavailable.',
@@ -1194,6 +1197,9 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
       final support = await (_liteRtLmSupportFuture ??= _liteRtLmDriver!
           .probeSupport(libraryPath: _liteRtLmLibraryPath));
       if (!support.isSupported) {
+        if (support.initializationError != null) {
+          _liteRtLmSupportFuture = null;
+        }
         return SpeechToTextCapabilities(
           isSupported: false,
           unsupportedReason: support.unsupportedReason,
@@ -1576,10 +1582,15 @@ class SpeechToTextEngine implements LlamadartEngine<SpeechToTextCapabilities> {
     }
     _liteRtLmTaskActive = true;
     try {
-      final currentCapabilities = await capabilities;
-      if (!currentCapabilities.isSupported) {
+      final support = await (_liteRtLmSupportFuture ??= _liteRtLmDriver!
+          .probeSupport(libraryPath: _liteRtLmLibraryPath));
+      if (!support.isSupported) {
+        if (support.initializationError case final error?) {
+          _liteRtLmSupportFuture = null;
+          throw error;
+        }
         throw LlamaUnsupportedException(
-          currentCapabilities.unsupportedReason ??
+          support.unsupportedReason ??
               'Dedicated LiteRT-LM speech recognition is unavailable.',
         );
       }

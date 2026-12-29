@@ -1470,6 +1470,8 @@ class LiteRtLmBackend
         return LlamaInferenceException(response.message);
       case 'llamaState':
         return LlamaStateException(response.message);
+      case 'llamaBackendInitialization':
+        return LlamaBackendInitializationException(response.message);
       case 'unsupported':
         return UnsupportedError(response.message);
       case 'argument':

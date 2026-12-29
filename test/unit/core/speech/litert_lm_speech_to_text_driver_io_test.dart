@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime.dart';
+import 'package:llamadart/src/backends/litert_lm/litert_lm_runtime_client_contract.dart';
 import 'package:llamadart/src/core/speech/litert_lm_speech_to_text_driver.dart';
 import 'package:llamadart/src/core/speech/litert_lm_speech_to_text_driver_io.dart';
 import 'package:test/test.dart';
@@ -106,7 +107,65 @@ void main() {
 
     expect(() => processLiteRtLmSpeechWindow(session), throwsA(same(error)));
   });
+
+  test(
+    'propagates LlamaBackendInitializationException from worker startup',
+    () async {
+      final driver = createLiteRtLmSpeechToTextDriverWithRuntime(
+        _throwingInitSpeechClient,
+      );
+      await expectLater(
+        driver
+            .start(_missingConfig, libraryPath: _missingLibrary)
+            .timeout(const Duration(seconds: 3)),
+        throwsA(
+          isA<LlamaBackendInitializationException>().having(
+            (error) => error.message,
+            'message',
+            _initFailureMessage,
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'wraps real ASR worker startup errors as LlamaSpeechException',
+    () async {
+      final driver = createLiteRtLmSpeechToTextDriverWithRuntime(
+        _throwingStateSpeechClient,
+      );
+      await expectLater(
+        driver
+            .start(_missingConfig, libraryPath: _missingLibrary)
+            .timeout(const Duration(seconds: 3)),
+        throwsA(
+          isA<LlamaSpeechException>()
+              .having(
+                (error) => error.message,
+                'message',
+                'LiteRT-LM speech recognition failed.',
+              )
+              .having(
+                (error) => error.details,
+                'details',
+                contains('real session failure'),
+              ),
+        ),
+      );
+    },
+  );
 }
+
+const _initFailureMessage =
+    'LiteRT-LM runtime could not be loaded on macos-arm64 '
+    '(ARTIFACT_MISSING): A declared shared library for macOS is missing.';
+
+LiteRtLmRuntimeClientContract _throwingInitSpeechClient(String? _) =>
+    throw LlamaBackendInitializationException(_initFailureMessage);
+
+LiteRtLmRuntimeClientContract _throwingStateSpeechClient(String? _) =>
+    throw StateError('real session failure');
 
 final _startupFailure = isA<LlamaSpeechException>()
     .having(

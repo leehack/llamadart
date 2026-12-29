@@ -1753,7 +1753,8 @@ class LiteRtLmService {
     if (_cancelRequested ||
         error is UnsupportedError ||
         error is ArgumentError ||
-        error is LlamaUnsupportedException) {
+        error is LlamaUnsupportedException ||
+        error is LlamaBackendInitializationException) {
       return null;
     }
     final bundle = bundleCapabilities();
@@ -2371,6 +2372,7 @@ class LiteRtLmService {
             clear:
                 error is LlamaArgumentException ||
                 error is LlamaUnsupportedException ||
+                error is LlamaBackendInitializationException ||
                 error is LiteRtLmEngineSettingsException ||
                 (error is LiteRtLmEngineCreateError &&
                     engineBackend == liteRtLmNpuBackend),
@@ -2400,7 +2402,10 @@ class LiteRtLmService {
           audioBackend: options.audio,
         );
       } catch (initialError, initialStackTrace) {
-        if (initializationUnsettled) rethrow;
+        if (initializationUnsettled ||
+            initialError is LlamaBackendInitializationException) {
+          rethrow;
+        }
         // The GPU backend fails engine creation on a cache it rejects, such
         // as a truncated weight cache, when it cannot write a new one.
         final uncachedDir =
@@ -2464,7 +2469,10 @@ class LiteRtLmService {
       try {
         engine = await createEngine(backend, options, resolvedNpuDispatch);
       } catch (gpuError, gpuStackTrace) {
-        if (initializationUnsettled) rethrow;
+        if (initializationUnsettled ||
+            gpuError is LlamaBackendInitializationException) {
+          rethrow;
+        }
         if (!_mayRetryAutoGpuOnCpu(modelParams, backend)) {
           rethrow;
         }

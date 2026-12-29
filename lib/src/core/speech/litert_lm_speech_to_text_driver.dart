@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../../backends/litert_lm/litert_lm_asr_types.dart';
+import '../exceptions.dart';
 
 /// Internal capability result for the dedicated LiteRT-LM ASR runtime.
 class LiteRtLmSpeechToTextSupport {
@@ -10,10 +11,14 @@ class LiteRtLmSpeechToTextSupport {
   /// Actionable diagnostic when [isSupported] is false.
   final String? unsupportedReason;
 
+  /// Runtime load failure when probing failed to open the native library.
+  final LlamaBackendInitializationException? initializationError;
+
   /// Creates an internal capability result.
   const LiteRtLmSpeechToTextSupport({
     required this.isSupported,
     this.unsupportedReason,
+    this.initializationError,
   });
 }
 

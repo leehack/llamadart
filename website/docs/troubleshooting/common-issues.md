@@ -119,6 +119,18 @@ the app's architecture
 arm64) on that machine; an installed copy must be at least as new as the build
 tools of the bundled DLLs.
 
+### `LiteRT-LM runtime could not be loaded on …`
+
+`LlamaBackendInitializationException`, raised directly at the first operation
+that loads the LiteRT-LM runtime on macOS, Linux or Windows (not wrapped as a
+generation failure). It uses the same `llamadart:doctor` codes as llama.cpp
+above, plus `VCRUNTIME_MISSING` when a bundled Windows Visual C++ runtime DLL
+cannot load, followed by the loader's full message after `Loader:`.
+
+`dart run llamadart:doctor --check --runtime litert_lm` checks the same
+libraries. Explicit `libraryPath` and `LLAMADART_LITERT_LM_LIB_DIR` overrides
+keep throwing `LlamaUnsupportedException`.
+
 ### Image generation fails to load on Windows
 
 The opt-in `stable_diffusion` bundle ships its Visual C++ runtime DLLs.
@@ -129,6 +141,8 @@ Microsoft Visual C++ v14 Redistributable (x64)
 
 ### `Failed to load dynamic library 'libCLiteRTLM_mac.dylib'`
 
+On desktop, this appears in the `Loader:` text of
+`LiteRT-LM runtime could not be loaded on macos-arm64 (ARTIFACT_MISSING): …`.
 Flutter macOS only: the first LiteRT-LM generation on CPU or GPU of a sandboxed
 (the `flutter create` default), copied or distributed app throws it, because
 the runtime is not in the app bundle. Add `llamadart_litert_lm_flutter`, or the

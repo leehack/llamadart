@@ -887,6 +887,56 @@ void main() {
       throwsA(isA<LlamaAudioFormatException>()),
     );
   });
+
+  test(
+    'SpeechToTextEngine.load surfaces initializationError directly',
+    () async {
+      final loadError = LlamaBackendInitializationException(
+        'LiteRT-LM runtime could not be loaded on macos-arm64 '
+        '(ARTIFACT_MISSING): A declared shared library for macOS is missing.',
+      );
+      driver.support = LiteRtLmSpeechToTextSupport(
+        isSupported: false,
+        unsupportedReason: loadError.message,
+        initializationError: loadError,
+      );
+
+      await expectLater(load(), throwsA(same(loadError)));
+    },
+  );
+
+  test('deprecated liteRtLm constructor keeps capabilities non-throwing and '
+      'throws initializationError on start with retry', () async {
+    final loadError = LlamaBackendInitializationException(
+      'LiteRT-LM runtime could not be loaded on macos-arm64 '
+      '(ARTIFACT_MISSING): A declared shared library for macOS is missing.',
+    );
+    driver.support = LiteRtLmSpeechToTextSupport(
+      isSupported: false,
+      unsupportedReason: loadError.message,
+      initializationError: loadError,
+    );
+    final engine = SpeechToTextEngine.liteRtLm(config);
+    addTearDown(engine.dispose);
+
+    final caps = await engine.capabilities;
+    expect(caps.isSupported, isFalse);
+    expect(caps.unsupportedReason, loadError.message);
+
+    await expectLater(engine.startStream(), throwsA(same(loadError)));
+    await expectLater(
+      engine.transcribeOnce(
+        SpeechToTextRequest(audio: SpeechAudioPcmInput(Float32List(160))),
+      ),
+      throwsA(same(loadError)),
+    );
+    expect(driver.probeCalls, 3);
+
+    driver.support = const LiteRtLmSpeechToTextSupport(isSupported: true);
+    final session = await engine.startStream();
+    await session.cancel();
+    expect(driver.startCalls, 1);
+  });
 }
 
 class _FakeLiteRtLmSpeechDriver implements LiteRtLmSpeechToTextDriver {

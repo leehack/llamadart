@@ -19,6 +19,7 @@ import 'litert_lm_c_api_version.dart';
 import 'litert_lm_deferred_tools.dart';
 import 'litert_lm_embedding.dart';
 import 'litert_lm_embedding_bindings.dart' as emb;
+import 'library_loading.dart';
 import 'litert_lm_finish_reason.dart';
 import 'litert_lm_native_settlement.dart';
 import 'litert_lm_npu_dispatch_resolver.dart';
@@ -948,11 +949,17 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   _LegacyLiteRtLmRuntimeClient({
     String? libraryPath,
     bool allowV1Inventory = false,
+    DynamicLibrary Function(String)? openLibrary,
+    Abi? abi,
   }) : _libraryPathOverride = libraryPath,
        _allowV1Inventory = allowV1Inventory,
+       _libraryOpener = openLibrary,
+       _targetAbi = abi,
        super._legacy();
 
   final bool _allowV1Inventory;
+  final DynamicLibrary Function(String)? _libraryOpener;
+  final Abi? _targetAbi;
   ({Directory directory, List<String> legacy, List<String> v1})?
   _discoveryInventory;
 
@@ -2047,7 +2054,15 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
       return;
     }
     final liteRtLm = _discoverLibraries();
-    final bindings = _LiteRtLmBindings(liteRtLm.library);
+    final explicitLibrary = _libraryPathOverride?.trim().isNotEmpty ?? false;
+    final explicitDirectory =
+        Platform.environment[_litertLmLibDirEnv]?.trim().isNotEmpty ?? false;
+    final bindings = explicitLibrary || explicitDirectory
+        ? _LiteRtLmBindings(liteRtLm.library)
+        : runLiteRtLmLibraryLoad(
+            () => _LiteRtLmBindings(liteRtLm.library),
+            abi: _targetAbi ?? Abi.current(),
+          );
     _tryLoadEmbeddedStreamProxy(liteRtLm.library, liteRtLm.path, true);
     _bindings = bindings;
   }
@@ -2057,17 +2072,29 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     DynamicLibrary Function(String)? openLibrary,
   }) {
     try {
-      return _discoverLibrariesImpl(openLibrary: openLibrary);
+      return _discoverLibrariesImpl(openLibrary: openLibrary ?? _libraryOpener);
     } on ArgumentError catch (error) {
       final explicitLibrary = _libraryPathOverride?.trim().isNotEmpty ?? false;
       final explicitDirectory =
           Platform.environment[_litertLmLibDirEnv]?.trim().isNotEmpty ?? false;
-      if (!explicitLibrary && !explicitDirectory) rethrow;
-      throw LlamaUnsupportedException(
-        'The explicitly selected LiteRT-LM runtime could not be loaded for '
-        '${Abi.current()}. Install a complete matching runtime. '
-        'No bundled, cached or process runtime was substituted. $error',
+      if (explicitLibrary || explicitDirectory) {
+        throw LlamaUnsupportedException(
+          'The explicitly selected LiteRT-LM runtime could not be loaded for '
+          '${Abi.current()}. Install a complete matching runtime. '
+          'No bundled, cached or process runtime was substituted. $error',
+        );
+      }
+      final failure = liteRtLmLoadFailure(
+        error: error,
+        abi: _targetAbi ?? Abi.current(),
+        candidateErrors: error is _LiteRtLmLibraryLoadError
+            ? error.attempts
+            : const [],
       );
+      if (failure != null) {
+        throw failure;
+      }
+      rethrow;
     }
   }
 
@@ -2302,6 +2329,7 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     required DynamicLibrary Function(String) openLibrary,
   }) {
     final errors = <String>[];
+    final attempts = <({String candidate, Object error})>[];
     for (final candidate in candidates) {
       try {
         final library = openLibrary(candidate);
@@ -2311,10 +2339,12 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
         return (path: candidate, library: library);
       } catch (error) {
         errors.add('  - $candidate: $error');
+        attempts.add((candidate: candidate, error: error));
       }
     }
-    throw ArgumentError(
+    throw _LiteRtLmLibraryLoadError(
       'Failed to load any $description candidate:\n${errors.join('\n')}',
+      attempts,
     );
   }
 
@@ -3143,6 +3173,12 @@ void _validateLiteRtLmLibrary(DynamicLibrary library) {
   library.lookup<NativeFunction<Void Function()>>(
     'litert_lm_engine_settings_create',
   );
+}
+
+final class _LiteRtLmLibraryLoadError extends ArgumentError {
+  _LiteRtLmLibraryLoadError(super.message, this.attempts);
+
+  final List<({String candidate, Object error})> attempts;
 }
 
 /// Reassembles LiteRT-LM streaming response chunks into the textual form the

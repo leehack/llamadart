@@ -563,6 +563,7 @@ class LiteRtLmErrorResponse {
         LlamaContextException() => 'llamaContext',
         LlamaInferenceException() => 'llamaInference',
         LlamaStateException() => 'llamaState',
+        LlamaBackendInitializationException() => 'llamaBackendInitialization',
         _ => null,
       };
       if (kind != null) {

@@ -62,7 +62,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   symbols and build identity. `litert_lm` and `stable_diffusion` are the other
   runtime names. Undeclared macOS LiteRT-LM can use the build hook cache.
   Text shows OK, FAILED with a fix, NOT INCLUDED, or IN APP. JSON groups tips
-  by code, which desktop llama.cpp load errors also name. Add `--devices` to check GPU visibility, default selection and
+  by code, which desktop llama.cpp and LiteRT-LM load errors also name. Add `--devices` to check GPU visibility, default selection and
   CPU fallback. GPU visibility can be unknown. Raw driver output is omitted.
   Startup can take 90 seconds, then the check has 15 seconds (20 with
   `--devices`, 30 for `doctor_native`).

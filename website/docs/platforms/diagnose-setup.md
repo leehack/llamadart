@@ -351,7 +351,7 @@ binary, C/C++ library version, permissions, or macOS signing policy.
 `LOADER_FAILED` indicates an unrecognised reason. The report omits loader
 messages, child output and paths, and exposes only fixed loader facts such
 as an OS error number or an allowlisted dependency name. Full app loader
-errors can contain private paths. When llama.cpp fails to load in a desktop app,
+errors can contain private paths. When llama.cpp or LiteRT-LM fails to load in a desktop app,
 the exception message names the same loader codes and keeps the loader's full
 message. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
 

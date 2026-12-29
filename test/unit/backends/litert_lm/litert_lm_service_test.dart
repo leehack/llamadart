@@ -14926,6 +14926,167 @@ void main() {
       service.dispose();
     }
   });
+
+  group('desktop runtime load failures', () {
+    const loadMessage =
+        'LiteRT-LM runtime could not be loaded on macos-arm64 '
+        '(ARTIFACT_MISSING): A declared shared library for macOS is missing. '
+        'Fix: Rebuild the app to restore its bundled native libraries. '
+        'Verify the installed runtimes with dart run llamadart:doctor --check. '
+        "Loader: Failed to load dynamic library 'libLiteRtLm.dylib'";
+
+    test(
+      'multimodal and speculative failures are not rewritten by undeclared-capability advice',
+      () async {
+        final loadError = LlamaBackendInitializationException(loadMessage);
+        final service = LiteRtLmService(
+          clientFactory: () =>
+              _FakeLiteRtLmRuntimeClient(initializeError: loadError),
+          readBundleCapabilities: (_) =>
+              (vision: false, audio: false, speculativeDecoding: false),
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        const params = LiteRtLmModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+
+        await expectLater(
+          service
+              .generate(
+                context,
+                'hello',
+                const GenerationParams(speculativeDecoding: true),
+              )
+              .drain<void>(),
+          throwsA(same(loadError)),
+        );
+        await expectLater(
+          service.generateChat(context, [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                LlamaImageContent(bytes: Uint8List.fromList([1, 2, 3])),
+                const LlamaTextContent('describe'),
+              ],
+            ),
+          ], const GenerationParams()).drain<void>(),
+          throwsA(same(loadError)),
+        );
+        await expectLater(
+          service.generateChat(context, [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                LlamaAudioContent(bytes: Uint8List.fromList([1, 2, 3])),
+                const LlamaTextContent('transcribe'),
+              ],
+            ),
+          ], const GenerationParams()).drain<void>(),
+          throwsA(same(loadError)),
+        );
+      },
+    );
+
+    test(
+      'ComputeDevice.auto does not retry on CPU after a library load failure',
+      () async {
+        debugLiteRtLmAbiOverride = Abi.macosArm64;
+        addTearDown(() => debugLiteRtLmAbiOverride = null);
+        final records = <LlamaLogRecord>[];
+        LlamaLogger.instance.setLevel(LlamaLogLevel.warn);
+        LlamaLogger.instance.setHandler(records.add);
+        addTearDown(() {
+          LlamaLogger.instance.setLevel(LlamaLogLevel.none);
+          LlamaLogger.instance.setHandler(null);
+        });
+        final loadError = LlamaBackendInitializationException(loadMessage);
+        var attempts = 0;
+        final service = LiteRtLmService(
+          clientFactory: () {
+            attempts++;
+            return _FakeLiteRtLmRuntimeClient(initializeError: loadError);
+          },
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        const params = LiteRtLmModelParams(device: ComputeDevice.auto);
+        final model = await service.loadModel(modelFile.path, params);
+        service.createContext(model, params);
+
+        await expectLater(
+          service.tokenize(model, 'hello', true),
+          throwsA(same(loadError)),
+        );
+        expect(attempts, 1);
+        expect(records, isEmpty);
+      },
+    );
+
+    test('retries text and embedding after a failed library load', () async {
+      final loadError = LlamaBackendInitializationException(loadMessage);
+      var textAttempts = 0;
+      final textService = LiteRtLmService(
+        clientFactory: () => _FakeLiteRtLmRuntimeClient(
+          initializeError: ++textAttempts == 1 ? loadError : null,
+        )..tokenizeResult = const [1, 2],
+        useTempCacheDir: false,
+      );
+      addTearDown(textService.dispose);
+      const textParams = LiteRtLmModelParams(device: ComputeDevice.cpu);
+      final textModel = await textService.loadModel(modelFile.path, textParams);
+      textService.createContext(textModel, textParams);
+
+      await expectLater(
+        textService.tokenize(textModel, 'hello', true),
+        throwsA(same(loadError)),
+      );
+      expect(await textService.tokenize(textModel, 'hello', true), isNotEmpty);
+      expect(textAttempts, 2);
+
+      final embeddingBundle = File(p.join(tempDir.path, 'embed.litertlm'));
+      final header = Uint8List(32);
+      ByteData.sublistView(header).setUint64(24, 33, Endian.little);
+      embeddingBundle.writeAsBytesSync([...header, 0]);
+      var embedAttempts = 0;
+      final embedService = LiteRtLmService(
+        runtimeClientFactory: () => _FakeEmbeddingRuntimeClient(
+          createError: ++embedAttempts == 1 ? loadError : null,
+        ),
+        useTempCacheDir: false,
+      );
+      addTearDown(embedService.dispose);
+      const embedParams = LiteRtLmModelParams(
+        device: ComputeDevice.cpu,
+        embeddingEngine: true,
+      );
+      final embedModel = await embedService.loadModel(
+        embeddingBundle.path,
+        embedParams,
+      );
+      final embedContext = embedService.createContext(embedModel, embedParams);
+
+      await expectLater(
+        embedService.embed(embedContext, const [], normalize: true),
+        completes,
+      );
+      await expectLater(
+        embedService.embed(embedContext, [
+          [LiteRtLmEmbeddingPart(0, Uint8List.fromList('hi'.codeUnits))],
+        ], normalize: true),
+        throwsA(same(loadError)),
+      );
+      expect(
+        await embedService.embed(embedContext, [
+          [LiteRtLmEmbeddingPart(0, Uint8List.fromList('hi'.codeUnits))],
+        ], normalize: true),
+        [
+          [1.0],
+        ],
+      );
+      expect(embedAttempts, 2);
+    });
+  });
 }
 
 String _expectedAutoLiteRtLmBackend() {
@@ -15558,10 +15719,11 @@ final class _SignatureRuntimeClient implements LiteRtLmRuntimeClientContract {
 
 final class _FakeEmbeddingRuntimeClient
     implements LiteRtLmRuntimeClientContract {
-  _FakeEmbeddingRuntimeClient({bool block = false})
+  _FakeEmbeddingRuntimeClient({bool block = false, this.createError})
     : _blocker = block ? Completer<void>() : null;
 
   final Completer<void>? _blocker;
+  final Object? createError;
   final Completer<void> createStarted = Completer<void>();
   String? modelPath;
   String? cacheDir;
@@ -15587,6 +15749,7 @@ final class _FakeEmbeddingRuntimeClient
     this.cacheDir = cacheDir;
     createStarted.complete();
     await _blocker?.future;
+    if (createError case final error?) throw error;
     return _FakeEmbeddingSession();
   }
 

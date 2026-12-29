@@ -79,6 +79,12 @@ class _IoLiteRtLmSpeechToTextDriver implements LiteRtLmSpeechToTextDriver {
         unsupportedReason:
             'The packaged LiteRT-LM runtime does not expose the v0.16+ ASR ABI.',
       );
+    } on LlamaBackendInitializationException catch (error) {
+      return LiteRtLmSpeechToTextSupport(
+        isSupported: false,
+        unsupportedReason: error.message,
+        initializationError: error,
+      );
     } catch (error) {
       return LiteRtLmSpeechToTextSupport(
         isSupported: false,
@@ -267,7 +273,12 @@ class _LiteRtLmSpeechWorkerClient implements LiteRtLmSpeechToTextWorker {
     final error = message['error'];
     if (error != null) {
       completer.completeError(
-        LlamaSpeechException('LiteRT-LM speech recognition failed.', error),
+        message['errorKind'] == 'llamaBackendInitialization' && error is String
+            ? LlamaBackendInitializationException(error)
+            : LlamaSpeechException(
+                'LiteRT-LM speech recognition failed.',
+                error,
+              ),
       );
     } else {
       completer.complete(message['result']);
@@ -490,6 +501,13 @@ void _liteRtLmSpeechWorkerMain(SendPort mainPort) {
       if (command == 'dispose') {
         commands.close();
       }
+    } on LlamaBackendInitializationException catch (error) {
+      mainPort.send(<String, Object?>{
+        'kind': 'response',
+        'id': id,
+        'errorKind': 'llamaBackendInitialization',
+        'error': error.message,
+      });
     } catch (error) {
       mainPort.send(<String, Object?>{
         'kind': 'response',
