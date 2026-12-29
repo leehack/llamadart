@@ -21,10 +21,9 @@ need no network once the model is downloaded. Web support is experimental.
 
 | Feature | What you get | Guide |
 | --- | --- | --- |
-| Chat and text generation | Streaming replies, multi-turn `ChatSession`, cancellable tasks | [Generation and streaming](https://llamadart.leehack.com/docs/guides/generation-and-streaming) |
-| Diffusion language models | Stream denoising progress and text snapshots from native LLaDA, LLaDA-MoE and Dream GGUFs | [Diffusion language models](https://llamadart.leehack.com/docs/next/guides/generation-and-streaming#diffusion-language-models) |
+| Chat and text generation | Streaming replies, multi-turn `ChatSession`, cancellable tasks, native diffusion GGUFs | [Generation and streaming](https://llamadart.leehack.com/docs/guides/generation-and-streaming) |
 | Parallel generation | Up to N chats share one llama.cpp context and decode batch, native only | [Parallel generations](https://llamadart.leehack.com/docs/guides/generation-and-streaming#parallel-generations) |
-| Sampler controls | Typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat, DRY, logit bias and end-of-generation suppression on capable native and Web llama.cpp runtimes | [Runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters#sampler-controls) |
+| Sampler controls | Typical-p, top-n-sigma, XTC, dynamic temperature, Mirostat, DRY, logit bias and end-of-generation suppression on capable llama.cpp runtimes | [Runtime parameters](https://llamadart.leehack.com/docs/configuration/runtime-parameters#sampler-controls) |
 | Browser-held GGUF files | Load a model, ordered shards, a projector or a speculative draft from browser files and OPFS handles | [Load browser files](https://llamadart.leehack.com/docs/guides/model-lifecycle#load-from-browser-files) |
 | Structured output | JSON constrained to a schema | [Structured output](https://llamadart.leehack.com/docs/guides/generation-and-streaming#structured-json-output) |
 | Tool calling | Function calls driven by the model's chat template | [Tool calling](https://llamadart.leehack.com/docs/guides/tool-calling) |
