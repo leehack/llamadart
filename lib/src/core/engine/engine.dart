@@ -4635,14 +4635,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// [LlamaEngineCapabilities.supportsVision] of [capabilities] reports it.
   ///
   /// False when no model is loaded, after [dispose], and when the model
-  /// loads or unloads during the probe.
+  /// loads or unloads during the probe. Throws
+  /// [LlamaBackendInitializationException] if the default desktop LiteRT-LM
+  /// runtime is missing.
   Future<bool> get supportsVision async => (await _loadedMediaSupport()).vision;
 
   /// Whether the loaded model takes audio input, as
   /// [LlamaEngineCapabilities.supportsAudio] of [capabilities] reports it.
   ///
   /// False when no model is loaded, after [dispose], and when the model
-  /// loads or unloads during the probe.
+  /// loads or unloads during the probe. Throws
+  /// [LlamaBackendInitializationException] if the default desktop LiteRT-LM
+  /// runtime is missing.
   Future<bool> get supportsAudio async => (await _loadedMediaSupport()).audio;
 
   Future<({bool vision, bool audio})> _loadedMediaSupport() async {

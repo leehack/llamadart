@@ -344,7 +344,8 @@ description: >-
   hang. Replace the broken template or use a compatible tool schema;
   rendering does not repair upstream templates.
 - Automatic `sendWithTools` and `completeWithTools` loops need reliable
-  termination reporting. A reply cut off at `maxTokens` stops as `truncated`.
+  termination reporting. A reply cut off at `maxTokens` stops as
+  `LlamaToolLoopStopReason.truncated` and runs no tools.
   Native LiteRT-LM supports this from litert-lm-native `v0.18.0-3`. A load
   failure throws `LlamaBackendInitializationException`. Restore the runtime,
   then retry.

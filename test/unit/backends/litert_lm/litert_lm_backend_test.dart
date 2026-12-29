@@ -707,6 +707,49 @@ void main() {
         );
       });
 
+      test('a finish-reason retry cannot admit a replacement model '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        final worker = loaded.worker;
+        final started = worker.finishReasonsProbeStarted = Completer<void>();
+        final response = worker.finishReasonsProbeGate = Completer<bool>();
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final result = expectLater(
+          session.sendWithTools('hi', tools: const [], params: params),
+          throwsA(
+            isA<api.LlamaStateException>().having(
+              (error) => error.message,
+              'message',
+              'The model changed during finish-reason detection.',
+            ),
+          ),
+        );
+        await started.future;
+
+        final replacement = File(
+          '${modelFile.parent.path}/replacement.litertlm',
+        )..writeAsBytesSync(modelFile.readAsBytesSync());
+        try {
+          await loaded.engine.unloadModel();
+          worker.reportsFinishReasons = false;
+          await loaded.engine.loadModel(replacement.path);
+        } finally {
+          response.complete(true);
+        }
+
+        await result;
+        expect(session.history, isEmpty);
+        expect(
+          (loaded.backend as BackendGenerationLimitSupport)
+              .generationLimitUnsupportedReason,
+          contains('does not report why generation stopped'),
+        );
+        expect(
+          worker.requests.whereType<LiteRtLmGenerateChatRequest>(),
+          isEmpty,
+        );
+      });
+
       test('a runtime without finish reasons keeps loops unsupported '
           '(routed: $routed)', () async {
         final loaded = await load(reports: false);
@@ -4673,7 +4716,7 @@ class _FakeLiteRtLmWorker {
   final ({bool vision, bool audio, bool speculativeDecoding})?
   bundleCapabilitiesResponse;
   final ({bool penalties, bool thinkingBudget}) generationControlsResponse;
-  final bool? reportsFinishReasons;
+  bool? reportsFinishReasons;
   Object finishReasonsResponse = false;
   int finishReasonsRequests = 0;
   Completer<void>? finishReasonsProbeStarted;

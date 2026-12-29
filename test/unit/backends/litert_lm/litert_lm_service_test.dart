@@ -15057,6 +15057,40 @@ void main() {
     );
 
     test(
+      'a failed bundle lookup preserves the original generation error',
+      () async {
+        final failure = StateError('native generation failed');
+        final loadError = LlamaBackendInitializationException(loadMessage);
+        final client = _FakeLiteRtLmRuntimeClient();
+        var bundleProbes = 0;
+        final service = LiteRtLmService(
+          clientFactory: () => client,
+          readBundleCapabilities: (_) {
+            bundleProbes++;
+            throw loadError;
+          },
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        const params = LiteRtLmModelParams(device: ComputeDevice.cpu);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+
+        final result = expectLater(
+          service
+              .generate(context, 'hello', const GenerationParams())
+              .drain<void>(),
+          throwsA(same(failure)),
+        );
+        await client.generateStarted.future;
+        client.generated.addError(failure);
+        await client.generated.close();
+        await result;
+        expect(bundleProbes, 1);
+      },
+    );
+
+    test(
       'does not retry GPU audio on CPU after a library load failure',
       () async {
         debugLiteRtLmAbiOverride = Abi.macosArm64;
