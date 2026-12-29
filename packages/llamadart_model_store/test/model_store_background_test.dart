@@ -1106,20 +1106,25 @@ void main() {
       final store = await open();
       final (mine, mineJoined) = joining(store);
       await soon(executor.startedCount(1));
-      final (theirs, theirsJoined) = joining(await other());
+      final otherStore = await other();
+      final (theirs, theirsJoined) = joining(otherStore);
       reportRunning();
       await soon(Future.wait([mineJoined, theirsJoined]));
       await soon(store.release(ModelStore.entryIdFor(model)));
       expect(executor.cancelled, isEmpty);
+      // The first directory to import moves the file. The released one must be
+      // first: it does not transfer again.
+      final unlock = name == 'another directory'
+          ? await holdImport(otherStore)
+          : null;
       executor.complete(id, bytes);
-      // Whichever directory imports first moves the file, so the other one
-      // transfers it again.
-      if (name == 'another directory') {
+      final entry = await soon(mine);
+      expect(entry.references.map((r) => r.appId), contains('app.a'));
+      if (unlock != null) {
+        await unlock();
         await soon(executor.startedCount(2));
         executor.complete(id, bytes);
       }
-      final entry = await soon(mine);
-      expect(entry.references.map((r) => r.appId), contains('app.a'));
       await soon(theirs);
     });
   }
