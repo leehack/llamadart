@@ -25,9 +25,11 @@ waits for a worker still finishing native initialization.
 On Linux this protocol preserves ordinary host exit callbacks and C output
 flushing. The host still needs to join external GPU and BLAS workers. From
 llamadart-native `v1.2.0-4`, raw C `exit()` can wait for guarded Linux GPU
-work before driver teardown. Dispose and await native workers first. Direct
-C exit with live Dart isolates can still abort the VM, as the no-model
-control shows.
+work before driver teardown. A raw C `exit()` while Dart isolates are live is
+outside the supported contract on every platform, because the Dart VM itself
+can abort ([#977](https://github.com/leehack/llamadart/issues/977),
+[llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
+Dispose the engines and stop the isolates first.
 
 Linux Flutter hosts must explicitly dispose their engines before process exit.
 Flutter detaches its GTK windows when quitting `GApplication`; that alone does

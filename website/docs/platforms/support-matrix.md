@@ -185,8 +185,10 @@ add native interruption or support on LiteRT-LM.
 In the 2026-12-28 DDP fixture runs, Moonshine Tiny CPU ASR passed on a Pixel 9
 Pro with Android 15 and an iPhone 16 Pro with iOS 18.3. Locked Qwen3-ASR GGUF
 passed on Android CPU and iOS Metal. Qwen3-TTS passed on iOS Metal. The Android
-CPU TTS run failed its 500 ms in-flight cancellation check at 2.27 s, which
-remains open in [llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379). All six reports record `qualified: false`.
+CPU TTS run failed its 500 ms in-flight cancellation check at 2.27 s on
+llamadart-native `v1.2.0-3`. Two reruns on `v1.2.0-5` passed, with
+worst cancellations of 1.09 s and 0.57 s, against a CPU TTS bound since raised
+to 1.5 s. All reports record `qualified: false`.
 [Device results and limits](https://github.com/leehack/llamadart/blob/main/doc/cross_platform_validation.md#mobile-speech-validation-on-ddp-2026-12-28)
 
 Native Android Vulkan Qwen3.5 supports the same features as other models with
