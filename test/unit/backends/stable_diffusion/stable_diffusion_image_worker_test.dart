@@ -173,6 +173,7 @@ void main() {
     ImageGenerationSessionRequest adapted({
       double strength = 0.8,
       int count = 1,
+      int seed = 42,
     }) => ImageGenerationSessionRequest(
       prompt: '<image: a red fox',
       negativePrompt: r'fog \<image:2>',
@@ -180,7 +181,7 @@ void main() {
       height: 128,
       steps: 2,
       guidanceScale: 7,
-      seed: 42,
+      seed: seed,
       count: count,
       sampler: ImageGenerationSampler.euler,
       scheduler: ImageGenerationScheduler.discrete,
@@ -306,6 +307,104 @@ void main() {
       },
     );
 
+    test('wraps a zero-strength batch at the signed seed boundary', () async {
+      const maxSeed = 0x7fffffffffffffff;
+      final images = await worker.generate(
+        adapted(strength: 0, count: 2, seed: maxSeed),
+        (_, _) {},
+      );
+      expect(images, hasLength(2));
+      await runtime.flush();
+      const prefix = 'IP-Adapter program:';
+      final seeds = runtime
+          .calls('worker')
+          .where((call) => call.startsWith(prefix))
+          .map(
+            (call) =>
+                (jsonDecode(call.substring(prefix.length)) as List)[1]['seed'],
+          );
+      expect(seeds, [
+        [1, maxSeed],
+        [1, 0],
+      ]);
+    });
+
+    test(
+      'rejects an IP-Adapter request on a directly started plain worker',
+      () async {
+        final plain = await StableDiffusionImageWorker.start(
+          _config,
+          resolveCalls: runtime.resolver,
+        );
+        addTearDown(plain.dispose);
+        await expectLater(
+          plain.generate(adapted(), (_, _) {}),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      },
+    );
+
+    test(
+      'keeps Metal failure state and discards a nominally successful result',
+      () async {
+        runtime
+          ..generationErrors = _commandBufferFailed
+          ..returnImagesDespiteError = true;
+        await expectLater(
+          worker.generate(adapted(), (_, _) {}),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (error) => error.message,
+              'message',
+              contains('Metal'),
+            ),
+          ),
+        );
+        expect(runtime.liveInputTensors, 0);
+        runtime.generationErrors = null;
+        await expectLater(
+          worker.generate(_request(), (_, _) {}),
+          throwsA(isA<LlamaInferenceException>()),
+        );
+      },
+    );
+
+    test('preserves a redacted unsupported program error', () async {
+      runtime
+        ..requestStatusCode = 5
+        ..generationErrors = "unsupported '$adapter'";
+      await expectLater(
+        worker.generate(adapted(), (_, _) {}),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            "unsupported '<IP-Adapter file>'",
+          ),
+        ),
+      );
+    });
+
+    test(
+      'discards a valid RGB tensor with the wrong output dimensions',
+      () async {
+        runtime.ipAdapterWrongWidth = true;
+        await expectLater(
+          worker.generate(adapted(), (_, _) {}),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (error) => error.message,
+              'message',
+              contains('requested dimensions'),
+            ),
+          ),
+        );
+        expect(runtime.liveInputTensors, 0);
+        await runtime.flush();
+        expect(runtime.calls('worker'), contains('sd_result_free+held'));
+      },
+    );
+
     test(
       'frees reference on cancellation, redacted load errors, OOM and device loss',
       () async {
@@ -357,6 +456,24 @@ void main() {
               isNot(contains(vision)),
             ),
           ),
+        );
+        runtime.generationErrors =
+            "native loader refused '/elsewhere/untracked-model.safetensors'";
+        logs.clear();
+        await expectLater(
+          worker.generate(adapted(), (_, _) {}),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (error) => error.message,
+              'message',
+              isNot(contains('/elsewhere/untracked-model.safetensors')),
+            ),
+          ),
+        );
+        expect(logs, isNotEmpty);
+        expect(
+          logs.join(' '),
+          isNot(contains('/elsewhere/untracked-model.safetensors')),
         );
         runtime.generationErrors = null;
         for (final (status, error) in [

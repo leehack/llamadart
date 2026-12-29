@@ -152,6 +152,103 @@ _llmWidthFamilies = [
 ];
 
 void main() {
+  group('legacy component roles with adapter-like tensor names', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    Uint8List visionTower(int patch, int hidden, int projection, {int? text}) =>
+        safetensorsHeader([
+          (
+            'vision_model.embeddings.patch_embedding.weight',
+            [hidden, 3, patch, patch],
+          ),
+          ('vision_model.encoder.layers.0.layer_norm1.weight', [hidden]),
+          ('visual_projection.weight', [projection, hidden]),
+          if (text != null)
+            ('text_model.embeddings.token_embedding.weight', [49408, text]),
+        ]);
+
+    for (final (name, file, role) in [
+      (
+        'mixed ViT-L CLIP-L',
+        visionTower(14, 1024, 768, text: 768),
+        ImageModelRole.clipL,
+      ),
+      (
+        'mixed ViT-L CLIP-G',
+        visionTower(14, 1024, 768, text: 1280),
+        ImageModelRole.clipG,
+      ),
+      (
+        'mixed ViT-H CLIP-L',
+        visionTower(14, 1280, 1024, text: 768),
+        ImageModelRole.clipL,
+      ),
+      ('SigLIP', visionTower(16, 1152, 1152), ImageModelRole.llm),
+    ]) {
+      test(
+        'keeps explicit and automatic roles from the base for $name',
+        () async {
+          final detected = await _classify(file);
+          expect(detected.kind, ImageModelFileKind.visionEncoder);
+          expect(detected.signals, 'vision encoder tensor names');
+          expect((await _assign([checkpoint, (file, role)])).roles, {
+            ImageModelRole.checkpoint: 0,
+            role: 1,
+          });
+          await expectLater(
+            _assign([checkpoint, file]),
+            _modelError(
+              'Component 1 is a vision encoder or projector, used only for image '
+              'editing, which image generation does not support.',
+            ),
+          );
+        },
+      );
+    }
+
+    test(
+      'keeps the first legacy error during automatic role discovery',
+      () async {
+        await expectLater(
+          _assign([checkpoint, visionTower(14, 1024, 768), Uint8List(0)]),
+          _modelError(
+            startsWith('Component 1 is a vision encoder or projector'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'preserves LoRA, ControlNet, and diffusion classification with adapter-like keys',
+      () async {
+        const shared = [
+          ('image_proj.latents', [1, 1]),
+          ('ip_adapter.1.to_k_ip.weight', [320, 768]),
+        ];
+        final lora = safetensorsHeader([
+          ...shared,
+          ('lora_unet_down.lora_down.weight', [4, 320]),
+        ]);
+        final control = safetensorsHeader([
+          ...shared,
+          ('control_model.input_hint_block.0.weight', [16, 3, 3, 3]),
+        ]);
+        final diffusion = safetensorsHeader([
+          ...shared,
+          ('input_blocks.0.0.weight', [320, 4, 3, 3]),
+          ('out.2.weight', [4, 320, 3, 3]),
+        ]);
+        expect((await _classify(lora)).kind, ImageModelFileKind.lora);
+        expect((await _assign([checkpoint, control])).roles, {
+          ImageModelRole.checkpoint: 0,
+          ImageModelRole.controlNet: 1,
+        });
+        expect((await _assign([diffusion])).roles, {
+          ImageModelRole.diffusionModel: 0,
+        });
+      },
+    );
+  });
+
   group('classic SD 1.5 IP-Adapter', () {
     final checkpoint = ImageModelHeaders.sd15Checkpoint();
     final vision = ImageModelHeaders.clipVision();
@@ -182,12 +279,38 @@ void main() {
       );
       await expectLater(
         _assign([checkpoint, vision]),
+        _modelError(contains('vision encoder or projector')),
+      );
+      await expectLater(
+        _assign([checkpoint, (vision, ImageModelRole.clipVision)]),
         _modelError(contains('ipAdapter')),
       );
       await expectLater(
         _assign([checkpoint, (vision, ImageModelRole.ipAdapter), vision]),
         _modelError(contains('ipAdapter')),
       );
+    });
+
+    test('requires the full embedded VAE and refuses a tiny override', () async {
+      for (final decoder in [
+        <FixtureTensor>[],
+        [
+          ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+          ('first_stage_model.decoder.layers.0.weight', [64, 4, 3, 3]),
+        ],
+      ]) {
+        final base = safetensorsHeader([
+          ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+          ('model.diffusion_model.out.2.weight', [4, 320, 3, 3]),
+          (
+            'model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight',
+            [320, 768],
+          ),
+          ...decoder,
+        ]);
+        final assignment = await _assign([base, adapter, vision]);
+        expect(assignment.ipAdapterRecipeVerified, isFalse);
+      }
     });
 
     test('rejects unsupported headers and extra components', () async {

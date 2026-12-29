@@ -64,6 +64,63 @@ void main() {
     },
   );
 
+  test('refuses each unsupported option on a resolved IP-Adapter request', () {
+    const config = ImageGenerationSessionConfig(
+      files: {},
+      backend: 'cpu',
+      threads: 2,
+      ipAdapterFiles: (adapter: 'adapter', vision: 'vision'),
+    );
+    for (final option in [
+      'request LoRA',
+      'loaded LoRA',
+      'sigmas',
+      'preview',
+      'flow shift',
+    ]) {
+      final request = ImageGenerationSessionRequest(
+        prompt: 'a lighthouse',
+        negativePrompt: '',
+        width: 64,
+        height: 64,
+        steps: 2,
+        guidanceScale: 7,
+        seed: 42,
+        count: 1,
+        ipAdapter: ImageIpAdapterCondition(image: image),
+        loras: option == 'request LoRA'
+            ? const [
+                ImageGenerationSessionLora(
+                  id: 'style',
+                  path: 'style',
+                  scale: 1,
+                ),
+              ]
+            : const [],
+        sigmas: option == 'sigmas' ? const [1, 0.5, 0] : null,
+        preview: option == 'preview' ? const ImagePreviewOptions() : null,
+        flowShift: option == 'flow shift' ? 1 : null,
+      );
+      expect(
+        () => validateImageIpAdapterRecipe(
+          request,
+          option == 'loaded LoRA'
+              ? const ImageGenerationSessionConfig(
+                  files: {},
+                  backend: 'cpu',
+                  threads: 2,
+                  ipAdapterFiles: (adapter: 'adapter', vision: 'vision'),
+                  loras: {'style': 'style'},
+                )
+              : config,
+          'SD 1.x',
+        ),
+        throwsA(isA<LlamaUnsupportedException>()),
+        reason: option,
+      );
+    }
+  });
+
   test('requires an aligned output on a verified SD 1.x session', () {
     const config = ImageGenerationSessionConfig(
       files: {},

@@ -324,7 +324,6 @@ final class StableDiffusionImageWorker
         '$alignedFamily requires width and height to be multiples of 16.',
       );
     }
-    validateImageIpAdapterRecipe(request, _config, modelVersion);
     if (request.preview != null) _checkGenerationState();
   }
 
@@ -1443,7 +1442,8 @@ _Generated _runIpAdapterProgram(
     final resultOut = arena<Pointer<sd.sd_result_t>>();
     final images = <_ImagePayload>[];
     for (var index = 0; index < request.count; index++) {
-      inputs.ref.integer = request.seed + index;
+      // Match the native plain-generation batch's signed seed wrap.
+      inputs.ref.integer = (request.seed + index) & 0x7fffffffffffffff;
       try {
         final status = calls.imageProgram!.runImageProgram(
           context,

@@ -613,25 +613,6 @@ ImageModelFileClassification classifyImageModelFile(
       'GGUF architecture clip',
     );
   }
-  final projectionPrefix = hasPrefix('ip_adapter.image_proj.')
-      ? 'ip_adapter.image_proj.'
-      : 'image_proj.';
-  if (hasPrefix(projectionPrefix) && anyName(_isIpAttentionTensor)) {
-    _checkClassicIpAdapter(byName, header.isGguf, projectionPrefix);
-    return const ImageModelFileClassification._role(
-      ImageModelRole.ipAdapter,
-      'classic SD 1.5 IP-Adapter tensor names and shapes',
-    );
-  }
-  if (byName.containsKey('vision_model.embeddings.patch_embedding.weight') &&
-      hasPrefix('vision_model.encoder.layers.')) {
-    _checkIpAdapterVisionEncoder(byName, header.isGguf);
-    return const ImageModelFileClassification._role(
-      ImageModelRole.clipVision,
-      'CLIP ViT-H/14 vision encoder tensor names and shapes',
-    );
-  }
-
   if (architecture == 't5' ||
       architecture == 't5encoder' ||
       hasPrefix('enc.blk.') ||
@@ -857,6 +838,19 @@ bool _isQuantizedImageTensor(ImageModelTensor tensor) =>
       2 || 3 || (>= 6 && <= 23) || 29 || 34 || 35 || (>= 39 && <= 42) => true,
       _ => false,
     };
+
+String? _imageAdapterProjection(
+  ImageModelFileHeader header,
+  ImageModelFileClassification classification,
+) {
+  if (classification.kind != ImageModelFileKind.unknown) return null;
+  final names = header.tensors.map((tensor) => tensor.name);
+  if (!names.any(_isIpAttentionTensor)) return null;
+  for (final prefix in ['ip_adapter.image_proj.', 'image_proj.']) {
+    if (names.any((name) => name.startsWith(prefix))) return prefix;
+  }
+  return null;
+}
 
 void _checkClassicIpAdapter(
   Map<String, ImageModelTensor> tensors,
@@ -1415,14 +1409,75 @@ Future<ImageModelAssignment> assignImageModelRoles(
   var fluxGuidanceTransformer = false;
   var embeddedTinyAutoencoder = false;
   var embeddedFullVae = false;
+  final inspections =
+      <int, Future<(ImageModelFileHeader, ImageModelFileClassification)>>{};
+  Future<(ImageModelFileHeader, ImageModelFileClassification)> inspect(
+    int index,
+  ) => inspections.putIfAbsent(index, () async {
+    final header = await readImageModelFileHeader(files[index].read);
+    return (header, classifyImageModelFile(header));
+  });
+
+  Future<bool> hasAdapterComponent() async {
+    for (final (index, file) in files.indexed) {
+      if (file.role == ImageModelRole.ipAdapter) return true;
+      if (file.role != null) continue;
+      try {
+        final (header, classification) = await inspect(index);
+        if (_imageAdapterProjection(header, classification) != null) {
+          return true;
+        }
+      } catch (_) {
+        // Assignment reports file errors in the caller's order.
+      }
+    }
+    return false;
+  }
+
+  Future<bool>? adapterSelected;
   for (final (index, file) in files.indexed) {
     final name = describeImageModelFile(index);
     final explicit = file.role;
     ImageModelFileHeader? header;
     ImageModelFileClassification? classification;
     try {
-      header = await readImageModelFileHeader(file.read);
-      classification = classifyImageModelFile(header);
+      (header, classification) = await inspect(index);
+      final projection =
+          explicit == null || explicit == ImageModelRole.ipAdapter
+          ? _imageAdapterProjection(header, classification)
+          : null;
+      if (projection != null) {
+        _checkClassicIpAdapter(
+          {for (final tensor in header.tensors) tensor.name: tensor},
+          header.isGguf,
+          projection,
+        );
+        classification = const ImageModelFileClassification._role(
+          ImageModelRole.ipAdapter,
+          'classic SD 1.5 IP-Adapter tensor names and shapes',
+        );
+      }
+      if (explicit == ImageModelRole.clipVision ||
+          (explicit == null &&
+              classification.kind == ImageModelFileKind.visionEncoder)) {
+        final tensors = {
+          for (final tensor in header.tensors) tensor.name: tensor,
+        };
+        if (tensors.containsKey(
+              'vision_model.embeddings.patch_embedding.weight',
+            ) &&
+            tensors.keys.any(
+              (name) => name.startsWith('vision_model.encoder.layers.'),
+            ) &&
+            (explicit != null ||
+                await (adapterSelected ??= hasAdapterComponent()))) {
+          _checkIpAdapterVisionEncoder(tensors, header.isGguf);
+          classification = const ImageModelFileClassification._role(
+            ImageModelRole.clipVision,
+            'CLIP ViT-H/14 vision encoder tensor names and shapes',
+          );
+        }
+      }
       if (classification.role == ImageModelRole.checkpoint &&
           (explicit == null || explicit == ImageModelRole.checkpoint)) {
         embeddedFullVae = header.tensors.any(
@@ -1451,9 +1506,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
     final role = explicit ?? _detectedRole(classification!, name);
     if (classification?.role != role &&
         (role == ImageModelRole.ipAdapter ||
-            role == ImageModelRole.clipVision ||
-            classification?.role == ImageModelRole.ipAdapter ||
-            classification?.role == ImageModelRole.clipVision)) {
+            role == ImageModelRole.clipVision)) {
       if (classification == null) {
         throw LlamaUnsupportedException(
           'IP-Adapter requires a readable GGUF or Safetensors header for ${role.name}.',

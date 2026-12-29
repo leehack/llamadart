@@ -240,6 +240,46 @@ void main() {
       },
     );
 
+    test(
+      'refuses an extra VAE and split diffusion weights before native load',
+      () async {
+        const vae = '/models/extra-vae.safetensors';
+        const diffusion = '/models/split-diffusion.safetensors';
+        driver
+          ..sizes.addAll({vae: 128 << 20, diffusion: _gib})
+          ..headers.addAll({
+            vae: safetensorsHeader([
+              ('decoder.conv_in.weight', [512, 4, 3, 3]),
+            ]),
+            diffusion: safetensorsHeader([
+              ('input_blocks.0.0.weight', [320, 4, 3, 3]),
+              ('out.2.weight', [4, 320, 3, 3]),
+            ]),
+          });
+        for (final source in [model.source, _local(diffusion)]) {
+          await expectLater(
+            load(
+              ImageGenerationModel(
+                source,
+                components: [
+                  ...model.components,
+                  ImageModelComponent.auto(_local(vae)),
+                ],
+              ),
+            ),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('requires exactly'),
+              ),
+            ),
+          );
+        }
+        expect(driver.started, isEmpty);
+      },
+    );
+
     test('includes the adapter and encoder in the memory budget', () async {
       driver.budget = (bytes: 4 * _gib, source: 'test host');
       await expectLater(load(model), throwsA(isA<LlamaImageMemoryException>()));

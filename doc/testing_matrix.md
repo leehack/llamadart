@@ -1992,7 +1992,7 @@ runtime's `sd-cli`, checks zero strength and reset, and exercises cancellation,
 reload and Metal C exit. See [the Union qualification](image_controlnet.md)
 for required inputs and measured scope.
 
-### Bounded LoRA adapters
+### SD 1.5 IP-Adapter
 
 `image-ip-adapter` exercises classic SD 1.5 and CLIP ViT-H/14 on macOS arm64
 CPU or Metal. It checks steering, strength, zero-strength RGB equality
@@ -2000,6 +2000,8 @@ across sampler defaults, cancellation and reuse. Supply the matching native
 `orange.ppm` for the seed-7 direct C comparison. See
 [IP-Adapter qualification](image_ip_adapter.md) for the model digests and
 reproduction commands.
+
+### Bounded LoRA adapters
 
 `image-lora` checks an SD 1.x full-VAE checkpoint plus LoRA on macOS arm64
 CPU or Metal and Linux or Windows x64 CPU or Vulkan. It covers effect and

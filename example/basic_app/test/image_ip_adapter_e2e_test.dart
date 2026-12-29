@@ -62,6 +62,7 @@ void main() {
         int size = 256,
         int steps = 4,
         int seed = 42,
+        int count = 1,
         ImageGenerationSampler? sampler = ImageGenerationSampler.euler,
         ImageGenerationScheduler? scheduler = ImageGenerationScheduler.discrete,
       }) => image == null
@@ -71,6 +72,7 @@ void main() {
               height: size,
               steps: steps,
               seed: seed,
+              count: count,
               sampler: sampler,
               scheduler: scheduler,
             )
@@ -84,6 +86,7 @@ void main() {
               height: size,
               steps: steps,
               seed: seed,
+              count: count,
               sampler: sampler,
               scheduler: scheduler,
             );
@@ -161,6 +164,33 @@ void main() {
       }
       expect(await render('plain-after-adapter', request()), baseline);
       await render('narrow', request(image: narrow));
+
+      const maxSeed = 0x7fffffffffffffff;
+      final batch = await engine.generateImage(
+        request(seed: maxSeed, size: 64, steps: 2, count: 2),
+      );
+      final zeroBatch = await engine.generateImage(
+        request(
+          image: orange,
+          strength: 0,
+          seed: maxSeed,
+          size: 64,
+          steps: 2,
+          count: 2,
+        ),
+      );
+      expect(batch.images, hasLength(2));
+      expect(
+        zeroBatch.images.map((image) => image.pixels),
+        batch.images.map((image) => image.pixels),
+      );
+      expect(
+        batch.images.last.pixels,
+        (await engine.generateImage(
+          request(seed: 0, size: 64, steps: 2),
+        )).images.single.pixels,
+      );
+      evidence['maxSeedBatchZero'] = true;
 
       final task = await engine.generate(request(image: narrow, steps: 30));
       var cancelledWhileSampling = false;
