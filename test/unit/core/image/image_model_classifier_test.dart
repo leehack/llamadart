@@ -152,6 +152,86 @@ _llmWidthFamilies = [
 ];
 
 void main() {
+  group('classic SD 1.5 IP-Adapter', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    final vision = ImageModelHeaders.clipVision();
+    final adapter = ImageModelHeaders.ipAdapter();
+
+    test('assigns adapter and vision independently of file order', () async {
+      final assignment = await _assign([vision, checkpoint, adapter]);
+      expect(assignment.roles, {
+        ImageModelRole.clipVision: 0,
+        ImageModelRole.checkpoint: 1,
+        ImageModelRole.ipAdapter: 2,
+      });
+      expect(assignment.ipAdapterRecipeVerified, isTrue);
+      expect(
+        (await _classify(ImageModelHeaders.mmproj)).kind,
+        ImageModelFileKind.visionEncoder,
+      );
+    });
+
+    test('requires a checkpoint and both components', () async {
+      await expectLater(
+        _assign([adapter, vision]),
+        _modelError(contains('diffusion weights')),
+      );
+      await expectLater(
+        _assign([checkpoint, adapter]),
+        _modelError(contains('clipVision')),
+      );
+      await expectLater(
+        _assign([checkpoint, vision]),
+        _modelError(contains('ipAdapter')),
+      );
+      await expectLater(
+        _assign([checkpoint, (vision, ImageModelRole.ipAdapter), vision]),
+        _modelError(contains('ipAdapter')),
+      );
+    });
+
+    test('rejects unsupported headers and extra components', () async {
+      for (final file in [
+        ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.latents'),
+        ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.proj.0.weight'),
+        ImageModelHeaders.ipAdapter(width: 2048),
+        ImageModelHeaders.ipAdapter(projection: 1280),
+        ImageModelHeaders.ipAdapter(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, file, vision]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      for (final file in [
+        ImageModelHeaders.clipVision(projection: 768, hidden: 1024),
+        ImageModelHeaders.clipVision(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, adapter, file]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      expect(
+        (await _assign([
+          ImageModelHeaders.sdTurboCheckpoint,
+          adapter,
+          vision,
+        ])).ipAdapterRecipeVerified,
+        isFalse,
+      );
+      expect(
+        (await _assign([
+          checkpoint,
+          adapter,
+          vision,
+          ImageModelHeaders.sd15ControlNet(),
+        ])).ipAdapterRecipeVerified,
+        isFalse,
+      );
+    });
+  });
+
   group('Chroma component compatibility', () {
     final chroma = ImageModelHeaders.chromaDiffusion();
     final vae = ImageModelHeaders.fluxVae;

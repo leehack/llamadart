@@ -790,6 +790,9 @@ stand-in:
 
 - `sd_dart_ctx_create_v2` loads and tracks a context in one guarded call.
   `sd_dart_generate_image_v2` returns a status and an owned result.
+  `sd_dart_run_image_program_v1` has the same guard, cancellation,
+  progress and result ownership for the SD 1.x IP-Adapter program. The
+  context owns its cached vision encoder and adapter until release.
   `sd_dart_cancel_generation` can cancel from another isolate.
   `sd_dart_exit_free` releases the tracked context once and is the worker's
   `IsolateShutdownReleases` entry.
@@ -850,8 +853,8 @@ These waits describe Apple teardown. Linux has a separate exit handler
 described below.
 
 - With no call in flight it frees the tracked contexts at once.
-- While `sd_dart_ctx_create_v2` or `sd_dart_generate_image_v2` is in flight it
-  waits up to 15 seconds and asks the generation to cancel every 20 ms.
+- While `sd_dart_ctx_create_v2`, `sd_dart_generate_image_v2` or
+  `sd_dart_run_image_program_v1` is in flight it waits up to 15 seconds and asks the generation to cancel every 20 ms.
   stable-diffusion.cpp reads a cancel only before a sampling step and before
   the decode of each image, and a load cannot be cancelled, so the wait is as
   long as the phase that is running. A phase that outlasts the 15 seconds

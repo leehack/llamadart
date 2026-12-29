@@ -1,0 +1,105 @@
+import 'dart:typed_data';
+
+import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/core/image/image_generation_driver.dart';
+import 'package:llamadart/src/core/image/image_ip_adapter_request.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test(
+    'owns immutable RGB and accepts reference dimensions independent of output',
+    () {
+      for (final (width, height) in [(224, 224), (300, 200), (1, 4096)]) {
+        final input = Uint8List(width * height * 3)..[0] = 42;
+        final image = ImageIpAdapterPixels.rgb(
+          width: width,
+          height: height,
+          pixels: input,
+        );
+        input[0] = 1;
+        expect(image.pixels[0], 42);
+        expect(() => image.pixels[0] = 2, throwsUnsupportedError);
+      }
+    },
+  );
+
+  test('refuses invalid reference dimensions and byte counts', () {
+    for (final (width, height, bytes) in [
+      (0, 1, 0),
+      (-1, 1, 0),
+      (1, 4097, 0),
+      (2, 2, 11),
+    ]) {
+      expect(
+        () => ImageIpAdapterPixels.rgb(
+          width: width,
+          height: height,
+          pixels: Uint8List(bytes),
+        ),
+        throwsA(isA<LlamaImageGenerationException>()),
+      );
+    }
+  });
+
+  final image = ImageIpAdapterPixels.rgb(
+    width: 1,
+    height: 1,
+    pixels: Uint8List(3),
+  );
+  test(
+    'accepts the inclusive strength range and rejects non-finite inputs',
+    () {
+      for (final value in [0.0, 0.8, 2.0]) {
+        expect(
+          ImageIpAdapterCondition(image: image, strength: value).strength,
+          value,
+        );
+      }
+      for (final value in [-0.1, 2.1, double.nan, double.infinity]) {
+        expect(
+          () => ImageIpAdapterCondition(image: image, strength: value),
+          throwsA(isA<LlamaImageGenerationException>()),
+        );
+      }
+    },
+  );
+
+  test('requires an aligned output on a verified SD 1.x session', () {
+    const config = ImageGenerationSessionConfig(
+      files: {},
+      backend: 'cpu',
+      threads: 2,
+      ipAdapterFiles: (adapter: 'adapter', vision: 'vision'),
+    );
+    ImageGenerationSessionRequest request(int width, {bool circular = false}) =>
+        ImageGenerationSessionRequest(
+          prompt: 'a lighthouse',
+          negativePrompt: '',
+          width: width,
+          height: 512,
+          steps: 2,
+          guidanceScale: 7,
+          seed: 42,
+          count: 1,
+          ipAdapter: ImageIpAdapterCondition(image: image),
+          circularX: circular,
+        );
+    validateImageIpAdapterRecipe(request(512), config, 'SD 1.x');
+    expect(
+      () => validateImageIpAdapterRecipe(request(520), config, 'SD 1.x'),
+      throwsA(isA<LlamaImageGenerationException>()),
+    );
+    expect(
+      () => validateImageIpAdapterRecipe(request(512), config, 'SD 2.x'),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+    expect(
+      () => validateImageIpAdapterRecipe(
+        request(512, circular: true),
+        config,
+        'SD 1.x',
+      ),
+      throwsA(isA<LlamaUnsupportedException>()),
+    );
+  });
+}

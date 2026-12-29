@@ -1,0 +1,214 @@
+@Tags(['local-only'])
+@Timeout(Duration(minutes: 30))
+library;
+
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:llamadart/llamadart.dart';
+import 'package:test/test.dart';
+
+void main() {
+  final env = Platform.environment;
+  final checkpoint = env['LLAMADART_SD15_MODEL'];
+  final adapter = env['LLAMADART_SD15_IP_ADAPTER'];
+  final vision = env['LLAMADART_SD15_CLIP_VISION'];
+  final reference = env['LLAMADART_IP_ADAPTER_NATIVE_RGB'];
+  final device = env['LLAMADART_IP_ADAPTER_DEVICE'] == 'metal'
+      ? ComputeDevice.gpu
+      : ComputeDevice.cpu;
+  test(
+    'SD 1.5 IP-Adapter steers, matches plain generation at zero, and recovers after cancellation',
+    () async {
+      final engine = await ImageGenerationEngine.load(
+        ImageGenerationModel(
+          ModelSource.path(checkpoint!),
+          components: [
+            ImageModelComponent.auto(ModelSource.path(vision!)),
+            ImageModelComponent.auto(ModelSource.path(adapter!)),
+          ],
+        ),
+        params: ImageModelParams(
+          device: device,
+          threads: 2,
+          // Keep the kernel modes explicit in both parity runs.
+          flashAttention: false,
+          vaeDirectConvolution: false,
+        ),
+      );
+      addTearDown(engine.dispose);
+      final caps = await engine.capabilities;
+      expect(caps.modelVersion, 'SD 1.x');
+      expect(caps.supportsIpAdapter, isTrue);
+      expect(
+        caps.backendName,
+        device == ComputeDevice.cpu ? 'CPU' : startsWith('MTL'),
+      );
+
+      final orange = _reference();
+      final blue = _reference(blue: true);
+      final narrow = ImageIpAdapterPixels.rgb(
+        width: 1,
+        height: 4096,
+        pixels: Uint8List(3 * 4096)..fillRange(0, 3 * 4096, 128),
+      );
+      ImageGenerationRequest request({
+        ImageIpAdapterPixels? image,
+        double strength = 0.8,
+        String prompt = 'a lighthouse <image:',
+        int size = 256,
+        int steps = 4,
+        int seed = 42,
+        ImageGenerationSampler? sampler = ImageGenerationSampler.euler,
+        ImageGenerationScheduler? scheduler = ImageGenerationScheduler.discrete,
+      }) => image == null
+          ? ImageGenerationRequest(
+              prompt: prompt,
+              width: size,
+              height: size,
+              steps: steps,
+              seed: seed,
+              sampler: sampler,
+              scheduler: scheduler,
+            )
+          : IpAdapterImageGenerationRequest(
+              prompt: prompt,
+              ipAdapter: ImageIpAdapterCondition(
+                image: image,
+                strength: strength,
+              ),
+              width: size,
+              height: size,
+              steps: steps,
+              seed: seed,
+              sampler: sampler,
+              scheduler: scheduler,
+            );
+
+      final evidence = <String, Object?>{'backend': caps.backendName};
+      Future<Uint8List> render(
+        String name,
+        ImageGenerationRequest settings,
+      ) async {
+        final result = (await engine.generateImage(settings)).images.single;
+        expect(
+          (result.width, result.height, result.channels),
+          (settings.width, settings.height, 3),
+        );
+        evidence[name] = sha256.convert(result.pixels).toString();
+        return result.pixels;
+      }
+
+      if (reference != null) {
+        final native = File(reference).readAsBytesSync();
+        final header = ascii.encode('P6\n512 512\n255\n');
+        expect(native.take(header.length), header);
+        final dart = await render(
+          'nativeParity',
+          request(
+            image: orange,
+            prompt: 'a lighthouse',
+            seed: 7,
+            size: 512,
+            steps: 12,
+          ),
+        );
+        expect(dart, Uint8List.sublistView(native, header.length));
+      }
+
+      final baseline = await render('plain', request());
+      final conditioned = await render('orange', request(image: orange));
+      var sum = 0;
+      for (var i = 0; i < baseline.length; i++) {
+        sum += (conditioned[i] - baseline[i]).abs();
+      }
+      final mae = sum / baseline.length;
+      evidence['steeringMae'] = mae;
+      expect(mae, greaterThan(1));
+      expect(await render('blue', request(image: blue)), isNot(conditioned));
+      expect(
+        await render('weaker', request(image: orange, strength: 0.3)),
+        isNot(conditioned),
+      );
+      expect(await render('repeat', request(image: orange)), conditioned);
+
+      for (final (name, sampler, scheduler) in [
+        (
+          'euler',
+          ImageGenerationSampler.euler,
+          ImageGenerationScheduler.discrete,
+        ),
+        ('default', null, null),
+        ('lcm', ImageGenerationSampler.lcm, null),
+      ]) {
+        final plain = await render(
+          'plain-$name',
+          request(sampler: sampler, scheduler: scheduler),
+        );
+        final zero = await render(
+          'zero-$name',
+          request(
+            image: orange,
+            strength: 0,
+            sampler: sampler,
+            scheduler: scheduler,
+          ),
+        );
+        expect(zero, plain, reason: 'zero strength with $name selectors');
+      }
+      expect(await render('plain-after-adapter', request()), baseline);
+      await render('narrow', request(image: narrow));
+
+      final task = await engine.generate(request(image: narrow, steps: 30));
+      var cancelledWhileSampling = false;
+      await for (final event in task.events) {
+        if (event case ImageGenerationProgressEvent(
+          phase: ImageGenerationPhase.sampling,
+          :final step,
+        ) when step > 0 && !cancelledWhileSampling) {
+          cancelledWhileSampling = true;
+          task.cancel();
+        }
+      }
+      expect(cancelledWhileSampling, isTrue);
+      expect((await task.done).state, ImageGenerationCompletionState.cancelled);
+      expect(
+        await render('orange-after-cancel', request(image: orange)),
+        conditioned,
+      );
+      expect(await render('plain-after-cancel', request()), baseline);
+      await engine.dispose();
+      expect((await engine.capabilities).supportsIpAdapter, isFalse);
+      print(jsonEncode(evidence));
+    },
+    skip:
+        Abi.current() != Abi.macosArm64 ||
+        [
+          checkpoint,
+          adapter,
+          vision,
+        ].any((path) => path == null || !File(path).existsSync()),
+  );
+}
+
+ImageIpAdapterPixels _reference({bool blue = false}) {
+  // Match the native test's procedural references for the seed-7 replay.
+  const size = 224;
+  final rgb = Uint8List(size * size * 3);
+  for (var y = 0; y < size; y++) {
+    for (var x = 0; x < size; x++) {
+      final offset = (y * size + x) * 3;
+      rgb[offset] = blue ? 20 : 220;
+      rgb[offset + 1] = blue
+          ? 60
+          : (x ~/ 28).isOdd
+          ? 40
+          : 160;
+      rgb[offset + 2] = blue ? ((x ~/ 56 + y ~/ 56).isOdd ? 230 : 90) : 20;
+    }
+  }
+  return ImageIpAdapterPixels.rgb(width: size, height: size, pixels: rgb);
+}

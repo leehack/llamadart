@@ -28,6 +28,7 @@ import 'image_generation_progress.dart';
 import 'image_generation_request.dart';
 import 'image_generation_web_policy.dart';
 import 'image_hires_fix_request.dart';
+import 'image_ip_adapter_request.dart';
 import 'image_lora.dart';
 import 'image_reference_editing_request.dart';
 import 'image_model_classifier.dart';
@@ -94,6 +95,11 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// model without a ControlNet, and after disposal.
   final bool supportsControlNet;
 
+  /// Whether this engine can generate with a classic SD 1.5 IP-Adapter and
+  /// CLIP ViT-H/14 reference encoder. False before load, after disposal and
+  /// on Web.
+  final bool supportsIpAdapter;
+
   /// Accepted types for the loaded ControlNet Union. Empty for an ordinary
   /// ControlNet, when no ControlNet is loaded, or after disposal.
   final Set<ImageControlNetType> supportedControlNetTypes;
@@ -149,6 +155,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportsLocalDiffusersDirectories = false,
     this.supportsImageEditing = false,
     this.supportsControlNet = false,
+    this.supportsIpAdapter = false,
     this.supportedControlNetTypes = const {},
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
@@ -546,6 +553,9 @@ class ImageGenerationEngine
   ///   one; and what the download manager throws for a failed download.
   /// - [LlamaStateException] when [download]'s cancel token cancels the
   ///   load, and while another generation or load is running.
+  /// - [LlamaUnsupportedException] for IP-Adapter outside its qualified
+  ///   checkpoint, encoder, runtime and macOS arm64 CPU or Metal recipe.
+  ///   See [IpAdapterImageGenerationRequest].
   /// - [LlamaUnsupportedException] for a ControlNet outside a qualified
   ///   recipe or when the runtime cannot confirm the expected family and
   ///   loaded component. See [ControlNetImageGenerationRequest].
@@ -831,6 +841,33 @@ class ImageGenerationEngine
               ),
           ]);
     throwIfCancelled();
+    final adapterIndex = assignment.roles[ImageModelRole.ipAdapter];
+    final visionIndex = assignment.roles[ImageModelRole.clipVision];
+    final loadsIpAdapter = adapterIndex != null && visionIndex != null;
+    if (loadsIpAdapter) {
+      if (platform != 'macos' ||
+          driver.isMacosX64 ||
+          (backendName != 'CPU' && !_isMetal(backendName))) {
+        throw LlamaUnsupportedException(
+          'IP-Adapter is qualified on macOS arm64 CPU and Metal. It is not '
+          'qualified on ${_hostLabel(driver)} with $backendName.',
+        );
+      }
+      if (!runtime.supportsIpAdapterProgramV1) {
+        throw LlamaUnsupportedException(
+          'IP-Adapter requires stable-diffusion-native '
+          '$stableDiffusionIpAdapterProgramRelease or later with the '
+          'SD 1.x IP-Adapter program available.',
+        );
+      }
+      if (!assignment.ipAdapterRecipeVerified) {
+        throw LlamaUnsupportedException(
+          'IP-Adapter requires exactly an SD 1.5 checkpoint with an '
+          'embedded full VAE, a classic IP-Adapter and a CLIP ViT-H/14 '
+          'vision encoder.',
+        );
+      }
+    }
     if (isWeb) {
       checkWebImageAssignment(
         assignment,
@@ -1024,7 +1061,7 @@ class ImageGenerationEngine
         );
     final files = <String, String>{
       for (final MapEntry(key: role, value: index) in assignment.roles.entries)
-        _runtimeRoleNames[role]!: paths[index],
+        ?_runtimeRoleNames[role]: paths[index],
     };
 
     final previewSetupRefusal = diffusers != null
@@ -1041,6 +1078,9 @@ class ImageGenerationEngine
     try {
       final config = ImageGenerationSessionConfig(
         files: files,
+        ipAdapterFiles: loadsIpAdapter
+            ? (adapter: paths[adapterIndex], vision: paths[visionIndex])
+            : null,
         prediction: diffusers?.prediction,
         requiresIntrinsicTinyDecoderV1: requiresIosTinyDecoder,
         backend: _backendAssignment(switch (params.device) {
@@ -1142,6 +1182,14 @@ class ImageGenerationEngine
           'or does not report the loaded ControlNet and its errors.',
         );
       }
+      if (loadsIpAdapter &&
+          (!supportsImageIpAdapterRecipe(config, session.modelVersion) ||
+              !_supportsIpAdapter(session))) {
+        await session.dispose();
+        throw LlamaUnsupportedException(
+          'The runtime did not load the SD 1.x family with its IP-Adapter program.',
+        );
+      }
       if (loras.isNotEmpty &&
           (session.modelVersion != 'SD 1.x' || !_supportsLoras(session))) {
         await session.dispose();
@@ -1216,6 +1264,9 @@ class ImageGenerationEngine
             _ => false,
           },
       supportsControlNet: supportsControlNet,
+      supportsIpAdapter:
+          supportsImageIpAdapterRecipe(_config, _session.modelVersion) &&
+          _supportsIpAdapter(_session),
       supportedControlNetTypes: supportsControlNet
           ? _config.controlNetUnionTypes
           : const {},
@@ -1404,6 +1455,9 @@ class ImageGenerationEngine
           ? request.recipe
           : null,
       loras: _resolveLoras(request),
+      ipAdapter: request is IpAdapterImageGenerationRequest
+          ? request.ipAdapter
+          : null,
     );
     if (_session case final ImageRequestCheckSession session) {
       session.checkRequest(resolved);
@@ -1458,6 +1512,12 @@ class ImageGenerationEngine
       location: '$_host with $_backendName',
     );
     validateImageControlNetRecipe(resolved, _config, _session.modelVersion);
+    validateImageIpAdapterRecipe(resolved, _config, _session.modelVersion);
+    if (resolved.ipAdapter != null && !_supportsIpAdapter(_session)) {
+      throw LlamaUnsupportedException(
+        'The loaded session cannot run the SD 1.x IP-Adapter program.',
+      );
+    }
     validateImageHiresFixRecipe(resolved, _config, _session.modelVersion);
     validateImageReferenceEditingRecipe(
       resolved,
@@ -1854,6 +1914,12 @@ class ImageGenerationEngine
   static bool _supportsHiresFix(ImageGenerationSession session) =>
       switch (session) {
         ImageHiresFixSession hires => hires.supportsHiresFix,
+        _ => false,
+      };
+
+  static bool _supportsIpAdapter(ImageGenerationSession session) =>
+      switch (session) {
+        ImageIpAdapterSession adapter => adapter.supportsIpAdapter,
         _ => false,
       };
 

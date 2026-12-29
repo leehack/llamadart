@@ -1114,6 +1114,16 @@
     },
     {
       "surfaces": [
+        "capability:ImageGenerationCapabilities.supportsIpAdapter"
+      ],
+      "exemption": {
+        "id": "bounded-image-ip-adapter",
+        "issue": "https://github.com/leehack/llamadart/issues/1225",
+        "reason": "The local-only image-ip-adapter scenario exercises classic SD 1.5 with CLIP ViT-H/14 on macOS arm64 CPU and Metal, including native RGB parity, sampler defaults, and cancellation. Unit tests cover header, platform, runtime and input transport refusals. A versioned validation pack has not been defined."
+      }
+    },
+    {
+      "surfaces": [
         "capability:ImageGenerationCapabilities.supportsLoras"
       ],
       "exemption": {

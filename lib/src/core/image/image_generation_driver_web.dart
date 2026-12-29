@@ -197,6 +197,12 @@ final class _WebImageSession
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
+    if (request.ipAdapter != null) {
+      throw LlamaUnsupportedException(
+        'IP-Adapter is unavailable on Web: the WebGPU image bridge '
+        'does not run the IP-Adapter program.',
+      );
+    }
     if (request.sigmas != null) {
       throw LlamaUnsupportedException(
         'Custom sigmas are unavailable on Web: the WebGPU image bridge '

@@ -11,6 +11,7 @@ import 'image_editing_request.dart';
 import 'image_generation_events.dart';
 import 'image_generation_model.dart';
 import 'image_hires_fix_request.dart';
+import 'image_ip_adapter_request.dart';
 import 'image_preview_request.dart';
 import 'image_generation_request.dart';
 import 'image_reference_editing_request.dart';
@@ -21,6 +22,9 @@ final class ImageGenerationSessionConfig {
   /// `diffusionModel`, `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm` or
   /// `controlNet`.
   final Map<String, String> files;
+
+  /// Header-verified files used only by the native IP-Adapter program.
+  final ({String adapter, String vision})? ipAdapterFiles;
 
   /// stable-diffusion.cpp backend assignment: a device (`cpu`, `gpu`),
   /// module assignments such as `gpu,te=cpu`, or `null` for the runtime
@@ -92,6 +96,7 @@ final class ImageGenerationSessionConfig {
   /// Creates a session configuration.
   const ImageGenerationSessionConfig({
     required this.files,
+    this.ipAdapterFiles,
     required this.backend,
     required this.threads,
     this.prediction,
@@ -196,6 +201,9 @@ final class ImageGenerationSessionRequest {
   /// Native sampling preview options, or null for an ordinary generation.
   final ImagePreviewOptions? preview;
 
+  /// Reference conditioning, or null for ordinary generation.
+  final ImageIpAdapterCondition? ipAdapter;
+
   /// Creates resolved generation parameters.
   const ImageGenerationSessionRequest({
     required this.prompt,
@@ -211,6 +219,7 @@ final class ImageGenerationSessionRequest {
     this.flowShift,
     this.sigmas,
     this.preview,
+    this.ipAdapter,
     this.vaeTiling,
     this.circularX = false,
     this.circularY = false,
@@ -355,6 +364,12 @@ abstract interface class ImageRequestCheckSession {
   /// Throws `LlamaUnsupportedException` for a part of [request] this session
   /// cannot honour.
   void checkRequest(ImageGenerationSessionRequest request);
+}
+
+/// Optional active-session capability for the bounded IP-Adapter recipe.
+abstract interface class ImageIpAdapterSession {
+  /// Whether the loaded session can run the IP-Adapter program.
+  bool get supportsIpAdapter;
 }
 
 /// Optional active-session capability for the bounded LoRA recipe.

@@ -56,6 +56,39 @@ const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 // runtime's own export is checked against the real runtime by
 // example/basic_app/test/image_exit_teardown_e2e_test.dart.
 void main() {
+  test(
+    'IP-Adapter programs require both exports, the release floor and OK',
+    () {
+      const statusName = 'sd_dart_program_status_v1';
+      const runName = 'sd_dart_run_image_program_v1';
+      var status = 0;
+      final probe = NativeCallable<UnsignedInt Function(Int32)>.isolateLocal(
+        (int program) => program == 1 ? status : 1,
+        exceptionalReturn: 1,
+      );
+      addTearDown(probe.close);
+      for (final (tag, missing, available) in [
+        ('v0.5.0-6', '', false),
+        ('v0.5.0-7', statusName, false),
+        ('v0.5.0-7', runName, false),
+        ('v0.5.0-7', '', true),
+      ]) {
+        final calls = resolveFakeStableDiffusionExports((name) {
+          if (name == missing) throw ArgumentError.value(name);
+          return name == statusName
+              ? probe.nativeFunction
+              : Pointer.fromAddress(0x1000);
+        }, releaseTag: tag)!;
+        expect(calls.imageProgram != null, available);
+        expect(calls.generateImage, isNotNull);
+        status = 0;
+        expect(calls.supportsIpAdapterProgramV1, available);
+        status = 5;
+        expect(calls.supportsIpAdapterProgramV1, isFalse);
+      }
+    },
+  );
+
   test('optionally binds the process-wide GPU loss query', () {
     const name = 'sd_dart_gpu_device_lost';
     final native = NativeCallable<Bool Function()>.isolateLocal(

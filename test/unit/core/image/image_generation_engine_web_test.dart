@@ -70,6 +70,38 @@ void main() {
     store: ModelFileStore(downloadManager: downloads),
   );
 
+  test(
+    'rejects an IP-Adapter request before invoking the WebGPU bridge',
+    () async {
+      await useBridge(defaultBridge());
+      final engine = await loadSdxs();
+      addTearDown(engine.dispose);
+      expect((await engine.capabilities).supportsIpAdapter, isFalse);
+      await expectLater(
+        engine.generate(
+          IpAdapterImageGenerationRequest(
+            prompt: 'a lighthouse',
+            ipAdapter: ImageIpAdapterCondition(
+              image: ImageIpAdapterPixels.rgb(
+                width: 1,
+                height: 1,
+                pixels: Uint8List(3),
+              ),
+            ),
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('WebGPU image bridge'),
+          ),
+        ),
+      );
+      expect(bridge.calls, isNot(contains('generateImage')));
+    },
+  );
+
   test('sampling previews are false at runtime and refused on Web', () async {
     await useBridge(defaultBridge());
     expect(

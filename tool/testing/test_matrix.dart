@@ -1141,6 +1141,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'SDXL ControlNet Union recipe, type capability or control_type native mapping changes.',
   ),
   TestMatrixRow(
+    id: 'image-ip-adapter',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Classic SD 1.5 IP-Adapter on macOS arm64 CPU and Metal: reference '
+        'and strength sensitivity, zero-strength RGB equality, cancellation '
+        'and reuse, direct C parity.',
+    command:
+        'LLAMADART_SD15_IP_ADAPTER=<adapter> LLAMADART_SD15_CLIP_VISION=<encoder> '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-ip-adapter '
+        '--model-path <sd15-checkpoint> --backend <cpu|metal>',
+    useWhen:
+        'IP-Adapter roles, request validation, sampler defaults or native program mapping change.',
+  ),
+  TestMatrixRow(
     id: 'image-lora',
     tier: 'targeted',
     mode: 'local-only',

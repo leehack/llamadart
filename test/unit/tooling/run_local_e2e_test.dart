@@ -4275,6 +4275,45 @@ dev_dependencies:
       },
     );
 
+    test(
+      'IP-Adapter qualification routes the model pair and named backend',
+      () async {
+        const arguments = [
+          '--scenario',
+          'image-ip-adapter',
+          '--model-path',
+          '/sd15.safetensors',
+          '--backend',
+          'metal',
+          '--dry-run',
+        ];
+        const environment = {
+          'LLAMADART_SD15_IP_ADAPTER': '/adapter.safetensors',
+          'LLAMADART_SD15_CLIP_VISION': '/vision.safetensors',
+          'LLAMADART_IP_ADAPTER_NATIVE_RGB': '/orange.ppm',
+        };
+        final missing = await runLocalE2e(
+          arguments,
+          projectRoot: '/repo',
+          environment: const {},
+        );
+        expect(missing.exitCode, 64);
+        expect(missing.stderr, contains('LLAMADART_SD15_CLIP_VISION'));
+        final ready = await runLocalE2e(
+          arguments,
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+          environment: environment,
+        );
+        expect(ready.exitCode, 0);
+        expect(ready.stdout, contains('test/image_ip_adapter_e2e_test.dart'));
+        expect(ready.stdout, contains('LLAMADART_IP_ADAPTER_DEVICE=metal'));
+        for (final entry in environment.entries) {
+          expect(ready.stdout, contains('${entry.key}=${entry.value}'));
+        }
+      },
+    );
+
     test('LoRA qualification requires a checkpoint and an adapter and '
         'selects the maintained suite', () async {
       for (final (arguments, environment) in [

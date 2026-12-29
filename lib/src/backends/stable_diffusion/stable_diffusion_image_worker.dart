@@ -16,6 +16,7 @@ import '../../core/image/image_generation_events.dart';
 import '../../core/image/image_generation_model.dart';
 import '../../core/image/image_generation_request.dart';
 import '../../core/image/image_hires_fix_request.dart';
+import '../../core/image/image_ip_adapter_request.dart';
 import '../../core/image/image_reference_editing_request.dart';
 import '../../core/image/image_model_metal_preflight.dart';
 import '../../core/image/image_preview_request.dart';
@@ -64,6 +65,7 @@ final class StableDiffusionImageWorker
         ImageHiresFixSession,
         ImageReferenceEditingSession,
         ImageLoraSession,
+        ImageIpAdapterSession,
         ImagePreviewSession,
         ImageSamplingSelectorsSession,
         ImageCustomSigmasSession,
@@ -157,6 +159,12 @@ final class StableDiffusionImageWorker
       _calls.generateImageRequiredLorasV1 != null &&
       _calls.log != null &&
       modelVersion == 'SD 1.x';
+
+  @override
+  bool get supportsIpAdapter =>
+      !_disposed &&
+      !_stopped &&
+      supportsImageIpAdapterRecipe(_config, modelVersion);
 
   final bool _controlNetLoaded;
   final bool _previewModelSupported;
@@ -316,6 +324,7 @@ final class StableDiffusionImageWorker
         '$alignedFamily requires width and height to be multiples of 16.',
       );
     }
+    validateImageIpAdapterRecipe(request, _config, modelVersion);
     if (request.preview != null) _checkGenerationState();
   }
 
@@ -386,6 +395,7 @@ final class StableDiffusionImageWorker
     void Function(ImageGenerationPreview)? onPreview,
     void Function(void Function()?)? setPreviewPoll,
   }) async {
+    validateImageIpAdapterRecipe(request, _config, modelVersion);
     validateImageCustomSigmasCombination(request);
     validateImageCustomSigmas(
       request,
@@ -900,8 +910,16 @@ bool stableDiffusionBackendInErrorState(String lastError) =>
 /// The runtime's log in the worker isolate: nothing on a runtime that has no
 /// recorder.
 final class _WorkerLog {
-  _WorkerLog(this._log, this._level, this._replies, Map<String, String> files)
-    : _redact = stableDiffusionPathRedactor(files);
+  _WorkerLog(
+    this._log,
+    this._level,
+    this._replies,
+    Map<String, String> files, {
+    required bool hideAbsolutePaths,
+  }) : _redact = stableDiffusionPathRedactor(
+         files,
+         hideAbsolutePaths: hideAbsolutePaths,
+       );
 
   final StableDiffusionLogCalls? _log;
   final LlamaLogLevel _level;
@@ -1011,11 +1029,26 @@ void _workerMain(
     replies.send(_RequestFailure(_intrinsicTinyDecoderUnsupported()));
     return;
   }
+  final ipAdapterFiles = config.ipAdapterFiles;
+  if (ipAdapterFiles != null && !calls.supportsIpAdapterProgramV1) {
+    replies.send(
+      _RequestFailure(
+        LlamaUnsupportedException(
+          'This stable_diffusion worker cannot run the SD 1.x IP-Adapter program.',
+        ),
+      ),
+    );
+    return;
+  }
   final log = _WorkerLog(calls.log, logLevel, replies, {
     ...config.files,
+    if (ipAdapterFiles != null) ...{
+      'IP-Adapter': ipAdapterFiles.adapter,
+      'CLIP vision encoder': ipAdapterFiles.vision,
+    },
     for (final MapEntry(key: id, value: path) in config.loras.entries)
       'LoRA $id': path,
-  });
+  }, hideAbsolutePaths: ipAdapterFiles != null);
 
   final Pointer<sd.sd_ctx_t> context;
   try {
@@ -1163,6 +1196,17 @@ _Generated _generate(
   Allocator allocator,
 ) {
   return using((arena) {
+    if (request.ipAdapter case final condition?) {
+      return _runIpAdapterProgram(
+        calls,
+        context,
+        config,
+        request,
+        condition,
+        log,
+        arena,
+      );
+    }
     final options = calls.imageOptionsCreate();
     if (options == nullptr) {
       throw LlamaInferenceException(
@@ -1314,6 +1358,157 @@ _Generated _generate(
       calls.optionsFree(options);
     }
   }, allocator);
+}
+
+_Generated _runIpAdapterProgram(
+  StableDiffusionCalls calls,
+  Pointer<sd.sd_ctx_t> context,
+  ImageGenerationSessionConfig config,
+  ImageGenerationSessionRequest request,
+  ImageIpAdapterCondition condition,
+  _WorkerLog log,
+  Arena arena,
+) {
+  final image = condition.image;
+  final reference = arena<Pointer<sd.sd_tensor_t>>()
+    ..value = createStableDiffusionImageTensor(
+      calls,
+      arena,
+      'the IP-Adapter reference',
+      width: image.width,
+      height: image.height,
+      channels: 3,
+      pixels: image.pixels,
+    );
+  try {
+    final files = config.ipAdapterFiles!;
+    final (method, scheduler, eta) = stableDiffusionIpAdapterSampling(
+      request.sampler,
+      request.scheduler,
+    );
+    final values = <String, Object>{
+      'seed': request.seed,
+      'prompt': escapeStableDiffusionPromptImageMarkers(request.prompt),
+      'negative_prompt': escapeStableDiffusionPromptImageMarkers(
+        request.negativePrompt,
+      ),
+      'width': request.width,
+      'height': request.height,
+      'steps': request.steps,
+      'cfg_scale': request.guidanceScale,
+      'method': method,
+      'scheduler': scheduler,
+      'eta': eta,
+      'ip_vision_path': files.vision,
+      'ip_adapter_path': files.adapter,
+      'ip_reference': reference,
+      'ip_strength': condition.strength,
+    };
+    final inputs = arena<sd.sd_dart_program_input_t>(values.length);
+    Pointer<Char> text(String value) =>
+        value.toNativeUtf8(allocator: arena).cast();
+    for (final (index, MapEntry(:key, :value)) in values.entries.indexed) {
+      final input = inputs[index]..name = text(key);
+      switch (value) {
+        case String():
+          input
+            ..kind = sd
+                .sd_dart_program_input_kind_t
+                .SD_DART_PROGRAM_INPUT_STRING
+                .value
+            ..string = text(value);
+        case int():
+          input
+            ..kind =
+                sd.sd_dart_program_input_kind_t.SD_DART_PROGRAM_INPUT_INT.value
+            ..integer = value;
+        case double():
+          input
+            ..kind = sd
+                .sd_dart_program_input_kind_t
+                .SD_DART_PROGRAM_INPUT_FLOAT
+                .value
+            ..number = value;
+        case Pointer<Pointer<sd.sd_tensor_t>>():
+          input
+            ..kind = sd
+                .sd_dart_program_input_kind_t
+                .SD_DART_PROGRAM_INPUT_TENSOR
+                .value
+            ..tensors = value
+            ..tensor_count = 1;
+      }
+    }
+
+    final resultOut = arena<Pointer<sd.sd_result_t>>();
+    final images = <_ImagePayload>[];
+    for (var index = 0; index < request.count; index++) {
+      inputs.ref.integer = request.seed + index;
+      try {
+        final status = calls.imageProgram!.runImageProgram(
+          context,
+          StableDiffusionImageProgramCalls.ipAdapter,
+          inputs,
+          values.length,
+          resultOut,
+        );
+        final errors = log.lastError();
+        if (status == sd.sd_status_t.SD_STATUS_CANCELLED.value) {
+          return const _Generated(null);
+        }
+        final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
+        if (!ok) {
+          calls.checkGpuDeviceLoss(
+            config.backend,
+            status: status,
+            errors: errors,
+          );
+        }
+        if (stableDiffusionBackendInErrorState(errors)) {
+          return const _Generated(null, backendFailed: true);
+        }
+        if (status == sd.sd_status_t.SD_STATUS_OUT_OF_MEMORY.value) {
+          return const _Generated(null, outOfMemory: true);
+        }
+        if (!ok) {
+          final reason = log.redactFailure(errors);
+          if (status == sd.sd_status_t.SD_STATUS_UNSUPPORTED.value) {
+            throw LlamaUnsupportedException(
+              reason ??
+                  'The stable_diffusion runtime refused this IP-Adapter request.',
+            );
+          }
+          throw LlamaInferenceException(
+            reason ??
+                'The stable_diffusion IP-Adapter program failed (status $status).',
+          );
+        }
+        final result = resultOut.value;
+        if (result == nullptr || calls.resultImageCount(result) != 1) {
+          throw LlamaInferenceException('IP-Adapter did not return one image.');
+        }
+        final payload = _copy(calls, calls.resultImage(result, 0));
+        if (payload == null ||
+            payload.channels != 3 ||
+            payload.width != request.width ||
+            payload.height != request.height) {
+          throw LlamaInferenceException(
+            'IP-Adapter did not return RGB pixels at the requested dimensions.',
+          );
+        }
+        images.add(payload);
+      } finally {
+        final result = resultOut.value;
+        if (result != nullptr) {
+          calls.resultFree(result);
+          resultOut.value = nullptr;
+        }
+      }
+    }
+    return _Generated(images);
+  } finally {
+    calls.tensorFree(reference.value);
+  }
 }
 
 String _modelVersion(StableDiffusionCalls calls, Pointer<sd.sd_ctx_t> context) {

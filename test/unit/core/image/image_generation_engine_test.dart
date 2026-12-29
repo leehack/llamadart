@@ -136,6 +136,123 @@ void main() {
     debugImageGenerationDriverOverride = null;
   });
 
+  group('IP-Adapter', () {
+    const adapter = '/models/prompt-adapter.safetensors';
+    const vision = '/models/prompt-vision.safetensors';
+    final model = ImageGenerationModel(
+      _local(_sd15),
+      components: [
+        ImageModelComponent.auto(_local(vision)),
+        ImageModelComponent.auto(_local(adapter)),
+      ],
+    );
+
+    setUp(() {
+      driver
+        ..status = _available('CPU\tApple M4', supportsIpAdapterProgramV1: true)
+        ..sizes.addAll({adapter: 64 << 20, vision: 2 * _gib})
+        ..headers.addAll({
+          adapter: ImageModelHeaders.ipAdapter(),
+          vision: ImageModelHeaders.clipVision(),
+        });
+      driver.session
+        ..modelVersion = 'SD 1.x'
+        ..supportsIpAdapter = true;
+    });
+
+    test(
+      'loads and forwards the request through the ordinary entry point',
+      () async {
+        expect(
+          (await ImageGenerationEngine.checkRuntime()).supportsIpAdapter,
+          isFalse,
+        );
+        final engine = await load(model);
+        expect(
+          engine.roles.keys,
+          unorderedEquals([
+            ImageModelRole.checkpoint,
+            ImageModelRole.ipAdapter,
+            ImageModelRole.clipVision,
+          ]),
+        );
+        expect((await engine.capabilities).supportsIpAdapter, isTrue);
+        expect(driver.started.single.files, {'model': _sd15});
+        expect(driver.started.single.ipAdapterFiles, (
+          adapter: adapter,
+          vision: vision,
+        ));
+        final condition = ImageIpAdapterCondition(
+          image: ImageIpAdapterPixels.rgb(
+            width: 1,
+            height: 1,
+            pixels: Uint8List(3),
+          ),
+        );
+        final task = await engine.generate(
+          IpAdapterImageGenerationRequest(
+            prompt: 'a lighthouse',
+            ipAdapter: condition,
+          ),
+        );
+        await task.done;
+        expect(driver.session.requests.single.ipAdapter, same(condition));
+        await engine.dispose();
+        expect((await engine.capabilities).supportsIpAdapter, isFalse);
+      },
+    );
+
+    test(
+      'refuses missing program support, other hosts and LoRA before a load',
+      () async {
+        for (final (platform, supported, isMacosX64) in [
+          ('macos', false, false),
+          ('macos', true, true),
+          ('linux', true, false),
+        ]) {
+          driver
+            ..operatingSystem = platform
+            ..isMacosX64 = isMacosX64
+            ..status = _available(
+              'CPU\tHost',
+              supportsIpAdapterProgramV1: supported,
+            );
+          await expectLater(
+            load(model),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+        }
+        driver
+          ..operatingSystem = 'macos'
+          ..isMacosX64 = false
+          ..status = _available('CPU\tHost', supportsIpAdapterProgramV1: true);
+        await expectLater(
+          load(
+            ImageGenerationModel(
+              model.source,
+              components: model.components,
+              loras: [ImageLoraAdapter(_local(_style), id: 'style')],
+            ),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        expect(driver.started, isEmpty);
+      },
+    );
+
+    test('includes the adapter and encoder in the memory budget', () async {
+      driver.budget = (bytes: 4 * _gib, source: 'test host');
+      await expectLater(load(model), throwsA(isA<LlamaImageMemoryException>()));
+      expect(driver.started, isEmpty);
+    });
+
+    test('disposes a context that reports the wrong native family', () async {
+      driver.session.modelVersion = 'SD 2.x';
+      await expectLater(load(model), throwsA(isA<LlamaUnsupportedException>()));
+      expect(driver.session.disposeCalls, 1);
+    });
+  });
+
   test(
     'device loss refuses GPU loads before memory queries or downloads',
     () async {
@@ -232,7 +349,9 @@ void main() {
         for (final role in ImageModelRole.values.where(
           (r) =>
               r != ImageModelRole.checkpoint &&
-              r != ImageModelRole.diffusionModel,
+              r != ImageModelRole.diffusionModel &&
+              r != ImageModelRole.ipAdapter &&
+              r != ImageModelRole.clipVision,
         )) {
           const component = '/models/private-component.bin';
           driver.sizes[component] = 1024;
@@ -6855,6 +6974,7 @@ StableDiffusionRuntimeStatus _available(
   bool supportsIntrinsicTinyDecoderV1 = true,
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
+  bool supportsIpAdapterProgramV1 = false,
   bool supportsSamplingPreviewsV1 = false,
   bool gpuDeviceLost = false,
 }) => StableDiffusionRuntimeStatus.available(
@@ -6866,6 +6986,7 @@ StableDiffusionRuntimeStatus _available(
   supportsIntrinsicTinyDecoderV1: supportsIntrinsicTinyDecoderV1,
   splitsGraphsOnMetal: splitsGraphsOnMetal,
   supportsRequiredLorasV1: supportsRequiredLorasV1,
+  supportsIpAdapterProgramV1: supportsIpAdapterProgramV1,
   supportsSamplingPreviewsV1: supportsSamplingPreviewsV1,
 );
 
@@ -7077,11 +7198,15 @@ final class _FakeSession
         ImageHiresFixSession,
         ImageReferenceEditingSession,
         ImageLoraSession,
+        ImageIpAdapterSession,
         ImageSamplingSelectorsSession,
         ImageCustomSigmasSession,
         ImagePreviewSession {
   @override
   bool supportsCustomSigmas = false;
+
+  @override
+  bool supportsIpAdapter = false;
 
   @override
   Set<ImageGenerationSampler> supportedSamplers = const {};

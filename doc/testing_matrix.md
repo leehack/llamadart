@@ -185,6 +185,7 @@ Pick targeted rows based on the touched surface:
 | Text-to-speech API or adapter | `text-to-speech-smoke`, `text-to-speech-models-smoke` for LFM3-Audio, Soprano, Chatterbox, Pocket TTS, Kokoro and VoxCPM2, plus `web-text-to-speech-smoke` for browser synthesis/playback/export |
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
+| IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter` |
 | ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
 | Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
 | Custom sigma validation, admission or native transport | `image-custom-sigmas` |
@@ -1992,6 +1993,13 @@ reload and Metal C exit. See [the Union qualification](image_controlnet.md)
 for required inputs and measured scope.
 
 ### Bounded LoRA adapters
+
+`image-ip-adapter` exercises classic SD 1.5 and CLIP ViT-H/14 on macOS arm64
+CPU or Metal. It checks steering, strength, zero-strength RGB equality
+across sampler defaults, cancellation and reuse. Supply the matching native
+`orange.ppm` for the seed-7 direct C comparison. See
+[IP-Adapter qualification](image_ip_adapter.md) for the model digests and
+reproduction commands.
 
 `image-lora` checks an SD 1.x full-VAE checkpoint plus LoRA on macOS arm64
 CPU or Metal and Linux or Windows x64 CPU or Vulkan. It covers effect and

@@ -1207,6 +1207,22 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('--scenario image-controlnet'));
     expect(row.command, contains('LLAMADART_SD15_CONTROLNET='));
   });
+  test('IP-Adapter matrix records macOS native parity', () {
+    final row = testMatrixRows.singleWhere((r) => r.id == 'image-ip-adapter');
+    expect(row.mode, 'local-only');
+    expect(
+      row.covers,
+      allOf(contains('macOS arm64 CPU and Metal'), contains('direct C parity')),
+    );
+    expect(row.command, contains('--scenario image-ip-adapter'));
+    expect(
+      buildLocalE2eScenarios()
+          .singleWhere((s) => s.name == row.id)
+          .requiresDevice,
+      isFalse,
+    );
+  });
+
   test('LoRA matrix records desktop backend and active-exit qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-lora');
     expect(row.tier, 'targeted');

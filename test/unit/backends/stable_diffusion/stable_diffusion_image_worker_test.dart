@@ -25,6 +25,7 @@ import 'package:llamadart/src/core/image/image_generation_model.dart';
 import 'package:llamadart/src/core/image/image_generation_progress.dart';
 import 'package:llamadart/src/core/image/image_generation_request.dart';
 import 'package:llamadart/src/core/image/image_hires_fix_request.dart';
+import 'package:llamadart/src/core/image/image_ip_adapter_request.dart';
 import 'package:llamadart/src/core/image/image_preview_request.dart';
 import 'package:llamadart/src/core/image/image_reference_editing_request.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
@@ -156,6 +157,226 @@ final _deviceLost = isA<LlamaGpuDeviceLostException>().having(
 );
 
 void main() {
+  group('IP-Adapter program', () {
+    const adapter = '/private/models/adapter.safetensors';
+    const vision = '/private/models/vision.safetensors';
+    const config = ImageGenerationSessionConfig(
+      files: {'model': '/private/models/model.safetensors'},
+      backend: 'MTL0',
+      threads: 2,
+      ipAdapterFiles: (adapter: adapter, vision: vision),
+    );
+    late FakeStableDiffusionRuntime runtime;
+    late StableDiffusionImageWorker worker;
+    final pixels = Uint8List.fromList([1, 2, 3, 4, 5, 6]);
+
+    ImageGenerationSessionRequest adapted({
+      double strength = 0.8,
+      int count = 1,
+    }) => ImageGenerationSessionRequest(
+      prompt: '<image: a red fox',
+      negativePrompt: r'fog \<image:2>',
+      width: 64,
+      height: 128,
+      steps: 2,
+      guidanceScale: 7,
+      seed: 42,
+      count: count,
+      sampler: ImageGenerationSampler.euler,
+      scheduler: ImageGenerationScheduler.discrete,
+      ipAdapter: ImageIpAdapterCondition(
+        image: ImageIpAdapterPixels.rgb(width: 2, height: 1, pixels: pixels),
+        strength: strength,
+      ),
+    );
+
+    setUp(() async {
+      runtime = FakeStableDiffusionRuntime()
+        ..modelVersion = 'SD 1.x'
+        ..enableIpAdapterProgram();
+      StableDiffusionImageWorker.debugResetLogPositionForTesting();
+      addTearDown(runtime.close);
+      worker = await StableDiffusionImageWorker.start(
+        config,
+        logLevel: LlamaLogLevel.error,
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+    });
+
+    test(
+      'refuses an unavailable program before creating a second context',
+      () async {
+        await runtime.flush();
+        runtime.clearCalls();
+        runtime.enableIpAdapterProgram(status: 5);
+        await expectLater(
+          StableDiffusionImageWorker.start(
+            config,
+            resolveCalls: runtime.resolver,
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+        await runtime.flush();
+        expect(
+          runtime.calls('worker'),
+          isNot(contains('sd_dart_ctx_create_v2')),
+        );
+      },
+    );
+
+    test(
+      'forwards every named input and copies and frees both results',
+      () async {
+        expect(worker.supportsIpAdapter, isTrue);
+        final progress = <(int, int)>[];
+        final images = await worker.generate(adapted(count: 2), (step, steps) {
+          progress.add((step, steps));
+        });
+        expect(images, hasLength(2));
+        expect(progress, _upstreamReports(steps: 2, count: 2));
+        expect(runtime.loadedFiles, config.files);
+        await runtime.flush();
+        final calls = runtime.calls('worker');
+        const prefix = 'IP-Adapter program:';
+        expect(
+          calls
+              .where((call) => call.startsWith(prefix))
+              .map((call) => jsonDecode(call.substring(prefix.length))),
+          [
+            for (final seed in [42, 43])
+              [
+                1,
+                {
+                  'prompt': [0, r'\<image: a red fox'],
+                  'negative_prompt': [0, r'fog \<image:2>'],
+                  'width': [1, 64],
+                  'height': [1, 128],
+                  'steps': [1, 2],
+                  'seed': [1, seed],
+                  'cfg_scale': [2, 7.0],
+                  'method': [0, 'euler'],
+                  'scheduler': [0, 'discrete'],
+                  'eta': [2, 0.0],
+                  'ip_vision_path': [0, vision],
+                  'ip_adapter_path': [0, adapter],
+                  'ip_reference': [
+                    3,
+                    [
+                      [3, 2, 1],
+                      pixels,
+                    ],
+                  ],
+                  'ip_strength': [2, 0.8],
+                },
+              ],
+          ],
+        );
+        expect(
+          calls.where((call) => call.startsWith('sd_result_free')),
+          hasLength(2),
+        );
+        expect(calls.where((call) => call == 'sd_tensor_create'), hasLength(1));
+        expect(calls.where((call) => call == 'sd_tensor_free'), hasLength(1));
+        expect(runtime.liveInputTensors, 0);
+      },
+    );
+
+    test(
+      'still dispatches the program for zero strength and uses plain generation without a reference',
+      () async {
+        expect(
+          await worker.generate(adapted(strength: 0), (_, _) {}),
+          hasLength(1),
+        );
+        expect(
+          await worker.generate(_request(width: 64, height: 128), (_, _) {}),
+          hasLength(1),
+        );
+        await runtime.flush();
+        final calls = runtime.calls('worker');
+        expect(
+          calls.where((call) => call.startsWith('IP-Adapter program:')).single,
+          contains('"ip_strength":[2,0.0]'),
+        );
+        expect(
+          calls.where((call) => call.startsWith('sd_dart_generate_image_v2')),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'frees reference on cancellation, redacted load errors, OOM and device loss',
+      () async {
+        runtime.pauseAfter = 1;
+        final pending = worker.generate(adapted(), (_, _) {});
+        await runtime.pausedIn(pending);
+        expect(runtime.liveInputTensors, 1);
+        worker.cancel();
+        runtime.resume();
+        expect(await pending, isNull);
+        expect(runtime.liveInputTensors, 0);
+        runtime.pauseAfter = -1;
+        final logs = <String>[];
+        final logger = LlamaLogger.instance;
+        final level = logger.level;
+        logger
+          ..setLevel(LlamaLogLevel.error)
+          ..setHandler((record) => logs.add(record.message));
+        addTearDown(() {
+          logger
+            ..setLevel(level)
+            ..setHandler(null);
+        });
+        runtime
+          ..requestStatusCode = 7
+          ..generationErrors = "refused '$adapter' and '$vision'";
+        await expectLater(
+          worker.generate(adapted(), (_, _) {}),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (error) => error.message,
+              'redacted error',
+              allOf(
+                contains('refused'),
+                isNot(contains(adapter)),
+                isNot(contains(vision)),
+              ),
+            ),
+          ),
+        );
+        expect(runtime.liveInputTensors, 0);
+        expect(
+          logs,
+          contains(
+            allOf(
+              contains('<IP-Adapter file>'),
+              contains('<CLIP vision encoder file>'),
+              isNot(contains(adapter)),
+              isNot(contains(vision)),
+            ),
+          ),
+        );
+        runtime.generationErrors = null;
+        for (final (status, error) in [
+          (6, isA<LlamaImageOutOfMemoryException>()),
+          (15, isA<LlamaGpuDeviceLostException>()),
+        ]) {
+          runtime.requestStatusCode = status;
+          await expectLater(
+            worker.generate(adapted(), (_, _) {}),
+            throwsA(error),
+          );
+          expect(runtime.liveInputTensors, 0);
+        }
+        await worker.dispose();
+        await runtime.flush();
+        expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+      },
+    );
+  });
+
   group('Vulkan device loss', () {
     late FakeStableDiffusionRuntime runtime;
 
