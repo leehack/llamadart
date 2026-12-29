@@ -80,9 +80,11 @@ options to cancel and retry.
 
 After installation, choose **CUDA** and load or reload a GGUF model. Your
 current model stays on its active backend until you reload it. A bundled CUDA
-module takes precedence. Use **Remove CUDA runtime** to free the downloaded
-files. If Windows is still using them, close the apps using the runtime and
-restart the chat app before removing it. See the shared cache and driver
+module takes precedence. When no CUDA runtime is usable, the chat explains why
+it uses Auto for that load and keeps the saved CUDA preference. The card shows
+the size of current and older downloads and lets you remove them from the shared
+cache. If Windows is still using the files, close the apps using the runtime
+and restart the chat app before removing it. See the shared cache and driver
 requirements in [Download CUDA after install](../platforms/native-build-hooks#download-cuda-after-install-windows-x64).
 
 ## Speech and voice
