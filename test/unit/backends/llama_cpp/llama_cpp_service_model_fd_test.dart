@@ -20,6 +20,7 @@ import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
+import '../../../support/host_module_loader.dart';
 import '../../../support/posix_file_descriptors.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -262,6 +263,7 @@ void main() {
     LlamaCppService withoutLoader({bool isWindows = false}) => LlamaCppService(
       isMacosX64: false,
       isWindows: isWindows,
+      windowsModules: Platform.isWindows ? null : HostModuleLoader(),
       objectCalls: LlamaCppObjectCalls.tracked(
         ExitTeardownApi.tryResolve(isWindows: false)!,
         isWindows: isWindows,

@@ -14,6 +14,7 @@ import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
 import 'package:test/test.dart';
 
+import '../../../support/host_module_loader.dart';
 import '../../../support/recording_allocator.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -159,8 +160,10 @@ final class _RegistryFixture {
             _loadReached = true;
             return true;
           };
+    final modules = HostModuleLoader();
     service = LlamaCppService(
       isWindows: true,
+      windowsModules: Platform.isWindows ? null : modules,
       isMacosX64: false,
       // Simulate Windows registry lookup against the actual host's runtime.
       buildIdentity: () =>
@@ -205,6 +208,16 @@ final class _RegistryFixture {
       },
     );
     service.initializeBackend();
+    if (Platform.isLinux) {
+      // The host's own CPU module was loaded and registered, not skipped.
+      expect(modules.loaded, isNotEmpty);
+      expect(
+        reflect(service)
+            .getField(MirrorSystem.getSymbol('_loadedBackendModules', _owner))
+            .reflectee,
+        contains('cpu'),
+      );
+    }
     calls.clear();
     final dir = Directory.systemTemp.createTempSync('windows_registry_');
     addTearDown(() => dir.deleteSync(recursive: true));
