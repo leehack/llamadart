@@ -3054,7 +3054,7 @@ initial generation check.
 
 The cancellation bounds were 500 ms each. Android CPU TTS exceeded the
 in-flight bound in five of nine samples after the last reference progress
-event. llamadart-native `v1.2.0-5` fixed it
+event. llamadart-native `v1.2.0-5` reduced it
 ([llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379)); the rerun is below.
 Its immediate cancellation and memory checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
 sampled anonymous and shared RSS plus swap without `malloc_trim`. iOS
