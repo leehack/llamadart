@@ -873,15 +873,17 @@ tags. The benchmark compares sampled tokens, including EOG, against raw grammar,
 validates JSON, and requires faster median sampling after warmup and
 alternating full-first and fast-first pairs. A repeating-prompt case also
 checks that DRY ahead of the grammar changes the output. Set
-`LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
-pair and token counts, medians, speedup, parity and the model basename.
+`LLAMADART_GRAMMAR_BENCH_JSON` to a new file for the strict baseline's JSONL
+records with pair and token counts, medians, speedup, parity and the model basename.
 The logprob parity field is null for cases without logprob comparison.
 
 The extended cases compare raw and routed min-p-only, top-k 200, and adaptive-p
-chains. With Qwen3-0.6B Q4_K_M, also set `LLAMADART_GRAMMAR_BENCH_QWEN3=1` to
-time a seeded lazy weather tool call before and after its trigger. The
-benchmark checks token parity and routing on the pinned runtime and requires a
-lower median sampling time when the local bundle exposes the lazy wrapper.
+chains. The default Gemma 4 run applies an explicit lazy grammar to a weather
+tool call in Gemma 4's native format. With Qwen3-0.6B Q4_K_M, set
+`LLAMADART_GRAMMAR_BENCH_QWEN3=1` to use the Qwen3 tool format. The extended
+cases require the pinned v1.2.0-6 lazy export, check exact tokens through EOG,
+and report median and minimum sampling times over four alternating pairs.
+The lazy case also reports times before and after its trigger.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output

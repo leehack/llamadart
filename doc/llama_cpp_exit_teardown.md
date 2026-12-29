@@ -120,8 +120,8 @@ the process and teardown does not wait for it. See "C++ exceptions".
 `llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`), and the optional
 `llama_dart_sampler_init_grammar_lazy_top_k_p` (`v1.2.0-6`) wrap the
 existing grammar through `LlamaCppObjectCalls` before ordinary top-k. The
-lazy constructor wraps only an initialized lazy grammar. Its presence also
-enables the expanded strict shortlist. Older runtimes keep their existing
+lazy constructor in the pinned runtime wraps an initialized lazy grammar.
+Its presence also enables the expanded strict shortlist. Older runtimes keep their existing
 strict routes (`top_k_p`, legacy `top_k`, or raw) and raw lazy grammar.
 
 Each wrapper takes ownership of the grammar on success. On failure Dart

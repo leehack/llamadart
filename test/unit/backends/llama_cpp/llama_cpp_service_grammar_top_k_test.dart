@@ -119,6 +119,7 @@ void main() {
       isWindows: isWindows,
       symbol: (name) {
         if (name == _lazyTopKPSymbol) {
+          // Older-runtime cases must stay independent of the default pin.
           return wrapLazyTopKP ??
               (throw ArgumentError.value(name, 'name', 'missing'));
         }

@@ -15,6 +15,7 @@ import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
+import 'package:llamadart/src/core/template/handlers/gemma4_handler.dart';
 import 'package:test/test.dart';
 
 const _sampleSymbol = 'llama_dart_sampler_sample';
@@ -50,6 +51,8 @@ number ::= "-"? integer ("." [0-9]{1,4})?
 ws ::= [ \\t\\n\\r]{0,4}
 ''';
 const _toolTrigger = '<tool_call>';
+const _gemmaToolTrigger = '<|tool_call>';
+const _gemmaToolEnd = '<tool_call|>';
 const _toolPrompt =
     '<|im_start|>system\n'
     '# Tools\n\nYou may call one or more functions to assist with the user query.\n'
@@ -366,7 +369,7 @@ void main() {
   );
 
   test(
-    'extended grammar routing preserves tokens and reduces sample time',
+    'extended grammar routing preserves tokens and reduces sample time on the pinned runtime',
     () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
         fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
@@ -382,10 +385,41 @@ void main() {
       final structured = _studioParams.copyWith(grammar: _restrictedGrammar);
       final qwen3 =
           Platform.environment['LLAMADART_GRAMMAR_BENCH_QWEN3'] == '1';
-      final triggers = qwen3
-          ? raw.service.tokenize(raw._model, _toolTrigger, false)
+      expect(routed.hasLazyWrapper, isTrue, reason: 'Requires v1.2.0-6.');
+      final gemma4 = !qwen3 && gemmaThinking;
+      final gemmaHandler = Gemma4Handler();
+      final tools = [
+        ToolDefinition(
+          name: 'get_weather',
+          description: 'Get the current weather in a city.',
+          parameters: [ToolParam.string('city', required: true)],
+          handler: (_) async => 'Sunny',
+        ),
+      ];
+      final toolMarker = gemma4 ? _gemmaToolTrigger : _toolTrigger;
+      final triggers = qwen3 || gemma4
+          ? raw.service.tokenize(raw._model, toolMarker, false)
           : const <int>[];
-      if (qwen3) expect(triggers, hasLength(1));
+      if (qwen3 || gemma4) expect(triggers, hasLength(1));
+      var toolPrompt = _toolPrompt;
+      if (gemma4) {
+        final metadata = raw.service.getMetadata(raw._model);
+        toolPrompt = gemmaHandler
+            .render(
+              templateSource: metadata['tokenizer.chat_template']!,
+              metadata: metadata,
+              messages: const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text:
+                      'Call get_weather with city Paris. Return only the tool call.',
+                ),
+              ],
+              tools: tools,
+              enableThinking: false,
+            )
+            .prompt;
+      }
       final cases = [
         (
           'min-p only',
@@ -405,16 +439,19 @@ void main() {
           _restrictedPrompt,
           null,
         ),
-        if (qwen3)
+        if (qwen3 || gemma4)
           (
             'lazy tool call',
             _studioParams.copyWith(
-              grammar: _toolGrammar,
+              grammar: gemma4
+                  ? gemmaHandler.buildGrammar(tools)!
+                  : _toolGrammar,
               grammarLazy: true,
+              preservedTokens: gemma4 ? [_gemmaToolTrigger, _gemmaToolEnd] : [],
               grammarTriggers: [
                 GenerationGrammarTrigger.typed(
                   type: GrammarTriggerType.token,
-                  value: _toolTrigger,
+                  value: toolMarker,
                   token: triggers.single,
                 ),
               ],
@@ -423,20 +460,13 @@ void main() {
               temp: 0.8,
               seed: 1234,
             ),
-            _toolPrompt,
+            toolPrompt,
             triggers.single,
           ),
       ];
-      stdout.writeln(
-        'Extended grammar shortlist export available: ${routed.hasLazyWrapper}',
-      );
       for (final (label, params, prompt, trigger) in cases) {
-        Future<_ProbeResult> run(_GenerationProbe probe) => probe.run(
-          params,
-          cancel,
-          prompt: prompt,
-          expectWrap: routed.hasLazyWrapper,
-        );
+        Future<_ProbeResult> run(_GenerationProbe probe) =>
+            probe.run(params, cancel, prompt: prompt);
 
         final reference = await run(raw);
         final warm = await run(routed);
@@ -453,15 +483,26 @@ void main() {
             inInclusiveRange(0, reference.ids.length - 2),
             reason: reference.text,
           );
-          final tool = RegExp(
-            r'<tool_call>\s*(\{.*?\})\s*</tool_call>',
-            dotAll: true,
-          ).firstMatch(reference.text);
-          expect(tool, isNotNull, reason: reference.text);
-          expect(jsonDecode(tool!.group(1)!), {
-            'name': 'get_weather',
-            'arguments': {'city': 'Paris'},
-          });
+          if (gemma4) {
+            final parsed = gemmaHandler.parseWithTools(
+              reference.text,
+              tools: tools,
+            );
+            expect(parsed.toolCalls, hasLength(1), reason: reference.text);
+            final call = parsed.toolCalls.single.function!;
+            expect(call.name, 'get_weather');
+            expect(jsonDecode(call.arguments!), {'city': 'Paris'});
+          } else {
+            final tool = RegExp(
+              r'<tool_call>\s*(\{.*?\})\s*</tool_call>',
+              dotAll: true,
+            ).firstMatch(reference.text);
+            expect(tool, isNotNull, reason: reference.text);
+            expect(jsonDecode(tool!.group(1)!), {
+              'name': 'get_weather',
+              'arguments': {'city': 'Paris'},
+            });
+          }
         }
 
         final rawSamples = <_ProbeResult>[];
@@ -475,55 +516,50 @@ void main() {
           routedSamples.add(routedFirst ? first : second);
         }
 
-        final rawMedian = _median(rawSamples.map((r) => r.sampleMs).toList());
-        final routedMedian = _median(
-          routedSamples.map((r) => r.sampleMs).toList(),
-        );
+        final rawTiming = _timing(rawSamples.map((r) => r.sampleMs));
+        final routedTiming = _timing(routedSamples.map((r) => r.sampleMs));
         stdout.writeln(
           '$label, ${reference.ids.length} samples including EOG, '
-          'raw ${rawMedian.toStringAsFixed(3)} ms/token, '
-          'routed ${routedMedian.toStringAsFixed(3)} ms/token',
+          'raw ${_formatTiming(rawTiming)}, routed ${_formatTiming(routedTiming)}',
         );
-        if (routed.hasLazyWrapper) {
-          expect(routedMedian, lessThan(rawMedian), reason: label);
-        }
+        expect(routedTiming.median, lessThan(rawTiming.median), reason: label);
         if (triggerIndex >= 0) {
           final awaitingCount = triggerIndex + 1;
           final constrainedCount = reference.ids.length - awaitingCount;
-          double phaseMedian(
+          ({double median, double minimum}) phaseTiming(
             List<_ProbeResult> results,
             int start,
             int count,
-          ) => _median([
-            for (final result in results)
-              result.sampleMicros
+          ) => _timing(
+            results.map(
+              (result) =>
+                  result.sampleMicros
                       .skip(start)
                       .take(count)
                       .reduce((a, b) => a + b) /
                   count /
                   1000,
-          ]);
-          final rawAwaiting = phaseMedian(rawSamples, 0, awaitingCount);
-          final routedAwaiting = phaseMedian(routedSamples, 0, awaitingCount);
-          final rawConstrained = phaseMedian(
+            ),
+          );
+          final rawAwaiting = phaseTiming(rawSamples, 0, awaitingCount);
+          final routedAwaiting = phaseTiming(routedSamples, 0, awaitingCount);
+          final rawConstrained = phaseTiming(
             rawSamples,
             awaitingCount,
             constrainedCount,
           );
-          final routedConstrained = phaseMedian(
+          final routedConstrained = phaseTiming(
             routedSamples,
             awaitingCount,
             constrainedCount,
           );
           stdout.writeln(
-            'lazy awaiting ($awaitingCount tokens) raw '
-            '${rawAwaiting.toStringAsFixed(3)}, routed ${routedAwaiting.toStringAsFixed(3)} ms/token; '
-            'constrained ($constrainedCount tokens) raw '
-            '${rawConstrained.toStringAsFixed(3)}, routed ${routedConstrained.toStringAsFixed(3)} ms/token',
+            'lazy awaiting ($awaitingCount tokens) raw ${_formatTiming(rawAwaiting)}, '
+            'routed ${_formatTiming(routedAwaiting)}; '
+            'constrained ($constrainedCount tokens) raw ${_formatTiming(rawConstrained)}, '
+            'routed ${_formatTiming(routedConstrained)}',
           );
-          if (routed.hasLazyWrapper) {
-            expect(routedConstrained, lessThan(rawConstrained));
-          }
+          expect(routedConstrained.median, lessThan(rawConstrained.median));
         }
       }
     },
@@ -720,6 +756,18 @@ double _median(List<double> values) {
   return sorted[sorted.length ~/ 2];
 }
 
+({double median, double minimum}) _timing(Iterable<double> values) {
+  final sorted = values.toList()..sort();
+  return (
+    median: (sorted[(sorted.length - 1) ~/ 2] + sorted[sorted.length ~/ 2]) / 2,
+    minimum: sorted.first,
+  );
+}
+
+String _formatTiming(({double median, double minimum}) timing) =>
+    '${timing.median.toStringAsFixed(3)} median / '
+    '${timing.minimum.toStringAsFixed(3)} min ms/token';
+
 List<Object> _logprobBits(List<LlamaGeneratedTokenLogprobs> entries) {
   final bits = ByteData(8);
   List<Object> encode(LlamaTokenLogprob entry) {
@@ -835,7 +883,6 @@ final class _GenerationProbe {
     GenerationParams params,
     Pointer<Int8> cancel, {
     String prompt = _prompt,
-    bool expectWrap = true,
   }) async {
     _ids.clear();
     _sampleMicros.clear();
@@ -855,9 +902,8 @@ final class _GenerationProbe {
         )
         .join();
     final perf = service.getPerformanceContext(context)!;
-    final wrapped = fast && expectWrap;
-    expect(_wraps - wraps, wrapped ? 1 : 0);
-    final grammarName = wrapped
+    expect(_wraps - wraps, fast ? 1 : 0);
+    final grammarName = fast
         ? (params.grammarLazy ? _lazyWrapperName : _wrapperName)
         : 'grammar';
     expect(

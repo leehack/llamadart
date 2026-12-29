@@ -307,21 +307,20 @@ const generationParams = GenerationParams(
 
 ## Strict grammar sampling
 
-Native llama.cpp can reduce grammar sampling work across vocabulary sizes.
-The progressive strict grammar wrapper from `llamadart-native v1.1.0-5`
-checks ranked candidates before scanning the full vocabulary:
+The pinned `llamadart-native v1.2.0-6` runtime checks ranked candidates before
+scanning the full vocabulary:
 
 - Greedy requests with typical sampling, XTC, and dynamic temperature disabled
   check the highest-logit candidate first at any `topK`.
-- Filtered requests can certify `topK` in `1..128` or `topP` in `(0, 1)`,
-  including combined `minP` where applicable. With typical sampling, the
-  wrapper certifies only the immediately following top-k filter.
+- Filtered requests can certify `topK` in `1..1023`, `topP` in `(0, 1)`, or
+  min-p alone. Adaptive-p can follow eligible filters. When typical sampling
+  is enabled, the wrapper certifies only the immediately following top-k
+  filter.
+- Lazy grammars wait for their trigger before constraining output and can use
+  the shortlist after the trigger.
 
-Runtimes exporting the lazy shortlist wrapper from `llamadart-native v1.2.0-6`
-extend this to `topK` in `1..1023`, min-p alone, and adaptive-p after eligible
-filters. Lazy tool grammars preserve the waiting phase and can use the
-shortlist after their trigger. Earlier runtimes keep their original routing
-for these requests.
+Earlier runtimes with the progressive strict wrapper from `v1.1.0-5` support
+strict top-k through 128 and top-p, including combined min-p where applicable.
 
 When the wrapper cannot certify the candidates, it applies the grammar to the
 full vocabulary. Untruncated stochastic sampling, typical sampling without

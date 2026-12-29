@@ -849,31 +849,27 @@ void main() {
       );
     });
 
-    test('the optional lazy grammar shortlist binds the wrapper export', () {
+    test('v1.2.0-6 lazy grammar shortlist binds the wrapper export', () {
       const symbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
       final wrapper = _llamadartWrapperLibraryFileOrNull();
       expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
-      final library = ffi.DynamicLibrary.open(wrapper!.path);
+      _expectDynamicLibraryExports(wrapper!, [symbol]);
       final barrier = NativeBarrierApi.tryResolve(
         isWindows: Platform.isWindows,
       );
-      expect(barrier, isNotNull);
-      final hasExport = library.providesSymbol(symbol);
-      expect(barrier!.samplerInitGrammarLazyTopKP != null, hasExport);
+      expect(barrier?.samplerInitGrammarLazyTopKP, isNotNull);
       final calls = LlamaCppObjectCalls.resolve(isWindows: Platform.isWindows);
-      expect(calls.samplerInitGrammarLazyTopKP != null, hasExport);
-      if (hasExport) {
-        expect(
-          () => calls.samplerInitGrammarLazyTopKP!(ffi.nullptr, 40, 0.95, 0, 1),
-          throwsA(
-            isA<LlamaInferenceException>().having(
-              (e) => e.message,
-              'message',
-              contains(symbol),
-            ),
+      expect(calls.samplerInitGrammarLazyTopKP, isNotNull);
+      expect(
+        () => calls.samplerInitGrammarLazyTopKP!(ffi.nullptr, 40, 0.95, 0, 1),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (e) => e.message,
+            'message',
+            contains(symbol),
           ),
-        );
-      }
+        ),
+      );
     });
 
     test('model fd status wire values match the published header', () {
