@@ -165,6 +165,11 @@ without changing your device preference or GPU layer count. An explicit
 Vulkan driver and ICD, choose `GpuBackend.auto`, or choose `GpuBackend.cpu`.
 A passing loader probe does not establish full driver compatibility.
 
+On Windows x64 an app can also
+[download CUDA after install](../platforms/native-build-hooks#download-cuda-after-install-windows-x64)
+and pass its directory as `ModelParams.cudaRuntimeDir`, instead of bundling the
+`cuda` module.
+
 The device you pick decides whether a load runs, falls back to the CPU or
 throws:
 

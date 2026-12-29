@@ -70,6 +70,23 @@ For a separate experimental app, see [Studio](https://github.com/leehack/llamada
   runtime diagnostics
   ([Performance tuning](../guides/performance-tuning)).
 
+## CUDA runtime on Windows x64
+
+Go to **Model parameters** and look under **Preferred backend** for the CUDA
+runtime card. It reports any host requirements your system does not meet.
+**Download CUDA runtime** shows the download size and NVIDIA licence notice
+before you confirm. The card shows download and extraction progress, with
+options to cancel and retry.
+
+After installation, choose **CUDA** and load or reload a GGUF model. Your
+current model stays on its active backend until you reload it. A bundled CUDA
+module takes precedence. When no CUDA runtime is usable, the chat explains why
+it uses Auto for that load and keeps the saved CUDA preference. The card shows
+the size of current and older downloads and lets you remove them from the shared
+cache. If Windows is still using the files, close the apps using the runtime
+and restart the chat app before removing it. See the shared cache and driver
+requirements in [Download CUDA after install](../platforms/native-build-hooks#download-cuda-after-install-windows-x64).
+
 ## Speech and voice
 
 With a Qwen3-ASR model loaded, the composer transcribes a selected file or a

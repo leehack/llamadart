@@ -129,6 +129,53 @@ void main() {
     await engine.dispose();
   });
 
+  test('every path load keeps a CUDA runtime failure and its reason', () async {
+    final failure = LlamaCppCudaRuntimeException(
+      'damaged',
+      reason: LlamaCppCudaRuntimeFailure.digestMismatch,
+    );
+    final file = File(p.join(directory.path, 'model.gguf'));
+    await file.writeAsBytes('GGUF'.codeUnits);
+    final model = LlamaModel(ModelSource.path(file.path));
+    MockLlamaBackend failing() => MockLlamaBackend()..modelLoadError = failure;
+    final loads = <String, Future<void> Function(LlamaEngine engine)>{
+      'loadModel': (engine) => engine.loadModel(file.path),
+      'loadModelSource': (engine) =>
+          engine.loadModelSource(ModelSource.path(file.path)),
+      'setModel': (engine) => engine.setModel(model),
+    };
+
+    for (final MapEntry(key: name, value: load) in loads.entries) {
+      final engine = LlamaEngine(failing());
+      await expectLater(load(engine), throwsA(same(failure)), reason: name);
+      expect(engine.isReady, isFalse, reason: name);
+      await engine.dispose();
+    }
+    await expectLater(
+      LlamaEngine.load(model, backend: failing()),
+      throwsA(same(failure)),
+    );
+  });
+
+  test('a relative cudaRuntimeDir reaches the caller as an argument error', () {
+    final model = LlamaModel(ModelSource.path('model.gguf'));
+
+    return expectLater(
+      LlamaEngine.load(
+        model,
+        params: const ModelParams(cudaRuntimeDir: 'runtime'),
+        backend: MockLlamaBackend(),
+      ),
+      throwsA(
+        isA<LlamaArgumentException>().having(
+          (e) => e.name,
+          'name',
+          'cudaRuntimeDir',
+        ),
+      ),
+    );
+  });
+
   group('a model cache directory that cannot be created', () {
     late String cacheRoot;
     late ModelLoadOptions blocked;

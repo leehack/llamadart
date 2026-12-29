@@ -1364,7 +1364,17 @@
       "exemption": {
         "id": "llama-cpp-hexagon-npu",
         "issue": "https://github.com/leehack/llamadart/issues/2553",
-        "reason": "Host tests cover the published v1.2.0-5 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. The resolver verifies both extracted libraries' SHA-256 digests (libllamadart.so and libggml-hexagon.so) before loading the Hexagon sidecar (#2626). Locator tests cover the restored missingHostModule diagnostic (#2636) and a symlinked primary library (#2645). The maintained android-llama-cpp-hexagon scenario verified the installed v1.2.0 host libraries and matched CPU and HTP0 output for Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75. A Tensor G4 Pixel 9 Pro generated on CPU and refused explicit NPU with missingFastRpc and LlamaUnsupportedException (#2753). Earlier v1.1.0-6 release APKs also ran inference on Galaxy S25 Ultra SM8750/v79. Forced C process exit can produce fatal signals. Broader model and device coverage, a versioned validation pack, and crash-free teardown remain open."
+        "reason": "Host tests cover the published v1.2.0-6 Hexagon sidecar pin, hook and runtime admission, the production build-identity lookup, DSP skeleton CodeAsset exclusion, the HTP0 probe, and explicit NPU routing. The resolver verifies both extracted libraries' SHA-256 digests (libllamadart.so and libggml-hexagon.so) before loading the Hexagon sidecar (#2626). Locator tests cover the restored missingHostModule diagnostic (#2636) and a symlinked primary library (#2645). The maintained android-llama-cpp-hexagon scenario verified the installed v1.2.0 host libraries and matched CPU and HTP0 output for Qwen3-0.6B Q4_0 on Galaxy S24 SM8650/v75. A Tensor G4 Pixel 9 Pro generated on CPU and refused explicit NPU with missingFastRpc and LlamaUnsupportedException (#2753). Earlier v1.1.0-6 release APKs also ran inference on Galaxy S25 Ultra SM8750/v79. Forced C process exit can produce fatal signals. Broader model and device coverage, a versioned validation pack, and crash-free teardown remain open."
+      }
+    },
+    {
+      "surfaces": [
+        "matrix:Downloaded CUDA runtime (cudaRuntimeDir)"
+      ],
+      "exemption": {
+        "id": "llama-cpp-downloaded-cuda",
+        "issue": "https://github.com/leehack/llamadart/issues/339",
+        "reason": "VM tests cover the installer, and the engine's checks and load order with stand-in files and replaced Windows calls; the Windows lane runs the kernel32 and advapi32 calls without a GPU. Download, load and generation were run by hand on one RTX 2080 (driver 621.47), including non-ASCII cache paths on code page 1252; other GPUs and code pages, older drivers, elevated processes, a full disk and compiled apps were not, and no validation pack runs it."
       }
     },
     {

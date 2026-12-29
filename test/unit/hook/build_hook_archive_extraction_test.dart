@@ -96,7 +96,7 @@ void main() {
           ),
         ),
       );
-      expect(outputDir.existsSync(), isFalse);
+      expect(outputDir.listSync(), isEmpty);
     });
   });
 

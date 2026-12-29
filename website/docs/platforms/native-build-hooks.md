@@ -256,7 +256,7 @@ ggml-opencl admits only Adreno and Intel GPUs. At model load, llamadart
 also [refuses OpenCL on Adreno 750](./known-platform-issues#android).
 On `android-arm64`, selecting `hexagon` (alias `htp`) downloads
 the experimental `llamadart-native-android-arm64-hexagon-<tag>.tar.gz`
-sidecar from the pinned `v1.2.0-5` release. The hook checks the pinned archive
+sidecar from the pinned `v1.2.0-6` release. The hook checks the pinned archive
 SHA-256 and verifies `hexagon-assets.json` against the DSP assets, the backend,
 and the core `libllamadart.so`. It emits `libggml-hexagon.so` as a native code
 asset and leaves the DSP skeletons for app-asset staging. Default builds skip
@@ -284,7 +284,7 @@ Selection rules:
   release lists no CUDA archive, selecting `cuda` fails the build with
   `NativeHookContractException` instead of falling back. The pinned
   `v0.8.0` is a contract 2 release: its `windows-x64` archive is about
-  15 MiB, and the CUDA archive adds about 688 MiB. Contract 1 releases ship
+  15 MiB, and the CUDA archive adds about 748 MiB. Contract 1 releases ship
   CUDA inside a `windows-x64` archive of about 700 MiB, which the hook
   downloads even when `cuda` is not selected.
   Archives are cached under the llamadart package's
@@ -295,6 +295,90 @@ Selection rules:
 
 Linux modules need system libraries; see
 [Linux prerequisites](./linux-prerequisites).
+
+## Download CUDA after install (Windows x64)
+
+An app can ship without the CUDA module and download it once its user agrees.
+Leave `cuda` out of `llamadart_native_backends`: a bundled CUDA module is used
+instead of a downloaded one. Only native llama.cpp (GGUF) uses it.
+
+```dart
+const variant = LlamaCppCudaVariant.cuda12;
+final store = LlamaCppCudaRuntimeStore();
+var runtime = await store.find(variant);
+if (runtime == null) {
+  try {
+    await store.checkHost(variant);
+    final download = store.describe(variant);
+    if (await askUser(download.sizeInBytes, download.licenseNotice)) {
+      runtime = await store.install(
+        variant,
+        onProgress: (progress) => showProgress(progress.fraction),
+      );
+    }
+  } on LlamaException catch (error) {
+    showMessage(error.message); // Carry on without CUDA.
+  }
+}
+final engine = await LlamaEngine.load(
+  LlamaModel(ModelSource.path(modelPath)),
+  params: ModelParams(
+    preferredBackend: runtime == null ? GpuBackend.auto : GpuBackend.cuda,
+    cudaRuntimeDir: runtime?.directory,
+  ),
+);
+```
+
+`askUser`, `showProgress` and `showMessage` stand for the app's own UI.
+
+**NVIDIA terms.** NVIDIA publishes the CUDA runtime files (`cudart`, `cublas`,
+`cublasLt`) under the
+[CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html). The app
+developer is responsible for accepting those terms and passing them on to
+users.
+
+**Download and cache.**
+
+- `install()` is the only call that downloads. The engine never downloads, and
+  `GpuBackend.auto` never starts one.
+- `checkHost()` checks the NVIDIA driver, the GPU, that the process is not
+  elevated and the free disk space, without downloading. `install()` makes the
+  same checks before it downloads, and both throw `LlamaUnsupportedException`,
+  or `LlamaCppCudaRuntimeException` with `storage` for a full disk, a missing
+  drive or a long directory. Neither
+  checks the Visual C++ runtime or a `llamadart_native_tag` override.
+- The archive comes from the pinned `llamadart-native` release, about 750 MiB,
+  and takes about 1 GiB once extracted. Installing needs room for both, about
+  1.8 GB; `checkHost()` and `install()` ask for 2.5 times the archive, about
+  2 GB.
+- The default cache is `%LOCALAPPDATA%\llamadart\runtimes`, shared by a user's
+  llamadart apps. `LlamaCppCudaRuntimeStore(directory: ...)` replaces it. Keep
+  it to 177 characters or fewer: NVIDIA's cublasLt does not load from a DLL
+  path over 250 characters (measured, not documented), and `checkHost()` and
+  `install()` refuse a longer directory before downloading.
+- Cancelled or interrupted downloads resume. `verify()` re-hashes every file.
+- A package upgrade that pins another runtime needs a new `install()`. Remove
+  old ones with `list()` and `remove()`, where `isCurrent` is false.
+
+**Loading.** `cudaRuntimeDir` needs:
+
+- an NVIDIA driver for CUDA 12.0 or later (below 12.8, a diagnostic) and a GPU
+  of compute capability 5.0 or later;
+- the Microsoft Visual C++ runtime, which the bundle ships app-locally;
+- the native runtime this package pins: a `llamadart_native_tag` override is
+  refused;
+- a process without administrator rights, since any program of the user can
+  write the cache. An elevated app must bundle CUDA instead.
+
+A load compares file names and sizes with the installation's record, not
+contents; call `verify()` to re-hash them. A directory that cannot be loaded
+fails the model load with `LlamaCppCudaRuntimeException` or
+`LlamaUnsupportedException`, and a relative path with
+`LlamaArgumentException`; llamadart does not fall back to another backend. After a `digestMismatch`, restart the app and
+call `install()` again. A process loads one CUDA backend and keeps it until it
+exits. With `GpuBackend.auto`, an earlier load that registered Vulkan keeps the
+GPU on Vulkan, so pass `GpuBackend.cuda` to require CUDA. `remove()` reports
+`inUse` while a process has the files loaded.
 
 On Windows the bundles ship the Visual C++ runtime app-locally
 (`msvcp140.dll` and `vcruntime140.dll`, plus `vcruntime140_1.dll` and the
@@ -332,7 +416,7 @@ directory receives all eight payload files, including the original
 `.dart_tool/llamadart/licenses/openvino/` when redistributing the sidecar.
 A local `llamadart_native_path` bundle must include the core, the manifest, all
 eight files and their notices. The sidecar requires glibc 2.38 or newer. The
-pinned `v1.2.0-5` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
+pinned `v1.2.0-6` sidecar ships OpenVINO 2026.5 (`libopenvino.so.2650`); this
 core refuses an earlier sidecar.
 
 The hook rejects requests on other exact bundle keys before downloading.
@@ -481,7 +565,7 @@ hooks:
   release ships CUDA only when the `windows-x64-cuda12` archive is extracted
   into the same directory.
 
-The pinned `v1.2.0-5` runtime matches this core's FFI bindings. For a custom
+The pinned `v1.2.0-6` runtime matches this core's FFI bindings. For a custom
 bundle, use the required llama.cpp commit above and preserve the pinned
 runtime's struct layouts and symbols. The hook logs a warning when an
 override is active.

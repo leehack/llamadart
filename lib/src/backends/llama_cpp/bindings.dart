@@ -6445,6 +6445,127 @@ external int llama_dart_decode(
   llama_batch batch,
 );
 
+@ffi.Native<ffi.Uint32 Function()>()
+external int llama_dart_diffusion_api_version();
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<llama_dart_diffusion>)>()
+external void llama_dart_diffusion_cancel(
+  ffi.Pointer<llama_dart_diffusion> session,
+);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<llama_dart_diffusion>)>()
+external void llama_dart_diffusion_free(
+  ffi.Pointer<llama_dart_diffusion> session,
+);
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_context>,
+    ffi.Pointer<llama_dart_diffusion_info>,
+  )
+>(symbol: 'llama_dart_diffusion_get_info')
+external int _llama_dart_diffusion_get_info(
+  ffi.Pointer<llama_context> ctx,
+  ffi.Pointer<llama_dart_diffusion_info> out_info,
+);
+
+llama_dart_diffusion_status llama_dart_diffusion_get_info(
+  ffi.Pointer<llama_context> ctx,
+  ffi.Pointer<llama_dart_diffusion_info> out_info,
+) {
+  return llama_dart_diffusion_status.fromValue(
+    _llama_dart_diffusion_get_info(ctx, out_info),
+  );
+}
+
+@ffi.Native<
+  ffi.Pointer<llama_dart_diffusion> Function(
+    ffi.Pointer<llama_context>,
+    ffi.Pointer<llama_token>,
+    ffi.Int32,
+    ffi.Pointer<llama_dart_diffusion_params>,
+    ffi.Pointer<ffi.Int>,
+  )
+>()
+external ffi.Pointer<llama_dart_diffusion> llama_dart_diffusion_init(
+  ffi.Pointer<llama_context> ctx,
+  ffi.Pointer<llama_token> tokens,
+  int n_input,
+  ffi.Pointer<llama_dart_diffusion_params> params,
+  ffi.Pointer<ffi.Int> out_status,
+);
+
+@ffi.Native<ffi.Pointer<ffi.Char> Function(ffi.Pointer<llama_dart_diffusion>)>()
+external ffi.Pointer<ffi.Char> llama_dart_diffusion_last_error(
+  ffi.Pointer<llama_dart_diffusion> session,
+);
+
+@ffi.Native<llama_dart_diffusion_params Function()>()
+external llama_dart_diffusion_params llama_dart_diffusion_params_default();
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_dart_diffusion>,
+    ffi.Pointer<llama_token>,
+    ffi.Size,
+    ffi.Pointer<ffi.Size>,
+  )
+>(symbol: 'llama_dart_diffusion_read_tokens')
+external int _llama_dart_diffusion_read_tokens(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<llama_token> out,
+  int capacity,
+  ffi.Pointer<ffi.Size> out_count,
+);
+
+llama_dart_diffusion_status llama_dart_diffusion_read_tokens(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<llama_token> out,
+  int capacity,
+  ffi.Pointer<ffi.Size> out_count,
+) {
+  return llama_dart_diffusion_status.fromValue(
+    _llama_dart_diffusion_read_tokens(session, out, capacity, out_count),
+  );
+}
+
+@ffi.Native<
+  ffi.Int Function(ffi.Pointer<llama_dart_diffusion>, ffi.Pointer<ffi.Int8>)
+>(symbol: 'llama_dart_diffusion_set_cancel_flag')
+external int _llama_dart_diffusion_set_cancel_flag(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<ffi.Int8> flag,
+);
+
+llama_dart_diffusion_status llama_dart_diffusion_set_cancel_flag(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<ffi.Int8> flag,
+) {
+  return llama_dart_diffusion_status.fromValue(
+    _llama_dart_diffusion_set_cancel_flag(session, flag),
+  );
+}
+
+@ffi.Native<
+  ffi.Int Function(
+    ffi.Pointer<llama_dart_diffusion>,
+    ffi.Pointer<llama_dart_diffusion_progress>,
+  )
+>(symbol: 'llama_dart_diffusion_step')
+external int _llama_dart_diffusion_step(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<llama_dart_diffusion_progress> out_progress,
+);
+
+llama_dart_diffusion_status llama_dart_diffusion_step(
+  ffi.Pointer<llama_dart_diffusion> session,
+  ffi.Pointer<llama_dart_diffusion_progress> out_progress,
+) {
+  return llama_dart_diffusion_status.fromValue(
+    _llama_dart_diffusion_step(session, out_progress),
+  );
+}
+
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<llama_context>, llama_batch)>()
 external int llama_dart_encode(
   ffi.Pointer<llama_context> ctx,
@@ -7068,6 +7189,24 @@ llama_dart_sampler_init_grammar_lazy_patterns(
   int num_trigger_patterns,
   ffi.Pointer<llama_token> trigger_tokens,
   int num_trigger_tokens,
+);
+
+@ffi.Native<
+  ffi.Pointer<llama_sampler> Function(
+    ffi.Pointer<llama_sampler>,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Float,
+    ffi.Size,
+  )
+>()
+external ffi.Pointer<llama_sampler>
+llama_dart_sampler_init_grammar_lazy_top_k_p(
+  ffi.Pointer<llama_sampler> grammar,
+  int top_k,
+  double top_p,
+  double min_p,
+  int min_keep,
 );
 
 @ffi.Native<
@@ -10499,6 +10638,8 @@ const int LLAMA_DART_ASR_STREAM_API_VERSION = 1;
 
 const int LLAMA_DART_CONTROL_VECTOR_API_VERSION = 1;
 
+const int LLAMA_DART_DIFFUSION_API_VERSION = 1;
+
 const int LLAMA_DART_FIT_MAX_DEVICES = 16;
 
 const int LLAMA_DART_IMAGE_TOKEN_BUDGET_API_VERSION = 1;
@@ -12589,6 +12730,237 @@ enum llama_dart_control_vector_status {
           'Unknown value for llama_dart_control_vector_status: $value',
         ),
       };
+}
+
+final class llama_dart_diffusion extends ffi.Opaque {}
+
+enum llama_dart_diffusion_algorithm {
+  LLAMA_DART_DIFFUSION_ALGORITHM_ORIGIN(0),
+  LLAMA_DART_DIFFUSION_ALGORITHM_ENTROPY_BASED(1),
+  LLAMA_DART_DIFFUSION_ALGORITHM_MARGIN_BASED(2),
+  LLAMA_DART_DIFFUSION_ALGORITHM_RANDOM(3),
+  LLAMA_DART_DIFFUSION_ALGORITHM_CONFIDENCE_BASED(4);
+
+  final int value;
+  const llama_dart_diffusion_algorithm(this.value);
+
+  static llama_dart_diffusion_algorithm fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_DIFFUSION_ALGORITHM_ORIGIN,
+    1 => LLAMA_DART_DIFFUSION_ALGORITHM_ENTROPY_BASED,
+    2 => LLAMA_DART_DIFFUSION_ALGORITHM_MARGIN_BASED,
+    3 => LLAMA_DART_DIFFUSION_ALGORITHM_RANDOM,
+    4 => LLAMA_DART_DIFFUSION_ALGORITHM_CONFIDENCE_BASED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_diffusion_algorithm: $value',
+    ),
+  };
+}
+
+final class llama_dart_diffusion_info extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Uint32()
+  external int api_version;
+
+  @llama_token()
+  external int mask_token_id;
+
+  @ffi.Int32()
+  external int n_vocab;
+
+  @ffi.Int32()
+  external int shift_logits;
+
+  @ffi.Int32()
+  external int max_length;
+
+  static ffi.Pointer<llama_dart_diffusion_info> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int api_version,
+    required int mask_token_id,
+    required int n_vocab,
+    required int shift_logits,
+    required int max_length,
+  }) => $allocator<llama_dart_diffusion_info>()
+    ..ref.struct_size = struct_size
+    ..ref.api_version = api_version
+    ..ref.mask_token_id = mask_token_id
+    ..ref.n_vocab = n_vocab
+    ..ref.shift_logits = shift_logits
+    ..ref.max_length = max_length;
+}
+
+final class llama_dart_diffusion_params extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int steps;
+
+  @ffi.Int32()
+  external int max_length;
+
+  @ffi.Int32()
+  external int algorithm;
+
+  @ffi.Int32()
+  external int schedule;
+
+  @ffi.Float()
+  external double eps;
+
+  @ffi.Int32()
+  external int block_length;
+
+  @ffi.Float()
+  external double temperature;
+
+  @ffi.Int32()
+  external int top_k;
+
+  @ffi.Float()
+  external double top_p;
+
+  @ffi.Uint32()
+  external int seed;
+
+  @ffi.Float()
+  external double cfg_scale;
+
+  @ffi.Int64()
+  external int max_output_bytes;
+
+  static ffi.Pointer<llama_dart_diffusion_params> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int steps,
+    required int max_length,
+    required int algorithm,
+    required int schedule,
+    required double eps,
+    required int block_length,
+    required double temperature,
+    required int top_k,
+    required double top_p,
+    required int seed,
+    required double cfg_scale,
+    required int max_output_bytes,
+  }) => $allocator<llama_dart_diffusion_params>()
+    ..ref.struct_size = struct_size
+    ..ref.steps = steps
+    ..ref.max_length = max_length
+    ..ref.algorithm = algorithm
+    ..ref.schedule = schedule
+    ..ref.eps = eps
+    ..ref.block_length = block_length
+    ..ref.temperature = temperature
+    ..ref.top_k = top_k
+    ..ref.top_p = top_p
+    ..ref.seed = seed
+    ..ref.cfg_scale = cfg_scale
+    ..ref.max_output_bytes = max_output_bytes;
+}
+
+final class llama_dart_diffusion_progress extends ffi.Struct {
+  @ffi.Uint32()
+  external int struct_size;
+
+  @ffi.Int32()
+  external int state;
+
+  @ffi.Int32()
+  external int step;
+
+  @ffi.Int32()
+  external int total_steps;
+
+  @ffi.Int32()
+  external int masked_remaining;
+
+  @ffi.Int32()
+  external int n_tokens;
+
+  static ffi.Pointer<llama_dart_diffusion_progress> $allocate(
+    ffi.Allocator $allocator, {
+    required int struct_size,
+    required int state,
+    required int step,
+    required int total_steps,
+    required int masked_remaining,
+    required int n_tokens,
+  }) => $allocator<llama_dart_diffusion_progress>()
+    ..ref.struct_size = struct_size
+    ..ref.state = state
+    ..ref.step = step
+    ..ref.total_steps = total_steps
+    ..ref.masked_remaining = masked_remaining
+    ..ref.n_tokens = n_tokens;
+}
+
+enum llama_dart_diffusion_schedule {
+  LLAMA_DART_DIFFUSION_SCHEDULE_UNSET(-1),
+  LLAMA_DART_DIFFUSION_SCHEDULE_TIMESTEP_BASED(0),
+  LLAMA_DART_DIFFUSION_SCHEDULE_BLOCK_BASED(1);
+
+  final int value;
+  const llama_dart_diffusion_schedule(this.value);
+
+  static llama_dart_diffusion_schedule fromValue(int value) => switch (value) {
+    -1 => LLAMA_DART_DIFFUSION_SCHEDULE_UNSET,
+    0 => LLAMA_DART_DIFFUSION_SCHEDULE_TIMESTEP_BASED,
+    1 => LLAMA_DART_DIFFUSION_SCHEDULE_BLOCK_BASED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_diffusion_schedule: $value',
+    ),
+  };
+}
+
+enum llama_dart_diffusion_state {
+  LLAMA_DART_DIFFUSION_STATE_RUNNING(0),
+  LLAMA_DART_DIFFUSION_STATE_DONE(1),
+  LLAMA_DART_DIFFUSION_STATE_CANCELLED(2),
+  LLAMA_DART_DIFFUSION_STATE_FAILED(3);
+
+  final int value;
+  const llama_dart_diffusion_state(this.value);
+
+  static llama_dart_diffusion_state fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_DIFFUSION_STATE_RUNNING,
+    1 => LLAMA_DART_DIFFUSION_STATE_DONE,
+    2 => LLAMA_DART_DIFFUSION_STATE_CANCELLED,
+    3 => LLAMA_DART_DIFFUSION_STATE_FAILED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_diffusion_state: $value',
+    ),
+  };
+}
+
+enum llama_dart_diffusion_status {
+  LLAMA_DART_DIFFUSION_STATUS_OK(0),
+  LLAMA_DART_DIFFUSION_STATUS_INVALID_ARGUMENT(-1),
+  LLAMA_DART_DIFFUSION_STATUS_UNSUPPORTED(-2),
+  LLAMA_DART_DIFFUSION_STATUS_INVALID_STATE(-3),
+  LLAMA_DART_DIFFUSION_STATUS_MEMORY_LIMIT(-4),
+  LLAMA_DART_DIFFUSION_STATUS_UPSTREAM_ERROR(-5),
+  LLAMA_DART_DIFFUSION_STATUS_CANCELLED(-6);
+
+  final int value;
+  const llama_dart_diffusion_status(this.value);
+
+  static llama_dart_diffusion_status fromValue(int value) => switch (value) {
+    0 => LLAMA_DART_DIFFUSION_STATUS_OK,
+    -1 => LLAMA_DART_DIFFUSION_STATUS_INVALID_ARGUMENT,
+    -2 => LLAMA_DART_DIFFUSION_STATUS_UNSUPPORTED,
+    -3 => LLAMA_DART_DIFFUSION_STATUS_INVALID_STATE,
+    -4 => LLAMA_DART_DIFFUSION_STATUS_MEMORY_LIMIT,
+    -5 => LLAMA_DART_DIFFUSION_STATUS_UPSTREAM_ERROR,
+    -6 => LLAMA_DART_DIFFUSION_STATUS_CANCELLED,
+    _ => throw ArgumentError(
+      'Unknown value for llama_dart_diffusion_status: $value',
+    ),
+  };
 }
 
 enum llama_dart_exit_stage {

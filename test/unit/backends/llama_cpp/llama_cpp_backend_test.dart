@@ -20,6 +20,7 @@ import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_hexagon_resolver.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker.dart';
+import 'package:llamadart/src/core/runtime/llama_cpp_cuda_runtime.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/engine/engine.dart';
 import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
@@ -2766,6 +2767,30 @@ void main() {
       }
     });
 
+    test('a CUDA runtime failure keeps its type and reason', () async {
+      final backend = NativeLlamaBackend(
+        workerEntrypoint: _cudaFailureWorkerEntry,
+      );
+      try {
+        await expectLater(
+          backend
+              .modelLoad('/models/model.gguf', const ModelParams())
+              .timeout(const Duration(seconds: 5)),
+          throwsA(
+            isA<LlamaCppCudaRuntimeException>()
+                .having(
+                  (e) => e.reason,
+                  'reason',
+                  LlamaCppCudaRuntimeFailure.loadFailed,
+                )
+                .having((e) => e.message, 'message', 'no CUDA'),
+          ),
+        );
+      } finally {
+        await backend.dispose().timeout(const Duration(seconds: 2));
+      }
+    });
+
     test('invalid ModelParams stay a LlamaArgumentException', () async {
       final backend = NativeLlamaBackend(
         workerEntrypoint: _validatingWorkerEntry,
@@ -3811,6 +3836,19 @@ class _ValidatingLlamaCppService extends _LoggingLlamaCppService {
     modelParams.validate();
     return 1;
   }
+}
+
+void _cudaFailureWorkerEntry(SendPort initialSendPort) {
+  runLlamaWorkerForTesting(initialSendPort, _CudaFailureService());
+}
+
+class _CudaFailureService extends _LoggingLlamaCppService {
+  @override
+  int loadModel(String modelPath, ModelParams modelParams) =>
+      throw LlamaCppCudaRuntimeException(
+        'no CUDA',
+        reason: LlamaCppCudaRuntimeFailure.loadFailed,
+      );
 }
 
 class _LoggingLlamaCppService extends LlamaCppService {

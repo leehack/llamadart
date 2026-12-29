@@ -15,6 +15,15 @@ void main() {
     expect(<app.LlamaRuntimeSetupDevice>[], isEmpty);
   });
 
+  test('the CUDA runtime store is unsupported on Web', () {
+    expect(
+      () => app.LlamaCppCudaRuntimeStore().describe(
+        app.LlamaCppCudaVariant.cuda12,
+      ),
+      throwsA(isA<app.LlamaUnsupportedException>()),
+    );
+  });
+
   test('desktop setup collector throws a typed unsupported error on Web', () {
     expect(
       app.collectLlamaRuntimeSetupReport,

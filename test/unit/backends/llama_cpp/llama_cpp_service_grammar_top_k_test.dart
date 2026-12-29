@@ -978,12 +978,13 @@ void main() {
                 isA<LlamaInferenceException>().having(
                   (e) => e.details,
                   'native error',
-                  contains(
-                    useTopKP
-                        ? 'Strict grammar and valid top-k, top-p, min-p and '
-                              'min-keep required'
-                        : 'Strict grammar and top-k in [1, 64] required',
-                  ),
+                  useTopKP
+                      ? endsWith(
+                          ' and valid top-k, top-p, min-p and min-keep required',
+                        )
+                      : contains(
+                          'Strict grammar and top-k in [1, 64] required',
+                        ),
                 ),
               ),
             );

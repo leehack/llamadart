@@ -20,6 +20,7 @@ import 'generation_task.dart';
 import 'json_schema_chat_request.dart';
 import 'load_check_report.dart';
 import 'token_logprobs.dart';
+import '../runtime/llama_cpp_cuda_runtime.dart';
 import '../template/response_format.dart';
 import '../exceptions.dart';
 import '../models/config/gpu_backend.dart';
@@ -635,6 +636,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///   fails its checksum or cannot be loaded, and its subtype
   ///   [LlamaModelFormatException] when a file's content contradicts its
   ///   declared format.
+  /// - [LlamaCppCudaRuntimeException] when [ModelParams.cudaRuntimeDir] holds
+  ///   a runtime that cannot be loaded.
   /// - [LlamaStateException] after [dispose], when [dispose] or [download]'s
   ///   cancel token stops the load, and while another model load or unload
   ///   runs.
@@ -1265,7 +1268,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
       );
       if (e is LlamaUnsupportedException ||
           e is LlamaModelFormatException ||
-          e is LlamaGpuMemoryFitException) {
+          e is LlamaGpuMemoryFitException ||
+          e is LlamaCppCudaRuntimeException) {
         rethrow;
       }
       if (e is UnsupportedError) {

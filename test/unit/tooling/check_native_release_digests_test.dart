@@ -65,6 +65,22 @@ String stableDiffusionSums(Map<String, String> digests) => sums(
   prefix: 'stable-diffusion-native-runtime',
 );
 
+String manifest({
+  String commit = llamaCppNativeCommit,
+  Map<String, int> sizes = const {},
+  Set<String> without = const {},
+}) => jsonEncode({
+  'native_commit': commit,
+  'artifacts': [
+    for (final spec in llamaCppBackendSidecarSpecs)
+      if (!without.contains(spec.archive))
+        {
+          'file': 'llamadart-native-${spec.archive}-$llamaCppTag.tar.gz',
+          'size': sizes[spec.archive] ?? spec.size,
+        },
+  ],
+});
+
 const fp8Patch = '''
 diff --git a/src/model/model_runtime.cpp b/src/model/model_runtime.cpp
 --- a/src/model/model_runtime.cpp
@@ -273,6 +289,52 @@ void main() {
     });
   });
 
+  group('nativeReleaseManifestProblems', () {
+    List<String> problems(String manifestJson) => nativeReleaseManifestProblems(
+      tag: llamaCppTag,
+      nativeCommit: llamaCppNativeCommit,
+      sidecars: llamaCppBackendSidecarSpecs,
+      manifestJson: manifestJson,
+    );
+
+    final spec = llamaCppBackendSidecarSpecs.first;
+    final file = 'llamadart-native-${spec.archive}-$llamaCppTag.tar.gz';
+
+    test('accepts the pinned commit and sidecar sizes', () {
+      expect(problems(manifest()), isEmpty);
+    });
+
+    test('reports another native commit', () {
+      expect(problems(manifest(commit: 'b' * 40)), [
+        'assets.json has native_commit ${'b' * 40}, but '
+            'llamaCppNativeCommit pins $llamaCppNativeCommit',
+      ]);
+    });
+
+    test('reports another sidecar size', () {
+      expect(problems(manifest(sizes: {spec.archive: 1})), [
+        '${spec.archive} pins size ${spec.size}, but assets.json lists 1 for '
+            '$file',
+      ]);
+    });
+
+    test('reports a pinned sidecar the manifest does not list', () {
+      expect(problems(manifest(without: {spec.archive})), [
+        'assets.json lists no $file',
+      ]);
+    });
+
+    test('rejects a body that is not a release manifest', () {
+      for (final body in ['[]', '{}', 'not json', '{"artifacts": [1]}']) {
+        expect(
+          problems(body).single,
+          startsWith('assets.json is not a release manifest'),
+          reason: body,
+        );
+      }
+    });
+  });
+
   group('CLI', () {
     late Directory scratch;
     late StringBuffer out;
@@ -287,6 +349,9 @@ void main() {
     const llamaCppSumsUrl =
         'https://github.com/leehack/llamadart-native/releases/download/'
         '$llamaCppTag/SHA256SUMS';
+    const llamaCppManifestUrl =
+        'https://github.com/leehack/llamadart-native/releases/download/'
+        '$llamaCppTag/assets.json';
     const stableDiffusionSumsUrl =
         'https://github.com/leehack/stable-diffusion-native/releases/download/'
         '$stableDiffusionReleaseTag/SHA256SUMS';
@@ -343,6 +408,7 @@ void main() {
       androidGuardFailure = null;
       bodies = {
         llamaCppSumsUrl: sums(llamaCppPins),
+        llamaCppManifestUrl: manifest(),
         stableDiffusionSumsUrl: stableDiffusionSums(stableDiffusionPins),
         liteRtLmReleaseUrl: release(liteRtLmPins),
         fp8PatchUrl: fp8Patch,
@@ -413,6 +479,7 @@ void main() {
       );
       expect(fetched.map((url) => '$url'), [
         llamaCppSumsUrl,
+        llamaCppManifestUrl,
         stableDiffusionSumsUrl,
         liteRtLmReleaseUrl,
         fp8PatchUrl,
@@ -479,6 +546,13 @@ void main() {
           ),
         ),
       );
+    });
+
+    test('fails on a drifted native commit', () async {
+      bodies[llamaCppManifestUrl] = manifest(commit: 'b' * 40);
+      expect(await runCli(), 1);
+      expect(err.toString(), contains('llamaCppNativeCommit pins'));
+      expect(err.toString(), contains('Regenerate'));
     });
 
     test('fails when a release no longer publishes a pinned asset', () async {
@@ -578,6 +652,7 @@ void main() {
           expect(code, 0, reason: '$environment');
           expect(tokens, {
             llamaCppSumsUrl: null,
+            llamaCppManifestUrl: null,
             stableDiffusionSumsUrl: null,
             liteRtLmReleaseUrl: expected,
             fp8PatchUrl: null,
@@ -590,6 +665,8 @@ void main() {
       final code = await runCli([
         '--llama-cpp-sums',
         write('llama', sums(llamaCppPins)),
+        '--llama-cpp-manifest',
+        write('assets.json', manifest()),
         '--stable-diffusion-sums',
         write('sd', stableDiffusionSums(stableDiffusionPins)),
         '--litert-lm-release',
@@ -609,7 +686,7 @@ void main() {
       ]);
       expect(code, 1);
       expect(err.toString(), contains('$bundle pins'));
-      expect(fetched, hasLength(2));
+      expect(fetched, hasLength(3));
     });
 
     test('rejects an OpenVINO archive with the wrong pinned digest', () async {

@@ -485,6 +485,21 @@ See [the weights, procedure and measurements](https://github.com/leehack/llamada
 Base, Flash, Radiance, other quantizations, other decoders, CPU, non-macOS
 platforms, and Web are unqualified.
 
+### PixArt-Sigma text-to-image
+
+PixArt-Σ XL-2 1024-MS (F32), T5 v1.1 XXL Q4_K_M and the repository VAE passed
+text-to-image on Apple M4 Max with 64 GiB and macOS 27.2.1, using the bundled
+stable-diffusion-native `v0.5.0-6` runtime. Load took 6.625 s and the first
+1024×1024 image at 20 steps took 39.949 s. Test-process peak RSS was 5.42 GiB.
+The seed-42 output matched a direct C API run and produced identical PNGs on
+repeat, after cancellation, and after reload. The scenario also verified exact
+1040×1024 output, refusal of 1032×1024 and typed refusals for missing
+components and a verified single-encoder width mismatch.
+See [the weights, procedure and measurements](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
+
+Other PixArt checkpoints, quantizations, decoders, CPU, non-macOS platforms,
+and Web are unqualified.
+
 ### Nucleus-Image text-to-image
 
 The split Q5_1 transformer, Qwen3-VL Q4_K_M text encoder, and Qwen-Image full
