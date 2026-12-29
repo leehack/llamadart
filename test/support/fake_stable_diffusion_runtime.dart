@@ -178,7 +178,8 @@ const _hideDeviceLost = _deviceLost + 1;
 const _loseDeviceOnRequest = _hideDeviceLost + 1;
 const _ipProgram = _loseDeviceOnRequest + 1;
 const _ipAdapterWrongWidth = _ipProgram + 1;
-const _stateBytes = _ipAdapterWrongWidth + 1;
+const _ipAdapterWrongHeight = _ipAdapterWrongWidth + 1;
+const _stateBytes = _ipAdapterWrongHeight + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -228,6 +229,9 @@ final class FakeStableDiffusionRuntime {
 
   set ipAdapterWrongWidth(bool value) =>
       _state[_ipAdapterWrongWidth] = value ? 1 : 0;
+
+  set ipAdapterWrongHeight(bool value) =>
+      _state[_ipAdapterWrongHeight] = value ? 1 : 0;
 
   /// Publishes the optional preview exports.
   set previewEnabled(bool value) => _state[_previewEnabled] = value ? 1 : 0;
@@ -1360,7 +1364,9 @@ final class _FakeCalls {
     return _generateWithValues('sd_dart_run_image_program_v1', {
       'width':
           ((values['width']! as List)[1] as int) + _state[_ipAdapterWrongWidth],
-      'height': (values['height']! as List)[1],
+      'height':
+          ((values['height']! as List)[1] as int) +
+          _state[_ipAdapterWrongHeight],
       'sample.steps': (values['steps']! as List)[1],
       'batch_count': 1,
     }, out);

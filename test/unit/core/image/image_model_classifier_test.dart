@@ -268,6 +268,69 @@ void main() {
       );
     });
 
+    test(
+      'pairs an explicit adapter with an automatic vision encoder',
+      () async {
+        final assignment = await _assign([
+          checkpoint,
+          vision,
+          (adapter, ImageModelRole.ipAdapter),
+        ]);
+        expect(assignment.roles[ImageModelRole.clipVision], 1);
+        expect(assignment.ipAdapterRecipeVerified, isTrue);
+      },
+    );
+
+    test('keeps an explicit older role for adapter-like weights', () async {
+      final assignment = await _assign([
+        checkpoint,
+        (
+          ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.latents'),
+          ImageModelRole.clipL,
+        ),
+      ]);
+      expect(assignment.roles, {
+        ImageModelRole.checkpoint: 0,
+        ImageModelRole.clipL: 1,
+      });
+    });
+
+    test(
+      'reports the automatic pickle adapter error in either order',
+      () async {
+        final pickle = Uint8List.fromList([
+          ...ImageModelHeaders.pickle,
+          ...'X\x0a\x00\x00\x00image_projX\x0a\x00\x00\x00ip_adapter'.codeUnits,
+        ]);
+        final zip = Uint8List.fromList([
+          ...'PK\x03\x04some-archive/data.pkl'.codeUnits,
+          ...pickle,
+        ]);
+        for (final bytes in [pickle, zip]) {
+          for (final (components, unreadable) in [
+            ([vision, bytes], 2),
+            ([bytes, vision], 1),
+          ]) {
+            await expectLater(
+              _assign([checkpoint, ...components]),
+              _modelError(
+                startsWith(
+                  'Cannot detect the role of component $unreadable: '
+                  'it is not a GGUF or safetensors file.',
+                ),
+              ),
+            );
+          }
+        }
+        await expectLater(
+          _assign([checkpoint, vision, ImageModelHeaders.pickle]),
+          _modelError(
+            startsWith('Component 1 is a vision encoder or projector'),
+          ),
+        );
+      },
+    );
+
     test('requires a checkpoint and both components', () async {
       await expectLater(
         _assign([adapter, vision]),

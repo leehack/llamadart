@@ -385,25 +385,29 @@ void main() {
       );
     });
 
-    test(
-      'discards a valid RGB tensor with the wrong output dimensions',
-      () async {
-        runtime.ipAdapterWrongWidth = true;
-        await expectLater(
-          worker.generate(adapted(), (_, _) {}),
-          throwsA(
-            isA<LlamaInferenceException>().having(
-              (error) => error.message,
-              'message',
-              contains('requested dimensions'),
+    for (final axis in ['width', 'height']) {
+      test(
+        'discards a valid RGB tensor with the wrong output dimensions ($axis)',
+        () async {
+          runtime
+            ..ipAdapterWrongWidth = axis == 'width'
+            ..ipAdapterWrongHeight = axis == 'height';
+          await expectLater(
+            worker.generate(adapted(), (_, _) {}),
+            throwsA(
+              isA<LlamaInferenceException>().having(
+                (error) => error.message,
+                'message',
+                contains('requested dimensions'),
+              ),
             ),
-          ),
-        );
-        expect(runtime.liveInputTensors, 0);
-        await runtime.flush();
-        expect(runtime.calls('worker'), contains('sd_result_free+held'));
-      },
-    );
+          );
+          expect(runtime.liveInputTensors, 0);
+          await runtime.flush();
+          expect(runtime.calls('worker'), contains('sd_result_free+held'));
+        },
+      );
+    }
 
     test(
       'frees reference on cancellation, redacted load errors, OOM and device loss',

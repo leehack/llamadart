@@ -852,6 +852,23 @@ String? _imageAdapterProjection(
   return null;
 }
 
+Future<bool> _hasPickledImageAdapterKeys(ImageModelFileReader read) async {
+  try {
+    // PyTorch stores the adapter keys in its leading pickle metadata.
+    final prefix = latin1.decode(await read(0, 64 << 10));
+    if (!prefix.startsWith('\x80') &&
+        !(prefix.startsWith('PK\x03\x04') && prefix.contains('/data.pkl'))) {
+      return false;
+    }
+    bool hasKey(String key) =>
+        prefix.contains('X\x0a\x00\x00\x00$key') ||
+        prefix.contains('\x8c\x0a$key');
+    return hasKey('image_proj') && hasKey('ip_adapter');
+  } catch (_) {
+    return false;
+  }
+}
+
 void _checkClassicIpAdapter(
   Map<String, ImageModelTensor> tensors,
   bool gguf,
@@ -1418,6 +1435,11 @@ Future<ImageModelAssignment> assignImageModelRoles(
     return (header, classifyImageModelFile(header));
   });
 
+  LlamaModelException undetectedRole(int index) => LlamaModelException(
+    'Cannot detect the role of ${describeImageModelFile(index)}: it is not '
+    'a GGUF or safetensors file. Pass it as ImageModelComponent(source, role: ...).',
+  );
+
   Future<bool> hasAdapterComponent() async {
     for (final (index, file) in files.indexed) {
       if (file.role == ImageModelRole.ipAdapter) return true;
@@ -1426,6 +1448,10 @@ Future<ImageModelAssignment> assignImageModelRoles(
         final (header, classification) = await inspect(index);
         if (_imageAdapterProjection(header, classification) != null) {
           return true;
+        }
+      } on FormatException {
+        if (await _hasPickledImageAdapterKeys(file.read)) {
+          throw undetectedRole(index);
         }
       } catch (_) {
         // Assignment reports file errors in the caller's order.
@@ -1486,10 +1512,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
       }
     } on FormatException {
       if (explicit == null) {
-        throw LlamaModelException(
-          'Cannot detect the role of $name: it is not a GGUF or safetensors '
-          'file. Pass it as ImageModelComponent(source, role: ...).',
-        );
+        throw undetectedRole(index);
       }
     } on LlamaException {
       rethrow;
