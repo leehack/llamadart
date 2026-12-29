@@ -378,6 +378,48 @@ void main() {
       },
     );
 
+    test('block padding stays out of generated text', () async {
+      const prompt = 'ab';
+      const blockLength = 16;
+      final file = writeSyntheticLlamaGguf(
+        '${directory.path}/llada.gguf',
+        architecture: 'llada',
+        byteFallback: false,
+        uint32Metadata: {'tokenizer.ggml.mask_token_id': 0},
+      );
+      final model = service.loadModel(file.path, _modelParams);
+      final context = service.createContext(model, _modelParams);
+      final fullBlockOutput =
+          blockLength - service.tokenize(model, prompt, true).length;
+
+      // Both requests denoise the same native canvas with the same sampler seed.
+      Future<String> generateText(int maxTokens) async {
+        final update = await service
+            .generateDiffusion(
+              context,
+              prompt,
+              DiffusionGenerationParams(
+                maxTokens: maxTokens,
+                steps: 1,
+                schedule: const DiffusionSchedule.block(
+                  blockLength: blockLength,
+                ),
+                temp: 1,
+                seed: 42,
+              ),
+              cancel.address,
+            )
+            .last;
+        return update.text;
+      }
+
+      final limited = await generateText(1);
+      final fullBlock = await generateText(fullBlockOutput);
+      expect(limited, hasLength(1));
+      expect(fullBlock, startsWith(limited));
+      expect(fullBlock.length, greaterThan(limited.length));
+    });
+
     test('names each capacity exceeded by the rounded canvas', () async {
       final model = service.loadModel(modelFile('llada').path, _modelParams);
       final context = service.createContext(model, _modelParams);
