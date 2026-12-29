@@ -989,8 +989,8 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
 
   /// Whether the active native runtime exports the dedicated ASR bridge.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   @override
   bool get supportsAsrBridge {
     try {
@@ -998,8 +998,6 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
       final library = _bindings!._library;
       _LiteRtLmAsrBindings(library).validateCompatibility();
       return true;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }
@@ -1009,15 +1007,13 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   /// penalty API that [generateMessageJson] uses for `repetitionPenalty` and
   /// `presencePenalty`.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   @override
   bool get supportsSamplingPenalties {
     try {
       _ensureLibrariesLoaded();
       return _bindings!.penaltyApi != null;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }
@@ -1026,15 +1022,13 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   /// Whether the active native runtime exports the per-send thinking config
   /// API that [generateMessageJson] uses for `thinkingTokenBudget`.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   @override
   bool get supportsThinkingBudget {
     try {
       _ensureLibrariesLoaded();
       return _bindings!.thinkingApi != null;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }

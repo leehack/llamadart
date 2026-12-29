@@ -153,23 +153,6 @@ void main() {
     });
 
     test(
-      'names ASSET_NOT_DECLARED when the desktop asset resolver has no entry',
-      () {
-        const asset = 'package:llamadart/litert_lm_LiteRtLm';
-        final error = ArgumentError(
-          "Failed to load dynamic library '$asset': No asset with id '$asset'.",
-        );
-
-        for (final abi in [Abi.linuxX64, Abi.windowsX64]) {
-          final message = failureMessage(error, abi);
-          expect(message, contains('(ASSET_NOT_DECLARED)'));
-          expect(message, contains('add litert_lm to its list'));
-          expect(message, isNot(contains('ARTIFACT_MISSING')));
-        }
-      },
-    );
-
-    test(
       'classifies missing concrete library paths across desktop platforms',
       () {
         expectFailure(
@@ -578,28 +561,51 @@ void main() {
         );
         addTearDown(client.dispose);
 
-        for (final probe in [
-          () => client.bundleCapabilities('unused.litertlm'),
-          () => client.supportsAsrBridge,
-          () => client.supportsSamplingPenalties,
-          () => client.supportsThinkingBudget,
-        ]) {
-          expect(
-            probe,
-            throwsA(
-              isA<LlamaBackendInitializationException>().having(
-                (error) => error.message,
-                'message',
-                allOf(
-                  contains('(SYMBOL_MISSING)'),
-                  contains('litert_lm_engine_create'),
-                ),
-              ),
+        final missingSymbol = throwsA(
+          isA<LlamaBackendInitializationException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('(SYMBOL_MISSING)'),
+              contains('litert_lm_engine_create'),
             ),
-          );
-        }
+          ),
+        );
+        expect(
+          () => client.bundleCapabilities('unused.litertlm'),
+          missingSymbol,
+        );
+
+        final serviceClient = createLiteRtLmSelectedServiceClient(
+          allowV1: false,
+          openLibrary: (_) => library,
+        );
+        addTearDown(serviceClient.dispose);
+        expect(() => serviceClient.supportsSamplingPenalties, missingSymbol);
+        expect(() => serviceClient.supportsThinkingBudget, missingSymbol);
+        expect(() => serviceClient.supportsFinishReasons, missingSymbol);
+        expect(client.supportsAsrBridge, isFalse);
+        expect(client.supportsSamplingPenalties, isFalse);
+        expect(client.supportsThinkingBudget, isFalse);
+        expect(client.supportsFinishReasons, isFalse);
       },
       onPlatform: {'windows': const Skip('POSIX native fixture')},
+    );
+
+    test(
+      'public capability probes return false when the desktop runtime is missing',
+      () {
+        final client = createLiteRtLmSelectedRuntimeClient(
+          abi: Abi.macosArm64,
+          allowV1: false,
+          openLibrary: (_) => throw macosError('no such file'),
+        );
+        addTearDown(client.dispose);
+        expect(client.supportsAsrBridge, isFalse);
+        expect(client.supportsSamplingPenalties, isFalse);
+        expect(client.supportsThinkingBudget, isFalse);
+        expect(client.supportsFinishReasons, isFalse);
+      },
     );
 
     test('createLiteRtLmSelectedRuntimeClient translates desktop failures, '

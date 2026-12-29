@@ -74,17 +74,8 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
     return null;
   }
 
-  final noAssetDeclaration = RegExp(
-    r"(?:^|: )No asset with id 'package:llamadart/litert_lm_LiteRtLm'",
-  ).hasMatch(classifiedDetail);
-  if (noAssetDeclaration ||
-      (os == 'macos' && classifiedDetail.contains('dlsym(RTLD_DEFAULT'))) {
-    return _notBundled(
-      os,
-      architecture,
-      loader,
-      undeclared: os != 'macos' && noAssetDeclaration,
-    );
+  if (os == 'macos' && classifiedDetail.contains('dlsym(RTLD_DEFAULT')) {
+    return _notBundled(os, architecture, loader);
   }
 
   final NativeLoaderFailure failure;
@@ -177,20 +168,12 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
 LlamaBackendInitializationException _notBundled(
   String os,
   String architecture,
-  String loader, {
-  bool undeclared = false,
-}) {
+  String loader,
+) {
   const selection =
       'set hooks.user_defines.llamadart.llamadart_native_runtimes to all, '
       'or add litert_lm to its list, and rebuild.';
   const doctor = 'dart run llamadart:doctor --check --runtime litert_lm';
-  if (undeclared) {
-    return LlamaBackendInitializationException(
-      'LiteRT-LM runtime is not bundled for $os-$architecture '
-      '(ASSET_NOT_DECLARED): The native asset has no declaration. Fix: $selection '
-      'Check your build project with $doctor. $loader',
-    );
-  }
   final packaging = os == 'macos'
       ? 'For a Flutter macOS app, add llamadart_litert_lm_flutter with Swift '
             'Package Manager enabled, or add the LiteRT-LM build phase from the '
@@ -209,7 +192,7 @@ LlamaBackendInitializationException _notBundled(
 
 final _candidateEntryHeader = RegExp(
   r'^  - (.+?): (?:Invalid argument\(s\): )?'
-  r'(?=Failed to (?:load dynamic library|lookup symbol)|No asset with id)',
+  r'(?=Failed to (?:load dynamic library|lookup symbol))',
   multiLine: true,
 );
 

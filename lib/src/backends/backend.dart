@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import '../core/decision/decision_question.dart';
@@ -603,6 +604,26 @@ abstract class BackendGenerationLimitSupport {
   /// Null means no unsupported declaration. Backends without this optional
   /// interface retain their existing behavior; absence does not prove support.
   String? get generationLimitUnsupportedReason;
+}
+
+final _generationLimitSupportProbes = Expando<FutureOr<String?> Function()>();
+
+/// Registers an internal probe for a runtime that admits tool loops lazily.
+void registerGenerationLimitSupportProbe(
+  Object backend,
+  FutureOr<String?> Function() probe,
+) {
+  _generationLimitSupportProbes[backend] = probe;
+}
+
+/// Resolves generation-limit support for automatic tool loops.
+FutureOr<String?> probeGenerationLimitSupport(Object? backend) {
+  if (backend == null) return null;
+  final probe = _generationLimitSupportProbes[backend];
+  if (probe != null) return probe();
+  return backend is BackendGenerationLimitSupport
+      ? backend.generationLimitUnsupportedReason
+      : null;
 }
 
 /// Optional SPI for backends that distinguish truncation from a normal stop.

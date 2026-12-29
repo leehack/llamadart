@@ -15130,6 +15130,60 @@ void main() {
       },
     );
 
+    test('finish reason probe retries after the runtime is restored', () {
+      var available = false;
+      var probes = 0;
+      final service = LiteRtLmService(
+        runtimeClientFactory: () {
+          probes++;
+          return available
+              ? LiteRtLmLegacyServiceClient(
+                  _FakeLiteRtLmRuntimeClient()..finishReasons = true,
+                )
+              : createLiteRtLmSelectedServiceClient(
+                  abi: Abi.macosArm64,
+                  allowV1: false,
+                  openLibrary: (_) => throw ArgumentError(
+                    "Failed to load dynamic library 'libCLiteRTLM_mac.dylib': "
+                    "tried: 'libCLiteRTLM_mac.dylib' (no such file).",
+                  ),
+                );
+        },
+      );
+      addTearDown(service.dispose);
+      expect(
+        service.reportsFinishReasons,
+        throwsA(isA<LlamaBackendInitializationException>()),
+      );
+      available = true;
+      expect(service.reportsFinishReasons(), isTrue);
+      expect(service.reportsFinishReasons(), isTrue);
+      expect(probes, 2);
+    });
+
+    test(
+      'bundle capability lookup retries after a failed library load',
+      () async {
+        var available = false;
+        const capabilities = (
+          vision: true,
+          audio: false,
+          speculativeDecoding: false,
+        );
+        final error = LlamaBackendInitializationException(loadMessage);
+        final service = LiteRtLmService(
+          clientFactory: _FakeLiteRtLmRuntimeClient.new,
+          readBundleCapabilities: (_) => available ? capabilities : throw error,
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        await service.loadModel(modelFile.path, const LiteRtLmModelParams());
+        expect(service.bundleCapabilities, throwsA(same(error)));
+        available = true;
+        expect(service.bundleCapabilities(), capabilities);
+      },
+    );
+
     test('retries text and embedding after a failed library load', () async {
       final loadError = LlamaBackendInitializationException(loadMessage);
       var textAttempts = 0;

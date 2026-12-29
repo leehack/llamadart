@@ -83,6 +83,7 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
     resolveVisualTokenBudget: (preferred) =>
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
+    probeRuntimeCapability: client._probeRuntimeCapability,
     readLastTurnUsage: () => client._runtime.lastTurnUsage,
     readNpuResolvedSettingsAbiUnsupportedReason: () =>
         client._selected?.reportedNpuResolvedSettingsAbiUnsupportedReason,
@@ -135,6 +136,22 @@ class LiteRtLmRuntimeClient {
   }
 
   LiteRtLmRuntimeClientContract get _runtime => _selected ??= _selectRuntime();
+
+  bool _probeRuntimeCapability(
+    bool Function(LiteRtLmRuntimeClientContract) probe,
+  ) {
+    try {
+      final runtime = _runtime;
+      if (runtime is LiteRtLmLegacyServiceClient) {
+        _libraryOwner!._ensureLibrariesLoaded();
+      }
+      return probe(runtime);
+    } on LlamaBackendInitializationException {
+      rethrow;
+    } on Object {
+      return false;
+    }
+  }
 
   LiteRtLmRuntimeClientContract _selectRuntime() {
     if (_allowV1) {
@@ -193,13 +210,11 @@ class LiteRtLmRuntimeClient {
 
   /// Whether the active native runtime exports the dedicated ASR bridge.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   bool get supportsAsrBridge {
     try {
       return _runtime.supportsAsrBridge;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }
@@ -209,13 +224,11 @@ class LiteRtLmRuntimeClient {
   /// penalty API that [generateMessageJson] uses for `repetitionPenalty` and
   /// `presencePenalty`.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   bool get supportsSamplingPenalties {
     try {
       return _runtime.supportsSamplingPenalties;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }
@@ -224,13 +237,11 @@ class LiteRtLmRuntimeClient {
   /// Whether the active native runtime exports the per-send thinking config
   /// API that [generateMessageJson] uses for `thinkingTokenBudget`.
   ///
-  /// A default desktop runtime load failure propagates as a
-  /// [LlamaBackendInitializationException].
+  /// Runtime load failures are reported as unsupported rather than thrown so
+  /// callers can use this as a capability probe.
   bool get supportsThinkingBudget {
     try {
       return _runtime.supportsThinkingBudget;
-    } on LlamaBackendInitializationException {
-      rethrow;
     } on Object {
       return false;
     }

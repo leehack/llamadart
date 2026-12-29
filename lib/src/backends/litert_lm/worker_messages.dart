@@ -364,6 +364,12 @@ class LiteRtLmBundleCapabilitiesRequest extends LiteRtLmWorkerRequest {
   LiteRtLmBundleCapabilitiesRequest(super.sendPort);
 }
 
+/// Retries detection of finish reasons after a load-time probe failed.
+class LiteRtLmFinishReasonsRequest extends LiteRtLmWorkerRequest {
+  /// Creates a finish reasons request.
+  LiteRtLmFinishReasonsRequest(super.sendPort);
+}
+
 /// Request for the per-send decode controls the runtime and loaded bundle
 /// apply.
 class LiteRtLmGenerationControlsRequest extends LiteRtLmWorkerRequest {
@@ -408,7 +414,7 @@ class LiteRtLmHandleResponse {
 
   /// For a model load, whether the runtime reports why each generation
   /// ended; see `LiteRtLmRuntimeClient.supportsFinishReasons`.
-  final bool reportsFinishReasons;
+  final bool? reportsFinishReasons;
 
   /// Creates a handle response.
   LiteRtLmHandleResponse(this.handle, {this.reportsFinishReasons = false});

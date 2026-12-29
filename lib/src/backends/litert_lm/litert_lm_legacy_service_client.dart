@@ -70,6 +70,8 @@ final class LiteRtLmLegacyServiceClient
     this._client, {
     int? Function(int)? resolveVisualTokenBudget,
     String? Function()? probeTextLora,
+    bool Function(bool Function(LiteRtLmRuntimeClientContract))?
+    probeRuntimeCapability,
     LiteRtLmTurnUsage? Function()? readLastTurnUsage,
     String? Function()? readNpuResolvedSettingsAbiUnsupportedReason,
     void Function()? clearNpuTurnPlacement,
@@ -85,6 +87,7 @@ final class LiteRtLmLegacyServiceClient
     LiteRtLmServiceMessageGenerator? generateMessageJsonWithToolChoice,
   }) : _resolveVisualTokenBudget = resolveVisualTokenBudget,
        _probeTextLora = probeTextLora,
+       _probeRuntimeCapability = probeRuntimeCapability,
        _readLastTurnUsage = readLastTurnUsage,
        _readNpuResolvedSettingsAbiUnsupportedReason =
            readNpuResolvedSettingsAbiUnsupportedReason,
@@ -98,6 +101,8 @@ final class LiteRtLmLegacyServiceClient
        _generateMessageJsonWithToolChoice = generateMessageJsonWithToolChoice;
 
   final LiteRtLmRuntimeClient _client;
+  final bool Function(bool Function(LiteRtLmRuntimeClientContract))?
+  _probeRuntimeCapability;
   final int? Function(int)? _resolveVisualTokenBudget;
   final String? Function()? _probeTextLora;
   final LiteRtLmTurnUsage? Function()? _readLastTurnUsage;
@@ -124,11 +129,23 @@ final class LiteRtLmLegacyServiceClient
   @override
   bool get supportsAsrBridge => _client.supportsAsrBridge;
   @override
-  bool get supportsSamplingPenalties => _client.supportsSamplingPenalties;
+  bool get supportsSamplingPenalties =>
+      _probeRuntimeCapability?.call(
+        (runtime) => runtime.supportsSamplingPenalties,
+      ) ??
+      _client.supportsSamplingPenalties;
   @override
-  bool get supportsThinkingBudget => _client.supportsThinkingBudget;
+  bool get supportsThinkingBudget =>
+      _probeRuntimeCapability?.call(
+        (runtime) => runtime.supportsThinkingBudget,
+      ) ??
+      _client.supportsThinkingBudget;
   @override
-  bool get supportsFinishReasons => _client.supportsFinishReasons;
+  bool get supportsFinishReasons =>
+      _probeRuntimeCapability?.call(
+        (runtime) => runtime.supportsFinishReasons,
+      ) ??
+      _client.supportsFinishReasons;
   @override
   bool get supportsJsonSchemaConstraints =>
       _client.supportsJsonSchemaConstraints;

@@ -124,6 +124,10 @@ tools of the bundled DLLs.
 Default discovery can throw `LlamaBackendInitializationException` on macOS,
 Linux or Windows. The message keeps the full loader error after `Loader:` and
 uses a `llamadart:doctor` code when the loader identifies a matching failure.
+Automatic tool loops surface this error if the runtime fails to load while
+checking finish-reason support. After restoring the runtime, retry on the
+same engine. Direct `LiteRtLmRuntimeClient.supports*` probes that document
+load-failure fallback still return `false` in that case.
 
 - **`LiteRT-LM runtime is not bundled`** means discovery found no loadable
   runtime. If `hooks.user_defines.llamadart.llamadart_native_runtimes` omits
@@ -133,8 +137,9 @@ uses a `llamadart:doctor` code when the loader identifies a matching failure.
   A standalone macOS executable can use a complete matching runtime directory
   via `LLAMADART_LITERT_LM_LIB_DIR`. On Linux and Windows, restore the libraries
   from a complete build for the target platform.
-- **`ASSET_NOT_DECLARED`** identifies a missing asset declaration.
-  **`ARTIFACT_MISSING`** identifies a concrete library file that is missing.
+- Doctor can report **`ASSET_NOT_DECLARED`** when the build project has no
+  runtime declaration. **`ARTIFACT_MISSING`** identifies a concrete library
+  file that is missing.
   Some loader errors leave both causes possible, so the app message omits
   the code and gives both fixes.
 - **`VCRUNTIME_MISSING`** means a bundled Visual C++ runtime DLL could not load

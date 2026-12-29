@@ -122,6 +122,10 @@ class NativeAutoBackend
   }) : _llamaCppFactory = llamaCppFactory ?? (() => NativeLlamaBackend()),
        _liteRtLmFactory = liteRtLmFactory ?? (() => LiteRtLmBackend()),
        _defaultLiteRtLm = liteRtLmFactory == null {
+    registerGenerationLimitSupportProbe(
+      this,
+      () => probeGenerationLimitSupport(_delegate),
+    );
     registerMultimodalPromptTokenCounter(
       this,
       () => multimodalPromptTokenCounterOf(_delegate),

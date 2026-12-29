@@ -84,10 +84,10 @@ class LiteRtLmBackend
   int? _embeddingContext;
   bool _disposed = false;
   bool _nativeSettlementUnverified = false;
-  bool _reportsFinishReasons = false;
+  bool? _reportsFinishReasons = false;
   bool _jsonSchemaAdmitted = false;
   bool _jsonSchemaThinking = false;
-  int _jsonSchemaEpoch = 0;
+  int _modelEpoch = 0;
   final Expando<LlamaGenerationUsage> _generationUsages = Expando();
   final Expando<LiteRtLmNpuPlacementReport> _generationNpuPlacements =
       Expando();
@@ -131,6 +131,7 @@ class LiteRtLmBackend
        _preferredBackend = preferredBackend,
        _workerEntryPoint = workerEntryPoint ?? liteRtLmWorkerEntry {
     registerGenerationLimitReporter(this, _generationLimits);
+    registerGenerationLimitSupportProbe(this, _probeGenerationLimitSupport);
     registerRuntimePromptTokenizer(this, _RuntimePromptTokenizer(this));
     registerNativeToolConstraintTurnProbe(
       this,
@@ -149,13 +150,35 @@ class LiteRtLmBackend
   String? get generationLimitUnsupportedReason => _embeddingEngine
       ? 'The model is loaded as a LiteRT-LM embedding engine '
             '(embeddingEngine: true), which generates no text.'
-      : _isReady && _reportsFinishReasons
+      : _isReady && _reportsFinishReasons == true
       ? null
       : 'The loaded native LiteRT-LM runtime does not report why generation '
             'stopped: token-limit reporting needs litert-lm-native v0.18.0-3 '
             'or later, whose stream_proxy_finish_reason_abi_version export '
             'returns 1. Install the pinned runtime, or use ChatSession.create '
             'or LlamaEngine.create for manual completion.';
+
+  FutureOr<String?> _probeGenerationLimitSupport() {
+    if (_reportsFinishReasons != null || !_isReady || _embeddingEngine) {
+      return generationLimitUnsupportedReason;
+    }
+    return _retryFinishReasonsProbe();
+  }
+
+  Future<String?> _retryFinishReasonsProbe() async {
+    final epoch = _modelEpoch;
+    final supported = _expect<bool>(
+      await _sendRequest(LiteRtLmFinishReasonsRequest.new),
+      'finish reasons lookup',
+    );
+    if (epoch != _modelEpoch || !_isReady) {
+      throw LlamaStateException(
+        'The model changed during finish-reason detection.',
+      );
+    }
+    _reportsFinishReasons = supported;
+    return generationLimitUnsupportedReason;
+  }
 
   @override
   bool get isReady => _isReady;
@@ -274,7 +297,7 @@ class LiteRtLmBackend
     await _cancelActiveGeneration();
     _reportsFinishReasons = false;
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
     final response = await _sendRequest(
       (sendPort) => LiteRtLmModelLoadRequest(
         path,
@@ -314,7 +337,7 @@ class LiteRtLmBackend
       _staleNpuPlacementContexts.clear();
       _isReady = false;
       _jsonSchemaAdmitted = false;
-      _jsonSchemaEpoch++;
+      _modelEpoch++;
       return;
     }
     try {
@@ -330,7 +353,7 @@ class LiteRtLmBackend
     _staleNpuPlacementContexts.clear();
     _isReady = false;
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
     _embeddingEngine = false;
     _embeddingContext = null;
   }
@@ -338,7 +361,7 @@ class LiteRtLmBackend
   @override
   Future<int> contextCreate(int modelHandle, ModelParams params) async {
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
     final response = await _sendRequest(
       (sendPort) => LiteRtLmContextCreateRequest(modelHandle, params, sendPort),
     );
@@ -353,7 +376,7 @@ class LiteRtLmBackend
   @override
   Future<void> contextFree(int contextHandle) async {
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
     if (_nativeSettlementUnverified) {
       throw _unsettledWorkerError();
     }
@@ -466,12 +489,12 @@ class LiteRtLmBackend
         'Native JSON Schema chat requires a loaded text model.',
       );
     }
-    final generation = _jsonSchemaEpoch;
+    final generation = _modelEpoch;
     final admission = _expect<LiteRtLmJsonSchemaAdmissionResponse>(
       await _sendRequest(LiteRtLmJsonSchemaPrepareRequest.new),
       'JSON Schema admission',
     );
-    if (generation != _jsonSchemaEpoch || !_isReady) {
+    if (generation != _modelEpoch || !_isReady) {
       throw LlamaStateException(
         'The model changed during JSON Schema admission.',
       );
@@ -512,7 +535,7 @@ class LiteRtLmBackend
     if (turn?.isCancelled() == true) {
       throw const NativeToolConstraintProbeCancelled();
     }
-    final generation = _jsonSchemaEpoch;
+    final generation = _modelEpoch;
     LiteRtLmToolConstraintTurn? probeTurn;
     if (turn != null) {
       final (:maxNumImages, :enableAudio) = liteRtLmChatMedia(turn.messages);
@@ -550,7 +573,7 @@ class LiteRtLmBackend
       reply,
       'tool-call constraint probe',
     );
-    if (generation != _jsonSchemaEpoch || !_isReady) {
+    if (generation != _modelEpoch || !_isReady) {
       throw LlamaStateException(
         'The model changed during tool-call constraint probing.',
       );
@@ -1070,7 +1093,7 @@ class LiteRtLmBackend
     _stopWorker();
     _isReady = false;
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
     if (_nativeSettlementUnverified) {
       throw _unsettledWorkerError();
     }
@@ -1381,7 +1404,7 @@ class LiteRtLmBackend
     _activeGenerationCleanup = null;
     _isReady = false;
     _jsonSchemaAdmitted = false;
-    _jsonSchemaEpoch++;
+    _modelEpoch++;
   }
 
   LlamaStateException _unsettledWorkerError() => LlamaStateException(

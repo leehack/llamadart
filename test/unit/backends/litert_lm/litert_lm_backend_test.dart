@@ -551,7 +551,7 @@ void main() {
       Future<
         ({LlamaEngine engine, LlamaBackend backend, _FakeLiteRtLmWorker worker})
       >
-      load({required bool reports, BackendGenerationLimit? limit}) async {
+      load({required bool? reports, BackendGenerationLimit? limit}) async {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
           detokenizeResponse: '',
@@ -651,6 +651,60 @@ void main() {
         expect(truncated.rolledBack, isTrue);
         expect(limitedSession.history, isEmpty);
         expect(toolRuns, 0);
+      });
+
+      test('the same tool loop can retry a failed finish-reason probe '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        loaded.worker.finishReasonsResponse = LiteRtLmErrorResponse(
+          'native library unavailable',
+          kind: 'llamaBackendInitialization',
+        );
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final tools = [weatherTool(() {})];
+        await expectLater(
+          session.sendWithTools('hi', tools: tools, params: params),
+          throwsA(isA<LlamaBackendInitializationException>()),
+        );
+        expect(session.history, isEmpty);
+
+        loaded.worker.finishReasonsResponse = true;
+        for (final prompt in ['retry', 'again']) {
+          final result = await session.sendWithTools(
+            prompt,
+            tools: tools,
+            params: params,
+          );
+          expect(result.stopReason, api.LlamaToolLoopStopReason.completed);
+        }
+        expect(loaded.worker.finishReasonsRequests, 2);
+      });
+
+      test('cancellation while probing finish reasons never starts a turn '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        final started = loaded.worker.finishReasonsProbeStarted =
+            Completer<void>();
+        final response = loaded.worker.finishReasonsProbeGate =
+            Completer<bool>();
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final pending = session.sendWithTools(
+          'hi',
+          tools: const [],
+          params: params,
+        );
+        await started.future;
+        loaded.engine.cancelGeneration();
+        response.complete(true);
+        expect(
+          (await pending).stopReason,
+          api.LlamaToolLoopStopReason.cancelled,
+        );
+        expect(session.history, isEmpty);
+        expect(
+          loaded.worker.requests.whereType<LiteRtLmGenerateChatRequest>(),
+          isEmpty,
+        );
       });
 
       test('a runtime without finish reasons keeps loops unsupported '
@@ -4458,6 +4512,12 @@ void main() {
         final engine = LlamaEngine(backend);
         try {
           await engine.loadModel(modelFile.path);
+          final session = api.ChatSession(engine, maxContextTokens: 0);
+          await expectLater(
+            session.sendWithTools('hi', tools: const []),
+            throwsA(loadFailureMatcher),
+          );
+          expect(session.history, isEmpty);
           await expectLater(engine.capabilities, throwsA(loadFailureMatcher));
           await expectLater(
             engine
@@ -4613,7 +4673,11 @@ class _FakeLiteRtLmWorker {
   final ({bool vision, bool audio, bool speculativeDecoding})?
   bundleCapabilitiesResponse;
   final ({bool penalties, bool thinkingBudget}) generationControlsResponse;
-  final bool reportsFinishReasons;
+  final bool? reportsFinishReasons;
+  Object finishReasonsResponse = false;
+  int finishReasonsRequests = 0;
+  Completer<void>? finishReasonsProbeStarted;
+  Completer<bool>? finishReasonsProbeGate;
   final BackendGenerationLimit? generationLimit;
   final LlamaGenerationUsage? generationUsage;
   LiteRtLmErrorResponse? modelLoadErrorResponse;
@@ -4731,6 +4795,15 @@ class _FakeLiteRtLmWorker {
           message.sendPort.send(reply());
         } else {
           unawaited(gate.future.then((_) => message.sendPort.send(reply())));
+        }
+      case LiteRtLmFinishReasonsRequest():
+        finishReasonsRequests++;
+        finishReasonsProbeStarted?.complete();
+        final gate = finishReasonsProbeGate;
+        if (gate == null) {
+          message.sendPort.send(finishReasonsResponse);
+        } else {
+          unawaited(gate.future.then(message.sendPort.send));
         }
       case LiteRtLmModelLoadRequest():
         final loadError = modelLoadErrorResponse;

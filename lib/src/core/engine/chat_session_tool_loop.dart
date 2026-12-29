@@ -327,21 +327,27 @@ extension ChatSessionToolLoopExtension on ChatSession {
     } on LlamaUnsupportedException catch (error, stackTrace) {
       return Future.error(error, stackTrace);
     }
-    final backend = engine.backend;
-    if (backend is BackendGenerationLimitSupport) {
-      final reason = (backend as BackendGenerationLimitSupport)
-          .generationLimitUnsupportedReason;
-      if (reason != null) {
-        return Future.error(
-          LlamaUnsupportedException(
-            'Automatic tool loops require reliable generation-limit reporting. '
-            '$reason Use a backend/runtime that reports why generation stopped.',
-          ),
-        );
-      }
-    }
     final cancellation = GenerationCancellation.forEngine(engine);
     return cancellation.request<LlamaToolLoopResult>((request) async* {
+      final support = probeGenerationLimitSupport(engine.backend);
+      final reason = support is Future<String?> ? await support : support;
+      if (request.isCancelled()) {
+        yield LlamaToolLoopResult(
+          completion: LlamaCompletionAccumulator().build(),
+          stopReason: LlamaToolLoopStopReason.cancelled,
+          rounds: 0,
+          pendingToolCalls: const [],
+          messages: const [],
+          rolledBack: true,
+        );
+        return;
+      }
+      if (reason != null) {
+        throw LlamaUnsupportedException(
+          'Automatic tool loops require reliable generation-limit reporting. '
+          '$reason Use a backend/runtime that reports why generation stopped.',
+        );
+      }
       final turn = _ToolLoopTurn(
         this,
         onMessageAdded,
