@@ -123,6 +123,8 @@ void main() {
         'windows-code-assets',
       );
       _setPrivate(service, '_ggmlBackendRegCountFallback', () => 1);
+      // The real registry can be empty, where ggml aborts on any index.
+      _setPrivate(service, '_ggmlBackendRegGetFallback', (int _) => nullptr);
       _setPrivate(service, '_ggmlBackendDevCountFallback', () => 0);
       _invokePrivate<int>(service, '_ggmlRegistryFallbackOr', [
         0,
