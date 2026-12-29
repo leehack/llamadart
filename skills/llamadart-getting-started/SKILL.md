@@ -57,23 +57,19 @@ interface does not establish backend/model support; read `await engine.capabilit
   Redistribute the notices in `.dart_tool/llamadart/licenses/openvino/`.
   Dart NPU selection and hardware qualification are pending #2554.
 
-- Use `dart run llamadart:doctor --check [--runtime llama_cpp] [--json]` to
-  open locally declared files in separate processes and inspect selected
-  symbols and build identity. `litert_lm` and `stable_diffusion` are the other
-  runtime names. Undeclared macOS LiteRT-LM can use the build hook cache.
-  Text shows OK, FAILED with a fix, NOT INCLUDED, or IN APP. JSON groups tips
-  by code. Desktop load errors include a code when the loader identifies a
-  matching failure. A macOS check can pass while the installed app lacks
-  LiteRT-LM libraries. Add `--devices` to check GPU visibility, default
-  selection and CPU fallback. GPU visibility can be unknown. Raw driver output
-  is omitted.
-  Startup can take 90 seconds, then the check has 15 seconds (20 with
-  `--devices`, 30 for `doctor_native`).
-  Exit 0 means checks passed, 2 means a report with a failed check, 1 means no
-  report, and 64 means invalid arguments. The all-runtime check treats
-  undeclared optional image assets as informational. On macOS/Linux,
-  Ctrl-C and SIGTERM stop the active check. `doctor_native` exits 0 for a report.
-  The default doctor and public collector remain metadata-only.
+- Run `dart run llamadart:doctor --check [--runtime llama_cpp] [--json]`
+  to inspect declared files, symbols and identities in separate processes.
+  The other runtime names are `litert_lm` and `stable_diffusion`. On macOS the
+  check can use the hook cache even if the installed app lacks LiteRT-LM.
+  Desktop load errors include a code for a matching failure. `--devices`
+  checks GPU visibility (which can be unknown), default selection and CPU fallback.
+  Startup can take 90 seconds, followed by 15 seconds (20 with `--devices`,
+  30 for `doctor_native`). The default doctor and public collector are metadata-only.
+  Text statuses are OK, FAILED with a fix, NOT INCLUDED and IN APP.
+  JSON groups tips by code, with raw driver output omitted.
+  Exit codes are 0 (pass), 2 (failed check), 1 (no report), 64 (invalid arguments).
+  Undeclared image assets are informational in the all-runtime check.
+  On macOS/Linux, Ctrl-C and SIGTERM stop the check. `doctor_native` exits 0 for a report.
 
 - In custom backends and fakes, declare URL-load callbacks as
   `void Function(double progress)? onProgress` (0.14+), including
