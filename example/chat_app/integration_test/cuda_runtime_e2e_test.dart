@@ -9,9 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_chat_example/models/chat_settings.dart';
+import 'package:llamadart_chat_example/providers/chat_provider.dart';
 import 'package:llamadart_chat_example/services/chat_service.dart';
 import 'package:llamadart_chat_example/services/cuda_runtime_controller.dart';
 import 'package:llamadart_chat_example/services/cuda_runtime_platform.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -28,9 +30,9 @@ void main() {
       isNotEmpty,
       reason: 'Supply a dedicated test cache directory.',
     );
+    expect(model, isNotEmpty, reason: 'Supply a small local GGUF model.');
     if (!remove) {
       expect(await Directory(cache).exists(), isFalse);
-      expect(model, isNotEmpty, reason: 'Supply a small local GGUF model.');
     }
     final controller = createCudaRuntimeController(directory: cache)!;
     final service = ChatService(cudaRuntime: controller);
@@ -38,12 +40,36 @@ void main() {
     await controller.ready;
     expect(controller.error, isNull);
 
+    const settings = ChatSettings(
+      modelPath: model,
+      contextSize: 512,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+      gpuLayers: 99,
+      preferredBackend: GpuBackend.cuda,
+    );
     if (remove) {
       expect(controller.status, CudaRuntimeStatus.installed);
       expect(await controller.remove(), isTrue);
       expect(controller.status, CudaRuntimeStatus.available);
       expect(controller.installation, isNull);
       debugPrint('Removed the CUDA installation in a fresh process.');
+      SharedPreferences.setMockInitialValues({});
+      final provider = ChatProvider(
+        chatService: service,
+        initialSettings: settings,
+      );
+      addTearDown(provider.dispose);
+      final saved = provider.activeConversationId;
+      provider.createConversation();
+      await provider.updatePreferredBackend(GpuBackend.cpu);
+      await provider.switchConversation(saved);
+      expect(provider.isLoaded, isTrue, reason: provider.error);
+      expect(provider.preferredBackend, GpuBackend.cuda);
+      expect(service.cudaFallbackNotice, contains('Using Auto for this load.'));
+      debugPrint(
+        'Reopened the saved CUDA conversation on ${provider.activeBackend}. ${service.cudaFallbackNotice}',
+      );
       return;
     }
 
@@ -58,15 +84,8 @@ void main() {
       'Installed ${installation.nativeTag}, ${installation.sizeInBytes} bytes.',
     );
 
-    const settings = ChatSettings(
-      modelPath: model,
-      contextSize: 512,
-      numberOfThreads: 2,
-      numberOfThreadsBatch: 2,
-      gpuLayers: 99,
-    );
     await service.engine.getAvailableBackends();
-    await service.init(settings.copyWith(preferredBackend: GpuBackend.cuda));
+    await service.init(settings);
     final backend = await service.engine.getBackendName();
     final layers = await service.engine.getResolvedGpuLayers();
     expect(backend, contains('CUDA'));

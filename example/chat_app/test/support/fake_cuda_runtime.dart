@@ -24,9 +24,13 @@ class FakeCudaRuntime {
     sizeInBytes: size,
   );
   LlamaException? hostError;
+  Completer<void>? hostWait;
+  bool bundled = false;
   LlamaException? removeError;
   Completer<void>? removeWait;
   LlamaCppCudaRuntimeInstallation? stored;
+  final List<LlamaCppCudaRuntimeInstallation> older = [];
+  int checks = 0;
   int installs = 0;
   int removes = 0;
   Completer<LlamaCppCudaRuntimeInstallation>? pending;
@@ -35,10 +39,13 @@ class FakeCudaRuntime {
 
   CudaRuntimeController createController() => CudaRuntimeController(
     download: download,
+    bundled: bundled,
     checkHost: (_) async {
+      checks++;
+      await hostWait?.future;
       if (hostError case final error?) throw error;
     },
-    find: (_) async => stored,
+    list: () async => [?stored, ...older],
     install: (_, {onProgress, cancelToken}) async {
       installs++;
       this.onProgress = onProgress;
@@ -46,11 +53,12 @@ class FakeCudaRuntime {
       pending = Completer<LlamaCppCudaRuntimeInstallation>();
       return stored = await pending!.future;
     },
-    remove: (_) async {
+    remove: (installation) async {
       removes++;
       await removeWait?.future;
       if (removeError case final error?) throw error;
-      stored = null;
+      if (stored == installation) stored = null;
+      older.remove(installation);
     },
   );
 

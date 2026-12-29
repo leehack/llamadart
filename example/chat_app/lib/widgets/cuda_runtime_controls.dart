@@ -10,11 +10,14 @@ class CudaRuntimeControls extends StatelessWidget {
   const CudaRuntimeControls({
     super.key,
     required this.controller,
-    required this.onRemove,
+    this.openLicense = _launchLicense,
   });
 
   final CudaRuntimeController controller;
-  final Future<void> Function() onRemove;
+  final Future<bool> Function(Uri) openLicense;
+
+  static Future<bool> _launchLicense(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
 
   @override
   Widget build(BuildContext context) {
@@ -59,11 +62,20 @@ class CudaRuntimeControls extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
-                Text(message),
+                if (controller.bundled)
+                  const Text(
+                    'This app uses the bundled CUDA runtime when CUDA is selected.',
+                  ),
+                if (!controller.bundled ||
+                    status == CudaRuntimeStatus.failed ||
+                    status == CudaRuntimeStatus.removing)
+                  Semantics(liveRegion: true, child: Text(message)),
                 if (installation != null &&
-                    status != CudaRuntimeStatus.installed &&
-                    status != CudaRuntimeStatus.removing)
-                  Text('Installed (${_size(installation.sizeInBytes)}).'),
+                    (controller.bundled ||
+                        status != CudaRuntimeStatus.installed))
+                  Text(
+                    'Downloaded runtime (${_size(installation.sizeInBytes)}).',
+                  ),
                 if (status == CudaRuntimeStatus.installing) ...[
                   const SizedBox(height: 8),
                   LinearProgressIndicator(
@@ -77,7 +89,8 @@ class CudaRuntimeControls extends StatelessWidget {
                     child: const Text('Cancel'),
                   ),
                 ],
-                if (status == CudaRuntimeStatus.available)
+                if (status == CudaRuntimeStatus.available &&
+                    !controller.bundled)
                   OutlinedButton(
                     onPressed: () => _confirmDownload(context),
                     child: const Text('Download CUDA runtime'),
@@ -88,22 +101,38 @@ class CudaRuntimeControls extends StatelessWidget {
                       CudaRuntimeAction.install => () => _confirmDownload(
                         context,
                       ),
-                      CudaRuntimeAction.remove => () => unawaited(onRemove()),
+                      CudaRuntimeAction.remove => () => _confirmRemoval(
+                        context,
+                        controller.removalTarget!,
+                      ),
                       _ => () => unawaited(controller.refresh()),
                     },
                     child: const Text('Retry'),
                   ),
-                if (status == CudaRuntimeStatus.unavailable)
+                if (status == CudaRuntimeStatus.unavailable &&
+                    !controller.bundled)
                   TextButton(
                     onPressed: () => unawaited(controller.refresh()),
                     child: const Text('Check again'),
                   ),
-                if (controller.canRemove &&
-                    controller.failedAction != CudaRuntimeAction.remove)
+                if (installation != null &&
+                    controller.canRemove &&
+                    !_isFailedRemoval(installation))
                   OutlinedButton(
-                    onPressed: () => unawaited(onRemove()),
+                    onPressed: () => _confirmRemoval(context, installation),
                     child: const Text('Remove CUDA runtime'),
                   ),
+                for (final older in controller.olderInstallations) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Older CUDA runtime ${older.nativeTag} (${_size(older.sizeInBytes)}).',
+                  ),
+                  if (controller.canRemove && !_isFailedRemoval(older))
+                    OutlinedButton(
+                      onPressed: () => _confirmRemoval(context, older),
+                      child: Text('Remove ${older.nativeTag}'),
+                    ),
+                ],
               ],
             ),
           ),
@@ -126,10 +155,7 @@ class CudaRuntimeControls extends StatelessWidget {
             Text(download.licenseNotice),
             TextButton(
               onPressed: () async {
-                final opened = await launchUrl(
-                  download.licenseUrl,
-                  mode: LaunchMode.externalApplication,
-                );
+                final opened = await openLicense(download.licenseUrl);
                 if (!opened && dialogContext.mounted) {
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
                     const SnackBar(
@@ -155,6 +181,36 @@ class CudaRuntimeControls extends StatelessWidget {
       ),
     );
     if (confirmed == true) await controller.install();
+  }
+
+  bool _isFailedRemoval(LlamaCppCudaRuntimeInstallation installation) =>
+      controller.failedAction == CudaRuntimeAction.remove &&
+      controller.removalTarget?.directory == installation.directory;
+
+  Future<void> _confirmRemoval(
+    BuildContext context,
+    LlamaCppCudaRuntimeInstallation installation,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove downloaded CUDA runtime?'),
+        content: const Text(
+          'Other llamadart apps on this PC share this runtime. Removing it may affect those apps.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await controller.remove(installation);
   }
 
   String _failureMessage(LlamaException error) {

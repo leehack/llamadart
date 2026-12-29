@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart_chat_example/models/chat_settings.dart';
+import 'package:llamadart_chat_example/providers/chat_provider.dart';
 import 'package:llamadart_chat_example/services/chat_service.dart';
 import 'package:llamadart_chat_example/services/cuda_runtime_controller.dart';
 import 'package:llamadart_chat_example/services/cuda_runtime_platform.dart';
@@ -13,10 +14,32 @@ import 'support/fake_cuda_runtime.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const cudaSettings = ChatSettings(
+    modelPath: 'model.gguf',
+    preferredBackend: GpuBackend.cuda,
+    gpuLayers: 99,
+  );
 
   test('the browser factory has no runtime controller', () {
     expect(createCudaRuntimeController(), isNull);
   }, skip: !kIsWeb);
+
+  test('native factory admits only Windows x64', () {
+    expect(
+      createCudaRuntimeController(operatingSystem: 'windows', isX64: false),
+      isNull,
+    );
+    expect(
+      createCudaRuntimeController(operatingSystem: 'linux', isX64: true),
+      isNull,
+    );
+    final supported = createCudaRuntimeController(
+      operatingSystem: 'windows',
+      isX64: true,
+    );
+    expect(supported, isNotNull);
+    supported!.dispose();
+  }, skip: kIsWeb);
 
   test('a host refusal leaves a cached installation removable', () async {
     final refusal = LlamaUnsupportedException('The NVIDIA driver is too old.');
@@ -64,12 +87,11 @@ void main() {
       expect(controller.progress!.stage, LlamaCppCudaRuntimeStage.extracting);
       expect(controller.progress!.fraction, 0.5);
 
-      final stopping = controller.stopDownload();
+      controller.cancelDownload();
       expect(runtime.token!.isCancelled, isTrue);
       expect(controller.isCancelling, isTrue);
       expect(controller.status, CudaRuntimeStatus.installing);
       runtime.pending!.completeError(LlamaStateException('Cancelled'));
-      await stopping;
       await install;
       expect(controller.status, CudaRuntimeStatus.available);
       expect(controller.error, isNull);
@@ -106,6 +128,144 @@ void main() {
     expect(controller.usableDirectory, isNull);
     expect(runtime.removes, 2);
   });
+
+  test('controller disposal signals the active download token', () async {
+    final runtime = FakeCudaRuntime();
+    final controller = runtime.createController();
+    await controller.ready;
+    final install = controller.install();
+    controller.dispose();
+    try {
+      expect(runtime.token!.isCancelled, isTrue);
+    } finally {
+      runtime.pending!.completeError(LlamaStateException('Cancelled'));
+      await install;
+    }
+  });
+
+  test(
+    'service disposal frees the engine while cancellation is still pending',
+    () async {
+      final runtime = FakeCudaRuntime();
+      final controller = runtime.createController();
+      final engine = _CudaTestEngine();
+      final service = ChatService(engine: engine, cudaRuntime: controller);
+      await controller.ready;
+      final install = controller.install();
+      try {
+        await service.dispose().timeout(const Duration(seconds: 1));
+        expect(engine.disposed, isTrue);
+        expect(runtime.token!.isCancelled, isTrue);
+        expect(runtime.pending!.isCompleted, isFalse);
+      } finally {
+        runtime.pending!.completeError(LlamaStateException('Cancelled'));
+        await install;
+      }
+    },
+  );
+
+  test('the CUDA model load waits for its first host check', () async {
+    final runtime = FakeCudaRuntime()
+      ..stored = FakeCudaRuntime.installation
+      ..hostWait = Completer<void>();
+    final engine = _CudaTestEngine();
+    final service = ChatService(
+      engine: engine,
+      cudaRuntime: runtime.createController(),
+    );
+    addTearDown(service.dispose);
+    final loading = service.init(cudaSettings);
+    await Future<void>.delayed(Duration.zero);
+    try {
+      expect(runtime.checks, 1);
+      expect(engine.lastModelParams, isNull);
+    } finally {
+      runtime.hostWait!.complete();
+      await loading;
+    }
+    expect(
+      engine.lastModelParams!.cudaRuntimeDir,
+      FakeCudaRuntime.installation.directory,
+    );
+  });
+
+  test(
+    'a saved CUDA preference at startup falls back without being erased',
+    () async {
+      final runtime = FakeCudaRuntime();
+      final engine = _CudaTestEngine();
+      final provider = ChatProvider(
+        chatService: ChatService(
+          engine: engine,
+          cudaRuntime: runtime.createController(),
+        ),
+        settingsService: MockSettingsService(),
+        initialSettings: cudaSettings,
+      );
+      addTearDown(provider.dispose);
+      await Future<void>.delayed(Duration.zero);
+      expect(runtime.checks, 0);
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(provider.preferredBackend, GpuBackend.cuda);
+      expect(engine.lastModelParams!.preferredBackend, GpuBackend.auto);
+      expect(
+        provider.messages.map((message) => message.text),
+        contains(contains('Using Auto for this load.')),
+      );
+    },
+  );
+
+  test(
+    'reopening a CUDA conversation after cache removal uses Auto for that load',
+    () async {
+      final runtime = FakeCudaRuntime()..stored = FakeCudaRuntime.installation;
+      final controller = runtime.createController();
+      final engine = _CudaTestEngine();
+      final provider = ChatProvider(
+        chatService: ChatService(engine: engine, cudaRuntime: controller),
+        settingsService: MockSettingsService(),
+        initialSettings: cudaSettings,
+      );
+      addTearDown(provider.dispose);
+      final saved = provider.activeConversationId;
+      provider.createConversation();
+      await provider.updatePreferredBackend(GpuBackend.cpu);
+      await controller.ready;
+      runtime.stored = null;
+      await provider.switchConversation(saved);
+      expect(provider.preferredBackend, GpuBackend.cuda);
+      expect(engine.lastModelParams!.preferredBackend, GpuBackend.auto);
+      expect(engine.lastModelParams!.cudaRuntimeDir, isNull);
+      expect(
+        provider.messages.map((message) => message.text),
+        contains(contains('Using Auto for this load.')),
+      );
+    },
+  );
+
+  test(
+    'bundled CUDA takes precedence and falls back if it cannot enumerate a GPU',
+    () async {
+      final runtime = FakeCudaRuntime()
+        ..bundled = true
+        ..stored = FakeCudaRuntime.installation;
+      final engine = _CudaTestEngine()..bundledDevice = true;
+      final service = ChatService(
+        engine: engine,
+        cudaRuntime: runtime.createController(),
+      );
+      addTearDown(service.dispose);
+      await service.init(cudaSettings);
+      expect(engine.lastModelParams!.preferredBackend, GpuBackend.cuda);
+      expect(engine.lastModelParams!.cudaRuntimeDir, isNull);
+      expect(service.cudaFallbackNotice, isNull);
+      engine.bundledDevice = false;
+      await service.init(cudaSettings);
+      expect(engine.lastModelParams!.preferredBackend, GpuBackend.auto);
+      expect(service.cudaFallbackNotice, contains('bundled CUDA runtime'));
+      expect(runtime.checks, 0);
+    },
+  );
 
   test(
     'the next explicit CUDA GGUF load receives the installed path',
@@ -155,4 +315,32 @@ void main() {
       expect(engine.lastModelParams!.cudaRuntimeDir, isNull);
     },
   );
+}
+
+class _CudaTestEngine extends MockLlamaEngine {
+  bool disposed = false;
+  bool bundledDevice = false;
+
+  @override
+  Future<List<GpuDeviceInfo>> listGpuDevices({
+    List<GpuBackend> probeBackends = const [],
+  }) async => [
+    if (bundledDevice && probeBackends.contains(GpuBackend.cuda))
+      const GpuDeviceInfo(
+        backend: GpuBackend.cuda,
+        mainGpu: 0,
+        name: 'CUDA0',
+        description: 'Test GPU',
+        deviceId: '0',
+        type: GpuDeviceType.discreteGpu,
+        memoryFreeBytes: 0,
+        memoryTotalBytes: 0,
+      ),
+  ];
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    await super.dispose();
+  }
 }

@@ -696,7 +696,6 @@ class ChatProvider extends ChangeNotifier {
     _rebuildDeclaredToolsFromSettings();
     _hasDownloadedCuda = cudaRuntime?.usableDirectory != null;
     cudaRuntime?.addListener(_onCudaRuntimeChanged);
-    unawaited(cudaRuntime?.ready);
     if (chatService == null && settingsService == null) {
       _init();
     }
@@ -1572,6 +1571,8 @@ class ChatProvider extends ChangeNotifier {
       );
 
       if (!ownsLoad()) return ModelLoadResult.skipped;
+      final cudaFallback = _chatService.cudaFallbackNotice;
+      if (cudaFallback != null) _addInfoMessage(cudaFallback);
       updateLoadingUi(0.72);
 
       if (!_chatService.engine.isReady) {
@@ -1602,17 +1603,20 @@ class ChatProvider extends ChangeNotifier {
       }
 
       final backendInfoForLabel = activeBackendInfo ?? availableBackendInfo;
+      final loadBackend = cudaFallback == null
+          ? loadSettings.preferredBackend
+          : GpuBackend.auto;
       if (backendInfoForLabel != null) {
         _activeBackend = BackendUtils.deriveActiveBackendLabel(
           backendInfoForLabel,
           runtime: _chatService.engine.runtime,
-          preferredBackend: _settings.preferredBackend,
+          preferredBackend: loadBackend,
           gpuLayers: _settings.gpuLayers,
         );
       } else {
-        _activeBackend = _settings.preferredBackend == GpuBackend.cpu
+        _activeBackend = loadBackend == GpuBackend.cpu
             ? 'CPU'
-            : _settings.preferredBackend.name.toUpperCase();
+            : loadBackend.name.toUpperCase();
       }
 
       _mmprojLoaded = eagerLoadMmproj;
@@ -5040,16 +5044,6 @@ class ChatProvider extends ChangeNotifier {
     if (_isDisposed || _hasDownloadedCuda == available) return;
     _hasDownloadedCuda = available;
     notifyListeners();
-  }
-
-  Future<void> removeCudaRuntime() async {
-    if (await cudaRuntime?.remove() != true || _isDisposed) return;
-    if (preferredBackend == GpuBackend.cuda &&
-        !BackendUtils.availableBackends(
-          devices: availableDevices,
-        ).contains(GpuBackend.cuda)) {
-      await updatePreferredBackend(GpuBackend.auto);
-    }
   }
 
   @override

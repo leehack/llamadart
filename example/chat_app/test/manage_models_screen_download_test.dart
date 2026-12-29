@@ -79,11 +79,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(_backendDropdown(tester).value, GpuBackend.cuda);
 
-      await provider.removeCudaRuntime();
+      await controller.remove();
       await tester.pumpAndSettle();
-      expect(_backendChoices(tester), isNot(contains(GpuBackend.cuda)));
-      expect(provider.preferredBackend, GpuBackend.auto);
-      expect(_backendDropdown(tester).value, GpuBackend.auto);
+      expect(provider.preferredBackend, GpuBackend.cuda);
+      expect(_backendDropdown(tester).value, GpuBackend.cuda);
+      expect(
+        _backendDropdown(
+          tester,
+        ).items!.singleWhere((item) => item.value == GpuBackend.cuda).enabled,
+        isFalse,
+      );
       await tester.pump(const Duration(milliseconds: 250));
     },
   );

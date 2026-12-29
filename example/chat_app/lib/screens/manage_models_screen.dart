@@ -1641,6 +1641,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
             ? null
             : _resolveMmprojPathForModel(selectedModel);
         final selectedBackend = _resolveSelectedBackend(provider);
+        final backendOptions = _getAvailableBackends(provider);
         final contextOptions = _buildContextSizeOptions(provider.contextSize);
         final hasModelPath =
             provider.modelPath != null && provider.modelPath!.isNotEmpty;
@@ -2175,6 +2176,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                 child: ExpansionTile(
                   initiallyExpanded: _modelParametersExpanded,
                   onExpansionChanged: (expanded) {
+                    if (expanded) unawaited(provider.cudaRuntime?.ready);
                     setState(() {
                       _modelParametersExpanded = expanded;
                     });
@@ -2327,14 +2329,19 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                       decoration: const InputDecoration(
                         labelText: 'Preferred backend',
                       ),
-                      items: _getAvailableBackends(provider)
-                          .map(
-                            (backend) => DropdownMenuItem<GpuBackend>(
-                              value: backend,
-                              child: Text(_backendLabel(backend)),
-                            ),
-                          )
-                          .toList(growable: false),
+                      items: [
+                        for (final backend in backendOptions)
+                          DropdownMenuItem<GpuBackend>(
+                            value: backend,
+                            child: Text(_backendLabel(backend)),
+                          ),
+                        if (!backendOptions.contains(selectedBackend))
+                          const DropdownMenuItem<GpuBackend>(
+                            value: GpuBackend.cuda,
+                            enabled: false,
+                            child: Text('CUDA (unavailable)'),
+                          ),
+                      ],
                       onChanged: (value) {
                         if (value != null) {
                           unawaited(provider.updatePreferredBackend(value));
@@ -2356,10 +2363,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                     ),
                     if (provider.cudaRuntime case final cuda?) ...[
                       const SizedBox(height: 10),
-                      CudaRuntimeControls(
-                        controller: cuda,
-                        onRemove: provider.removeCudaRuntime,
-                      ),
+                      CudaRuntimeControls(controller: cuda),
                     ],
                     const SizedBox(height: 10),
                     Align(
@@ -2785,13 +2789,16 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       devices: provider.availableDevices,
       activeBackend: provider.activeBackend,
       includeAuto: true,
-      includeCuda: provider.hasDownloadedCuda,
+      includeCuda:
+          provider.hasDownloadedCuda || provider.cudaRuntime?.bundled == true,
     );
   }
 
   GpuBackend _resolveSelectedBackend(ChatProvider provider) {
     final available = _getAvailableBackends(provider);
-    if (available.contains(provider.preferredBackend)) {
+    if (available.contains(provider.preferredBackend) ||
+        (provider.cudaRuntime != null &&
+            provider.preferredBackend == GpuBackend.cuda)) {
       return provider.preferredBackend;
     }
     if (available.contains(GpuBackend.cpu)) {

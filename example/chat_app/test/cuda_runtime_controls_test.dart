@@ -28,15 +28,27 @@ void main() {
     tester,
   ) async {
     final runtime = FakeCudaRuntime();
-    await _showControls(tester, runtime);
+    Uri? launched;
+    await _showControls(
+      tester,
+      runtime,
+      openLicense: (uri) async {
+        launched = uri;
+        return true;
+      },
+    );
 
     await tester.tap(find.text('Download CUDA runtime'));
     await tester.pumpAndSettle();
     expect(find.text(runtime.download.licenseNotice), findsOneWidget);
     expect(find.text('NVIDIA CUDA Toolkit EULA'), findsOneWidget);
     expect(runtime.installs, 0);
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.text('NVIDIA CUDA Toolkit EULA'));
+    await tester.pump();
+    expect(launched, runtime.download.licenseUrl);
+    await tester.tapAt(const Offset(4, 4));
     await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect(runtime.installs, 0);
 
     await _confirm(tester, 'Download CUDA runtime');
@@ -97,41 +109,100 @@ void main() {
       );
     await _showControls(tester, runtime);
     expect(find.textContaining('Installed (1.00 GiB)'), findsOneWidget);
-    await tester.tap(find.text('Remove CUDA runtime'));
+    await _openRemoval(tester, 'Remove CUDA runtime');
+    expect(runtime.removes, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(runtime.removes, 0);
+    await _openRemoval(tester, 'Remove CUDA runtime');
+    await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
     expect(find.textContaining('The CUDA runtime is in use'), findsOneWidget);
     expect(find.textContaining('restart this app'), findsOneWidget);
     expect(runtime.stored, FakeCudaRuntime.installation);
 
     runtime.removeError = null;
-    await tester.tap(find.text('Retry'));
+    await _openRemoval(tester, 'Retry');
+    await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
     expect(find.text('Available to download (768.0 MiB).'), findsOneWidget);
     expect(runtime.stored, isNull);
     expect(runtime.installs, 0);
   });
+
+  testWidgets('bundled CUDA hides download and older runtimes can be removed', (
+    tester,
+  ) async {
+    const old = LlamaCppCudaRuntimeInstallation(
+      variant: FakeCudaRuntime.variant,
+      nativeTag: 'older-tag',
+      archiveSha256: 'older-digest',
+      directory: r'C:\runtime\old',
+      sizeInBytes: FakeCudaRuntime.size,
+      isCurrent: false,
+    );
+    final runtime = FakeCudaRuntime()
+      ..bundled = true
+      ..older.add(old);
+    await _showControls(tester, runtime);
+    expect(
+      find.textContaining('uses the bundled CUDA runtime'),
+      findsOneWidget,
+    );
+    expect(find.text('Download CUDA runtime'), findsNothing);
+    expect(
+      find.text('Older CUDA runtime older-tag (768.0 MiB).'),
+      findsOneWidget,
+    );
+    await _openRemoval(tester, 'Remove older-tag');
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(runtime.older, isEmpty);
+    expect(find.text('Remove older-tag'), findsNothing);
+    expect(runtime.checks, 0);
+  });
 }
 
 Future<CudaRuntimeController> _showControls(
   WidgetTester tester,
-  FakeCudaRuntime runtime,
-) async {
+  FakeCudaRuntime runtime, {
+  Future<bool> Function(Uri)? openLicense,
+}) async {
   final controller = runtime.createController();
   addTearDown(controller.dispose);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: CudaRuntimeControls(
-          controller: controller,
-          onRemove: controller.remove,
-        ),
+        body: openLicense == null
+            ? CudaRuntimeControls(controller: controller)
+            : CudaRuntimeControls(
+                controller: controller,
+                openLicense: openLicense,
+              ),
       ),
     ),
   );
-  expect(find.text('Checking CUDA availability…'), findsOneWidget);
+  if (!runtime.bundled) {
+    final status = find.ancestor(
+      of: find.text('Checking CUDA availability…'),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.liveRegion == true,
+      ),
+    );
+    expect(status, findsOneWidget);
+  }
   await controller.ready;
   await tester.pumpAndSettle();
   return controller;
+}
+
+Future<void> _openRemoval(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+  expect(
+    find.textContaining('Other llamadart apps on this PC share'),
+    findsOneWidget,
+  );
 }
 
 Future<void> _confirm(WidgetTester tester, String openLabel) async {
