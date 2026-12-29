@@ -473,6 +473,7 @@ Matcher _diffusionRefusal(String architecture, String capability) =>
         contains(capability),
         contains('diffusion language model'),
         contains('general.architecture=$architecture'),
-        contains('https://github.com/leehack/llamadart-native/issues/299'),
+        contains("llama.cpp's diffusion sampling loop"),
+        isNot(contains('issues/299')),
       ),
     );

@@ -322,6 +322,10 @@ scanning the full vocabulary:
 Earlier runtimes with the progressive strict wrapper from `v1.1.0-5` support
 strict top-k through 128 and top-p, including combined min-p where applicable.
 
+With top-p and min-p disabled, sampling with a `topK` around 1,000 can take
+about 10% longer per token under a tightly constrained grammar, and a smaller
+`topK` avoids that slowdown.
+
 When the wrapper cannot certify the candidates, it applies the grammar to the
 full vocabulary. Untruncated stochastic sampling, typical sampling without
 top-k, top-n-sigma, Mirostat, and speculative decoding use raw grammar

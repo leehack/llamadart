@@ -8472,14 +8472,14 @@ class LlamaCppService {
       'general.architecture',
     );
     final generationHint = capability == 'Text generation'
-        ? 'Use LlamaEngine.generateDiffusion for these models. '
+        ? 'Use LlamaEngine.generateDiffusion. '
+              '${DiffusionNativeApi.runtimeRequirement} '
         : '';
     throw LlamaUnsupportedException(
       '$capability is not supported for diffusion language models '
-      '(general.architecture=${architecture ?? 'unknown'}) by llamadart-native '
-      '$llamaCppTag. These models require llama.cpp\'s diffusion sampling loop. '
-      '${generationHint}Embeddings are available. Diffusion decoding support is '
-      'tracked at https://github.com/leehack/llamadart-native/issues/299.',
+      '(general.architecture=${architecture ?? 'unknown'}). '
+      'These models require llama.cpp\'s diffusion sampling loop. '
+      '${generationHint}Embeddings are available.',
     );
   }
 
