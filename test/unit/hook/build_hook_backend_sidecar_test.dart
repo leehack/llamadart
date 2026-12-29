@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 
 import '../../../hook/build.dart' as build_hook;
 import '../../support/android_probe_elf_fixture.dart';
@@ -101,6 +102,32 @@ void main() {
     _coreUrl: core,
     _sidecarUrl: sidecarBody ?? sidecar,
   };
+
+  for (final hasManifest in [true, false]) {
+    final cachedRecord = hasManifest ? 'manifest' : 'absence record';
+    test('uses a warm $cachedRecord while the manifest lock is held', () async {
+      final original = await runHook(
+        RuntimeBundleHttpFixture(
+          release(manifest: hasManifest ? _manifest() : null),
+        ),
+        backends: ['cuda'],
+      );
+      final lock = await acquireModelCacheEntryLock(
+        path.join(releaseCacheDir.path, 'assets.json.lock'),
+        throwIfCancelled: () => fail('The fixture lock was unexpectedly held.'),
+      );
+      expect(lock, isNotNull);
+      addTearDown(lock!.release);
+
+      final offline = RuntimeBundleHttpFixture.offline();
+      final libraries = await build_hook.withNativeCacheLockTimeoutForTesting(
+        const Duration(milliseconds: 100),
+        () => runHook(offline, backends: ['cuda']),
+      );
+      expect(libraries, original);
+      expect(offline.requests, isEmpty);
+    });
+  }
 
   group('a contract 2 release', () {
     test('adds the CUDA sidecar when cuda is selected', () async {

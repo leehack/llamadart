@@ -139,6 +139,62 @@ void main() {
       expect(bundle.downloads, 1);
     });
 
+    test('refreshes the marker of a restored archive once', () async {
+      bundle.finishFirstDownload.complete();
+      final extracted = await bundle.expectComplete(await bundle.startWorker());
+      final marker = File('$extracted.json');
+      final initialMarker = marker.readAsStringSync();
+      final restored = DateTime.utc(2000);
+      bundle.archiveFile.setLastModifiedSync(restored);
+
+      final builds = await Future.wait([
+        bundle.startWorker(),
+        bundle.startWorker(),
+      ]);
+      for (final build in builds) {
+        expect(await bundle.expectComplete(build), extracted);
+        expect(build.output, isNot(contains('Waiting for native cache')));
+      }
+      final updated =
+          jsonDecode(marker.readAsStringSync()) as Map<String, dynamic>;
+      expect(updated['archive']['modified'], restored.millisecondsSinceEpoch);
+      expect(
+        updated['files'],
+        (jsonDecode(initialMarker) as Map<String, dynamic>)['files'],
+      );
+      expect(File('$extracted.json.tmp').existsSync(), isFalse);
+      expect(bundle.downloads, 1);
+    });
+
+    test(
+      'uses an opted-in legacy bundle without a writable cache path',
+      () async {
+        final legacy = Directory(
+          path.join(
+            bundle.root.path,
+            'third_party',
+            'bin',
+            fixture.fixtureBundle,
+          ),
+        );
+        await legacy.create(recursive: true);
+        for (final MapEntry(:key, :value) in bundle.libraries.entries) {
+          await File(path.join(legacy.path, key)).writeAsBytes(value);
+        }
+        final blocked = File(path.join(bundle.root.path, '.dart_tool'));
+        await blocked.writeAsString('Cache creation is blocked');
+
+        expect(
+          await bundle.expectComplete(
+            await bundle.startWorker(allowLegacy: true),
+          ),
+          legacy.path,
+        );
+        expect(blocked.readAsStringSync(), 'Cache creation is blocked');
+        expect(bundle.downloads, 0);
+      },
+    );
+
     test('an active cold writer causes a bounded wait', () async {
       final first = await bundle.startWorker();
       final partial = await bundle.waitForPartialDownload();
@@ -222,13 +278,10 @@ void main() {
   test('serializes cold writers when the cache cannot be locked', () async {
     final root = await Directory.systemTemp.createTemp('hook-cache-');
     addTearDown(() => root.delete(recursive: true));
-    final bundle = await _BundleServer.start(
-      'stable_diffusion',
-      root,
-      workerScript,
-    );
+    final bundle = await _BundleServer.start('llama_cpp', root, workerScript);
     // Make the shared lock location unopenable without changing cache writes.
-    final lockPath = '${bundle.archiveFile.path}.lock';
+    final entry = '${bundle.archiveFile.parent.path}.acquire';
+    final lockPath = '$entry.lock';
     await bundle.archiveFile.parent.create(recursive: true);
     if (Platform.isWindows) {
       await Directory(lockPath).create();
@@ -236,8 +289,8 @@ void main() {
       await Link(lockPath).create(path.join(root.path, 'missing', 'lock'));
     }
     final canonical = path.join(
-      await bundle.archiveFile.parent.resolveSymbolicLinks(),
-      bundle.archiveName,
+      await Directory(path.dirname(entry)).resolveSymbolicLinks(),
+      path.basename(entry),
     );
     final key = sha256.convert(
       utf8.encode(Platform.isWindows ? canonical.toLowerCase() : canonical),
@@ -261,11 +314,20 @@ void main() {
     await second.waitingForCache.future.timeout(_workerTimeout);
     bundle.finishFirstDownload.complete();
 
-    expect(
-      await bundle.expectComplete(second),
-      await bundle.expectComplete(first),
-    );
+    final extracted = await bundle.expectComplete(first);
+    expect(await bundle.expectComplete(second), extracted);
     expect(second.output, contains('using a host-local lock'));
+    expect(bundle.downloads, 1);
+
+    final restored = DateTime.utc(2000);
+    bundle.archiveFile.setLastModifiedSync(restored);
+    final warm = await bundle.startWorker();
+    expect(await bundle.expectComplete(warm), extracted);
+    expect(warm.output, isNot(contains('using a host-local lock')));
+    final marker =
+        jsonDecode(File('$extracted.json').readAsStringSync())
+            as Map<String, dynamic>;
+    expect(marker['archive']['modified'], restored.millisecondsSinceEpoch);
     expect(bundle.downloads, 1);
   }, timeout: const Timeout(Duration(seconds: 90)));
 }
@@ -403,17 +465,24 @@ class _BundleServer {
   Future<_Worker> startWorker({
     String target = fixture.fixtureBundle,
     String mode = '',
+    bool allowLegacy = false,
   }) async {
     final worker = _Worker(
-      await Process.start(Platform.resolvedExecutable, [
-        workerScript,
-        kind,
-        root.path,
-        'http://127.0.0.1:${server.port}/',
-        digest,
-        target,
-        mode,
-      ]),
+      await Process.start(
+        Platform.resolvedExecutable,
+        [
+          workerScript,
+          kind,
+          root.path,
+          'http://127.0.0.1:${server.port}/',
+          digest,
+          target,
+          mode,
+        ],
+        environment: {
+          'LLAMADART_ALLOW_LEGACY_LOCAL_BUNDLES': allowLegacy ? '1' : '0',
+        },
+      ),
     );
     workers.add(worker);
     return worker;

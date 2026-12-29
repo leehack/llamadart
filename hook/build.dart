@@ -107,7 +107,6 @@ Future<T> _withNativeCacheLock<T>(
 }) async {
   final parent = Directory(path.dirname(entry));
   await parent.create(recursive: true);
-  final lockPath = '$entry.lock';
   final timeout =
       Zone.current[_nativeCacheLockTimeoutKey] as Duration? ??
       _nativeCacheLockTimeout;
@@ -128,38 +127,12 @@ Future<T> _withNativeCacheLock<T>(
     }
   }
 
-  var lock = await acquireModelCacheEntryLock(
-    lockPath,
-    throwIfCancelled: checkWait,
-  );
+  final lock = await _acquireNativeCacheLock(entry, checkWait, log: log);
   if (lock == null) {
-    // Keep the canonical bundle discoverable even when its volume refuses
-    // locks. A host-local lock still coordinates builds on this machine.
-    final local = Directory(
-      Platform.isWindows
-          ? Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path
-          : '/tmp',
+    throw FileSystemException(
+      'Could not acquire a host-local build lock',
+      entry,
     );
-    final canonical = path.join(
-      await parent.resolveSymbolicLinks(),
-      path.basename(entry),
-    );
-    final key = sha256.convert(
-      utf8.encode(Platform.isWindows ? canonical.toLowerCase() : canonical),
-    );
-    log.warning(
-      'Native cache volume cannot lock $entry; using a host-local lock.',
-    );
-    lock = await acquireModelCacheEntryLock(
-      path.join(local.path, 'llamadart-native-$key.lock'),
-      throwIfCancelled: checkWait,
-    );
-    if (lock == null) {
-      throw FileSystemException(
-        'Could not acquire a host-local build lock',
-        entry,
-      );
-    }
   }
   try {
     for (final destination in stagedDestinations) {
@@ -170,6 +143,38 @@ Future<T> _withNativeCacheLock<T>(
     // Unlinking the lock file can let builds lock different inodes.
     await lock.release();
   }
+}
+
+Future<ModelCacheEntryLock?> _acquireNativeCacheLock(
+  String entry,
+  void Function() checkWait, {
+  Logger? log,
+}) async {
+  final lock = await acquireModelCacheEntryLock(
+    '$entry.lock',
+    throwIfCancelled: checkWait,
+  );
+  if (lock != null) return lock;
+
+  // Keep the canonical bundle discoverable even when its volume refuses
+  // locks. A host-local lock still coordinates builds on this machine.
+  final local = Platform.isWindows
+      ? Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path
+      : '/tmp';
+  final canonical = path.join(
+    await Directory(path.dirname(entry)).resolveSymbolicLinks(),
+    path.basename(entry),
+  );
+  final key = sha256.convert(
+    utf8.encode(Platform.isWindows ? canonical.toLowerCase() : canonical),
+  );
+  log?.warning(
+    'Native cache volume cannot lock $entry; using a host-local lock.',
+  );
+  return acquireModelCacheEntryLock(
+    path.join(local, 'llamadart-native-$key.lock'),
+    throwIfCancelled: checkWait,
+  );
 }
 
 const _nativeStagePrefix = '.s-';
@@ -2864,17 +2869,41 @@ Future<Directory> _acquireReleasedBundle({
     }
   }
 
-  if (await _readWarmNativeCache(
-    () async =>
-        completeCache(_collectDynamicLibraryPaths(extractedDir)) &&
+  Directory? legacyBundle() {
+    if (!allowLegacyLocalBundles) return null;
+    for (final candidatePath in _localBundleCandidates(
+      packageRoot: packageRoot,
+      bundle: bundle,
+    )) {
+      final candidate = Directory(candidatePath);
+      final paths = _collectDynamicLibraryPaths(candidate);
+      if (paths.isNotEmpty && isComplete(paths)) {
+        log.info(
+          'Using legacy local native bundle directory: ${candidate.path}',
+        );
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  var hasCachedLibraries = true;
+  if (await _readWarmNativeCache(() async {
+    final paths = _collectDynamicLibraryPaths(extractedDir);
+    hasCachedLibraries = paths.isNotEmpty;
+    return completeCache(paths) &&
         await nativeExtractionMatchesArchive(
           extractedDir: extractedDir,
           archive: archiveFile,
-          refreshMarker: false,
-        ),
-  )) {
+          refreshUnderLock: (recheck) =>
+              _tryRefreshNativeMarker('$cacheDir.acquire', recheck),
+        );
+  })) {
     log.info('Using cached native bundle: ${extractedDir.path}');
     return extractedDir;
+  }
+  if (!hasCachedLibraries) {
+    if (legacyBundle() case final legacy?) return legacy;
   }
 
   return _withNativeCacheLock(
@@ -2936,22 +2965,7 @@ Future<Directory> _acquireReleasedBundle({
         }
       }
 
-      if (allowLegacyLocalBundles) {
-        final localCandidates = _localBundleCandidates(
-          packageRoot: packageRoot,
-          bundle: bundle,
-        );
-        for (final candidatePath in localCandidates) {
-          final candidate = Directory(candidatePath);
-          final candidatePaths = _collectDynamicLibraryPaths(candidate);
-          if (candidatePaths.isNotEmpty && isComplete(candidatePaths)) {
-            log.info(
-              'Using legacy local native bundle directory: ${candidate.path}',
-            );
-            return candidate;
-          }
-        }
-      }
+      if (legacyBundle() case final legacy?) return legacy;
 
       await Directory(cacheDir).create(recursive: true);
       final cachedArchiveSha256 = archiveFile.existsSync()
@@ -3290,58 +3304,90 @@ Future<NativeReleaseManifest?> _overrideReleaseManifest({
       'assets.json',
     ),
   );
-  return _withNativeCacheLock(
-    cached.path,
-    log,
-    () => _readOverrideReleaseManifest(
+  final absent = File('${cached.path}.absent');
+  if (await _cachedOverrideReleaseManifest(
+        cached: cached,
+        absent: absent,
+        nativeConfig: nativeConfig,
+        log: log,
+      )
+      case final record?) {
+    return record.manifest;
+  }
+  return _withNativeCacheLock(cached.path, log, () async {
+    if (await _cachedOverrideReleaseManifest(
+          cached: cached,
+          absent: absent,
+          nativeConfig: nativeConfig,
+          log: log,
+          warnOnInvalid: true,
+        )
+        case final record?) {
+      return record.manifest;
+    }
+    return _fetchOverrideReleaseManifest(
       cached: cached,
+      absent: absent,
       nativeConfig: nativeConfig,
       log: log,
       onUnreachable: onUnreachable,
-    ),
-    stagedDestinations: [File('${cached.path}.download')],
-  );
+    );
+  }, stagedDestinations: [File('${cached.path}.download')]);
 }
 
-Future<NativeReleaseManifest?> _readOverrideReleaseManifest({
+Future<({NativeReleaseManifest? manifest})?> _cachedOverrideReleaseManifest({
   required File cached,
+  required File absent,
+  required _NativeBundleConfig nativeConfig,
+  required Logger log,
+  bool warnOnInvalid = false,
+}) async {
+  final source = '${nativeConfig.sourceLabel} assets.json';
+  if (cached.existsSync()) {
+    try {
+      final manifest = parseNativeReleaseManifest(
+        utf8.decode(await cached.readAsBytes()),
+        tag: nativeConfig.tag,
+        source: 'the cached $source at ${cached.path}',
+      );
+      return (manifest: manifest);
+    } on Exception catch (error) {
+      if (warnOnInvalid) {
+        log.warning(
+          'Not using the cached $source ($error); fetching it from the release.',
+        );
+      }
+      return null;
+    }
+  }
+  // A release can publish assets.json after a build recorded it missing, so
+  // the record is re-checked once it is older than a day. A record dated in
+  // the future would otherwise stay fresh until the clock passes it.
+  final stat = await absent.stat();
+  final recordAge = _now().difference(stat.modified);
+  if (stat.type == FileSystemEntityType.file &&
+      !recordAge.isNegative &&
+      recordAge < _absentManifestRecheckInterval &&
+      !cached.existsSync()) {
+    log.info(
+      '${nativeConfig.sourceLabel} publishes no assets.json (recorded at '
+      '${absent.path}); treating it as hook contract 1.',
+    );
+    return (manifest: null);
+  }
+  return null;
+}
+
+Future<NativeReleaseManifest?> _fetchOverrideReleaseManifest({
+  required File cached,
+  required File absent,
   required _NativeBundleConfig nativeConfig,
   required Logger log,
   required void Function(String failure, Object error, String remedy)?
   onUnreachable,
 }) async {
   final source = '${nativeConfig.sourceLabel} assets.json';
-  final absent = File('${cached.path}.absent');
   final recordedAbsent = !cached.existsSync() && absent.existsSync();
-  // A release can publish assets.json after a build recorded it missing, so
-  // the record is re-checked once it is older than a day. A record dated in
-  // the future would otherwise stay fresh until the clock passes it.
-  final recordAge = recordedAbsent
-      ? _now().difference(absent.statSync().modified)
-      : null;
-  if (recordAge != null &&
-      !recordAge.isNegative &&
-      recordAge < _absentManifestRecheckInterval) {
-    log.info(
-      '${nativeConfig.sourceLabel} publishes no assets.json (recorded at '
-      '${absent.path}); treating it as hook contract 1.',
-    );
-    return null;
-  }
-  if (cached.existsSync()) {
-    try {
-      return parseNativeReleaseManifest(
-        utf8.decode(await cached.readAsBytes()),
-        tag: nativeConfig.tag,
-        source: 'the cached $source at ${cached.path}',
-      );
-    } on Exception catch (error) {
-      log.warning(
-        'Not using the cached $source ($error); fetching it from the release.',
-      );
-    }
-  }
-
   final url =
       'https://github.com/${nativeConfig.repository}/releases/download/'
       '${nativeConfig.tag}/assets.json';
@@ -3786,11 +3832,14 @@ Future<Directory> _extractLocalBundleArchive({
   required bool openVino,
 }) async {
   final archive = File(archivePath);
-  Future<bool> usable({required bool refreshMarker}) async {
+  final lockEntry = '${extractedDir.parent.path}.acquire';
+  Future<bool> usable({required bool lockHeld}) async {
     if (!await nativeExtractionMatchesArchive(
           extractedDir: extractedDir,
           archive: archive,
-          refreshMarker: refreshMarker,
+          refreshUnderLock: lockHeld
+              ? null
+              : (recheck) => _tryRefreshNativeMarker(lockEntry, recheck),
         ) ||
         !_isBundleLayoutCompatible(
           bundle: bundle,
@@ -3809,35 +3858,56 @@ Future<Directory> _extractLocalBundleArchive({
     }
   }
 
-  if (await _readWarmNativeCache(() => usable(refreshMarker: false))) {
+  if (await _readWarmNativeCache(() => usable(lockHeld: false))) {
     return extractedDir;
   }
-  return _withNativeCacheLock(
-    '${extractedDir.parent.path}.acquire',
-    log,
-    () async {
-      if (await usable(refreshMarker: true)) return extractedDir;
-      final extractedLibraryPaths = await _extractCachedArchive(
-        archivePath: archivePath,
-        extractedDir: extractedDir,
-        archiveSha256: await fileSha256(archive),
-        openVinoLayout: openVino ? _OpenVinoArchiveLayout.combined : null,
-        log: log,
+  return _withNativeCacheLock(lockEntry, log, () async {
+    if (await usable(lockHeld: true)) return extractedDir;
+    final extractedLibraryPaths = await _extractCachedArchive(
+      archivePath: archivePath,
+      extractedDir: extractedDir,
+      archiveSha256: await fileSha256(archive),
+      openVinoLayout: openVino ? _OpenVinoArchiveLayout.combined : null,
+      log: log,
+    );
+    if (!_isBundleLayoutCompatible(
+      bundle: bundle,
+      libraryPaths: extractedLibraryPaths,
+      log: log,
+    )) {
+      throw Exception(
+        'Local bundle archive $archivePath is missing runtime deps.',
       );
-      if (!_isBundleLayoutCompatible(
-        bundle: bundle,
-        libraryPaths: extractedLibraryPaths,
-        log: log,
-      )) {
-        throw Exception(
-          'Local bundle archive $archivePath is missing runtime deps.',
-        );
-      }
-      log.info('Using local native bundle archive: $archivePath');
-      return extractedDir;
-    },
-    stagedDestinations: [extractedDir],
-  );
+    }
+    log.info('Using local native bundle archive: $archivePath');
+    return extractedDir;
+  }, stagedDestinations: [extractedDir]);
+}
+
+final class _NativeMarkerLockBusy implements Exception {
+  const _NativeMarkerLockBusy();
+}
+
+Future<bool?> _tryRefreshNativeMarker(
+  String entry,
+  Future<bool> Function() recheck,
+) async {
+  try {
+    final lock = await _acquireNativeCacheLock(
+      entry,
+      () => throw const _NativeMarkerLockBusy(),
+    );
+    if (lock == null) return null;
+    try {
+      return await recheck();
+    } finally {
+      await lock.release();
+    }
+  } on _NativeMarkerLockBusy {
+    return null;
+  } on FileSystemException {
+    return null;
+  }
 }
 
 Future<bool> _readWarmNativeCache(Future<bool> Function() verify) async {
