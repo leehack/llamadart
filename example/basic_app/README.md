@@ -8,6 +8,11 @@ independent retrieval qualification. The existing embedding CLI remains raw.
 
 A clean, organized CLI application demonstrating the capabilities of the `llamadart` package. It supports both interactive conversation mode and single-response mode.
 
+For native diffusion language models, run `dart run
+bin/llamadart_diffusion_example.dart <model.gguf> <instruction>` with a local
+diffusion GGUF and llamadart-native v1.2.0-6 or newer. The example prints
+denoising progress and the final reply.
+
 For native cross-encoder reranking, run `dart run bin/llamadart_reranking_example.dart
 <path/to/reranker.gguf>`. This CPU example loads local weights, probes RANK
 pooling and prints candidate documents by the native classifier score.

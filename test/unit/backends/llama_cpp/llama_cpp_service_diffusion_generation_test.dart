@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/diffusion_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker_messages.dart';
@@ -43,6 +44,7 @@ void main() {
     '${directory.path}/model.gguf',
     architecture: architecture,
     uint32Metadata: const {
+      'tokenizer.ggml.mask_token_id': 7,
       'tokenizer.ggml.fim_pre_token_id': 243,
       'tokenizer.ggml.fim_suf_token_id': 244,
       'tokenizer.ggml.fim_mid_token_id': 245,
@@ -364,9 +366,29 @@ void main() {
     test('generate preserves the diffusion-specific error', () async {
       await expectLater(
         engine.generate('ab', params: _generationParams).join(),
-        throwsA(_diffusionRefusal('dream', 'Text generation')),
+        throwsA(
+          allOf(
+            _diffusionRefusal('dream', 'Text generation'),
+            _unsupportedMessage(contains('LlamaEngine.generateDiffusion')),
+          ),
+        ),
       );
     });
+
+    test(
+      'generateDiffusion reports missing native exports through the worker',
+      () async {
+        expect(
+          (await engine.capabilities).supportsDiffusionGeneration,
+          isFalse,
+        );
+        await expectLater(
+          engine.generateDiffusion('ab').toList(),
+          throwsA(_unsupportedMessage(contains('llamadart-native v1.2.0-6'))),
+        );
+      },
+      skip: DiffusionNativeApi.tryLoad(isWindows: Platform.isWindows) != null,
+    );
 
     test('generateFromTokens refuses at the capability check', () async {
       await expectLater(

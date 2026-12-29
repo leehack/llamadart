@@ -214,6 +214,9 @@ class LlamaEngineCapabilities implements EngineCapabilities {
   /// `LlamaUnsupportedException`.
   final bool supportsInfill;
 
+  /// Whether the loaded model and runtime support diffusion text generation.
+  final bool supportsDiffusionGeneration;
+
   /// Whether the loaded runtime runs several generations at once on one
   /// context when the load sets `ModelParams.maxParallelGenerations` above 1.
   ///
@@ -286,6 +289,7 @@ class LlamaEngineCapabilities implements EngineCapabilities {
     this.supportsContextShift = false,
     this.supportsTokenPromptGeneration = false,
     this.supportsInfill = false,
+    this.supportsDiffusionGeneration = false,
     this.supportsParallelGeneration = false,
     this.speculativeDecodingStrategies = const <SpeculativeDecodingStrategy>{},
     this.toolResultMedia = const <LlamaToolResultMedia>{},

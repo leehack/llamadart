@@ -107,10 +107,12 @@ Key format-specific behavior and exceptions:
   support effort-specific reasoning, XML and JSON tool calls, and
   response-schema grammars. Tests use llama.cpp v1.1.1 (`1579b025`)
   fixtures. Real-model qualification is pending because weights were unavailable.
-- **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
-  Dream and RND1 for embeddings. Text generation and next-token scoring throw
-  `LlamaUnsupportedException`, as on WebGPU with bridge assets v0.1.117+.
-  Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+- **Diffusion language models:** LLaDA, LLaDA-MoE, Dream and RND1 use
+  [`generateDiffusion`](../guides/generation-and-streaming#diffusion-language-models)
+  with a mask token and native llama.cpp `v1.2.0-6` or newer. They also support
+  embeddings. Autoregressive generation and next-token scoring throw
+  `LlamaUnsupportedException` on native llama.cpp and on WebGPU with bridge
+  assets v0.1.117+.
 - **Clef decision-only models:** Clef and Clef-Omni reject autoregressive
   generation and next-token scoring with `LlamaUnsupportedException`.
   [Embedding inputs](../guides/embeddings) require at least two tokens.

@@ -9,6 +9,7 @@ import '../core/exceptions.dart';
 import '../core/models/inference/embedding.dart';
 import '../core/models/inference/reranking.dart';
 import '../core/models/inference/model_params.dart';
+import '../core/models/inference/diffusion_generation.dart';
 import '../core/models/inference/generation_params.dart';
 import '../core/models/inference/generation_usage.dart';
 import '../core/models/inference/infill_request.dart';
@@ -934,6 +935,22 @@ abstract interface class BackendTokenPromptGeneration {
     int contextHandle,
     List<int> tokenIds,
     GenerationParams params,
+  );
+}
+
+/// Optional support for diffusion language model generation.
+abstract interface class BackendDiffusionGeneration {
+  /// Whether the runtime and the model on [contextHandle] can denoise text.
+  Future<bool> supportsDiffusionGeneration(int contextHandle);
+
+  /// Streams replacement text snapshots as [prompt] is completed.
+  ///
+  /// An unsupported context, runtime or model reports a typed unsupported
+  /// error. Cancelling the subscription or backend generation stops the run.
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams params,
   );
 }
 

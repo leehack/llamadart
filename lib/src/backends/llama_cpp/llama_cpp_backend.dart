@@ -22,6 +22,7 @@ import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/model_params_runtime_support.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/reranking.dart';
+import '../../core/models/inference/diffusion_generation.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/infill_request.dart';
@@ -75,6 +76,7 @@ class NativeLlamaBackend
         BackendTokenPromptScoring,
         BackendLiteralTokenization,
         BackendInfillGeneration,
+        BackendDiffusionGeneration,
         BackendChatPromptGeneration,
         BackendPromptPenaltyGeneration,
         BackendToolResultMedia,
@@ -772,6 +774,113 @@ class NativeLlamaBackend
       pattern: pattern,
     ),
   );
+
+  @override
+  Future<bool> supportsDiffusionGeneration(int contextHandle) async {
+    _throwIfWorkerFailed();
+    if (_sendPort == null) return false;
+    final port = _openResponsePort();
+    _dispatchRequest(
+      port,
+      DiffusionSupportRequest(contextHandle, port.sendPort),
+    );
+    final response = await _receiveResponse(port);
+    if (response is bool) return response;
+    throw LlamaInferenceException('Native diffusion capability probe failed.');
+  }
+
+  @override
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams params,
+  ) {
+    late final StreamController<DiffusionGenerationUpdate> controller;
+    _NativeCancelFlag? flag;
+    final settled = Completer<void>();
+    controller = StreamController(
+      onListen: () {
+        try {
+          _throwIfWorkerFailed();
+          if (_activeAsrSession != null ||
+              _activeGenerations.isNotEmpty ||
+              _queuedGeneration != null) {
+            throw _generationInProgress();
+          }
+          final cancelFlag = flag = _NativeCancelFlag(_cancelFlagAllocator);
+          final port = _openResponsePort();
+          late final _ActiveGeneration generation;
+
+          void detach() {
+            if (!controller.isClosed) unawaited(controller.close());
+          }
+
+          void free() {
+            if (!_activeGenerations.remove(generation)) return;
+            _closeResponsePort(port);
+            cancelFlag.free();
+            flag = null;
+            settled.complete();
+            _startQueuedGeneration();
+          }
+
+          void fail(Object error) {
+            if (!controller.isClosed && !cancelFlag.isRaised) {
+              controller.addError(error);
+            }
+            detach();
+            free();
+          }
+
+          generation = _ActiveGeneration(
+            contextHandle: contextHandle,
+            cancelFlag: cancelFlag,
+            detach: detach,
+            free: free,
+            fail: fail,
+          );
+          _activeGenerations.add(generation);
+          try {
+            _dispatchRequest(
+              port,
+              DiffusionGenerateRequest(
+                contextHandle,
+                prompt,
+                params,
+                cancelFlag.address,
+                port.sendPort,
+              ),
+            );
+          } catch (error) {
+            fail(error);
+            return;
+          }
+          port.listen((message) {
+            if (message is DiffusionGenerationUpdate) {
+              if (!controller.isClosed && !cancelFlag.isRaised) {
+                controller.add(message);
+              }
+            } else if (message is DoneResponse) {
+              detach();
+              free();
+            } else if (message is ErrorResponse) {
+              fail(_workerError(message));
+            }
+          });
+        } catch (error, stackTrace) {
+          controller.addError(error, stackTrace);
+          unawaited(controller.close());
+        }
+      },
+      onCancel: () {
+        final cancelFlag = flag;
+        if (cancelFlag == null) return null;
+        cancelFlag.raise();
+        return settled.future;
+      },
+    );
+    return controller.stream;
+  }
 
   @override
   bool get supportsPromptPenaltiesWithGrammar => true;

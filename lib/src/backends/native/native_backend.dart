@@ -12,6 +12,7 @@ import '../../core/models/config/gpu_backend.dart';
 import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
+import '../../core/models/inference/diffusion_generation.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/infill_request.dart';
@@ -102,6 +103,7 @@ class NativeAutoBackend
         BackendTokenPromptScoring,
         BackendLiteralTokenization,
         BackendInfillGeneration,
+        BackendDiffusionGeneration,
         BackendRuntimePromptTokenization,
         BackendDartLogLevel {
   final LlamaBackend Function() _llamaCppFactory;
@@ -422,6 +424,37 @@ class NativeAutoBackend
     return (delegate as BackendTokenPromptGeneration).generateFromTokens(
       contextHandle,
       tokenIds,
+      params,
+    );
+  }
+
+  @override
+  Future<bool> supportsDiffusionGeneration(int contextHandle) async {
+    final delegate = _delegate;
+    return delegate is BackendDiffusionGeneration &&
+        await (delegate as BackendDiffusionGeneration)
+            .supportsDiffusionGeneration(contextHandle);
+  }
+
+  @override
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams params,
+  ) {
+    final delegate = _requireDelegate();
+    if (delegate is! BackendDiffusionGeneration) {
+      return Stream.error(
+        LlamaUnsupportedException(
+          'The selected runtime does not support diffusion text generation. '
+          'Use a diffusion GGUF with native llama.cpp and llamadart-native '
+          'v1.2.0-6 or newer with diffusion ABI 1.',
+        ),
+      );
+    }
+    return (delegate as BackendDiffusionGeneration).generateDiffusion(
+      contextHandle,
+      prompt,
       params,
     );
   }

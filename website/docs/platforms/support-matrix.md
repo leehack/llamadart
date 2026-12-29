@@ -376,6 +376,7 @@ accelerators are unavailable.
 | RoPE scaling type and YaRN overrides | Yes, with the [YaRN extrapolation requirements](../configuration/runtime-parameters#modelparams-essentials) | No: rejects a non-null value | No: rejects a non-null value | No: rejects a non-null value |
 | Exact token prompts | `generateFromTokens` on decoder-only GGUFs, including prefill-only with `maxTokens: 0`; speculative decoding throws `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | FIM / infill completion | `generateInfill` on decoder-only FIM GGUFs (`fim_pre`/`fim_suf`/`fim_mid` and `eot`/`eos`), with optional `extraContext`, `LlamaInfillPattern` and `llama_sampler_init_infill`; speculative decoding, Mirostat, and `GenerationParams.grammar` throw `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
+| Diffusion language model generation | `generateDiffusion` on a diffusion GGUF with a mask token and llamadart-native `v1.2.0-6` or newer with diffusion ABI 1 | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Next-token scores | Yes | Yes | No | No |
 | Token prompt scores | `scoreNextTokenFromTokens` on decoder-only GGUFs | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Literal tokenization | `tokenize(parseSpecial: false)` | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
@@ -408,11 +409,12 @@ When XTC, dynamic temperature or Mirostat is disabled, unsupported runtimes
 name any non-default tuning fields to reset in the exception.
 
 Native llama.cpp supports embeddings on diffusion language models (LLaDA,
-LLaDA-MoE, Dream and RND1). Text generation and next-token scoring throw
-`LlamaUnsupportedException`, and the loaded model reports exact token prompts
-and infill as unavailable. WebGPU gives the same refusals with bridge assets
-v0.1.117+; older assets cannot identify these models. Follow
-[native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+LLaDA-MoE, Dream and RND1). Check `supportsDiffusionGeneration` for
+[`generateDiffusion`](../guides/generation-and-streaming#diffusion-language-models)
+on the loaded model. Autoregressive generation, next-token scoring, exact
+token prompts and infill are unavailable on these models. WebGPU bridge assets
+v0.1.117+ refuse these autoregressive requests. Older bridge assets cannot
+identify diffusion models.
 
 Tool-result media are `LlamaToolResultContent.content` parts;
 `LlamaEngineCapabilities.toolResultMedia` reports the supported modalities.

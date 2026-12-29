@@ -18,7 +18,7 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
-- Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream, RND1) support embeddings. Text generation and next-token scoring throw `LlamaUnsupportedException`, and token prompts and infill are unavailable. WebGPU refuses the same requests with bridge assets v0.1.117+. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+- For native llama.cpp diffusion GGUFs (LLaDA, LLaDA-MoE, Dream, RND1), check `supportsDiffusionGeneration` and call `generateDiffusion(prompt, params: DiffusionGenerationParams(...))` with llamadart-native v1.2.0-6+ and diffusion ABI 1. Render a chat prompt with `chatTemplate` first if needed. Replace displayed text with each update, and use `isFinal` to identify the final text. Autoregressive generation and next-token scoring throw `LlamaUnsupportedException`. WebGPU bridge assets v0.1.117+ refuse autoregressive generation, next-token scoring, token prompts and infill on these models.
 - Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.

@@ -30,6 +30,7 @@ import 'package:llamadart/src/core/engine/engine_observer.dart';
 import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/llama_logger.dart';
 import 'package:llamadart/src/core/llama_logging.dart';
+import 'package:llamadart/src/core/models/inference/diffusion_generation.dart';
 import 'package:llamadart/src/core/models/inference/generation_params.dart';
 import 'package:llamadart/src/core/models/inference/generation_usage.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
@@ -895,6 +896,38 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         return generateRequests().last;
       }
+
+      test(
+        'diffusion cancel keeps the flag until the worker settles',
+        () async {
+          final subscription = flagBackend
+              .generateDiffusion(
+                1,
+                'pending',
+                const DiffusionGenerationParams(),
+              )
+              .listen((_) {});
+          await Future<void>.delayed(Duration.zero);
+          final request = harness.received
+              .whereType<DiffusionGenerateRequest>()
+              .single;
+          final flag = Pointer<Int8>.fromAddress(request.cancelFlagAddress);
+          expect(flag.value, 0);
+
+          var settled = false;
+          final cancel = subscription.cancel().then((_) => settled = true);
+          try {
+            await Future<void>.delayed(Duration.zero);
+            expect(flag.value, 1);
+            expect(allocator.freed, isEmpty);
+            expect(settled, isFalse);
+          } finally {
+            request.sendPort.send(DoneResponse());
+            await cancel;
+          }
+          expect(allocator.freed, [flag.address]);
+        },
+      );
 
       test('cancelling a subscription raises only its own flag', () async {
         final subscription = flagBackend
@@ -3899,6 +3932,8 @@ class _FakeWorkerHarness {
           } else {
             message.sendPort.send(HandleResponse(11));
           }
+        case DiffusionGenerateRequest():
+          break;
         case ContextCreateRequest():
           if (message.modelHandle < 0) {
             message.sendPort.send(ErrorResponse('context create failed'));

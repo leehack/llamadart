@@ -31,6 +31,7 @@ import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/decision_model_requirements.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
+import '../../core/models/inference/diffusion_generation.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/infill_request.dart';
@@ -53,6 +54,7 @@ import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'control_vector_api.dart';
 import 'decision_head.dart';
+import 'diffusion_api.dart';
 import 'exit_teardown_api.dart';
 import 'image_token_budget_api.dart';
 import 'ggml_graph_api.dart';
@@ -81,6 +83,7 @@ import 'vulkan_device_probe.dart';
 import 'worker_messages.dart';
 
 part 'asr_stream_service.dart';
+part 'diffusion_generation_service.dart';
 part 'library_loading.dart';
 part 'multimodal_embedding.dart';
 part 'native_signatures.dart';
@@ -791,6 +794,9 @@ class LlamaCppService {
 
   /// Refcount of in-flight `generate()` calls per context. A set would let the
   /// first completion clear the marker while another decode is still running.
+  late final DiffusionNativeApi? _diffusionApi = DiffusionNativeApi.tryLoad(
+    isWindows: _isWindows,
+  );
   final Map<int, int> _generatingContexts = <int, int>{};
 
   // Mapping: modelHandle -> mtmdContextHandle
@@ -8307,12 +8313,15 @@ class LlamaCppService {
       modelHandle,
       'general.architecture',
     );
+    final generationHint = capability == 'Text generation'
+        ? 'Use LlamaEngine.generateDiffusion for these models. '
+        : '';
     throw LlamaUnsupportedException(
       '$capability is not supported for diffusion language models '
       '(general.architecture=${architecture ?? 'unknown'}) by llamadart-native '
       '$llamaCppTag. These models require llama.cpp\'s diffusion sampling loop. '
-      'Embeddings are available. Diffusion decoding support is tracked at '
-      'https://github.com/leehack/llamadart-native/issues/299.',
+      '${generationHint}Embeddings are available. Diffusion decoding support is '
+      'tracked at https://github.com/leehack/llamadart-native/issues/299.',
     );
   }
 

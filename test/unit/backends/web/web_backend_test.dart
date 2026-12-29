@@ -47,6 +47,28 @@ import '../../core/engine/engine_test.dart';
 import '../../core/engine/multimodal_embeddings_test.dart';
 
 void main() {
+  test(
+    'Web LiteRT-LM refuses diffusion with the native runtime requirement',
+    () async {
+      final engine = LlamaEngine(
+        WebAutoBackend(liteRtLmFactory: _LiteRtWebWithoutState.new),
+      );
+      addTearDown(engine.dispose);
+      await engine.loadModel('https://example.test/model.litertlm');
+      expect((await engine.capabilities).supportsDiffusionGeneration, isFalse);
+      await expectLater(
+        engine.generateDiffusion('prompt').toList(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('llamadart-native v1.2.0-6'),
+          ),
+        ),
+      );
+    },
+  );
+
   test('the selected LiteRT-LM Web runtime has no state bytes', () async {
     final engine = LlamaEngine(
       WebAutoBackend(liteRtLmFactory: _LiteRtWebWithoutState.new),

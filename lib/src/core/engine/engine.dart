@@ -42,6 +42,7 @@ import '../models/inference/model_params.dart';
 import '../models/inference/model_params_runtime_support.dart';
 import '../models/inference/embedding.dart';
 import '../models/inference/reranking.dart';
+import '../models/inference/diffusion_generation.dart';
 import '../models/inference/generation_params.dart';
 import '../models/inference/generation_usage.dart';
 import '../models/inference/infill_request.dart';
@@ -316,11 +317,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
 
     final BackendGenerationCapabilities generation;
+    final bool diffusionGeneration;
     final ({bool vision, bool audio}) media;
     final Set<LlamaToolResultMedia> toolResultMedia;
     String? backendName;
     try {
       generation = await _generationCapabilities();
+      final context = _contextHandle;
+      diffusionGeneration =
+          context != null &&
+          candidate is BackendDiffusionGeneration &&
+          await (candidate as BackendDiffusionGeneration)
+              .supportsDiffusionGeneration(context);
       media = await _mediaSupport();
       toolResultMedia = await _modelToolResultMedia(media);
       try {
@@ -370,6 +378,7 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           candidate is BackendTokenPromptGeneration &&
           generation.tokenPromptGeneration,
       supportsInfill: candidate is BackendInfillGeneration && generation.infill,
+      supportsDiffusionGeneration: diffusionGeneration,
       supportsParallelGeneration: generation.parallelGeneration,
       speculativeDecodingStrategies: Set.unmodifiable(
         generation.speculativeDecodingStrategies,
@@ -2989,6 +2998,51 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           ),
   );
 
+  /// Generates text by progressively filling the masked positions of a canvas.
+  ///
+  /// Supply a raw [prompt], already formatted for the model if needed. Each
+  /// update replaces the previous text snapshot. Cancelling the subscription
+  /// or calling [cancelGeneration] stops generation.
+  ///
+  /// Requires a diffusion GGUF with native llama.cpp and llamadart-native
+  /// v1.2.0-6 or newer with diffusion ABI 1. Check
+  /// [LlamaEngineCapabilities.supportsDiffusionGeneration].
+  /// A missing capability throws [LlamaUnsupportedException]. A canvas that
+  /// exceeds the loaded model's context, batch or micro-batch capacity throws
+  /// [LlamaContextException].
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    String prompt, {
+    DiffusionGenerationParams params = const DiffusionGenerationParams(),
+  }) => _generationCancellation.request((request) async* {
+    if (request.isCancelled()) return;
+    _ensureReady();
+    final candidate = backend;
+    if (candidate is! BackendDiffusionGeneration) {
+      throw LlamaUnsupportedException(
+        'Diffusion text generation requires native llama.cpp with a diffusion '
+        'GGUF and llamadart-native v1.2.0-6 or newer with diffusion ABI 1. '
+        'Web and LiteRT-LM do not support it.',
+      );
+    }
+    final context = _contextHandle!;
+    final epoch = _modelEpoch;
+    _beginContextCall(context, epoch);
+    try {
+      yield* (candidate as BackendDiffusionGeneration).generateDiffusion(
+        context,
+        prompt,
+        params,
+      );
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        _generationFailure('Diffusion text generation', error),
+        stackTrace,
+      );
+    } finally {
+      _endContextRequest(context, epoch, reachedBackend: true);
+    }
+  });
+
   /// Streams a text completion from exactly the supplied [tokenIds].
   ///
   /// The IDs are copied when called and must belong to the loaded model's
@@ -3684,8 +3738,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     }
   }
 
-  /// Cancels every generation whose [create] or [generate] stream has been
-  /// listened to.
+  /// Cancels active text generation, including [create], [generate] and
+  /// [generateDiffusion] streams that have been listened to.
   ///
   /// A stream that has not reached the backend yet ends without generating.
   /// A stream listened to after this call is not affected.

@@ -49,6 +49,28 @@ import '../../core/engine/engine_test.dart';
 import '../../core/engine/multimodal_embeddings_test.dart';
 
 void main() {
+  test(
+    'native router refuses diffusion on the selected LiteRT-LM backend',
+    () async {
+      final engine = LlamaEngine(
+        NativeAutoBackend(liteRtLmFactory: () => _FakeBackend(handle: 22)),
+      );
+      addTearDown(engine.dispose);
+      await engine.loadModel('/models/model.litertlm');
+      expect((await engine.capabilities).supportsDiffusionGeneration, isFalse);
+      await expectLater(
+        engine.generateDiffusion('prompt').toList(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('llamadart-native v1.2.0-6'),
+          ),
+        ),
+      );
+    },
+  );
+
   test('routes projector budgets to llama.cpp and refuses LiteRT-LM', () async {
     final llama = _BudgetFakeBackend(handle: 11);
     final router = NativeAutoBackend(

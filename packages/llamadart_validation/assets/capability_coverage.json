@@ -1335,6 +1335,18 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.generateDiffusion",
+        "capability:LlamaEngineCapabilities.supportsDiffusionGeneration",
+        "matrix:Diffusion language model generation"
+      ],
+      "exemption": {
+        "id": "native-diffusion-language-models",
+        "issue": "https://github.com/leehack/llamadart-native/issues/299",
+        "reason": "Synthetic LLaDA and Dream GGUFs exercise the native session, typed refusals, cancellation and embeddings before and after generation. Chrome and pinned-runtime tests cover the missing capability. A local-only Metal test exercises a real diffusion model. A versioned validation pack and cross-device GPU qualification remain open."
+      }
+    },
+    {
+      "surfaces": [
         "capability:LlamaEngineCapabilities.supportsParallelGeneration",
         "matrix:Parallel generations (maxParallelGenerations)"
       ],

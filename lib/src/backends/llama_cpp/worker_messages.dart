@@ -9,6 +9,7 @@ import '../backend.dart';
 import '../../core/models/inference/model_params.dart';
 import '../../core/models/inference/embedding.dart';
 import '../../core/models/inference/reranking.dart';
+import '../../core/models/inference/diffusion_generation.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/generation_usage.dart';
 import '../../core/models/inference/infill_request.dart';
@@ -953,6 +954,39 @@ class AsrStreamTextResponse {
     required this.confirmedText,
     required this.acceptedSamples,
   });
+}
+
+/// Probes the native diffusion ABI and the model attached to a context.
+final class DiffusionSupportRequest extends WorkerRequest {
+  /// The context whose diffusion capability is queried.
+  final int contextHandle;
+
+  /// Creates a diffusion capability request.
+  DiffusionSupportRequest(this.contextHandle, super.sendPort);
+}
+
+/// Generates text through a native diffusion session.
+final class DiffusionGenerateRequest extends WorkerRequest {
+  /// The context that owns the model.
+  final int contextHandle;
+
+  /// Raw prompt text.
+  final String prompt;
+
+  /// Denoising options.
+  final DiffusionGenerationParams params;
+
+  /// Address of the caller-owned cancel byte.
+  final int cancelFlagAddress;
+
+  /// Creates a diffusion generation request.
+  DiffusionGenerateRequest(
+    this.contextHandle,
+    this.prompt,
+    this.params,
+    this.cancelFlagAddress,
+    super.sendPort,
+  );
 }
 
 /// Request for generation controls of a loaded model and runtime bundle.

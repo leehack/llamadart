@@ -135,6 +135,7 @@ void runLlamaWorkerForTesting(
   final activeGenerations = <Future<void>>{};
   final deferred = Queue<WorkerRequest>();
   int? parallelContext;
+  Pointer<Int8>? diffusionCancelFlag;
   bool draining = false;
   late final Future<void> Function(Object?) handleMessage;
 
@@ -150,7 +151,10 @@ void runLlamaWorkerForTesting(
       try {
         while (!shuttingDown && deferred.isNotEmpty) {
           final next = deferred.first;
-          if (parallelContext != null && !canJoinParallel(next)) break;
+          if (diffusionCancelFlag != null ||
+              (parallelContext != null && !canJoinParallel(next))) {
+            break;
+          }
           deferred.removeFirst();
           if (next is GenerateRequest && service.canScheduleGeneration(next)) {
             unawaited(handleMessage(next));
@@ -260,6 +264,8 @@ void runLlamaWorkerForTesting(
     if (message is DisposeRequest) {
       shuttingDown = true;
       service.cancelParallelGenerations();
+      final diffusionFlag = diffusionCancelFlag;
+      if (diffusionFlag != null) diffusionFlag.value = 1;
       for (final request in deferred) {
         request.sendPort.send(
           _toErrorResponse(
@@ -597,6 +603,44 @@ void runLlamaWorkerForTesting(
                 parallelContext = null;
                 drainDeferred();
               }
+            }
+
+          case DiffusionSupportRequest():
+            message.sendPort.send(
+              service.supportsDiffusionGeneration(message.contextHandle),
+            );
+
+          case DiffusionGenerateRequest():
+            if (activeGenerations.isNotEmpty) {
+              throw LlamaStateException(
+                'Cannot start diffusion generation while generation is active.',
+              );
+            }
+            diffusionCancelFlag = Pointer<Int8>.fromAddress(
+              message.cancelFlagAddress,
+            );
+            final generation = () async {
+              try {
+                await for (final update in service.generateDiffusion(
+                  message.contextHandle,
+                  message.prompt,
+                  message.params,
+                  message.cancelFlagAddress,
+                )) {
+                  message.sendPort.send(update);
+                }
+                message.sendPort.send(DoneResponse());
+              } catch (error) {
+                message.sendPort.send(_toErrorResponse(error));
+              }
+            }();
+            activeGenerations.add(generation);
+            try {
+              await generation;
+            } finally {
+              activeGenerations.remove(generation);
+              diffusionCancelFlag = null;
+              drainDeferred();
             }
 
           case TextToSpeechModelSupportRequest():
@@ -1171,6 +1215,7 @@ void runLlamaWorkerForTesting(
         message is! AsrStreamCancelRequest &&
         !message.runsDuringGeneration &&
         (draining ||
+            diffusionCancelFlag != null ||
             deferred.isNotEmpty ||
             (activeGenerations.isNotEmpty &&
                 (message is StateSaveBytesRequest ||

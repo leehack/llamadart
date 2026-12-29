@@ -20,6 +20,7 @@ description: Stream tokens with generate, create and ChatSession; use structured
 | `engine.generate(prompt)` | No | No | You already rendered the final raw prompt, or you are benchmarking, testing prefix-cache/state flows, or doing other low-level runtime work. |
 | `engine.generateFromTokens(ids)` | No | No | You already have model vocabulary IDs or need to prefill an exact number of tokens. |
 | `engine.generateInfill(prefix: ..., suffix: ...)` | No | No | You need fill-in-the-middle code completion on a native llama.cpp FIM GGUF with literal tokenization and optional repository context. |
+| `engine.generateDiffusion(prompt)` | No | No | You need to denoise text with a native llama.cpp diffusion GGUF. |
 | `engine.create(messages)` | Yes | No | You have the complete `List<LlamaChatMessage>` for each request, such as an OpenAI-compatible server, a one-shot completion, or an app that owns its transcript. |
 | `ChatSession.create(parts)` | Yes | Yes | You are building a multi-turn chat UI/CLI and want the SDK to append user/assistant turns, apply the system prompt, and trim history as the context grows. |
 
@@ -94,6 +95,47 @@ can avoid work. Observer usage reports the total prompt and cached token counts.
 `getPerformanceContext().promptEvalTokens` counts the IDs actually evaluated,
 including a final ID recomputed after an exact state load. Keep warmups,
 repeats and result aggregation in your app.
+
+## Diffusion language models
+
+Use `generateDiffusion` for native llama.cpp diffusion GGUFs such as LLaDA,
+LLaDA-MoE and Dream. It needs llamadart-native `v1.2.0-6` or newer with
+diffusion ABI 1. Check `(await engine.capabilities).supportsDiffusionGeneration`
+after loading the model. Earlier native runtimes, Web and LiteRT-LM report an
+unsupported error naming the runtime requirement.
+
+```dart
+final chat = await engine.chatTemplate([
+  LlamaChatMessage.fromText(
+    role: LlamaChatRole.user,
+    text: 'What is the capital of France?',
+  ),
+]);
+
+await for (final update in engine.generateDiffusion(
+  chat.prompt,
+  params: const DiffusionGenerationParams(maxTokens: 64, steps: 32, seed: 42),
+)) {
+  if (update.isFinal) print(update.text);
+}
+```
+
+Each update is a replacement text snapshot. The model fills mask positions
+out of order, so use `update.text` to replace displayed text and
+`step`/`totalSteps` to show progress. Cancel the stream subscription or call
+`engine.cancelGeneration()` to stop. Metal can finish a native decode already
+in progress before cancellation takes effect. Await the cancelled stream
+before starting another diffusion generation.
+
+The whole canvas, including the prompt, must fit `ModelParams.contextSize`,
+`batchSize` and `microBatchSize`. LLaDA defaults to blocks of 32 positions.
+Block schedules round the canvas and step count up, and trim output to
+`maxTokens`. Dream defaults to the timestep schedule with epsilon 0.001.
+`DiffusionGenerationParams` controls the denoising schedule and sampling.
+Use a single generation slot and pass formatted text as the prompt.
+
+`generate` and `create` refuse diffusion models and direct callers to
+`generateDiffusion`.
 
 ## Fill-in-the-middle (infill)
 
@@ -1010,12 +1052,11 @@ It needs native llama.cpp with a decoder-only model; check
 `engine.supportsTokenPromptScoring`. WebGPU and LiteRT-LM throw
 `LlamaUnsupportedException`.
 
-Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream and RND1)
-throw `LlamaUnsupportedException` for text generation and next-token scoring.
-They support embeddings. `engine.capabilities` reports token prompts and
-infill as unavailable for these models. WebGPU gives the same refusals with
-bridge assets v0.1.117+. Follow
-[native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+Native llama.cpp diffusion language models support embeddings and
+[diffusion generation](#diffusion-language-models). Next-token scoring throws
+`LlamaUnsupportedException`. Exact token prompts and infill are unavailable.
+WebGPU bridge assets v0.1.117+ refuse autoregressive generation, next-token
+scoring, exact token prompts and infill on these models.
 
 To read the probability of each token a generation produces instead, set
 `GenerationParams.topLogprobs` on native llama.cpp or WebGPU with bridge
