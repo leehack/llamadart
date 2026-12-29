@@ -1084,6 +1084,37 @@ void main() {
       expect(emitted, isNot(contains('libllamadart-openvino.so')));
     });
 
+    test('reuses identical OpenVINO redistribution notices', () async {
+      await build(release());
+      final name = openVinoNotices.first;
+      final noticeDir = Directory(
+        path.join(
+          packageRoot.path,
+          '.dart_tool',
+          'llamadart',
+          'licenses',
+          'openvino',
+        ),
+      );
+      final notice = File(
+        path.join(noticeDir.path, name.substring('licenses/'.length)),
+      );
+      final earlier = DateTime.utc(2000);
+      notice.setLastModifiedSync(earlier);
+
+      final offline = RuntimeBundleHttpFixture.offline();
+      await build(offline);
+      expect(notice.lastModifiedSync().toUtc(), earlier);
+
+      final stale = File(path.join(noticeDir.path, 'stale.txt'));
+      stale.writeAsStringSync('obsolete bytes');
+      notice.writeAsStringSync('wrong bytes');
+      await build(offline);
+      expect(notice.readAsStringSync(), name);
+      expect(stale.existsSync(), isFalse);
+      expect(offline.requests, isEmpty);
+    });
+
     test('adds the sidecar beside explicitly selected Vulkan', () async {
       final emitted = await build(
         release(),
