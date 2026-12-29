@@ -92,6 +92,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'llamadart_model_store, its guide, or core download manager changes. Foreground only: no device backgrounding or sleep evidence.',
   ),
   TestMatrixRow(
+    id: 'android-model-store-transfers',
+    tier: 'platform',
+    mode: 'opt-in; owned Android 14+ emulator or device; model-free',
+    covers:
+        'model store user-initiated transfer jobs: completion, resume, redirects, cleartext refusal, cancellation, credentials off disk and the Kotlin unit tests',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-model-store-transfers --device <adb-serial>',
+    useWhen:
+        'llamadart_model_store Android code or its background executor contract changes. Process death and user or system stops are manual; see the model store package guide.',
+  ),
+  TestMatrixRow(
     id: 'ci-selection',
     tier: 'targeted',
     mode: 'CI + local; no models',
@@ -1159,6 +1170,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'LLAMADART_CHROMA_T5XXL=<t5xxl.gguf> LLAMADART_CHROMA_VAE=<ae.safetensors> LLAMADART_CHROMA_DEVICE=gpu dart run tool/testing/run_local_e2e.dart --scenario image-chroma --model-path <Chroma1-HD-Q4_K_M.gguf>',
     useWhen:
         'Chroma text conditioning, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_chroma.md.',
+  ),
+  TestMatrixRow(
+    id: 'image-pixart',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'PixArt-Sigma XL 2 1024-MS text-to-image on macOS arm64 Metal: automatic roles, exact dimensions, byte-identical repeat, cancellation and reload, unsupported requests and split-weight diagnostics',
+    command:
+        'LLAMADART_PIXART_T5XXL=<t5xxl.gguf> LLAMADART_PIXART_VAE=<vae.safetensors> LLAMADART_PIXART_DEVICE=gpu dart run tool/testing/run_local_e2e.dart --scenario image-pixart --model-path <transformer.safetensors>',
+    useWhen:
+        'PixArt text conditioning, size alignment, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_pixart.md.',
   ),
   TestMatrixRow(
     id: 'image-nucleus',

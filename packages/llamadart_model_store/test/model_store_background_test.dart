@@ -85,6 +85,9 @@ void main() {
     BackgroundTransferStatus(id: id, state: BackgroundTransferState.running),
   );
 
+  Future<void> pause() =>
+      Future<void>.delayed(const Duration(milliseconds: 200));
+
   Matcher throwsState() => throwsA(isA<LlamaStateException>());
   Matcher throwsModel([String? text]) => throwsA(
     isA<LlamaModelException>().having(
@@ -133,7 +136,7 @@ void main() {
     expect(executor.discarded, [id]);
   });
 
-  test('attaches to a running transfer without starting another', () async {
+  test('attaches to a running transfer, making sure it is scheduled', () async {
     executor.transfers[id] = BackgroundTransferStatus(
       id: id,
       state: BackgroundTransferState.running,
@@ -149,7 +152,8 @@ void main() {
     await soon(attached.future);
     executor.complete(id, bytes);
     await soon(call);
-    expect(executor.started, isEmpty);
+    expect(executor.started.single.id, id);
+    expect(executor.cancelled, isEmpty);
   });
 
   for (final state in <BackgroundTransferState>[
@@ -555,14 +559,12 @@ void main() {
     final store = await open();
     final alone = store.ensure(model);
     await soon(executor.startedCount(1));
-    final both = expectLater(store.ensure(pair), completes);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final both = expectLater(store.ensure(pair), throwsState());
+    await soon(executor.startedCount(2));
     await soon(store.release(ModelStore.entryIdFor(pair)));
-    expect(executor.cancelled, isNot(contains(id)));
+    expect(executor.cancelled, [pair.projector!.cacheKey]);
     executor.complete(id, bytes);
     await soon(alone);
-    await soon(executor.startedCount(2));
-    executor.complete(pair.projector!.cacheKey, bytes);
     await soon(both);
   });
 
@@ -575,6 +577,173 @@ void main() {
     executor.cancelError = StateError('channel');
     await expectLater(soon(store.release(entry.id)), throwsModel('StateError'));
     await expectNoReference(store);
+  });
+
+  group('a model with a projector', () {
+    final pair = LlamaModel(
+      model.source,
+      projector: ModelSource.parse('https://models.test/mmproj.gguf'),
+    );
+    final projectorId = pair.projector!.cacheKey;
+
+    test('schedules both transfers before either completes', () async {
+      final call = (await open()).ensure(pair);
+      await soon(executor.startedCount(2));
+      expect(executor.started.map((r) => r.id), [id, projectorId]);
+      executor.complete(projectorId, wrongBytes);
+      executor.complete(id, bytes);
+      final entry = await soon(call);
+      expect(await File(entry.model.filePath).readAsBytes(), bytes);
+      expect(await File(entry.projector!.filePath).readAsBytes(), wrongBytes);
+      expect(executor.started, hasLength(2));
+    });
+
+    test("reports the model's progress, then the projector's", () async {
+      final progress = <int>[];
+      final call = (await open()).ensure(
+        pair,
+        onProgress: (p) => progress.add(p.receivedBytes),
+      );
+      await soon(executor.startedCount(2));
+      for (final (transfer, received) in [(projectorId, 2), (id, 1)]) {
+        executor.report(
+          BackgroundTransferStatus(
+            id: transfer,
+            state: BackgroundTransferState.running,
+            receivedBytes: received,
+          ),
+        );
+      }
+      executor.complete(id, bytes);
+      await pause();
+      executor.complete(projectorId, wrongBytes);
+      await soon(call);
+      expect(progress, [1, bytes.length, 2, wrongBytes.length]);
+    });
+
+    test('cancels the projector transfer when the model fails', () async {
+      final store = await open();
+      final call = expectLater(store.ensure(pair), throwsModel('HTTP 404'));
+      await soon(executor.startedCount(2));
+      executor.report(
+        BackgroundTransferStatus(
+          id: id,
+          state: BackgroundTransferState.failed,
+          httpStatusCode: 404,
+        ),
+      );
+      await soon(call);
+      expect(executor.cancelled, [projectorId]);
+      expect(executor.transfers, isEmpty);
+      await expectNoReference(store);
+    });
+
+    test('keeps both adopted transfers when neither can start', () async {
+      final store = await open();
+      for (final transfer in [id, projectorId]) {
+        executor.transfers[transfer] = BackgroundTransferStatus(
+          id: transfer,
+          state: BackgroundTransferState.running,
+        );
+      }
+      executor.startError = LlamaStateException('The app is not visible.');
+      // The model's refusal arrives first.
+      final gate = Completer<void>();
+      executor.startGates[projectorId] = gate.future;
+      final call = expectLater(store.ensure(pair), throwsState());
+      await soon(executor.startedCount(2));
+      await pause();
+      gate.complete();
+      await soon(call);
+      expect(executor.cancelled, isEmpty);
+      expect(executor.discarded, isEmpty);
+      expect(executor.transfers.keys, unorderedEquals([id, projectorId]));
+    });
+
+    test('keeps an adopted projector when the model cannot start', () async {
+      final store = await open();
+      executor.transfers[projectorId] = BackgroundTransferStatus(
+        id: projectorId,
+        state: BackgroundTransferState.running,
+      );
+      executor.startErrors[id] = LlamaStateException('The app is not visible.');
+      await soon(expectLater(store.ensure(pair), throwsState()));
+      expect(executor.cancelled, isEmpty);
+      expect(executor.discarded, isNot(contains(projectorId)));
+      expect(executor.transfers.keys, [projectorId]);
+    });
+
+    test('cancels both when cancelled while waiting for an answer', () async {
+      final store = await open();
+      for (final transfer in [id, projectorId]) {
+        executor.transfers[transfer] = BackgroundTransferStatus(
+          id: transfer,
+          state: BackgroundTransferState.running,
+        );
+      }
+      executor.startError = LlamaStateException('The app is not visible.');
+      final gate = Completer<void>();
+      executor.startGates[projectorId] = gate.future;
+      final token = ModelDownloadCancelToken();
+      final call = expectLater(
+        store.ensure(pair, options: ModelLoadOptions(cancelToken: token)),
+        throwsState(),
+      );
+      await soon(executor.startedCount(2));
+      await pause();
+      token.cancel();
+      gate.complete();
+      await soon(call);
+      expect(executor.cancelled, unorderedEquals([id, projectorId]));
+      expect(executor.transfers, isEmpty);
+    });
+
+    test('keeps a finished projector when the model cannot move', () async {
+      final store = await open();
+      Directory(
+        p.join(
+          store.directory,
+          'files',
+          model.source.cacheDirectoryName,
+          'model.gguf',
+          'occupied',
+        ),
+      ).createSync(recursive: true);
+      final call = expectLater(store.ensure(pair), throwsModel('Cannot move'));
+      await soon(executor.startedCount(2));
+      executor.complete(projectorId, wrongBytes);
+      executor.complete(id, bytes);
+      await soon(call);
+      expect(executor.transfers.keys, containsAll([id, projectorId]));
+      expect(executor.cancelled, isEmpty);
+    });
+
+    test('cancels both transfers with the cancel token', () async {
+      final store = await open();
+      final token = ModelDownloadCancelToken();
+      final call = expectLater(
+        store.ensure(pair, options: ModelLoadOptions(cancelToken: token)),
+        throwsState(),
+      );
+      await soon(executor.startedCount(2));
+      token.cancel();
+      await soon(call);
+      expect(executor.cancelled, unorderedEquals([id, projectorId]));
+      expect(executor.transfers, isEmpty);
+      await expectNoReference(store);
+    });
+
+    test('checks credentials for both files before starting one', () async {
+      final gated = LlamaModel(
+        model.source,
+        projector: ModelSource.parse('https://models.test/m.gguf?sig=hunter2'),
+      );
+      await expectLater(
+        soon((await open()).ensure(gated)),
+        throwsA(isA<LlamaUnsupportedException>()),
+      );
+      expect(executor.started, isEmpty);
+    });
   });
 
   group('credentials', () {
@@ -734,9 +903,6 @@ void main() {
       expect(await File((await other.get(id))!.filePath).readAsBytes(), bytes);
     });
   });
-
-  Future<void> pause() =>
-      Future<void>.delayed(const Duration(milliseconds: 200));
 
   /// Holds the lock an import into [store] waits for, until the returned
   /// function is called.
@@ -940,15 +1106,22 @@ void main() {
       final store = await open();
       final (mine, mineJoined) = joining(store);
       await soon(executor.startedCount(1));
-      final (theirs, theirsJoined) = joining(await other());
+      final otherStore = await other();
+      final (theirs, theirsJoined) = joining(otherStore);
       reportRunning();
       await soon(Future.wait([mineJoined, theirsJoined]));
       await soon(store.release(ModelStore.entryIdFor(model)));
       expect(executor.cancelled, isEmpty);
+      // The first directory to import moves the file. The released one must be
+      // first: it does not transfer again.
+      final unlock = name == 'another directory'
+          ? await holdImport(otherStore)
+          : null;
       executor.complete(id, bytes);
-      await soon(mine);
-      // The first import moved the file, so a second directory transfers it.
-      if (name == 'another directory') {
+      final entry = await soon(mine);
+      expect(entry.references.map((r) => r.appId), contains('app.a'));
+      if (unlock != null) {
+        await unlock();
         await soon(executor.startedCount(2));
         executor.complete(id, bytes);
       }
@@ -992,6 +1165,175 @@ void main() {
     await soon(kept);
     expect(executor.cancelled, isEmpty);
   });
+
+  test('two throwing onProgress calls leave no transfer behind', () async {
+    final store = await open();
+    final calls = [
+      for (var i = 0; i < 2; i++)
+        expectLater(
+          store.ensure(model, onProgress: (_) => throw const FormatException()),
+          throwsFormatException,
+        ),
+    ];
+    await soon(executor.startedCount(1));
+    await pause();
+    reportRunning();
+    await soon(Future.wait(calls));
+    expect(executor.cancelled, [id]);
+    expect(executor.transfers, isEmpty);
+  });
+
+  test('a later cleanup waits for the one still running', () async {
+    final store = await open();
+    final first = store.ensure(model);
+    await soon(executor.startedCount(1));
+    executor.complete(id, bytes);
+    final entry = await soon(first);
+    final gate = Completer<void>();
+    executor.cancelGate = gate.future;
+    final released = store.release(entry.id);
+    await pause();
+    executor.cancelGate = null;
+    final removed = store.remove(id);
+    await pause();
+    final next = store.ensure(model);
+    await pause();
+    expect(executor.started, hasLength(1));
+    gate.complete();
+    await soon(released);
+    await soon(removed);
+    await soon(executor.startedCount(2));
+    executor.complete(id, bytes);
+    await soon(next);
+  });
+
+  test('says why a transfer failed when the executor knows', () async {
+    final call = expectLater(
+      (await open()).ensure(model),
+      throwsModel('failed: the server gave up.'),
+    );
+    await soon(executor.startedCount(1));
+    executor.report(
+      BackgroundTransferStatus(
+        id: id,
+        state: BackgroundTransferState.failed,
+        failureReason: 'the server gave up',
+      ),
+    );
+    await soon(call);
+  });
+
+  test(
+    'a release during a refresh that then fails leaves no reference',
+    () async {
+      final store = await open();
+      executor.stage(id, bytes);
+      final entry = await soon(store.ensure(model));
+      final call = expectLater(
+        store.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+        ),
+        throwsState(),
+      );
+      await soon(executor.startedCount(1));
+      await soon(store.release(entry.id));
+      await soon(call);
+      await expectNoReference(store);
+    },
+  );
+
+  test('an older job does not discard the transfer of a newer one', () async {
+    final store = await open();
+    final mine = store.ensure(model);
+    await soon(executor.startedCount(1));
+    final unlock = await holdImport(store);
+    executor.complete(id, bytes);
+    executor.transfers.remove(id);
+    final other = (await open(
+      directory: p.join(staging.path, 'other-store'),
+    )).ensure(model);
+    await soon(executor.startedCount(2));
+    executor.discarded.clear();
+    await unlock();
+    await soon(mine);
+    expect(executor.discarded, isEmpty);
+    executor.complete(id, bytes);
+    await soon(other);
+  });
+
+  test('fails when a leftover transfer cannot be discarded', () async {
+    executor.transfers[id] = BackgroundTransferStatus(
+      id: id,
+      state: BackgroundTransferState.failed,
+    );
+    executor.discardError = StateError('channel');
+    await expectLater(
+      soon((await open()).ensure(model)),
+      throwsModel('StateError'),
+    );
+    expect(executor.started, isEmpty);
+  });
+
+  test('a rejected digest does not reject another caller', () async {
+    final store = await open();
+    final (wrong, wrongJoined) = joining(
+      store,
+      options: ModelLoadOptions(sha256: '${sha256.convert(wrongBytes)}'),
+    );
+    final rejected = expectLater(wrong, throwsModel('Checksum'));
+    final (right, rightJoined) = joining(
+      store,
+      options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+    );
+    await soon(executor.startedCount(1));
+    reportRunning();
+    await soon(Future.wait([wrongJoined, rightJoined]));
+    executor.complete(id, bytes);
+    await soon(rejected);
+    await soon(executor.startedCount(2));
+    executor.complete(id, bytes);
+    await soon(right);
+  });
+
+  for (final releasedFirstFile in <bool>[false, true]) {
+    test('a foreground ensure released while downloading '
+        '${releasedFirstFile ? 'fails when a file is gone' : 'keeps its '
+                  'reference'}', () async {
+      final server = await ModelServer.start({
+        '/model.gguf': bytes,
+        '/mmproj.gguf': wrongBytes,
+      });
+      addTearDown(server.close);
+      final gate = Completer<void>();
+      final held = releasedFirstFile ? '/mmproj.gguf' : '/model.gguf';
+      server.gates[held] = gate.future;
+      final store = await ModelStore.open(directory: root.path, appId: 'app.a');
+      final served = LlamaModel(
+        ModelSource.url(server.url('/model.gguf')),
+        projector: releasedFirstFile
+            ? ModelSource.url(server.url('/mmproj.gguf'))
+            : null,
+      );
+      final call = store.ensure(served);
+      final outcome = releasedFirstFile
+          ? expectLater(call, throwsState())
+          : expectLater(call, completes);
+      while (server.requests[held] == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      // Throws once the download has a partial file to keep.
+      await store
+          .release(ModelStore.entryIdFor(served))
+          .onError<ModelCacheEntryInUseException>((_, _) {});
+      gate.complete();
+      await soon(outcome);
+      final entries = await store.entries();
+      expect([
+        for (final entry in entries) ...entry.references.map((r) => r.appId),
+      ], releasedFirstFile ? isEmpty : ['app.a']);
+    });
+  }
 
   test('two calls with one wrong digest download once', () async {
     final store = await open();

@@ -147,6 +147,7 @@ Pick targeted rows based on the touched surface:
 | --- | --- |
 | Genkit adapter, its gateway docs, or independent publication | `genkit-contracts`, `genkit-native-cpu`, `genkit-release`; see [package maintenance](../website/docs/maintainers/genkit-package.md) |
 | Shared model store package or its guide | `model-store-contracts` |
+| Model store Android transfer jobs | `android-model-store-transfers` |
 | Native sync tooling under `tool/native/`, `lib/src/hook/native_release_pins.dart`, `sync_native_bindings.yml`, an Apple companion `Package.swift`, or a runtime pin constant | `native-sync-python-suites`, `native-release-digests` |
 | Native-assets hook, runtime pin, bundle layout | `native-hook-bundles`, `litert-lm-engine-smoke`, and relevant `platform` rows such as `android-arm64-device-smoke` |
 | Android llama.cpp Hexagon sidecar or HTP routing | [`android-llama-cpp-hexagon`](#android-llamacpp-hexagon) |
@@ -1141,6 +1142,14 @@ when running against an override. With older releases, use `quit-generating`
 directly as a diagnostic. The subprocess checks exercise native exit behavior
 outside a Flutter engine.
 
+`quit-linux-gpu-generating` can also fail through a Dart VM abort, which is
+outside the supported contract
+([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)):
+exit code 134 from a shell, or `-6` in the test's output, with
+`runtime/vm/handles_impl.h: 39: error: unreachable code` after
+`EXIT_PROBE_REACHED` and no ggml assert. A ggml assert or a crash inside the
+GPU driver is a teardown fault.
+
 On macOS, `EXIT_TEARDOWN_TTS_MODEL`, `EXIT_TEARDOWN_TTS_MMPROJ` and
 `EXIT_TEARDOWN_TTS_ADAPTER` (`qwen3-tts`, `lfm3-audio`, `soprano`,
 `chatterbox` or `pocket-tts`) add
@@ -2008,6 +2017,13 @@ FLUX.1 VAE on macOS arm64 Metal. It checks automatic roles, exact 520×512
 output, byte-identical output on repeat, after cancellation, and after
 reload, plus typed refusals. See [the pinned files and run command](image_chroma.md).
 
+### PixArt-Σ text-to-image
+
+`image-pixart` qualifies PixArt-Σ XL-2 1024-MS with a T5-XXL Q4_K_M encoder
+and the repository VAE on macOS arm64 Metal. It checks automatic roles, exact
+1040×1024 output, byte-identical output on repeat, after cancellation, and
+after reload, plus typed refusals. See [the pinned files and run command](image_pixart.md).
+
 ### Nucleus-Image text-to-image
 
 `image-nucleus` loads the Q5_1 transformer, Qwen3-VL text encoder and
@@ -2059,7 +2075,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3` and `v1.2.0-5`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5` and `v1.2.0-6`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

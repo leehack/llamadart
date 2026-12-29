@@ -109,7 +109,8 @@ Key format-specific behavior and exceptions:
   fixtures. Real-model qualification is pending because weights were unavailable.
 - **Diffusion language models:** Native llama.cpp can load LLaDA, LLaDA-MoE,
   Dream and RND1 for embeddings. Text generation and next-token scoring throw
-  `LlamaUnsupportedException`. Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
+  `LlamaUnsupportedException`, as on WebGPU with bridge assets v0.1.117+.
+  Follow [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 - **Clef decision-only models:** Clef and Clef-Omni reject autoregressive
   generation and next-token scoring with `LlamaUnsupportedException`.
   [Embedding inputs](../guides/embeddings) require at least two tokens.

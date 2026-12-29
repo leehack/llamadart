@@ -14,8 +14,11 @@ const String _llamaCppSource =
 /// Files that several exempt suites reach, with the tokens discovery finds.
 // Workflow and workspace path literals make discovery follow Studio sources.
 // These root suites inspect CI, manifests or temp trees; they do not run the
-// Studio skill/project discovery paths against repository Markdown.
+// Studio skill/project discovery paths against repository Markdown. They reach
+// the chat app the same way; it lists only DLL names beside its executable.
 const Map<String, String> _studioSourceFiles = {
+  'example/chat_app/lib/services/cuda_runtime_platform_io.dart':
+      'listSync @5afded78',
   'packages/llamadart_studio/lib/src/widgets/code_syntax_highlighter.dart':
       'git diff | git grep | git show @701616e8',
   'packages/llamadart_studio/lib/src/widgets/command_palette_modal.dart':
@@ -50,10 +53,6 @@ const Map<String, String> _studioSourceFiles = {
       '.md | AGENTS @bf9e45c6',
   'packages/llamadart_studio_core/lib/src/services/skills/skill_discovery_io.dart':
       '.md | SKILL | skills/ @180688e9',
-};
-
-const Map<String, String> _longPathListing = {
-  'lib/src/platform/io/windows_long_path.dart': 'list @83330211',
 };
 
 const _stagingToolEvidence = '.md | CHANGELOG | README @ca679b36';
@@ -122,9 +121,9 @@ const Map<String, String> _ciToolFiles = {
       'git checkout | git clone @76383f94',
   'tool/testing/release_metadata_readiness.dart':
       '.md | CHANGELOG | README | website/ @abdd1367',
-  'tool/testing/run_local_e2e.dart': '.md @664f6dab',
+  'tool/testing/run_local_e2e.dart': '.md @cb6e2ba0',
   'tool/testing/test_matrix.dart':
-      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @cdd727a7',
+      '.md | CHANGELOG | CONTRIBUTING | README | doc/ @224c2903',
   'test/support/openvino_sidecar_fixture.dart': '.md @e34a1b14',
   'tool/testing/validation/bundle.dart':
       'git archive | glob | listSync @80c627a2',
@@ -195,6 +194,15 @@ const Map<String, Exemption> helperExemptions = {
         'library files; it reads no Markdown.',
     evidence: {
       'lib/src/backends/llama_cpp/library_loading.dart': 'listSync @8aebe344',
+    },
+    gate: null,
+  ),
+  'lib/src/platform/io/windows_long_path.dart': (
+    reason:
+        'Lists the CUDA runtime cache directories the store gives it; it reads '
+        'no Markdown.',
+    evidence: {
+      'lib/src/platform/io/windows_long_path.dart': 'list | listSync @80e7b70b',
     },
     gate: null,
   ),
@@ -370,6 +378,11 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
+  'test/unit/hook/build_hook_concurrent_cache_test.dart': (
+    reason: _pinTables,
+    evidence: {..._pinTableFiles},
+    gate: null,
+  ),
   'test/unit/hook/openvino_sidecar_manifest_test.dart': (
     reason:
         'Reads only synthetic OpenVINO notices under a temporary directory.',
@@ -420,11 +433,6 @@ const Map<String, Exemption> suiteExemptions = {
     evidence: {..._pinTableFiles},
     gate: null,
   ),
-  'test/unit/platform/io/llama_cpp_cuda_runtime_store_test.dart': (
-    reason: 'Lists CUDA runtime directories under a temporary cache root.',
-    evidence: _longPathListing,
-    gate: null,
-  ),
   'test/unit/platform/io/local_diffusers_io_test.dart': (
     reason: 'Writes an ignored README sibling in a temporary model directory.',
     evidence: {
@@ -439,11 +447,6 @@ const Map<String, Exemption> suiteExemptions = {
       'test/unit/platform/io/native_diagnostics_test.dart':
           'listSync @51ca9ca1',
     },
-    gate: null,
-  ),
-  'test/unit/platform/io/windows_long_path_test.dart': (
-    reason: 'Lists a temporary directory it fills.',
-    evidence: _longPathListing,
     gate: null,
   ),
   'test/unit/public_entrypoints_test.dart': (

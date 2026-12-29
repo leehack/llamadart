@@ -200,6 +200,18 @@ void main() {
     }
   });
 
+  test('the CUDA runtime directory is only accepted by native llama.cpp', () {
+    const params = ModelParams(cudaRuntimeDir: r'C:\cuda');
+    expect(unsupported(params, LlamaRuntime.llamaCpp, web: false), isEmpty);
+    for (final (runtime, web) in [
+      (LlamaRuntime.llamaCpp, true),
+      (LlamaRuntime.liteRtLm, false),
+      (LlamaRuntime.liteRtLm, true),
+    ]) {
+      expect(unsupported(params, runtime, web: web), ['cudaRuntimeDir']);
+    }
+  });
+
   test('the OpenVINO cache is only accepted by native llama.cpp', () {
     const params = ModelParams(
       device: ComputeDevice.npu,

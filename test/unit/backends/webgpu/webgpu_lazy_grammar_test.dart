@@ -212,4 +212,33 @@ void main() {
       throwsA(isA<LlamaUnsupportedException>()),
     );
   });
+
+  for (final (path, name) in <(String, String)>[
+    ('direct', 'RangeError'),
+    ('worker', 'Error'),
+  ]) {
+    test('types an oversized trigger and keeps the model ($path)', () async {
+      await load();
+      fake.completionRejection =
+          _jsError(
+              'CompletionOptions.grammarTriggers[0].value exceeds the limit '
+              'of 4096 UTF-8 bytes.',
+            )
+            ..['name'] = name.toJS
+            ..['code'] = 'CORE_INPUT_TOO_LARGE'.toJS;
+      await expectLater(
+        generate(lazy),
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (error) => error.message,
+            'message',
+            contains('grammarTriggers[0].value exceeds the limit of 4096'),
+          ),
+        ),
+      );
+      fake.completionRejection = null;
+      await generate(lazy);
+      expect(engine.isReady, isTrue);
+    });
+  }
 }

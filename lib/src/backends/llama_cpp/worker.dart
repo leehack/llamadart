@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/runtime/llama_cpp_cuda_runtime.dart';
 import '../../core/engine/llama_cpp_openvino_report.dart';
 import '../../core/exceptions.dart';
 import '../../core/llama_logger.dart';
@@ -55,6 +56,13 @@ ErrorResponse _toErrorResponse(Object error) {
       error.message,
       kind: WorkerErrorKind.speculativeDecodingUnsupported,
       speculativeDecodingStrategies: error.strategies,
+    );
+  }
+  if (error is LlamaCppCudaRuntimeException) {
+    return ErrorResponse(
+      messageFor(error),
+      kind: WorkerErrorKind.cudaRuntime,
+      cudaRuntimeFailure: error.reason,
     );
   }
   if (error is LlamaOpenVinoUnsupportedException) {

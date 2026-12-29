@@ -1,6 +1,7 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import '../../core/runtime/llama_cpp_cuda_runtime.dart';
 import '../../core/engine/llama_cpp_openvino_report.dart';
 import '../../core/engine/load_report.dart';
 import '../../core/exceptions.dart';
@@ -1430,6 +1431,9 @@ enum WorkerErrorKind {
   /// A requested operation is unavailable in the active native runtime.
   unsupported,
 
+  /// A `LlamaCppCudaRuntimeException`, with its reason.
+  cudaRuntime,
+
   /// A speculative-decoding session could not initialize.
   speculativeDecodingUnsupported,
 
@@ -1484,7 +1488,11 @@ class ErrorResponse {
     this.speculativeDecodingStrategies = const [],
     this.details,
     this.openVinoReport,
+    this.cudaRuntimeFailure,
   });
+
+  /// Why a [WorkerErrorKind.cudaRuntime] load failed; null for other errors.
+  final LlamaCppCudaRuntimeFailure? cudaRuntimeFailure;
 
   /// Typed diagnostics for an explicit OpenVINO NPU refusal.
   final LlamaCppOpenVinoReport? openVinoReport;

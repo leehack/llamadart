@@ -16,6 +16,7 @@ import 'package:llamadart/src/backends/llama_cpp/load_device_selection.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
 import 'package:test/test.dart';
 
+import '../../../support/host_module_loader.dart';
 import '../../../support/recording_allocator.dart';
 import '../../../support/recording_exit_teardown.dart';
 import '../../../support/synthetic_decision_head.dart';
@@ -95,6 +96,7 @@ void main() {
     service = LlamaCppService(
       isAndroid: isAndroid,
       isWindows: registryUnavailable ? true : null,
+      windowsModules: Platform.isWindows ? null : HostModuleLoader(),
       isMacosX64: false,
       // Only the registry lookup simulates Windows; native assets use the host.
       buildIdentity: registryUnavailable
@@ -121,6 +123,8 @@ void main() {
         'windows-code-assets',
       );
       _setPrivate(service, '_ggmlBackendRegCountFallback', () => 1);
+      // The real registry can be empty, where ggml aborts on any index.
+      _setPrivate(service, '_ggmlBackendRegGetFallback', (int _) => nullptr);
       _setPrivate(service, '_ggmlBackendDevCountFallback', () => 0);
       _invokePrivate<int>(service, '_ggmlRegistryFallbackOr', [
         0,

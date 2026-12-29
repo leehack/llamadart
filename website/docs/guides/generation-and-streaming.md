@@ -1013,7 +1013,8 @@ It needs native llama.cpp with a decoder-only model; check
 Native llama.cpp diffusion language models (LLaDA, LLaDA-MoE, Dream and RND1)
 throw `LlamaUnsupportedException` for text generation and next-token scoring.
 They support embeddings. `engine.capabilities` reports token prompts and
-infill as unavailable for these models. Follow
+infill as unavailable for these models. WebGPU gives the same refusals with
+bridge assets v0.1.117+. Follow
 [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 
 To read the probability of each token a generation produces instead, set

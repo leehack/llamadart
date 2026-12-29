@@ -49,6 +49,7 @@ import '../../platform/io/ios_simulator.dart';
 import '../../platform/io/native_diagnostics_loader_errors.dart';
 import '../../platform/io/native_load_failure_advice.dart';
 import 'build_identity.dart';
+import 'cuda_runtime_loader.dart';
 import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'control_vector_api.dart';
@@ -61,6 +62,7 @@ import 'gpu_memory_fit.dart';
 import 'native_gpu_memory_fit.dart';
 import 'lazy_grammar_triggers.dart';
 import 'load_device_selection.dart';
+import 'loaded_module_registration.dart';
 import 'reranking_classifier.dart';
 import 'load_param_helpers.dart';
 import 'runtime_admission.dart';
@@ -400,7 +402,15 @@ class LlamaCppService {
     Pointer<NativeType> Function(String name)? videoSymbolLookup,
     LlamaCppHexagonResolver? hexagonResolver,
     LlamaCppOpenVinoResolver? openVinoResolver,
-  }) : _backendInit = backendInit ?? (() => llama_backend_init()),
+    CudaRuntimeLoader? cudaRuntimeLoader,
+    bool Function(Pointer<ggml_backend_reg> reg)? cudaModuleRegistrar,
+    WindowsModuleLoader? windowsModules,
+    bool Function(Pointer<ggml_backend_reg> reg)? backendModuleRegistrar,
+  }) : _cudaRuntimeLoader = cudaRuntimeLoader,
+       _cudaModuleRegistrar = cudaModuleRegistrar,
+       _windowsModules = windowsModules ?? NativeCudaWindowsHost(),
+       _backendModuleRegistrar = backendModuleRegistrar,
+       _backendInit = backendInit ?? (() => llama_backend_init()),
        _abi = abi ?? Abi.current(),
        _isWindows = isWindows ?? Platform.isWindows,
        _isAndroid = isAndroid ?? Platform.isAndroid,
@@ -602,6 +612,12 @@ class LlamaCppService {
       () => VulkanDeviceInfoApi.probeRuntime(isWindows: _isWindows))();
   int _nextHandle = 1;
   String? _backendModuleDirectory;
+  final CudaRuntimeLoader? _cudaRuntimeLoader;
+  final bool Function(Pointer<ggml_backend_reg> reg)? _cudaModuleRegistrar;
+  final WindowsModuleLoader _windowsModules;
+  final bool Function(Pointer<ggml_backend_reg> reg)? _backendModuleRegistrar;
+  bool _usesDownloadedCuda = false;
+  bool _warnedBundledCuda = false;
   final Set<String> _loadedBackendModules = <String>{};
   final Set<String> _failedBackendModules = <String>{};
   final Map<String, DynamicLibrary> _loadedBackendLibraries =
@@ -1581,7 +1597,8 @@ class LlamaCppService {
   ///
   /// Resolution order:
   /// 1. Explicit environment override (`LLAMADART_NATIVE_LIB_DIR` or
-  ///    `LLAMADART_BACKEND_MODULE_DIR`)
+  ///    `LLAMADART_BACKEND_MODULE_DIR`); a relative one without a drive letter
+  ///    is made absolute against [currentDirectoryPath]
   /// 2. Directory of resolved executable (if it looks like a native bundle)
   /// 3. Standard CLI `bin/../lib` directory (if it looks like a native bundle)
   /// 4. Current working directory (if it looks like a native bundle)
@@ -1601,8 +1618,15 @@ class LlamaCppService {
       if (override.isEmpty) {
         continue;
       }
-      if (_containsWindowsNativeModules(override)) {
-        return override;
+      // Module paths under a relative directory go to ggml_backend_load. One
+      // with a drive letter stays as given: only Windows knows the current
+      // directory of that drive.
+      final directory =
+          path.isAbsolute(override) || override.startsWith(RegExp('[A-Za-z]:'))
+          ? override
+          : path.normalize(path.join(currentDirectoryPath, override));
+      if (_containsWindowsNativeModules(directory)) {
+        return directory;
       }
     }
 
@@ -2110,6 +2134,10 @@ class LlamaCppService {
       }
       tensorSplit = null;
     } else {
+      // Before the bundled modules, so that llama.cpp lists CUDA before
+      // Vulkan and picks it for a GPU that both drive.
+      final cudaRuntimeDir = modelParams.cudaRuntimeDir;
+      if (cudaRuntimeDir != null) _loadCudaRuntime(cudaRuntimeDir);
       _prepareBackendsForModelLoad(effectiveBackend);
 
       preferredDevices = _createPreferredDeviceList(effectiveBackend);
@@ -3870,33 +3898,15 @@ class LlamaCppService {
         candidate,
         backend,
       );
-      final libraryPathPtr = candidate.toNativeUtf8();
       try {
-        ggml_backend_reg_t reg;
-        try {
-          reg = ggml_backend_load(libraryPathPtr.cast());
-        } on ArgumentError {
-          _resolveGgmlFallbackFunctions();
-          final fallback = _ggmlBackendLoadFallback;
-          if (fallback == null) {
-            // Optional dynamic-loader symbol can be missing from the primary
-            // FFI asset in split bundles. If ggml fallback is unavailable,
-            // stop retrying.
-            _recordMissingGgmlSymbol('`ggml_backend_load`');
-            _backendLoadSymbolUnavailable = true;
-            return false;
-          }
-          reg = fallback(libraryPathPtr.cast());
-        }
-        if (reg == nullptr) {
+        final loaded = _isWindows && path.isAbsolute(candidate)
+            ? _loadWindowsBackendModule(candidate, backend)
+            : _loadBackendModuleByNarrowPath(candidate);
+        if (loaded == null) return false;
+        if (!loaded) {
           failures.add(candidate, '`ggml_backend_load` returned null');
           continue;
         }
-
-        // Best-effort compatibility call for runtimes where explicit register is
-        // required after dynamic load. We still consider the module load
-        // successful even if this symbol is unavailable.
-        _registerBackendRegBestEffort(reg);
         _loadedBackendModules.add(backend);
         _failedBackendModules.remove(backend);
         return true;
@@ -3908,7 +3918,6 @@ class LlamaCppService {
             backend,
           );
         }
-        malloc.free(libraryPathPtr);
       }
     }
 
@@ -3927,6 +3936,138 @@ class LlamaCppService {
       '${failures.describe()}.$missingLoader',
     );
     return false;
+  }
+
+  /// Whether `ggml_backend_load` loaded [modulePath], or null when the runtime
+  /// has no such symbol.
+  bool? _loadBackendModuleByNarrowPath(String modulePath) {
+    final libraryPathPtr = modulePath.toNativeUtf8();
+    try {
+      final reg = _ggmlLoadBackendLibrary(libraryPathPtr.cast());
+      if (reg == null) return null;
+      if (reg == nullptr) return false;
+      // Best-effort compatibility call for runtimes where explicit register is
+      // required after dynamic load. We still consider the module load
+      // successful even if this symbol is unavailable.
+      _registerBackendRegBestEffort(reg);
+      return true;
+    } finally {
+      malloc.free(libraryPathPtr);
+    }
+  }
+
+  /// `ggml_backend_load` for a path on Windows, where ggml would decode it with
+  /// the ANSI code page: a non-ASCII directory does not load, and bytes that
+  /// code page rejects end the process. Returns whether llama.cpp took the
+  /// backend.
+  bool _loadWindowsBackendModule(String modulePath, String backend) {
+    final module = _windowsModules.loadModule(modulePath);
+    var refusal = module == nullptr ? 'Windows could not load it' : null;
+    if (refusal == null) {
+      final register = _backendModuleRegistrar ?? _registerBackendRegBestEffort;
+      var known = false;
+      var keep = false;
+      try {
+        refusal = registerLoadedBackendModule(
+          modulePath,
+          moduleExport: (_, symbol) =>
+              _windowsModules.moduleSymbol(module, symbol),
+          register: (reg) {
+            known = _isBackendRegistered(reg);
+            return register(reg);
+          },
+        );
+        keep = refusal == null && !known;
+      } finally {
+        // Like ggml, hold one reference for each backend it has registered.
+        if (!keep) _windowsModules.freeModule(module);
+      }
+    }
+    if (refusal == null) return true;
+    LlamaLogger.instance.info(
+      'Windows backend module `$backend` not registered: $refusal.',
+    );
+    return false;
+  }
+
+  /// False also when the registry cannot be read, so that no module is
+  /// released on a guess.
+  bool _isBackendRegistered(ggml_backend_reg_t reg) {
+    final count = _ggmlBackendRegCount();
+    for (var i = 0; i < count; i++) {
+      if (_ggmlBackendRegGet(i) == reg) return true;
+    }
+    return false;
+  }
+
+  /// The registry `ggml_backend_load` returned, or null when the runtime has
+  /// no such symbol.
+  ggml_backend_reg_t? _ggmlLoadBackendLibrary(Pointer<Char> libraryPath) {
+    try {
+      return ggml_backend_load(libraryPath);
+    } on ArgumentError {
+      _resolveGgmlFallbackFunctions();
+      final fallback = _ggmlBackendLoadFallback;
+      if (fallback == null) {
+        // Optional dynamic-loader symbol can be missing from the primary
+        // FFI asset in split bundles. If ggml fallback is unavailable,
+        // stop retrying.
+        _recordMissingGgmlSymbol('`ggml_backend_load`');
+        _backendLoadSymbolUnavailable = true;
+        return null;
+      }
+      return fallback(libraryPath);
+    }
+  }
+
+  /// Registers the CUDA runtime in [directory] unless the app bundles CUDA.
+  void _loadCudaRuntime(String directory) {
+    final loader = _cudaRuntimeLoader ?? CudaRuntimeLoader();
+    loader.requireHost();
+    if (_backendModuleDirectory != null && _hasBackendModuleFile('cuda')) {
+      if (!_warnedBundledCuda) {
+        _warnedBundledCuda = true;
+        _warnCudaRuntime(
+          'Using the bundled CUDA backend; ModelParams.cudaRuntimeDir is '
+          'ignored.',
+        );
+      }
+      return;
+    }
+    loader.load(
+      directory,
+      coreBuildIdentity: _buildIdentity,
+      register: _cudaModuleRegistrar ?? _registerCudaModule,
+      onDiagnostic: _warnCudaRuntime,
+    );
+    _usesDownloadedCuda = true;
+    _loadedBackendModules.add('cuda');
+    _failedBackendModules.remove('cuda');
+  }
+
+  void _warnCudaRuntime(String message) {
+    _recordStartupDiagnostic(message);
+    LlamaLogger.instance.warning(message);
+  }
+
+  bool _registerCudaModule(Pointer<ggml_backend_reg> reg) {
+    final before = _ggmlBackendRegCount();
+    if (!_registerBackendRegBestEffort(reg)) return false;
+    // ggml ignores a backend another engine of the process already registered.
+    if (_ggmlBackendRegCount() > before) {
+      LlamaLogger.instance.info('Registered the downloaded CUDA backend.');
+    }
+    return true;
+  }
+
+  /// Runs the `cudaRuntimeDir` step of a model load with [moduleDirectory] as
+  /// the app's backend module directory, for VM tests.
+  void debugLoadCudaRuntimeForTesting(
+    String directory, {
+    required String moduleDirectory,
+  }) {
+    _backendModuleDirectory = moduleDirectory;
+    _loadCudaRuntime(directory);
   }
 
   Pointer<Void> _preloadWindowsBackendModule(

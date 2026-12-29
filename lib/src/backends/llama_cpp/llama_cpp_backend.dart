@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import '../backend.dart';
 import '../model_params_loras.dart';
+import '../../core/runtime/llama_cpp_cuda_runtime.dart';
 import '../../core/engine/engine_capabilities.dart';
 import '../../core/engine/engine_observer.dart';
 import '../../core/engine/load_report.dart';
@@ -196,6 +197,11 @@ class NativeLlamaBackend
         return LlamaSpeculativeDecodingUnsupportedException(
           response.message,
           strategies: response.speculativeDecodingStrategies,
+        );
+      case WorkerErrorKind.cudaRuntime:
+        return LlamaCppCudaRuntimeException(
+          response.message,
+          reason: response.cudaRuntimeFailure!,
         );
       case WorkerErrorKind.openVinoUnsupported:
         return openVinoRefusal(response.openVinoReport!);

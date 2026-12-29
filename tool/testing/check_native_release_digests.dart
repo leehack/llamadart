@@ -4,6 +4,8 @@
 //
 // - `llamaCppBundleSha256` and `llamaCppBackendSidecarSpecs` against the
 //   `llamaCppTag` release's `SHA256SUMS`;
+// - `llamaCppNativeCommit` and the sidecar sizes against that release's
+//   `assets.json`;
 // - `stableDiffusionBundleSpecs` against the `stableDiffusionReleaseTag`
 //   release's `SHA256SUMS`;
 // - `liteRtLmBundleSpecs` against the GitHub asset digests of the
@@ -274,6 +276,53 @@ String? _digestProblem(
   return null;
 }
 
+/// Returns one problem when [nativeCommit] differs from, and per sidecar of
+/// [sidecars] whose size differs from, [manifestJson], the `assets.json` of
+/// release [tag].
+List<String> nativeReleaseManifestProblems({
+  required String tag,
+  required String nativeCommit,
+  required Iterable<LlamaCppBackendSidecarSpec> sidecars,
+  required String manifestJson,
+  String source = 'assets.json',
+}) {
+  final Object? published;
+  final Map<String, Object?> sizes;
+  try {
+    final manifest = jsonDecode(manifestJson);
+    if (manifest case {
+      'native_commit': final String commit,
+      'artifacts': final List<Object?> artifacts,
+    }) {
+      published = commit;
+      sizes = {};
+      for (final artifact in artifacts) {
+        if (artifact case {'file': final String file}) {
+          sizes[file] = artifact['size'];
+        } else {
+          throw const FormatException('an artifact has no file');
+        }
+      }
+    } else {
+      throw const FormatException('no native_commit and artifacts');
+    }
+  } on FormatException catch (error) {
+    return <String>['$source is not a release manifest: ${error.message}'];
+  }
+  return <String>[
+    if (published != nativeCommit)
+      '$source has native_commit $published, but llamaCppNativeCommit pins '
+          '$nativeCommit',
+    for (final spec in sidecars)
+      if ('llamadart-native-${spec.archive}-$tag.tar.gz' case final file)
+        if (!sizes.containsKey(file))
+          '$source lists no $file'
+        else if (sizes[file] != spec.size)
+          '${spec.archive} pins size ${spec.size}, but $source lists '
+              '${sizes[file]} for $file',
+  ];
+}
+
 /// Downloads the `SHA256SUMS` body at [url], rejecting a non-200 status or a
 /// body over [maxSha256SumsBytes].
 Future<String> fetchSha256Sums(
@@ -347,7 +396,7 @@ Future<List<int>> _fetchBytes(
   }
 }
 
-enum _SourceKind { sha256Sums, githubRelease }
+enum _SourceKind { sha256Sums, releaseManifest, githubRelease }
 
 final class _DigestCheck {
   const _DigestCheck({
@@ -370,12 +419,16 @@ final class _DigestCheck {
 
   String get sourceName => switch (kind) {
     _SourceKind.sha256Sums => 'SHA256SUMS',
+    _SourceKind.releaseManifest => 'assets.json',
     _SourceKind.githubRelease => 'release asset digests',
   };
 
   Uri get url => switch (kind) {
     _SourceKind.sha256Sums => Uri.parse(
       'https://github.com/$repository/releases/download/$tag/SHA256SUMS',
+    ),
+    _SourceKind.releaseManifest => Uri.parse(
+      'https://github.com/$repository/releases/download/$tag/assets.json',
     ),
     _SourceKind.githubRelease => Uri.parse(
       'https://api.github.com/repos/$repository/releases/tags/$tag',
@@ -389,6 +442,13 @@ final class _DigestCheck {
       checksumText: text,
       source: source,
       archivePrefix: archivePrefix,
+    ),
+    _SourceKind.releaseManifest => nativeReleaseManifestProblems(
+      tag: tag,
+      nativeCommit: llamaCppNativeCommit,
+      sidecars: llamaCppBackendSidecarSpecs,
+      manifestJson: text,
+      source: source,
     ),
     _SourceKind.githubRelease => releaseAssetDigestProblems(
       tag: tag,
@@ -413,6 +473,17 @@ final List<_DigestCheck> _checks = [
     archivePrefix: 'llamadart-native',
     kind: _SourceKind.sha256Sums,
   ),
+  // A release without assets.json pins no native commit and no sidecar.
+  if (llamaCppNativeCommit.isNotEmpty || llamaCppBackendSidecarSpecs.isNotEmpty)
+    _DigestCheck(
+      pinName: 'llamaCppNativeCommit and the sidecar sizes',
+      flag: '--llama-cpp-manifest',
+      repository: nativeReleaseRepository,
+      tag: llamaCppTag,
+      pins: const {},
+      archivePrefix: 'llamadart-native',
+      kind: _SourceKind.releaseManifest,
+    ),
   _DigestCheck(
     pinName: 'stableDiffusionBundleSpecs',
     flag: '--stable-diffusion-sums',
@@ -510,7 +581,8 @@ Future<int> run(
         final url = check.url;
         source = url.toString();
         text = await switch (check.kind) {
-          _SourceKind.sha256Sums => fetch?.call(url) ?? fetchSha256Sums(url),
+          _SourceKind.sha256Sums || _SourceKind.releaseManifest =>
+            fetch?.call(url) ?? fetchSha256Sums(url),
           _SourceKind.githubRelease =>
             fetch?.call(url, token: token) ??
                 fetchGitHubRelease(url, token: token),
@@ -523,9 +595,9 @@ Future<int> run(
     }
     final problems = check.problems(text, source);
     if (problems.isEmpty) {
+      final count = check.pins.isEmpty ? '' : ' (${check.pins.length} bundles)';
       out.writeln(
-        '${check.pinName} matches ${check.tag} ${check.sourceName} '
-        '(${check.pins.length} bundles).',
+        '${check.pinName} matches ${check.tag} ${check.sourceName}$count.',
       );
       continue;
     }

@@ -17,6 +17,7 @@ import '../services/model_download_controller_adapter.dart';
 import '../services/model_download_ui_controller.dart';
 import '../services/model_service_base.dart';
 import '../utils/backend_utils.dart';
+import '../widgets/cuda_runtime_controls.dart';
 import '../widgets/model_card.dart';
 import '../widgets/tool_declarations_dialog.dart';
 
@@ -1640,6 +1641,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
             ? null
             : _resolveMmprojPathForModel(selectedModel);
         final selectedBackend = _resolveSelectedBackend(provider);
+        final backendOptions = _getAvailableBackends(provider);
         final contextOptions = _buildContextSizeOptions(provider.contextSize);
         final hasModelPath =
             provider.modelPath != null && provider.modelPath!.isNotEmpty;
@@ -2174,6 +2176,7 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                 child: ExpansionTile(
                   initiallyExpanded: _modelParametersExpanded,
                   onExpansionChanged: (expanded) {
+                    if (expanded) unawaited(provider.cudaRuntime?.ready);
                     setState(() {
                       _modelParametersExpanded = expanded;
                     });
@@ -2319,18 +2322,26 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<GpuBackend>(
+                      key: provider.cudaRuntime == null
+                          ? null
+                          : ValueKey(selectedBackend),
                       initialValue: selectedBackend,
                       decoration: const InputDecoration(
                         labelText: 'Preferred backend',
                       ),
-                      items: _getAvailableBackends(provider)
-                          .map(
-                            (backend) => DropdownMenuItem<GpuBackend>(
-                              value: backend,
-                              child: Text(_backendLabel(backend)),
-                            ),
-                          )
-                          .toList(growable: false),
+                      items: [
+                        for (final backend in backendOptions)
+                          DropdownMenuItem<GpuBackend>(
+                            value: backend,
+                            child: Text(_backendLabel(backend)),
+                          ),
+                        if (!backendOptions.contains(selectedBackend))
+                          const DropdownMenuItem<GpuBackend>(
+                            value: GpuBackend.cuda,
+                            enabled: false,
+                            child: Text('CUDA (unavailable)'),
+                          ),
+                      ],
                       onChanged: (value) {
                         if (value != null) {
                           unawaited(provider.updatePreferredBackend(value));
@@ -2350,6 +2361,10 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
                         ),
                       ),
                     ),
+                    if (provider.cudaRuntime case final cuda?) ...[
+                      const SizedBox(height: 10),
+                      CudaRuntimeControls(controller: cuda),
+                    ],
                     const SizedBox(height: 10),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -2774,12 +2789,16 @@ class _ManageModelsScreenState extends State<ManageModelsScreen>
       devices: provider.availableDevices,
       activeBackend: provider.activeBackend,
       includeAuto: true,
+      includeCuda:
+          provider.hasDownloadedCuda || provider.cudaRuntime?.bundled == true,
     );
   }
 
   GpuBackend _resolveSelectedBackend(ChatProvider provider) {
     final available = _getAvailableBackends(provider);
-    if (available.contains(provider.preferredBackend)) {
+    if (available.contains(provider.preferredBackend) ||
+        (provider.cudaRuntime != null &&
+            provider.preferredBackend == GpuBackend.cuda)) {
       return provider.preferredBackend;
     }
     if (available.contains(GpuBackend.cpu)) {

@@ -52,11 +52,14 @@ Future<void> writeNativeExtractionMarker({
 ///
 /// An archive whose size and modification time match the marker is not
 /// hashed again; one whose modification time differs must hash to the
-/// recorded SHA-256, and then the marker takes the new modification time so
-/// the next build does not hash it again.
+/// recorded SHA-256. The marker then takes the new modification time. An
+/// unlocked reader supplies [refreshUnderLock] to run the recheck with the
+/// entry lock, or return null if the lock is unavailable. In that case the
+/// reader verifies the digest without writing.
 Future<bool> nativeExtractionMatchesArchive({
   required Directory extractedDir,
   required File archive,
+  Future<bool?> Function(Future<bool> Function() recheck)? refreshUnderLock,
 }) async {
   final Object? record;
   try {
@@ -83,7 +86,17 @@ Future<bool> nativeExtractionMatchesArchive({
     final stat = await archive.stat();
     if (stat.size != size) return false;
     if (stat.modified.millisecondsSinceEpoch == modified) return true;
+    if (refreshUnderLock != null) {
+      final refreshed = await refreshUnderLock(
+        () => nativeExtractionMatchesArchive(
+          extractedDir: extractedDir,
+          archive: archive,
+        ),
+      );
+      if (refreshed != null) return refreshed;
+    }
     if (await fileSha256(archive) != sha256) return false;
+    if (refreshUnderLock != null) return true;
     try {
       await writeNativeExtractionMarker(
         extractedDir: extractedDir,

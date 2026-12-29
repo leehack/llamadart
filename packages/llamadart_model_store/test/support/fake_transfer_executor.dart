@@ -23,7 +23,14 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   Object? startError;
   Object? statusesError;
   Object? cancelError;
+  Object? discardError;
   Future<void>? startGate;
+
+  /// Holds the [start] of one id, after [startGate].
+  final Map<String, Future<void>> startGates = <String, Future<void>>{};
+
+  /// Fails the [start] of one id.
+  final Map<String, Object> startErrors = <String, Object>{};
   Future<void>? cancelGate;
   Future<void>? discardGate;
   Future<void>? statusesGate;
@@ -58,7 +65,8 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
       if (started.length == count) waiter.complete();
     }
     await startGate;
-    if (startError case final error?) throw error;
+    await startGates[request.id];
+    if (startErrors[request.id] ?? startError case final error?) throw error;
     transfers[request.id] ??= BackgroundTransferStatus(
       id: request.id,
       state: BackgroundTransferState.running,
@@ -85,6 +93,7 @@ final class FakeTransferExecutor implements BackgroundTransferExecutor {
   Future<void> discard(String id) async {
     discarded.add(id);
     await discardGate;
+    if (discardError case final error?) throw error;
     final path = transfers.remove(id)?.filePath;
     if (path != null && File(path).existsSync()) {
       File(path).deleteSync();

@@ -65,6 +65,92 @@ Matcher _modelError(Object messageMatcher) => throwsA(
   ),
 );
 
+const _diffusionPrefixes = [
+  '',
+  'model.diffusion_model.',
+  'diffusion_model.',
+  'transformer.',
+  'unet.',
+];
+
+typedef _Diffusion =
+    Uint8List Function({bool gguf, String prefix, String dtype, int? embedded});
+
+final List<({String name, int width, int wrong, _Diffusion diffusion})>
+_llmWidthFamilies = [
+  for (final diffusers in [false, true])
+    (
+      name: 'FLUX.2 dev',
+      width: 5120,
+      wrong: diffusers ? 4096 : 2560,
+      diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+          ImageModelHeaders.flux2Diffusion(
+            dev: true,
+            diffusers: diffusers,
+            contextWidth: 15360,
+            gguf: gguf,
+            prefix: prefix,
+            dtype: dtype,
+            embeddedEncoderWidth: embedded,
+          ),
+    ),
+  for (final (width, wrong) in [(2048, 2560), (2560, 2048), (4096, 2560)])
+    (
+      name: 'SeFi-Image',
+      width: width,
+      wrong: wrong,
+      diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+          ImageModelHeaders.flux2Diffusion(
+            sefi: true,
+            contextWidth: 3 * width,
+            gguf: gguf,
+            prefix: prefix,
+            dtype: dtype,
+            embeddedEncoderWidth: embedded,
+          ),
+    ),
+  for (final l2p in [false, true])
+    (
+      name: l2p ? 'Z-Image L2P' : 'Z-Image',
+      width: 2560,
+      wrong: l2p ? 2048 : 1024,
+      diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+          ImageModelHeaders.zImageDiffusionHeader(
+            l2p: l2p,
+            gguf: gguf,
+            prefix: prefix,
+            dtype: dtype,
+            embeddedEncoderWidth: embedded,
+          ),
+    ),
+  for (final layered in [false, true])
+    (
+      name: layered ? 'Qwen-Image Layered' : 'Qwen-Image',
+      width: 3584,
+      wrong: 2048,
+      diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+          ImageModelHeaders.qwenImageDiffusionHeader(
+            layered: layered,
+            gguf: gguf,
+            prefix: prefix,
+            dtype: dtype,
+            embeddedEncoderWidth: embedded,
+          ),
+    ),
+  (
+    name: 'Nucleus-Image',
+    width: 4096,
+    wrong: 2560,
+    diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+        ImageModelHeaders.nucleusImageDiffusionHeader(
+          gguf: gguf,
+          prefix: prefix,
+          dtype: dtype,
+          embeddedEncoderWidth: embedded,
+        ),
+  ),
+];
+
 void main() {
   group('Chroma component compatibility', () {
     final chroma = ImageModelHeaders.chromaDiffusion();
@@ -283,6 +369,22 @@ void main() {
       );
     });
 
+    test('a name that only ends like T5 keeps a bare T5 unproven', () async {
+      await _assign([
+        chroma,
+        (
+          safetensorsHeader([
+            (
+              'encoder.block.0.layer.1.DenseReluDense.wi_0.weight',
+              [10240, 512],
+            ),
+            ('extra.shared.weight', [32128, 512]),
+          ]),
+          ImageModelRole.clipL,
+        ),
+      ]);
+    });
+
     test('FLUX.1 retains native handling of a narrow T5', () async {
       final flux = ggufHeader(
         tensors: [
@@ -482,6 +584,17 @@ void main() {
           vae,
         ]);
       }
+    });
+
+    test('LTX-AV without a PixArt patch embedding rules out PixArt', () async {
+      await _assign([
+        (
+          ImageModelHeaders.pixArtDiffusion(patchEmbed: false),
+          ImageModelRole.diffusionModel,
+        ),
+        narrow,
+        vae,
+      ]);
     });
 
     test('a single checkpoint can supply the embedded T5', () async {
@@ -724,18 +837,6 @@ void main() {
       },
     );
 
-    test('allows ambiguous text encoder embedding widths', () async {
-      final encoder = safetensorsHeader([
-        ('model.embed_tokens.weight', [151936, 2048]),
-        ('model.language_model.embed_tokens.weight', [151936, 4096]),
-        ('model.layers.0.self_attn.q_proj.weight', [4096, 4096]),
-      ]);
-      expect(
-        (await _assign([klein, encoder, vae])).roles[ImageModelRole.llm],
-        1,
-      );
-    });
-
     test('checks the nested language_model embedding name', () async {
       final encoder = safetensorsHeader([
         ('model.language_model.embed_tokens.weight', [151936, 2048]),
@@ -776,13 +877,11 @@ void main() {
         _assign([transformer(), wrong, vae]),
         _modelError(allOf(contains('2048'), contains('2560'))),
       );
-      expect(
-        (await _assign([
-          transformer(dev: true),
-          wrong,
-          vae,
-        ])).roles[ImageModelRole.llm],
-        1,
+      await expectLater(
+        _assign([transformer(dev: true), wrong, vae]),
+        _modelError(
+          allOf(contains('FLUX.2 dev'), contains('2048'), contains('2560')),
+        ),
       );
     });
 
@@ -855,24 +954,323 @@ void main() {
         expect(assignment.roles.keys, containsAll([earlier, later]));
       });
     }
+  });
+
+  group('language-model encoder width', () {
+    for (final family in _llmWidthFamilies) {
+      final (:name, :width, :wrong, :diffusion) = family;
+      for (final gguf in [true, false]) {
+        final format = gguf ? 'GGUF' : 'safetensors';
+        Uint8List encoder(int width, {String dtype = 'F16'}) =>
+            ImageModelHeaders.flux2TextEncoder(width, gguf: gguf, dtype: dtype);
+        Matcher mismatch(String where) => _modelError(
+          allOf(
+            contains('this $name model'),
+            contains(where),
+            contains('width $wrong'),
+            contains('requires width $width'),
+          ),
+        );
+
+        test('$name $width refuses $wrong in $format', () async {
+          for (final prefix in _diffusionPrefixes) {
+            await expectLater(
+              _assign([
+                (
+                  diffusion(gguf: gguf, prefix: prefix),
+                  ImageModelRole.diffusionModel,
+                ),
+                encoder(wrong),
+              ]),
+              mismatch('component 1'),
+              reason: prefix,
+            );
+          }
+          await expectLater(
+            _assign([
+              diffusion(
+                gguf: gguf,
+                prefix: 'model.diffusion_model.',
+                embedded: wrong,
+              ),
+            ]),
+            mismatch('the main file'),
+          );
+          for (final role in [
+            ImageModelRole.clipL,
+            ImageModelRole.t5xxl,
+            ImageModelRole.clipG,
+          ]) {
+            await expectLater(
+              _assign([diffusion(gguf: gguf), (encoder(wrong), role)]),
+              mismatch('The ${role.name} text encoder'),
+            );
+          }
+        });
+
+        test('$name $width accepts its own width in $format', () async {
+          final result = await _assign([diffusion(gguf: gguf), encoder(width)]);
+          expect(result.roles[ImageModelRole.llm], 1);
+          await _assign([
+            diffusion(
+              gguf: gguf,
+              prefix: 'model.diffusion_model.',
+              embedded: width,
+            ),
+          ]);
+        });
+
+        test('$name $width stops at an unreadable first role in $format', () {
+          final opaque = Uint8List.fromList([0x50, 0x4b, 3, 4]);
+          return _assign([
+            diffusion(gguf: gguf),
+            (opaque, ImageModelRole.llm),
+            (encoder(wrong), ImageModelRole.clipL),
+          ]);
+        });
+      }
+
+      test('$name $width leaves a packed I8 transformer to the runtime', () {
+        return _assign([
+          diffusion(gguf: false, dtype: 'I8'),
+          ImageModelHeaders.flux2TextEncoder(wrong, gguf: false),
+        ]);
+      });
+
+      test('$name $width checks the stored width of I8 embeddings', () async {
+        Uint8List encoder(int width) =>
+            ImageModelHeaders.flux2TextEncoder(width, gguf: false, dtype: 'I8');
+        await expectLater(
+          _assign([diffusion(gguf: false), encoder(wrong)]),
+          _modelError(contains('width $wrong, but this $name model')),
+        );
+        final result = await _assign([diffusion(gguf: false), encoder(width)]);
+        expect(result.roles[ImageModelRole.llm], 1);
+      });
+    }
+
+    final wrongWidth = ImageModelHeaders.flux2TextEncoder(1024);
+
+    test('leaves families that share a signature to the runtime', () async {
+      for (final (name, diffusion) in [
+        ('LLaDA-Image', ImageModelHeaders.zImageDiffusionHeader(llada: true)),
+        (
+          'Ming-Image without pad tokens',
+          ImageModelHeaders.zImageDiffusionHeader(xPadToken: false),
+        ),
+        (
+          'Ming-Image with a connector',
+          ImageModelHeaders.zImageDiffusionHeader(mingConnector: true),
+        ),
+        (
+          'Qwen-Image 2.1',
+          ImageModelHeaders.qwenImageDiffusionHeader(qwen21: true),
+        ),
+        ('Lens', ImageModelHeaders.qwenImageDiffusionHeader(lens: true)),
+        (
+          'Mage-Flow',
+          ImageModelHeaders.qwenImageDiffusionHeader(imgInWidth: 128),
+        ),
+        (
+          'no patch input',
+          ImageModelHeaders.qwenImageDiffusionHeader(imgInWidth: null),
+        ),
+        (
+          'other Qwen-Image text input',
+          ImageModelHeaders.qwenImageDiffusionHeader(textWidth: 4096),
+        ),
+        (
+          'Nucleus-Image without txt_norm',
+          ImageModelHeaders.nucleusImageDiffusionHeader(includeTxtNorm: false),
+        ),
+        (
+          'indivisible FLUX.2 context',
+          ImageModelHeaders.flux2Diffusion(dev: true, contextWidth: 15361),
+        ),
+      ]) {
+        await expectLater(
+          _assign([(diffusion, ImageModelRole.diffusionModel), wrongWidth]),
+          completes,
+          reason: name,
+        );
+      }
+    });
+
+    test('two text projections leave the width unproven', () async {
+      for (final second in [
+        'context_embedder.weight',
+        'transformer.txt_in.weight',
+      ]) {
+        await _assign([
+          (
+            safetensorsHeader([
+              ('double_stream_modulation_img.lin.weight', [18432, 3072]),
+              ('txt_in.weight', [3072, 7680]),
+              (second, [3072, 15360]),
+            ]),
+            ImageModelRole.diffusionModel,
+          ),
+          wrongWidth,
+        ]);
+      }
+    });
+
+    test('Z-Image L2P needs no pad tokens', () async {
+      await expectLater(
+        _assign([
+          ImageModelHeaders.zImageDiffusionHeader(l2p: true, xPadToken: false),
+          wrongWidth,
+        ]),
+        _modelError(contains('this Z-Image L2P model')),
+      );
+    });
+
+    test('reads the custom widths a transformer declares', () async {
+      for (final diffusion in [
+        ImageModelHeaders.zImageDiffusionHeader(capWidth: 5120),
+        ImageModelHeaders.nucleusImageDiffusionHeader(textWidth: 5120),
+      ]) {
+        await expectLater(
+          _assign([diffusion, ImageModelHeaders.flux2TextEncoder(4096)]),
+          _modelError(contains('requires width 5120')),
+        );
+      }
+    });
+
+    test('a FLUX.2 dev mismatch precedes the decoder check', () async {
+      await expectLater(
+        _assign([
+          ImageModelHeaders.flux2Diffusion(dev: true, contextWidth: 15360),
+          wrongWidth,
+          ImageModelHeaders.sdxlVae,
+        ]),
+        _modelError(contains('requires width 5120')),
+      );
+    });
+
+    final zImage = ImageModelHeaders.zImageDiffusionHeader();
+    Uint8List llm(List<FixtureTensor> tensors) => safetensorsHeader(tensors);
+
+    test('checks the nested word_embeddings name', () async {
+      await expectLater(
+        _assign([
+          zImage,
+          (
+            llm([
+              ('model.language_model.word_embeddings.weight', [151936, 1024]),
+            ]),
+            ImageModelRole.llm,
+          ),
+        ]),
+        _modelError(contains('width 1024')),
+      );
+    });
+
+    test('checks the published int8 8B encoder', () async {
+      final encoder = ImageModelHeaders.qwen3Vl8bInt8Llm;
+      for (final diffusion in [
+        ImageModelHeaders.flux2Diffusion(),
+        ImageModelHeaders.zImageDiffusionHeader(),
+      ]) {
+        await expectLater(
+          _assign([diffusion, encoder]),
+          _modelError(contains('width 4096, but this')),
+        );
+      }
+      final result = await _assign([
+        ImageModelHeaders.flux2Diffusion(contextWidth: 12288),
+        encoder,
+      ]);
+      expect(result.roles[ImageModelRole.llm], 1);
+    });
+
+    Uint8List twoTables(int text, int audio, {bool audioFirst = false}) {
+      final tables = <FixtureTensor>[
+        ('model.embed_tokens.weight', [151936, text]),
+        ('model.audio_tower.embed_tokens.weight', [128, audio]),
+      ];
+      return llm(audioFirst ? tables.reversed.toList() : tables);
+    }
+
+    test('refuses embedding tables that all have another width', () async {
+      for (final audioFirst in [false, true]) {
+        await expectLater(
+          _assign([
+            zImage,
+            (twoTables(1024, 768, audioFirst: audioFirst), ImageModelRole.llm),
+          ]),
+          _modelError(contains('width 768 and 1024')),
+        );
+      }
+    });
+
+    test('leaves embedding tables with one fitting width to load', () async {
+      for (final (text, audio) in [(2560, 768), (768, 2560)]) {
+        final result = await _assign([
+          zImage,
+          (twoTables(text, audio), ImageModelRole.llm),
+        ]);
+        expect(result.roles[ImageModelRole.llm], 1);
+      }
+    });
+
+    test('an unrecognized embedding table alone proves no width', () async {
+      await _assign([
+        zImage,
+        (
+          llm([
+            ('model.audio_tower.embed_tokens.weight', [128, 768]),
+          ]),
+          ImageModelRole.llm,
+        ),
+      ]);
+    });
+
+    test('a vision embedding table does not hide the width', () async {
+      await expectLater(
+        _assign([
+          zImage,
+          (
+            llm([
+              ('model.embed_tokens.weight', [151936, 1024]),
+              ('model.visual.embed_tokens.weight', [128, 768]),
+            ]),
+            ImageModelRole.llm,
+          ),
+        ]),
+        _modelError(contains('width 1024')),
+      );
+    });
 
     test(
-      'keeps FLUX.2 dev, SeFi-Image and Z-Image encoder admission',
+      'ignores bare names the runtime files under another encoder',
       () async {
-        final wrongForKlein = ImageModelHeaders.flux2TextEncoder(2048);
-        for (final diffusion in [
-          ImageModelHeaders.flux2Diffusion(dev: true),
-          ImageModelHeaders.flux2Diffusion(sefi: true),
-          ImageModelHeaders.zImageDiffusion,
+        for (final other in [
+          'encoder.block.0.layer.0.SelfAttention.q.weight',
+          'enc.blk.0.attn_q.weight',
+          'encoder.blk.0.attn_q.weight',
+          'text_model.encoder.layers.0.mlp.fc1.weight',
+          'cond_stage_model.transformer.weight',
+          'conditioner.embedders.0.weight',
+          'text_encoders.clip_l.weight',
+          'te.weight',
+          'clip_l.weight',
         ]) {
-          final result = await _assign([diffusion, wrongForKlein]);
-          expect(result.roles[ImageModelRole.llm], 1);
+          await expectLater(
+            _assign([
+              zImage,
+              (
+                llm([
+                  ('token_embd.weight', [32128, 4096]),
+                  (other, [4096, 4096]),
+                ]),
+                ImageModelRole.t5xxl,
+              ),
+            ]),
+            completes,
+            reason: other,
+          );
         }
-        final dev = ImageModelHeaders.flux2Diffusion(dev: true);
-        expect(
-          (await _assign([dev, wrongForKlein, vae])).roles[ImageModelRole.vae],
-          2,
-        );
       },
     );
   });

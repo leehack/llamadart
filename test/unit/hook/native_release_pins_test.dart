@@ -19,8 +19,8 @@ import 'package:yaml/yaml.dart';
 void main() {
   final sha256Pattern = RegExp(r'^[0-9a-f]{64}$');
 
-  test('llama.cpp pins the approved v1.2.0-5 release', () {
-    expect(llamaCppTag, 'v1.2.0-5');
+  test('llama.cpp pins the approved v1.2.0-6 release', () {
+    expect(llamaCppTag, 'v1.2.0-6');
   });
 
   test('llama.cpp tag follows the native release tag grammar', () {
@@ -176,6 +176,10 @@ void main() {
     }
   });
 
+  test('llama.cpp pins the native commit of its release', () {
+    expect(llamaCppNativeCommit, matches(RegExp(r'^[0-9a-f]{40}$')));
+  });
+
   test('llama.cpp pins a hook contract this hook supports', () {
     expect(
       supportedNativeHookContractVersions,
@@ -190,6 +194,7 @@ void main() {
       expect(spec.archive, startsWith('${spec.bundle}-'));
       expect(llamaCppBundleSha256, isNot(contains(spec.archive)));
       expect(spec.sha256, matches(sha256Pattern), reason: spec.archive);
+      expect(spec.size, isPositive, reason: spec.archive);
       expect(keys.add('${spec.bundle}/${spec.backend}'), isTrue);
     }
     if (llamaCppHookContractVersion < 2) {

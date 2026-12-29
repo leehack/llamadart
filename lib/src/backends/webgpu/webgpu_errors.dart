@@ -222,6 +222,12 @@ LlamaException? webGpuBridgeRequestError(
   Iterable<String> sourceUrls = const <String>[],
 }) {
   if (error is LlamaException) return error;
+  if (webGpuBridgeErrorCode(error) == 'CORE_INPUT_TOO_LARGE') {
+    final message = webGpuBridgeErrorText(error, sourceUrls: sourceUrls);
+    if (message.startsWith('CompletionOptions.grammarTriggers[')) {
+      return LlamaArgumentException(message);
+    }
+  }
   final typed =
       webGpuModelUnloadedError(error) ??
       webGpuBridgeCodedRequestError(webGpuBridgeErrorCode(error));
@@ -234,6 +240,9 @@ LlamaException? webGpuBridgeRequestError(
     // Dart errors and primitive JS rejections have no JS error name.
   }
   final message = webGpuBridgeErrorText(error, sourceUrls: sourceUrls);
+  if (message.contains(' is not supported for diffusion language models ')) {
+    return LlamaUnsupportedException(message);
+  }
   final missingSampler = _bridgeUnsupportedSampler.hasMatch(message);
   final missingIgnoreEos = message.contains('CompletionOptions.ignoreEos');
   final missingLogprobs = message.contains('CompletionOptions.topLogprobs');

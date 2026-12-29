@@ -1122,6 +1122,22 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_CHROMA_VAE='));
   });
 
+  test('PixArt matrix matches the Metal-only local scenario', () {
+    final row = testMatrixRows.singleWhere((row) => row.id == 'image-pixart');
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('macOS arm64 Metal'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (scenario) => scenario.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-pixart --model-path'));
+    expect(row.command, contains('LLAMADART_PIXART_DEVICE=gpu'));
+    expect(row.command, contains('LLAMADART_PIXART_T5XXL='));
+    expect(row.command, contains('LLAMADART_PIXART_VAE='));
+  });
+
   test('Nucleus matrix identifies local macOS CPU and Metal qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-nucleus');
     expect(row.tier, 'targeted');

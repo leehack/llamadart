@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 import 'package:llamadart/src/hook/native_archive_digest.dart';
 import 'package:llamadart/src/hook/native_release_manifest.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 
 import '../../../hook/build.dart' as build_hook;
 import '../../support/android_probe_elf_fixture.dart';
@@ -101,6 +102,32 @@ void main() {
     _coreUrl: core,
     _sidecarUrl: sidecarBody ?? sidecar,
   };
+
+  for (final hasManifest in [true, false]) {
+    final cachedRecord = hasManifest ? 'manifest' : 'absence record';
+    test('uses a warm $cachedRecord while the manifest lock is held', () async {
+      final original = await runHook(
+        RuntimeBundleHttpFixture(
+          release(manifest: hasManifest ? _manifest() : null),
+        ),
+        backends: ['cuda'],
+      );
+      final lock = await acquireModelCacheEntryLock(
+        path.join(releaseCacheDir.path, 'assets.json.lock'),
+        throwIfCancelled: () => fail('The fixture lock was unexpectedly held.'),
+      );
+      expect(lock, isNotNull);
+      addTearDown(lock!.release);
+
+      final offline = RuntimeBundleHttpFixture.offline();
+      final libraries = await build_hook.withNativeCacheLockTimeoutForTesting(
+        const Duration(milliseconds: 100),
+        () => runHook(offline, backends: ['cuda']),
+      );
+      expect(libraries, original);
+      expect(offline.requests, isEmpty);
+    });
+  }
 
   group('a contract 2 release', () {
     test('adds the CUDA sidecar when cuda is selected', () async {
@@ -1082,6 +1109,37 @@ void main() {
       expect(fixture.requests, [_sumsUrl, _manifestUrl, _url(coreArchive)]);
       expect(emitted, contains('libggml-vulkan.so'));
       expect(emitted, isNot(contains('libllamadart-openvino.so')));
+    });
+
+    test('reuses identical OpenVINO redistribution notices', () async {
+      await build(release());
+      final name = openVinoNotices.first;
+      final noticeDir = Directory(
+        path.join(
+          packageRoot.path,
+          '.dart_tool',
+          'llamadart',
+          'licenses',
+          'openvino',
+        ),
+      );
+      final notice = File(
+        path.join(noticeDir.path, name.substring('licenses/'.length)),
+      );
+      final earlier = DateTime.utc(2000);
+      notice.setLastModifiedSync(earlier);
+
+      final offline = RuntimeBundleHttpFixture.offline();
+      await build(offline);
+      expect(notice.lastModifiedSync().toUtc(), earlier);
+
+      final stale = File(path.join(noticeDir.path, 'stale.txt'));
+      stale.writeAsStringSync('obsolete bytes');
+      notice.writeAsStringSync('wrong bytes');
+      await build(offline);
+      expect(notice.readAsStringSync(), name);
+      expect(stale.existsSync(), isFalse);
+      expect(offline.requests, isEmpty);
     });
 
     test('adds the sidecar beside explicitly selected Vulkan', () async {

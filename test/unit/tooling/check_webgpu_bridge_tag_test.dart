@@ -101,48 +101,48 @@ const String _approvedManifestJson = '''
 {
   "artifacts": {
     "llama_webgpu_bridge.d.ts": {
-      "sha256": "fa098cf23277755d3bde7b87ed1f87669aa7b168b9337a2da6275f50e2f7ca8a",
-      "size_bytes": 41530
+      "sha256": "40f626f8f7b49dcb363882cfda40cf22a3f626ce588a97a11897582067dadbb3",
+      "size_bytes": 41954
     },
     "llama_webgpu_bridge.js": {
-      "sha256": "13d7d34130a48f5a72ec35cf56ff30160c77fa4927bde2bdbbc808669f929e59",
-      "size_bytes": 293911
+      "sha256": "2eea933ffe818cfd0d4c2da3eb7989d09542daeab6e5c45775417d8b5b1e2d5c",
+      "size_bytes": 294586
     },
     "llama_webgpu_bridge_worker.js": {
-      "sha256": "7f86aca8f191c5332a2553f2afeb82f166a8f9effa2ba9ebe32060f08d2e56ae",
-      "size_bytes": 293235
+      "sha256": "3647ab2d91c5cb7966e2488d8b60132af29d1d4e6cbd9889c435ea76b202d704",
+      "size_bytes": 293910
     },
     "llama_webgpu_core.js": {
       "sha256": "b1cd914b688bcab10e7313b85a3760c04b8217e1cfc7930eaf32a203c959aea3",
       "size_bytes": 147941
     },
     "llama_webgpu_core.wasm": {
-      "sha256": "3ebea29af0471832870a27ea2c1584de19eb833012bf04834e0fdba66d6039dd",
-      "size_bytes": 10359073
+      "sha256": "c9a5faf501092e5ff7e113a39588b1f38b11e46d13eec36418ffa8dd1e1a72b3",
+      "size_bytes": 10361657
     },
     "llama_webgpu_core_mem64.js": {
       "sha256": "b4c72b033a92124f83802571897c8c9b1a3986e52b3615c64884ea65980ec587",
       "size_bytes": 175536
     },
     "llama_webgpu_core_mem64.wasm": {
-      "sha256": "e40788a7de82b759105e8e93a51909553732f10bf2f599e7be1b185df0d65237",
-      "size_bytes": 10668914
+      "sha256": "21360c69f81db7aebb5b23a87a62d614f247bcaef15d665110e6161b20fa2b16",
+      "size_bytes": 10671603
     },
     "llama_webgpu_core_mem64_st.js": {
       "sha256": "845775737ca62671074fa82bdf3a128bba63e62b2a60172f902eed20c98f924f",
       "size_bytes": 152820
     },
     "llama_webgpu_core_mem64_st.wasm": {
-      "sha256": "db6b5aba197f1b3a46af259800eb3b189cb48980d37736265b1f71793e96ccda",
-      "size_bytes": 9971823
+      "sha256": "9176d3acd4473f343fbb69ab9bd3102269211c9d574769cbb6896c010aaa9668",
+      "size_bytes": 9974060
     },
     "llama_webgpu_core_st.js": {
       "sha256": "1f4427db52a30e6b2f6a8fcc5a9c2b0168f16e009ae34998a79db36c478a78a8",
       "size_bytes": 126792
     },
     "llama_webgpu_core_st.wasm": {
-      "sha256": "6f3c96f773d58166970fab77a32e7d3b3c07b42b82b18713815dc2242931d590",
-      "size_bytes": 9649334
+      "sha256": "a39728a4225d0d6810dd39947d7ca27dc7c24e67004b0a4331357a923a8187c8",
+      "size_bytes": 9651448
     },
     "llama_webgpu_image_bridge.d.ts": {
       "sha256": "dc9d4354ff526f13e17647dad60830b942a8d18787c7cfec43727a2f27bac1cd",
@@ -166,8 +166,8 @@ const String _approvedManifestJson = '''
     }
   },
   "assets_repository": "leehack/llama-web-bridge-assets",
-  "bridge_assets_tag": "v0.1.116",
-  "bridge_commit": "72d7b1c5724dd5784ff272ef5f9664405a0ae6aa",
+  "bridge_assets_tag": "v0.1.117",
+  "bridge_commit": "0d2a0be42787c9d214d9b9c4c73f53478c40a997",
   "bridge_repository": "leehack/llama-web-bridge",
   "capabilities": {
     "image_generation": {
@@ -205,48 +205,48 @@ const String _approvedManifestJson = '''
   "emscripten_version": "6.0.8",
   "files": {
     "llama_webgpu_bridge.d.ts": {
-      "sha256": "fa098cf23277755d3bde7b87ed1f87669aa7b168b9337a2da6275f50e2f7ca8a",
-      "size_bytes": 41530
+      "sha256": "40f626f8f7b49dcb363882cfda40cf22a3f626ce588a97a11897582067dadbb3",
+      "size_bytes": 41954
     },
     "llama_webgpu_bridge.js": {
-      "sha256": "13d7d34130a48f5a72ec35cf56ff30160c77fa4927bde2bdbbc808669f929e59",
-      "size_bytes": 293911
+      "sha256": "2eea933ffe818cfd0d4c2da3eb7989d09542daeab6e5c45775417d8b5b1e2d5c",
+      "size_bytes": 294586
     },
     "llama_webgpu_bridge_worker.js": {
-      "sha256": "7f86aca8f191c5332a2553f2afeb82f166a8f9effa2ba9ebe32060f08d2e56ae",
-      "size_bytes": 293235
+      "sha256": "3647ab2d91c5cb7966e2488d8b60132af29d1d4e6cbd9889c435ea76b202d704",
+      "size_bytes": 293910
     },
     "llama_webgpu_core.js": {
       "sha256": "b1cd914b688bcab10e7313b85a3760c04b8217e1cfc7930eaf32a203c959aea3",
       "size_bytes": 147941
     },
     "llama_webgpu_core.wasm": {
-      "sha256": "3ebea29af0471832870a27ea2c1584de19eb833012bf04834e0fdba66d6039dd",
-      "size_bytes": 10359073
+      "sha256": "c9a5faf501092e5ff7e113a39588b1f38b11e46d13eec36418ffa8dd1e1a72b3",
+      "size_bytes": 10361657
     },
     "llama_webgpu_core_mem64.js": {
       "sha256": "b4c72b033a92124f83802571897c8c9b1a3986e52b3615c64884ea65980ec587",
       "size_bytes": 175536
     },
     "llama_webgpu_core_mem64.wasm": {
-      "sha256": "e40788a7de82b759105e8e93a51909553732f10bf2f599e7be1b185df0d65237",
-      "size_bytes": 10668914
+      "sha256": "21360c69f81db7aebb5b23a87a62d614f247bcaef15d665110e6161b20fa2b16",
+      "size_bytes": 10671603
     },
     "llama_webgpu_core_mem64_st.js": {
       "sha256": "845775737ca62671074fa82bdf3a128bba63e62b2a60172f902eed20c98f924f",
       "size_bytes": 152820
     },
     "llama_webgpu_core_mem64_st.wasm": {
-      "sha256": "db6b5aba197f1b3a46af259800eb3b189cb48980d37736265b1f71793e96ccda",
-      "size_bytes": 9971823
+      "sha256": "9176d3acd4473f343fbb69ab9bd3102269211c9d574769cbb6896c010aaa9668",
+      "size_bytes": 9974060
     },
     "llama_webgpu_core_st.js": {
       "sha256": "1f4427db52a30e6b2f6a8fcc5a9c2b0168f16e009ae34998a79db36c478a78a8",
       "size_bytes": 126792
     },
     "llama_webgpu_core_st.wasm": {
-      "sha256": "6f3c96f773d58166970fab77a32e7d3b3c07b42b82b18713815dc2242931d590",
-      "size_bytes": 9649334
+      "sha256": "a39728a4225d0d6810dd39947d7ca27dc7c24e67004b0a4331357a923a8187c8",
+      "size_bytes": 9651448
     },
     "llama_webgpu_image_bridge.d.ts": {
       "sha256": "dc9d4354ff526f13e17647dad60830b942a8d18787c7cfec43727a2f27bac1cd",
@@ -269,15 +269,15 @@ const String _approvedManifestJson = '''
       "size_bytes": 46409883
     }
   },
-  "github_run_id": "51382553308",
-  "github_run_url": "https://github.com/leehack/llama-web-bridge/actions/runs/51382553308",
+  "github_run_id": "52325761980",
+  "github_run_url": "https://github.com/leehack/llama-web-bridge/actions/runs/52325761980",
   "llama_cpp_commit": "7b923e60af99239b876f33c192b736623ab573cf",
   "llama_cpp_tag": "v1.2.0",
   "native_commit": "de3dde7a737f2729708b4d7206504285779a2563",
   "native_manifest_sha256": "8cee57b3c8ede012effefcc11926ff0a9fc2d998278a1b17b348879c092c1557",
   "native_release_tag": "v1.2.0",
   "native_repository": "leehack/llamadart-native",
-  "orchestrator_correlation_id": "manual-v0.1.116",
+  "orchestrator_correlation_id": "manual-v0.1.117",
   "qualification_gates": {
     "multimodal": "passed",
     "speech_to_text": "required-automated-qualification",
@@ -286,9 +286,9 @@ const String _approvedManifestJson = '''
   },
   "release_channel": "stable",
   "release_rebuild": 0,
-  "release_tag": "v0.1.116",
+  "release_tag": "v0.1.117",
   "schema_version": 2,
-  "source_commit": "72d7b1c5724dd5784ff272ef5f9664405a0ae6aa",
+  "source_commit": "0d2a0be42787c9d214d9b9c4c73f53478c40a997",
   "source_repository": "leehack/llama-web-bridge",
   "stable_diffusion": {
     "ggml_commit": "eeda9ec48fc84a3df0bb9dcc19ae9053075a2539",
@@ -327,7 +327,7 @@ Future<List<String>> _verifyManifestJson(
 }) {
   final bytes = utf8.encode(manifestJson);
   return verifyManifest(
-    expectedTag: 'v0.1.116',
+    expectedTag: 'v0.1.117',
     expectedLlamaCppTag: bridgeLlamaCppTag,
     expectedLlamaCppCommit: bridgeLlamaCppCommit,
     expectedBridgeCommit: bridgeSourceCommit,
@@ -1318,9 +1318,9 @@ void main() {
   }
 
   test('default assets include the qualified Web reranking API', () {
-    expect(readPinnedBridgeTag(Directory.current), 'v0.1.116');
+    expect(readPinnedBridgeTag(Directory.current), 'v0.1.117');
     expect(bridgeNativeReleaseTag, 'v1.2.0');
-    expect(bridgeApprovedNativePin, 'v1.2.0-5');
+    expect(bridgeApprovedNativePin, 'v1.2.0-6');
     expect(
       normalizeNativeLlamaCppTag(bridgeApprovedNativePin),
       bridgeLlamaCppTag,
@@ -2553,8 +2553,8 @@ void main() {
     });
 
     test('immutable release identity stays pinned to the approved release', () {
-      expect(bridgeAssetsReleaseId, '494930936');
-      expect(bridgeAssetsTagCommit, '46a0a10baa979f6514eaecc61f4b97c393fd90b3');
+      expect(bridgeAssetsReleaseId, '501124725');
+      expect(bridgeAssetsTagCommit, '2e684ff4d2f295e6c98c86b43b968c97b03f3083');
     });
 
     test('accepts equivalent CRLF documentation passages', () {
