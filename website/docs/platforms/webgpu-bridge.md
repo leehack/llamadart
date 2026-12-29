@@ -649,7 +649,7 @@ This llamadart version pins bridge assets `v0.1.117`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.117` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-5`.
+- The pinned `v0.1.117` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-6`.
 - They run DFlash2 drafts, refuse text generation on diffusion language models,
   and reject lazy-grammar triggers over 4096 UTF-8 bytes.
 - Large requests use the Wasm heap. Inputs the runtime cannot marshal throw
