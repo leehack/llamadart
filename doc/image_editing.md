@@ -56,9 +56,10 @@ sampled during generation on the loaded model. CLI RSS includes model load.
 The CLI is optional for local diagnostics and required to claim parity.
 
 On Linux x64 pass `--backend cpu` or `--backend vulkan`; `auto` runs the CPU.
-Use the published v0.5.0-6 Linux x64 Vulkan archive with the Vulkan loader
-installed. Verify the CLI library with
-`ldd` and compare the library's SHA-256 with the digest in the test's JSON.
+Use the published v0.5.0-7 Linux x64 Vulkan archive with the Vulkan loader
+installed. Find the CLI's loaded `libstable-diffusion.so` with `ldd` and compare
+that library's SHA-256 with `nativeLibrarySha256` in the new test JSON. The
+field identifies the library Dart loaded for that run.
 For a CPU-only build, set `llamadart_stable_diffusion_backends: [cpu]` under
 `hooks.user_defines.llamadart` in the example app and use the matching CPU
 archive for the CLI. The Linux default rows also call C `exit()` while a
