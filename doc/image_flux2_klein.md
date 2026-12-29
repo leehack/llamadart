@@ -3,7 +3,7 @@
 The qualified split recipes use the distilled or Base 4B Q4_0 transformer,
 Qwen3-4B Q4_K_M, and a 32-channel FLUX.2 VAE on macOS arm64 Metal. Use
 `ImageModelComponent.auto` or assign `diffusionModel`, `llm` and `vae`
-explicitly. The pinned runtime is
+explicitly. The qualification used
 [stable-diffusion-native v0.5.0-6](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-6)
 (owner `5f9f33a56790`, stable-diffusion.cpp `da52b0f2ccd6`).
 

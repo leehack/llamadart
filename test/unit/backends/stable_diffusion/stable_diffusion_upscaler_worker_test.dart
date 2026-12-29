@@ -115,6 +115,17 @@ void main() {
       await expectLater(gpu.upscale(request, (_) {}), throwsA(_deviceLost));
     });
 
+    test('keeps a native cancellation when the device is lost', () async {
+      final gpu = await start();
+      runtime.pauseAfter = 0;
+      final pending = gpu.upscale(request, (_) {});
+      await runtime.waitForUpscale();
+      runtime.deviceLost = true;
+      gpu.cancel();
+      expect(await pending, isNull);
+      await expectLater(gpu.upscale(request, (_) {}), throwsA(_deviceLost));
+    });
+
     test(
       'returns a completed upscale even when the GPU flag changes',
       () async {

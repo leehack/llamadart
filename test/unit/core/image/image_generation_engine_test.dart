@@ -6560,7 +6560,10 @@ void main() {
           allOf(
             contains('running out of memory'),
             isNot(contains('command buffer')),
-            isNot(contains('load the model again')),
+            contains(
+              'If every request fails this way, dispose the '
+              'ImageGenerationEngine and load the model again.',
+            ),
           ),
         ),
       );

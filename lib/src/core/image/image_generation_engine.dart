@@ -1721,7 +1721,9 @@ class ImageGenerationEngine
       if (images == null || images.isEmpty) {
         throw LlamaInferenceException(
           'stable-diffusion.cpp could not generate the image. It reports no '
-          'reason. Causes include running out of memory.',
+          'reason; causes include running out of memory. If every request '
+          'fails this way, dispose the ImageGenerationEngine and load the '
+          'model again.',
         );
       }
       if (hiresFix != null &&

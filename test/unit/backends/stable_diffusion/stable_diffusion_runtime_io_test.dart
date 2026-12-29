@@ -30,6 +30,18 @@ void main() {
     expect(status.devices.single.name, 'CPU');
   });
 
+  test('bundled API reads the current device-loss flag when exported', () {
+    final runtime = FakeStableDiffusionRuntime();
+    addTearDown(runtime.close);
+    final api = BundledStableDiffusionApi(resolveCalls: runtime.resolver);
+
+    expect(api.gpuDeviceLost(), isFalse);
+    runtime.deviceLost = true;
+    expect(api.gpuDeviceLost(), isTrue);
+    runtime.hideGpuDeviceLost = true;
+    expect(api.gpuDeviceLost(), isFalse);
+  });
+
   test('forwards Diffusers admission from the native API', () {
     for (final admitted in [false, true]) {
       final runtime = probeStableDiffusionRuntime(
