@@ -319,12 +319,12 @@ scanning the full vocabulary:
 - Lazy grammars wait for their trigger before constraining output and can use
   the shortlist after the trigger.
 
+With top-p and min-p disabled, a `topK` around 1,000 can take about 10% longer
+per token under a tightly constrained grammar than applying the grammar to the
+full vocabulary. A smaller `topK` avoids that slowdown.
+
 Earlier runtimes with the progressive strict wrapper from `v1.1.0-5` support
 strict top-k through 128 and top-p, including combined min-p where applicable.
-
-With top-p and min-p disabled, sampling with a `topK` around 1,000 can take
-about 10% longer per token under a tightly constrained grammar, and a smaller
-`topK` avoids that slowdown.
 
 When the wrapper cannot certify the candidates, it applies the grammar to the
 full vocabulary. Untruncated stochastic sampling, typical sampling without
