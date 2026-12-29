@@ -343,19 +343,19 @@ description: >-
   JavaScript. On dart2wasm, stack overflow cannot be caught and may trap or
   hang. Replace the broken template or use a compatible tool schema;
   rendering does not repair upstream templates.
-- Automatic `sendWithTools` and `completeWithTools` loops need a runtime that
-  reports why generation stopped; a reply cut off at `maxTokens` returns
-  `LlamaToolLoopStopReason.truncated` and runs no tools. Native LiteRT-LM
-  reports it from litert-lm-native `v0.18.0-3` (the default pin does).
-  With `@litert-lm/core@0.21.0`, `LlamaBackend.withTextHistory()` uses the
-  reported context limit and token counts once a load probe passes. A reply ending
-  exactly at `maxTokens` also counts as truncated, so leave headroom. Older
-  native runtimes, Web runtimes that fail the probe and the default Web
-  constructors throw `LlamaUnsupportedException` before generation or history
-  mutation; manual
-  `ChatSession.create`/`LlamaEngine.create` still work there, but their `stop`
-  does not prove EOS. Do not infer truncation from output length or run tool
-  handlers automatically from an unverified terminal result.
+- Automatic `sendWithTools` and `completeWithTools` loops need reliable
+  termination reporting. A reply cut off at `maxTokens` stops as
+  `LlamaToolLoopStopReason.truncated` and runs no tools.
+  Native LiteRT-LM supports this from litert-lm-native `v0.18.0-3`. A load
+  failure throws `LlamaBackendInitializationException`. Restore the runtime,
+  then retry.
+  On Web, `LlamaBackend.withTextHistory()` with `@litert-lm/core@0.21.0` uses the
+  context limit and token counts after a load probe. A reply ending exactly at
+  `maxTokens` counts as truncated, so leave headroom. Older native runtimes,
+  failed Web probes and default Web constructors throw `LlamaUnsupportedException`
+  before generation or history changes. Manual `ChatSession.create` and
+  `LlamaEngine.create` still work there, but `stop` does not prove EOS. Do not
+  infer truncation from length or execute tools from an unverified result.
 - `GenerationParams(ignoreEos: true)` with tools throws
   `LlamaUnsupportedException` for any `ToolChoice` but `none`: the tool-call
   grammar cannot be combined with it.

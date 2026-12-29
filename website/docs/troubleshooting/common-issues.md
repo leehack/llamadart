@@ -119,6 +119,38 @@ the app's architecture
 arm64) on that machine; an installed copy must be at least as new as the build
 tools of the bundled DLLs.
 
+### LiteRT-LM runtime fails to load on desktop
+
+Default discovery can throw `LlamaBackendInitializationException` on macOS,
+Linux or Windows. The message keeps the full loader error after `Loader:` and
+uses a `llamadart:doctor` code when the loader identifies a matching failure.
+Automatic tool loops surface this error if the runtime fails to load while
+checking finish-reason support. After restoring the runtime, retry on the
+same engine. Direct `LiteRtLmRuntimeClient.supports*` probes that document
+load-failure fallback still return `false` in that case.
+
+- **`LiteRT-LM runtime is not bundled`** means discovery found no loadable
+  runtime. If `hooks.user_defines.llamadart.llamadart_native_runtimes` omits
+  `litert_lm`, add it to the list or set the value to `all`, then rebuild.
+  For a Flutter macOS app, add `llamadart_litert_lm_flutter` or use the
+  [LiteRT-LM build phase](../platforms/apple-setup#flutter-macos-litert-lm-build-phase).
+  A standalone macOS executable can use a complete matching runtime directory
+  via `LLAMADART_LITERT_LM_LIB_DIR`. On Linux and Windows, restore the libraries
+  from a complete build for the target platform.
+- Doctor can report **`ASSET_NOT_DECLARED`** when the build project has no
+  runtime declaration. **`ARTIFACT_MISSING`** identifies a concrete library
+  file that is missing.
+  Some loader errors leave both causes possible, so the app message omits
+  the code and gives both fixes.
+- **`VCRUNTIME_MISSING`** means a bundled Visual C++ runtime DLL could not load
+  on Windows.
+
+Run `dart run llamadart:doctor --check --runtime litert_lm` from the build
+project to inspect its local declaration or macOS hook cache. Doctor can
+report OK while a sandboxed or distributed app lacks the libraries.
+Failures to load an explicit `libraryPath` or `LLAMADART_LITERT_LM_LIB_DIR`
+override still throw `LlamaUnsupportedException`.
+
 ### Image generation fails to load on Windows
 
 The opt-in `stable_diffusion` bundle ships its Visual C++ runtime DLLs.
@@ -129,12 +161,10 @@ Microsoft Visual C++ v14 Redistributable (x64)
 
 ### `Failed to load dynamic library 'libCLiteRTLM_mac.dylib'`
 
-Flutter macOS only: the first LiteRT-LM generation on CPU or GPU of a sandboxed
-(the `flutter create` default), copied or distributed app throws it, because
-the runtime is not in the app bundle. Add `llamadart_litert_lm_flutter`, or the
-[LiteRT-LM build phase](../platforms/apple-setup#flutter-macos-litert-lm-build-phase).
-llama.cpp is not affected
-([#1029](https://github.com/leehack/llamadart/issues/1029)).
+This loader text can occur when a sandboxed, copied or distributed Flutter
+macOS app lacks its LiteRT-LM runtime. Add `llamadart_litert_lm_flutter` or the
+[LiteRT-LM build phase](../platforms/apple-setup#flutter-macos-litert-lm-build-phase)
+to embed the libraries. See [#1029](https://github.com/leehack/llamadart/issues/1029).
 
 ### `libgomp.so.1: cannot open shared object file`
 

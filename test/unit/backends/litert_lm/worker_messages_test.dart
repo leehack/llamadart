@@ -72,6 +72,10 @@ void main() {
         (LlamaContextException('no context'), 'llamaContext'),
         (LlamaInferenceException('decode failed'), 'llamaInference'),
         (LlamaStateException('busy'), 'llamaState'),
+        (
+          LlamaBackendInitializationException('load failed'),
+          'llamaBackendInitialization',
+        ),
       ];
       for (final (error, kind) in cases) {
         final response = LiteRtLmErrorResponse.from(error);

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:isolate';
 
+import '../../core/exceptions.dart';
 import '../../core/llama_logger.dart';
 import '../../core/engine/json_schema_chat_request.dart';
 import '../../core/models/inference/tool_choice.dart';
@@ -314,14 +315,24 @@ void runLiteRtLmWorkerForTesting(
               message.modelParams,
               backendOverride: message.backendOverride,
             );
+            bool? reportsFinishReasons;
+            try {
+              reportsFinishReasons =
+                  !message.modelParams.liteRtLmEmbeddingEngine &&
+                  service.reportsFinishReasons();
+            } on LlamaBackendInitializationException {
+              // Loading a bundle is lazy. Retry the runtime probe if a tool
+              // loop needs it, and deliver the loader error to that call.
+            }
             message.sendPort.send(
               LiteRtLmHandleResponse(
                 handle,
-                reportsFinishReasons:
-                    !message.modelParams.liteRtLmEmbeddingEngine &&
-                    service.reportsFinishReasons(),
+                reportsFinishReasons: reportsFinishReasons,
               ),
             );
+
+          case LiteRtLmFinishReasonsRequest():
+            message.sendPort.send(service.reportsFinishReasons());
 
           case LiteRtLmJsonSchemaPrepareRequest():
             await service.prepareJsonSchemaChat();

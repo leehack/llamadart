@@ -551,7 +551,7 @@ void main() {
       Future<
         ({LlamaEngine engine, LlamaBackend backend, _FakeLiteRtLmWorker worker})
       >
-      load({required bool reports, BackendGenerationLimit? limit}) async {
+      load({required bool? reports, BackendGenerationLimit? limit}) async {
         final worker = _FakeLiteRtLmWorker(
           tokenizeResponse: const <int>[],
           detokenizeResponse: '',
@@ -651,6 +651,103 @@ void main() {
         expect(truncated.rolledBack, isTrue);
         expect(limitedSession.history, isEmpty);
         expect(toolRuns, 0);
+      });
+
+      test('the same tool loop can retry a failed finish-reason probe '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        loaded.worker.finishReasonsResponse = LiteRtLmErrorResponse(
+          'native library unavailable',
+          kind: 'llamaBackendInitialization',
+        );
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final tools = [weatherTool(() {})];
+        await expectLater(
+          session.sendWithTools('hi', tools: tools, params: params),
+          throwsA(isA<LlamaBackendInitializationException>()),
+        );
+        expect(session.history, isEmpty);
+
+        loaded.worker.finishReasonsResponse = true;
+        for (final prompt in ['retry', 'again']) {
+          final result = await session.sendWithTools(
+            prompt,
+            tools: tools,
+            params: params,
+          );
+          expect(result.stopReason, api.LlamaToolLoopStopReason.completed);
+        }
+        expect(loaded.worker.finishReasonsRequests, 2);
+      });
+
+      test('cancellation while probing finish reasons never starts a turn '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        final started = loaded.worker.finishReasonsProbeStarted =
+            Completer<void>();
+        final response = loaded.worker.finishReasonsProbeGate =
+            Completer<bool>();
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final pending = session.sendWithTools(
+          'hi',
+          tools: const [],
+          params: params,
+        );
+        await started.future;
+        loaded.engine.cancelGeneration();
+        response.complete(true);
+        expect(
+          (await pending).stopReason,
+          api.LlamaToolLoopStopReason.cancelled,
+        );
+        expect(session.history, isEmpty);
+        expect(
+          loaded.worker.requests.whereType<LiteRtLmGenerateChatRequest>(),
+          isEmpty,
+        );
+      });
+
+      test('a finish-reason retry cannot admit a replacement model '
+          '(routed: $routed)', () async {
+        final loaded = await load(reports: null);
+        final worker = loaded.worker;
+        final started = worker.finishReasonsProbeStarted = Completer<void>();
+        final response = worker.finishReasonsProbeGate = Completer<bool>();
+        final session = api.ChatSession(loaded.engine, maxContextTokens: 0);
+        final result = expectLater(
+          session.sendWithTools('hi', tools: const [], params: params),
+          throwsA(
+            isA<api.LlamaStateException>().having(
+              (error) => error.message,
+              'message',
+              'The model changed during finish-reason detection.',
+            ),
+          ),
+        );
+        await started.future;
+
+        final replacement = File(
+          '${modelFile.parent.path}/replacement.litertlm',
+        )..writeAsBytesSync(modelFile.readAsBytesSync());
+        try {
+          await loaded.engine.unloadModel();
+          worker.reportsFinishReasons = false;
+          await loaded.engine.loadModel(replacement.path);
+        } finally {
+          response.complete(true);
+        }
+
+        await result;
+        expect(session.history, isEmpty);
+        expect(
+          (loaded.backend as BackendGenerationLimitSupport)
+              .generationLimitUnsupportedReason,
+          contains('does not report why generation stopped'),
+        );
+        expect(
+          worker.requests.whereType<LiteRtLmGenerateChatRequest>(),
+          isEmpty,
+        );
       });
 
       test('a runtime without finish reasons keeps loops unsupported '
@@ -4272,6 +4369,278 @@ void main() {
       worker.close();
     }
   });
+
+  group('desktop load failure propagation', () {
+    const loadMessage =
+        'LiteRT-LM runtime could not be loaded on macos-arm64 '
+        '(ARTIFACT_MISSING): A declared shared library for macOS is missing. '
+        'Fix: Rebuild the app to restore its bundled native libraries. '
+        'Verify the installed runtimes with dart run llamadart:doctor --check. '
+        "Loader: Failed to load dynamic library 'libLiteRtLm.dylib'";
+
+    for (final (label, run)
+        in <(String, Future<Object?> Function(LlamaEngine engine))>[
+          ('generate', (engine) => engine.generate('hi').drain<void>()),
+          (
+            'generateTask',
+            (engine) async {
+              final task = engine.generateTask('hi');
+              final done = await task.done;
+              if (done.error != null) throw done.error!;
+              return null;
+            },
+          ),
+          (
+            'create',
+            (engine) => engine.create([
+              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+            ]).drain<void>(),
+          ),
+          (
+            'createTask',
+            (engine) async {
+              final task = engine.createTask([
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ]);
+              final done = await task.done;
+              if (done.error != null) throw done.error!;
+              return null;
+            },
+          ),
+          ('tokenize', (engine) => engine.tokenize('hi')),
+          ('detokenize', (engine) => engine.detokenize(const [1])),
+        ]) {
+      test(
+        '$label surfaces LlamaBackendInitializationException unwrapped',
+        () async {
+          final errorResponse = LiteRtLmErrorResponse(
+            loadMessage,
+            kind: 'llamaBackendInitialization',
+          );
+          final worker = _FakeLiteRtLmWorker(
+            tokenizeResponse: const <int>[],
+            detokenizeResponse: '',
+            generationErrorResponse: errorResponse,
+            tokenizeErrorResponse: errorResponse,
+            detokenizeErrorResponse: errorResponse,
+          );
+          final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+          final engine = LlamaEngine(backend);
+          try {
+            await engine.loadModel(modelFile.path);
+            await expectLater(
+              () => run(engine),
+              throwsA(
+                isA<LlamaBackendInitializationException>().having(
+                  (error) => error.message,
+                  'message',
+                  loadMessage,
+                ),
+              ),
+            );
+          } finally {
+            await backend.dispose();
+            worker.close();
+          }
+        },
+      );
+    }
+
+    test(
+      'embed and embedBatch surface LlamaBackendInitializationException unwrapped',
+      () async {
+        final errorResponse = LiteRtLmErrorResponse(
+          loadMessage,
+          kind: 'llamaBackendInitialization',
+        );
+        final worker = _FakeLiteRtLmWorker(
+          tokenizeResponse: const <int>[],
+          detokenizeResponse: '',
+          embedErrorResponse: errorResponse,
+        );
+        final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(backend);
+        try {
+          await engine.loadModel(
+            modelFile.path,
+            modelParams: const LiteRtLmModelParams(embeddingEngine: true),
+          );
+          await expectLater(
+            engine.embed('hi'),
+            throwsA(
+              isA<LlamaBackendInitializationException>().having(
+                (error) => error.message,
+                'message',
+                loadMessage,
+              ),
+            ),
+          );
+          await expectLater(
+            engine.embedBatch(const ['hi']),
+            throwsA(
+              isA<LlamaBackendInitializationException>().having(
+                (error) => error.message,
+                'message',
+                loadMessage,
+              ),
+            ),
+          );
+        } finally {
+          await backend.dispose();
+          worker.close();
+        }
+      },
+    );
+
+    test(
+      'real generation failure still wraps as LlamaInferenceException',
+      () async {
+        final worker = _FakeLiteRtLmWorker(
+          tokenizeResponse: const <int>[],
+          detokenizeResponse: '',
+          generationErrorResponse: LiteRtLmErrorResponse(
+            'native decode broke',
+            kind: 'state',
+          ),
+        );
+        final backend = LiteRtLmBackend(initialSendPort: worker.sendPort);
+        final engine = LlamaEngine(backend);
+        try {
+          await engine.loadModel(modelFile.path);
+          await expectLater(
+            engine.generate('hi').drain<void>(),
+            throwsA(
+              isA<LlamaInferenceException>()
+                  .having(
+                    (error) => error.message,
+                    'message',
+                    'Generation failed',
+                  )
+                  .having(
+                    (error) => error.details,
+                    'details',
+                    isA<StateError>().having(
+                      (detail) => detail.message,
+                      'message',
+                      'native decode broke',
+                    ),
+                  ),
+            ),
+          );
+          final taskDone = await engine.generateTask('hi').done;
+          expect(taskDone.error, isA<LlamaInferenceException>());
+          expect(taskDone.error!.message, 'Generation failed');
+        } finally {
+          await backend.dispose();
+          worker.close();
+        }
+      },
+    );
+
+    test(
+      'end-to-end worker surfaces LiteRT-LM desktop load failure unwrapped',
+      () async {
+        final loadFailureMatcher = isA<LlamaBackendInitializationException>()
+            .having(
+              (error) => error.message,
+              'message',
+              allOf(
+                startsWith('LiteRT-LM runtime is not bundled for macos-arm64.'),
+                contains('Loader: '),
+              ),
+            );
+        final backend = LiteRtLmBackend(
+          workerEntryPoint: _failingDesktopLoadWorkerEntry,
+        );
+        final engine = LlamaEngine(backend);
+        try {
+          await engine.loadModel(modelFile.path);
+          final session = api.ChatSession(engine, maxContextTokens: 0);
+          await expectLater(
+            session.sendWithTools('hi', tools: const []),
+            throwsA(loadFailureMatcher),
+          );
+          expect(session.history, isEmpty);
+          await expectLater(engine.capabilities, throwsA(loadFailureMatcher));
+          await expectLater(
+            engine
+                .generate('hi', params: const GenerationParams(penalty: 1.3))
+                .drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
+          await expectLater(
+            engine.create(
+              const [
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ],
+              params: const GenerationParams(
+                thinkingBudget: api.ThinkingBudget(maxTokens: 4),
+              ),
+            ).drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
+          await expectLater(
+            engine.generate('hi').drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
+          final taskDone = await engine.generateTask('hi').done;
+          expect(taskDone.error, loadFailureMatcher);
+          await expectLater(
+            engine.create([
+              LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+            ]).drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
+        } finally {
+          await engine.dispose();
+        }
+
+        final embedBundle = File(
+          '${modelFile.parent.path}${Platform.pathSeparator}embed_load_fail.litertlm',
+        )..writeAsBytesSync([...List.filled(24, 0), 33, 0, 0, 0, 0, 0, 0, 0, 0]);
+        final embedBackend = LiteRtLmBackend(
+          workerEntryPoint: _failingDesktopLoadWorkerEntry,
+        );
+        final embedEngine = LlamaEngine(embedBackend);
+        try {
+          await embedEngine.loadModel(
+            embedBundle.path,
+            modelParams: const LiteRtLmModelParams(
+              device: api.ComputeDevice.cpu,
+              embeddingEngine: true,
+            ),
+          );
+          await expectLater(
+            embedEngine.embed('hi'),
+            throwsA(loadFailureMatcher),
+          );
+        } finally {
+          await embedEngine.dispose();
+        }
+      },
+    );
+  });
+}
+
+void _failingDesktopLoadWorkerEntry(SendPort port) {
+  runLiteRtLmWorkerForTesting(
+    port,
+    LiteRtLmService(
+      runtimeClientFactory: () => createLiteRtLmSelectedServiceClient(
+        abi: Abi.macosArm64,
+        openLibrary: (_) => throw ArgumentError(
+          "Failed to load dynamic library 'libCLiteRTLM_mac.dylib': "
+          "dlopen(libCLiteRTLM_mac.dylib, 0x0001): "
+          "tried: 'libCLiteRTLM_mac.dylib' (no such file).",
+        ),
+      ),
+      readBundleCapabilities: (_) => null,
+      readBundleChatTemplate: (_) => null,
+      readBundleFirstChannel: (_) => null,
+      readBundleTextSignatures: (_) => null,
+      useTempCacheDir: false,
+    ),
+  );
 }
 
 String _expectedAutoLiteRtLmBackend() {
@@ -4309,6 +4678,9 @@ class _FakeLiteRtLmWorker {
     this.holdGeneration = false,
     this.generationChunks = const <List<int>>[],
     this.generationErrorResponse,
+    this.tokenizeErrorResponse,
+    this.detokenizeErrorResponse,
+    this.embedErrorResponse,
     this.backendInfoResponse = 'LiteRT-LM cpu',
     this.backendInfoRawResponse,
     this.availableBackendsResponse = 'cpu',
@@ -4331,6 +4703,9 @@ class _FakeLiteRtLmWorker {
   final bool holdGeneration;
   final List<List<int>> generationChunks;
   final LiteRtLmErrorResponse? generationErrorResponse;
+  final LiteRtLmErrorResponse? tokenizeErrorResponse;
+  final LiteRtLmErrorResponse? detokenizeErrorResponse;
+  final LiteRtLmErrorResponse? embedErrorResponse;
   final String backendInfoResponse;
   final Object? backendInfoRawResponse;
   final String availableBackendsResponse;
@@ -4341,7 +4716,11 @@ class _FakeLiteRtLmWorker {
   final ({bool vision, bool audio, bool speculativeDecoding})?
   bundleCapabilitiesResponse;
   final ({bool penalties, bool thinkingBudget}) generationControlsResponse;
-  final bool reportsFinishReasons;
+  bool? reportsFinishReasons;
+  Object finishReasonsResponse = false;
+  int finishReasonsRequests = 0;
+  Completer<void>? finishReasonsProbeStarted;
+  Completer<bool>? finishReasonsProbeGate;
   final BackendGenerationLimit? generationLimit;
   final LlamaGenerationUsage? generationUsage;
   LiteRtLmErrorResponse? modelLoadErrorResponse;
@@ -4460,6 +4839,15 @@ class _FakeLiteRtLmWorker {
         } else {
           unawaited(gate.future.then((_) => message.sendPort.send(reply())));
         }
+      case LiteRtLmFinishReasonsRequest():
+        finishReasonsRequests++;
+        finishReasonsProbeStarted?.complete();
+        final gate = finishReasonsProbeGate;
+        if (gate == null) {
+          message.sendPort.send(finishReasonsResponse);
+        } else {
+          unawaited(gate.future.then(message.sendPort.send));
+        }
       case LiteRtLmModelLoadRequest():
         final loadError = modelLoadErrorResponse;
         if (loadError != null) {
@@ -4472,9 +4860,30 @@ class _FakeLiteRtLmWorker {
       case LiteRtLmContextCreateRequest():
         message.sendPort.send(LiteRtLmHandleResponse(1));
       case LiteRtLmTokenizeRequest():
+        final error = tokenizeErrorResponse;
+        if (error != null) {
+          message.sendPort.send(error);
+          break;
+        }
         message.sendPort.send(LiteRtLmTokenizeResponse(tokenizeResponse));
       case LiteRtLmDetokenizeRequest():
+        final error = detokenizeErrorResponse;
+        if (error != null) {
+          message.sendPort.send(error);
+          break;
+        }
         message.sendPort.send(LiteRtLmDetokenizeResponse(detokenizeResponse));
+      case LiteRtLmEmbedRequest():
+        final error = embedErrorResponse;
+        if (error != null) {
+          message.sendPort.send(error);
+          break;
+        }
+        message.sendPort.send(
+          LiteRtLmEmbedResponse([
+            [1.0],
+          ]),
+        );
       case LiteRtLmContextFreeRequest():
         message.sendPort.send(LiteRtLmDoneResponse());
       case LiteRtLmModelFreeRequest():

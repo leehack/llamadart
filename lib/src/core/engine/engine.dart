@@ -252,7 +252,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// false, as it is when a model loads or unloads while the snapshot is
   /// read; [LlamaEngineCapabilities.unsupportedReason] says which. Read it
   /// again after loading or unloading a model or multimodal projector.
-  /// To check a model before loading it, use [checkLoad].
+  /// Throws [LlamaBackendInitializationException] if the runtime fails to
+  /// load while probing capabilities. To check a model before loading it, use
+  /// [checkLoad].
   @override
   Future<LlamaEngineCapabilities> get capabilities async {
     const disposed = LlamaEngineCapabilities(
@@ -291,6 +293,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             .prepareJsonSchemaChat();
         nativeSchema = (candidate as BackendJsonSchemaChatGeneration)
             .supportsJsonSchemaChatGeneration;
+      } on LlamaBackendInitializationException {
+        rethrow;
       } on LlamaException {
         nativeSchema = false;
       }
@@ -312,6 +316,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           tools: [probeTool],
           toolChoice: ToolChoice.required,
         );
+      } on LlamaBackendInitializationException {
+        rethrow;
       } on LlamaException {
         constrainedToolCalling = false;
       }
@@ -4689,14 +4695,18 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// [LlamaEngineCapabilities.supportsVision] of [capabilities] reports it.
   ///
   /// False when no model is loaded, after [dispose], and when the model
-  /// loads or unloads during the probe.
+  /// loads or unloads during the probe. Throws
+  /// [LlamaBackendInitializationException] if the default desktop LiteRT-LM
+  /// runtime is missing.
   Future<bool> get supportsVision async => (await _loadedMediaSupport()).vision;
 
   /// Whether the loaded model takes audio input, as
   /// [LlamaEngineCapabilities.supportsAudio] of [capabilities] reports it.
   ///
   /// False when no model is loaded, after [dispose], and when the model
-  /// loads or unloads during the probe.
+  /// loads or unloads during the probe. Throws
+  /// [LlamaBackendInitializationException] if the default desktop LiteRT-LM
+  /// runtime is missing.
   Future<bool> get supportsAudio async => (await _loadedMediaSupport()).audio;
 
   Future<({bool vision, bool audio})> _loadedMediaSupport() async {

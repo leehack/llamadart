@@ -351,9 +351,13 @@ binary, C/C++ library version, permissions, or macOS signing policy.
 `LOADER_FAILED` indicates an unrecognised reason. The report omits loader
 messages, child output and paths, and exposes only fixed loader facts such
 as an OS error number or an allowlisted dependency name. Full app loader
-errors can contain private paths. When llama.cpp fails to load in a desktop app,
-the exception message names the same loader codes and keeps the loader's full
-message. On macOS, Gatekeeper can delay the load of a quarantined library. Let the check finish or replace that library with a trusted signed copy before retrying.
+errors can contain private paths. Desktop llama.cpp and LiteRT-LM exceptions
+keep the full loader message and include a doctor code when the loader
+identifies a matching failure. A LiteRT-LM app can report missing libraries
+without a code if the loader cannot tell whether the build excluded the
+runtime or the app is missing files. On macOS, Gatekeeper can delay the load
+of a quarantined library. Let the check finish or replace that library with
+a trusted signed copy before retrying.
 
 The default `doctor` report and `collectLlamaRuntimeSetupReport()` remain
 metadata-only. Broader diagnostics remain in

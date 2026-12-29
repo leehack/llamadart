@@ -235,9 +235,9 @@ class LiteRtLmService {
        _readBundleCapabilities =
            readBundleCapabilities ??
            ((modelPath) => runtimeClientFactory == null
-               ? createLiteRtLmSelectedRuntimeClient().bundleCapabilities(
-                   modelPath,
-                 )
+               ? createLiteRtLmSelectedRuntimeClient(
+                   libraryPath: runtimeLibraryPath,
+                 ).bundleCapabilities(modelPath)
                : runtimeClientFactory().bundleCapabilities(modelPath)),
        _readBundleChatTemplate =
            readBundleChatTemplate ?? readLiteRtLmBundleChatTemplate,
@@ -1710,6 +1710,8 @@ class LiteRtLmService {
           'reporting no image or audio input.',
         );
       }
+    } on LlamaBackendInitializationException {
+      rethrow;
     } catch (error) {
       _warn('Could not read the LiteRT-LM bundle capabilities.', error);
     }
@@ -1753,10 +1755,16 @@ class LiteRtLmService {
     if (_cancelRequested ||
         error is UnsupportedError ||
         error is ArgumentError ||
-        error is LlamaUnsupportedException) {
+        error is LlamaUnsupportedException ||
+        error is LlamaBackendInitializationException) {
       return null;
     }
-    final bundle = bundleCapabilities();
+    final ({bool vision, bool audio, bool speculativeDecoding})? bundle;
+    try {
+      bundle = bundleCapabilities();
+    } on LlamaBackendInitializationException {
+      return null;
+    }
     final missing = [
       if (hasImages && bundle?.vision == false) 'image encoder',
       if (hasAudio && bundle?.audio == false) 'audio encoder',
@@ -2371,6 +2379,7 @@ class LiteRtLmService {
             clear:
                 error is LlamaArgumentException ||
                 error is LlamaUnsupportedException ||
+                error is LlamaBackendInitializationException ||
                 error is LiteRtLmEngineSettingsException ||
                 (error is LiteRtLmEngineCreateError &&
                     engineBackend == liteRtLmNpuBackend),
@@ -2400,7 +2409,10 @@ class LiteRtLmService {
           audioBackend: options.audio,
         );
       } catch (initialError, initialStackTrace) {
-        if (initializationUnsettled) rethrow;
+        if (initializationUnsettled ||
+            initialError is LlamaBackendInitializationException) {
+          rethrow;
+        }
         // The GPU backend fails engine creation on a cache it rejects, such
         // as a truncated weight cache, when it cannot write a new one.
         final uncachedDir =
@@ -2464,7 +2476,10 @@ class LiteRtLmService {
       try {
         engine = await createEngine(backend, options, resolvedNpuDispatch);
       } catch (gpuError, gpuStackTrace) {
-        if (initializationUnsettled) rethrow;
+        if (initializationUnsettled ||
+            gpuError is LlamaBackendInitializationException) {
+          rethrow;
+        }
         if (!_mayRetryAutoGpuOnCpu(modelParams, backend)) {
           rethrow;
         }
@@ -3144,13 +3159,15 @@ class LiteRtLmService {
   /// [lastGenerationLimit] can tell a token limit from a natural stop.
   ///
   /// Probes a fresh client, so a model load that asks creates no engine.
-  bool reportsFinishReasons() =>
-      _runtimeFinishReasons ??= _finishReasonProbeLibraryPath != null
-      ? createLiteRtLmSelectedRuntimeClient(
-          libraryPath: _finishReasonProbeLibraryPath,
-        ).supportsFinishReasons
-      : _injectedFinishReasonProbe?.call() ??
-            createLiteRtLmSelectedRuntimeClient().supportsFinishReasons;
+  bool reportsFinishReasons() {
+    final libraryPath = _finishReasonProbeLibraryPath;
+    final injected = _injectedFinishReasonProbe;
+    return _runtimeFinishReasons ??= libraryPath == null && injected != null
+        ? injected()
+        : createLiteRtLmSelectedServiceClient(
+            libraryPath: libraryPath ?? _runtimeLibraryPath,
+          ).supportsFinishReasons;
+  }
 
   /// The token limit that ended the latest generation, or null when it ended
   /// at a stop token, a stop sequence, cancellation or an error, is still

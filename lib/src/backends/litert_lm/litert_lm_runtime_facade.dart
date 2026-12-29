@@ -31,6 +31,8 @@ openLiteRtLmRuntimeForNpuProbe() {
   }
 }
 
+typedef _LiteRtLmLibraryOpener = DynamicLibrary Function(String);
+
 /// Internal selection seam for ABI and compatibility qualification.
 LiteRtLmRuntimeClient createLiteRtLmSelectedRuntimeClient({
   String? libraryPath,
@@ -39,6 +41,8 @@ LiteRtLmRuntimeClient createLiteRtLmSelectedRuntimeClient({
   bool eager = false,
   LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
   LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  DynamicLibrary Function(String)? openLibrary,
+  Abi? abi,
 }) {
   final client = LiteRtLmRuntimeClient._selected(
     libraryPath,
@@ -46,6 +50,8 @@ LiteRtLmRuntimeClient createLiteRtLmSelectedRuntimeClient({
     macOsVersion,
     resolvedNpuDispatch: resolvedNpuDispatch,
     npuDispatchResolver: npuDispatchResolver,
+    openLibrary: openLibrary,
+    abi: abi,
   );
   if (eager) client._runtime;
   return client;
@@ -59,6 +65,8 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
   bool eager = false,
   LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
   LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+  DynamicLibrary Function(String)? openLibrary,
+  Abi? abi,
 }) {
   final client = createLiteRtLmSelectedRuntimeClient(
     libraryPath: libraryPath,
@@ -67,12 +75,15 @@ LiteRtLmRuntimeClientContract createLiteRtLmSelectedServiceClient({
     eager: eager,
     resolvedNpuDispatch: resolvedNpuDispatch,
     npuDispatchResolver: npuDispatchResolver,
+    openLibrary: openLibrary,
+    abi: abi,
   );
   return LiteRtLmLegacyServiceClient(
     client,
     resolveVisualTokenBudget: (preferred) =>
         client._runtime.resolveDefaultVisualTokenBudget(preferred),
     probeTextLora: () => client._runtime.textLoraUnsupportedReason,
+    probeRuntimeCapability: client._probeRuntimeCapability,
     readLastTurnUsage: () => client._runtime.lastTurnUsage,
     readNpuResolvedSettingsAbiUnsupportedReason: () =>
         client._selected?.reportedNpuResolvedSettingsAbiUnsupportedReason,
@@ -100,13 +111,19 @@ class LiteRtLmRuntimeClient {
     this._macOsVersion, {
     LiteRtLmNpuDispatchReport? resolvedNpuDispatch,
     LiteRtLmNpuDispatchResolver? npuDispatchResolver,
+    DynamicLibrary Function(String)? openLibrary,
+    Abi? abi,
   }) : _resolvedNpuDispatch = resolvedNpuDispatch,
-       _npuDispatchResolver = npuDispatchResolver;
+       _npuDispatchResolver = npuDispatchResolver,
+       _openLibrary = openLibrary,
+       _abi = abi;
   LiteRtLmRuntimeClient._legacy() : this._selected(null, false, null);
   final String? _macOsVersion;
   final bool _allowV1;
   final LiteRtLmNpuDispatchReport? _resolvedNpuDispatch;
   final LiteRtLmNpuDispatchResolver? _npuDispatchResolver;
+  final _LiteRtLmLibraryOpener? _openLibrary;
+  final Abi? _abi;
 
   final String? _facadeLibraryPath;
   LiteRtLmRuntimeClientContract? _selected;
@@ -120,6 +137,22 @@ class LiteRtLmRuntimeClient {
 
   LiteRtLmRuntimeClientContract get _runtime => _selected ??= _selectRuntime();
 
+  bool _probeRuntimeCapability(
+    bool Function(LiteRtLmRuntimeClientContract) probe,
+  ) {
+    try {
+      final runtime = _runtime;
+      if (runtime is LiteRtLmLegacyServiceClient) {
+        _libraryOwner!._ensureLibrariesLoaded();
+      }
+      return probe(runtime);
+    } on LlamaBackendInitializationException {
+      rethrow;
+    } on Object {
+      return false;
+    }
+  }
+
   LiteRtLmRuntimeClientContract _selectRuntime() {
     if (_allowV1) {
       liteRtLmEnsureV1PlatformFloor(operatingSystemVersion: _macOsVersion);
@@ -131,6 +164,8 @@ class LiteRtLmRuntimeClient {
     final owner = _LegacyLiteRtLmRuntimeClient(
       libraryPath: _facadeLibraryPath,
       allowV1Inventory: _allowV1,
+      openLibrary: _openLibrary,
+      abi: _abi,
     );
     final selected = owner._discoverLibraries();
     _libraryOwner = owner;
