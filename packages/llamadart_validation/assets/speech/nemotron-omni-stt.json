@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "pack": "nemotron-omni-stt",
+  "model": {
+    "kind": "raw",
+    "filename": "NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q4_K_M.gguf",
+    "bytes": 22421823392,
+    "sha256": "0d0c48a09ea144efbbf962b397b79b00cf0e981104a534b5502bdf085447b017",
+    "revision": "71aa019ae91f4424e86ad82a314b9c4398b8a741",
+    "url": "https://huggingface.co/ggml-org/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-GGUF/resolve/71aa019ae91f4424e86ad82a314b9c4398b8a741/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q4_K_M.gguf"
+  },
+  "projector": {
+    "kind": "raw",
+    "filename": "mmproj-NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q8_0.gguf",
+    "bytes": 1737079712,
+    "sha256": "23500a7469f2d2eb224c215f8bedc1f9224b2f66933108299e38808d9a0da3ad",
+    "revision": "71aa019ae91f4424e86ad82a314b9c4398b8a741",
+    "url": "https://huggingface.co/ggml-org/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-GGUF/resolve/71aa019ae91f4424e86ad82a314b9c4398b8a741/mmproj-NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q8_0.gguf"
+  },
+  "fixture": {
+    "filename": "jfk.wav",
+    "sha256": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "bytes": 352078,
+    "reference": "And so my fellow Americans ask not what your country can do for you ask what you can do for your country",
+    "wer_threshold": 0
+  }
+}

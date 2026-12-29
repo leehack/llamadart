@@ -29,8 +29,13 @@ Future<void> main(List<String> args) async {
       );
     }
     final backend = GpuBackend.values.byName(options['backend'] ?? 'cpu');
-    if (!speechCapabilityBackends[pack]!.contains(backend.name)) {
-      throw ArgumentError('Select an explicit supported native backend');
+    final allowedBackends = speechCapabilityBackends[pack]!;
+    if (!allowedBackends.contains(backend.name)) {
+      stderr.writeln(
+        '$pack requires --backend ${allowedBackends.join(' or ')}.',
+      );
+      exitCode = 1;
+      return;
     }
     requireValidationRuntimeEnvironment();
     output = Directory(

@@ -28,6 +28,19 @@ void main() {
     expect(row.command, contains('--scenario rpc-offload-smoke'));
   });
 
+  test('whole-file ASR matrix routes the locked Nemotron pair to Metal', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'validation-whole-file-asr',
+    );
+    expect(
+      row.command,
+      contains(
+        '--scenario validation-speech-nemotron-omni-stt '
+        '--model-path <model.gguf> --mmproj-path <mmproj.gguf> --backend metal',
+      ),
+    );
+  });
+
   final pythonExecutable = Platform.pathSeparator == r'\'
       ? 'python'
       : 'python3';
@@ -2047,6 +2060,7 @@ with TemporaryDirectory() as directory:
       expect(table, contains('linux-x64-ci-runtime'));
       expect(table, contains('ios-arm64-device-smoke'));
       expect(table, contains('web-chrome-runtime-smoke'));
+      expect(table, contains('validation-speech-nemotron-omni-stt'));
       expect(table, isNot(contains('gguf-chat-features-smoke')));
     });
   });

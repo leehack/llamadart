@@ -24,6 +24,7 @@ const speechCapabilityCaseForPack = {
   'stt': 'A01.stt_capabilities',
   'voxtral-stt': 'A01.stt_capabilities',
   'granite-speech-stt': 'A01.stt_capabilities',
+  'nemotron-omni-stt': 'A01.stt_capabilities',
   'litert-asr': 'A01.stt_capabilities',
   'tts': 'A02.tts_capabilities',
 };
@@ -36,6 +37,7 @@ const speechCapabilityBackends = {
   'stt': _ggufBackends,
   'voxtral-stt': _ggufBackends,
   'granite-speech-stt': _ggufBackends,
+  'nemotron-omni-stt': ['metal'],
   'tts': _ggufBackends,
   'litert-asr': ['cpu'],
 };
@@ -45,6 +47,7 @@ const speechLockedArtifacts = {
   'stt': ['model', 'projector'],
   'voxtral-stt': ['model', 'projector'],
   'granite-speech-stt': ['model', 'projector'],
+  'nemotron-omni-stt': ['model', 'projector'],
   'tts': ['model', 'projector'],
   'litert-asr': ['model', 'tokenizer'],
 };
@@ -206,6 +209,7 @@ final speechCapabilityExpectations = <String, Map<String, Map<String, Object?>>>
   for (final (pack, name) in [
     ('voxtral-stt', 'Voxtral'),
     ('granite-speech-stt', 'Granite Speech'),
+    ('nemotron-omni-stt', 'Nemotron Omni'),
   ])
     pack: _wholeInputSttExpectations(
       'The $name prompt adapter accepts complete encoded audio only. '

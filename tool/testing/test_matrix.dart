@@ -197,13 +197,15 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
     tier: 'platform',
     mode: 'opt-in; local model-backed',
     covers:
-        'Locked Voxtral Mini and Granite Speech native whole-file adapters, '
+        'Locked Voxtral Mini, Granite Speech and Nemotron Omni native whole-file adapters, '
         'projector admission, WAV file and bytes, reference WER and lifecycle',
     command:
         'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-voxtral-stt; '
-        'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-granite-speech-stt',
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-granite-speech-stt; '
+        'dart run tool/testing/run_local_e2e.dart --scenario validation-speech-nemotron-omni-stt '
+        '--model-path <model.gguf> --mmproj-path <mmproj.gguf> --backend metal',
     useWhen:
-        'Whole-file Voxtral or Granite Speech changes. Run one model at a time.',
+        'Whole-file Voxtral, Granite Speech or Nemotron Omni changes. Run one model at a time.',
   ),
   TestMatrixRow(
     id: 'rpc-offload-smoke',
