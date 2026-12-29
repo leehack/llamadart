@@ -10058,6 +10058,58 @@ void main() {
       });
     }
 
+    // Windows resolves these against that drive's current directory, so joining
+    // them onto this one could pick another bundle.
+    for (final name in [
+      'LLAMADART_NATIVE_LIB_DIR',
+      'LLAMADART_BACKEND_MODULE_DIR',
+    ]) {
+      for (final override in [
+        'C:modules',
+        path.join('D:tmp', '..', 'bundle'),
+      ]) {
+        test('leaves a drive-relative $name $override as given', () {
+          final joined = path.normalize(path.join(tempRoot.path, override));
+          if (path.isWithin(tempRoot.path, joined)) {
+            Directory(joined).createSync(recursive: true);
+            _createWindowsBundleMarkerFiles(joined);
+          }
+          final executable = Directory(path.join(tempRoot.path, 'app'))
+            ..createSync();
+          _createWindowsBundleMarkerFiles(executable.path);
+
+          final resolved = LlamaCppService.resolveWindowsBackendModuleDirectory(
+            resolvedExecutablePath: path.join(executable.path, 'app.exe'),
+            currentDirectoryPath: tempRoot.path,
+            environment: {name: override},
+          );
+
+          // Neither exists on its drive.
+          expect(resolved, executable.path);
+        });
+      }
+
+      test('returns an existing drive-relative $name unchanged', () {
+        final modules = Directory(path.join(tempRoot.path, 'modules'))
+          ..createSync();
+        _createWindowsBundleMarkerFiles(modules.path);
+        final fromCurrent = path.relative(modules.path);
+        if (path.isAbsolute(fromCurrent)) {
+          markTestSkipped('the temp directory is on another drive');
+          return;
+        }
+        final override = '${path.rootPrefix(modules.path)[0]}:$fromCurrent';
+
+        final resolved = LlamaCppService.resolveWindowsBackendModuleDirectory(
+          resolvedExecutablePath: path.join(tempRoot.path, 'app.exe'),
+          currentDirectoryPath: tempRoot.path,
+          environment: {name: override},
+        );
+
+        expect(resolved, override);
+      }, testOn: 'windows');
+    }
+
     test(
       'CLI layout preserves override and executable-adjacent precedence',
       () {

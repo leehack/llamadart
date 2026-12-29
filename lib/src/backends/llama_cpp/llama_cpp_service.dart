@@ -1597,8 +1597,8 @@ class LlamaCppService {
   ///
   /// Resolution order:
   /// 1. Explicit environment override (`LLAMADART_NATIVE_LIB_DIR` or
-  ///    `LLAMADART_BACKEND_MODULE_DIR`), made absolute against
-  ///    [currentDirectoryPath]
+  ///    `LLAMADART_BACKEND_MODULE_DIR`); a relative one without a drive letter
+  ///    is made absolute against [currentDirectoryPath]
   /// 2. Directory of resolved executable (if it looks like a native bundle)
   /// 3. Standard CLI `bin/../lib` directory (if it looks like a native bundle)
   /// 4. Current working directory (if it looks like a native bundle)
@@ -1618,8 +1618,11 @@ class LlamaCppService {
       if (override.isEmpty) {
         continue;
       }
-      // Module paths under a relative directory go to ggml_backend_load.
-      final directory = path.isAbsolute(override)
+      // Module paths under a relative directory go to ggml_backend_load. One
+      // with a drive letter stays as given: only Windows knows the current
+      // directory of that drive.
+      final directory =
+          path.isAbsolute(override) || override.startsWith(RegExp('[A-Za-z]:'))
           ? override
           : path.normalize(path.join(currentDirectoryPath, override));
       if (_containsWindowsNativeModules(directory)) {
