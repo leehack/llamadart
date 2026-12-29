@@ -160,6 +160,53 @@ void main() {
     );
   });
 
+  test('cudaRuntimeDir needs a backend and device that can use CUDA', () {
+    const params = LlamaCppModelParams(cudaRuntimeDir: r'C:\cuda');
+    for (final accepted in [
+      params,
+      params.copyWith(preferredBackend: GpuBackend.cuda),
+      params.copyWith(device: ComputeDevice.gpu),
+    ]) {
+      expect(accepted.validate, returnsNormally);
+      expect(accepted.copyWith(contextSize: 64).cudaRuntimeDir, r'C:\cuda');
+    }
+    for (final rejected in [
+      params.copyWith(cudaRuntimeDir: ' '),
+      params.copyWith(cudaRuntimeDir: 'runtimes/cuda'),
+      params.copyWith(cudaRuntimeDir: r'runtimes\cuda'),
+      params.copyWith(preferredBackend: GpuBackend.cpu),
+      params.copyWith(preferredBackend: GpuBackend.vulkan),
+      params.copyWith(device: ComputeDevice.cpu),
+      params.copyWith(device: ComputeDevice.npu),
+    ]) {
+      expect(
+        rejected.validate,
+        throwsA(
+          isA<LlamaArgumentException>().having(
+            (e) => e.name,
+            'name',
+            'cudaRuntimeDir',
+          ),
+        ),
+        reason: '${rejected.preferredBackend} ${rejected.device}',
+      );
+    }
+    for (final absolute in [r'\\server\share\cuda', '/opt/cuda']) {
+      expect(
+        params.copyWith(cudaRuntimeDir: absolute).validate,
+        returnsNormally,
+      );
+    }
+    expect(const ModelParams().cudaRuntimeDir, isNull);
+    expect(params.copyWith(clearCudaRuntimeDir: true).cudaRuntimeDir, isNull);
+    final ModelParams base = const ModelParams(cudaRuntimeDir: r'C:\cuda');
+    expect(base.copyWith(mainGpu: 0).cudaRuntimeDir, r'C:\cuda');
+    expect(
+      () => const LiteRtLmModelParams().copyWith(cudaRuntimeDir: r'C:\cuda'),
+      throwsA(isA<LlamaArgumentException>()),
+    );
+  });
+
   test('LiteRtLmModelParams requires an explicit Tensor NPU retry opt-in', () {
     const defaultParams = LiteRtLmModelParams(device: ComputeDevice.npu);
     expect(defaultParams.retryUnfinishedNpuAttempt, isFalse);

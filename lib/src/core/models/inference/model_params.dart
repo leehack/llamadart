@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:path/path.dart' as path;
+
 import '../../exceptions.dart';
 import '../config/compute_device.dart';
 import '../config/embedding_pooling_type.dart';
@@ -705,6 +707,24 @@ class ModelParams {
   /// match this value exactly. Use the same directory for the process.
   final String? openVinoCacheDir;
 
+  /// Windows x64 native llama.cpp only: the directory of a CUDA runtime that
+  /// `LlamaCppCudaRuntimeStore.install` returned, to load CUDA from without
+  /// bundling it in the app.
+  ///
+  /// Requires [preferredBackend] [GpuBackend.auto] or [GpuBackend.cuda], and
+  /// [device] [ComputeDevice.auto] or [ComputeDevice.gpu]. A CUDA module
+  /// bundled with the app is used instead, with a diagnostic. A directory that
+  /// cannot be loaded fails the load: [LlamaCppCudaRuntimeException] for the
+  /// directory and its files, [LlamaUnsupportedException] for the host,
+  /// driver, GPU, core or an elevated process. A process loads one CUDA backend
+  /// and keeps it until it exits, so another directory is also
+  /// [LlamaUnsupportedException]. A load compares file names and sizes, not
+  /// contents; `LlamaCppCudaRuntimeStore.verify` re-hashes them.
+  ///
+  /// With [GpuBackend.auto], an earlier load in the process that registered
+  /// Vulkan keeps the GPU on Vulkan; pass [GpuBackend.cuda] to require CUDA.
+  final String? cudaRuntimeDir;
+
   /// Web/WebGPU only: prefer the 64-bit (wasm64/mem64) bridge core.
   ///
   /// The default 32-bit core has a 4 GiB linear-memory limit, but large models
@@ -848,6 +868,7 @@ class ModelParams {
     this.gpuMemoryFit,
     this.hexagonAssetsDir,
     this.openVinoCacheDir,
+    this.cudaRuntimeDir,
     this.preferMemory64,
     this.modelBytesHint,
     this.jsBackedModelStaging,
@@ -901,6 +922,7 @@ class ModelParams {
       gpuMemoryFit = other.gpuMemoryFit,
       hexagonAssetsDir = other.hexagonAssetsDir,
       openVinoCacheDir = other.openVinoCacheDir,
+      cudaRuntimeDir = other.cudaRuntimeDir,
       preferMemory64 = other.preferMemory64,
       modelBytesHint = other.modelBytesHint,
       jsBackedModelStaging = other.jsBackedModelStaging;
@@ -925,6 +947,8 @@ class ModelParams {
   ///   [device] is not [ComputeDevice.npu].
   /// - a blank [openVinoCacheDir], a cache on a non-NPU device, or a cache
   ///   combined with [hexagonAssetsDir].
+  /// - a blank or relative [cudaRuntimeDir], or one with a [preferredBackend]
+  ///   or [device] that cannot use CUDA.
   ///
   /// It also checks [gpuDevices] and [tensorSplit] as their documentation
   /// describes.
@@ -959,6 +983,26 @@ class ModelParams {
         'ModelParams.openVinoCacheDir must be non-blank and requires '
         'ComputeDevice.npu with hexagonAssetsDir unset.',
         name: 'openVinoCacheDir',
+      );
+    }
+    if (cudaRuntimeDir != null &&
+        (cudaRuntimeDir!.trim().isEmpty ||
+            (preferredBackend != GpuBackend.auto &&
+                preferredBackend != GpuBackend.cuda) ||
+            (device != ComputeDevice.auto && device != ComputeDevice.gpu))) {
+      throw LlamaArgumentException(
+        'ModelParams.cudaRuntimeDir must be non-blank and requires '
+        'preferredBackend auto or cuda and device auto or gpu.',
+        name: 'cudaRuntimeDir',
+      );
+    }
+    // A relative path would resolve against the current directory.
+    if (cudaRuntimeDir != null &&
+        !path.windows.isAbsolute(cudaRuntimeDir!) &&
+        !path.posix.isAbsolute(cudaRuntimeDir!)) {
+      throw LlamaArgumentException(
+        'ModelParams.cudaRuntimeDir must be an absolute path.',
+        name: 'cudaRuntimeDir',
       );
     }
     if (liteRtLmPrefillChunkSize != null && liteRtLmPrefillChunkSize! <= 0) {
@@ -1488,7 +1532,9 @@ class ModelParams {
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
     String? openVinoCacheDir,
+    String? cudaRuntimeDir,
     bool clearOpenVinoCacheDir = false,
+    bool clearCudaRuntimeDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1582,6 +1628,9 @@ class ModelParams {
       openVinoCacheDir: clearOpenVinoCacheDir
           ? null
           : (openVinoCacheDir ?? this.openVinoCacheDir),
+      cudaRuntimeDir: clearCudaRuntimeDir
+          ? null
+          : (cudaRuntimeDir ?? this.cudaRuntimeDir),
       preferMemory64: clearPreferMemory64
           ? null
           : (preferMemory64 ?? this.preferMemory64),
@@ -1686,6 +1735,7 @@ class LlamaCppModelParams extends ModelParams {
     super.gpuMemoryFit,
     super.hexagonAssetsDir,
     super.openVinoCacheDir,
+    super.cudaRuntimeDir,
     super.preferMemory64,
     super.modelBytesHint,
     super.jsBackedModelStaging,
@@ -1824,7 +1874,9 @@ class LlamaCppModelParams extends ModelParams {
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
     String? openVinoCacheDir,
+    String? cudaRuntimeDir,
     bool clearOpenVinoCacheDir = false,
+    bool clearCudaRuntimeDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -1906,7 +1958,9 @@ class LlamaCppModelParams extends ModelParams {
         hexagonAssetsDir: hexagonAssetsDir,
         clearHexagonAssetsDir: clearHexagonAssetsDir,
         openVinoCacheDir: openVinoCacheDir,
+        cudaRuntimeDir: cudaRuntimeDir,
         clearOpenVinoCacheDir: clearOpenVinoCacheDir,
+        clearCudaRuntimeDir: clearCudaRuntimeDir,
         preferMemory64: preferMemory64,
         clearPreferMemory64: clearPreferMemory64,
         modelBytesHint: modelBytesHint,
@@ -2215,7 +2269,9 @@ class LiteRtLmModelParams extends ModelParams {
     String? hexagonAssetsDir,
     bool clearHexagonAssetsDir = false,
     String? openVinoCacheDir,
+    String? cudaRuntimeDir,
     bool clearOpenVinoCacheDir = false,
+    bool clearCudaRuntimeDir = false,
     bool? preferMemory64,
     bool clearPreferMemory64 = false,
     int? modelBytesHint,
@@ -2254,6 +2310,7 @@ class LiteRtLmModelParams extends ModelParams {
       'gpuMemoryFit': gpuMemoryFit,
       'hexagonAssetsDir': hexagonAssetsDir,
       'openVinoCacheDir': openVinoCacheDir,
+      'cudaRuntimeDir': cudaRuntimeDir,
       'preferMemory64': preferMemory64,
       'modelBytesHint': modelBytesHint,
       'jsBackedModelStaging': jsBackedModelStaging,
@@ -2262,6 +2319,7 @@ class LiteRtLmModelParams extends ModelParams {
       if (clearGpuMemoryFit) 'clearGpuMemoryFit': true,
       if (clearHexagonAssetsDir) 'clearHexagonAssetsDir': true,
       if (clearOpenVinoCacheDir) 'clearOpenVinoCacheDir': true,
+      if (clearCudaRuntimeDir) 'clearCudaRuntimeDir': true,
       if (clearKvUnified) 'clearKvUnified': true,
       if (clearRopeFrequencyBase) 'clearRopeFrequencyBase': true,
       if (clearRopeFrequencyScale) 'clearRopeFrequencyScale': true,

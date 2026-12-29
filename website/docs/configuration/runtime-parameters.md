@@ -255,6 +255,11 @@ const params = LlamaCppModelParams(
   blank strings, non-`ComputeDevice.npu` loads, LiteRT-LM, Web, and APK-backed
   `!/` or symlink paths. Call `probeLlamaCppHexagon()` before loading; see
   [Qualcomm Hexagon HTP](../guides/android-npu#qualcomm-hexagon-htp-for-gguf-android-arm64).
+- `cudaRuntimeDir`: absolute directory that
+  `LlamaCppCudaRuntimeStore.install()` returned, to load CUDA after install
+  with native llama.cpp on Windows x64. Requires `preferredBackend` `auto` or
+  `cuda` and `device` `auto` or `gpu`; see
+  [Download CUDA after install](../platforms/native-build-hooks#download-cuda-after-install-windows-x64).
 - `openVinoCacheDir`: optional existing absolute directory for compiled
   OpenVINO graphs with llama.cpp `ComputeDevice.npu` on Linux x64. Pass the
   same directory to `probeLlamaCppOpenVino(cacheDir: ...)` and model params.

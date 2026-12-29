@@ -31,6 +31,22 @@ void main() {
     expect(extended('//server/share/a'), r'\\?\UNC\server\share\a');
   });
 
+  test('drops the trailing dots and spaces that Windows drops', () {
+    String normalized(String directory) => normalizeWindowsDirectory(
+      directory,
+      context: path.Context(style: path.Style.windows, current: r'C:\work'),
+    );
+
+    expect(normalized(r'C:\a.\b'), r'C:\a\b');
+    expect(normalized(r'C:\a\b. .'), r'C:\a\b');
+    expect(normalized(r'C:\a..\b'), r'C:\a..\b');
+    expect(normalized(r'C:\...\b'), r'C:\...\b');
+    expect(normalized(r'C:\a \b'), r'C:\a \b');
+    expect(normalized('//server/share/a.'), r'\\server\share\a');
+    expect(normalized(r'C:\'), r'C:\');
+    expect(extended(r'C:\a.\b'), r'\\?\C:\a\b');
+  });
+
   test('keeps a path that already has a prefix', () {
     for (final prefixed in [
       r'\\?\C:\a',
