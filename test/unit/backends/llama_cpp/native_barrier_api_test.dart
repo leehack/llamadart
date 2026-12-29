@@ -41,12 +41,14 @@ const _eogSymbol = 'llama_dart_model_get_eog_tokens';
 const _drySymbol = 'llama_dart_sampler_init_dry';
 const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _grammarTopKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _grammarLazyTopKPSymbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
 const _allSymbols = [
   ..._symbols,
   _drySymbol,
   _eogSymbol,
   _grammarTopKSymbol,
   _grammarTopKPSymbol,
+  _grammarLazyTopKPSymbol,
 ];
 
 final _statusException = llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
@@ -186,6 +188,8 @@ void main() {
         _grammarTopKSymbol: () => api.samplerInitGrammarTopK!(nullptr, 1),
         _grammarTopKPSymbol: () =>
             api.samplerInitGrammarTopKP!(nullptr, 1, 1.0, 0.0, 1),
+        _grammarLazyTopKPSymbol: () =>
+            api.samplerInitGrammarLazyTopKP!(nullptr, 1, 1.0, 0.0, 1),
         _drySymbol: () => api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
         _eogSymbol: () => api.modelEogTokens!(nullptr, nullptr, nullptr, 0),
         'llama_dart_tokenize': () =>
@@ -637,19 +641,20 @@ final class _RecordingExports {
           (Pointer<llama_sampler> _, int _) =>
               _record(_grammarTopKSymbol, nullptr.cast<llama_sampler>()),
         ),
-    _grammarTopKPSymbol:
-        NativeCallable<
-          Pointer<llama_sampler> Function(
-            Pointer<llama_sampler>,
-            Int32,
-            Float,
-            Float,
-            Size,
-          )
-        >.isolateLocal(
-          (Pointer<llama_sampler> _, int _, double _, double _, int _) =>
-              _record(_grammarTopKPSymbol, nullptr.cast<llama_sampler>()),
-        ),
+    for (final symbol in [_grammarTopKPSymbol, _grammarLazyTopKPSymbol])
+      symbol:
+          NativeCallable<
+            Pointer<llama_sampler> Function(
+              Pointer<llama_sampler>,
+              Int32,
+              Float,
+              Float,
+              Size,
+            )
+          >.isolateLocal(
+            (Pointer<llama_sampler> _, int _, double _, double _, int _) =>
+                _record(symbol, nullptr.cast<llama_sampler>()),
+          ),
     'llama_dart_sampler_init_dry':
         NativeCallable<
           Pointer<llama_sampler> Function(

@@ -9668,10 +9668,11 @@ class LlamaCppService {
     }
 
     if (grammarSampler != nullptr) {
-      grammarSampler = _wrapStrictGrammarSampler(
+      grammarSampler = _wrapGrammarSampler(
         grammarSampler,
         sampler,
         params,
+        useLazyGrammar: useLazyGrammar,
       );
     }
 
@@ -9878,31 +9879,43 @@ class LlamaCppService {
     return sampler;
   }
 
-  Pointer<llama_sampler> _wrapStrictGrammarSampler(
+  Pointer<llama_sampler> _wrapGrammarSampler(
     Pointer<llama_sampler> grammarSampler,
     Pointer<llama_sampler> chain,
-    GenerationParams params,
-  ) {
-    if (params.grammarLazy ||
-        params.topNSigma > 0 ||
+    GenerationParams params, {
+    required bool useLazyGrammar,
+  }) {
+    if (params.topNSigma > 0 ||
         params.mirostat != 0 ||
-        params.adaptiveTarget >= 0 ||
         params.isSpeculativeDecodingEnabled) {
+      return grammarSampler;
+    }
+    final wrapLazyTopKP = _calls.samplerInitGrammarLazyTopKP;
+    // The lazy export first shipped with the expanded strict certificate.
+    // Earlier runtimes keep their original routes to avoid per-token overhead.
+    final supportsExtendedShortlist = wrapLazyTopKP != null;
+    final usesAdaptiveP = params.adaptiveTarget >= 0;
+    if ((params.grammarLazy && (!useLazyGrammar || wrapLazyTopKP == null)) ||
+        (usesAdaptiveP && !supportsExtendedShortlist)) {
       return grammarSampler;
     }
     // A greedy tail that cannot reorder or drop the best candidate selects
     // it whatever top-k keeps, so certifying that one candidate is enough.
     final selectsBestCandidate =
         params.temp <= 0 &&
+        !usesAdaptiveP &&
         params.typicalP >= 1 &&
         params.xtcProbability <= 0 &&
         params.dynatempRange <= 0;
 
-    final wrapTopKP = _calls.samplerInitGrammarTopKP;
+    final wrapTopKP = useLazyGrammar
+        ? wrapLazyTopKP
+        : _calls.samplerInitGrammarTopKP;
     if (wrapTopKP != null) {
       final spec = _resolveTopKPSpec(
         params,
         selectsBestCandidate: selectsBestCandidate,
+        supportsExtendedShortlist: supportsExtendedShortlist,
       );
       if (spec == null) {
         return grammarSampler;
@@ -9918,7 +9931,8 @@ class LlamaCppService {
 
     final wrapTopK = _calls.samplerInitGrammarTopK;
     // The legacy wrapper certifies candidates only for the immediate next top-k.
-    if (wrapTopK != null &&
+    if (!usesAdaptiveP &&
+        wrapTopK != null &&
         (selectsBestCandidate || (params.topK >= 1 && params.topK <= 64))) {
       try {
         return wrapTopK(grammarSampler, selectsBestCandidate ? 1 : params.topK);
@@ -9934,13 +9948,13 @@ class LlamaCppService {
   ({int topK, double topP, double minP})? _resolveTopKPSpec(
     GenerationParams params, {
     required bool selectsBestCandidate,
+    required bool supportsExtendedShortlist,
   }) {
     if (selectsBestCandidate) {
       return (topK: 1, topP: 1.0, minP: 0.0);
     }
     final topK = params.topK > 0 ? params.topK : 0;
-    // Upstream top-k uses bucket sort above 128, so the wrapper falls back.
-    if (topK > 128) {
+    if (topK > (supportsExtendedShortlist ? 1023 : 128)) {
       return null;
     }
     // Disallow tail certification when typical runs between top-k and top-p.
@@ -9954,7 +9968,9 @@ class LlamaCppService {
       return (topK: topK, topP: topP32, minP: validMinP);
     }
     if (topP32 >= 1) {
-      return topK >= 1 ? (topK: topK, topP: 1.0, minP: validMinP) : null;
+      return topK >= 1 || (supportsExtendedShortlist && validMinP > 0)
+          ? (topK: topK, topP: 1.0, minP: validMinP)
+          : null;
     }
     // Non-positive or non-finite topP truncates upstream to min_keep before
     // min-p runs; keep only Cert 1A (top-k) rather than certifying min-p.

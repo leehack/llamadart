@@ -241,14 +241,14 @@ modalities and speculative strategies before offering them.
   DRY window and temperature. With grammar or thinking budget it assumes one candidate. If no finite
   candidate is guaranteed, it throws `LlamaArgumentException` naming `dryMultiplier` before decoding.
   The defaults pass. `dryMultiplier: 0` ignores the other DRY fields.
-- Native llama.cpp checks candidates progressively for eligible strict grammars
-  across vocabulary sizes (`v1.1.0-5` `top_k_p` -> `v1.1.0-3` `top_k` -> raw grammar). With `temp <= 0` and typical sampling, XTC and dynatemp disabled,
-  it checks the highest-logit candidate at any `topK` before progressive
-  fallback. Stochastic requests with `topK` `1..128` and/or `topP` in `(0, 1)`
-  (plus `minP` with `topK`; `typicalP < 1` limits to `topK` `1..128`) certify
-  progressively on `v1.1.0-5` (`topK` `1..64` on `v1.1.0-3`), keeping bit-exact
-  seeded parity, including eligible requests with DRY, thinking budgets or `topLogprobs`.
-  Adaptive-p and stochastic requests with `topK > 128` or no truncation use the full scan.
+- The pinned llama.cpp `v1.2.0-6` runtime shortlists eligible strict and triggered lazy
+  grammars. Greedy chains without typical sampling, XTC, dynatemp or adaptive-p check
+  the highest logit first at any `topK`. Stochastic chains can certify `topK` `1..1023`,
+  `topP` in `(0, 1)`, or min-p alone. Typical sampling limits certification to top-k.
+  Adaptive-p can follow eligible filters. Untruncated stochastic sampling and failed
+  certificates use the full scan. Older runtimes keep the strict shortlist through
+  128 (`v1.1.0-5`), then legacy top-k through 64 (`v1.1.0-3`) or raw grammar.
+  Seeded tokens are preserved with eligible DRY, thinking budgets and `topLogprobs`.
 - Check `supportsTokenLogprobs` before setting `GenerationParams(topLogprobs: n)`
   (0 to 20) on native llama.cpp or WebGPU with compatible v0.1.112+ assets.
   Logprobs describe the raw distribution before logit bias, penalties, grammar and

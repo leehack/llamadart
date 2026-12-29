@@ -1120,9 +1120,11 @@ records companion `0.39.0` as the first matching SwiftPM release.
 The [`v1.2.0-6` wrapper rebuild](https://github.com/leehack/llamadart-native/releases/tag/v1.2.0-6)
 keeps the same upstream commit. The generated bindings declare the
 `llama_dart_diffusion_*` and `llama_dart_sampler_init_grammar_lazy_top_k_p`
-exports for SDK follow-ups. The hook, Windows CUDA runtime installer and Apple
-SwiftPM companion use the new release checksums. The hook records `0.39.0` as
-the first matching companion release.
+exports. Core probes the lazy grammar constructor before using a lazy
+shortlist or enabling the expanded strict shortlist. Earlier compatible
+runtimes keep their existing sampler routes. The hook, Windows CUDA runtime
+installer and Apple SwiftPM companion use the new release checksums. The hook
+records `0.39.0` as the first matching companion release.
 
 The 0.18.0 preparation moves to `v0.8.0-3` and requires its matching Apple
 companion. Older runtimes are no longer admitted: they lack the speculative

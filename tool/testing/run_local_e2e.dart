@@ -3674,7 +3674,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       name: 'gemma4-grammar-sampling',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
-          'Compare raw and progressive strict grammar sampling on a local '
+          'Compare raw and routed strict and lazy grammar sampling on a local '
           'GGUF on CPU, with exact sampled-token parity.',
       requiresDevice: false,
       stepsBuilder: (context) => [
@@ -3685,6 +3685,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             'test',
             '-p',
             'vm',
+            '-j',
+            '1',
             '--run-skipped',
             'test/e2e/backends/llama_cpp_grammar_top_k_e2e_test.dart',
             '--reporter',
@@ -3692,6 +3694,8 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
           ],
           environment: {
             'LLAMADART_GEMMA4_GRAMMAR_MODEL': context.modelPath!,
+            'LLAMADART_GRAMMAR_BENCH_QWEN3':
+                ?context.environment['LLAMADART_GRAMMAR_BENCH_QWEN3'],
             'LLAMADART_GRAMMAR_BENCH_THINKING':
                 ?context.environment['LLAMADART_GRAMMAR_BENCH_THINKING'],
             if (context.environment['LLAMADART_GRAMMAR_BENCH_JSON']
@@ -3699,7 +3703,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
               'LLAMADART_GRAMMAR_BENCH_JSON': path,
           },
           isolateSystemTemp: true,
-          description: 'Native CPU strict grammar benchmark',
+          description: 'Native CPU grammar benchmark',
         ),
       ],
     ),

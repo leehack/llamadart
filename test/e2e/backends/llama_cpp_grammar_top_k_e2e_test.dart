@@ -15,11 +15,14 @@ import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/core/grammar/json_schema_converter.dart';
+import 'package:llamadart/src/core/template/handlers/gemma4_handler.dart';
 import 'package:test/test.dart';
 
 const _sampleSymbol = 'llama_dart_sampler_sample';
 const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _lazyTopKPSymbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
+const _lazyWrapperName = 'llamadart-grammar-lazy-top-k-p';
 const _wrapperName = 'llamadart-grammar-top-k-p';
 const _budgetName = 'llamadart-reasoning-budget';
 const _thoughtStart = '<|channel>thought\n';
@@ -46,6 +49,28 @@ string ::= "\\"" [a-zA-Z0-9 .'_-]{1,48} "\\""
 integer ::= [0-9]{1,3}
 number ::= "-"? integer ("." [0-9]{1,4})?
 ws ::= [ \\t\\n\\r]{0,4}
+''';
+const _toolTrigger = '<tool_call>';
+const _gemmaToolTrigger = '<|tool_call>';
+const _gemmaToolEnd = '<tool_call|>';
+const _toolPrompt =
+    '<|im_start|>system\n'
+    '# Tools\n\nYou may call one or more functions to assist with the user query.\n'
+    'You are provided with function signatures within <tools></tools> XML tags:\n'
+    '<tools>\n{"type":"function","function":{"name":"get_weather",'
+    '"description":"Get the current weather in a city.",'
+    '"parameters":{"type":"object","properties":{"city":{"type":"string"}},'
+    '"required":["city"]}}}\n</tools>\n\n'
+    'For each function call, return a json object with function name and arguments '
+    'within <tool_call></tool_call> XML tags:\n'
+    '<tool_call>\n{"name": <function-name>, "arguments": <args-json-object>}\n'
+    '</tool_call><|im_end|>\n'
+    '<|im_start|>user\nCall get_weather with city Paris. Return only the tool call.'
+    '<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n';
+const _toolGrammar = r'''
+root ::= "<tool_call>" ws "{" ws "\"name\"" ws ":" ws "\"get_weather\"" ws "," ws "\"arguments\"" ws ":" ws "{" ws "\"city\"" ws ":" ws string ws "}" ws "}" ws "</tool_call>"
+string ::= "\"" [a-zA-Z .'-]{1,48} "\""
+ws ::= [ \t\n\r]{0,4}
 ''';
 const _repeatPrompt =
     'Repeat the word echo ten times, separated by commas. '
@@ -108,6 +133,7 @@ typedef _ProbeResult = ({
   String text,
   List<int> ids,
   double sampleMs,
+  List<int> sampleMicros,
   List<LlamaGeneratedTokenLogprobs> logprobs,
 });
 
@@ -343,6 +369,204 @@ void main() {
   );
 
   test(
+    'extended grammar routing preserves tokens and reduces sample time on the pinned runtime',
+    () async {
+      if (modelPath == null || !File(modelPath).existsSync()) {
+        fail('Set LLAMADART_GEMMA4_GRAMMAR_MODEL to an existing GGUF.');
+      }
+      LlamaCppService().initializeBackend();
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      final raw = _GenerationProbe(modelPath, fast: false);
+      addTearDown(raw.dispose);
+      final routed = _GenerationProbe(modelPath, fast: true);
+      addTearDown(routed.dispose);
+
+      final structured = _studioParams.copyWith(grammar: _restrictedGrammar);
+      final qwen3 =
+          Platform.environment['LLAMADART_GRAMMAR_BENCH_QWEN3'] == '1';
+      expect(routed.hasLazyWrapper, isTrue, reason: 'Requires v1.2.0-6.');
+      final gemma4 = !qwen3 && gemmaThinking;
+      final gemmaHandler = Gemma4Handler();
+      final tools = [
+        ToolDefinition(
+          name: 'get_weather',
+          description: 'Get the current weather in a city.',
+          parameters: [ToolParam.string('city', required: true)],
+          handler: (_) async => 'Sunny',
+        ),
+      ];
+      final toolMarker = gemma4 ? _gemmaToolTrigger : _toolTrigger;
+      final triggers = qwen3 || gemma4
+          ? raw.service.tokenize(raw._model, toolMarker, false)
+          : const <int>[];
+      if (qwen3 || gemma4) expect(triggers, hasLength(1));
+      var toolPrompt = _toolPrompt;
+      if (gemma4) {
+        final metadata = raw.service.getMetadata(raw._model);
+        toolPrompt = gemmaHandler
+            .render(
+              templateSource: metadata['tokenizer.chat_template']!,
+              metadata: metadata,
+              messages: const [
+                LlamaChatMessage.fromText(
+                  role: LlamaChatRole.user,
+                  text:
+                      'Call get_weather with city Paris. Return only the tool call.',
+                ),
+              ],
+              tools: tools,
+              enableThinking: false,
+            )
+            .prompt;
+      }
+      final cases = [
+        (
+          'min-p only',
+          structured.copyWith(topK: 0, topP: 1.0, minP: 0.05),
+          _restrictedPrompt,
+          null,
+        ),
+        (
+          'top-k 200',
+          structured.copyWith(topK: 200, topP: 0.9),
+          _restrictedPrompt,
+          null,
+        ),
+        (
+          'adaptive-p',
+          structured.copyWith(topK: 40, topP: 0.9, adaptiveTarget: 0.5),
+          _restrictedPrompt,
+          null,
+        ),
+        if (qwen3 || gemma4)
+          (
+            'lazy tool call',
+            _studioParams.copyWith(
+              grammar: gemma4
+                  ? gemmaHandler.buildGrammar(tools)!
+                  : _toolGrammar,
+              grammarLazy: true,
+              preservedTokens: gemma4 ? [_gemmaToolTrigger, _gemmaToolEnd] : [],
+              grammarTriggers: [
+                GenerationGrammarTrigger.typed(
+                  type: GrammarTriggerType.token,
+                  value: toolMarker,
+                  token: triggers.single,
+                ),
+              ],
+              topK: 40,
+              topP: 0.9,
+              temp: 0.8,
+              seed: 1234,
+            ),
+            toolPrompt,
+            triggers.single,
+          ),
+      ];
+      for (final (label, params, prompt, trigger) in cases) {
+        Future<_ProbeResult> run(_GenerationProbe probe) =>
+            probe.run(params, cancel, prompt: prompt);
+
+        final reference = await run(raw);
+        final warm = await run(routed);
+        expect(warm.ids, reference.ids, reason: label);
+        expect(warm.text, reference.text, reason: label);
+        final triggerIndex = trigger == null
+            ? -1
+            : reference.ids.indexOf(trigger);
+        if (trigger == null) {
+          expect(jsonDecode(reference.text), isA<Map<String, dynamic>>());
+        } else {
+          expect(
+            triggerIndex,
+            inInclusiveRange(0, reference.ids.length - 2),
+            reason: reference.text,
+          );
+          if (gemma4) {
+            final parsed = gemmaHandler.parseWithTools(
+              reference.text,
+              tools: tools,
+            );
+            expect(parsed.toolCalls, hasLength(1), reason: reference.text);
+            final call = parsed.toolCalls.single.function!;
+            expect(call.name, 'get_weather');
+            expect(jsonDecode(call.arguments!), {'city': 'Paris'});
+          } else {
+            final tool = RegExp(
+              r'<tool_call>\s*(\{.*?\})\s*</tool_call>',
+              dotAll: true,
+            ).firstMatch(reference.text);
+            expect(tool, isNotNull, reason: reference.text);
+            expect(jsonDecode(tool!.group(1)!), {
+              'name': 'get_weather',
+              'arguments': {'city': 'Paris'},
+            });
+          }
+        }
+
+        final rawSamples = <_ProbeResult>[];
+        final routedSamples = <_ProbeResult>[];
+        for (final routedFirst in [false, true, false, true]) {
+          final first = await run(routedFirst ? routed : raw);
+          final second = await run(routedFirst ? raw : routed);
+          expect(first.ids, reference.ids, reason: label);
+          expect(second.ids, reference.ids, reason: label);
+          rawSamples.add(routedFirst ? second : first);
+          routedSamples.add(routedFirst ? first : second);
+        }
+
+        final rawTiming = _timing(rawSamples.map((r) => r.sampleMs));
+        final routedTiming = _timing(routedSamples.map((r) => r.sampleMs));
+        stdout.writeln(
+          '$label, ${reference.ids.length} samples including EOG, '
+          'raw ${_formatTiming(rawTiming)}, routed ${_formatTiming(routedTiming)}',
+        );
+        expect(routedTiming.median, lessThan(rawTiming.median), reason: label);
+        if (triggerIndex >= 0) {
+          final awaitingCount = triggerIndex + 1;
+          final constrainedCount = reference.ids.length - awaitingCount;
+          ({double median, double minimum}) phaseTiming(
+            List<_ProbeResult> results,
+            int start,
+            int count,
+          ) => _timing(
+            results.map(
+              (result) =>
+                  result.sampleMicros
+                      .skip(start)
+                      .take(count)
+                      .reduce((a, b) => a + b) /
+                  count /
+                  1000,
+            ),
+          );
+          final rawAwaiting = phaseTiming(rawSamples, 0, awaitingCount);
+          final routedAwaiting = phaseTiming(routedSamples, 0, awaitingCount);
+          final rawConstrained = phaseTiming(
+            rawSamples,
+            awaitingCount,
+            constrainedCount,
+          );
+          final routedConstrained = phaseTiming(
+            routedSamples,
+            awaitingCount,
+            constrainedCount,
+          );
+          stdout.writeln(
+            'lazy awaiting ($awaitingCount tokens) raw ${_formatTiming(rawAwaiting)}, '
+            'routed ${_formatTiming(routedAwaiting)}; '
+            'constrained ($constrainedCount tokens) raw ${_formatTiming(rawConstrained)}, '
+            'routed ${_formatTiming(routedConstrained)}',
+          );
+          expect(routedConstrained.median, lessThan(rawConstrained.median));
+        }
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 10)),
+  );
+
+  test(
     'DRY ahead of strict grammar keeps raw and wrapped token parity',
     () async {
       if (modelPath == null || !File(modelPath).existsSync()) {
@@ -532,6 +756,18 @@ double _median(List<double> values) {
   return sorted[sorted.length ~/ 2];
 }
 
+({double median, double minimum}) _timing(Iterable<double> values) {
+  final sorted = values.toList()..sort();
+  return (
+    median: (sorted[(sorted.length - 1) ~/ 2] + sorted[sorted.length ~/ 2]) / 2,
+    minimum: sorted.first,
+  );
+}
+
+String _formatTiming(({double median, double minimum}) timing) =>
+    '${timing.median.toStringAsFixed(3)} median / '
+    '${timing.minimum.toStringAsFixed(3)} min ms/token';
+
 List<Object> _logprobBits(List<LlamaGeneratedTokenLogprobs> entries) {
   final bits = ByteData(8);
   List<Object> encode(LlamaTokenLogprob entry) {
@@ -570,7 +806,12 @@ final class _GenerationProbe {
             ).cast<Utf8>().toDartString(),
         ];
       }
+      _sampleTimer
+        ..reset()
+        ..start();
       final token = sample(chain, ctx, index);
+      _sampleTimer.stop();
+      _sampleMicros.add(_sampleTimer.elapsedMicroseconds);
       _ids.add(token);
       return token;
     }, exceptionalReturn: LLAMA_TOKEN_NULL);
@@ -580,20 +821,11 @@ final class _GenerationProbe {
           ? _sample.nativeFunction
           : ExitTeardownApi.symbolAddress(name, isWindows: isWindows),
     )!;
-    if (fast) {
-      final wrap =
-          NativeBarrierApi.symbolAddress(_topKPSymbol, isWindows: isWindows)
-              .cast<NativeFunction<_WrapTopKPNative>>()
-              .asFunction<
-                Pointer<llama_sampler> Function(
-                  Pointer<llama_sampler>,
-                  int,
-                  double,
-                  double,
-                  int,
-                )
-              >();
-      _wrap = NativeCallable<_WrapTopKPNative>.isolateLocal((
+    NativeCallable<_WrapTopKPNative> recordWrapper(String name) {
+      final wrap = NativeBarrierApi.symbolAddress(name, isWindows: isWindows)
+          .cast<NativeFunction<_WrapTopKPNative>>()
+          .asFunction<GrammarTopKPInitializer>();
+      return NativeCallable<_WrapTopKPNative>.isolateLocal((
         Pointer<llama_sampler> grammar,
         int topK,
         double topP,
@@ -604,16 +836,25 @@ final class _GenerationProbe {
         return wrap(grammar, topK, topP, minP, minKeep);
       });
     }
+
     final barrier = NativeBarrierApi.tryResolve(
       isWindows: isWindows,
       symbol: (name) {
-        if (!fast && (name == _topKPSymbol || name == _topKSymbol)) {
+        if (!fast &&
+            (name == _topKPSymbol ||
+                name == _topKSymbol ||
+                name == _lazyTopKPSymbol)) {
           throw ArgumentError.value(name, 'name', 'missing');
         }
-        if (name == _topKPSymbol) return _wrap!.nativeFunction;
+        if (name == _topKPSymbol || name == _lazyTopKPSymbol) {
+          final wrapper = recordWrapper(name);
+          _wrappers.add(wrapper);
+          return wrapper.nativeFunction;
+        }
         return NativeBarrierApi.symbolAddress(name, isWindows: isWindows);
       },
     )!;
+    hasLazyWrapper = barrier.samplerInitGrammarLazyTopKP != null;
     service = LlamaCppService(
       objectCalls: LlamaCppObjectCalls.tracked(
         exit,
@@ -627,12 +868,15 @@ final class _GenerationProbe {
 
   final bool fast;
   late final NativeCallable<_SampleNative> _sample;
-  NativeCallable<_WrapTopKPNative>? _wrap;
+  final _wrappers = <NativeCallable<_WrapTopKPNative>>[];
+  late final bool hasLazyWrapper;
   var _wraps = 0;
   late final LlamaCppService service;
   late int _model;
   late int context;
   final _ids = <int>[];
+  final _sampleTimer = Stopwatch();
+  final _sampleMicros = <int>[];
   late List<String> _names;
 
   Future<_ProbeResult> run(
@@ -641,6 +885,7 @@ final class _GenerationProbe {
     String prompt = _prompt,
   }) async {
     _ids.clear();
+    _sampleMicros.clear();
     final wraps = _wraps;
     final logprobs = <LlamaGeneratedTokenLogprobs>[];
     final text = await utf8.decoder
@@ -658,19 +903,19 @@ final class _GenerationProbe {
         .join();
     final perf = service.getPerformanceContext(context)!;
     expect(_wraps - wraps, fast ? 1 : 0);
+    final grammarName = fast
+        ? (params.grammarLazy ? _lazyWrapperName : _wrapperName)
+        : 'grammar';
     expect(
       _names,
-      contains(
-        params.thinkingBudget != null
-            ? _budgetName
-            : (fast ? _wrapperName : 'grammar'),
-      ),
+      contains(params.thinkingBudget != null ? _budgetName : grammarName),
     );
     expect(_ids, hasLength(perf.evalTokens + 1));
     return (
       text: text,
       ids: List.of(_ids),
       sampleMs: perf.sampleMs / _ids.length,
+      sampleMicros: List.of(_sampleMicros),
       logprobs: logprobs,
     );
   }
@@ -696,6 +941,8 @@ final class _GenerationProbe {
   void dispose() {
     service.dispose();
     _sample.close();
-    _wrap?.close();
+    for (final wrapper in _wrappers) {
+      wrapper.close();
+    }
   }
 }
