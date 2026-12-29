@@ -14,4 +14,7 @@
   and age-based `prune`. Keep active downloads and unowned legacy partials.
   Require `llamadart` 0.38 for partial removal under the cache entry lock.
 - Add `BackgroundTransferExecutor`, `ModelStore.open(backgroundDownloads:)` and
-  `backgroundTransfers()`. No platform executor ships yet.
+  `backgroundTransfers()`.
+- Add `PlatformBackgroundTransferExecutor` in `platform_transfers.dart`: Android
+  14+ user-initiated data transfer jobs. The package is now a Flutter plugin on
+  Android. There is no iOS executor yet.

@@ -92,6 +92,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'llamadart_model_store, its guide, or core download manager changes. Foreground only: no device backgrounding or sleep evidence.',
   ),
   TestMatrixRow(
+    id: 'android-model-store-transfers',
+    tier: 'platform',
+    mode: 'opt-in; owned Android 14+ emulator or device; model-free',
+    covers:
+        'model store user-initiated transfer jobs: completion, resume, redirects, cleartext refusal, cancellation, credentials off disk and the Kotlin unit tests',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario android-model-store-transfers --device <adb-serial>',
+    useWhen:
+        'llamadart_model_store Android code or its background executor contract changes. Process death and user or system stops are manual; see the model store package guide.',
+  ),
+  TestMatrixRow(
     id: 'ci-selection',
     tier: 'targeted',
     mode: 'CI + local; no models',

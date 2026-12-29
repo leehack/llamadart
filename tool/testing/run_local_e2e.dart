@@ -914,6 +914,27 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       stepsBuilder: _tensorG6NpuSteps,
     ),
     LocalE2eScenario(
+      name: 'android-model-store-transfers',
+      group: LocalE2eScenarioGroup.androidDevice,
+      description:
+          'Run the model store background transfer checks on an Android 14+ '
+          'emulator or device.',
+      requiresDevice: true,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: [
+            'run',
+            'tool/testing/model_store_android_e2e.dart',
+            '--device',
+            context.device == 'macos' ? '<adb-serial>' : context.device,
+          ],
+          description: 'Build a throwaway app, test transfers and Kotlin units',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: _androidHexagonScenario,
       group: LocalE2eScenarioGroup.androidDevice,
       description: 'Build the DDP llama.cpp Hexagon CPU/HTP0 and refusal test.',

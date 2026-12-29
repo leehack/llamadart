@@ -28,9 +28,9 @@ final class TransferJob {
   /// The stores with a call using each id.
   static final Map<String, List<String>> _owners = <String, List<String>>{};
 
-  /// Joins the job for [request], starting one when none is running. The
-  /// caller, a store named by [owner], must [leave] it.
-  static Future<TransferJob> join(
+  /// Claims the job for [request], starting one when none is running. The
+  /// caller, a store named by [owner], must [TransferClaim.leave] it.
+  static Future<TransferClaim> join(
     BackgroundTransferExecutor executor,
     BackgroundTransferRequest request,
     String owner,
@@ -48,28 +48,21 @@ final class TransferJob {
       job = _active[id] = TransferJob._(executor, request);
       job._running = job._run();
     }
-    job.waiters++;
+    job._claims++;
     (_owners[id] ??= <String>[]).add(owner);
-    return job;
+    return TransferClaim._(job, owner);
   }
 
-  /// Ends one [join] by [owner].
-  void leave(String owner) {
-    waiters--;
-    final owners = _owners[_id]!..remove(owner);
-    if (owners.isEmpty) _owners.remove(_id);
-  }
+  /// Whether a store other than [owner] waits for the transfer [id].
+  static bool isAwaitedElsewhere(String id, String owner) =>
+      _owners[id]?.any((other) => other != owner) ?? false;
 
-  /// Cancels and discards the transfer [id] for the store [owner], unless
-  /// another store still waits for it, returning what the executor threw.
+  /// Cancels and discards the transfer [id], returning what the executor
+  /// threw.
   static Future<LlamaException?> cancel(
     BackgroundTransferExecutor executor,
     String id,
-    String owner,
   ) async {
-    if (_owners[id]?.any((other) => other != owner) ?? false) {
-      return null;
-    }
     final job = _active[id];
     return job != null ? job.abort() : _cancelAndDiscard(executor, id);
   }
@@ -153,8 +146,18 @@ final class TransferJob {
   final BackgroundTransferRequest _request;
   final int _generation;
 
-  /// The calls using this job.
-  int waiters = 0;
+  /// The claims on this job, and how many of them stopped waiting.
+  int _claims = 0;
+  int _stopped = 0;
+
+  /// Whether this job started a transfer that has not ended yet. One it found
+  /// on the platform is kept for a later call.
+  bool get isUnfinishedStart => _starting && !_ended;
+
+  /// Completes once the executor has answered for this transfer, or after
+  /// [cleanupTimeout].
+  Future<void> get answered =>
+      _running.timeout(cleanupTimeout, onTimeout: () {});
 
   /// The imports the store rejected, by the pinned SHA-256.
   final Map<String?, LlamaModelException> rejected =
@@ -185,15 +188,18 @@ final class TransferJob {
   /// Whether no newer job owns the id.
   bool get _isCurrent => _generations[_id] == _generation;
 
-  /// Waits for the completed status, until [token] is cancelled.
-  Future<BackgroundTransferStatus> wait(
+  Future<BackgroundTransferStatus> _wait(
+    TransferClaim claim,
     ModelDownloadCancelToken? token,
     ModelDownloadProgressCallback? onProgress,
   ) async {
     final stopped = Completer<BackgroundTransferStatus>();
     (Object, StackTrace)? progressFailure;
     void stop(Object error, StackTrace stackTrace) {
-      if (!stopped.isCompleted) stopped.completeError(error, stackTrace);
+      if (stopped.isCompleted) return;
+      // Counted now: callers that stop on the same event must all see it.
+      claim._stop();
+      stopped.completeError(error, stackTrace);
     }
 
     void report(BackgroundTransferStatus status) {
@@ -230,7 +236,7 @@ final class TransferJob {
       return status;
     } catch (_) {
       // No transfer is left running for nobody.
-      if (stopped.isCompleted && waiters == 1) await abort();
+      if (stopped.isCompleted && claim.isLast) await abort();
       rethrow;
     } finally {
       poll?.cancel();
@@ -273,14 +279,9 @@ final class TransferJob {
       switch (existing?.state) {
         case BackgroundTransferState.running:
           _listen(existing!);
-          // The executor may have lost the credentials with its process.
-          if (!_ended &&
-              (_request.bearerToken != null ||
-                  _request.headers.isNotEmpty ||
-                  _request.url.userInfo.isNotEmpty ||
-                  _request.url.hasQuery)) {
-            await _executor.start(_request);
-          }
+          // The platform may have dropped it, or the credentials, with the
+          // app's process.
+          if (!_ended) await _executor.start(_request);
         case BackgroundTransferState.completed
             when _isStaged(existing!.filePath):
           _succeed(existing);
@@ -365,11 +366,13 @@ final class TransferJob {
         }
       case BackgroundTransferState.failed:
         final code = status.httpStatusCode;
+        final reason = status.failureReason;
         unawaited(
           _discardAndFail(
             LlamaModelException(
               'Background download of "$name" failed'
-              '${code == null ? '' : ' with HTTP $code'}.',
+              '${code == null ? '' : ' with HTTP $code'}'
+              '${reason == null ? '' : ': $reason'}.',
             ),
           ),
         );
@@ -428,5 +431,40 @@ final class TransferJob {
 
   void _remove() {
     if (identical(_active[_id], this)) _active.remove(_id);
+  }
+}
+
+/// One call's use of a [TransferJob].
+final class TransferClaim {
+  TransferClaim._(this.job, this._owner);
+
+  /// The claimed job.
+  final TransferJob job;
+
+  final String _owner;
+  bool _stopped = false;
+
+  /// Whether no other call still waits for the job.
+  bool get isLast => job._claims - job._stopped - (_stopped ? 0 : 1) == 0;
+
+  /// Waits for the completed status, until [token] is cancelled.
+  Future<BackgroundTransferStatus> wait(
+    ModelDownloadCancelToken? token,
+    ModelDownloadProgressCallback? onProgress,
+  ) => job._wait(this, token, onProgress);
+
+  /// Ends the claim.
+  void leave() {
+    job._claims--;
+    if (_stopped) job._stopped--;
+    final id = job._id;
+    final owners = TransferJob._owners[id]!..remove(_owner);
+    if (owners.isEmpty) TransferJob._owners.remove(id);
+  }
+
+  void _stop() {
+    if (_stopped) return;
+    _stopped = true;
+    job._stopped++;
   }
 }

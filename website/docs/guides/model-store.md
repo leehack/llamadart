@@ -127,15 +127,18 @@ be created, written or locked, so an app can fall back to its own cache.
 
 ## Limits
 
-- Downloads run in the foreground, as with `DefaultModelDownloadManager`.
-  Background downloads that survive sleep need platform executors, and **none
-  ships yet** ([#1499](https://github.com/leehack/llamadart/issues/1499)).
-  `ModelStore.open` accepts a `BackgroundTransferExecutor` as
-  `backgroundDownloads`: `ensure` then holds no file lock while a transfer
-  runs, imports the finished file, adopts transfers from earlier runs, and
-  refuses credentials unless `allowCredentials` is set. Android's system
-  `DownloadManager` is not an option for authenticated sources because it
-  persists request headers.
+- Downloads run in the foreground, as with `DefaultModelDownloadManager`,
+  unless `ModelStore.open` gets a `BackgroundTransferExecutor` as
+  `backgroundDownloads`. The package ships one for Android 14 and later,
+  `PlatformBackgroundTransferExecutor` in `platform_transfers.dart`, built on
+  user-initiated data transfer jobs. Android 13 and earlier download in the
+  foreground, and **there is no iOS executor yet**
+  ([#1499](https://github.com/leehack/llamadart/issues/1499)).
+- With an executor, `ensure` must be called while the app is visible, holds no
+  file lock while a transfer runs, imports the finished file, adopts transfers
+  from earlier runs, and refuses credentials unless `allowCredentials` is set.
+  Android keeps credentials in memory only, so such a transfer waits after the
+  process ends until `ensure` runs again.
 - Use a store from one isolate per process. Its lock excludes other
   processes but, on Linux, macOS, Android and iOS, not another isolate of
   the same process, and the store does not detect one: calls from two
