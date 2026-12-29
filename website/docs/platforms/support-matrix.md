@@ -185,8 +185,10 @@ add native interruption or support on LiteRT-LM.
 In the 2026-12-28 DDP fixture runs, Moonshine Tiny CPU ASR passed on a Pixel 9
 Pro with Android 15 and an iPhone 16 Pro with iOS 18.3. Locked Qwen3-ASR GGUF
 passed on Android CPU and iOS Metal. Qwen3-TTS passed on iOS Metal. The Android
-CPU TTS run failed its 500 ms in-flight cancellation check at 2.27 s, which
-remains open in [llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379). All six reports record `qualified: false`.
+CPU TTS run failed its 500 ms in-flight cancellation check at 2.27 s on
+llamadart-native `v1.2.0-3`. Two reruns on `v1.2.0-5` passed, with
+worst cancellations of 1.09 s and 0.57 s, against a CPU TTS bound since raised
+to 1.5 s. All reports record `qualified: false`.
 [Device results and limits](https://github.com/leehack/llamadart/blob/main/doc/cross_platform_validation.md#mobile-speech-validation-on-ddp-2026-12-28)
 
 Native Android Vulkan Qwen3.5 supports the same features as other models with
@@ -359,7 +361,7 @@ accelerators are unavailable.
 | Min-P | Yes | With bridge assets whose `getCompletionCapabilities()` reports `minP` ([llama-web-bridge#140](https://github.com/leehack/llama-web-bridge/pull/140)); otherwise rejects a non-zero value | No: rejects a non-zero value | No: rejects a non-zero value |
 | `ignoreEos` | Yes. From llamadart-native `v1.1.1-1`, drafts stop before end-of-generation tokens. A non-empty grammar, including tool-call and `responseFormat` grammars, throws `LlamaUnsupportedException` | Bridge assets v0.1.97+ with the `ignoreEos` loaded-core flag, in direct and worker mode. A missing flag or non-empty grammar throws `LlamaUnsupportedException`. | No: rejects `true` | No: rejects `true` |
 | Repetition `penalty` | Yes, finite from 0.001 to 100 | Yes | A value other than the default, at least `1.0`, without speculative decoding; counts only tokens of the current send | No: rejects a value other than the default |
-| Speculative decoding | Draft model, MTP, n-gram and DSpark strategies; external drafts require `draftModel`, in-file MTP requires an MTP head and `loadMtp`; `draftMicroBatchSize` sizes the draft context; recurrent/hybrid models reject nonzero rollback capacity | Same, with bridge assets whose `getCompletionCapabilities()` reports the strategy ([llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153)); drafts can use URLs or a caller-held GGUF, n-gram cache paths are URLs, MTP uses the model's own layers, and `draftMicroBatchSize` is rejected; otherwise rejected | Runtime default or MTP, for bundles with a speculative drafter; `capabilities` reports the bundle's declaration | Runtime default or MTP on WebGPU with `@litert-lm/core` 0.20.0+, `loadMtp` and a passing drafter probe |
+| Speculative decoding | Draft model, MTP, n-gram and DSpark strategies; external drafts require `draftModel`, in-file MTP requires an MTP head and `loadMtp`; `draftMicroBatchSize` sizes the draft context; recurrent/hybrid models reject nonzero rollback capacity | Same, with bridge assets whose `getCompletionCapabilities()` reports the strategy ([llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153)); DFlash2 drafts need assets v0.1.117+ and LiliCorr drafts are rejected; drafts can use URLs or a caller-held GGUF, n-gram cache paths are URLs, MTP uses the model's own layers, and `draftMicroBatchSize` is rejected; otherwise rejected | Runtime default or MTP, for bundles with a speculative drafter; `capabilities` reports the bundle's declaration | Runtime default or MTP on WebGPU with `@litert-lm/core` 0.20.0+, `loadMtp` and a passing drafter probe |
 | MoE expert placement and cache | `cpuMoeLayers` keeps experts in host memory. `moeCacheBytes` was tested on Metal with OLMoE and on one CUDA GPU (RTX 2080 8 GiB on Windows). Multi-GPU is untested. On that CUDA host, a sufficiently large cache helped with roughly 600 MiB or more of VRAM free at peak. Small budgets slowed generation, and spilling into Windows shared GPU memory more than halved throughput. The cache throws `LlamaUnsupportedException` on Vulkan, other backends and tensor split. `cpuMoeLayers` alone runs there. [Runtime parameters](../configuration/runtime-parameters#modelparams-essentials) | No | No | No |
 | GPU memory fit | Opt-in; Linux and Windows GPU loads, with `llamadart-native` v1.0.0 or later (`llama_dart_fit_params`); when no layer fits, `ComputeDevice.auto` loads on the CPU with no GPU devices; macOS, iOS and Android report it skipped (shared memory); a fit that fails, or `ComputeDevice.gpu` with no layer that fits, throws `LlamaGpuMemoryFitException`. Validated on an NVIDIA L4 on Linux over Vulkan and CUDA (Ministral 8B Q5_K_M, 32k context, about 5.4 GiB free: 14 of 34 layers fit, then load and decode; without the fit the same load fails with an error) and on Windows over Vulkan (`llamadart-native` v1.0.0-1 or later) and CUDA (`llamadart-native` v1.0.0-2 or later; counts other processes' VRAM, and refuses TCC or `GGML_CUDA_DEVICES` virtual devices where system-wide free memory cannot be read with `LlamaGpuMemoryFitException`); multi-GPU has no hardware evidence | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` | No: `LlamaUnsupportedException` |
 | Downloaded CUDA runtime (`cudaRuntimeDir`) | Windows x64 only: CUDA 12, installed by `LlamaCppCudaRuntimeStore` instead of bundled ([setup](./native-build-hooks#download-cuda-after-install-windows-x64)); tried on one RTX 2080 (driver 621.47); other GPUs and older drivers untested ([#339](https://github.com/leehack/llamadart/issues/339)) | No: `LlamaUnsupportedException` | N/A: llama.cpp only | N/A: llama.cpp only |
@@ -409,7 +411,8 @@ name any non-default tuning fields to reset in the exception.
 Native llama.cpp supports embeddings on diffusion language models (LLaDA,
 LLaDA-MoE, Dream and RND1). Text generation and next-token scoring throw
 `LlamaUnsupportedException`, and the loaded model reports exact token prompts
-and infill as unavailable. Follow
+and infill as unavailable. WebGPU gives the same refusals with bridge assets
+v0.1.117+; older assets cannot identify these models. Follow
 [native diffusion decoding support](https://github.com/leehack/llamadart-native/issues/299).
 
 Tool-result media are `LlamaToolResultContent.content` parts;

@@ -406,6 +406,14 @@ The feature-by-runtime table is in the
   Otherwise explicit lazy/custom-root requests throw `LlamaUnsupportedException`,
   and ordinary `ToolChoice.auto` retains best-effort parsing without its lazy
   grammar ([Tool calling](../guides/tool-calling#tool-choice-semantics)).
+- Diffusion language models (LLaDA, Dream) support embeddings. With `v0.1.117+`
+  assets, text generation and next-token scoring throw
+  `LlamaUnsupportedException`. Older assets cannot identify these models and
+  return meaningless text.
+- With `v0.1.117+` assets, a lazy-grammar string trigger is limited to 4096
+  UTF-8 bytes. A longer one throws `LlamaArgumentException` and the model stays
+  loaded. Older assets accept some longer triggers (direct mode, and worker
+  mode just above the limit). Built-in chat handlers are unaffected.
 - Speculative decoding needs bridge assets whose
   `getCompletionCapabilities()` reports `speculativeDecoding` strategies:
   [llama-web-bridge#153](https://github.com/leehack/llama-web-bridge/pull/153).
@@ -428,6 +436,12 @@ The feature-by-runtime table is in the
     `LlamaUnsupportedException` naming smaller batches or memory64, and the
     target model stays usable
     ([llama-web-bridge#198](https://github.com/leehack/llama-web-bridge/pull/198)).
+  - `draftDflash` also runs a DFlash2 draft, as native does, with `v0.1.117+`
+    assets. Older assets throw `LlamaUnsupportedException`. LiliCorr drafts
+    throw `LlamaUnsupportedException`. In our Web tests DFlash2 was slower than
+    no drafting on both CPU and WebGPU (WebGPU on an M4 Max with LFM3-1.7B:
+    about 1.5 times at `draftTokenMax: 3`, 4 to 4.5 times at 15), so measure
+    before enabling it.
   - `mtp` runs the model's own MTP layers, so load the model with
     `ModelParams(loadMtp: true)`; an MTP `draftModel` throws
     `LlamaUnsupportedException`.
@@ -631,11 +645,13 @@ worker and restores the model on the next call.
 
 ## Pinned bridge assets
 
-This llamadart version pins bridge assets `v0.1.116`, which include the
+This llamadart version pins bridge assets `v0.1.117`, which include the
 staging capability flag, API-version-1 media embedding and CPU Wasm
 reranking contracts, and `thinkingBudgetMultiEnd`.
 
-- The pinned `v0.1.116` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-5`.
+- The pinned `v0.1.117` bridge assets embed llama.cpp `v1.2.0`, matching the native runtime `v1.2.0-5`.
+- They run DFlash2 drafts, refuse text generation on diffusion language models,
+  and reject lazy-grammar triggers over 4096 UTF-8 bytes.
 - Large requests use the Wasm heap. Inputs the runtime cannot marshal throw
   `LlamaInferenceException` while the model stays loaded. If a mismatched
   worker lacks a required method, update the module, worker and core together.
@@ -683,7 +699,7 @@ Provenance and the pinned manifest digest are in
 In a llamadart checkout, vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.116 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.117 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 The chat app bootstrap takes its CDN source from these globals:
@@ -691,7 +707,7 @@ The chat app bootstrap takes its CDN source from these globals:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.116';
+  window.__llamadartBridgeAssetsTag = 'v0.1.117';
 </script>
 ```
 
@@ -752,3 +768,4 @@ Where a feature has a capability probe, `llamadart` checks the probe.
 | `v0.1.104+` | Loaded cores can report `typicalP`, `topNSigma`, `xtc`, `dynatemp`, `mirostat`, `dry` and `logitBias` | Explicit extended sampler requests throw `LlamaUnsupportedException` |
 | `v0.1.115+` | CPU Wasm reranking (API version 1) and loading of GGUF vocabularies with unmapped characters | `LlamaReranker` throws `LlamaUnsupportedException` naming the required assets |
 | `v0.1.116+` | Wasm heap transport for large inputs, reranking bounded by heap and token limits, and typed errors for missing worker methods | Reranking on older cores also caps each query or document at 512 KiB of UTF-8. Older bridges can abort on large inputs or give a generic error for a missing worker method. |
+| `v0.1.117+` | DFlash2 drafts under `draftDflash` and the diffusion language model probe | DFlash2 drafts throw `LlamaUnsupportedException`; diffusion models generate meaningless text |

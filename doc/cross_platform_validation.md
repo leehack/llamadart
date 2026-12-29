@@ -3054,8 +3054,8 @@ initial generation check.
 
 The cancellation bounds were 500 ms each. Android CPU TTS exceeded the
 in-flight bound in five of nine samples after the last reference progress
-event. That failure remains open in
-[llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379).
+event. llamadart-native `v1.2.0-5` reduced it
+([llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379)); the rerun is below.
 Its immediate cancellation and memory checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
 sampled anonymous and shared RSS plus swap without `malloc_trim`. iOS
 reported `phys_footprint` including freed blocks retained by libmalloc.
@@ -3065,6 +3065,28 @@ reassessment reproduced each functional verdict, and cleanup verified all
 six run-owned buckets were removed. Every report records `qualified: false`.
 The fixture evidence covers the specific devices and locked models above.
 Perceptual TTS, microphone and speaker checks remain outside these runs.
+
+The Android CPU TTS row was rerun on the same Pixel 9 Pro (`caiman-35`) and
+locked model from clean source `7d171567ea52b4147d631d88a64c1770cb2ebd9c`, with
+llamadart-native `v1.2.0-5`. Session
+`session-a9eda216-c812-408a-aa62-550f9f2566fd` passed 26/26. Offline
+reassessment reproduced the verdict, cleanup was verified and the report
+records `qualified: false`.
+
+| Measure | `v1.2.0-3` | `v1.2.0-5` | Current bound |
+| --- | ---: | ---: | ---: |
+| Worst in-flight cancellation (ms) | 2266.769 | 565.656 | 1500 |
+| Worst immediate cancellation (ms) | 7.739 | 12.595 | 500 |
+| Generation (s / real-time factor) | 17.999 / 7.500 | 17.123 / 7.135 | none |
+| Peak footprint (MiB / growth ratio) | 3004.5 / 1.014 | 3001.3 / 1.010 | 1.10× growth |
+| Leak slope (MiB/cycle) | 1.92 | 3.57 | 7 |
+
+The CPU TTS in-flight bound rose from 500 ms to 1500 ms in
+[#3444](https://github.com/leehack/llamadart/pull/3444), between the two runs.
+Two of the nine new samples (510.542 and 565.656 ms) exceed the old bound. An
+earlier 26/26 run of this pack on `v1.2.0-5` and the same phone model had a worst
+in-flight cancellation of 1088 ms
+([#3456](https://github.com/leehack/llamadart/pull/3456)).
 
 ### Speech to text: validated behavior
 

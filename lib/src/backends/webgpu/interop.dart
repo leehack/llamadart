@@ -557,6 +557,10 @@ extension type WebGpuCompletionCapabilities._(JSObject _) implements JSObject {
   /// llama.cpp name.
   @JS('speculativeDecoding')
   external JSAny? get speculativeDecoding;
+
+  /// Whether the loaded model is a diffusion language model; absent or null
+  /// when the runtime cannot tell.
+  external JSAny? get diffusionModel;
 }
 
 /// Speculative decoding in [WebGpuCompletionOptions]; a null field keeps the
@@ -581,6 +585,9 @@ extension type WebGpuSpeculativeDecodingOptions._(JSObject _)
     @JS('ngramCacheStatic') String? ngramCacheStatic,
     @JS('ngramCacheDynamic') String? ngramCacheDynamic,
   });
+
+  /// The `--spec-type` names to combine.
+  external JSArray<JSString> strategies;
 }
 
 /// Draft model load options.
@@ -600,6 +607,9 @@ extension type WebGpuDraftModelLoadOptions._(JSObject _) implements JSObject {
 extension type WebGpuDraftModelInfo._(JSObject _) implements JSObject {
   /// The draft GGUF's `general.architecture`.
   external JSAny? get architecture;
+
+  /// The block draft strategy llama.cpp reads from a DFlash draft.
+  external JSAny? get strategy;
 }
 
 /// Embedding options.

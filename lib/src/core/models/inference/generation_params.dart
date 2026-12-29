@@ -119,6 +119,9 @@ enum SpeculativeDecodingStrategy {
   draftEagle3,
 
   /// DFlash block-diffusion draft-model speculative decoding.
+  ///
+  /// llama.cpp also runs a DFlash2 draft under this strategy. WebGPU needs
+  /// bridge assets v0.1.117+ for DFlash2 and does not run LiliCorr drafts.
   draftDflash,
 
   /// Self-speculative n-gram map with key-only lookup.
