@@ -2,11 +2,18 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart'
-    show ComputeDevice, LlamaLoadReport, LlamaRuntime;
+    show
+        ComputeDevice,
+        DiffusionGenerationParams,
+        DiffusionGenerationUpdate,
+        LlamaLoadReport,
+        LlamaRuntime;
 import 'package:llamadart/src/backends/backend.dart';
 import 'package:llamadart/src/core/decision/decision_question.dart';
 import 'package:llamadart/src/core/models/config/gpu_device_info.dart';
@@ -23,6 +30,81 @@ import 'package:test/test.dart';
 
 void main() {
   group('llamaWorkerEntry isolate routing', () {
+    test('defers embedding while diffusion is active', () async {
+      final service = _BlockingDiffusionService();
+      final worker = await _startWorkerInCurrentIsolate(service);
+      final progress = _PendingResponse();
+      final deferred = _PendingResponse();
+      final flag = calloc<Int8>();
+      try {
+        worker.sendPort.send(
+          DiffusionGenerateRequest(
+            1,
+            'prompt',
+            const DiffusionGenerationParams(),
+            flag.address,
+            progress.sendPort,
+          ),
+        );
+        expect(await progress.nextResponse, isA<DiffusionGenerationUpdate>());
+        worker.sendPort.send(
+          EmbedRequest(1, 'prompt', true, deferred.sendPort),
+        );
+        expect(
+          await _sendRequest(worker.sendPort, BackendInfoRequest.new),
+          isA<BackendInfoResponse>(),
+        );
+        expect(service.embedCalls, 0);
+        await deferred.expectNoResponse();
+        service.releaseGeneration();
+        expect(await deferred.nextResponse, isA<EmbedResponse>());
+        expect(service.embedCalls, 1);
+      } finally {
+        service.releaseGeneration();
+        await _disposeWorker(worker);
+        progress.close();
+        deferred.close();
+        calloc.free(flag);
+      }
+    });
+
+    test('disposing the worker signals its active diffusion step', () async {
+      final service = _BlockingDiffusionService();
+      final worker = await _startWorkerInCurrentIsolate(service);
+      final progress = _PendingResponse();
+      final disposal = _PendingResponse();
+      final flag = calloc<Int8>();
+      var disposalSent = false;
+      try {
+        worker.sendPort.send(
+          DiffusionGenerateRequest(
+            1,
+            'prompt',
+            const DiffusionGenerationParams(),
+            flag.address,
+            progress.sendPort,
+          ),
+        );
+        expect(await progress.nextResponse, isA<DiffusionGenerationUpdate>());
+        worker.sendPort.send(DisposeRequest(disposal.sendPort));
+        disposalSent = true;
+        expect(
+          await _sendRequest(worker.sendPort, BackendInfoRequest.new),
+          isA<ErrorResponse>(),
+        );
+        expect(flag.value, 1);
+      } finally {
+        service.releaseGeneration();
+        if (!disposalSent) {
+          worker.sendPort.send(DisposeRequest(disposal.sendPort));
+        }
+        expect(await disposal.nextResponse, isNull);
+        progress.close();
+        disposal.close();
+        calloc.free(flag);
+      }
+    });
+
     test('reports and cleans up backend initialization failure', () async {
       final service = _FailingInitializationLlamaCppService();
       final receivePort = ReceivePort();
@@ -2074,6 +2156,36 @@ class _BlockingLlamaCppService extends LlamaCppService {
   @override
   void dispose() {
     disposeCalls += 1;
+  }
+}
+
+class _BlockingDiffusionService extends _BlockingLlamaCppService {
+  int embedCalls = 0;
+
+  @override
+  String getActiveBackendName() => 'CPU';
+
+  @override
+  List<double> embed(int contextHandle, String text, {bool normalize = true}) {
+    embedCalls++;
+    return [1];
+  }
+
+  @override
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams options,
+    int cancelFlagAddress,
+  ) async* {
+    yield const DiffusionGenerationUpdate(
+      step: 1,
+      totalSteps: 2,
+      text: 'first',
+      maskedTokens: 1,
+      isFinal: false,
+    );
+    await _releaseGeneration.future;
   }
 }
 

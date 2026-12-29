@@ -956,8 +956,11 @@ class AsrStreamTextResponse {
   });
 }
 
-/// Probes the native diffusion ABI and the model attached to a context.
+/// Reads the diffusion capability captured at context creation.
 final class DiffusionSupportRequest extends WorkerRequest {
+  @override
+  bool get runsDuringGeneration => true;
+
   /// The context whose diffusion capability is queried.
   final int contextHandle;
 

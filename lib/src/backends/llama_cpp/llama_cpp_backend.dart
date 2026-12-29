@@ -796,83 +796,109 @@ class NativeLlamaBackend
     DiffusionGenerationParams params,
   ) {
     late final StreamController<DiffusionGenerationUpdate> controller;
+    late final _QueuedGeneration queued;
     _NativeCancelFlag? flag;
     final settled = Completer<void>();
+
+    void close() {
+      if (_queuedGeneration == queued) _queuedGeneration = null;
+      if (!controller.isClosed) unawaited(controller.close());
+    }
+
+    void failBeforeStart(Object error, [StackTrace? stackTrace]) {
+      if (!controller.isClosed) controller.addError(error, stackTrace);
+      close();
+    }
+
+    void start() {
+      try {
+        final cancelFlag = flag = _NativeCancelFlag(_cancelFlagAllocator);
+        final port = _openResponsePort();
+        late final _ActiveGeneration generation;
+
+        void free() {
+          if (!_activeGenerations.remove(generation)) return;
+          _closeResponsePort(port);
+          cancelFlag.free();
+          flag = null;
+          settled.complete();
+          _startQueuedGeneration();
+        }
+
+        void fail(Object error) {
+          if (!controller.isClosed && !cancelFlag.isRaised) {
+            controller.addError(error);
+          }
+          close();
+          free();
+        }
+
+        generation = _ActiveGeneration(
+          contextHandle: contextHandle,
+          cancelFlag: cancelFlag,
+          detach: close,
+          free: free,
+          fail: fail,
+        );
+        _activeGenerations.add(generation);
+        try {
+          _dispatchRequest(
+            port,
+            DiffusionGenerateRequest(
+              contextHandle,
+              prompt,
+              params,
+              cancelFlag.address,
+              port.sendPort,
+            ),
+          );
+        } catch (error) {
+          fail(error);
+          return;
+        }
+        port.listen((message) {
+          if (message is DiffusionGenerationUpdate) {
+            if (!controller.isClosed && !cancelFlag.isRaised) {
+              controller.add(message);
+            }
+          } else if (message is DoneResponse) {
+            close();
+            free();
+          } else if (message is ErrorResponse) {
+            fail(_workerError(message));
+          }
+        });
+      } catch (error, stackTrace) {
+        failBeforeStart(error, stackTrace);
+      }
+    }
+
+    queued = _QueuedGeneration(
+      start,
+      close,
+      failBeforeStart,
+      waitsForIdle: true,
+    );
     controller = StreamController(
       onListen: () {
         try {
           _throwIfWorkerFailed();
           if (_activeAsrSession != null ||
-              _activeGenerations.isNotEmpty ||
+              _hasUncancelledGeneration ||
               _queuedGeneration != null) {
             throw _generationInProgress();
           }
-          final cancelFlag = flag = _NativeCancelFlag(_cancelFlagAllocator);
-          final port = _openResponsePort();
-          late final _ActiveGeneration generation;
-
-          void detach() {
-            if (!controller.isClosed) unawaited(controller.close());
+          if (_activeGenerations.isEmpty) {
+            start();
+          } else {
+            _queuedGeneration = queued;
           }
-
-          void free() {
-            if (!_activeGenerations.remove(generation)) return;
-            _closeResponsePort(port);
-            cancelFlag.free();
-            flag = null;
-            settled.complete();
-            _startQueuedGeneration();
-          }
-
-          void fail(Object error) {
-            if (!controller.isClosed && !cancelFlag.isRaised) {
-              controller.addError(error);
-            }
-            detach();
-            free();
-          }
-
-          generation = _ActiveGeneration(
-            contextHandle: contextHandle,
-            cancelFlag: cancelFlag,
-            detach: detach,
-            free: free,
-            fail: fail,
-          );
-          _activeGenerations.add(generation);
-          try {
-            _dispatchRequest(
-              port,
-              DiffusionGenerateRequest(
-                contextHandle,
-                prompt,
-                params,
-                cancelFlag.address,
-                port.sendPort,
-              ),
-            );
-          } catch (error) {
-            fail(error);
-            return;
-          }
-          port.listen((message) {
-            if (message is DiffusionGenerationUpdate) {
-              if (!controller.isClosed && !cancelFlag.isRaised) {
-                controller.add(message);
-              }
-            } else if (message is DoneResponse) {
-              detach();
-              free();
-            } else if (message is ErrorResponse) {
-              fail(_workerError(message));
-            }
-          });
         } catch (error, stackTrace) {
-          controller.addError(error, stackTrace);
-          unawaited(controller.close());
+          failBeforeStart(error, stackTrace);
         }
       },
       onCancel: () {
+        if (_queuedGeneration == queued) close();
         final cancelFlag = flag;
         if (cancelFlag == null) return null;
         cancelFlag.raise();
@@ -1030,7 +1056,8 @@ class NativeLlamaBackend
 
   void _startQueuedGeneration() {
     final queued = _queuedGeneration;
-    if (queued == null) {
+    if (queued == null ||
+        (queued.waitsForIdle && _activeGenerations.isNotEmpty)) {
       return;
     }
     _queuedGeneration = null;
@@ -2544,7 +2571,15 @@ final class _QueuedGeneration {
   /// Fails an unsent generation when its worker exits.
   final void Function(Object error) fail;
 
-  _QueuedGeneration(this.start, this.close, this.fail);
+  /// Whether the worker must finish every cancelled generation before starting.
+  final bool waitsForIdle;
+
+  _QueuedGeneration(
+    this.start,
+    this.close,
+    this.fail, {
+    this.waitsForIdle = false,
+  });
 }
 
 /// Active live ASR session on [NativeLlamaBackend].

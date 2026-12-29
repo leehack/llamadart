@@ -929,6 +929,62 @@ void main() {
         },
       );
 
+      for (final cancelSubscription in [false, true]) {
+        test(
+          'diffusion queues after ${cancelSubscription ? 'subscription cancel' : 'cancelGeneration'}',
+          () async {
+            const params = DiffusionGenerationParams();
+            final firstRequest = harness.expectDiffusionRequest();
+            final first = flagBackend
+                .generateDiffusion(1, 'first', params)
+                .listen((_) {});
+            final requests = harness.received
+                .whereType<DiffusionGenerateRequest>();
+            final previous = await firstRequest;
+            Future<void>? cancelled;
+            if (cancelSubscription) {
+              cancelled = first.cancel();
+            } else {
+              flagBackend.cancelGeneration();
+            }
+            final secondRequest = harness.expectDiffusionRequest();
+            final result = expectLater(
+              flagBackend.generateDiffusion(1, 'second', params),
+              emitsInOrder([
+                isA<DiffusionGenerationUpdate>().having(
+                  (update) => update.text,
+                  'text',
+                  'second output',
+                ),
+                emitsDone,
+              ]),
+            );
+            expect(
+              Pointer<Int8>.fromAddress(previous.cancelFlagAddress).value,
+              1,
+            );
+            expect(requests, [previous]);
+            previous.sendPort.send(DoneResponse());
+            await cancelled;
+            final next = await secondRequest.timeout(
+              const Duration(seconds: 3),
+            );
+            expect(next.prompt, 'second');
+            next.sendPort.send(
+              const DiffusionGenerationUpdate(
+                step: 1,
+                totalSteps: 1,
+                text: 'second output',
+                maskedTokens: 0,
+                isFinal: true,
+              ),
+            );
+            next.sendPort.send(DoneResponse());
+            await result;
+          },
+        );
+      }
+
       test('cancelling a subscription raises only its own flag', () async {
         final subscription = flagBackend
             .generate(1, 'pending', const GenerationParams())
@@ -1080,6 +1136,35 @@ void main() {
           );
           expect(requests.map(flagValue), [0, 0, 0]);
         });
+
+        test(
+          'diffusion waits for every cancelled parallel generation',
+          () async {
+            startPendingOnContext(2);
+            await Future<void>.delayed(Duration.zero);
+            final runs = generateRequests();
+            expect(runs, hasLength(2));
+            flagBackend.cancelGeneration();
+            final nextRequest = harness.expectDiffusionRequest();
+            final next = flagBackend
+                .generateDiffusion(
+                  1,
+                  'replacement',
+                  const DiffusionGenerationParams(),
+                )
+                .toList();
+            runs.first.sendPort.send(DoneResponse());
+            await flagBackend.getBackendName();
+            expect(allocator.freed, hasLength(1));
+            expect(allocator.allocated, hasLength(2));
+            runs.last.sendPort.send(DoneResponse());
+            final request = await nextRequest.timeout(
+              const Duration(seconds: 3),
+            );
+            request.sendPort.send(DoneResponse());
+            expect(await next, isEmpty);
+          },
+        );
 
         test('fails the request beyond the limit without a worker request '
             'or a flag', () async {
@@ -3915,6 +4000,13 @@ class _FakeWorkerHarness {
   bool holdNextDispose = false;
   final Completer<void> disposeReceived = Completer<void>();
   Completer<MultimodalPromptTokenCountRequest>? heldVideoCount;
+  Completer<DiffusionGenerateRequest>? _nextDiffusionRequest;
+
+  Future<DiffusionGenerateRequest> expectDiffusionRequest() {
+    final pending = _nextDiffusionRequest =
+        Completer<DiffusionGenerateRequest>();
+    return pending.future;
+  }
 
   _FakeWorkerHarness() {
     _port.listen((message) {
@@ -3933,7 +4025,8 @@ class _FakeWorkerHarness {
             message.sendPort.send(HandleResponse(11));
           }
         case DiffusionGenerateRequest():
-          break;
+          _nextDiffusionRequest?.complete(message);
+          _nextDiffusionRequest = null;
         case ContextCreateRequest():
           if (message.modelHandle < 0) {
             message.sendPort.send(ErrorResponse('context create failed'));

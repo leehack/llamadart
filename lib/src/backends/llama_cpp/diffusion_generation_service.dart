@@ -4,10 +4,25 @@ part of 'llama_cpp_service.dart';
 extension LlamaCppServiceDiffusion on LlamaCppService {
   /// Whether the context and native runtime accept diffusion text generation.
   bool supportsDiffusionGeneration(int contextHandle) {
+    final context = _contexts[contextHandle];
+    final model = _models[_contextToModel[contextHandle]];
+    if (context == null || !context.diffusionSupported || model == null) {
+      return false;
+    }
+    try {
+      _calls.failures.ensureUsable(context.pointer, 'This context');
+      _calls.failures.ensureUsable(model.pointer, 'This model');
+      return true;
+    } on LlamaStateException {
+      return false;
+    }
+  }
+
+  bool _probeDiffusionContext(int contextHandle) {
     try {
       _diffusionContext(contextHandle);
       return true;
-    } on LlamaUnsupportedException {
+    } on LlamaException {
       return false;
     }
   }
@@ -27,7 +42,6 @@ extension LlamaCppServiceDiffusion on LlamaCppService {
     if (context == null || model == null || modelHandle == null) {
       throw LlamaStateException('The diffusion context is no longer loaded.');
     }
-    _ensureContextUsable(contextHandle, context);
     context.requireSerial('Diffusion text generation');
     _requireAdmittedRuntime('Diffusion text generation');
     final api = _diffusionApi;
@@ -58,8 +72,7 @@ extension LlamaCppServiceDiffusion on LlamaCppService {
     });
   }
 
-  /// Runs one session and keeps the caller's cancel byte attached until cleanup.
-  Stream<DiffusionGenerationUpdate> generateDiffusion(
+  Stream<DiffusionGenerationUpdate> _generateDiffusion(
     int contextHandle,
     String prompt,
     DiffusionGenerationParams options,
@@ -227,18 +240,13 @@ extension LlamaCppServiceDiffusion on LlamaCppService {
               'Invalid native diffusion canvas length.',
             );
           }
-          final visible = <int>[];
-          var masked = 0;
-          var reachedEnd = false;
-          for (var index = input.length; index < outputEnd; index++) {
-            final token = tokens[index];
-            if (token == mask) {
-              masked++;
-            } else if (!reachedEnd) {
-              reachedEnd = endTokens.contains(token);
-              if (!reachedEnd) visible.add(token);
-            }
-          }
+          final (:visible, :masked) = diffusionOutput(
+            tokens.asTypedList(canvas),
+            start: input.length,
+            end: outputEnd,
+            mask: mask,
+            endTokens: endTokens,
+          );
           return DiffusionGenerationUpdate(
             step: progress.ref.step,
             totalSteps: progress.ref.totalSteps,
@@ -261,6 +269,29 @@ extension LlamaCppServiceDiffusion on LlamaCppService {
       }
     }
   }
+}
+
+/// Projects the requested output window of the native canvas.
+({List<int> visible, int masked}) diffusionOutput(
+  Int32List tokens, {
+  required int start,
+  required int end,
+  required int mask,
+  required Set<int> endTokens,
+}) {
+  final visible = <int>[];
+  var masked = 0;
+  var reachedEnd = false;
+  for (var index = start; index < end; index++) {
+    final token = tokens[index];
+    if (token == mask) {
+      masked++;
+    } else if (!reachedEnd) {
+      reachedEnd = endTokens.contains(token);
+      if (!reachedEnd) visible.add(token);
+    }
+  }
+  return (visible: visible, masked: masked);
 }
 
 int _roundDiffusionUp(int value, int multiple) =>

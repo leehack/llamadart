@@ -3002,7 +3002,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   ///
   /// Supply a raw [prompt], already formatted for the model if needed. Each
   /// update replaces the previous text snapshot. Cancelling the subscription
-  /// or calling [cancelGeneration] stops generation.
+  /// or calling [cancelGeneration] stops generation. With native llama.cpp,
+  /// a replacement request waits for the cancelled run to release its session.
   ///
   /// Requires a diffusion GGUF with native llama.cpp and llamadart-native
   /// v1.2.0-6 or newer with diffusion ABI 1. Check
@@ -3027,17 +3028,22 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
     final context = _contextHandle!;
     final epoch = _modelEpoch;
     _beginContextCall(context, epoch);
+    Never fail(Object error, StackTrace trace) => Error.throwWithStackTrace(
+      _generationFailure('Diffusion text generation', error),
+      trace,
+    );
     try {
-      yield* (candidate as BackendDiffusionGeneration).generateDiffusion(
-        context,
-        prompt,
-        params,
-      );
-    } catch (error, stackTrace) {
-      Error.throwWithStackTrace(
-        _generationFailure('Diffusion text generation', error),
-        stackTrace,
-      );
+      final Stream<DiffusionGenerationUpdate> updates;
+      try {
+        updates = (candidate as BackendDiffusionGeneration).generateDiffusion(
+          context,
+          prompt,
+          params,
+        );
+      } catch (error, trace) {
+        fail(error, trace);
+      }
+      yield* updates.handleError(fail);
     } finally {
       _endContextRequest(context, epoch, reachedBackend: true);
     }

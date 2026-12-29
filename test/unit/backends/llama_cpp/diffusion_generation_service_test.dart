@@ -1,16 +1,22 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/diffusion_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/llama_cpp_backend.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
+import 'package:llamadart/src/backends/llama_cpp/worker.dart';
 import 'package:test/test.dart';
 
 import '../../../support/synthetic_embedding_gguf.dart';
@@ -34,10 +40,50 @@ const _params = DiffusionGenerationParams(
 );
 
 void main() {
+  group('diffusion output window', () {
+    test('excludes mask tokens from visible text', () {
+      final output = diffusionOutput(
+        Int32List.fromList([100, 7, 101, 7, 102]),
+        start: 1,
+        end: 4,
+        mask: 7,
+        endTokens: {2},
+      );
+      expect(output.visible, [101]);
+      expect(output.masked, 2);
+    });
+
+    test('trims visible text at the first end-of-generation token', () {
+      final output = diffusionOutput(
+        Int32List.fromList([100, 101, 2, 102, 7, 2]),
+        start: 1,
+        end: 6,
+        mask: 7,
+        endTokens: {2},
+      );
+      expect(output.visible, [101]);
+      expect(output.masked, 1);
+    });
+
+    test('excludes block padding from text and mask count', () {
+      final output = diffusionOutput(
+        Int32List.fromList([100, 101, 102, 103, 7]),
+        start: 1,
+        end: 3,
+        mask: 7,
+        endTokens: {2},
+      );
+      expect(output.visible, [101, 102]);
+      expect(output.masked, 0);
+    });
+  });
+
   final hasApi =
       DiffusionNativeApi.tryLoad(isWindows: Platform.isWindows) != null;
   late Directory directory;
-  late LlamaCppService service;
+  late _GatedService service;
+  late LlamaCppObjectCalls calls;
+  late Pointer<llama_context> diffusionContext;
   late Pointer<Int8> cancel;
   late Pointer<Int8> abort;
   late List<bool> abortEvents;
@@ -54,23 +100,31 @@ void main() {
     });
     abortEvents = [];
     forceAbort = false;
-    service = LlamaCppService(
-      objectCalls: LlamaCppObjectCalls.tracked(
-        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
-        isWindows: Platform.isWindows,
-        barrier: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
-        setAbortCallback: (context, callback, data) {
-          final installed = callback != nullptr;
-          abortEvents.add(installed);
-          llama_set_abort_callback(
-            context,
-            callback,
-            installed && forceAbort ? abort.cast() : data,
-          );
-        },
-      ),
-    )..initializeBackend();
-    addTearDown(service.dispose);
+    calls = LlamaCppObjectCalls.tracked(
+      ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      isWindows: Platform.isWindows,
+      barrier: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+      setAbortCallback: (context, callback, data) {
+        final installed = callback != nullptr;
+        if (installed) diffusionContext = context;
+        abortEvents.add(installed);
+        llama_set_abort_callback(
+          context,
+          callback,
+          installed && forceAbort ? abort.cast() : data,
+        );
+      },
+    );
+    service = _GatedService(calls);
+    addTearDown(() async {
+      final engine = service.engine;
+      if (engine == null) {
+        service.dispose();
+      } else {
+        service.release();
+        await engine.dispose();
+      }
+    });
   });
 
   File modelFile(String architecture, {bool hasMask = true}) =>
@@ -113,7 +167,175 @@ void main() {
         : false,
   );
 
+  test(
+    'engine capabilities do not stall joining a parallel generation',
+    () async {
+      final engine = await service.startEngine();
+      await engine.loadModel(
+        modelFile('llama', hasMask: false).path,
+        modelParams: _modelParams.copyWith(maxParallelGenerations: 2),
+      );
+      const params = GenerationParams(
+        streamBatchTokenThreshold: 1,
+        streamBatchByteThreshold: 1,
+      );
+      final firstToken = Completer<String>();
+      final a = engine
+          .generate('A', params: params)
+          .listen(firstToken.complete);
+      try {
+        expect(await firstToken.future.timeout(_requestTimeout), 'A');
+        expect(
+          (await engine.capabilities.timeout(
+            _requestTimeout,
+          )).supportsDiffusionGeneration,
+          isFalse,
+        );
+        expect(
+          await engine
+              .generate('B', params: params)
+              .single
+              .timeout(_requestTimeout),
+          'B',
+        );
+        expect(service.generationReleased, isFalse);
+      } finally {
+        service.release();
+        await a.cancel();
+      }
+    },
+  );
+
   group('native diffusion ABI 1', () {
+    test('defaults to blocks for LLaDA and timesteps for Dream', () async {
+      final config = _modelParams.copyWith(batchSize: 64, microBatchSize: 64);
+      for (final (architecture, expectedSteps) in [
+        ('llada', 4),
+        ('dream', 3),
+      ]) {
+        final model = service.loadModel(modelFile(architecture).path, config);
+        final context = service.createContext(model, config);
+        final finalUpdate = await service
+            .generateDiffusion(
+              context,
+              'ab',
+              const DiffusionGenerationParams(
+                maxTokens: 31,
+                steps: 3,
+                seed: 42,
+              ),
+              cancel.address,
+            )
+            .last;
+        expect(finalUpdate.totalSteps, expectedSteps, reason: architecture);
+      }
+    });
+
+    test('rejects diffusion generation on a parallel context', () async {
+      final config = _modelParams.copyWith(maxParallelGenerations: 2);
+      final model = service.loadModel(
+        modelFile('llama', hasMask: false).path,
+        config,
+      );
+      final context = service.createContext(model, config);
+      await expectLater(
+        service.generateDiffusion(context, 'ab', _params, cancel.address),
+        emitsError(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('maxParallelGenerations=2'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'engine capabilities reply while a diffusion session is open',
+      () async {
+        final engine = await service.startEngine();
+        await engine.loadModel(
+          modelFile('dream').path,
+          modelParams: _modelParams,
+        );
+        service.holdDiffusion = true;
+        final first = Completer<DiffusionGenerationUpdate>();
+        final subscription = engine
+            .generateDiffusion('ab', params: _params)
+            .listen((update) {
+              if (!first.isCompleted) first.complete(update);
+            }, onError: first.completeError);
+        try {
+          expect(
+            (await first.future.timeout(_requestTimeout)).isFinal,
+            isFalse,
+          );
+          expect(
+            (await engine.capabilities.timeout(
+              _requestTimeout,
+            )).supportsDiffusionGeneration,
+            isTrue,
+          );
+          expect(service.generationReleased, isFalse);
+        } finally {
+          service.release();
+          await subscription.cancel();
+        }
+      },
+    );
+
+    test('a free-only context still returns engine capabilities', () async {
+      final engine = await service.startEngine();
+      await engine.loadModel(
+        modelFile('dream').path,
+        modelParams: _modelParams,
+      );
+      expect((await engine.capabilities).supportsDiffusionGeneration, isTrue);
+      await engine.generateDiffusion('ab', params: _params).last;
+      calls.failures.markFreeOnly('synthetic native failure', [
+        diffusionContext,
+      ]);
+      final capabilities = await engine.capabilities;
+      expect(capabilities.isSupported, isTrue);
+      expect(capabilities.supportsDiffusionGeneration, isFalse);
+    });
+
+    test(
+      'engine can listen to a new diffusion stream before cancel completes',
+      () async {
+        final engine = await service.startEngine();
+        await engine.loadModel(
+          modelFile('dream').path,
+          modelParams: _modelParams,
+        );
+        service.holdDiffusion = true;
+        final first = StreamIterator(
+          engine.generateDiffusion('ab', params: _params),
+        );
+        Future<void>? cancellation;
+        try {
+          expect(await first.moveNext().timeout(_requestTimeout), isTrue);
+          cancellation = first.cancel();
+          final next = expectLater(
+            engine.generateDiffusion('ba', params: _params).last,
+            completion(
+              isA<DiffusionGenerationUpdate>().having(
+                (update) => update.isFinal,
+                'isFinal',
+                isTrue,
+              ),
+            ),
+          );
+          await engine.capabilities.timeout(_requestTimeout);
+          service.release();
+          await next;
+        } finally {
+          service.release();
+          await (cancellation ?? first.cancel());
+        }
+      },
+    );
+
     for (final architecture in ['llada', 'dream']) {
       test(
         '$architecture streams rounded steps and preserves embeddings',
@@ -275,4 +497,76 @@ void main() {
       );
     });
   }, skip: hasApi ? false : 'Requires a local bundle with diffusion ABI 1');
+}
+
+const _requestTimeout = Duration(seconds: 3);
+
+class _GatedService extends LlamaCppService {
+  final _gate = Completer<void>();
+  LlamaEngine? engine;
+  bool holdDiffusion = false;
+
+  _GatedService(LlamaCppObjectCalls calls) : super(objectCalls: calls) {
+    initializeBackend();
+  }
+
+  bool get generationReleased => _gate.isCompleted;
+
+  void release() {
+    if (!_gate.isCompleted) _gate.complete();
+  }
+
+  Future<LlamaEngine> startEngine() async {
+    final boot = ReceivePort();
+    runLlamaWorkerForTesting(boot.sendPort, this, exitOnDispose: false);
+    final worker = await boot.first as SendPort;
+    boot.close();
+    final handshake = ReceivePort();
+    worker.send(WorkerHandshake(LlamaLogLevel.warn, handshake.sendPort));
+    expect(await handshake.first, isA<DoneResponse>());
+    handshake.close();
+    return engine = LlamaEngine(NativeLlamaBackend(initialSendPort: worker));
+  }
+
+  @override
+  void initializeBackend() {
+    if (!_initialized) {
+      super.initializeBackend();
+      _initialized = true;
+    }
+  }
+
+  bool _initialized = false;
+
+  @override
+  Stream<List<int>> generateParallel(
+    GenerateRequest request, {
+    required void Function(BackendGenerationLimit) onLimit,
+    required void Function(List<LlamaGeneratedTokenLogprobs>) onTokenLogprobs,
+    required void Function(
+      ({int promptTokens, int cachedPromptTokens, int completionTokens}),
+    )
+    onUsage,
+  }) async* {
+    yield request.prompt!.codeUnits;
+    if (request.prompt == 'A') await _gate.future;
+  }
+
+  @override
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams options,
+    int cancelFlagAddress,
+  ) async* {
+    await for (final update in super.generateDiffusion(
+      contextHandle,
+      prompt,
+      options,
+      cancelFlagAddress,
+    )) {
+      yield update;
+      if (holdDiffusion) await _gate.future;
+    }
+  }
 }

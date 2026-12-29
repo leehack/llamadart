@@ -124,8 +124,8 @@ Each update is a replacement text snapshot. The model fills mask positions
 out of order, so use `update.text` to replace displayed text and
 `step`/`totalSteps` to show progress. Cancel the stream subscription or call
 `engine.cancelGeneration()` to stop. Metal can finish a native decode already
-in progress before cancellation takes effect. Await the cancelled stream
-before starting another diffusion generation.
+in progress before cancellation takes effect. A replacement diffusion request
+waits for the cancelled run to release its session.
 
 The whole canvas, including the prompt, must fit `ModelParams.contextSize`,
 `batchSize` and `microBatchSize`. LLaDA defaults to blocks of 32 positions.

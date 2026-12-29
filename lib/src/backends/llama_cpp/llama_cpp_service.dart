@@ -792,11 +792,12 @@ class LlamaCppService {
   final Map<int, Set<String>> _modelToSpeculativeDraftModelKeys =
       <int, Set<String>>{};
 
-  /// Refcount of in-flight `generate()` calls per context. A set would let the
-  /// first completion clear the marker while another decode is still running.
   late final DiffusionNativeApi? _diffusionApi = DiffusionNativeApi.tryLoad(
     isWindows: _isWindows,
   );
+
+  /// Refcount of in-flight `generate()` calls per context. A set would let the
+  /// first completion clear the marker while another decode is still running.
   final Map<int, int> _generatingContexts = <int, int>{};
 
   // Mapping: modelHandle -> mtmdContextHandle
@@ -5621,6 +5622,9 @@ class LlamaCppService {
     );
     _batches[handle] = batch;
 
+    if (model._isDiffusion == true) {
+      _contexts[handle]!.diffusionSupported = _probeDiffusionContext(handle);
+    }
     return handle;
   }
 
@@ -6934,6 +6938,14 @@ class LlamaCppService {
             ) ??
             false);
   }
+
+  /// Runs one diffusion session using the caller's cancel byte until cleanup.
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams options,
+    int cancelFlagAddress,
+  ) => _generateDiffusion(contextHandle, prompt, options, cancelFlagAddress);
 
   /// Runs a worker request on an internally provisioned parallel context.
   Stream<List<int>> generateParallel(
@@ -14657,6 +14669,7 @@ class _LlamaContextWrapper {
   /// llama.cpp exception makes the context unusable.
   final int sequenceCapacity;
   _SequenceScheduler? scheduler;
+  bool diffusionSupported = false;
 
   _LlamaSequenceState get primarySequence => _sequences.first;
 
