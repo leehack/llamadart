@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_memory.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/image/image_generation_driver.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 
@@ -29,6 +30,22 @@ VmRSS:	   307200 kB
 ''';
 
 void main() {
+  test('never queries GPU memory once device loss is known', () async {
+    final runtime = FakeStableDiffusionRuntime()
+      ..setGpuMemory(total: 8 * _gib, free: 7 * _gib)
+      ..deviceLost = true;
+    addTearDown(runtime.close);
+    expect(
+      () => readStableDiffusionGpuMemory(
+        resolveCalls: runtime.resolver,
+        environment: (_) => null,
+      ),
+      throwsA(isA<LlamaGpuDeviceLostException>()),
+    );
+    await runtime.flush();
+    expect(runtime.calls('caller'), isEmpty);
+  });
+
   group('parseProcMemoryBytes', () {
     test('reads a kB field in bytes', () {
       expect(parseProcMemoryBytes(_memInfo, 'MemAvailable'), 2097152 * 1024);

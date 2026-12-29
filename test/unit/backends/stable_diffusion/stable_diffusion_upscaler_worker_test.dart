@@ -12,6 +12,12 @@ import 'package:test/test.dart';
 
 import '../../../support/fake_stable_diffusion_runtime.dart';
 
+final _deviceLost = isA<LlamaGpuDeviceLostException>().having(
+  (error) => error.message,
+  'message',
+  allOf(contains('Restart the app process'), contains('ComputeDevice.cpu')),
+);
+
 void main() {
   late FakeStableDiffusionRuntime runtime;
   late StableDiffusionUpscalerWorker worker;
@@ -29,6 +35,94 @@ void main() {
       resolveCalls: runtime.resolver,
     );
     addTearDown(worker.dispose);
+  });
+
+  group('Vulkan device loss', () {
+    Future<StableDiffusionUpscalerWorker> start() async {
+      final gpu = await StableDiffusionUpscalerWorker.start(
+        'weights',
+        'Vulkan0',
+        const ImageUpscalerParams(tileSize: 128),
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(gpu.dispose);
+      return gpu;
+    }
+
+    test('maps raw create refusal to the restart error', () async {
+      runtime.loadStatusCode = 15;
+      await expectLater(start(), throwsA(_deviceLost));
+    });
+
+    test('maps raw upscale refusal and still disposes the handle', () async {
+      final gpu = await start();
+      runtime.requestStatusCode = 15;
+      await expectLater(gpu.upscale(request, (_) {}), throwsA(_deviceLost));
+      await gpu.dispose();
+      await runtime.flush();
+      expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+    });
+
+    test(
+      'maps the first failure and refuses requests on a sibling GPU',
+      () async {
+        final first = await start();
+        final sibling = await start();
+        runtime
+          ..requestStatus = sd.sd_status_t.SD_STATUS_GENERATION_FAILED
+          ..loseDeviceOnRequest = true;
+        await expectLater(first.upscale(request, (_) {}), throwsA(_deviceLost));
+        await expectLater(
+          sibling.upscale(request, (_) {}),
+          throwsA(_deviceLost),
+        );
+        await expectLater(start(), throwsA(_deviceLost));
+        await runtime.flush();
+        expect(
+          runtime
+              .calls('worker')
+              .where((name) => name.startsWith('sd_dart_upscale_v1')),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('CPU work and errors remain independent of the GPU flag', () async {
+      runtime.deviceLost = true;
+      expect(await worker.upscale(request, (_) {}), isNotNull);
+      runtime.requestStatus = sd.sd_status_t.SD_STATUS_GENERATION_FAILED;
+      await expectLater(
+        worker.upscale(request, (_) {}),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+      runtime.rejectLoad = true;
+      await expectLater(
+        StableDiffusionUpscalerWorker.start(
+          'weights',
+          'cpu',
+          const ImageUpscalerParams(tileSize: 128),
+          resolveCalls: runtime.resolver,
+        ),
+        throwsA(isA<LlamaModelException>()),
+      );
+    });
+
+    test('uses the loss diagnostic on an older runtime', () async {
+      runtime.hideGpuDeviceLost = true;
+      final gpu = await start();
+      expect(await gpu.upscale(request, (_) {}), isNotNull);
+      runtime.generationErrors = 'ggml_vulkan: device lost on Vulkan0';
+      await expectLater(gpu.upscale(request, (_) {}), throwsA(_deviceLost));
+    });
+
+    test(
+      'returns a completed upscale even when the GPU flag changes',
+      () async {
+        final gpu = await start();
+        runtime.loseDeviceOnRequest = true;
+        expect(await gpu.upscale(request, (_) {}), isNotNull);
+      },
+    );
   });
 
   test(

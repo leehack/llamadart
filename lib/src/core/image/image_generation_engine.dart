@@ -529,6 +529,8 @@ class ImageGenerationEngine
   ///   [ImageModelPlacement.maxGpuMemoryGiB] with
   ///   [ImageModelPlacement.autoFit] off, or on a GPU other than Metal when
   ///   the runtime reports no discrete GPU.
+  /// - [LlamaGpuDeviceLostException] when the runtime has lost its GPU device
+  ///   or loses it during a GPU load. [ComputeDevice.cpu] remains available.
   /// - [LlamaImageGenerationException] for invalid [params], including a
   ///   conditioning-cache capacity outside 0 through the signed 32-bit limit,
   ///   and for [ImageModelPlacement.maxGpuMemoryGiB] outside 1 through
@@ -597,6 +599,9 @@ class ImageGenerationEngine
       runtime.devices,
       isMacosX64: driver.isMacosX64,
     );
+    if (runtime.gpuDeviceLost && isStableDiffusionGpuDeviceName(backendName)) {
+      throw stableDiffusionGpuDeviceLost();
+    }
     if (driver.isMacosX64 &&
         params.device == ComputeDevice.gpu &&
         _isMetal(backendName)) {
@@ -1296,7 +1301,8 @@ class ImageGenerationEngine
   /// so the task can run up to one more step before it reports
   /// [ImageGenerationCompletionState.cancelled]. [dispose] cancels the task.
   /// A native out-of-memory status fails the task with
-  /// [LlamaImageOutOfMemoryException].
+  /// [LlamaImageOutOfMemoryException]. Device loss during native generation
+  /// fails the task with [LlamaGpuDeviceLostException].
   ///
   /// A [PreviewImageGenerationRequest] delivers provisional RGB frames on
   /// [ImageGenerationTask.previews]. It requires
@@ -1715,9 +1721,7 @@ class ImageGenerationEngine
       if (images == null || images.isEmpty) {
         throw LlamaInferenceException(
           'stable-diffusion.cpp could not generate the image. It reports no '
-          'reason; causes include running out of memory. If every request '
-          'fails this way, dispose the ImageGenerationEngine and load the '
-          'model again.',
+          'reason. Causes include running out of memory.',
         );
       }
       if (hiresFix != null &&

@@ -215,6 +215,7 @@ final class StableDiffusionImageWorker
     if (calls == null) {
       throw stableDiffusionWrapperUnsupported();
     }
+    calls.checkGpuDeviceLoss(config.backend);
     if (config.requiresIntrinsicTinyDecoderV1 &&
         calls.newContextIntrinsicTinyV1 == null) {
       throw _intrinsicTinyDecoderUnsupported();
@@ -604,6 +605,7 @@ final class StableDiffusionImageWorker
         'The image-generation worker stopped; load the model again.',
       );
     }
+    _calls.checkGpuDeviceLoss(_config.backend);
     if (_backendFailed) {
       throw stableDiffusionBackendFailure();
     }
@@ -906,26 +908,14 @@ final class _WorkerLog {
   final SendPort _replies;
   final String Function(String text) _redact;
 
-  /// The errors the runtime logged during the generation this thread just
-  /// ran; empty on a runtime that cannot tell.
-  String generationErrors() {
+  /// The runtime errors from this thread's most recent guarded call.
+  String lastError() {
     final log = _log;
     return log == null ? '' : readStableDiffusionLastError(log);
   }
 
   String? redactFailure(String errors) =>
       stableDiffusionFailureReason(errors, _redact);
-
-  /// Why the load this thread just made failed, or `null`.
-  String? failureReason() {
-    final log = _log;
-    return log == null
-        ? null
-        : stableDiffusionFailureReason(
-            readStableDiffusionLastError(log),
-            _redact,
-          );
-  }
 
   /// Sends what the runtime recorded after [position] to the calling
   /// isolate. The reads touch no context, so they are safe whenever the
@@ -1029,25 +1019,10 @@ void _workerMain(
 
   final Pointer<sd.sd_ctx_t> context;
   try {
-    context = _newContext(calls, config);
+    context = _newContext(calls, config, log);
   } on LlamaException catch (error) {
     log.forward(logPosition);
     replies.send(_RequestFailure(error));
-    return;
-  }
-  if (context == nullptr) {
-    // The errors of the load belong to this thread until its next load.
-    final reason = log.failureReason();
-    log.forward(logPosition);
-    replies.send(
-      _RequestFailure(
-        stableDiffusionModelLoadFailure(
-          config.files,
-          reason: reason,
-          runtimeReportsReason: calls.log != null,
-        ),
-      ),
-    );
     return;
   }
   if (!calls.supportsImageGeneration(context)) {
@@ -1130,6 +1105,7 @@ LlamaUnsupportedException _intrinsicTinyDecoderUnsupported() =>
 Pointer<sd.sd_ctx_t> _newContext(
   StableDiffusionCalls calls,
   ImageGenerationSessionConfig config,
+  _WorkerLog log,
 ) {
   return using((arena) {
     final options = calls.contextOptionsCreate();
@@ -1147,10 +1123,21 @@ Pointer<sd.sd_ctx_t> _newContext(
           ? calls.newContextIntrinsicTinyV1!
           : calls.newContext;
       final out = arena<Pointer<sd.sd_ctx_t>>();
-      if (create(options, out) != sd.sd_status_t.SD_STATUS_OK.value) {
-        return nullptr;
-      }
+      final status = create(options, out);
       final context = out.value;
+      if (status != sd.sd_status_t.SD_STATUS_OK.value || context == nullptr) {
+        final errors = log.lastError();
+        calls.checkGpuDeviceLoss(
+          config.backend,
+          status: status,
+          errors: errors,
+        );
+        throw stableDiffusionModelLoadFailure(
+          config.files,
+          reason: log.redactFailure(errors),
+          runtimeReportsReason: calls.log != null,
+        );
+      }
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
         calls.exitFreeAddress,
@@ -1207,15 +1194,22 @@ _Generated _generate(
             );
       // The error window belongs to this thread and must be read before any
       // other native call, independently of display logging.
-      final errors = log.generationErrors();
+      final errors = log.lastError();
       if (status == sd.sd_status_t.SD_STATUS_CANCELLED.value) {
         return const _Generated(null);
+      }
+      final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
+      if (!ok) {
+        calls.checkGpuDeviceLoss(
+          config.backend,
+          status: status,
+          errors: errors,
+        );
       }
       if (previewRequestId != null &&
           status == sd.sd_status_t.SD_STATUS_BUSY.value) {
         return const _Generated(null, previewBusy: true);
       }
-      final ok = status == sd.sd_status_t.SD_STATUS_OK.value;
       final backendFailed = stableDiffusionBackendInErrorState(errors);
       if (!ok || backendFailed || resultOut.value == nullptr) {
         final controlNetFailed =

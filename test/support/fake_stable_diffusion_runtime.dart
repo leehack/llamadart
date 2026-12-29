@@ -172,7 +172,11 @@ const _upscaleScale = _upscaleFamily + 1;
 const _upscaleIgnoresCancel = _upscaleScale + 1;
 const _upscaleWrongResultAxis = _upscaleIgnoresCancel + 1;
 const _requestStatus = _upscaleWrongResultAxis + 1;
-const _stateBytes = _requestStatus + 1;
+const _loadStatus = _requestStatus + 1;
+const _deviceLost = _loadStatus + 1;
+const _hideDeviceLost = _deviceLost + 1;
+const _loseDeviceOnRequest = _hideDeviceLost + 1;
+const _stateBytes = _loseDeviceOnRequest + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -228,6 +232,17 @@ final class FakeStableDiffusionRuntime {
 
   /// Refuses a preview generation because all native slots are in use.
   set previewSlotsFull(bool value) => _state[_previewSlotsFull] = value ? 1 : 0;
+
+  set loadStatusCode(int status) => _state[_loadStatus] = status;
+
+  set requestStatusCode(int status) => _state[_requestStatus] = status;
+
+  set deviceLost(bool value) => _state[_deviceLost] = value ? 1 : 0;
+
+  set hideGpuDeviceLost(bool value) => _state[_hideDeviceLost] = value ? 1 : 0;
+
+  set loseDeviceOnRequest(bool value) =>
+      _state[_loseDeviceOnRequest] = value ? 1 : 0;
 
   /// Overrides the status returned by generation and upscaling.
   set requestStatus(sd.sd_status_t status) =>
@@ -858,6 +873,7 @@ final class _FakeCalls {
           ? 'sd_dart_ctx_create_v2'
           : 'sd_dart_ctx_create_v2:before-enable',
     );
+    if (_state[_loadStatus] != 0) return _state[_loadStatus];
     final values = _options[options.address]!;
     if (values['prediction'] case final String prediction) {
       _record('context prediction $prediction');
@@ -952,9 +968,13 @@ final class _FakeCalls {
       return null;
     }
     return StableDiffusionCalls(
+      gpuDeviceLost: _state[_hideDeviceLost] != 0
+          ? null
+          : () => _state[_deviceLost] != 0,
       upscaler: StableDiffusionUpscalerCalls(
         create: (options, out) {
           _record('sd_dart_upscaler_create_v1');
+          if (_state[_loadStatus] != 0) return _state[_loadStatus];
           final modelPath = _options[options.address]!['model_path']! as String;
           _logText(_sdLogInfo, "loading '$modelPath'");
           _logText(_sdLogInfo, 'MTL0: available weight/compute budget');
@@ -1213,6 +1233,7 @@ final class _FakeCalls {
     if (_state[_cancelled] != 0 && _state[_upscaleIgnoresCancel] == 0) {
       return 10;
     }
+    if (_state[_loseDeviceOnRequest] != 0) _state[_deviceLost] = 1;
     final status = _state[_requestStatus];
     final errorLength = _ints[_generationErrorLength ~/ 4];
     if (errorLength >= 0) {
@@ -1377,6 +1398,7 @@ final class _FakeCalls {
     if (_state[_throwInGenerate] != 0) {
       throw _GenerationFailure(this);
     }
+    if (_state[_loseDeviceOnRequest] != 0) _state[_deviceLost] = 1;
     final status = _state[_requestStatus];
     final errorLength = _ints[_generationErrorLength ~/ 4];
     if (errorLength >= 0) {

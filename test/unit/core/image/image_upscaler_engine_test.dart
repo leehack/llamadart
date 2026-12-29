@@ -16,6 +16,37 @@ void main() {
   });
   tearDown(() => debugImageUpscalerDriverOverride = null);
 
+  test('device loss refuses GPU loads before resolving weights', () async {
+    driver.gpuDeviceLost = true;
+    for (final device in [ComputeDevice.gpu, ComputeDevice.auto]) {
+      await expectLater(
+        ImageUpscalerEngine.load(
+          model,
+          params: ImageUpscalerParams(device: device),
+        ),
+        throwsA(isA<LlamaGpuDeviceLostException>()),
+      );
+    }
+    expect(driver.resolves, 0);
+    expect(driver.starts, 0);
+    final cpu = await ImageUpscalerEngine.load(
+      model,
+      params: const ImageUpscalerParams(device: ComputeDevice.cpu),
+    );
+    addTearDown(cpu.dispose);
+    expect(driver.startedBackend, 'cpu');
+  });
+
+  test('preserves device loss in upscale task completion and result', () async {
+    final engine = await ImageUpscalerEngine.load(model);
+    addTearDown(engine.dispose);
+    final task = engine.startUpscale(_request(4, 4));
+    final error = LlamaGpuDeviceLostException('Restart the app process.');
+    driver.session.fail(error);
+    expect((await task.done).error, same(error));
+    await expectLater(task.result, throwsA(same(error)));
+  });
+
   for (final target in ['macos-arm64', 'linux-x64', 'windows-x64']) {
     test('$target refuses an older or incomplete native runtime', () async {
       driver.target = target;
@@ -599,6 +630,7 @@ ImageUpscaleRequest _request(int width, int height, {int repeats = 1}) =>
 
 final class _Driver implements ImageUpscalerDriver {
   bool supportsV1 = true;
+  bool gpuDeviceLost = false;
   List<String> devices = ['CPU', 'MTL0'];
   int resolves = 0;
   int starts = 0;
@@ -623,6 +655,7 @@ final class _Driver implements ImageUpscalerDriver {
       version: 'test',
       commit: 'test',
       supportsUpscalerV1: supportsV1,
+      gpuDeviceLost: gpuDeviceLost,
       devices: [
         for (final name in devices)
           StableDiffusionDevice(name: name, description: name),
@@ -693,6 +726,8 @@ final class _Session implements ImageUpscalerSession {
 
   @override
   Future<void> dispose() async => disposals++;
+
+  void fail(LlamaException error) => _pending.completeError(error);
 
   void complete() {
     _report(const ImageUpscaleProgressEvent(0, 6));

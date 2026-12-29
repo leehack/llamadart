@@ -1,5 +1,20 @@
 import '../../core/exceptions.dart';
 
+/// The recovery guidance for a GPU loss in the Stable Diffusion runtime.
+LlamaGpuDeviceLostException stableDiffusionGpuDeviceLost() =>
+    LlamaGpuDeviceLostException(
+      'The Stable Diffusion runtime lost its GPU device. Restart the app '
+      'process to use the GPU again. CPU engines still work with '
+      'ComputeDevice.cpu.',
+    );
+
+final _vulkanDeviceLost = RegExp(r'vk::[^\r\n]*: ErrorDeviceLost');
+
+/// Whether the runtime's error log contains a Vulkan device-loss diagnostic.
+bool stableDiffusionDeviceLostInError(String errors) =>
+    errors.contains('ggml_vulkan: device lost on ') ||
+    _vulkanDeviceLost.hasMatch(errors);
+
 /// The first owner release with the guarded upscaler API.
 const stableDiffusionUpscalerRelease = 'v0.5.0-2';
 
@@ -110,6 +125,9 @@ final class StableDiffusionRuntimeStatus {
   /// Backend devices the runtime can use, when available.
   final List<StableDiffusionDevice> devices;
 
+  /// Whether the runtime lost a GPU device in this process.
+  final bool gpuDeviceLost;
+
   /// Why the runtime cannot be used, or `null` when it can.
   final LlamaUnsupportedException? unavailableReason;
 
@@ -156,6 +174,7 @@ final class StableDiffusionRuntimeStatus {
     required String this.version,
     required String this.commit,
     required this.devices,
+    this.gpuDeviceLost = false,
     this.loadsFp8AsF16OnMetal = false,
     this.splitsGraphsOnMetal = false,
     this.supportsIntrinsicTinyDecoderV1 = false,
@@ -175,6 +194,7 @@ final class StableDiffusionRuntimeStatus {
       version = null,
       commit = null,
       devices = const [],
+      gpuDeviceLost = false,
       loadsFp8AsF16OnMetal = false,
       splitsGraphsOnMetal = false,
       supportsIntrinsicTinyDecoderV1 = false,

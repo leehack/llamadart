@@ -144,6 +144,9 @@ List<StableDiffusionGpuMemory>? readStableDiffusionGpuMemory({
   if (calls == null || gpu == null) {
     return null;
   }
+  // The device may have been lost since the engine's probe. The memory
+  // functions are outside the wrapper's device-loss guard.
+  calls.checkGpuDeviceLoss(null);
   final log = calls.log;
   if (log != null) {
     recordStableDiffusionLog(log, logLevel);
@@ -156,6 +159,7 @@ List<StableDiffusionGpuMemory>? readStableDiffusionGpuMemory({
     final out = arena<sd.sd_dart_gpu_device_memory_t>();
     final devices = <StableDiffusionGpuMemory>[];
     for (var index = 0; index < count; index++) {
+      calls.checkGpuDeviceLoss(null);
       final status = gpu.deviceMemory(index, out);
       if (status != sd.sd_dart_gpu_status.SD_DART_GPU_OK.value) {
         return null;

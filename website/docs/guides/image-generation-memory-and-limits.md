@@ -32,7 +32,7 @@ offer a smaller model. Use `source` as a display label. Its wording can change.
 Set `ImageModelParams(checkMemory: false)` to try loading without the check
 or its warning.
 
-On iOS and macOS Metal, the pinned v0.5.0-6 runtime can stream weights from
+On iOS and macOS Metal, the pinned v0.5.0-7 runtime can stream weights from
 disk with automatic fit. When every module computes on Metal, the
 engine refuses only if the working-memory estimate (a quarter of the weight
 bytes plus 512 MiB) exceeds the budget. If the full estimate exceeds the
@@ -174,13 +174,14 @@ final engine = await ImageGenerationEngine.load(model);
 | `LlamaImageGenerationException` | An invalid request or `params:` |
 | `LlamaStateException` | The load's cancel token cancelled it, another generation or load is running, or the engine is disposed |
 | `LlamaImageOutOfMemoryException` | The native runtime reported that it ran out of memory during generation or upscaling. The engine keeps the model loaded so you can retry. |
+| `LlamaGpuDeviceLostException` | The Stable Diffusion runtime lost its Vulkan device during a GPU load, generation or upscale. Further GPU requests fail for the rest of the process. Restart the app process for GPU work, or load an explicit CPU engine. |
 | `LlamaInferenceException` | The runtime failed a generation without a more specific status. The engine normally accepts another request. A failed Metal command buffer leaves the backend in an error state: from then on every generation on the engine fails with a message saying so. Dispose the engine and load the model again to recover. On the web, a worker crash does the same: the engine is unusable until the model is loaded again |
 
 `LlamaImageOutOfMemoryException` extends `LlamaInferenceException` and
 carries no byte counts. Try smaller output dimensions or disable hires fix.
 If you set `ImageModelPlacement.maxGpuMemoryGiB`, dispose the engine and reload
 with a higher limit or omit it. For standalone upscaling, try a smaller input,
-fewer repeats, or a smaller tile size. If requests still fail, dispose the
+fewer repeats, or a smaller tile size. If OOM persists, dispose the
 engine and reload the model. Cancellation takes precedence.
 Metal and Vulkan allocation failures often surface as generic inference errors.
 Web image generation does not expose this native status.

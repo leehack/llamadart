@@ -56,6 +56,37 @@ const _graphSplitSymbols = ['sd_dart_graph_split_threshold'];
 // runtime's own export is checked against the real runtime by
 // example/basic_app/test/image_exit_teardown_e2e_test.dart.
 void main() {
+  test('optionally binds the process-wide GPU loss query', () {
+    const name = 'sd_dart_gpu_device_lost';
+    final native = NativeCallable<Bool Function()>.isolateLocal(
+      () => true,
+      exceptionalReturn: false,
+    );
+    addTearDown(native.close);
+    for (final exported in [false, true]) {
+      final calls = resolveFakeStableDiffusionExports((symbol) {
+        if (symbol != name) return Pointer.fromAddress(0x1000);
+        if (!exported) throw ArgumentError.value(symbol);
+        return native.nativeFunction;
+      });
+      expect(calls, isNotNull);
+      expect(calls!.gpuDeviceLost?.call(), exported ? isTrue : isNull);
+    }
+  });
+
+  test('guarded calls preserve raw device-loss status outside sd_status_t', () {
+    const lost = sd.SD_DART_STATUS_DEVICE_LOST;
+    expect(lost, 15);
+    expect(() => sd.sd_status_t.fromValue(lost), throwsArgumentError);
+    final exports = _RecordingExports()..statusOverride = lost;
+    addTearDown(exports.close);
+    final calls = resolveFakeStableDiffusionExports(exports.symbol)!;
+    expect(calls.newContext(nullptr, nullptr), lost);
+    expect(calls.generateImage(nullptr, nullptr, nullptr), lost);
+    expect(calls.upscaler!.create(nullptr, nullptr), lost);
+    expect(calls.upscaler!.upscale(nullptr, nullptr, nullptr), lost);
+  });
+
   test(
     'upscaling requires the release floor and the complete symbol group',
     () {
@@ -210,6 +241,7 @@ void main() {
         ..._symbols,
         ..._logSymbols,
         ..._deviceMemorySymbols,
+        'sd_dart_gpu_device_lost',
         ..._fp8MetalSymbols,
         ..._graphSplitSymbols,
         ..._previewSymbols,
@@ -500,6 +532,7 @@ final class _RecordingExports {
   int? cancelMode;
   int? logLevel;
   int? deviceIndex;
+  int? statusOverride;
 
   late final Map<String, NativeCallable<Function>> _functions = {
     'sd_dart_progress_enable': NativeCallable<Void Function()>.isolateLocal(
@@ -517,7 +550,7 @@ final class _RecordingExports {
             )
           >.isolateLocal(
             (Pointer<sd.sd_ctx_opt_t> _, Pointer<Pointer<sd.sd_ctx_t>> _) =>
-                _record(name, status),
+                _record(name, statusOverride ?? status),
             exceptionalReturn: 1,
           ),
     'sd_dart_generate_image_v2':
@@ -532,7 +565,33 @@ final class _RecordingExports {
             Pointer<sd.sd_ctx_t> _,
             Pointer<sd.sd_img_gen_opt_t> _,
             Pointer<Pointer<sd.sd_result_t>> _,
-          ) => _record('sd_dart_generate_image_v2', 8),
+          ) => _record('sd_dart_generate_image_v2', statusOverride ?? 8),
+          exceptionalReturn: 1,
+        ),
+    'sd_dart_upscaler_create_v1':
+        NativeCallable<
+          UnsignedInt Function(
+            Pointer<sd.sd_opt_t>,
+            Pointer<Pointer<sd.sd_upscaler_t>>,
+          )
+        >.isolateLocal(
+          (Pointer<sd.sd_opt_t> _, Pointer<Pointer<sd.sd_upscaler_t>> _) =>
+              statusOverride ?? 7,
+          exceptionalReturn: 1,
+        ),
+    'sd_dart_upscale_v1':
+        NativeCallable<
+          UnsignedInt Function(
+            Pointer<sd.sd_upscaler_t>,
+            Pointer<sd.sd_opt_t>,
+            Pointer<Pointer<sd.sd_result_t>>,
+          )
+        >.isolateLocal(
+          (
+            Pointer<sd.sd_upscaler_t> _,
+            Pointer<sd.sd_opt_t> _,
+            Pointer<Pointer<sd.sd_result_t>> _,
+          ) => statusOverride ?? 8,
           exceptionalReturn: 1,
         ),
     'sd_dart_cancel_generation':
@@ -604,6 +663,11 @@ final class _RecordingExports {
 
   Pointer<NativeType> symbol(String name) => switch (name) {
     'sd_dart_progress_read' => _memcpy,
+    'sd_dart_upscaler_cancel_v1' ||
+    'sd_dart_upscaler_info_v1' ||
+    'sd_dart_upscaler_progress_read_v1' ||
+    'sd_upscaler_opt_create' ||
+    'sd_upscale_opt_create' => Pointer.fromAddress(0x1000),
     _ =>
       _functions[name]?.nativeFunction ??
           (throw ArgumentError("Couldn't resolve native function '$name'")),

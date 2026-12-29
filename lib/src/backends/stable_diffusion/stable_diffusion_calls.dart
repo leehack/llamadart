@@ -109,6 +109,7 @@ external int _upscale(
 
 typedef _ExitFreeNative = Void Function(Pointer<Void>);
 typedef _GpuDeviceCountNative = Int32 Function();
+typedef _GpuDeviceLostNative = Bool Function();
 typedef _GraphSplitThresholdNative = Uint64 Function();
 typedef _GpuDeviceMemoryNative =
     Int32 Function(Int32, Pointer<sd.sd_dart_gpu_device_memory_t>);
@@ -188,6 +189,7 @@ final class StableDiffusionCalls {
     this.log,
     this.gpu,
     this.graphSplit,
+    this.gpuDeviceLost,
     this.preview,
     this.upscaler,
     this.supportsSdxlDiffusersV1 = false,
@@ -373,6 +375,10 @@ final class StableDiffusionCalls {
       Native.addressOf<NativeFunction<_GpuDeviceCountNative>>(
         sd.sd_dart_gpu_device_count,
       ),
+    'sd_dart_gpu_device_lost' =>
+      Native.addressOf<NativeFunction<_GpuDeviceLostNative>>(
+        sd.sd_dart_gpu_device_lost,
+      ),
     'sd_dart_gpu_device_memory' =>
       Native.addressOf<NativeFunction<_GpuDeviceMemoryNative>>(
         sd.sd_dart_gpu_device_memory,
@@ -543,6 +549,11 @@ final class StableDiffusionCalls {
         ),
       ),
       gpu: StableDiffusionGpuCalls.tryResolve(symbol),
+      gpuDeviceLost: optional(
+        () => function<_GpuDeviceLostNative>(
+          'sd_dart_gpu_device_lost',
+        ).asFunction(),
+      ),
       graphSplit: optional(
         () => StableDiffusionGraphSplitCalls(
           threshold: function<_GraphSplitThresholdNative>(
@@ -721,6 +732,22 @@ final class StableDiffusionCalls {
   /// The runtime's GPU device queries, or `null` if it lacks
   /// [deviceMemorySymbols].
   final StableDiffusionGpuCalls? gpu;
+
+  /// The process-wide device-loss flag, or null on older runtimes.
+  final bool Function()? gpuDeviceLost;
+
+  /// Refuses GPU work after a device loss or classifies a failed native call.
+  ///
+  /// Pass [status] and [errors] only for a failed call, since the runtime can
+  /// return a completed result even if another call lost the device.
+  void checkGpuDeviceLoss(String? backend, {int? status, String errors = ''}) {
+    if (status == sd.SD_DART_STATUS_DEVICE_LOST ||
+        (backend?.toLowerCase() != 'cpu' &&
+            (gpuDeviceLost?.call() == true ||
+                stableDiffusionDeviceLostInError(errors)))) {
+      throw stableDiffusionGpuDeviceLost();
+    }
+  }
 
   /// The runtime's Metal graph-split query, or `null` if it lacks
   /// [graphSplitSymbols].

@@ -101,6 +101,15 @@ class LlamaContextException extends LlamaException {
   LlamaContextException(super.message, [super.details]);
 }
 
+/// The Stable Diffusion runtime lost a GPU device, such as after a driver reset.
+///
+/// Restart the app process to use the GPU again, or load an explicit CPU engine
+/// with `ComputeDevice.cpu`. Existing engines can still be disposed.
+class LlamaGpuDeviceLostException extends LlamaException {
+  /// Creates an error reporting a process-wide GPU device loss.
+  LlamaGpuDeviceLostException(super.message, [super.details]);
+}
+
 /// Exception thrown during inference or tokenization.
 class LlamaInferenceException extends LlamaException {
   /// Creates a new [LlamaInferenceException].
