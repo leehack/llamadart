@@ -116,18 +116,20 @@ then stays and only that call falls back to upstream
 `llama_sampler_init_dry`, with the behavior it had before: an exception ends
 the process and teardown does not wait for it. See "C++ exceptions".
 
-`llama_dart_sampler_init_grammar_top_k_p` (`v1.1.0-5`) and legacy
-`llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`) wrap the existing strict
-grammar through `LlamaCppObjectCalls` immediately before ordinary top-k, with
-the fallback chain `top_k_p` -> `top_k` -> raw grammar. Both take ownership of
-the strict grammar on success. On failure Dart reads the native error
-synchronously, then frees the untransferred grammar and the sampler chain. The
-chain owns the wrapper after insertion and frees it on normal completion or
-cancellation. With a thinking budget, `llama_dart_sampler_init_reasoning_budget`
-or its multi-end variant takes ownership of the grammar wrapper on success.
-If budget initialization fails, Dart frees the wrapper and chain, and the
-wrapper frees the inner grammar. A runtime without `top_k_p` keeps the barrier
-and falls back to `top_k` (or the raw grammar when both exports are absent).
+`llama_dart_sampler_init_grammar_top_k_p` (`v1.1.0-5`), legacy
+`llama_dart_sampler_init_grammar_top_k` (`v1.1.0-3`), and the optional
+`llama_dart_sampler_init_grammar_lazy_top_k_p` (`v1.2.0-6`) wrap the
+existing grammar through `LlamaCppObjectCalls` before ordinary top-k. The
+lazy constructor in the pinned runtime wraps an initialized lazy grammar.
+Its presence also enables the expanded strict shortlist. Older runtimes keep their existing
+strict routes (`top_k_p`, legacy `top_k`, or raw) and raw lazy grammar.
+
+Each wrapper takes ownership of the grammar on success. On failure Dart
+reads the native error synchronously and frees the untransferred grammar and
+sampler chain. The chain frees the wrapper on completion or cancellation.
+With a thinking budget, the reasoning-budget constructor takes ownership of
+the grammar wrapper on success. If budget initialization fails, Dart frees
+the wrapper and chain, and the wrapper frees the inner grammar.
 
 `llama_dart_build_identity` (`v0.7.0-3`) is called directly, outside both:
 it returns a constant of the library and touches no llama.cpp object, so
@@ -613,7 +615,8 @@ new call on an `sd_ctx_t` that can run longer than the 250 ms settle time
   the check of a media chunk against the micro-batch calls.
 - `test/unit/backends/llama_cpp/native_barrier_api_test.dart`: the lookup
   requests all 18 names plus the optional DRY, `llama_dart_sampler_init_grammar_top_k`,
-  `llama_dart_sampler_init_grammar_top_k_p` and guarded EOG exports, resolves nothing when
+  `llama_dart_sampler_init_grammar_top_k_p`, the lazy shortlist and guarded EOG exports,
+  resolves nothing when
   any of the 18 is missing or from a library that has none, and keeps the
   barrier when optional sampler exports are absent; each member calls the
   function exported under its own name; on the real runtime, DRY setup through

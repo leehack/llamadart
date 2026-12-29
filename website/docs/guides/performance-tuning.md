@@ -307,32 +307,32 @@ const generationParams = GenerationParams(
 
 ## Strict grammar sampling
 
-Native llama.cpp can reduce grammar sampling work across vocabulary sizes.
-When the runtime exports
-`llama_dart_sampler_init_grammar_top_k_p` (`llamadart-native v1.1.0-5`),
-eligible strict grammar requests follow progressive candidate certification:
+The pinned `llamadart-native v1.2.0-6` runtime checks ranked candidates before
+scanning the full vocabulary:
 
-- Greedy requests (`temp <= 0` with typical sampling, XTC, and dynamic
-  temperature disabled) check the highest-logit candidate first at any `topK`,
-  then fall back through progressive stages before scanning the full vocabulary.
-- Stochastic requests without `typicalP < 1` certify progressively when `topK`
-  is `1..128` and/or `topP` is in `(0, 1)` (including combined `minP` when
-  applicable). With `typicalP < 1`, only `topK` in `1..128` is certified.
-- Requests with `topK > 128`, `minP > 0` without `topK` or `topP < 1`, or pure
-  un-truncated stochastic sampling (`topK <= 0`, `topP >= 1`, `minP <= 0`) keep
-  the full-vocabulary grammar path.
+- Greedy requests with typical sampling, XTC, and dynamic temperature disabled
+  check the highest-logit candidate first at any `topK`.
+- Filtered requests can certify `topK` in `1..1023`, `topP` in `(0, 1)`, or
+  min-p alone. Adaptive-p can follow eligible filters. When typical sampling
+  is enabled, the wrapper certifies only the immediately following top-k
+  filter.
+- Lazy grammars wait for their trigger before constraining output and can use
+  the shortlist after the trigger.
 
-Runtimes without `v1.1.0-5` fall back to `llama_dart_sampler_init_grammar_top_k`
-(`llamadart-native v1.1.0-3`, covering greedy requests at any `topK` and ordinary
-`topK` `1..64` shortlists), and older runtimes keep the raw grammar sampler. The
-same downstream sampler chain selects and accepts the token, preserving
-bit-exact greedy output and seeded sampling.
+Earlier runtimes with the progressive strict wrapper from `v1.1.0-5` support
+strict top-k through 128 and top-p, including combined min-p where applicable.
 
-Eligible strict grammars also use progressive certification with DRY, a
-thinking budget or `topLogprobs`. Reported logprobs still come from the raw decoder
-distribution before grammar and other sampler adjustments. Requests with
-lazy grammar, top-n-sigma, Mirostat, or speculative decoding use the
-full-vocabulary grammar path when a grammar is active.
+When the wrapper cannot certify the candidates, it applies the grammar to the
+full vocabulary. Untruncated stochastic sampling, typical sampling without
+top-k, top-n-sigma, Mirostat, and speculative decoding use raw grammar
+sampling. Runtimes without the progressive strict wrapper can use the legacy
+strict wrapper from `v1.1.0-3` for greedy requests and ordinary `topK` in
+`1..64`, or the raw grammar when neither export is available.
+
+Eligible grammars also use progressive certification with DRY, a thinking
+budget, or `topLogprobs`. The same downstream sampler selects and accepts the
+token, preserving greedy and seeded output. Reported logprobs still come from
+the raw decoder distribution.
 
 ## Speculative decoding
 

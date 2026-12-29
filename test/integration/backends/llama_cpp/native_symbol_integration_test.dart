@@ -13,6 +13,7 @@ import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/token_batch.dart';
 import 'package:llamadart/src/backends/llama_cpp/vulkan_device_probe.dart';
+import 'package:llamadart/src/core/exceptions.dart';
 import 'package:llamadart/src/core/models/inference/model_params.dart';
 import 'package:test/test.dart';
 
@@ -845,6 +846,29 @@ void main() {
             )
             .call(),
         LLAMA_DART_OPENVINO_API_VERSION,
+      );
+    });
+
+    test('v1.2.0-6 lazy grammar shortlist binds the wrapper export', () {
+      const symbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
+      final wrapper = _llamadartWrapperLibraryFileOrNull();
+      expect(wrapper, isNotNull, reason: 'Expected the llama.cpp wrapper.');
+      _expectDynamicLibraryExports(wrapper!, [symbol]);
+      final barrier = NativeBarrierApi.tryResolve(
+        isWindows: Platform.isWindows,
+      );
+      expect(barrier?.samplerInitGrammarLazyTopKP, isNotNull);
+      final calls = LlamaCppObjectCalls.resolve(isWindows: Platform.isWindows);
+      expect(calls.samplerInitGrammarLazyTopKP, isNotNull);
+      expect(
+        () => calls.samplerInitGrammarLazyTopKP!(ffi.nullptr, 40, 0.95, 0, 1),
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (e) => e.message,
+            'message',
+            contains(symbol),
+          ),
+        ),
       );
     });
 

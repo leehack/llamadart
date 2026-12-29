@@ -361,6 +361,7 @@ assert path.read_bytes() == b"GGUFfixture"
         environment: {
           'LLAMADART_GRAMMAR_BENCH_JSON': 'reports/grammar.jsonl',
           'LLAMADART_GRAMMAR_BENCH_THINKING': '0',
+          'LLAMADART_GRAMMAR_BENCH_QWEN3': '1',
         },
       );
       expect(result.exitCode, 0, reason: result.stderr);
@@ -373,10 +374,11 @@ assert path.read_bytes() == b"GGUFfixture"
         contains('LLAMADART_GRAMMAR_BENCH_JSON=reports/grammar.jsonl'),
       );
       expect(result.stdout, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
+      expect(result.stdout, contains('LLAMADART_GRAMMAR_BENCH_QWEN3=1'));
       expect(
         result.stdout,
         contains(
-          'dart test -p vm --run-skipped '
+          'dart test -p vm -j 1 --run-skipped '
           'test/e2e/backends/llama_cpp_grammar_top_k_e2e_test.dart '
           '--reporter expanded',
         ),

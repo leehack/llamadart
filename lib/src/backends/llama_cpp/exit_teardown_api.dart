@@ -1488,6 +1488,7 @@ final class LlamaCppObjectCalls {
     required this.samplerInitGrammarLazyPatterns,
     this.samplerInitGrammarTopK,
     this.samplerInitGrammarTopKP,
+    this.samplerInitGrammarLazyTopKP,
     required this.samplerInitDry,
     required this.samplerInitInfill,
     required this.tokenize,
@@ -1553,8 +1554,26 @@ final class LlamaCppObjectCalls {
   }) {
     final failures = NativeCallFailures(barrier, isWindows: isWindows);
     final grammarTopKWrapper = barrier?.samplerInitGrammarTopK;
-    final grammarTopKPWrapper = barrier?.samplerInitGrammarTopKP;
     final dryWrapper = barrier?.samplerInitDry;
+
+    GrammarTopKPInitializer? guardGrammarTopKP(
+      GrammarTopKPInitializer? init,
+      String symbol,
+      String grammarKind,
+    ) {
+      if (init == null) return null;
+      return (grammar, topK, topP, minP, minKeep) {
+        final sampler = init(grammar, topK, topP, minP, minKeep);
+        if (sampler == nullptr) {
+          failures.throwIfCaught(symbol, LlamaInferenceException.new);
+          throw LlamaInferenceException(
+            'llama.cpp failed to wrap the $grammarKind grammar sampler.',
+          );
+        }
+        return sampler;
+      };
+    }
+
     return LlamaCppObjectCalls._(
       exit: exit,
       failures: failures,
@@ -1696,27 +1715,16 @@ final class LlamaCppObjectCalls {
               }
               return sampler;
             },
-      samplerInitGrammarTopKP: grammarTopKPWrapper == null
-          ? null
-          : (grammar, topK, topP, minP, minKeep) {
-              final sampler = grammarTopKPWrapper(
-                grammar,
-                topK,
-                topP,
-                minP,
-                minKeep,
-              );
-              if (sampler == nullptr) {
-                failures.throwIfCaught(
-                  'llama_dart_sampler_init_grammar_top_k_p',
-                  LlamaInferenceException.new,
-                );
-                throw LlamaInferenceException(
-                  'llama.cpp failed to wrap the strict grammar sampler.',
-                );
-              }
-              return sampler;
-            },
+      samplerInitGrammarTopKP: guardGrammarTopKP(
+        barrier?.samplerInitGrammarTopKP,
+        'llama_dart_sampler_init_grammar_top_k_p',
+        'strict',
+      ),
+      samplerInitGrammarLazyTopKP: guardGrammarTopKP(
+        barrier?.samplerInitGrammarLazyTopKP,
+        'llama_dart_sampler_init_grammar_lazy_top_k_p',
+        'lazy',
+      ),
       samplerInitDry: dryWrapper == null
           ? llama_sampler_init_dry
           : (
@@ -2095,14 +2103,11 @@ final class LlamaCppObjectCalls {
 
   /// The optional guarded progressive strict-grammar wrapper introduced in
   /// v1.1.0-5. Takes ownership of [grammar] on success and throws on failure.
-  final Pointer<llama_sampler> Function(
-    Pointer<llama_sampler> grammar,
-    int topK,
-    double topP,
-    double minP,
-    int minKeep,
-  )?
-  samplerInitGrammarTopKP;
+  final GrammarTopKPInitializer? samplerInitGrammarTopKP;
+
+  /// The optional guarded lazy-grammar shortlist wrapper from v1.2.0-6.
+  /// Takes ownership of the grammar on success and throws on failure.
+  final GrammarTopKPInitializer? samplerInitGrammarLazyTopKP;
 
   /// `llama_sampler_init_dry`; `nullptr` when it fails.
   ///

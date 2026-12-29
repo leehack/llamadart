@@ -158,7 +158,7 @@ Pick targeted rows based on the touched surface:
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | Parallel generation (`maxParallelGenerations`), the sequence scheduler or backend admission | `native-parallel-generation`, `native-exit-teardown` |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
-| Strict grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
+| Strict and lazy grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
@@ -873,9 +873,17 @@ tags. The benchmark compares sampled tokens, including EOG, against raw grammar,
 validates JSON, and requires faster median sampling after warmup and
 alternating full-first and fast-first pairs. A repeating-prompt case also
 checks that DRY ahead of the grammar changes the output. Set
-`LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
-pair and token counts, medians, speedup, parity and the model basename.
+`LLAMADART_GRAMMAR_BENCH_JSON` to a new file for the strict baseline's JSONL
+records with pair and token counts, medians, speedup, parity and the model basename.
 The logprob parity field is null for cases without logprob comparison.
+
+The extended cases compare raw and routed min-p-only, top-k 200, and adaptive-p
+chains. The default Gemma 4 run applies an explicit lazy grammar to a weather
+tool call in Gemma 4's native format. With Qwen3-0.6B Q4_K_M, set
+`LLAMADART_GRAMMAR_BENCH_QWEN3=1` to use the Qwen3 tool format. The extended
+cases require the pinned v1.2.0-6 lazy export, check exact tokens through EOG,
+and report median and minimum sampling times over four alternating pairs.
+The lazy case also reports times before and after its trigger.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output

@@ -640,6 +640,7 @@ void main() {
         contains('thinkingBudget'),
         contains('topLogprobs'),
         contains('below the former vocabulary floor'),
+        contains('Gemma 4 and Qwen3 lazy tool calls'),
         contains('Pixel 11 Pro XL 5-pair A/B qualification remains open'),
       ),
     );

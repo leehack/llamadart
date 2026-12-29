@@ -135,7 +135,7 @@ void main() {
     expect(dryRun.stdout, contains('--suite gemma4-ttft'));
   });
 
-  test('documents the native CPU strict grammar benchmark', () {
+  test('documents the native CPU grammar benchmark', () {
     final row = testMatrixRows.singleWhere(
       (row) => row.id == 'gemma4-grammar-sampling',
     );
@@ -144,12 +144,13 @@ void main() {
       row.command,
       contains('--scenario ${row.id} --model-path <model.gguf>'),
     );
-    expect(row.covers, contains('EOG parity against raw strict grammar'));
-    expect(row.covers, contains('smaller vocabularies'));
+    expect(row.covers, contains('EOG parity against raw grammar'));
+    expect(row.covers, contains('lazy tool calls'));
     final doc = File('doc/testing_matrix.md').readAsStringSync();
     expect(doc, contains('--scenario ${row.id}'));
     expect(doc, contains('LLAMADART_GRAMMAR_BENCH_JSON'));
     expect(doc, contains('LLAMADART_GRAMMAR_BENCH_THINKING=0'));
+    expect(doc, contains('LLAMADART_GRAMMAR_BENCH_QWEN3=1'));
   });
 
   test('documents Gemma 4 MTP smoke with bundled and external drafters', () {
