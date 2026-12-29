@@ -4,7 +4,7 @@ import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:test/test.dart';
 
-import 'engine_test.dart' show MockLlamaBackend;
+import 'engine_test.dart' show JsonSchemaMockBackend, MockLlamaBackend;
 
 const _llamaCppGeneration = BackendGenerationCapabilities(
   penalty: true,
@@ -112,6 +112,15 @@ class _RuntimeBackend extends MockLlamaBackend
     if (backendNameError case final error?) throw error;
     return super.getBackendName();
   }
+}
+
+class _FailingJsonSchemaBackend extends JsonSchemaMockBackend {
+  _FailingJsonSchemaBackend(this.error);
+
+  final LlamaBackendInitializationException error;
+
+  @override
+  Future<void> prepareJsonSchemaChat() async => throw error;
 }
 
 void main() {
@@ -464,6 +473,16 @@ void main() {
     expect(capabilities.unsupportedReason, contains('disposed'));
   });
 
+  test(
+    'surfaces a runtime initialization error from JSON Schema admission',
+    () async {
+      final error = LlamaBackendInitializationException('runtime unavailable');
+      final engine = await loaded(_FailingJsonSchemaBackend(error));
+
+      await expectLater(engine.capabilities, throwsA(same(error)));
+    },
+  );
+
   group('supportsConstrainedToolCalling', () {
     test('defaults false and is true for toolCalling with grammar', () async {
       expect(
@@ -498,6 +517,20 @@ void main() {
         isFalse,
       );
     });
+
+    test(
+      'surfaces a runtime initialization error from the tool probe',
+      () async {
+        final error = LlamaBackendInitializationException(
+          'runtime unavailable',
+        );
+        final engine = await loaded(
+          _ToolConstraintBackend(onProbe: (_, _) => throw error),
+        );
+
+        await expectLater(engine.capabilities, throwsA(same(error)));
+      },
+    );
 
     test('probes canonical ping tool for required only', () async {
       final supported = _ToolConstraintBackend(

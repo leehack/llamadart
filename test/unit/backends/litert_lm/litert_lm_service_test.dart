@@ -10022,6 +10022,23 @@ void main() {
       );
     }
 
+    test('clears the attempt when the library fails to load', () async {
+      final error = LlamaBackendInitializationException('library load failed');
+      final runtime = service(error: error);
+      final model = await runtime.loadModel(modelFile.path, params);
+      runtime.createContext(model, params);
+      final failure = expectLater(
+        runtime.tokenize(model, 'hello', true),
+        throwsA(same(error)),
+      );
+
+      await client.initializeStarted.future;
+      expect(markers(), hasLength(1));
+      client.completeInitialize();
+      await failure;
+      expect(markers(), isEmpty);
+    });
+
     test('arms only after the creation lock is held', () async {
       final cacheDir = Directory(p.join(appData.path, 'files'))..createSync();
       final lock = await _holdCreationLock(
@@ -14315,6 +14332,57 @@ void main() {
       return answer().then((_) => done);
     }
 
+    for (final (params, name) in [
+      (const GenerationParams(penalty: 1.3), 'penalty'),
+      (
+        const GenerationParams(
+          thinkingBudget: api.ThinkingBudget(maxTokens: 4),
+        ),
+        'thinking budget',
+      ),
+    ]) {
+      test(
+        'retries the $name probe on the same model after a runtime load failure',
+        () async {
+          var runtimeAvailable = false;
+          final runtime = LiteRtLmService(
+            runtimeClientFactory: () => runtimeAvailable
+                ? LiteRtLmLegacyServiceClient(client)
+                : createLiteRtLmSelectedServiceClient(
+                    abi: Abi.macosArm64,
+                    allowV1: false,
+                    openLibrary: (_) => throw ArgumentError(
+                      "Failed to load dynamic library 'libCLiteRTLM_mac.dylib': "
+                      "tried: 'libCLiteRTLM_mac.dylib' (no such file).",
+                    ),
+                  ),
+            readBundleFirstChannel: (_) => firstChannel,
+            useTempCacheDir: false,
+          );
+          addTearDown(runtime.dispose);
+          const modelParams = LiteRtLmModelParams(device: ComputeDevice.cpu);
+          final model = await runtime.loadModel(modelFile.path, modelParams);
+          final context = runtime.createContext(model, modelParams);
+          Stream<List<int>> generate() => params.thinkingBudget == null
+              ? runtime.generate(context, 'Hi', params)
+              : runtime.generateChat(context, const [
+                  LlamaChatMessage.fromText(
+                    role: LlamaChatRole.user,
+                    text: 'Hi',
+                  ),
+                ], params);
+          await expectLater(
+            generate().drain<void>(),
+            throwsA(isA<LlamaBackendInitializationException>()),
+          );
+          runtimeAvailable = true;
+          final output = generate().toList();
+          await Future.wait<void>([answer(), output], eagerError: true);
+          expect(await output, [utf8.encode('A')]);
+        },
+      );
+    }
+
     test('leaves the default penalty unapplied', () async {
       await raw(const GenerationParams(maxTokens: 8));
 
@@ -14985,6 +15053,45 @@ void main() {
           ], const GenerationParams()).drain<void>(),
           throwsA(same(loadError)),
         );
+      },
+    );
+
+    test(
+      'does not retry GPU audio on CPU after a library load failure',
+      () async {
+        debugLiteRtLmAbiOverride = Abi.macosArm64;
+        addTearDown(() => debugLiteRtLmAbiOverride = null);
+        final loadError = LlamaBackendInitializationException(loadMessage);
+        final clients = <_FakeLiteRtLmRuntimeClient>[];
+        final service = LiteRtLmService(
+          clientFactory: () {
+            final client = _FakeLiteRtLmRuntimeClient(
+              initializeError: loadError,
+            );
+            clients.add(client);
+            return client;
+          },
+          readBundleCapabilities: (_) =>
+              (vision: false, audio: true, speculativeDecoding: false),
+          useTempCacheDir: false,
+        );
+        addTearDown(service.dispose);
+        const params = LiteRtLmModelParams(device: ComputeDevice.gpu);
+        final model = await service.loadModel(modelFile.path, params);
+        final context = service.createContext(model, params);
+
+        await expectLater(
+          service.generateChat(context, [
+            LlamaChatMessage.withContent(
+              role: LlamaChatRole.user,
+              content: [
+                LlamaAudioContent(bytes: Uint8List.fromList([1, 2, 3])),
+              ],
+            ),
+          ], const GenerationParams()).drain<void>(),
+          throwsA(same(loadError)),
+        );
+        expect(clients.single.lastAudioBackend, 'gpu');
       },
     );
 

@@ -989,8 +989,8 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
 
   /// Whether the active native runtime exports the dedicated ASR bridge.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   @override
   bool get supportsAsrBridge {
     try {
@@ -998,6 +998,8 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
       final library = _bindings!._library;
       _LiteRtLmAsrBindings(library).validateCompatibility();
       return true;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }
@@ -1007,13 +1009,15 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   /// penalty API that [generateMessageJson] uses for `repetitionPenalty` and
   /// `presencePenalty`.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   @override
   bool get supportsSamplingPenalties {
     try {
       _ensureLibrariesLoaded();
       return _bindings!.penaltyApi != null;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }
@@ -1022,13 +1026,15 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
   /// Whether the active native runtime exports the per-send thinking config
   /// API that [generateMessageJson] uses for `thinkingTokenBudget`.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   @override
   bool get supportsThinkingBudget {
     try {
       _ensureLibrariesLoaded();
       return _bindings!.thinkingApi != null;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }
@@ -2057,11 +2063,13 @@ class _LegacyLiteRtLmRuntimeClient extends LiteRtLmRuntimeClient {
     final explicitLibrary = _libraryPathOverride?.trim().isNotEmpty ?? false;
     final explicitDirectory =
         Platform.environment[_litertLmLibDirEnv]?.trim().isNotEmpty ?? false;
-    final bindings = explicitLibrary || explicitDirectory
+    final abi = _targetAbi ?? Abi.current();
+    final bindings =
+        explicitLibrary || explicitDirectory || !isLiteRtLmDesktopLoadAbi(abi)
         ? _LiteRtLmBindings(liteRtLm.library)
         : runLiteRtLmLibraryLoad(
-            () => _LiteRtLmBindings(liteRtLm.library),
-            abi: _targetAbi ?? Abi.current(),
+            () => _LiteRtLmBindings(liteRtLm.library, checkEngineExport: true),
+            abi: abi,
           );
     _tryLoadEmbeddedStreamProxy(liteRtLm.library, liteRtLm.path, true);
     _bindings = bindings;
@@ -3975,8 +3983,13 @@ class _LiteRtLmAsrBindings {
 class _LiteRtLmBindings {
   final DynamicLibrary _library;
 
-  _LiteRtLmBindings(this._library) {
+  _LiteRtLmBindings(this._library, {bool checkEngineExport = false}) {
     requireLiteRtLmLegacyCApi(_library);
+    if (checkEngineExport) {
+      // Creation binds this again in its isolate. Verify the export before
+      // publishing a desktop client as ready, even when probing without a model.
+      _library.lookup<Void>('litert_lm_engine_create');
+    }
   }
 
   Pointer<NativeFunction<NativeF>>?

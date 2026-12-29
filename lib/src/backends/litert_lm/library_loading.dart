@@ -17,7 +17,6 @@ T runLiteRtLmLibraryLoad<T>(
   List<String> Function(List<String> names) missingWindowsLibraries =
       findMissingWindowsLibraries,
   bool Function(String path) fileExists = _libraryFileExists,
-  bool Function() isFlutterTestHost = _isFlutterTestHost,
 }) {
   try {
     return load();
@@ -27,7 +26,6 @@ T runLiteRtLmLibraryLoad<T>(
       abi: abi,
       missingWindowsLibraries: missingWindowsLibraries,
       fileExists: fileExists,
-      isFlutterTestHost: isFlutterTestHost,
     );
     if (failure == null) {
       rethrow;
@@ -36,8 +34,21 @@ T runLiteRtLmLibraryLoad<T>(
   }
 }
 
-/// Maps a failure to load the LiteRT-LM runtime on a desktop [abi] to its
-/// cause and fix, under the same codes as `llamadart:doctor`.
+({String os, String architecture})? _desktopPlatform(Abi abi) => switch (abi) {
+  Abi.macosX64 => (os: 'macos', architecture: 'x64'),
+  Abi.macosArm64 => (os: 'macos', architecture: 'arm64'),
+  Abi.linuxX64 => (os: 'linux', architecture: 'x64'),
+  Abi.linuxArm64 => (os: 'linux', architecture: 'arm64'),
+  Abi.windowsX64 => (os: 'windows', architecture: 'x64'),
+  Abi.windowsArm64 => (os: 'windows', architecture: 'arm64'),
+  _ => null,
+};
+
+/// Whether a default loader failure can carry desktop LiteRT-LM advice.
+bool isLiteRtLmDesktopLoadAbi(Abi abi) => _desktopPlatform(abi) != null;
+
+/// Explains a desktop LiteRT-LM load failure, using the doctor code when
+/// the loader establishes a matching failure.
 ///
 /// The message ends with the whole loader text. Returns `null` on mobile and
 /// for any error that is not a load or symbol lookup failure.
@@ -50,20 +61,12 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
   List<String> Function(List<String> names) missingWindowsLibraries =
       findMissingWindowsLibraries,
   bool Function(String path) fileExists = _libraryFileExists,
-  bool Function() isFlutterTestHost = _isFlutterTestHost,
 }) {
-  final (os, architecture) = switch (abi) {
-    Abi.macosX64 => ('macos', 'x64'),
-    Abi.macosArm64 => ('macos', 'arm64'),
-    Abi.linuxX64 => ('linux', 'x64'),
-    Abi.linuxArm64 => ('linux', 'arm64'),
-    Abi.windowsX64 => ('windows', 'x64'),
-    Abi.windowsArm64 => ('windows', 'arm64'),
-    _ => (null, null),
-  };
-  if (os == null || architecture == null) {
+  final platform = _desktopPlatform(abi);
+  if (platform == null) {
     return null;
   }
+  final (:os, :architecture) = platform;
   final detail = '${error.message ?? error}';
   final loader = 'Loader: ${detail.trimRight()}';
   final classifiedDetail = _selectCandidateDetail(detail, candidateErrors);
@@ -71,24 +74,16 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
     return null;
   }
 
-  // An in-process lookup opened no library, so none "loaded".
-  if (os == 'macos' && classifiedDetail.contains('dlsym(RTLD_DEFAULT')) {
-    const companion = 'llamadart_litert_lm_flutter';
-    if (isFlutterTestHost()) {
-      return LlamaBackendInitializationException(
-        'LiteRT-LM symbols are not linked into the flutter test host on macOS: '
-        'host `flutter test` runs do not link Swift Package Manager companions '
-        'such as $companion. Load the model in an integration test on the '
-        'macOS app (`flutter test integration_test -d macos`). $loader',
-      );
-    }
-    return LlamaBackendInitializationException(
-      'LiteRT-LM symbols are not linked into this macOS process. A Flutter '
-      'macOS app that depends on $companion links them through Swift Package '
-      'Manager: enable it with '
-      '`flutter config --enable-swift-package-manager`, or remove $companion '
-      'to bundle the runtime through the build hook. Otherwise the runtime '
-      'does not match the pinned litert-lm-native release. $loader',
+  final noAssetDeclaration = RegExp(
+    r"(?:^|: )No asset with id 'package:llamadart/litert_lm_LiteRtLm'",
+  ).hasMatch(classifiedDetail);
+  if (noAssetDeclaration ||
+      (os == 'macos' && classifiedDetail.contains('dlsym(RTLD_DEFAULT'))) {
+    return _notBundled(
+      os,
+      architecture,
+      loader,
+      undeclared: os != 'macos' && noAssetDeclaration,
     );
   }
 
@@ -130,11 +125,20 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
           : missingWindowsLibraries,
       windowsDependencies: windowsDeps,
     );
+    final unresolvedPackageUri =
+        isPackageUri &&
+        ((classified.code == 'DEPENDENCY_UNAVAILABLE' &&
+                classified.dependency == null) ||
+            (os == 'windows' && classified.osError == 123));
+    if (unresolvedPackageUri ||
+        (os == 'macos' &&
+            !style.isAbsolute(artifact) &&
+            classified.code == 'ARTIFACT_MISSING')) {
+      return _notBundled(os, architecture, loader);
+    }
     // A file in an unreadable directory looks absent too.
     failure =
-        classified.code != 'PATH_BLOCKED_OR_PERMISSION_DENIED' &&
-            (missingFile ||
-                (isPackageUri && classified.code == 'DEPENDENCY_UNAVAILABLE'))
+        classified.code != 'PATH_BLOCKED_OR_PERMISSION_DENIED' && missingFile
         ? (
             code: 'ARTIFACT_MISSING',
             osError: null,
@@ -167,6 +171,39 @@ LlamaBackendInitializationException? liteRtLmLoadFailure({
     '(${failure.code}): ${advice.problem}$fix$memory Verify the installed '
     'runtimes '
     'with dart run llamadart:doctor --check. $loader',
+  );
+}
+
+LlamaBackendInitializationException _notBundled(
+  String os,
+  String architecture,
+  String loader, {
+  bool undeclared = false,
+}) {
+  const selection =
+      'set hooks.user_defines.llamadart.llamadart_native_runtimes to all, '
+      'or add litert_lm to its list, and rebuild.';
+  const doctor = 'dart run llamadart:doctor --check --runtime litert_lm';
+  if (undeclared) {
+    return LlamaBackendInitializationException(
+      'LiteRT-LM runtime is not bundled for $os-$architecture '
+      '(ASSET_NOT_DECLARED): The native asset has no declaration. Fix: $selection '
+      'Check your build project with $doctor. $loader',
+    );
+  }
+  final packaging = os == 'macos'
+      ? 'For a Flutter macOS app, add llamadart_litert_lm_flutter with Swift '
+            'Package Manager enabled, or add the LiteRT-LM build phase from the '
+            'macOS setup guide. For a standalone '
+            'executable, supply the complete matching runtime in '
+            'LLAMADART_LITERT_LM_LIB_DIR.'
+      : 'If the runtime was included, restore its native libraries from a '
+            'complete build for this platform.';
+  return LlamaBackendInitializationException(
+    'LiteRT-LM runtime is not bundled for $os-$architecture. The loader '
+    'cannot tell whether the build excluded LiteRT-LM or this app is missing '
+    'its libraries. Fix: If the build excluded LiteRT-LM, $selection '
+    '$packaging Check your build project with $doctor. $loader',
   );
 }
 
@@ -235,5 +272,3 @@ List<String> _liteRtLmWindowsDependencies(String artifact, Abi abi) {
 }
 
 bool _libraryFileExists(String library) => File(library).existsSync();
-
-bool _isFlutterTestHost() => Platform.environment['FLUTTER_TEST'] == 'true';

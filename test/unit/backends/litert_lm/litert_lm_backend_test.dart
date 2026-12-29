@@ -4448,10 +4448,7 @@ void main() {
               (error) => error.message,
               'message',
               allOf(
-                startsWith(
-                  'LiteRT-LM runtime could not be loaded on macos-arm64 '
-                  '(ARTIFACT_MISSING): ',
-                ),
+                startsWith('LiteRT-LM runtime is not bundled for macos-arm64.'),
                 contains('Loader: '),
               ),
             );
@@ -4461,6 +4458,24 @@ void main() {
         final engine = LlamaEngine(backend);
         try {
           await engine.loadModel(modelFile.path);
+          await expectLater(engine.capabilities, throwsA(loadFailureMatcher));
+          await expectLater(
+            engine
+                .generate('hi', params: const GenerationParams(penalty: 1.3))
+                .drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
+          await expectLater(
+            engine.create(
+              const [
+                LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'hi'),
+              ],
+              params: const GenerationParams(
+                thinkingBudget: api.ThinkingBudget(maxTokens: 4),
+              ),
+            ).drain<void>(),
+            throwsA(loadFailureMatcher),
+          );
           await expectLater(
             engine.generate('hi').drain<void>(),
             throwsA(loadFailureMatcher),

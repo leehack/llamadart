@@ -193,11 +193,13 @@ class LiteRtLmRuntimeClient {
 
   /// Whether the active native runtime exports the dedicated ASR bridge.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   bool get supportsAsrBridge {
     try {
       return _runtime.supportsAsrBridge;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }
@@ -207,11 +209,13 @@ class LiteRtLmRuntimeClient {
   /// penalty API that [generateMessageJson] uses for `repetitionPenalty` and
   /// `presencePenalty`.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   bool get supportsSamplingPenalties {
     try {
       return _runtime.supportsSamplingPenalties;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }
@@ -220,11 +224,13 @@ class LiteRtLmRuntimeClient {
   /// Whether the active native runtime exports the per-send thinking config
   /// API that [generateMessageJson] uses for `thinkingTokenBudget`.
   ///
-  /// Runtime load failures are reported as unsupported rather than thrown so
-  /// callers can use this as a capability probe.
+  /// A default desktop runtime load failure propagates as a
+  /// [LlamaBackendInitializationException].
   bool get supportsThinkingBudget {
     try {
       return _runtime.supportsThinkingBudget;
+    } on LlamaBackendInitializationException {
+      rethrow;
     } on Object {
       return false;
     }

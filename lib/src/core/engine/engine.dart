@@ -251,7 +251,9 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// false, as it is when a model loads or unloads while the snapshot is
   /// read; [LlamaEngineCapabilities.unsupportedReason] says which. Read it
   /// again after loading or unloading a model or multimodal projector.
-  /// To check a model before loading it, use [checkLoad].
+  /// Throws [LlamaBackendInitializationException] if the runtime fails to
+  /// load while probing capabilities. To check a model before loading it, use
+  /// [checkLoad].
   @override
   Future<LlamaEngineCapabilities> get capabilities async {
     const disposed = LlamaEngineCapabilities(
@@ -290,6 +292,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
             .prepareJsonSchemaChat();
         nativeSchema = (candidate as BackendJsonSchemaChatGeneration)
             .supportsJsonSchemaChatGeneration;
+      } on LlamaBackendInitializationException {
+        rethrow;
       } on LlamaException {
         nativeSchema = false;
       }
@@ -311,6 +315,8 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
           tools: [probeTool],
           toolChoice: ToolChoice.required,
         );
+      } on LlamaBackendInitializationException {
+        rethrow;
       } on LlamaException {
         constrainedToolCalling = false;
       }

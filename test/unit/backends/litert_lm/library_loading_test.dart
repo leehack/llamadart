@@ -42,14 +42,12 @@ void main() {
       bool exists = true,
       List<({String candidate, Object error})> candidateErrors = const [],
       List<String> Function(List<String>)? missingWindowsLibraries,
-      bool flutterTestHost = false,
     }) => liteRtLmLoadFailure(
       error: error,
       abi: abi,
       candidateErrors: candidateErrors,
       missingWindowsLibraries: missingWindowsLibraries ?? (_) => const [],
       fileExists: (_) => exists,
-      isFlutterTestHost: () => flutterTestHost,
     )?.message;
 
     void expectFailure(
@@ -88,68 +86,119 @@ void main() {
       );
     }
 
-    test('classifies missing libraries across desktop platforms', () {
-      expectFailure(
-        macosError('no such file', library: 'libCLiteRTLM_mac.dylib'),
-        Abi.macosArm64,
-        'macos-arm64',
-        'ARTIFACT_MISSING',
-      );
-      expectFailure(
-        macosError('no such file'),
-        Abi.macosX64,
-        'macos-x64',
-        'ARTIFACT_MISSING',
-        exists: false,
-      );
-      expectFailure(
-        linuxError(
-          'package:llamadart/litert_lm_LiteRtLm: cannot open shared object '
-          'file: No such file or directory',
-          library: 'package:llamadart/litert_lm_LiteRtLm',
+    test('explains a runtime that is not bundled across desktop platforms', () {
+      const asset = 'package:llamadart/litert_lm_LiteRtLm';
+      for (final (abi, error, platform) in [
+        (
+          Abi.macosArm64,
+          macosError('no such file', library: 'libCLiteRTLM_mac.dylib'),
+          'macos-arm64',
         ),
-        Abi.linuxX64,
-        'linux-x64',
-        'ARTIFACT_MISSING',
-      );
-      expectFailure(
-        linuxError(
-          '$linuxLibrary: cannot open shared object file: No such file or '
-          'directory',
+        (
+          Abi.macosArm64,
+          macosError('no such file', library: 'libLiteRtLm.dylib'),
+          'macos-arm64',
         ),
-        Abi.linuxArm64,
-        'linux-arm64',
-        'ARTIFACT_MISSING',
-        exists: false,
-      );
-
-      final probed = <List<String>>[];
-      List<String> recordProbe(List<String> names) {
-        probed.add(names);
-        return names;
+        (
+          Abi.linuxX64,
+          linuxError(
+            '$asset: cannot open shared object file: No such file or directory',
+            library: asset,
+          ),
+          'linux-x64',
+        ),
+        (
+          Abi.windowsX64,
+          windowsError(
+            'The specified module could not be found.',
+            126,
+            library: asset,
+          ),
+          'windows-x64',
+        ),
+        (
+          Abi.windowsX64,
+          windowsError(
+            'The filename, directory name, or volume label syntax is incorrect.',
+            123,
+            library: asset,
+          ),
+          'windows-x64',
+        ),
+      ]) {
+        final message = failureMessage(error, abi)!;
+        final advice = message.split(' Loader: ').first;
+        expect(
+          advice,
+          startsWith('LiteRT-LM runtime is not bundled for $platform.'),
+        );
+        expect(advice, contains('cannot tell'));
+        expect(
+          advice,
+          contains('hooks.user_defines.llamadart.llamadart_native_runtimes'),
+        );
+        expect(advice, contains('add litert_lm to its list'));
+        expect(
+          advice,
+          contains('dart run llamadart:doctor --check --runtime litert_lm'),
+        );
+        expect(advice, isNot(contains('ARTIFACT_MISSING')));
+        expect(advice, isNot(contains('ASSET_NOT_DECLARED')));
+        if (abi == Abi.macosArm64) {
+          expect(advice, contains('add llamadart_litert_lm_flutter'));
+          expect(advice, contains('build phase'));
+        }
+        expect(message, endsWith(' Loader: ${'${error.message}'.trimRight()}'));
       }
-
-      expectFailure(
-        windowsError(
-          'The specified module could not be found.',
-          126,
-          library: 'package:llamadart/litert_lm_LiteRtLm',
-        ),
-        Abi.windowsX64,
-        'windows-x64',
-        'ARTIFACT_MISSING',
-        missingWindowsLibraries: recordProbe,
-      );
-      expectFailure(
-        windowsError('The specified module could not be found.', 126),
-        Abi.windowsArm64,
-        'windows-arm64',
-        'ARTIFACT_MISSING',
-        exists: false,
-        missingWindowsLibraries: recordProbe,
-      );
-      expect(probed, isEmpty);
     });
+
+    test(
+      'names ASSET_NOT_DECLARED when the desktop asset resolver has no entry',
+      () {
+        const asset = 'package:llamadart/litert_lm_LiteRtLm';
+        final error = ArgumentError(
+          "Failed to load dynamic library '$asset': No asset with id '$asset'.",
+        );
+
+        for (final abi in [Abi.linuxX64, Abi.windowsX64]) {
+          final message = failureMessage(error, abi);
+          expect(message, contains('(ASSET_NOT_DECLARED)'));
+          expect(message, contains('add litert_lm to its list'));
+          expect(message, isNot(contains('ARTIFACT_MISSING')));
+        }
+      },
+    );
+
+    test(
+      'classifies missing concrete library paths across desktop platforms',
+      () {
+        expectFailure(
+          macosError('no such file'),
+          Abi.macosX64,
+          'macos-x64',
+          'ARTIFACT_MISSING',
+          exists: false,
+        );
+        expectFailure(
+          linuxError(
+            '$linuxLibrary: cannot open shared object file: No such file or '
+            'directory',
+          ),
+          Abi.linuxArm64,
+          'linux-arm64',
+          'ARTIFACT_MISSING',
+          exists: false,
+        );
+        expectFailure(
+          windowsError('The specified module could not be found.', 126),
+          Abi.windowsArm64,
+          'windows-arm64',
+          'ARTIFACT_MISSING',
+          exists: false,
+          missingWindowsLibraries: (_) => fail('The primary DLL is absent.'),
+        );
+      },
+    );
 
     test('classifies wrong architecture across desktop platforms', () {
       expectFailure(
@@ -348,39 +397,24 @@ void main() {
       expect(failureMessage(win87, Abi.windowsX64), contains('OS error 87'));
     });
 
-    test('handles macOS in-process symbol lookup', () {
-      final error = ArgumentError(
-        "Failed to lookup symbol 'litert_lm_engine_settings_create': "
-        'dlsym(RTLD_DEFAULT, litert_lm_engine_settings_create): '
-        'symbol not found.',
-      );
-
-      final app = failureMessage(error, Abi.macosArm64)!;
-      expect(
-        app,
-        startsWith(
-          'LiteRT-LM symbols are not linked into this macOS process. '
-          'A Flutter macOS app that depends on llamadart_litert_lm_flutter',
-        ),
-      );
-      expect(app, contains('flutter config --enable-swift-package-manager'));
-      expect(app, endsWith(' Loader: ${error.message}'));
-
-      final host = failureMessage(
-        error,
-        Abi.macosArm64,
-        flutterTestHost: true,
-      )!;
-      expect(
-        host,
-        startsWith(
-          'LiteRT-LM symbols are not linked into the flutter test host on '
-          'macOS: ',
-        ),
-      );
-      expect(host, contains('flutter test integration_test -d macos'));
-      expect(host, endsWith(' Loader: ${error.message}'));
-    });
+    test(
+      'explains missing runtime symbols when only the macOS process was tried',
+      () {
+        final error = ArgumentError(
+          "Failed to lookup symbol 'litert_lm_engine_settings_create': "
+          'dlsym(RTLD_DEFAULT, litert_lm_engine_settings_create): '
+          'symbol not found.',
+        );
+        final message = failureMessage(error, Abi.macosArm64)!;
+        expect(
+          message,
+          startsWith('LiteRT-LM runtime is not bundled for macos-arm64.'),
+        );
+        expect(message, contains('add llamadart_litert_lm_flutter'));
+        expect(message, isNot(contains('SYMBOL_MISSING')));
+        expect(message, endsWith(' Loader: ${error.message}'));
+      },
+    );
 
     test(
       'prefers concrete candidate over <process> and handles drive letters',
@@ -518,21 +552,70 @@ void main() {
           : 'desktop loaders only',
     );
 
+    test(
+      'selected legacy runtime classifies a missing required binding',
+      () async {
+        final directory = Directory.systemTemp.createTempSync(
+          'litert_binding_',
+        );
+        addTearDown(() => directory.deleteSync(recursive: true));
+        final fixture =
+            '${directory.path}/legacy.${Platform.isMacOS ? 'dylib' : 'so'}';
+        final compilation = await Process.run('cc', [
+          '-shared',
+          '-fPIC',
+          '-DOMIT_API_VERSION',
+          'test/fixtures/litert_lm/c_api_version.c',
+          '-o',
+          fixture,
+        ]);
+        expect(compilation.exitCode, 0, reason: '${compilation.stderr}');
+        final library = DynamicLibrary.open(fixture);
+        addTearDown(library.close);
+        final client = createLiteRtLmSelectedRuntimeClient(
+          allowV1: false,
+          openLibrary: (_) => library,
+        );
+        addTearDown(client.dispose);
+
+        for (final probe in [
+          () => client.bundleCapabilities('unused.litertlm'),
+          () => client.supportsAsrBridge,
+          () => client.supportsSamplingPenalties,
+          () => client.supportsThinkingBudget,
+        ]) {
+          expect(
+            probe,
+            throwsA(
+              isA<LlamaBackendInitializationException>().having(
+                (error) => error.message,
+                'message',
+                allOf(
+                  contains('(SYMBOL_MISSING)'),
+                  contains('litert_lm_engine_create'),
+                ),
+              ),
+            ),
+          );
+        }
+      },
+      onPlatform: {'windows': const Skip('POSIX native fixture')},
+    );
+
     test('createLiteRtLmSelectedRuntimeClient translates desktop failures, '
         'preserves mobile errors, and retries after failure', () {
       for (final (abi, error, platform, code) in [
         (
           Abi.macosArm64,
-          macosError('no such file', library: 'libCLiteRTLM_mac.dylib'),
+          macosError('no such file'),
           'macos-arm64',
           'ARTIFACT_MISSING',
         ),
         (
           Abi.linuxX64,
           linuxError(
-            'package:llamadart/litert_lm_LiteRtLm: cannot open shared '
-            'object file: No such file or directory',
-            library: 'package:llamadart/litert_lm_LiteRtLm',
+            '$linuxLibrary: cannot open shared object file: No such file or '
+            'directory',
           ),
           'linux-x64',
           'ARTIFACT_MISSING',
