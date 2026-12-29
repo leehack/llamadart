@@ -31,6 +31,7 @@ import '../../core/models/config/gpu_device_info.dart';
 import '../../core/models/config/log_level.dart';
 import '../../core/models/decision_model_requirements.dart';
 import '../../core/models/diagnostics/model_file_type.dart';
+import '../../core/models/inference/diffusion_generation.dart';
 import '../../core/models/inference/generation_params.dart';
 import '../../core/models/inference/gpu_layer_count.dart';
 import '../../core/models/inference/infill_request.dart';
@@ -54,6 +55,7 @@ import 'context_shift.dart';
 import 'context_threadpool_api.dart';
 import 'control_vector_api.dart';
 import 'decision_head.dart';
+import 'diffusion_api.dart';
 import 'exit_teardown_api.dart';
 import 'image_token_budget_api.dart';
 import 'ggml_graph_api.dart';
@@ -83,6 +85,7 @@ import 'vulkan_device_probe.dart';
 import 'worker_messages.dart';
 
 part 'asr_stream_service.dart';
+part 'diffusion_generation_service.dart';
 part 'library_loading.dart';
 part 'multimodal_embedding.dart';
 part 'native_signatures.dart';
@@ -368,7 +371,7 @@ class LlamaCppService {
   /// compatible with `malloc`'s free for isolate shutdown), the operating
   /// system that decides whether [ModelParams.gpuMemoryFit] applies, and the
   /// native call that fits a load. Tests can also replace the model's
-  /// diffusion capability probe.
+  /// diffusion capability probe and session ABI loader.
   LlamaCppService({
     void Function()? backendInit,
     Abi? abi,
@@ -397,6 +400,8 @@ class LlamaCppService {
     String? Function()? buildIdentity,
     String? Function(Pointer<llama_model> model)? modelArchitecture,
     bool Function(Pointer<llama_model> model)? diffusionProbe,
+    DiffusionNativeApi? Function({required bool isWindows}) diffusionApiLoader =
+        DiffusionNativeApi.tryLoad,
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
     Pointer<NativeType> Function(String name)? videoSymbolLookup,
@@ -436,6 +441,7 @@ class LlamaCppService {
        _readBuildIdentity = buildIdentity,
        _modelArchitectureOverride = modelArchitecture,
        _diffusionProbe = diffusionProbe ?? llama_model_is_diffusion,
+       _loadDiffusionApi = diffusionApiLoader,
        _readGgmlVersion = ggmlVersion,
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
@@ -804,6 +810,12 @@ class LlamaCppService {
       <String, _LlamaModelWrapper>{};
   final Map<int, Set<String>> _modelToSpeculativeDraftModelKeys =
       <int, Set<String>>{};
+
+  final DiffusionNativeApi? Function({required bool isWindows})
+  _loadDiffusionApi;
+  late final DiffusionNativeApi? _diffusionApi = _loadDiffusionApi(
+    isWindows: _isWindows,
+  );
 
   /// Refcount of in-flight `generate()` calls per context. A set would let the
   /// first completion clear the marker while another decode is still running.
@@ -5756,6 +5768,9 @@ class LlamaCppService {
     );
     _batches[handle] = batch;
 
+    if (model._isDiffusion == true) {
+      _contexts[handle]!.diffusionSupported = _probeDiffusionContext(handle);
+    }
     return handle;
   }
 
@@ -7069,6 +7084,14 @@ class LlamaCppService {
             ) ??
             false);
   }
+
+  /// Runs one diffusion session using the caller's cancel byte until cleanup.
+  Stream<DiffusionGenerationUpdate> generateDiffusion(
+    int contextHandle,
+    String prompt,
+    DiffusionGenerationParams options,
+    int cancelFlagAddress,
+  ) => _generateDiffusion(contextHandle, prompt, options, cancelFlagAddress);
 
   /// Runs a worker request on an internally provisioned parallel context.
   Stream<List<int>> generateParallel(
@@ -8448,12 +8471,15 @@ class LlamaCppService {
       modelHandle,
       'general.architecture',
     );
+    final generationHint = capability == 'Text generation'
+        ? 'Use LlamaEngine.generateDiffusion for these models. '
+        : '';
     throw LlamaUnsupportedException(
       '$capability is not supported for diffusion language models '
       '(general.architecture=${architecture ?? 'unknown'}) by llamadart-native '
       '$llamaCppTag. These models require llama.cpp\'s diffusion sampling loop. '
-      'Embeddings are available. Diffusion decoding support is tracked at '
-      'https://github.com/leehack/llamadart-native/issues/299.',
+      '${generationHint}Embeddings are available. Diffusion decoding support is '
+      'tracked at https://github.com/leehack/llamadart-native/issues/299.',
     );
   }
 
@@ -14805,6 +14831,7 @@ class _LlamaContextWrapper {
   /// llama.cpp exception makes the context unusable.
   final int sequenceCapacity;
   _SequenceScheduler? scheduler;
+  bool diffusionSupported = false;
 
   _LlamaSequenceState get primarySequence => _sequences.first;
 

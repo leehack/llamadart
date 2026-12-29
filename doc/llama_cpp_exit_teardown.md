@@ -216,6 +216,14 @@ for that long between the two calls. The read is skipped when the request
 sets no `topLogprobs`, and the speculative loop never reads logits: a request
 that combines both throws `LlamaUnsupportedException`.
 
+### Diffusion language models
+
+The native diffusion session guards its denoising steps, and the worker
+frees the session after the last step returns. The worker installs the
+unguarded `llama_set_abort_callback` once immediately after guarded
+cancel-flag attachment, and clears it immediately after a failing guarded
+call or session release, inside the teardown settle window.
+
 ### Parallel generation steps
 
 The worker uses one batch per parallel context and one sampler chain per

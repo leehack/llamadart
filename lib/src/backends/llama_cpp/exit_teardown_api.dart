@@ -10,6 +10,7 @@ import '../isolate_shutdown_releases.dart';
 import 'bindings.dart';
 import 'context_threadpool_api.dart';
 import 'control_vector_api.dart';
+import 'diffusion_api.dart';
 import 'image_token_budget_api.dart';
 import 'load_param_helpers.dart';
 import 'native_barrier_api.dart';
@@ -940,6 +941,92 @@ final class LlamaCppObjectCalls {
   static bool _probeContextCanShift(Pointer<llama_context> context) {
     final memory = llama_get_memory(context);
     return memory != nullptr && llama_memory_can_shift(memory);
+  }
+
+  /// Reads diffusion support from the actual context and model vocabulary.
+  int diffusionGetInfo(
+    DiffusionNativeApi api,
+    Pointer<llama_model> model,
+    Pointer<llama_context> context,
+    Pointer<DiffusionNativeInfo> info,
+  ) {
+    failures.ensureUsable(model, 'This diffusion model');
+    failures.ensureUsable(context, 'This diffusion context');
+    final status = api.getInfo(context, info);
+    if (status == DiffusionNativeApi.upstreamError) {
+      failures.throwIfCaught(
+        'llama_dart_diffusion_get_info',
+        LlamaInferenceException.new,
+        freeOnly: [context],
+        windowsFreeOnly: [model],
+      );
+    }
+    return status;
+  }
+
+  /// Creates a guarded session and registers its isolate-shutdown release.
+  Pointer<DiffusionNativeSession> diffusionInit(
+    DiffusionNativeApi api,
+    Pointer<llama_model> model,
+    Pointer<llama_context> context,
+    Pointer<Int32> tokens,
+    int count,
+    Pointer<DiffusionNativeParams> params,
+    Pointer<Int> status,
+  ) {
+    failures.ensureUsable(model, 'This diffusion model');
+    failures.ensureUsable(context, 'This diffusion context');
+    final session = api.init(context, tokens, count, params, status);
+    if (session != nullptr) {
+      IsolateShutdownReleases.current.hold(
+        ShutdownStage.session,
+        api.freeAddress,
+        session,
+      );
+    } else if (status.value == DiffusionNativeApi.upstreamError) {
+      failures.throwIfCaught(
+        'llama_dart_diffusion_init',
+        LlamaInferenceException.new,
+        freeOnly: [context],
+        windowsFreeOnly: [model],
+      );
+    }
+    return session;
+  }
+
+  /// Handles a guarded session call and consumes any native barrier failure.
+  int diffusionSessionCall(
+    String operation,
+    Pointer<llama_model> model,
+    Pointer<llama_context> context,
+    Pointer<DiffusionNativeSession> session,
+    int Function() call, {
+    void Function()? clearAbortCallback,
+  }) {
+    failures.ensureUsable(model, 'This diffusion model');
+    failures.ensureUsable(context, 'This diffusion context');
+    failures.ensureUsable(session, 'This diffusion session');
+    final status = call();
+    if (status == DiffusionNativeApi.upstreamError) {
+      clearAbortCallback?.call();
+      failures.throwIfCaught(
+        'llama_dart_diffusion_$operation',
+        LlamaInferenceException.new,
+        freeOnly: [session, context],
+        windowsFreeOnly: [model],
+      );
+    }
+    return status;
+  }
+
+  /// Frees the session and releases the worker shutdown hold.
+  void diffusionFree(
+    DiffusionNativeApi api,
+    Pointer<DiffusionNativeSession> session,
+  ) {
+    failures.forget(session);
+    IsolateShutdownReleases.current.release(session);
+    api.free(session);
   }
 
   /// Probes live ASR streaming support for [context] and [projector].

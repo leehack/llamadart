@@ -1335,6 +1335,18 @@
     },
     {
       "surfaces": [
+        "api:LlamaEngine.generateDiffusion",
+        "capability:LlamaEngineCapabilities.supportsDiffusionGeneration",
+        "matrix:Diffusion language model generation"
+      ],
+      "exemption": {
+        "id": "native-diffusion-language-models",
+        "issue": "https://github.com/leehack/llamadart-native/issues/299",
+        "reason": "Synthetic LLaDA and Dream GGUFs exercise the native session, typed refusals, cancellation and embeddings before and after generation. The default v1.2.0-6 bundle supplies diffusion ABI 1. An injected native loader and Chrome tests cover missing capability. A local-only test exercises LLaDA-MoE on macOS arm64 CPU and Metal. Published-runtime checks matched upstream on both backends for LLaDA-MoE and on Metal for Dream. A versioned validation pack and cross-device GPU qualification remain open."
+      }
+    },
+    {
+      "surfaces": [
         "capability:LlamaEngineCapabilities.supportsParallelGeneration",
         "matrix:Parallel generations (maxParallelGenerations)"
       ],

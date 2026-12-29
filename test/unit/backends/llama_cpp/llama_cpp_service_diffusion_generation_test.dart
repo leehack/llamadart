@@ -43,6 +43,7 @@ void main() {
     '${directory.path}/model.gguf',
     architecture: architecture,
     uint32Metadata: const {
+      'tokenizer.ggml.mask_token_id': 7,
       'tokenizer.ggml.fim_pre_token_id': 243,
       'tokenizer.ggml.fim_suf_token_id': 244,
       'tokenizer.ggml.fim_mid_token_id': 245,
@@ -364,8 +365,25 @@ void main() {
     test('generate preserves the diffusion-specific error', () async {
       await expectLater(
         engine.generate('ab', params: _generationParams).join(),
-        throwsA(_diffusionRefusal('dream', 'Text generation')),
+        throwsA(
+          allOf(
+            _diffusionRefusal('dream', 'Text generation'),
+            _unsupportedMessage(contains('LlamaEngine.generateDiffusion')),
+          ),
+        ),
       );
+    });
+
+    test('generateDiffusion uses the bundled ABI through the worker', () async {
+      expect((await engine.capabilities).supportsDiffusionGeneration, isTrue);
+      final update = await engine
+          .generateDiffusion(
+            'ab',
+            params: const DiffusionGenerationParams(maxTokens: 2, steps: 2),
+          )
+          .last;
+      expect(update.isFinal, isTrue);
+      expect(update.totalSteps, 2);
     });
 
     test('generateFromTokens refuses at the capability check', () async {
