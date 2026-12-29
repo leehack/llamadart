@@ -10070,7 +10070,10 @@ void main() {
       ]) {
         test('leaves a drive-relative $name $override as given', () {
           final joined = path.normalize(path.join(tempRoot.path, override));
-          if (path.isWithin(tempRoot.path, joined)) {
+          // Windows allows no colon in a directory name.
+          final canExist =
+              !Platform.isWindows || !path.basename(joined).contains(':');
+          if (canExist && path.isWithin(tempRoot.path, joined)) {
             Directory(joined).createSync(recursive: true);
             _createWindowsBundleMarkerFiles(joined);
           }
