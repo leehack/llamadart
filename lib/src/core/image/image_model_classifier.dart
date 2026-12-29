@@ -886,9 +886,7 @@ const _diffusionTensorPrefixes = [
   'unet.',
 ];
 
-({int? latentChannels, int? encoderWidth})? _flux2ComponentWidths(
-  ImageModelFileHeader? header,
-) {
+({int? latentChannels})? _flux2Latents(ImageModelFileHeader? header) {
   if (header == null) return null;
   final byName = {for (final tensor in header.tensors) tensor.name: tensor};
   if (byName.keys.any(
@@ -908,30 +906,96 @@ const _diffusionTensorPrefixes = [
           byName['${prefix}proj_out.weight'],
       header.isGguf,
     )?.$1;
-    final projection =
-        byName['${prefix}txt_in.weight'] ??
-        byName['${prefix}context_embedder.weight'];
-    final context = _linearShape(projection, header.isGguf)?.$2;
-    final dev =
-        byName.containsKey('${prefix}single_blocks.47.linear1.weight') ||
-        byName.containsKey(
-          '${prefix}single_transformer_blocks.47.attn.to_q.weight',
-        );
-    return (
-      latentChannels: output == 128 ? 32 : null,
-      // Packed I8 can store two input features per byte. Its stored axis
-      // alone cannot prove the logical context width.
-      encoderWidth:
-          !dev &&
-              projection?.dtype != 'I8' &&
-              context != null &&
-              context > 0 &&
-              context % 3 == 0
-          ? context ~/ 3
-          : null,
-    );
+    return (latentChannels: output == 128 ? 32 : null);
   }
   return null;
+}
+
+/// The family and encoder width of diffusion weights that stable-diffusion.cpp
+/// feeds one language-model encoder's states without checking their width, or
+/// `null` when the header does not prove both. Families that share a
+/// signature, told apart as the runtime's version detection does, are `null`.
+({String family, int width})? _llmTextProjection(ImageModelFileHeader? header) {
+  if (header == null) return null;
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  bool has(String name) =>
+      _diffusionTensorPrefixes.any((p) => byName.containsKey('$p$name'));
+  // Packed I8 can store two input features per byte, so its stored axis does
+  // not prove the logical width.
+  int? input(List<String> names) {
+    final found = [
+      for (final prefix in _diffusionTensorPrefixes)
+        for (final name in names) ?byName['$prefix$name'],
+    ];
+    if (found.length != 1 || found.single.dtype == 'I8') return null;
+    final tensor = found.single;
+    final width = tensor.shape.length == 1
+        ? tensor.shape.single
+        : _linearShape(tensor, header.isGguf)?.$2;
+    return width != null && width > 0 ? width : null;
+  }
+
+  if (_diffusionTensorPrefixes.any(
+    (p) =>
+        byName.containsKey(
+          '${p}transformer_blocks.3.img_mlp.experts.gate_up_proj',
+        ) &&
+        byName.containsKey('${p}img_in.weight') &&
+        byName.containsKey(
+          '${p}time_text_embed.timestep_embedder.linear_1.weight',
+        ),
+  )) {
+    final width = input(['txt_norm.weight']);
+    return width == null ? null : (family: 'Nucleus-Image', width: width);
+  }
+  if (has('transformer_blocks.0.img_mod.1.weight')) {
+    // Qwen-Image 2.1 checks its own width; Lens and Mage-Flow take other
+    // encoders.
+    if (has('txt_in.text_norm.weight') ||
+        (has('transformer_blocks.0.attn.norm_added_q.weight') &&
+            has('transformer_blocks.0.img_mlp.w1.weight'))) {
+      return null;
+    }
+    final patchInput = input(['img_in.weight']);
+    if (patchInput == null || patchInput == 128) return null;
+    if (input(['txt_in.weight']) != 3584) return null;
+    final layered = has('time_text_embed.addition_t_embedding.weight');
+    return (family: layered ? 'Qwen-Image Layered' : 'Qwen-Image', width: 3584);
+  }
+  final sefi = byName.keys.any(
+    (name) =>
+        name.endsWith('dual_time_embed.semantic_embedder.linear_1.weight'),
+  );
+  if (has('cap_embedder.0.weight')) {
+    // LLaDA-Image and Ming-Image share the caption embedder.
+    final l2p = has('local_decoder.out_conv.weight');
+    if (has('sigvq_embedder.1.weight') ||
+        byName.keys.any(
+          (name) => name.endsWith('connector.layers.0.self_attn.q_proj.weight'),
+        ) ||
+        (!l2p && !has('x_pad_token'))) {
+      return null;
+    }
+    final width = input(['cap_embedder.1.weight']);
+    return width == null
+        ? null
+        : (family: l2p ? 'Z-Image L2P' : 'Z-Image', width: width);
+  }
+  if (!sefi && !has('double_stream_modulation_img.lin.weight')) return null;
+  // These concatenate three hidden layers of the encoder.
+  final context = input(['txt_in.weight', 'context_embedder.weight']);
+  if (context == null || context % 3 != 0) return null;
+  final dev =
+      has('single_blocks.47.linear1.weight') ||
+      has('single_transformer_blocks.47.attn.to_q.weight');
+  return (
+    family: sefi
+        ? 'SeFi-Image'
+        : dev
+        ? 'FLUX.2 dev'
+        : 'FLUX.2 klein',
+    width: context ~/ 3,
+  );
 }
 
 Future<ImageModelFileHeader?> _completeImageModelHeader(
@@ -949,29 +1013,56 @@ Future<ImageModelFileHeader?> _completeImageModelHeader(
   }
 }
 
-Future<int?> _imageTextEncoderWidth(
+Future<Set<int>> _imageTextEncoderWidths(
   ImageModelFileHeader? header,
   ImageModelFileReader read, {
   required bool embedded,
 }) async {
   header = await _completeImageModelHeader(header, read);
-  if (header == null) return null;
+  if (header == null) return const {};
   const prefix = 'text_encoders.llm.';
+  // With any of these the runtime does not file bare names under the language
+  // model.
+  final useBare =
+      !embedded &&
+      !const [
+        'cond_stage_model.',
+        'conditioner.embedders.',
+        'text_encoders.',
+        'te.',
+        'clip_l.',
+        'encoder.block.',
+        'enc.blk.',
+        'encoder.blk.',
+        'text_model.',
+      ].any((p) => header!.tensors.any((t) => t.name.startsWith(p)));
+  const tables = {
+    'model.embed_tokens.weight',
+    'model.language_model.embed_tokens.weight',
+    'model.language_model.word_embeddings.weight',
+    'token_embd.weight',
+  };
   final widths = <int>{};
+  var named = false;
   for (final tensor in header.tensors) {
     final name = tensor.name.startsWith(prefix)
         ? tensor.name.substring(prefix.length)
-        : embedded
-        ? ''
-        : tensor.name;
-    if (name == 'model.embed_tokens.weight' ||
-        name == 'model.language_model.embed_tokens.weight' ||
-        name == 'token_embd.weight') {
-      final width = _linearShape(tensor, header.isGguf)?.$2;
-      if (width != null && width > 0) widths.add(width);
+        : useBare
+        ? tensor.name
+        : '';
+    // The runtime sizes the model by any `embed_tokens` table, so each one is a
+    // candidate width.
+    final known = tables.contains(name);
+    if (!known &&
+        (!name.endsWith('embed_tokens.weight') || name.contains('visual.'))) {
+      continue;
     }
+    final width = _linearShape(tensor, header.isGguf)?.$2;
+    if (width == null || width <= 0) continue;
+    named |= known;
+    widths.add(width);
   }
-  return widths.length == 1 ? widths.single : null;
+  return named ? widths : const {};
 }
 
 ({String family, int width})? _chromaTextProjection(
@@ -1087,8 +1178,6 @@ int? _chromaT5Width(ImageModelFileHeader header, ImageModelRole role) {
   final useBare =
       role == ImageModelRole.t5xxl ||
       (!checkpoint &&
-          !hasConditionerPrefix &&
-          const ['encoder.block.', 'enc.blk.', 'encoder.blk.'].any(hasPrefix) &&
           header.tensors.every(
             (tensor) => _standaloneT5TensorName.hasMatch(tensor.name),
           ));
@@ -1181,8 +1270,9 @@ class ImageModelAssignment {
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
 /// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
-/// width mismatch for FLUX.2 klein, or for the single text encoder of a
-/// Chroma or PixArt model. Errors omit local paths.
+/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image or Nucleus-Image,
+/// or for the single text encoder of a Chroma or PixArt model. Errors omit
+/// local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
@@ -1282,8 +1372,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
       'checkpoint or diffusion model.',
     );
   }
-  final flux2Widths = _flux2ComponentWidths(headers[diffusion]);
-  if (flux2Widths?.encoderWidth case final expected?) {
+  if (_llmTextProjection(headers[diffusion]) case final llm?) {
     // The runtime uses the first supplied path, even if Dart cannot inspect it.
     for (final encoder in const [
       ImageModelRole.llm,
@@ -1294,16 +1383,17 @@ Future<ImageModelAssignment> assignImageModelRoles(
     ]) {
       final index = roles[encoder];
       if (index == null) continue;
-      final actual = await _imageTextEncoderWidth(
+      final widths = await _imageTextEncoderWidths(
         headers[encoder],
         files[index].read,
         embedded: encoder == ImageModelRole.checkpoint,
       );
-      if (actual != null && actual != expected) {
+      if (widths.isNotEmpty && !widths.contains(llm.width)) {
+        final actual = (widths.toList()..sort()).join(' and ');
         throw LlamaModelException(
           'The ${encoder.name} text encoder (${describeImageModelFile(index)}) '
-          'has width $actual, but this FLUX.2 klein model requires width '
-          '$expected. Use a text encoder that fits this model.',
+          'has width $actual, but this ${llm.family} model requires width '
+          '${llm.width}. Use a text encoder that fits this model.',
         );
       }
       break;
@@ -1339,11 +1429,12 @@ Future<ImageModelAssignment> assignImageModelRoles(
       }
     }
   }
-  final diffusionChannels = flux2Widths?.latentChannels ?? latents[diffusion];
+  final flux2 = _flux2Latents(headers[diffusion]);
+  final diffusionChannels = flux2?.latentChannels ?? latents[diffusion];
   if (diffusionChannels != null) {
     // For FLUX.2 the runtime uses the TAESD path in place of the VAE path.
     final usesFlux2Taesd =
-        flux2Widths != null && roles.containsKey(ImageModelRole.taesd);
+        flux2 != null && roles.containsKey(ImageModelRole.taesd);
     for (final decoder in const [ImageModelRole.vae, ImageModelRole.taesd]) {
       if (usesFlux2Taesd && decoder == ImageModelRole.vae) continue;
       final channels = latents[decoder];
