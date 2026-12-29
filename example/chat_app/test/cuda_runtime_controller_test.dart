@@ -143,6 +143,22 @@ void main() {
     }
   });
 
+  test('late progress after disposal cannot notify the controller', () async {
+    final runtime = FakeCudaRuntime();
+    final controller = runtime.createController();
+    await controller.ready;
+    final installing = controller.install();
+    runtime.pending!.complete(FakeCudaRuntime.installation);
+    await installing;
+    controller.dispose();
+
+    expect(
+      () => runtime.report(LlamaCppCudaRuntimeStage.extracting),
+      returnsNormally,
+    );
+    expect(controller.progress, isNull);
+  });
+
   test(
     'service disposal frees the engine while cancellation is still pending',
     () async {
@@ -242,6 +258,86 @@ void main() {
       );
     },
   );
+
+  test(
+    'shows a fallback reason again only in a new conversation or after a state change',
+    () async {
+      final runtime = FakeCudaRuntime();
+      final provider = ChatProvider(
+        chatService: ChatService(
+          engine: _CudaTestEngine(),
+          cudaRuntime: runtime.createController(),
+        ),
+        settingsService: MockSettingsService(),
+        initialSettings: cudaSettings,
+      );
+      addTearDown(provider.dispose);
+      int notices() => provider.messages
+          .where(
+            (message) => message.text.contains('Using Auto for this load.'),
+          )
+          .length;
+      final original = provider.activeConversationId;
+
+      for (var load = 0; load < 3; load++) {
+        expect(await provider.loadModel(), ModelLoadResult.loaded);
+      }
+      expect(notices(), 1);
+      provider.createConversation();
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(notices(), 1);
+      await provider.switchConversation(original);
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(notices(), 1);
+
+      runtime.hostError = LlamaUnsupportedException('Driver is too old.');
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(notices(), 2);
+      runtime.hostError = null;
+      runtime.stored = FakeCudaRuntime.installation;
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      runtime.stored = null;
+      expect(await provider.loadModel(), ModelLoadResult.loaded);
+      expect(notices(), 3);
+    },
+  );
+
+  test(
+    'unexpected check failure allows model loading with Auto and a retry',
+    () async {
+      final runtime = FakeCudaRuntime()
+        ..hostError = StateError('Isolate failed');
+      final controller = runtime.createController();
+      final engine = _CudaTestEngine();
+      final service = ChatService(engine: engine, cudaRuntime: controller);
+      addTearDown(service.dispose);
+      await service.init(cudaSettings);
+      expect(engine.lastModelParams!.preferredBackend, GpuBackend.auto);
+      expect(
+        service.cudaFallbackNotice,
+        contains('Could not check the CUDA runtime.'),
+      );
+      expect(controller.status, CudaRuntimeStatus.failed);
+      expect(controller.failedAction, CudaRuntimeAction.check);
+      runtime.hostError = null;
+      await controller.refresh();
+      expect(controller.status, CudaRuntimeStatus.available);
+    },
+  );
+
+  test('an unresolved module location preserves the CUDA request', () async {
+    final runtime = FakeCudaRuntime()..bundled = null;
+    final engine = _CudaTestEngine();
+    final service = ChatService(
+      engine: engine,
+      cudaRuntime: runtime.createController(),
+    );
+    addTearDown(service.dispose);
+    await service.init(cudaSettings);
+    expect(engine.lastModelParams!.preferredBackend, GpuBackend.cuda);
+    expect(engine.lastModelParams!.cudaRuntimeDir, isNull);
+    expect(service.cudaFallbackNotice, isNull);
+  });
 
   test(
     'bundled CUDA takes precedence and falls back if it cannot enumerate a GPU',

@@ -181,6 +181,7 @@ class ChatProvider extends ChangeNotifier {
   final List<ChatMessage> _messages = [];
   final List<LlamaContentPart> _stagedParts = [];
   final List<ChatConversation> _conversations = [];
+  final Map<String, String> _cudaFallbackByConversation = {};
   ChatSettings _settings = const ChatSettings();
   String _activeConversationId = '';
   String? _loadedModelPath;
@@ -880,6 +881,7 @@ class ChatProvider extends ChangeNotifier {
 
     final wasActive = _activeConversationId == conversationId;
     _conversations.removeAt(index);
+    _cudaFallbackByConversation.remove(conversationId);
 
     if (_conversations.isEmpty) {
       createConversation();
@@ -1572,7 +1574,6 @@ class ChatProvider extends ChangeNotifier {
 
       if (!ownsLoad()) return ModelLoadResult.skipped;
       final cudaFallback = _chatService.cudaFallbackNotice;
-      if (cudaFallback != null) _addInfoMessage(cudaFallback);
       updateLoadingUi(0.72);
 
       if (!_chatService.engine.isReady) {
@@ -1679,6 +1680,13 @@ class ChatProvider extends ChangeNotifier {
         );
       }
 
+      if (cudaFallback == null) {
+        _cudaFallbackByConversation.remove(_activeConversationId);
+      } else if (_cudaFallbackByConversation[_activeConversationId] !=
+          cudaFallback) {
+        _cudaFallbackByConversation[_activeConversationId] = cudaFallback;
+        _addInfoMessage(cudaFallback);
+      }
       _addInfoMessage('Model loaded successfully! Ready to chat.');
       _isLoaded = true;
       _loadedModelPath = loadSettings.modelPath;
@@ -1811,6 +1819,7 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void clearConversation() {
+    _cudaFallbackByConversation.remove(_activeConversationId);
     unawaited(_cancelAndAwaitAudioRecording());
     final wasSynthesizingSpeech = _isSynthesizingSpeech;
     _invalidateActiveTextToSpeech(clearOutput: true);

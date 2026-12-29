@@ -62,16 +62,16 @@ class CudaRuntimeControls extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 4),
-                if (controller.bundled)
+                if (controller.bundled == true)
                   const Text(
                     'This app uses the bundled CUDA runtime when CUDA is selected.',
                   ),
-                if (!controller.bundled ||
+                if (controller.bundled != true ||
                     status == CudaRuntimeStatus.failed ||
                     status == CudaRuntimeStatus.removing)
                   Semantics(liveRegion: true, child: Text(message)),
                 if (installation != null &&
-                    (controller.bundled ||
+                    (controller.bundled == true ||
                         status != CudaRuntimeStatus.installed))
                   Text(
                     'Downloaded runtime (${_size(installation.sizeInBytes)}).',
@@ -89,12 +89,17 @@ class CudaRuntimeControls extends StatelessWidget {
                     child: const Text('Cancel'),
                   ),
                 ],
-                if (status == CudaRuntimeStatus.available &&
-                    !controller.bundled)
+                if (controller.canInstall &&
+                    controller.failedAction != CudaRuntimeAction.install) ...[
+                  if (status == CudaRuntimeStatus.failed)
+                    Text(
+                      'Available to download (${_size(controller.download.sizeInBytes)}).',
+                    ),
                   OutlinedButton(
                     onPressed: () => _confirmDownload(context),
                     child: const Text('Download CUDA runtime'),
                   ),
+                ],
                 if (status == CudaRuntimeStatus.failed)
                   OutlinedButton(
                     onPressed: switch (controller.failedAction) {
@@ -110,7 +115,7 @@ class CudaRuntimeControls extends StatelessWidget {
                     child: const Text('Retry'),
                   ),
                 if (status == CudaRuntimeStatus.unavailable &&
-                    !controller.bundled)
+                    controller.bundled != true)
                   TextButton(
                     onPressed: () => unawaited(controller.refresh()),
                     child: const Text('Check again'),

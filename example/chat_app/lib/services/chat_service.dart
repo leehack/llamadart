@@ -90,8 +90,8 @@ class ChatService {
           settings.preferredBackend == GpuBackend.cuda &&
           settings.gpuLayers != 0 &&
           !_isLiteRtLmModel(settings.modelPath)) {
-        if (cuda.bundled) {
-          if (!await _hasUsableBundledCuda()) {
+        if (cuda.bundled == true) {
+          if (await _hasUsableBundledCuda() == false) {
             _cudaFallbackNotice =
                 'The bundled CUDA runtime did not report a usable GPU.';
           }
@@ -99,7 +99,7 @@ class ChatService {
           // Another app can remove the shared cache between model loads.
           await cuda.refresh();
           cudaDirectory = cuda.usableDirectory;
-          if (cudaDirectory == null) {
+          if (cudaDirectory == null && cuda.bundled == false) {
             _cudaFallbackNotice =
                 cuda.error?.message ??
                 'The CUDA runtime for this version is unavailable.';
@@ -176,14 +176,14 @@ class ChatService {
     }
   }
 
-  Future<bool> _hasUsableBundledCuda() async {
+  Future<bool?> _hasUsableBundledCuda() async {
     try {
       final devices = await _engine.listGpuDevices(
         probeBackends: const [GpuBackend.cuda],
       );
       return devices.any((device) => device.backend == GpuBackend.cuda);
-    } on LlamaException {
-      return false;
+    } catch (_) {
+      return null;
     }
   }
 

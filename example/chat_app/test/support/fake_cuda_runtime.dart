@@ -14,6 +14,14 @@ class FakeCudaRuntime {
     sizeInBytes: 1024 * 1024 * 1024,
     isCurrent: true,
   );
+  static const olderInstallation = LlamaCppCudaRuntimeInstallation(
+    variant: variant,
+    nativeTag: 'older-tag',
+    archiveSha256: 'older-digest',
+    directory: r'C:\runtime\old',
+    sizeInBytes: size,
+    isCurrent: false,
+  );
 
   final download = LlamaCppCudaRuntimeDownload(
     variant: variant,
@@ -23,9 +31,9 @@ class FakeCudaRuntime {
     sha256: installation.archiveSha256,
     sizeInBytes: size,
   );
-  LlamaException? hostError;
+  Object? hostError;
   Completer<void>? hostWait;
-  bool bundled = false;
+  bool? bundled = false;
   LlamaException? removeError;
   Completer<void>? removeWait;
   LlamaCppCudaRuntimeInstallation? stored;

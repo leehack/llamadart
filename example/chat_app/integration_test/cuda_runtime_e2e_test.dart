@@ -21,6 +21,7 @@ void main() {
   const cache = String.fromEnvironment('CHAT_CUDA_TEST_CACHE');
   const model = String.fromEnvironment('CHAT_CUDA_TEST_MODEL');
   const remove = bool.fromEnvironment('CHAT_CUDA_TEST_REMOVE');
+  const bundled = bool.fromEnvironment('CHAT_CUDA_TEST_BUNDLED');
 
   testWidgets('downloads, uses and removes CUDA in separate processes', (
     tester,
@@ -48,6 +49,11 @@ void main() {
       gpuLayers: 99,
       preferredBackend: GpuBackend.cuda,
     );
+    if (bundled) {
+      expect(controller.bundled, isTrue);
+      expect(controller.canInstall, isFalse);
+      expect(controller.installation, isNull);
+    }
     if (remove) {
       expect(controller.status, CudaRuntimeStatus.installed);
       expect(await controller.remove(), isTrue);
@@ -73,19 +79,22 @@ void main() {
       return;
     }
 
-    expect(controller.status, CudaRuntimeStatus.available);
-    debugPrint(controller.download.licenseNotice);
-    debugPrint('Downloading ${controller.download.sizeInBytes} bytes.');
-    await controller.install();
-    expect(controller.error, isNull);
-    expect(controller.status, CudaRuntimeStatus.installed);
-    final installation = controller.installation!;
-    debugPrint(
-      'Installed ${installation.nativeTag}, ${installation.sizeInBytes} bytes.',
-    );
+    if (!bundled) {
+      expect(controller.status, CudaRuntimeStatus.available);
+      debugPrint(controller.download.licenseNotice);
+      debugPrint('Downloading ${controller.download.sizeInBytes} bytes.');
+      await controller.install();
+      expect(controller.error, isNull);
+      expect(controller.status, CudaRuntimeStatus.installed);
+      final installation = controller.installation!;
+      debugPrint(
+        'Installed ${installation.nativeTag}, ${installation.sizeInBytes} bytes.',
+      );
+    }
 
     await service.engine.getAvailableBackends();
     await service.init(settings);
+    expect(service.cudaFallbackNotice, isNull);
     final backend = await service.engine.getBackendName();
     final layers = await service.engine.getResolvedGpuLayers();
     expect(backend, contains('CUDA'));
@@ -98,6 +107,12 @@ void main() {
         .join();
     expect(output.trim(), isNotEmpty);
     debugPrint('Backend $backend, offloaded layers $layers, output $output');
+
+    if (bundled) {
+      expect(await Directory(cache).exists(), isFalse);
+      debugPrint('Bundled CUDA generated with no downloaded runtime cache.');
+      return;
+    }
 
     expect(await controller.remove(), isFalse);
     expect(

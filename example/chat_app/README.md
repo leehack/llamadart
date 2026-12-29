@@ -98,6 +98,10 @@ CUDA and checks that removal reports the runtime is in use. Run the same test
 again with `--dart-define=CHAT_CUDA_TEST_REMOVE=true` and the same paths to
 remove the installation from a fresh process and load a conversation whose
 saved CUDA preference now falls back to Auto.
+To exercise a build that bundles CUDA, select `cuda` in the Windows x64 hook
+backend settings and pass `--dart-define=CHAT_CUDA_TEST_BUNDLED=true` with a
+fresh test cache path. The test checks that generation uses bundled CUDA and
+the download cache stays absent.
 
 ## Setup
 

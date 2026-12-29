@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
@@ -110,6 +112,11 @@ void main() {
     await _showControls(tester, runtime);
     expect(find.textContaining('Installed (1.00 GiB)'), findsOneWidget);
     await _openRemoval(tester, 'Remove CUDA runtime');
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(runtime.removes, 0);
+    await _openRemoval(tester, 'Remove CUDA runtime');
     expect(runtime.removes, 0);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -133,17 +140,9 @@ void main() {
   testWidgets('bundled CUDA hides download and older runtimes can be removed', (
     tester,
   ) async {
-    const old = LlamaCppCudaRuntimeInstallation(
-      variant: FakeCudaRuntime.variant,
-      nativeTag: 'older-tag',
-      archiveSha256: 'older-digest',
-      directory: r'C:\runtime\old',
-      sizeInBytes: FakeCudaRuntime.size,
-      isCurrent: false,
-    );
     final runtime = FakeCudaRuntime()
       ..bundled = true
-      ..older.add(old);
+      ..older.add(FakeCudaRuntime.olderInstallation);
     await _showControls(tester, runtime);
     expect(
       find.textContaining('uses the bundled CUDA runtime'),
@@ -161,6 +160,66 @@ void main() {
     expect(find.text('Remove older-tag'), findsNothing);
     expect(runtime.checks, 0);
   });
+
+  testWidgets('an in-use older runtime leaves the current download available', (
+    tester,
+  ) async {
+    final runtime = FakeCudaRuntime()
+      ..older.add(FakeCudaRuntime.olderInstallation)
+      ..removeError = LlamaCppCudaRuntimeException(
+        'Runtime in use',
+        reason: LlamaCppCudaRuntimeFailure.inUse,
+      );
+    await _showControls(tester, runtime);
+    await _openRemoval(tester, 'Remove older-tag');
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.text('Download CUDA runtime'), findsOneWidget);
+    expect(find.text('Available to download (768.0 MiB).'), findsOneWidget);
+  });
+
+  testWidgets(
+    'confirming download waits for a check that started with the dialog open',
+    (tester) async {
+      final runtime = FakeCudaRuntime();
+      final controller = await _showControls(tester, runtime);
+      await tester.tap(find.text('Download CUDA runtime'));
+      await tester.pumpAndSettle();
+      runtime.hostWait = Completer<void>();
+      final checking = controller.refresh();
+      await tester.tap(find.text('Download'));
+      await tester.pumpAndSettle();
+      expect(runtime.installs, 0);
+      expect(find.text('Checking CUDA availability…'), findsOneWidget);
+      runtime.hostWait!.complete();
+      await checking;
+      await tester.pump();
+      expect(runtime.installs, 1);
+      runtime.pending!.complete(FakeCudaRuntime.installation);
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'confirming removal waits for a check that started with the dialog open',
+    (tester) async {
+      final runtime = FakeCudaRuntime()..stored = FakeCudaRuntime.installation;
+      final controller = await _showControls(tester, runtime);
+      await _openRemoval(tester, 'Remove CUDA runtime');
+      runtime.hostWait = Completer<void>();
+      final checking = controller.refresh();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(runtime.removes, 0);
+      expect(find.text('Checking CUDA availability…'), findsOneWidget);
+      runtime.hostWait!.complete();
+      await checking;
+      await tester.pumpAndSettle();
+      expect(runtime.removes, 1);
+      expect(runtime.stored, isNull);
+    },
+  );
 }
 
 Future<CudaRuntimeController> _showControls(
@@ -182,7 +241,7 @@ Future<CudaRuntimeController> _showControls(
       ),
     ),
   );
-  if (!runtime.bundled) {
+  if (runtime.bundled != true) {
     final status = find.ancestor(
       of: find.text('Checking CUDA availability…'),
       matching: find.byWidgetPredicate(

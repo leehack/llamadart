@@ -33,7 +33,9 @@ class CudaRuntimeController extends ChangeNotifier {
        _remove = remove;
 
   final LlamaCppCudaRuntimeDownload download;
-  final bool bundled;
+
+  /// Null when the loader's module directory could not be identified.
+  final bool? bundled;
   final Future<void> Function(LlamaCppCudaVariant) _checkHost;
   final Future<List<LlamaCppCudaRuntimeInstallation>> Function() _list;
   final Future<LlamaCppCudaRuntimeInstallation> Function(
@@ -69,6 +71,8 @@ class CudaRuntimeController extends ChangeNotifier {
   CudaRuntimeAction? get failedAction => _failedAction;
   bool get isCancelling => _cancelToken?.isCancelled ?? false;
   bool get canRemove => !_busy;
+  bool get canInstall =>
+      !_disposed && !_busy && _hostReady && _installation == null;
   String? get usableDirectory =>
       _hostReady && !_busy ? _installation?.directory : null;
 
@@ -109,19 +113,25 @@ class CudaRuntimeController extends ChangeNotifier {
         }
       }
       _olderInstallations = List.unmodifiable(older);
-      if (!bundled) {
+      if (bundled != true) {
         await _checkHost(download.variant);
         _hostReady = true;
       }
       _showReadyState();
     } on LlamaException catch (error) {
       _fail(error, CudaRuntimeAction.check);
+    } catch (_) {
+      _fail(
+        LlamaStateException('Could not check the CUDA runtime.'),
+        CudaRuntimeAction.check,
+      );
     }
   }
 
   /// Starts only after the user confirms the notice for this download.
   Future<void> install() async {
-    if (_disposed || _busy || !_hostReady || _installation != null) return;
+    if (_checking case final check?) await check;
+    if (!canInstall) return;
     final token = _cancelToken = ModelDownloadCancelToken();
     await _runInstall(token);
   }
@@ -134,8 +144,9 @@ class CudaRuntimeController extends ChangeNotifier {
         download.variant,
         cancelToken: token,
         onProgress: (progress) {
+          if (_disposed || isCancelling) return;
           _progress = progress;
-          if (!_disposed && !isCancelling) notifyListeners();
+          notifyListeners();
         },
       );
       _showReadyState();
@@ -155,6 +166,7 @@ class CudaRuntimeController extends ChangeNotifier {
   }
 
   Future<bool> remove([LlamaCppCudaRuntimeInstallation? installation]) async {
+    if (_checking case final check?) await check;
     installation ??= _installation;
     if (_disposed || _busy || installation == null) return false;
     _removalTarget = installation;
