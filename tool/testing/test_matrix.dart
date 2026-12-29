@@ -1172,6 +1172,17 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'Chroma text conditioning, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_chroma.md.',
   ),
   TestMatrixRow(
+    id: 'image-pixart',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'PixArt-Sigma XL 2 1024-MS text-to-image on macOS arm64 Metal: automatic roles, exact dimensions, byte-identical repeat, cancellation and reload, unsupported requests and split-weight diagnostics',
+    command:
+        'LLAMADART_PIXART_T5XXL=<t5xxl.gguf> LLAMADART_PIXART_VAE=<vae.safetensors> LLAMADART_PIXART_DEVICE=gpu dart run tool/testing/run_local_e2e.dart --scenario image-pixart --model-path <transformer.safetensors>',
+    useWhen:
+        'PixArt text conditioning, size alignment, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_pixart.md.',
+  ),
+  TestMatrixRow(
     id: 'image-nucleus',
     tier: 'targeted',
     mode: 'local-only',

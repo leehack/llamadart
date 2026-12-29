@@ -2011,6 +2011,13 @@ FLUX.1 VAE on macOS arm64 Metal. It checks automatic roles, exact 520×512
 output, byte-identical output on repeat, after cancellation, and after
 reload, plus typed refusals. See [the pinned files and run command](image_chroma.md).
 
+### PixArt-Σ text-to-image
+
+`image-pixart` qualifies PixArt-Σ XL-2 1024-MS with a T5-XXL Q4_K_M encoder
+and the repository VAE on macOS arm64 Metal. It checks automatic roles, exact
+1040×1024 output, byte-identical output on repeat, after cancellation, and
+after reload, plus typed refusals. See [the pinned files and run command](image_pixart.md).
+
 ### Nucleus-Image text-to-image
 
 `image-nucleus` loads the Q5_1 transformer, Qwen3-VL text encoder and
