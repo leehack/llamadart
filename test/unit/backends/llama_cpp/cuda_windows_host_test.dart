@@ -104,6 +104,23 @@ void main() {
       );
     });
 
+    test('loads and releases a module under a non-ASCII path', () {
+      final directory = Directory(path.join(temporary.path, 'José 홍길동'))
+        ..createSync();
+      final module = File(
+        path.join(Platform.environment['SystemRoot']!, 'System32/version.dll'),
+      ).copySync(path.join(directory.path, 'llamadart_module.dll')).path;
+
+      final handle = native.loadModule(module.replaceAll(r'\', '/'));
+
+      expect(handle, isNot(nullptr));
+      expect(native.moduleSymbol(handle, 'GetFileVersionInfoW'), isNot(isNull));
+      expect(native.moduleSymbol(handle, 'llamadart_none'), isNull);
+      native.freeModule(handle);
+      expect(native.loadedModulePath('llamadart_module.dll'), isNull);
+      expect(native.loadModule(path.join(directory.path, 'none.dll')), nullptr);
+    });
+
     test('answers whether the process is elevated', () {
       expect(native.isProcessElevated(), isA<bool>());
     });
