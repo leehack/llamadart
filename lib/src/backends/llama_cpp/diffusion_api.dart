@@ -365,9 +365,16 @@ final class DiffusionNativeApi {
     required this.freeAddress,
   });
 
-  static DiffusionNativeApi? tryLoad({required bool isWindows}) {
+  /// Resolves the selected runtime's ABI. Tests can probe a separate library
+  /// with [readVersion].
+  static DiffusionNativeApi? tryLoad({
+    required bool isWindows,
+    int Function()? readVersion,
+  }) {
     try {
-      final apiVersion = isWindows ? _wrapperVersion() : _primaryVersion();
+      final apiVersion =
+          readVersion?.call() ??
+          (isWindows ? _wrapperVersion() : _primaryVersion());
       if (apiVersion != version) return null;
       final paramsDefault = isWindows
           ? Native.addressOf<NativeFunction<_ParamsDefaultNative>>(

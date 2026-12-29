@@ -158,6 +158,22 @@ void main() {
       );
       expect((await engine.capabilities).supportsDiffusionGeneration, isFalse);
       await expectLater(
+        engine.generate('ab').toList(),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(
+              contains('LlamaEngine.generateDiffusion'),
+              contains(
+                'requires llamadart-native v1.2.0-6 or newer with diffusion ABI 1',
+              ),
+              isNot(contains('issues/299')),
+            ),
+          ),
+        ),
+      );
+      await expectLater(
         engine.generateDiffusion('ab', params: _params),
         emitsInOrder([
           emitsError(
