@@ -830,77 +830,85 @@ void main() {
       calls.failures.ensureUsable(model, 'This model');
     });
 
-    test('samplerInitGrammarTopKP forwards success and throws typed errors on '
-        'nullptr', () {
-      final wrapped = Pointer<llama_sampler>.fromAddress(0x500);
-      var returnNull = false;
-      final api = NativeBarrierApi(
-        lastError: barrier.api.lastError,
-        clearLastError: barrier.api.clearLastError,
-        samplerAccept: barrier.api.samplerAccept,
-        samplerInitGrammarLazyPatterns:
-            barrier.api.samplerInitGrammarLazyPatterns,
-        tokenize: barrier.api.tokenize,
-        tokenToPiece: barrier.api.tokenToPiece,
-        memoryClear: barrier.api.memoryClear,
-        mtmdBitmapInitFromAudio: barrier.api.mtmdBitmapInitFromAudio,
-        mtmdBitmapInitFromBuf: barrier.api.mtmdBitmapInitFromBuf,
-        mtmdBitmapInitFromFile: barrier.api.mtmdBitmapInitFromFile,
-        ggmlBackendDevInit: barrier.api.ggmlBackendDevInit,
-        ggmlBackendDevMemory: barrier.api.ggmlBackendDevMemory,
-        ggmlBackendDevGetProps: barrier.api.ggmlBackendDevGetProps,
-        ggmlBackendAllocCtxTensors: barrier.api.ggmlBackendAllocCtxTensors,
-        ggmlBackendTensorSet: barrier.api.ggmlBackendTensorSet,
-        ggmlBackendTensorGet: barrier.api.ggmlBackendTensorGet,
-        ggmlBackendSchedAllocGraph: barrier.api.ggmlBackendSchedAllocGraph,
-        ggmlBackendSchedSynchronize: barrier.api.ggmlBackendSchedSynchronize,
-        samplerInitGrammarTopKP: (grammar, topK, topP, minP, minKeep) {
-          if (returnNull) return nullptr;
-          return wrapped;
-        },
-      );
-      final calls = LlamaCppObjectCalls.tracked(
-        failingExit(),
-        barrier: api,
-        isWindows: true,
-      );
+    for (final (kind, symbol) in [
+      ('strict', 'llama_dart_sampler_init_grammar_top_k_p'),
+      ('lazy', 'llama_dart_sampler_init_grammar_lazy_top_k_p'),
+    ]) {
+      test('$kind grammar wrapper reports native errors', () {
+        final wrapped = Pointer<llama_sampler>.fromAddress(0x500);
+        var returnNull = false;
+        Pointer<llama_sampler> init(
+          Pointer<llama_sampler> grammar,
+          int topK,
+          double topP,
+          double minP,
+          int minKeep,
+        ) => returnNull ? nullptr : wrapped;
+        final api = NativeBarrierApi(
+          lastError: barrier.api.lastError,
+          clearLastError: barrier.api.clearLastError,
+          samplerAccept: barrier.api.samplerAccept,
+          samplerInitGrammarLazyPatterns:
+              barrier.api.samplerInitGrammarLazyPatterns,
+          tokenize: barrier.api.tokenize,
+          tokenToPiece: barrier.api.tokenToPiece,
+          memoryClear: barrier.api.memoryClear,
+          mtmdBitmapInitFromAudio: barrier.api.mtmdBitmapInitFromAudio,
+          mtmdBitmapInitFromBuf: barrier.api.mtmdBitmapInitFromBuf,
+          mtmdBitmapInitFromFile: barrier.api.mtmdBitmapInitFromFile,
+          ggmlBackendDevInit: barrier.api.ggmlBackendDevInit,
+          ggmlBackendDevMemory: barrier.api.ggmlBackendDevMemory,
+          ggmlBackendDevGetProps: barrier.api.ggmlBackendDevGetProps,
+          ggmlBackendAllocCtxTensors: barrier.api.ggmlBackendAllocCtxTensors,
+          ggmlBackendTensorSet: barrier.api.ggmlBackendTensorSet,
+          ggmlBackendTensorGet: barrier.api.ggmlBackendTensorGet,
+          ggmlBackendSchedAllocGraph: barrier.api.ggmlBackendSchedAllocGraph,
+          ggmlBackendSchedSynchronize: barrier.api.ggmlBackendSchedSynchronize,
+          samplerInitGrammarTopKP: kind == 'strict' ? init : null,
+          samplerInitGrammarLazyTopKP: kind == 'lazy' ? init : null,
+        );
+        final calls = LlamaCppObjectCalls.tracked(
+          failingExit(),
+          barrier: api,
+          isWindows: true,
+        );
 
-      expect(
-        calls.samplerInitGrammarTopKP!(sampler, 64, 0.95, 0.0, 1),
-        wrapped,
-      );
+        final wrap = kind == 'strict'
+            ? calls.samplerInitGrammarTopKP!
+            : calls.samplerInitGrammarLazyTopKP!;
+        expect(wrap(sampler, 64, 0.95, 0.0, 1), wrapped);
 
-      returnNull = true;
-      barrier.catchException('invalid top_k_p');
-      expect(
-        () => calls.samplerInitGrammarTopKP!(sampler, 0, 0.0, 0.0, 1),
-        throwsA(
-          isA<LlamaInferenceException>()
-              .having(
-                (e) => e.message,
-                'message',
-                'llama.cpp raised an exception in '
-                    'llama_dart_sampler_init_grammar_top_k_p.',
-              )
-              .having((e) => e.details, 'details', 'invalid top_k_p'),
-        ),
-      );
-      calls.failures.ensureUsable(sampler, 'This sampler');
+        returnNull = true;
+        barrier.catchException('invalid top_k_p');
+        expect(
+          () => wrap(sampler, 0, 0.0, 0.0, 1),
+          throwsA(
+            isA<LlamaInferenceException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'llama.cpp raised an exception in $symbol.',
+                )
+                .having((e) => e.details, 'details', 'invalid top_k_p'),
+          ),
+        );
+        calls.failures.ensureUsable(sampler, 'This sampler');
 
-      barrier.clear();
-      expect(
-        () => calls.samplerInitGrammarTopKP!(sampler, 0, 0.0, 0.0, 1),
-        throwsA(
-          isA<LlamaInferenceException>()
-              .having(
-                (e) => e.message,
-                'message',
-                'llama.cpp failed to wrap the strict grammar sampler.',
-              )
-              .having((e) => e.details, 'details', isNull),
-        ),
-      );
-    });
+        barrier.clear();
+        expect(
+          () => wrap(sampler, 0, 0.0, 0.0, 1),
+          throwsA(
+            isA<LlamaInferenceException>()
+                .having(
+                  (e) => e.message,
+                  'message',
+                  'llama.cpp failed to wrap the $kind grammar sampler.',
+                )
+                .having((e) => e.details, 'details', isNull),
+          ),
+        );
+      });
+    }
   });
 
   test('resolve picks the calls by what the runtime exports, and passes the '
@@ -921,6 +929,17 @@ void main() {
       expect(current.samplerInitDry, isNot(same(llama_sampler_init_dry)));
       expect(current.samplerInitGrammarTopK, isNotNull);
       expect(current.samplerInitGrammarTopKP, isNotNull);
+      expect(current.samplerInitGrammarLazyTopKP, isNotNull);
+
+      final withoutLazyTopKP = LlamaCppObjectCalls.resolve(
+        isWindows: isWindows,
+        symbol: (name) => name == 'llama_dart_sampler_init_grammar_lazy_top_k_p'
+            ? missing(name)
+            : exported(name),
+      );
+      expect(withoutLazyTopKP.failures.barrier, isNotNull);
+      expect(withoutLazyTopKP.samplerInitGrammarLazyTopKP, isNull);
+      expect(withoutLazyTopKP.samplerInitGrammarTopKP, isNotNull);
 
       final withoutTopKP = LlamaCppObjectCalls.resolve(
         isWindows: isWindows,

@@ -157,7 +157,7 @@ Pick targeted rows based on the touched surface:
 | Generation cancel or engine stream forwarding | `native-prompt-cancel`, plus `web-speech-task-cancel` for browser speech task isolation |
 | Parallel generation (`maxParallelGenerations`), the sequence scheduler or backend admission | `native-parallel-generation`, `native-exit-teardown` |
 | llama.cpp native pin, object creation and free paths, exit or isolate shutdown | `native-exit-teardown` |
-| Strict grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
+| Strict and lazy grammar routing, grammar interactions with DRY, thinking budgets or token logprobs, or native grammar sampler pin changes | `gemma4-grammar-sampling` |
 | Speculative decoding, MTP, or n-gram drafting | `llama-cpp-speculative-benchmark`; `gemma4-mtp-smoke` for Gemma 4 with an external drafter |
 | Embedding API, `embedBatch`, or embedding throughput | `native-embedding-benchmark`, `native-embedding-sweep` |
 | Text embedding profiles, task/document titles or output dimensions | `text-embedding-retrieval` |
@@ -875,6 +875,12 @@ checks that DRY ahead of the grammar changes the output. Set
 `LLAMADART_GRAMMAR_BENCH_JSON` to a new file to write one JSONL record per timed case with
 pair and token counts, medians, speedup, parity and the model basename.
 The logprob parity field is null for cases without logprob comparison.
+
+The extended cases compare raw and routed min-p-only, top-k 200, and adaptive-p
+chains. With Qwen3-0.6B Q4_K_M, also set `LLAMADART_GRAMMAR_BENCH_QWEN3=1` to
+time a seeded lazy weather tool call before and after its trigger. The
+benchmark checks token parity and routing on the pinned runtime and requires a
+lower median sampling time when the local bundle exposes the lazy wrapper.
 
 `gemma4-mtp-smoke` takes the Gemma 4 GGUF and its external drafter via
 `--draft-model-path`. Inspect the JSON for plain output and either MTP output

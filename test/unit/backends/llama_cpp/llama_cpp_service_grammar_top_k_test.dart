@@ -26,6 +26,7 @@ const _thinkingBudget = ThinkingBudget(
 );
 const _topKSymbol = 'llama_dart_sampler_init_grammar_top_k';
 const _topKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
+const _lazyTopKPSymbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
 const _topKWrapperName = 'llamadart-grammar-top-k';
 const _topKPWrapperName = 'llamadart-grammar-top-k-p';
 const _minVocab = 128 * 1024;
@@ -108,6 +109,7 @@ void main() {
   LlamaCppService serviceWith({
     Pointer<NativeType>? wrapTopKP,
     Pointer<NativeType>? wrapTopK,
+    Pointer<NativeType>? wrapLazyTopKP,
     bool missingTopKP = false,
     bool missingTopK = false,
   }) {
@@ -116,6 +118,10 @@ void main() {
     final barrier = NativeBarrierApi.tryResolve(
       isWindows: isWindows,
       symbol: (name) {
+        if (name == _lazyTopKPSymbol) {
+          return wrapLazyTopKP ??
+              (throw ArgumentError.value(name, 'name', 'missing'));
+        }
         if (name == _topKPSymbol) {
           if (missingTopKP) throw ArgumentError.value(name, 'name', 'missing');
           if (wrapTopKP != null) return wrapTopKP;
@@ -485,8 +491,18 @@ void main() {
           [(topK: 128, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
         ),
         (
-          'stochastic topK: 129 exceeds native cap',
+          'stochastic topK: 129',
           _params.copyWith(topK: 129, topP: 0.95, minP: 0.0, temp: 0.8),
+          [(topK: 129, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 1023',
+          _params.copyWith(topK: 1023, topP: 0.95, temp: 0.8),
+          [(topK: 1023, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'stochastic topK: 1024 beyond native probe',
+          _params.copyWith(topK: 1024, topP: 0.95, temp: 0.8),
           [],
         ),
         (
@@ -502,7 +518,33 @@ void main() {
         (
           'stochastic topK: 0 with topP: 1.0 and minP: 0.05',
           _params.copyWith(topK: 0, topP: 1.0, minP: 0.05, temp: 0.8),
+          [(topK: 0, topP: 1.0, minP: _f32(0.05), minKeep: 1)],
+        ),
+        (
+          'min-p alone cannot certify typical sampling',
+          _params.copyWith(
+            topK: 0,
+            topP: 1.0,
+            minP: 0.05,
+            temp: 0.8,
+            typicalP: 0.9,
+          ),
           [],
+        ),
+        (
+          'stochastic adaptive-p',
+          _params.copyWith(
+            topK: 40,
+            topP: 0.95,
+            temp: 0.8,
+            adaptiveTarget: 0.5,
+          ),
+          [(topK: 40, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        ),
+        (
+          'adaptive-p at zero temperature does not certify greedy',
+          _params.copyWith(topK: 40, topP: 0.95, adaptiveTarget: 0.5),
+          [(topK: 40, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
         ),
         (
           'stochastic topK: 0 with topP: 1.0 and minP: 0.0',
@@ -558,7 +600,7 @@ void main() {
         (
           'topK: 129, typicalP: 0.9',
           _params.copyWith(topK: 129, topP: 0.95, temp: 0.8, typicalP: 0.9),
-          [],
+          [(topK: 129, topP: 1.0, minP: 0.0, minKeep: 1)],
         ),
         (
           'xtcProbability: 0.5',
@@ -613,6 +655,7 @@ void main() {
       final service = serviceWith(
         wrapTopKP: wrapTopKP.nativeFunction,
         wrapTopK: wrapTopK.nativeFunction,
+        wrapLazyTopKP: params.grammarLazy ? null : wrapTopKP.nativeFunction,
       );
       final sampler = chain(service, loadVocab(service), params);
       try {
@@ -638,6 +681,75 @@ void main() {
           names[names.indexOf(grammar) + 1],
           params.topK <= 0 ? '?top-k' : 'top-k',
         );
+      } finally {
+        _invoke<void>(service, '_freeSamplerChain', [sampler]);
+      }
+    });
+  }
+
+  final lazyParams = _params.copyWith(
+    grammarLazy: true,
+    grammarTriggers: const [
+      GenerationGrammarTrigger.typed(
+        type: GrammarTriggerType.word,
+        value: '<tool>',
+      ),
+    ],
+    topK: 40,
+    topP: 0.95,
+    temp: 0.8,
+  );
+  for (final (label, params, expectedCalls) in [
+    ('tool trigger', lazyParams, 1),
+    ('tool trigger after DRY', lazyParams.copyWith(dryMultiplier: 0.8), 1),
+    (
+      'tool trigger inside thinking budget',
+      lazyParams.copyWith(thinkingBudget: _thinkingBudget),
+      1,
+    ),
+    ('no trigger', _params.copyWith(grammarLazy: true), 0),
+    (
+      'strict adaptive-p without the progressive strict export',
+      _params.copyWith(adaptiveTarget: 0.5, topK: 40, temp: 0.8),
+      0,
+    ),
+    ('untruncated', lazyParams.copyWith(topK: 0, topP: 1.0, minP: 0.0), 0),
+    ('top-n-sigma', lazyParams.copyWith(topNSigma: 1), 0),
+    ('Mirostat', lazyParams.copyWith(mirostat: 2), 0),
+    (
+      'speculation',
+      lazyParams.copyWith(
+        speculativeDecodingConfig: const SpeculativeDecodingConfig.ngramMod(),
+      ),
+      0,
+    ),
+  ]) {
+    test('lazy grammar wrapper routing for $label', () {
+      final received = <_TopKPCall>[];
+      final wrapLazy = NativeCallable<_WrapTopKPNative>.isolateLocal((
+        Pointer<llama_sampler> grammar,
+        int topK,
+        double topP,
+        double minP,
+        int minKeep,
+      ) {
+        received.add((topK: topK, topP: topP, minP: minP, minKeep: minKeep));
+        return grammar;
+      });
+      addTearDown(wrapLazy.close);
+      final service = serviceWith(
+        wrapLazyTopKP: wrapLazy.nativeFunction,
+        missingTopKP: true,
+      );
+      final sampler = chain(service, loadVocab(service), params);
+      try {
+        expect(
+          received,
+          expectedCalls == 0
+              ? isEmpty
+              : [(topK: 40, topP: _f32(0.95), minP: 0.0, minKeep: 1)],
+        );
+        expect(_names(sampler), isNot(contains(_topKWrapperName)));
       } finally {
         _invoke<void>(service, '_freeSamplerChain', [sampler]);
       }
@@ -747,9 +859,15 @@ void main() {
     });
   }
 
-  for (final rejectWrapper in [false, true]) {
+  for (final (lazy, rejectWrapper) in [
+    (false, false),
+    (false, true),
+    (true, false),
+    (true, true),
+  ]) {
+    final kind = lazy ? 'lazy' : 'strict';
     final constructor = rejectWrapper ? 'grammar wrapper' : 'reasoning budget';
-    test('frees grammar once when the $constructor rejects composition', () {
+    test('frees $kind grammar once on $constructor failure', () {
       final iface = calloc<llama_sampler_i>();
       var grammarFrees = 0;
       var budgetCalls = 0;
@@ -807,14 +925,19 @@ void main() {
         calloc.free(iface);
       });
 
-      final service = serviceWith(wrapTopKP: wrap.nativeFunction);
+      final service = serviceWith(
+        wrapTopKP: lazy ? null : wrap.nativeFunction,
+        wrapLazyTopKP: lazy ? wrap.nativeFunction : null,
+      );
       final vocab = loadVocab(service);
       final holds = IsolateShutdownReleases.current.debugHeldForTesting;
       expect(
         () => chain(
           service,
           vocab,
-          _params.copyWith(thinkingBudget: _thinkingBudget),
+          (lazy ? lazyParams : _params).copyWith(
+            thinkingBudget: _thinkingBudget,
+          ),
           budgetSymbol: (name) => name == _budgetSymbol
               ? rejectBudget.nativeFunction
               : throw ArgumentError.value(name, 'name', 'missing'),

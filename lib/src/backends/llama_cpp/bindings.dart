@@ -7071,6 +7071,24 @@ llama_dart_sampler_init_grammar_lazy_patterns(
 );
 
 @ffi.Native<
+  ffi.Pointer<llama_sampler> Function(
+    ffi.Pointer<llama_sampler>,
+    ffi.Int32,
+    ffi.Float,
+    ffi.Float,
+    ffi.Size,
+  )
+>()
+external ffi.Pointer<llama_sampler>
+llama_dart_sampler_init_grammar_lazy_top_k_p(
+  ffi.Pointer<llama_sampler> grammar,
+  int top_k,
+  double top_p,
+  double min_p,
+  int min_keep,
+);
+
+@ffi.Native<
   ffi.Pointer<llama_sampler> Function(ffi.Pointer<llama_sampler>, ffi.Int32)
 >()
 external ffi.Pointer<llama_sampler> llama_dart_sampler_init_grammar_top_k(
