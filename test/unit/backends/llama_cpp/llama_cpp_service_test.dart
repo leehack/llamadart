@@ -10037,6 +10037,27 @@ void main() {
       },
     );
 
+    // A relative directory would reach ggml_backend_load, which decodes it
+    // with the ANSI code page.
+    for (final name in [
+      'LLAMADART_NATIVE_LIB_DIR',
+      'LLAMADART_BACKEND_MODULE_DIR',
+    ]) {
+      test('makes a relative $name absolute', () {
+        final modules = Directory(path.join(tempRoot.path, '홍길동'))
+          ..createSync();
+        _createWindowsBundleMarkerFiles(modules.path);
+
+        final resolved = LlamaCppService.resolveWindowsBackendModuleDirectory(
+          resolvedExecutablePath: path.join(tempRoot.path, 'app.exe'),
+          currentDirectoryPath: tempRoot.path,
+          environment: {name: path.join('.', '홍길동')},
+        );
+
+        expect(resolved, modules.path);
+      });
+    }
+
     test(
       'CLI layout preserves override and executable-adjacent precedence',
       () {

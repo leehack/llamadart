@@ -1597,7 +1597,8 @@ class LlamaCppService {
   ///
   /// Resolution order:
   /// 1. Explicit environment override (`LLAMADART_NATIVE_LIB_DIR` or
-  ///    `LLAMADART_BACKEND_MODULE_DIR`)
+  ///    `LLAMADART_BACKEND_MODULE_DIR`), made absolute against
+  ///    [currentDirectoryPath]
   /// 2. Directory of resolved executable (if it looks like a native bundle)
   /// 3. Standard CLI `bin/../lib` directory (if it looks like a native bundle)
   /// 4. Current working directory (if it looks like a native bundle)
@@ -1617,8 +1618,12 @@ class LlamaCppService {
       if (override.isEmpty) {
         continue;
       }
-      if (_containsWindowsNativeModules(override)) {
-        return override;
+      // Module paths under a relative directory go to ggml_backend_load.
+      final directory = path.isAbsolute(override)
+          ? override
+          : path.normalize(path.join(currentDirectoryPath, override));
+      if (_containsWindowsNativeModules(directory)) {
+        return directory;
       }
     }
 
@@ -3956,24 +3961,39 @@ class LlamaCppService {
     final module = _windowsModules.loadModule(modulePath);
     var refusal = module == nullptr ? 'Windows could not load it' : null;
     if (refusal == null) {
-      var registered = false;
+      final register = _backendModuleRegistrar ?? _registerBackendRegBestEffort;
+      var known = false;
+      var keep = false;
       try {
         refusal = registerLoadedBackendModule(
           modulePath,
           moduleExport: (_, symbol) =>
               _windowsModules.moduleSymbol(module, symbol),
-          register: _backendModuleRegistrar ?? _registerBackendRegBestEffort,
+          register: (reg) {
+            known = _isBackendRegistered(reg);
+            return register(reg);
+          },
         );
-        registered = refusal == null;
+        keep = refusal == null && !known;
       } finally {
-        // llama.cpp keeps a registered module loaded.
-        if (!registered) _windowsModules.freeModule(module);
+        // Like ggml, hold one reference for each backend it has registered.
+        if (!keep) _windowsModules.freeModule(module);
       }
     }
     if (refusal == null) return true;
     LlamaLogger.instance.info(
       'Windows backend module `$backend` not registered: $refusal.',
     );
+    return false;
+  }
+
+  /// False also when the registry cannot be read, so that no module is
+  /// released on a guess.
+  bool _isBackendRegistered(ggml_backend_reg_t reg) {
+    final count = _ggmlBackendRegCount();
+    for (var i = 0; i < count; i++) {
+      if (_ggmlBackendRegGet(i) == reg) return true;
+    }
     return false;
   }
 

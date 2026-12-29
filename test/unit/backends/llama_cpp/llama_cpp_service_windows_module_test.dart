@@ -23,6 +23,9 @@ void main() {
   late _FakeModules windows;
   late List<Pointer<ggml_backend_reg>> registered;
   late bool registers;
+  // What the ggml registry bindings answer with.
+  late List<Pointer<ggml_backend_reg>> registry;
+  late bool registryReadable;
 
   setUp(() {
     temporary = Directory.systemTemp.createTempSync('llamadart_win_module_');
@@ -31,19 +34,34 @@ void main() {
     windows = _FakeModules(exports);
     registered = [];
     registers = true;
+    registry = [];
+    registryReadable = true;
     addTearDown(exports.close);
     addTearDown(() => temporary.deleteSync(recursive: true));
   });
 
-  LlamaCppService start({bool isWindows = true}) => LlamaCppService(
-    isWindows: isWindows,
-    windowsModules: windows,
-    linuxVulkanProbe: () => null,
-    backendModuleRegistrar: (reg) {
-      registered.add(reg);
-      return registers;
-    },
-  );
+  LlamaCppService start({bool isWindows = true}) {
+    final service = LlamaCppService(
+      isWindows: isWindows,
+      windowsModules: windows,
+      linuxVulkanProbe: () => null,
+      backendModuleRegistrar: (reg) {
+        registered.add(reg);
+        if (registers && !registry.contains(reg)) registry.add(reg);
+        return registers;
+      },
+    );
+    // Windows asks ggml.dll for the registry through these first.
+    void replace(String field, Function fallback) => reflect(
+      service,
+    ).setField(MirrorSystem.getSymbol(field, _library), fallback);
+    replace(
+      '_ggmlBackendRegCountFallback',
+      () => registryReadable ? registry.length : 0,
+    );
+    replace('_ggmlBackendRegGetFallback', (int index) => registry[index]);
+    return service;
+  }
 
   // The service names module files for the host that runs the test.
   String fileName(String module) => Platform.isWindows
@@ -150,14 +168,56 @@ void main() {
     load(service, 'nonexistent');
     windows.loaded.clear();
 
-    final library = reflectClass(LlamaCppService).owner as LibraryMirror;
     reflect(service).invoke(
-      MirrorSystem.getSymbol('_prepareBackendsForModelLoad', library),
+      MirrorSystem.getSymbol('_prepareBackendsForModelLoad', _library),
       [GpuBackend.auto],
       {#operatingSystem: 'windows', #loadAllBackends: (String? _) => true},
     );
 
     expect(windows.loaded, [module]);
+  });
+
+  // ggml releases the reference ggml_backend_load took for a backend it
+  // already has, as after load_all or an earlier engine.
+  test('releases its reference to a module registered before', () {
+    bundle('vulkan');
+
+    expect(load(start(), 'vulkan'), isTrue);
+    expect(load(start(), 'vulkan'), isTrue);
+
+    expect(registry, [exports.registry]);
+    expect(windows.freed, [Pointer<Void>.fromAddress(2)]);
+  });
+
+  test('keeps a new module registered beside other backends', () {
+    bundle('vulkan');
+    registry.add(Pointer.fromAddress(0x10));
+
+    expect(load(start(), 'vulkan'), isTrue);
+
+    expect(windows.freed, isEmpty);
+  });
+
+  // Releasing on a guess could unload a registered backend.
+  test('keeps the module when the registry cannot be read', () {
+    bundle('vulkan');
+    registry.add(exports.registry);
+    registryReadable = false;
+
+    expect(load(start(), 'vulkan'), isTrue);
+
+    expect(windows.freed, isEmpty);
+  });
+
+  test('leaves a bare module name to the library search path', () {
+    final service = start();
+
+    reflect(service).invoke(
+      MirrorSystem.getSymbol('_tryLoadBackendModule', _library),
+      ['vulkan'],
+    );
+
+    expect(windows.loaded, isEmpty);
   });
 
   test('keeps ggml_backend_load off Windows', () {
@@ -169,6 +229,9 @@ void main() {
     expect(registered, isEmpty);
   });
 }
+
+LibraryMirror get _library =>
+    reflectClass(LlamaCppService).owner as LibraryMirror;
 
 final class _FakeModules implements WindowsModuleLoader {
   _FakeModules(this.exports);
