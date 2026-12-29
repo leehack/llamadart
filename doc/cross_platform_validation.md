@@ -3054,8 +3054,8 @@ initial generation check.
 
 The cancellation bounds were 500 ms each. Android CPU TTS exceeded the
 in-flight bound in five of nine samples after the last reference progress
-event. That failure remains open in
-[llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379).
+event. llamadart-native `v1.2.0-5` fixed it
+([llamadart-native#379](https://github.com/leehack/llamadart-native/issues/379)); the rerun is below.
 Its immediate cancellation and memory checks passed. The footprint limits were 1.10× growth and 7 MiB/cycle. Android
 sampled anonymous and shared RSS plus swap without `malloc_trim`. iOS
 reported `phys_footprint` including freed blocks retained by libmalloc.
@@ -3083,7 +3083,10 @@ records `qualified: false`.
 
 The CPU TTS in-flight bound rose from 500 ms to 1500 ms in
 [#3444](https://github.com/leehack/llamadart/pull/3444), between the two runs.
-Two of the nine new samples (510.542 and 565.656 ms) exceed the old bound.
+Two of the nine new samples (510.542 and 565.656 ms) exceed the old bound. An
+earlier 26/26 run of this pack on `v1.2.0-5` and the same phone model had a worst
+in-flight cancellation of 1088 ms
+([#3456](https://github.com/leehack/llamadart/pull/3456)).
 
 ### Speech to text: validated behavior
 

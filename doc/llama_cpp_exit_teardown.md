@@ -29,7 +29,7 @@ work before driver teardown. A raw C `exit()` while Dart isolates are live is
 outside the supported contract on every platform, because the Dart VM itself
 can abort ([#977](https://github.com/leehack/llamadart/issues/977),
 [llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
-Dispose engines or stop the isolates first.
+Dispose the engines and stop the isolates first.
 
 Linux Flutter hosts must explicitly dispose their engines before process exit.
 Flutter detaches its GTK windows when quitting `GApplication`; that alone does

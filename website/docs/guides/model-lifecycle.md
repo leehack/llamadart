@@ -203,7 +203,7 @@ worker exit, including concurrent disposal calls. An isolate kill request
 cannot interrupt synchronous native work. A raw C `exit()` while Dart isolates
 are live is outside the supported contract on every platform, because the Dart
 VM itself can abort ([#977](https://github.com/leehack/llamadart/issues/977)).
-Dispose the engines or stop the isolates first. Stop Linux GPU and BLAS driver
+Dispose the engines and stop the isolates first. Stop Linux GPU and BLAS driver
 workers before exit too.
 
 For Linux llama.cpp GPU work, llamadart-native `v1.2.0-4` or later waits up
