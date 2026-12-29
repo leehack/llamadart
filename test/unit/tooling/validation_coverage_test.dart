@@ -715,6 +715,7 @@ void main() {
     expect(speech['profiles'], [
       'assets/speech/granite-speech-stt.json',
       'assets/speech/litert-asr.json',
+      'assets/speech/nemotron-omni-stt.json',
       'assets/speech/stt.json',
       'assets/speech/tts.json',
       'assets/speech/voxtral-stt.json',
@@ -882,7 +883,8 @@ void main() {
     const speechFamily =
         'speech_capabilities: profiles must be exactly '
         'assets/speech/granite-speech-stt.json, '
-        'assets/speech/litert-asr.json, assets/speech/stt.json, '
+        'assets/speech/litert-asr.json, assets/speech/nemotron-omni-stt.json, '
+        'assets/speech/stt.json, '
         'assets/speech/tts.json, assets/speech/voxtral-stt.json';
     expect(
       errorsWith('image_capabilities', [

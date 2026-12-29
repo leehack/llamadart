@@ -108,6 +108,7 @@ description: >-
     sent before the audio) and `parseTranscript(output)` (returns a
     `SpeechToTextTranscript`); override `supportsLanguageHints`,
     `supportsContextPrompt` or `supportsLanguageDetection` as needed.
+    The `nemotron-omni-stt` pack validates Nemotron Omni with Parakeet.
   - LiteRT-LM ASR (stable `confirmedText`, replaceable `pendingText`, then final):
     `LiteRtLmAsrAdapter(preset)` with the `.tflite` model, or a dedicated ASR
     `.litertlm` container such as Whisper tiny, as `source` and its tokenizer

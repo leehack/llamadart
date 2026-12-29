@@ -207,6 +207,7 @@ void main() {
       'stt': 'A01.stt_capabilities',
       'voxtral-stt': 'A01.stt_capabilities',
       'granite-speech-stt': 'A01.stt_capabilities',
+      'nemotron-omni-stt': 'A01.stt_capabilities',
       'litert-asr': 'A01.stt_capabilities',
       'tts': 'A02.tts_capabilities',
     });
@@ -216,6 +217,7 @@ void main() {
         'stt',
         'voxtral-stt',
         'granite-speech-stt',
+        'nemotron-omni-stt',
         'litert-asr',
         'tts',
       ]),
@@ -767,6 +769,7 @@ void main() {
       'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'voxtral-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'granite-speech-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'nemotron-omni-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'litert-asr': ['cpu'],
     });
@@ -774,6 +777,7 @@ void main() {
       'stt': ['model', 'projector'],
       'voxtral-stt': ['model', 'projector'],
       'granite-speech-stt': ['model', 'projector'],
+      'nemotron-omni-stt': ['model', 'projector'],
       'tts': ['model', 'projector'],
       'litert-asr': ['model', 'tokenizer'],
     });
@@ -785,6 +789,20 @@ void main() {
       }
     }
     expect(lockOf('litert-asr')['backend'], 'cpu');
+  });
+
+  test('the Nemotron Omni pack selects its text-first adapter', () {
+    final adapter = ggufSpeechTranscriptionAdapters['nemotron-omni-stt'];
+    expect(adapter, isNotNull);
+    expect(adapter!.name, 'Nemotron Omni');
+    expect(adapter.supportsContextPrompt, isFalse);
+    expect(
+      adapter.promptFor(
+        const SpeechToTextRequest(audio: SpeechAudioFileInput('jfk.wav')),
+      ),
+      'Transcribe this audio.',
+    );
+    expect(adapter.parseTranscript(' transcript\n').text, 'transcript');
   });
 
   test(

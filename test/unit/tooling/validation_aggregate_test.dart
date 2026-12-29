@@ -98,13 +98,14 @@ void main() {
       multiLine: true,
     ).firstMatch(result.stdout as String);
     expect(usage, isNotNull, reason: 'Missing speech usage in validation help');
+    expect(usage!.group(1)!.split('|'), contains('nemotron-omni-stt'));
 
     final packs = [
       ...ggufSpeechTranscriptionAdapters.keys,
       'tts',
       'litert-asr',
     ];
-    expect(usage!.group(1)!.split('|'), unorderedEquals(packs));
+    expect(usage.group(1)!.split('|'), unorderedEquals(packs));
     expect(
       usage.group(2)!.split('|'),
       unorderedEquals({

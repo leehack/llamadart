@@ -1442,6 +1442,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       'stt',
       'voxtral-stt',
       'granite-speech-stt',
+      'nemotron-omni-stt',
       'tts',
       'litert-asr',
     ])

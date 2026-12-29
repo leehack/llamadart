@@ -2047,6 +2047,7 @@ with TemporaryDirectory() as directory:
       expect(table, contains('linux-x64-ci-runtime'));
       expect(table, contains('ios-arm64-device-smoke'));
       expect(table, contains('web-chrome-runtime-smoke'));
+      expect(table, contains('validation-speech-nemotron-omni-stt'));
       expect(table, isNot(contains('gguf-chat-features-smoke')));
     });
   });

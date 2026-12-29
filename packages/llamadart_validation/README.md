@@ -232,7 +232,7 @@ Catalogs 28 and earlier retain their original placement results. See the
 ## Speech and image capability packs
 
 Speech capability catalog 1 runs `A01.stt_capabilities` in the `stt`,
-`voxtral-stt`, `granite-speech-stt` and `litert-asr` packs, and
+`voxtral-stt`, `granite-speech-stt`, `nemotron-omni-stt` and `litert-asr` packs, and
 `A02.tts_capabilities` in `tts`. Right after the
 model loads, the check records every `SpeechToTextCapabilities` or
 `TextToSpeechCapabilities` member for a fresh unloaded `LlamaEngine` (GGUF
@@ -241,17 +241,22 @@ the pinned snapshot in `lib/src/speech_catalog.dart`. The speech CLIs re-read
 the written `speech-results.json` against the pack's `assets/speech/` lock and
 exit 1 when the case is missing or does not verify again.
 
-Run the Voxtral and Granite Speech packs separately from this package. Each
-locks its published model and projector by revision, size and SHA-256 and
-requires a zero word error rate on the JFK WAV with both file and byte inputs.
+Run the Voxtral, Granite Speech and Nemotron Omni packs one at a time from
+this package. Each locks its model and projector by revision, size and
+SHA-256 and requires a zero word error rate on the JFK WAV with both file
+and byte inputs.
 
 ```sh
 TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack voxtral-stt --backend cpu --out /tmp/voxtral-stt-report
 TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack granite-speech-stt --backend cpu --out /tmp/granite-speech-stt-report
+TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack nemotron-omni-stt --backend cpu --model <model.gguf> --projector <mmproj.gguf> --out /tmp/nemotron-omni-stt-report
 ```
 
 Each output directory must be new. Use `--model` and `--projector` to reuse
 local GGUF files. The pack verifies their bytes against the lock.
+The Nemotron Omni pair needs 24.2 GB of storage and additional memory for
+inference. It is covered by the
+[NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/).
 
 Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and
 `image-sdxs-metal` profiles on the host with `bin/image.dart`.

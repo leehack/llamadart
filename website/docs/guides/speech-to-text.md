@@ -258,6 +258,73 @@ projector supports audio; whether the prompt suits the model is the adapter's
 responsibility. An empty transcript's `LlamaSpeechException.details` says the
 model may not match the adapter.
 
+### Nemotron 3 Nano Omni with Parakeet
+
+Use the [pinned ggml-org GGUF pair](https://huggingface.co/ggml-org/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-GGUF/tree/71aa019ae91f4424e86ad82a314b9c4398b8a741)
+on native llama.cpp. The Q4_K_M model is 22.42 GB and the Q8_0 projector
+with the `parakeet` audio encoder is 1.74 GB, or about 24.2 GB together.
+Allow memory for both files plus the context and working buffers. Validation
+used a Mac with 64 GiB of unified memory. The weights are covered by the
+[NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/).
+
+```dart
+class NemotronOmniAdapter extends SpeechToTextPromptAdapter {
+  const NemotronOmniAdapter();
+
+  @override
+  String get name => 'Nemotron Omni';
+
+  @override
+  bool get supportsContextPrompt => false;
+
+  @override
+  String promptFor(SpeechToTextRequest request) => 'Transcribe this audio.';
+
+  @override
+  SpeechToTextTranscript parseTranscript(String output) =>
+      SpeechToTextTranscript(output.trim());
+}
+
+final recognizer = await SpeechToTextEngine.load(
+  SpeechToTextModel(
+    ModelSource.path('/models/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q4_K_M.gguf'),
+    projector: ModelSource.path(
+      '/models/mmproj-NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Q8_0.gguf',
+    ),
+    adapter: const NemotronOmniAdapter(),
+  ),
+  params: const ModelParams(contextSize: 4096),
+);
+try {
+  final transcript = await recognizer.transcribeOnce(
+    const SpeechToTextRequest(audio: SpeechAudioFileInput('speech.wav')),
+  );
+  print(transcript.text);
+} finally {
+  await recognizer.dispose();
+}
+```
+
+The Parakeet encoder consumes 16 kHz audio and processes chunks of at most
+30 seconds. Budget about 12.5 context tokens per second of audio, plus room
+for the prompt and transcript. Increase `contextSize` for longer input.
+The measured result covers one 11-second English WAV on macOS arm64, on CPU
+and Metal, using both file and byte inputs. Other platforms, languages and
+longer audio remain untested for this pair.
+
+Very short or silent clips can produce text without spoken words. The 1, 10
+and 19 ms samples returned “Yeah.” on both backends. An empty WAV raises
+`LlamaInferenceException` and empty encoded bytes raise
+`LlamaAudioFormatException`.
+
+For standalone Parakeet TDT and CTC, use [`LiteRtLmAsrAdapter`](#stream-live-audio-with-litert-lm)
+with the matching LiteRT-LM model and tokenizer. For MiMo-V2.5 or V2.6 with a
+matching `mimo_audio` projector, the generic native audio-chat entry point
+is `LlamaAudioContent`. MiMo-Audio remains untested in
+[#2995](https://github.com/leehack/llamadart/issues/2995). The smallest
+published pair found, MiMo-V2.6-Flash-MOPD Q2_K_S with its Q8_0 projector,
+is about 107 GB and exceeds the validation Mac's memory.
+
 ## Stream live audio with llama.cpp
 
 `LlamaCppLiveAsrAdapter` runs native incremental live PCM speech recognition on

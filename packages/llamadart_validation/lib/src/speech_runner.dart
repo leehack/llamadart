@@ -197,11 +197,29 @@ const speechGgufConfig = <String, Object?>{
   'language': 'English',
 };
 
+class _NemotronOmniAdapter extends SpeechToTextPromptAdapter {
+  const _NemotronOmniAdapter();
+
+  @override
+  String get name => 'Nemotron Omni';
+
+  @override
+  bool get supportsContextPrompt => false;
+
+  @override
+  String promptFor(SpeechToTextRequest request) => 'Transcribe this audio.';
+
+  @override
+  SpeechToTextTranscript parseTranscript(String output) =>
+      SpeechToTextTranscript(output.trim());
+}
+
 /// Whole-file ASR adapters selected by the locked GGUF speech packs.
 const ggufSpeechTranscriptionAdapters = <String, SpeechToTextPromptAdapter>{
   'stt': Qwen3AsrAdapter(),
   'voxtral-stt': VoxtralAsrAdapter(),
   'granite-speech-stt': GraniteSpeechAsrAdapter(),
+  'nemotron-omni-stt': _NemotronOmniAdapter(),
 };
 
 /// Public GGUF speech adapter used by the portable speech runner.

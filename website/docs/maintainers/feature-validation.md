@@ -402,6 +402,25 @@ Language-marker behavior has no dedicated validation contract yet. See
 [#327](https://github.com/leehack/llamadart/issues/327) for remaining windowing
 work on long encoded files.
 
+### Nemotron Omni with Parakeet
+
+The `nemotron-omni-stt` pack locks the Nemotron 3 Nano Omni 30B-A3B Q4_K_M
+model, its Q8_0 Parakeet projector and the 11-second English `jfk.wav`
+reference. The test host was an Apple M4 Max with 64 GiB of unified memory
+running macOS arm64 and `llamadart-native v1.2.0-6`. The custom adapter used
+`Transcribe this audio.`, with a 4096-token context and two threads.
+Both runs passed all 23 checks. File and byte inputs each returned zero
+errors over 22 reference words.
+
+| Backend | Model layers offloaded | Projector device |
+| --- | --- | --- |
+| CPU | 0 of 53 | CPU |
+| Metal | 53 of 53 | MTL0 |
+
+See the [speech pack runbook](https://github.com/leehack/llamadart/blob/main/doc/cross_platform_validation.md#speech-and-image-capability-packs)
+for the commands and [#2995](https://github.com/leehack/llamadart/issues/2995)
+for tracking.
+
 ## Image generation
 
 ### SDXS and SD-Turbo timings

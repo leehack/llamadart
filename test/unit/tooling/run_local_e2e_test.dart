@@ -5872,6 +5872,7 @@ dev_dependencies:
       'validation-speech-stt',
       'validation-speech-voxtral-stt',
       'validation-speech-granite-speech-stt',
+      'validation-speech-nemotron-omni-stt',
       'validation-speech-tts',
       'validation-speech-litert-asr',
     ]) {
