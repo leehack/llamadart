@@ -8,7 +8,7 @@ macOS arm64, 96 on Linux x64 or 80 on Windows x64. An explicit value above the h
 within 16–128 produces a `LlamaUnsupportedException`.
 PixelShuffle MoSR requires stable-diffusion-native v0.5.0-5 or later,
 including for runtime overrides. The Linux and Windows measurements used
-the bundled v0.5.0-6 runtime. Older overrides with the
+v0.5.0-6. Older overrides with the
 same commit and exports pass the runtime probe but lack the MoSR layer
 validation introduced by [owner PR #98](https://github.com/leehack/stable-diffusion-native/pull/98).
 Web, mobile, Linux arm64, macOS x64 and other accelerators are unavailable.
@@ -40,8 +40,8 @@ checks them against the native tensor.
 
 ## Reproduce
 
-Use a sibling `stable-diffusion-native` checkout at the v0.5.0-6 owner
-commit `5f9f33a56790e610eb123e8e83a0b5646dd77cfe`. The examples target
+Use a sibling `stable-diffusion-native` checkout at the v0.5.0-7 owner
+commit `6959c3bba27f6ae4fb15e52e3e6766878af4ae12`. The examples target
 provides the independent `sd-cli -M upscale` reference.
 
 ```bash
@@ -107,7 +107,7 @@ TMPDIR="$(mktemp -d)" dart test -p vm --run-skipped -t local-only \
   test/integration/stable_diffusion_runtime_hook_test.dart
 upscale_reference="$(mktemp -d)"
 cp "$LLAMADART_UPSCALE_CLI" "$upscale_reference/sd-cli"
-cp .dart_tool/llamadart/stable_diffusion/0.5.0-6/macos-arm64/libstable-diffusion.dylib \
+cp .dart_tool/llamadart/stable_diffusion/0.5.0-7/macos-arm64/libstable-diffusion.dylib \
   "$upscale_reference/"
 export LLAMADART_UPSCALE_CLI="$upscale_reference/sd-cli"
 TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
@@ -134,8 +134,8 @@ unset LLAMADART_UPSCALE_FAMILY LLAMADART_UPSCALE_ESRGAN LLAMADART_UPSCALE_OUTPUT
 ```
 
 On real Linux x64 hardware use the published
-`stable-diffusion-native-runtime-linux-x64-v0.5.0-6.tar.gz` CPU archive or
-the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-6.tar.gz`
+`stable-diffusion-native-runtime-linux-x64-v0.5.0-7.tar.gz` CPU archive or
+the default `stable-diffusion-native-runtime-linux-x64-vulkan-v0.5.0-7.tar.gz`
 archive with the Vulkan loader installed. Build the CLI from the
 owner release commit and upstream revision in the matching release manifest.
 Use `ldd` to verify the CLI resolves the same published

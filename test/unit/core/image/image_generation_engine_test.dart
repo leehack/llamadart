@@ -136,6 +136,45 @@ void main() {
     debugImageGenerationDriverOverride = null;
   });
 
+  test(
+    'device loss refuses GPU loads before memory queries or downloads',
+    () async {
+      driver
+        ..operatingSystem = 'linux'
+        ..isLinuxX64 = true
+        ..status = _available(_nvidiaDevices, gpuDeviceLost: true);
+      for (final device in [ComputeDevice.gpu, ComputeDevice.auto]) {
+        await expectLater(
+          load(
+            _sdxs(_remote),
+            params: ImageModelParams(device: device),
+            placement: const ImageModelPlacement(maxGpuMemoryGiB: 4),
+          ),
+          throwsA(isA<LlamaGpuDeviceLostException>()),
+        );
+      }
+      expect(driver.gpuMemoryReads, 0);
+      expect(downloads.downloaded, isEmpty);
+      expect(driver.started, isEmpty);
+      await load(
+        _sdxs(),
+        params: const ImageModelParams(device: ComputeDevice.cpu),
+      );
+      expect(driver.started.single.backend, 'cpu');
+    },
+  );
+
+  test('preserves device loss in task completion and result', () async {
+    final engine = await load(_sdxs());
+    final error = LlamaGpuDeviceLostException('Restart the app process.');
+    driver.session.error = error;
+    final task = await engine.generate(
+      const ImageGenerationRequest(prompt: 'a'),
+    );
+    expect((await task.done).error, same(error));
+    await expectLater(task.result, throwsA(same(error)));
+  });
+
   test('generic lifecycle ownership disposes a loaded image engine', () async {
     final engine = await load(_sdxs());
     final before = await checkEngineLifecycle(engine);
@@ -6817,10 +6856,12 @@ StableDiffusionRuntimeStatus _available(
   bool splitsGraphsOnMetal = false,
   bool supportsRequiredLorasV1 = true,
   bool supportsSamplingPreviewsV1 = false,
+  bool gpuDeviceLost = false,
 }) => StableDiffusionRuntimeStatus.available(
   version: 'unknown',
   commit: commit,
   devices: parseStableDiffusionDeviceList(devices),
+  gpuDeviceLost: gpuDeviceLost,
   loadsFp8AsF16OnMetal: loadsFp8AsF16OnMetal,
   supportsIntrinsicTinyDecoderV1: supportsIntrinsicTinyDecoderV1,
   splitsGraphsOnMetal: splitsGraphsOnMetal,

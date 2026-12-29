@@ -167,8 +167,9 @@ final class ImageUpscalerEngine
 
   static Future<ImageUpscalerCapabilities> _probe(
     ImageUpscalerDriver driver,
-    ComputeDevice device,
-  ) async {
+    ComputeDevice device, {
+    bool forLoad = false,
+  }) async {
     final target = _upscalingTargets[driver.target];
     if (target == null ||
         (device != ComputeDevice.auto && !target.devices.contains(device))) {
@@ -199,13 +200,18 @@ final class ImageUpscalerEngine
         'requested, but the runtime reports none.',
       );
     }
+    final backendName =
+        device == ComputeDevice.cpu || (vulkan && device == ComputeDevice.auto)
+        ? 'cpu'
+        : gpu ?? 'cpu';
+    if (forLoad &&
+        status.gpuDeviceLost &&
+        isStableDiffusionGpuDeviceName(backendName)) {
+      throw stableDiffusionGpuDeviceLost();
+    }
     return ImageUpscalerCapabilities._(
       isSupported: true,
-      backendName:
-          device == ComputeDevice.cpu ||
-              (vulkan && device == ComputeDevice.auto)
-          ? 'cpu'
-          : gpu ?? 'cpu',
+      backendName: backendName,
       deviceNames: names,
       runtimeVersion: status.version,
       maxTileSize: target.maxTileSize,
@@ -214,6 +220,8 @@ final class ImageUpscalerEngine
 
   /// Resolves and validates a single weight file, then creates a session.
   /// The runtime reads the weight payload on the first upscale.
+  /// A lost native GPU device throws [LlamaGpuDeviceLostException] for GPU
+  /// loads. [ComputeDevice.cpu] remains available.
   static Future<ImageUpscalerEngine> load(
     ImageUpscalerModel model, {
     ImageUpscalerParams params = const ImageUpscalerParams(),
@@ -252,7 +260,7 @@ final class ImageUpscalerEngine
       _requireSingleWeightFile(sourceUri.pathSegments.last);
     }
     final driver = _platform;
-    final runtime = await _probe(driver, params.device);
+    final runtime = await _probe(driver, params.device, forLoad: true);
     final maxTileSize = runtime.maxTileSize!;
     final tileSize = requestedTileSize ?? maxTileSize;
     if (tileSize > maxTileSize) {
@@ -397,6 +405,7 @@ final class ImageUpscalerEngine
   /// Upscales an image, or throws the task's typed error.
   ///
   /// A native out-of-memory status throws [LlamaImageOutOfMemoryException].
+  /// GPU device loss throws [LlamaGpuDeviceLostException].
   Future<ImageUpscaleResult> upscale(ImageUpscaleRequest request) async =>
       startUpscale(request).result;
 

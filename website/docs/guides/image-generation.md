@@ -268,7 +268,7 @@ Use trusted model files. There is no public conversion API or load-time
 quantization/mmap option. Weights load eagerly; see the
 [memory check](./image-generation-memory-and-limits#memory-check) before substituting larger unquantized files.
 
-On iOS, the pinned `v0.5.0-6` runtime admits full-VAE recipes through Metal
+On iOS, the pinned `v0.5.0-7` runtime admits full-VAE recipes through Metal
 graph splitting. External
 VAE/TAESD components, SDXL-size VAEs, larger resolutions and SDXS through
 `sd_dart_new_sd_ctx` lack device qualification. A Metal command-buffer failure
@@ -445,7 +445,9 @@ When the native runtime reports that it ran out of memory, `generateImage`
 throws `LlamaImageOutOfMemoryException`. Try smaller dimensions. If you set
 `maxGpuMemoryGiB`, reload with a higher limit or omit it. See
 [image generation errors](./image-generation-memory-and-limits#errors)
-for recovery guidance.
+for recovery guidance. If the Vulkan driver resets and the runtime loses its
+GPU, load and generation throw `LlamaGpuDeviceLostException`. Restart the app
+process to resume GPU work, or load the model with `ComputeDevice.cpu`.
 
 ## Examples
 

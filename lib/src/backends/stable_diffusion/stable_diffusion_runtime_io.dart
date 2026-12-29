@@ -28,6 +28,9 @@ abstract interface class StableDiffusionNativeApi {
   /// `sd_list_devices()` output.
   String listDevices();
 
+  /// Whether the native runtime has lost its GPU device.
+  bool gpuDeviceLost();
+
   /// Whether the runtime exports the required calls, after ABI admission.
   /// Throws [LlamaUnsupportedException] if the runtime has a different ABI.
   bool exportsWrapperCalls();
@@ -213,6 +216,7 @@ StableDiffusionRuntimeStatus probeStableDiffusionRuntime({
       version: version,
       commit: commit,
       devices: devices,
+      gpuDeviceLost: api.gpuDeviceLost(),
       loadsFp8AsF16OnMetal: api.loadsFp8AsF16OnMetal(),
       splitsGraphsOnMetal: api.splitsGraphsOnMetal(),
       supportsIntrinsicTinyDecoderV1: api.supportsIntrinsicTinyDecoderV1(),
@@ -441,6 +445,9 @@ final class BundledStableDiffusionApi implements StableDiffusionNativeApi {
 
   @override
   bool exportsWrapperCalls() => resolveCalls() != null;
+
+  @override
+  bool gpuDeviceLost() => resolveCalls()?.gpuDeviceLost?.call() ?? false;
 
   @override
   bool loadsFp8AsF16OnMetal() => resolveCalls()?.loadsFp8AsF16OnMetal ?? false;

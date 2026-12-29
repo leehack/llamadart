@@ -10,6 +10,13 @@ with `ImageModelParams(flashAttention: false)` to reproduce earlier output
 with the same model and settings. With automatic selection on a mixed-vendor
 Vulkan host, the default is off. Set `flashAttention: true` to opt in there.
 
+Stable Diffusion v0.5.0-7 bounds unmasked Vulkan flash-attention submissions
+to reduce Windows watchdog resets. Catch `LlamaGpuDeviceLostException` from
+image engine loads, generation and upscaling after a device loss. Restart
+the app process for GPU work, or load an engine with `ComputeDevice.cpu`.
+Handlers that catch only `LlamaInferenceException` or `LlamaModelException`
+need a separate `LlamaGpuDeviceLostException` handler.
+
 ## `0.37.x` -> `0.38.0`: Apple companions and image APIs
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

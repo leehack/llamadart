@@ -1228,7 +1228,7 @@ native host that exits without shutting Dart down, not a Flutter quit
 ([exit teardown](llama_cpp_exit_teardown.md#image-models)).
 
 The row also checks that each `sd_dart_` function `StableDiffusionCalls`
-looks up, the optional log and device memory functions included, resolves to
+looks up, including the optional log, GPU memory and GPU loss queries, resolves to
 the runtime's own export of that name, which default CI
 cannot (the root package does not bundle the runtime), and that batches of
 two and three images report every sampling step in order and end with the

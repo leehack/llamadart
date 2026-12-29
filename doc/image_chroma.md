@@ -7,8 +7,8 @@ The runtime reports `Chroma`.
 
 ## Runtime and weights
 
-The bundled [stable-diffusion-native v0.5.0-6](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-6)
-archive comes from owner commit `5f9f33a56790e610eb123e8e83a0b5646dd77cfe`
+The qualification used the [stable-diffusion-native v0.5.0-6](https://github.com/leehack/stable-diffusion-native/releases/tag/v0.5.0-6)
+archive from owner commit `5f9f33a56790e610eb123e8e83a0b5646dd77cfe`
 and upstream [stable-diffusion.cpp da52b0f2ccd6](https://github.com/leejet/stable-diffusion.cpp/tree/da52b0f2ccd6310d0466acc3add1402bdde4d3ed).
 The macOS arm64 archive SHA-256 is
 `c55befaa6a9d686b2b8660c0d59bd102ae230eebbb6dc28cfcb2b2dc96da9b0b`.

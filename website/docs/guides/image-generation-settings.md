@@ -198,6 +198,19 @@ Fixed-seed images change with the new NVIDIA Vulkan default. Set
 `ImageModelParams(flashAttention: false)` to reproduce the earlier output
 with the same model and generation settings.
 
+Stable Diffusion native v0.5.0-7 splits unmasked Vulkan flash attention into
+pieces of at most 128 GFLOP and cuts large graphs at 120 GFLOP of accumulated
+work. This limits submissions that could exceed the two-second Windows GPU
+watchdog. Linux has no default two-second watchdog and uses the same split.
+Masked attention, which Chroma uses by default, is unchanged. The native
+owner observed zero driver resets at 1536×1536 with SD 1.5 on an RTX 2080.
+Windows with the published v0.5.0-7 archive, iPhone, and AMD or Intel GPU
+runs are pending for this repin. [Native measurements](https://github.com/leehack/stable-diffusion-native/pull/109)
+
+After Vulkan device loss, GPU work throws `LlamaGpuDeviceLostException`.
+Restart the app process to use the GPU again, or load an engine with
+`ComputeDevice.cpu`.
+
 On an NVIDIA L4 with Linux x64, driver 580.196.07 and stable-diffusion-native
 v0.5.0-6, enabling flash attention reduced sampling time by 30.8–61.2% across
 six recipes. SDXL-Lightning used 11 MiB more peak VRAM with flash attention

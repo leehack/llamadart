@@ -12,6 +12,7 @@ import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_binding
     as sd;
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_calls.dart';
 import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_log.dart';
+import 'package:llamadart/src/backends/stable_diffusion/stable_diffusion_runtime_status.dart';
 import 'package:llamadart/src/core/models/config/log_level.dart';
 
 /// A recorder that keeps the messages it is given, numbered from
@@ -59,6 +60,31 @@ final class _Recorder {
 }
 
 void main() {
+  test('recognizes device loss only from a Vulkan diagnostic', () {
+    expect(
+      stableDiffusionDeviceLostInError('ggml_vulkan: device lost on Vulkan0'),
+      isTrue,
+    );
+    expect(
+      stableDiffusionDeviceLostInError(
+        'vk::Device::waitForFences: ErrorDeviceLost',
+      ),
+      isTrue,
+    );
+    expect(
+      stableDiffusionDeviceLostInError(
+        'could not open /models/ErrorDeviceLost.gguf',
+      ),
+      isFalse,
+    );
+    expect(
+      stableDiffusionDeviceLostInError(
+        'vk::Device::waitForFences\n: ErrorDeviceLost',
+      ),
+      isFalse,
+    );
+  });
+
   test('each log level records from its own sd_log_level_t, and none '
       'records nothing', () {
     expect(

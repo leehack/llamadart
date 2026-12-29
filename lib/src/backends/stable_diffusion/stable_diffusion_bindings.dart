@@ -419,6 +419,9 @@ sd_status_t sd_dart_generate_image_v2(
 @ffi.Native<ffi.Int32 Function()>()
 external int sd_dart_gpu_device_count();
 
+@ffi.Native<ffi.Bool Function()>()
+external bool sd_dart_gpu_device_lost();
+
 @ffi.Native<
   ffi.Int32 Function(ffi.Int32, ffi.Pointer<sd_dart_gpu_device_memory_t>)
 >()
@@ -485,6 +488,15 @@ external int sd_dart_preview_read(
   int pixels_capacity,
 );
 
+@ffi.Native<ffi.UnsignedInt Function(ffi.Int32)>(
+  symbol: 'sd_dart_program_status_v1',
+)
+external int _sd_dart_program_status_v1(int program);
+
+sd_status_t sd_dart_program_status_v1(int program) {
+  return sd_status_t.fromValue(_sd_dart_program_status_v1(program));
+}
+
 @ffi.Native<ffi.Void Function()>()
 external void sd_dart_progress_enable();
 
@@ -502,6 +514,41 @@ external int sd_dart_progress_read(
   int capacity,
   ffi.Pointer<ffi.Uint64> latest,
 );
+
+@ffi.Native<
+  ffi.UnsignedInt Function(
+    ffi.Pointer<sd_ctx_t>,
+    ffi.Int32,
+    ffi.Pointer<sd_dart_program_input_t>,
+    ffi.Size,
+    ffi.Pointer<ffi.Pointer<sd_result_t>>,
+  )
+>(symbol: 'sd_dart_run_image_program_v1')
+external int _sd_dart_run_image_program_v1(
+  ffi.Pointer<sd_ctx_t> ctx,
+  int program,
+  ffi.Pointer<sd_dart_program_input_t> inputs,
+  int input_count,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+);
+
+sd_status_t sd_dart_run_image_program_v1(
+  ffi.Pointer<sd_ctx_t> ctx,
+  int program,
+  ffi.Pointer<sd_dart_program_input_t> inputs,
+  int input_count,
+  ffi.Pointer<ffi.Pointer<sd_result_t>> result_out,
+) {
+  return sd_status_t.fromValue(
+    _sd_dart_run_image_program_v1(
+      ctx,
+      program,
+      inputs,
+      input_count,
+      result_out,
+    ),
+  );
+}
 
 @ffi.Native<
   ffi.UnsignedInt Function(
@@ -1578,6 +1625,8 @@ const int SD_DART_LOG_TEXT_SIZE = 4096;
 
 const int SD_DART_PREVIEW_MAX_BYTES = 262144;
 
+const int SD_DART_STATUS_DEVICE_LOST = 15;
+
 const int SD_TENSOR_F32 = 4;
 
 const int SD_TENSOR_F64 = 5;
@@ -1826,6 +1875,78 @@ final class sd_dart_preview_t extends ffi.Struct {
     ..ref.height = height
     ..ref.channels = channels
     ..ref.byte_size = byte_size;
+}
+
+enum sd_dart_program_input_kind_t {
+  SD_DART_PROGRAM_INPUT_STRING(0),
+  SD_DART_PROGRAM_INPUT_INT(1),
+  SD_DART_PROGRAM_INPUT_FLOAT(2),
+  SD_DART_PROGRAM_INPUT_TENSOR(3);
+
+  final int value;
+  const sd_dart_program_input_kind_t(this.value);
+
+  static sd_dart_program_input_kind_t fromValue(int value) => switch (value) {
+    0 => SD_DART_PROGRAM_INPUT_STRING,
+    1 => SD_DART_PROGRAM_INPUT_INT,
+    2 => SD_DART_PROGRAM_INPUT_FLOAT,
+    3 => SD_DART_PROGRAM_INPUT_TENSOR,
+    _ => throw ArgumentError(
+      'Unknown value for sd_dart_program_input_kind_t: $value',
+    ),
+  };
+}
+
+final class sd_dart_program_input_t extends ffi.Struct {
+  external ffi.Pointer<ffi.Char> name;
+
+  @ffi.Int32()
+  external int kind;
+
+  external ffi.Pointer<ffi.Char> string;
+
+  @ffi.Int64()
+  external int integer;
+
+  @ffi.Double()
+  external double number;
+
+  external ffi.Pointer<ffi.Pointer<sd_tensor_t>> tensors;
+
+  @ffi.Size()
+  external int tensor_count;
+
+  static ffi.Pointer<sd_dart_program_input_t> $allocate(
+    ffi.Allocator $allocator, {
+    required ffi.Pointer<ffi.Char> name,
+    required int kind,
+    required ffi.Pointer<ffi.Char> string,
+    required int integer,
+    required double number,
+    required ffi.Pointer<ffi.Pointer<sd_tensor_t>> tensors,
+    required int tensor_count,
+  }) => $allocator<sd_dart_program_input_t>()
+    ..ref.name = name
+    ..ref.kind = kind
+    ..ref.string = string
+    ..ref.integer = integer
+    ..ref.number = number
+    ..ref.tensors = tensors
+    ..ref.tensor_count = tensor_count;
+}
+
+enum sd_dart_program_t {
+  SD_DART_PROGRAM_PLAIN_TXT2IMG(0),
+  SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG(1);
+
+  final int value;
+  const sd_dart_program_t(this.value);
+
+  static sd_dart_program_t fromValue(int value) => switch (value) {
+    0 => SD_DART_PROGRAM_PLAIN_TXT2IMG,
+    1 => SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG,
+    _ => throw ArgumentError('Unknown value for sd_dart_program_t: $value'),
+  };
 }
 
 final class sd_dart_progress_t extends ffi.Struct {

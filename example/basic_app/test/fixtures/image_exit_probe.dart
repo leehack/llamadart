@@ -62,6 +62,7 @@ Future<void> main(List<String> args) async {
         ...StableDiffusionCalls.wrapperSymbols,
         ...StableDiffusionCalls.logSymbols,
         ...StableDiffusionCalls.deviceMemorySymbols,
+        'sd_dart_gpu_device_lost',
         ...StableDiffusionCalls.graphSplitSymbols,
       ]) {
         if (StableDiffusionCalls.symbolAddress(name) !=
@@ -70,8 +71,15 @@ Future<void> main(List<String> args) async {
         }
       }
       final calls = StableDiffusionCalls.tryResolve()!;
-      if (calls.log == null || calls.gpu == null) {
-        throw StateError('The pinned runtime lacks the log or the GPU queries');
+      if (calls.log == null ||
+          calls.gpu == null ||
+          calls.gpuDeviceLost == null) {
+        throw StateError(
+          'The pinned runtime lacks optional log or GPU exports',
+        );
+      }
+      if (calls.gpuDeviceLost!()) {
+        throw StateError('A fresh process reports a GPU device loss');
       }
       _reached(scenario);
     case 'quiet':

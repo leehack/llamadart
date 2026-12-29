@@ -23,13 +23,20 @@ import 'stable_diffusion_upscaler_params.dart';
 
 /// The isolate owning a guarded native upscaler and its cross-isolate controls.
 final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
-  StableDiffusionUpscalerWorker._(this._replies, this._loaded, this._api)
-    : _info = _loaded.info,
+  StableDiffusionUpscalerWorker._(
+    this._replies,
+    this._loaded,
+    this._api,
+    this._calls,
+    this._backend,
+  ) : _info = _loaded.info,
       _handle = Pointer.fromAddress(_loaded.address);
 
   final _Replies _replies;
   final _Loaded _loaded;
   final StableDiffusionUpscalerCalls _api;
+  final StableDiffusionCalls _calls;
+  final String _backend;
   Pointer<sd.sd_upscaler_t> _handle;
   ImageUpscalerInfo _info;
   bool _running = false;
@@ -49,8 +56,12 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
     RawReceivePort Function(void Function(Object?), String) createReplyPort =
         RawReceivePort.new,
   }) async {
-    final api = resolveCalls()?.upscaler;
-    if (api == null) throw stableDiffusionUpscalerUnsupported();
+    final calls = resolveCalls();
+    final api = calls?.upscaler;
+    if (calls == null || api == null) {
+      throw stableDiffusionUpscalerUnsupported();
+    }
+    calls.checkGpuDeviceLoss(backend);
     final replies = _Replies(createReplyPort);
     Isolate? isolate;
     try {
@@ -72,7 +83,13 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
                 );
               })
               as _Loaded;
-      return StableDiffusionUpscalerWorker._(replies, loaded, api);
+      return StableDiffusionUpscalerWorker._(
+        replies,
+        loaded,
+        api,
+        calls,
+        backend,
+      );
     } catch (_) {
       if (isolate != null) {
         replies.port.keepIsolateAlive = true;
@@ -92,6 +109,7 @@ final class StableDiffusionUpscalerWorker implements ImageUpscalerSession {
     if (_handle == nullptr || _replies.exited.isCompleted || _running) {
       throw LlamaStateException('The upscaler worker is stopped or busy.');
     }
+    _calls.checkGpuDeviceLoss(_backend);
     _running = true;
     _cancel = false;
     final arena = Arena();
@@ -357,7 +375,7 @@ final class _NativeWorker {
           try {
             final _Output? output;
             try {
-              output = _upscale(handle, command, loadedFamily);
+              output = _upscale(handle, command, loadedFamily, backend);
             } finally {
               _forwardLogs();
             }
@@ -404,6 +422,7 @@ final class _NativeWorker {
       final handle = out.value;
       if (status != sd.sd_status_t.SD_STATUS_OK.value || handle == nullptr) {
         final reason = _lastError();
+        calls.checkGpuDeviceLoss(backend, status: status, errors: reason);
         throw LlamaModelException(
           'stable_diffusion could not load the upscaler (status $status).',
           stableDiffusionFailureReason(reason, redact),
@@ -444,7 +463,9 @@ final class _NativeWorker {
     Pointer<sd.sd_upscaler_t> handle,
     ImageUpscaleRequest request,
     String loadedFamily,
+    String backend,
   ) {
+    calls.checkGpuDeviceLoss(backend);
     if (backendFailed) throw _backendFailure();
     return using((arena) {
       final options = api.upscaleOptions();
@@ -459,6 +480,10 @@ final class _NativeWorker {
         applyStableDiffusionUpscaleRequest(calls, options, arena, request);
         final status = api.upscale(handle, options, out);
         final errors = _lastError();
+        if (status != sd.sd_status_t.SD_STATUS_OK.value &&
+            status != sd.sd_status_t.SD_STATUS_CANCELLED.value) {
+          calls.checkGpuDeviceLoss(backend, status: status, errors: errors);
+        }
         if (stableDiffusionBackendInErrorState(errors)) {
           backendFailed = true;
           throw _backendFailure();

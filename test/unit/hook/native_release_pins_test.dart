@@ -430,15 +430,15 @@ void main() {
     },
   );
 
-  test('stable_diffusion pins the published v0.5.0-6 release artifacts', () {
+  test('stable_diffusion pins the published v0.5.0-7 release artifacts', () {
     // Exact published owner manifest, independently checked against GitHub
     // asset digests before adoption. This also binds the Apple binary target.
     final manifestBytes = File(
-      'test/fixtures/native/stable_diffusion_v0_5_0_6_manifest.json',
+      'test/fixtures/native/stable_diffusion_v0_5_0_7_manifest.json',
     ).readAsBytesSync();
     expect(
       sha256.convert(manifestBytes).toString(),
-      '0a2f442523e76d6668899643027ae8712ba4b4010e0f221de0e382d29a8182d0',
+      'd7f6d027c2cb27bb3578804a406295cae3102655093918ffc5b42f9f4815aaf3',
     );
     final manifest =
         jsonDecode(utf8.decode(manifestBytes)) as Map<String, dynamic>;
@@ -449,6 +449,15 @@ void main() {
       containsAll([
         'diffusers_fp16_variant.patch',
         'lora_variant_cache_bound.patch',
+        'upscaler_detection_bounds.patch',
+        'ctx_run_program_v1.patch',
+        'eval_callback_before_alloc.patch',
+        'flash_attention_split.patch',
+        'ggml_ext_cleanup_device_lost.patch',
+        'loader_worker_catch.patch',
+        'residency_cleanup_device_lost.patch',
+        'vulkan_cleanup_device_lost.patch',
+        'weight_cleanup_device_lost.patch',
         'one_step_schedulers.patch',
       ]),
     );
@@ -488,7 +497,7 @@ void main() {
     final apple = artifacts.singleWhere(
       (artifact) =>
           artifact['file'] ==
-          'stable-diffusion-native-apple-xcframework-v0.5.0-6.zip',
+          'stable-diffusion-native-apple-xcframework-v0.5.0-7.zip',
     );
     final swift = File(
       'packages/llamadart_stable_diffusion_flutter/darwin/'

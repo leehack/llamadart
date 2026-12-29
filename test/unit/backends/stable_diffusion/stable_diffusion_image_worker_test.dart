@@ -149,7 +149,104 @@ const _generateCalls = [
 // Real generation needs the opt-in runtime, which the root package does not
 // bundle; example/basic_app/test/image_generation_e2e_test.dart covers it.
 // The tests below run the worker's two isolates on a recording stand-in.
+final _deviceLost = isA<LlamaGpuDeviceLostException>().having(
+  (error) => error.message,
+  'message',
+  allOf(contains('Restart the app process'), contains('ComputeDevice.cpu')),
+);
+
 void main() {
+  group('Vulkan device loss', () {
+    late FakeStableDiffusionRuntime runtime;
+
+    Future<StableDiffusionImageWorker> start([
+      String backend = 'Vulkan0',
+    ]) async {
+      final worker = await StableDiffusionImageWorker.start(
+        ImageGenerationSessionConfig(
+          files: _config.files,
+          backend: backend,
+          threads: _config.threads,
+        ),
+        resolveCalls: runtime.resolver,
+      );
+      addTearDown(worker.dispose);
+      return worker;
+    }
+
+    Future<List<GeneratedImage>?> generate(StableDiffusionImageWorker worker) =>
+        worker.generate(_request(), (_, _) {});
+
+    setUp(() {
+      runtime = FakeStableDiffusionRuntime();
+      addTearDown(runtime.close);
+    });
+
+    test('maps raw load refusal to the restart error', () async {
+      runtime.loadStatusCode = 15;
+      await expectLater(start(), throwsA(_deviceLost));
+    });
+
+    test(
+      'maps raw generation refusal and still disposes the context',
+      () async {
+        final worker = await start();
+        runtime.requestStatusCode = 15;
+        await expectLater(generate(worker), throwsA(_deviceLost));
+        await worker.dispose();
+        await runtime.flush();
+        expect(runtime.calls('worker'), contains('sd_dart_exit_free'));
+      },
+    );
+
+    test(
+      'maps the first failure and refuses requests on a sibling GPU',
+      () async {
+        final first = await start();
+        final sibling = await start();
+        runtime
+          ..requestStatus = sd.sd_status_t.SD_STATUS_GENERATION_FAILED
+          ..loseDeviceOnRequest = true;
+        await expectLater(generate(first), throwsA(_deviceLost));
+        await expectLater(generate(sibling), throwsA(_deviceLost));
+        await expectLater(start(), throwsA(_deviceLost));
+        await runtime.flush();
+        expect(
+          runtime
+              .calls('worker')
+              .where((name) => name.startsWith('sd_dart_generate_image_v2')),
+          hasLength(1),
+        );
+      },
+    );
+
+    test('CPU work and errors remain independent of the GPU flag', () async {
+      runtime
+        ..deviceLost = true
+        ..rejectLoad = true;
+      await expectLater(start('cpu'), throwsA(isA<LlamaModelException>()));
+      runtime.rejectLoad = false;
+      final worker = await start('cpu');
+      expect(await generate(worker), hasLength(1));
+      runtime.requestStatus = sd.sd_status_t.SD_STATUS_GENERATION_FAILED;
+      expect(await generate(worker), isNull);
+    });
+
+    test('uses the loss diagnostic on an older runtime', () async {
+      runtime.hideGpuDeviceLost = true;
+      final worker = await start();
+      expect(await generate(worker), hasLength(1));
+      runtime.generationErrors = 'vk::Device::waitForFences: ErrorDeviceLost';
+      await expectLater(generate(worker), throwsA(_deviceLost));
+    });
+
+    test('returns a completed image even when the GPU flag changes', () async {
+      final worker = await start();
+      runtime.loseDeviceOnRequest = true;
+      expect(await generate(worker), hasLength(1));
+    });
+  });
+
   test(
     'FLUX.2 klein requires 16-pixel dimensions and keeps sampling capabilities',
     () async {
@@ -3131,8 +3228,8 @@ void main() {
       expect(runtime.calls('worker'), [
         'sd_ctx_opt_create',
         'sd_dart_ctx_create_v2',
-        'sd_opt_free',
         'sd_dart_last_error',
+        'sd_opt_free',
       ]);
     });
 
@@ -3701,8 +3798,8 @@ void main() {
         expect(runtime.calls('worker'), [
           'sd_ctx_opt_create',
           'sd_dart_ctx_create_v2',
-          'sd_opt_free',
           'sd_dart_last_error',
+          'sd_opt_free',
           ..._logReads(1),
         ]);
         expect(logged, [

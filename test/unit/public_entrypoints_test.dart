@@ -213,6 +213,7 @@ const _appNames = <String>{
   'LlamaFinishReason',
   'LlamaGeneratedTokenLogprobs',
   'LlamaGenerationUsage',
+  'LlamaGpuDeviceLostException',
   'LlamaImageContent',
   'LlamaImageGenerationException',
   'LlamaImageLoraException',

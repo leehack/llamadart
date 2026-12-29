@@ -8,7 +8,7 @@ weights. ESRGAN and PixelShuffle MoSR are in Preview on macOS arm64 CPU and
 Metal and on Windows and Linux x64 CPU and Vulkan. ESRGAN requires all five
 upscaler exports from stable-diffusion-native v0.5.0-2 or later. PixelShuffle
 MoSR requires v0.5.0-5 or later, including when you override the bundled library.
-The Linux and Windows MoSR qualification uses the bundled v0.5.0-6 runtime.
+The Linux and Windows MoSR qualification used v0.5.0-6.
 The runtime probe cannot detect an older override that reports the same
 source commit and upscaler exports.
 
@@ -92,9 +92,10 @@ ESRGAN model on an M4 Max. Use a smaller tile to shorten the wait.
 Each engine runs one task at a time. Await `dispose()` to cancel
 the active task and release the worker before a native host calls C `exit()`;
 see [Exiting with a model loaded](./model-lifecycle#exiting-with-a-model-loaded)
-for Linux Vulkan. A GPU failure can also invalidate overlapping image work on
-the same runtime. Dispose and reload any session that reports such a
-failure.
+for Linux Vulkan. A Vulkan device loss makes GPU loads and upscales fail with
+`LlamaGpuDeviceLostException`. Restart the app process for GPU work, or load
+an upscaler with `ComputeDevice.cpu`. For Metal command-buffer failures,
+dispose and reload the affected engine.
 
 Browser and mobile runtimes, Linux arm64, macOS x64, NPUs and direct
 convolution throw `LlamaUnsupportedException`. MoSR gps and dys weights

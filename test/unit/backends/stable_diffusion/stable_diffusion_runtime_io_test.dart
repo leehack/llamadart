@@ -22,6 +22,26 @@ const _dotProductCpuInfo =
 const _haswellCpuInfo = 'flags\t\t: fpu sse4_2 avx f16c fma avx2 bmi2\n';
 
 void main() {
+  test('retains runtime availability after the GPU device is lost', () {
+    final api = _FakeApi()..deviceLost = true;
+    final status = probeStableDiffusionRuntime(abi: Abi.macosArm64, api: api);
+    expect(status.isAvailable, isTrue);
+    expect(status.gpuDeviceLost, isTrue);
+    expect(status.devices.single.name, 'CPU');
+  });
+
+  test('bundled API reads the current device-loss flag when exported', () {
+    final runtime = FakeStableDiffusionRuntime();
+    addTearDown(runtime.close);
+    final api = BundledStableDiffusionApi(resolveCalls: runtime.resolver);
+
+    expect(api.gpuDeviceLost(), isFalse);
+    runtime.deviceLost = true;
+    expect(api.gpuDeviceLost(), isTrue);
+    runtime.hideGpuDeviceLost = true;
+    expect(api.gpuDeviceLost(), isFalse);
+  });
+
   test('forwards Diffusers admission from the native API', () {
     for (final admitted in [false, true]) {
       final runtime = probeStableDiffusionRuntime(
@@ -919,6 +939,11 @@ StableDiffusionCalls _callsWith(StableDiffusionGraphSplitCalls? graphSplit) =>
     );
 
 final class _FakeApi implements StableDiffusionNativeApi {
+  @override
+  bool gpuDeviceLost() => deviceLost;
+
+  bool deviceLost = false;
+
   @override
   bool supportsUpscalerV1() => false;
 
