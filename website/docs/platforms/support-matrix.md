@@ -166,8 +166,9 @@ Mini 3B 2507 Q4_K_M and Granite Speech 4.1 2B Q4_K_M transcribed the reference
 WAV from both a file and bytes on macOS arm64 Metal. See the
 [speech-to-text guide](../guides/speech-to-text#transcribe-a-file-with-voxtral-or-granite-speech)
 for matching projectors and model files. The [Nemotron Omni custom adapter](../guides/speech-to-text#nemotron-3-nano-omni-with-parakeet)
-transcribed one 11-second English WAV from file and bytes on macOS arm64 CPU
-and Metal. Opt-in windowed live PCM for Qwen3-ASR
+passed its Metal pack on macOS arm64 with one 11-second English WAV from
+file and bytes. CPU transcribed the same clip exactly, with inconsistent
+pack cancellation checks. Opt-in windowed live PCM for Qwen3-ASR
 (`Qwen3WindowedAsrAdapter`) is native-only, requires a verified `qwen3a`
 projector via `SpeechToTextEngine.load`, and re-decodes 2/4/6 s uncommitted
 prefixes in a bounded 8 s ring. The first window commits after 8 s of audio

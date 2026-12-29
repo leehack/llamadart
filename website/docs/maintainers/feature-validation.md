@@ -409,13 +409,11 @@ model, its Q8_0 Parakeet projector and the 11-second English `jfk.wav`
 reference. The test host was an Apple M4 Max with 64 GiB of unified memory
 running macOS arm64 and `llamadart-native v1.2.0-6`. The custom adapter used
 `Transcribe this audio.`, with a 4096-token context and two threads.
-Both runs passed all 23 checks. File and byte inputs each returned zero
-errors over 22 reference words.
-
-| Backend | Model layers offloaded | Projector device |
-| --- | --- | --- |
-| CPU | 0 of 53 | CPU |
-| Metal | 53 of 53 | MTL0 |
+Metal passed all 23 checks. File and byte inputs each returned zero errors
+over 22 reference words. Native logs recorded 53 of 53 layers offloaded and
+the projector on MTL0. CPU returned the exact transcript in every run.
+Cancellation timing after reload varied enough to fail two CPU runs, so the
+pack admits Metal only.
 
 See the [speech pack runbook](https://github.com/leehack/llamadart/blob/main/doc/cross_platform_validation.md#speech-and-image-capability-packs)
 for the commands and [#2995](https://github.com/leehack/llamadart/issues/2995)

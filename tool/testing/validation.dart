@@ -27,6 +27,7 @@ Future<void> main(List<String> arguments) async {
         '  aggregate --runs <directory-of-runs> --out <new-directory> [--platform <id>] [--backend <id>] [--use-case <id>]\n'
         '  voice --out <new-directory> [--chat-profile <primary-cpu-profile>] [--chat-model <file>]\n'
         '  speech --pack stt|voxtral-stt|granite-speech-stt|nemotron-omni-stt|tts|litert-asr --backend cpu|metal|vulkan|cuda|opencl --out <new-directory> [--model <file>] [--projector <file>]\n'
+        '    nemotron-omni-stt requires --backend metal.\n'
         '  build --target desktop|android|web|ios|ios-inputs --out <new-directory> [--profile <id>] [--internal-diagnostic-run-id <new-id>]\n'
         '    Desktop build preview: --dry-run\n'
         '    Android LiteRT or GGUF (cpu, vulkan) chat staging: --model <private-local-file>\n'

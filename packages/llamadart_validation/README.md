@@ -249,13 +249,13 @@ and byte inputs.
 ```sh
 TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack voxtral-stt --backend cpu --out /tmp/voxtral-stt-report
 TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack granite-speech-stt --backend cpu --out /tmp/granite-speech-stt-report
-TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack nemotron-omni-stt --backend cpu --model <model.gguf> --projector <mmproj.gguf> --out /tmp/nemotron-omni-stt-report
+TMPDIR="$(mktemp -d)" dart run bin/speech.dart --pack nemotron-omni-stt --backend metal --model <model.gguf> --projector <mmproj.gguf> --out /tmp/nemotron-omni-stt-report
 ```
 
 Each output directory must be new. Use `--model` and `--projector` to reuse
 local GGUF files. The pack verifies their bytes against the lock.
-The Nemotron Omni pair needs 24.2 GB of storage and additional memory for
-inference. It is covered by the
+The Nemotron Omni pack requires Metal. The pair needs 24.2 GB of storage
+and additional memory for inference. It is covered by the
 [NVIDIA Open Model Agreement](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-agreement/).
 
 Image capability catalog 1 runs the locked SDXS `image-sdxs-cpu` and

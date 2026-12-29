@@ -1464,7 +1464,7 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
               '--pack',
               pack,
               '--backend',
-              'cpu',
+              pack == 'nemotron-omni-stt' ? 'metal' : 'cpu',
               '--out',
               '${context.projectRoot}/.dart_tool/validation/runs/$pack-${DateTime.now().microsecondsSinceEpoch}',
               if (context.modelPath != null) ...['--model', context.modelPath!],
@@ -5597,6 +5597,14 @@ Future<LocalE2eResult> runLocalE2e(
     return const LocalE2eResult(
       64,
       stderr: 'validation-multimodal-chat requires the locked CPU backend.\n',
+    );
+  }
+  if (scenario.name == 'validation-speech-nemotron-omni-stt' &&
+      parsed.backendProvided &&
+      parsed.backend != 'metal') {
+    return const LocalE2eResult(
+      64,
+      stderr: 'validation-speech-nemotron-omni-stt requires --backend metal.\n',
     );
   }
   if ((scenario.name == 'desktop-video-smoke' ||

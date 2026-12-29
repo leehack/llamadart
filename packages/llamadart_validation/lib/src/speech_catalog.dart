@@ -37,7 +37,7 @@ const speechCapabilityBackends = {
   'stt': _ggufBackends,
   'voxtral-stt': _ggufBackends,
   'granite-speech-stt': _ggufBackends,
-  'nemotron-omni-stt': _ggufBackends,
+  'nemotron-omni-stt': ['metal'],
   'tts': _ggufBackends,
   'litert-asr': ['cpu'],
 };

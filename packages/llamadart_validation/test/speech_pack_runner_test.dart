@@ -44,6 +44,32 @@ void main() {
 
   tearDown(() => scratch.delete(recursive: true));
 
+  test(
+    'speech CLI refuses Nemotron Omni on CPU before creating output',
+    () async {
+      final unusedOutput = Directory('${scratch.path}/refused');
+      final result = await Process.run(Platform.resolvedExecutable, [
+        'bin/speech.dart',
+        '--pack',
+        'nemotron-omni-stt',
+        '--backend',
+        'cpu',
+        '--model',
+        paths['model']!,
+        '--projector',
+        paths['projector']!,
+        '--out',
+        unusedOutput.path,
+      ]);
+      expect(result.exitCode, 1);
+      expect(
+        result.stderr,
+        contains('nemotron-omni-stt requires --backend metal'),
+      );
+      expect(unusedOutput.existsSync(), isFalse);
+    },
+  );
+
   test('shared runner refuses Android Vulkan before artifact preparation', () {
     expect(
       () => requireSpeechPackBackend('tts', GpuBackend.vulkan, 'android'),

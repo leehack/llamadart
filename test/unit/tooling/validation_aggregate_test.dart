@@ -99,6 +99,10 @@ void main() {
     ).firstMatch(result.stdout as String);
     expect(usage, isNotNull, reason: 'Missing speech usage in validation help');
     expect(usage!.group(1)!.split('|'), contains('nemotron-omni-stt'));
+    expect(
+      result.stdout,
+      contains('nemotron-omni-stt requires --backend metal'),
+    );
 
     final packs = [
       ...ggufSpeechTranscriptionAdapters.keys,

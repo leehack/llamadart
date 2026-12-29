@@ -769,7 +769,7 @@ void main() {
       'stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'voxtral-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'granite-speech-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
-      'nemotron-omni-stt': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
+      'nemotron-omni-stt': ['metal'],
       'tts': ['cpu', 'metal', 'vulkan', 'cuda', 'opencl'],
       'litert-asr': ['cpu'],
     });

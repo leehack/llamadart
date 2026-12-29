@@ -5896,6 +5896,35 @@ dev_dependencies:
       });
     }
 
+    test('Nemotron Omni uses Metal and forwards both local paths', () async {
+      const args = [
+        '--scenario',
+        'validation-speech-nemotron-omni-stt',
+        '--model-path',
+        'models/nemotron.gguf',
+        '--mmproj-path',
+        'models/mmproj.gguf',
+        '--dry-run',
+      ];
+      final result = await runLocalE2e(
+        args,
+        projectRoot: '/repo',
+        displayShell: LocalE2eDisplayShell.posix,
+      );
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(
+        result.stdout,
+        contains('--pack nemotron-omni-stt --backend metal'),
+      );
+      expect(
+        result.stdout,
+        contains('--model models/nemotron.gguf --projector models/mmproj.gguf'),
+      );
+      final cpu = await runLocalE2e([...args, '--backend', 'cpu']);
+      expect(cpu.exitCode, 64);
+      expect(cpu.stderr, contains('requires --backend metal'));
+    });
+
     test('dry-runs LiteRT-LM chat feature smoke with model path', () async {
       final result = await runLocalE2e(
         const [

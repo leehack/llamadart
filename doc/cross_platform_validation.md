@@ -4049,15 +4049,15 @@ extra, malformed or different value fails the case.
 dart run tool/testing/validation.dart speech --pack stt --backend cpu --out <new-directory>
 dart run tool/testing/validation.dart speech --pack voxtral-stt --backend cpu --out <new-directory>
 dart run tool/testing/validation.dart speech --pack granite-speech-stt --backend cpu --out <new-directory>
-dart run tool/testing/validation.dart speech --pack nemotron-omni-stt --backend cpu --model <model.gguf> --projector <mmproj.gguf> --out <new-directory>
+dart run tool/testing/validation.dart speech --pack nemotron-omni-stt --backend metal --model <model.gguf> --projector <mmproj.gguf> --out <new-directory>
 dart run tool/testing/validation.dart speech --pack tts --backend cpu --out <new-directory>
 dart run tool/testing/validation.dart speech --pack litert-asr --backend cpu --model <moonshine_tiny_5s_i8.tflite> --tokenizer <moonshine_tokenizer.json> --out <new-directory>
 (cd packages/llamadart_validation && dart run bin/image.dart --profile image-sdxs-cpu --out <new-directory>)
 (cd packages/llamadart_validation && dart run bin/image.dart --profile image-sdxs-metal --out <new-directory>)
 ```
 
-For Nemotron Omni, allow space for the 24.2 GB locked model and projector.
-Run CPU and Metal separately with a new output directory for each.
+The Nemotron Omni pack requires Metal and uses a 24.2 GB locked model and
+projector pair.
 
 `bin/image.dart` verifies the locked checkpoint (`--model`, or a cached or
 downloaded copy) and writes `image-results.json` and the three PNGs. Both CLIs
