@@ -50,11 +50,13 @@ Future<String> fileSha256(File file) async {
 /// SHA-256 is [expectedSha256].
 ///
 /// [digestSource] names where [expectedSha256] came from, such as the pin
-/// file or a release's `SHA256SUMS`.
+/// file or a release's `SHA256SUMS`. [archiveName] identifies an archive whose
+/// staging filename differs from its release name.
 Future<void> requireNativeArchiveSha256({
   required File archive,
   required String expectedSha256,
   required String digestSource,
+  String? archiveName,
 }) async {
   final actualSha256 = await fileSha256(archive);
   if (actualSha256 == expectedSha256) {
@@ -62,7 +64,7 @@ Future<void> requireNativeArchiveSha256({
   }
   await archive.delete();
   throw NativeArchiveDigestException.mismatch(
-    archiveName: path.basename(archive.path),
+    archiveName: archiveName ?? path.basename(archive.path),
     expectedSha256: expectedSha256,
     actualSha256: actualSha256,
     digestSource: digestSource,

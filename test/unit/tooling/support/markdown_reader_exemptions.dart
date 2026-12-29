@@ -375,6 +375,11 @@ const Map<String, Exemption> suiteExemptions = {
     },
     gate: null,
   ),
+  'test/unit/hook/build_hook_concurrent_cache_test.dart': (
+    reason: _pinTables,
+    evidence: {..._pinTableFiles},
+    gate: null,
+  ),
   'test/unit/hook/openvino_sidecar_manifest_test.dart': (
     reason:
         'Reads only synthetic OpenVINO notices under a temporary directory.',
