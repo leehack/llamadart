@@ -72,6 +72,37 @@ splitMode: ModelSplitMode.none, mainGpu: -1)` keeps WebGPU selection: the bridge
 ignores negative `mainGpu` values. An absent adapter or inactive GPU runtime
 still throws `LlamaUnsupportedException`; request `ComputeDevice.cpu` for CPU.
 
+### CUDA runtime on Windows x64
+
+Open **Model parameters** and look under **Preferred backend**. The CUDA
+runtime card checks your system and shows why the download is unavailable when
+the check fails. Select **Download CUDA runtime** to see the download size and
+the NVIDIA licence notice. Confirm the download to start it. You can cancel
+during download or extraction and resume with a later download.
+
+Once installed, select **CUDA** as the preferred backend and load or reload a
+GGUF model. The current model keeps running until you reload it. A build that
+bundles CUDA uses its bundled module. If a saved CUDA preference cannot be
+used, the chat explains why it uses Auto for that load and keeps your saved
+preference. The card shows the size of current and older downloaded runtimes
+and lets you remove them. The confirmation explains that the cache is shared
+with other llamadart apps for your Windows account. If the files are in use,
+close the apps using them, restart the chat app and try removing them again.
+
+To test the Windows runtime locally with a small GGUF, pass absolute paths for
+`CHAT_CUDA_TEST_CACHE` (a dedicated directory that does not exist yet) and
+`CHAT_CUDA_TEST_MODEL` using `--dart-define` when running
+`flutter test --run-skipped -t local-only integration_test/cuda_runtime_e2e_test.dart -d windows`.
+This downloads the runtime after printing the licence notice, generates on
+CUDA and checks that removal reports the runtime is in use. Run the same test
+again with `--dart-define=CHAT_CUDA_TEST_REMOVE=true` and the same paths to
+remove the installation from a fresh process and load a conversation whose
+saved CUDA preference now falls back to Auto.
+To exercise a build that bundles CUDA, select `cuda` in the Windows x64 hook
+backend settings and pass `--dart-define=CHAT_CUDA_TEST_BUNDLED=true` with a
+fresh test cache path. The test checks that generation uses bundled CUDA and
+the download cache stays absent.
+
 ## Setup
 
 ### 1. Run the App

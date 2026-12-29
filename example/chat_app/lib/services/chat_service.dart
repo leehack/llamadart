@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:llamadart/llamadart.dart';
+
 import '../models/chat_settings.dart';
+import 'cuda_runtime_controller.dart';
 
 /// Service for managing the LLM engine lifecycle.
 ///
@@ -11,13 +13,16 @@ import '../models/chat_settings.dart';
 /// For chat functionality, use [ChatSession] which is created by the provider.
 class ChatService {
   final LlamaEngine _engine;
+  final CudaRuntimeController? cudaRuntime;
   bool _disposed = false;
+  String? _cudaFallbackNotice;
 
-  ChatService({LlamaEngine? engine})
+  ChatService({LlamaEngine? engine, this.cudaRuntime})
     : _engine = engine ?? LlamaEngine(LlamaBackend.withTextHistory());
 
   /// The underlying LlamaEngine instance.
   LlamaEngine get engine => _engine;
+  String? get cudaFallbackNotice => _cudaFallbackNotice;
 
   /// The source of a model or projector file at [location]: an `http(s)` URL
   /// the runtime or the model cache fetches, or else a path, which a native
@@ -76,9 +81,41 @@ class ChatService {
       );
     }
 
-    final modelParams = _buildModelParams(settings, liteRtLmCacheDir);
-
     try {
+      _cudaFallbackNotice = null;
+      final cuda = cudaRuntime;
+      String? cudaDirectory;
+      var loadSettings = settings;
+      if (cuda != null &&
+          settings.preferredBackend == GpuBackend.cuda &&
+          settings.gpuLayers != 0 &&
+          !_isLiteRtLmModel(settings.modelPath)) {
+        if (cuda.bundled == true) {
+          if (await _hasUsableBundledCuda() == false) {
+            _cudaFallbackNotice =
+                'The bundled CUDA runtime did not report a usable GPU.';
+          }
+        } else {
+          // Another app can remove the shared cache between model loads.
+          await cuda.refresh();
+          cudaDirectory = cuda.usableDirectory;
+          if (cudaDirectory == null && cuda.bundled == false) {
+            _cudaFallbackNotice =
+                cuda.error?.message ??
+                'The CUDA runtime for this version is unavailable.';
+          }
+        }
+        if (_cudaFallbackNotice != null) {
+          _cudaFallbackNotice =
+              '$_cudaFallbackNotice Using Auto for this load.';
+          loadSettings = settings.copyWith(preferredBackend: GpuBackend.auto);
+        }
+      }
+      final modelParams = _buildModelParams(
+        loadSettings,
+        liteRtLmCacheDir,
+        cudaDirectory,
+      );
       _throwIfDisposed();
       final modelPath = settings.modelPath!;
       // setModel replaces a loaded model. A local file reports its whole size
@@ -136,6 +173,17 @@ class ChatService {
         }
         Error.throwWithStackTrace(error, stackTrace);
       }
+    }
+  }
+
+  Future<bool?> _hasUsableBundledCuda() async {
+    try {
+      final devices = await _engine.listGpuDevices(
+        probeBackends: const [GpuBackend.cuda],
+      );
+      return devices.any((device) => device.backend == GpuBackend.cuda);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -200,6 +248,7 @@ class ChatService {
   ModelParams _buildModelParams(
     ChatSettings settings,
     String? liteRtLmCacheDir,
+    String? cudaDirectory,
   ) {
     final isAndroidNative =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -293,6 +342,7 @@ class ChatService {
     return LlamaCppModelParams(
       gpuLayers: resolvedGpuLayers,
       preferredBackend: settings.preferredBackend,
+      cudaRuntimeDir: cudaDirectory,
       contextSize: settings.contextSize,
       numberOfThreads: resolvedThreads,
       numberOfThreadsBatch: resolvedThreadsBatch,
@@ -371,7 +421,11 @@ class ChatService {
     if (_disposed) return;
     _disposed = true;
     _engine.cancelGeneration();
-    await _engine.dispose();
+    try {
+      cudaRuntime?.dispose();
+    } finally {
+      await _engine.dispose();
+    }
   }
 
   /// Cancels any ongoing generation.

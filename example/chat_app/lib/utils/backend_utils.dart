@@ -139,10 +139,14 @@ class BackendUtils {
     required Iterable<String> devices,
     String? activeBackend,
     bool includeAuto = false,
+    bool includeCuda = false,
   }) {
     final backends = <GpuBackend>{GpuBackend.cpu};
     if (includeAuto) {
       backends.add(GpuBackend.auto);
+    }
+    if (includeCuda) {
+      backends.add(GpuBackend.cuda);
     }
 
     for (final device in devices) {

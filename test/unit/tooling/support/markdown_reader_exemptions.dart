@@ -14,8 +14,11 @@ const String _llamaCppSource =
 /// Files that several exempt suites reach, with the tokens discovery finds.
 // Workflow and workspace path literals make discovery follow Studio sources.
 // These root suites inspect CI, manifests or temp trees; they do not run the
-// Studio skill/project discovery paths against repository Markdown.
+// Studio skill/project discovery paths against repository Markdown. They reach
+// the chat app the same way; it lists only DLL names beside its executable.
 const Map<String, String> _studioSourceFiles = {
+  'example/chat_app/lib/services/cuda_runtime_platform_io.dart':
+      'listSync @5afded78',
   'packages/llamadart_studio/lib/src/widgets/code_syntax_highlighter.dart':
       'git diff | git grep | git show @701616e8',
   'packages/llamadart_studio/lib/src/widgets/command_palette_modal.dart':
