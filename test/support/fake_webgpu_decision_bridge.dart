@@ -7,6 +7,9 @@ import 'package:llamadart/src/backends/webgpu/interop.dart';
 @JS('Promise.reject')
 external JSPromise<JSAny?> _rejectPromise(JSAny? reason);
 
+/// A promise rejected with [error].
+JSPromise<JSAny?> rejectWith(JSObject error) => _rejectPromise(error);
+
 /// A promise rejected with a JS error object carrying [message].
 JSPromise<JSAny?> rejectWithMessage(String message) =>
     _rejectPromise(JSObject()..setProperty('message'.toJS, message.toJS));

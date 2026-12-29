@@ -74,11 +74,11 @@ before engine creation without it.
 
 ## Pinned assets
 
-Default pinned tag in the example is `v0.1.116`.
+Default pinned tag in the example is `v0.1.117`.
 Vendor the pinned assets into the chat app with:
 
 ```bash
-WEBGPU_BRIDGE_ASSETS_TAG=v0.1.116 ./scripts/fetch_webgpu_bridge_assets.sh
+WEBGPU_BRIDGE_ASSETS_TAG=v0.1.117 ./scripts/fetch_webgpu_bridge_assets.sh
 ```
 
 `WEBGPU_BRIDGE_OUT_DIR` changes the destination.
@@ -106,17 +106,17 @@ the chat app, set the bootstrap globals before the bootstrap runs:
 ```html
 <script>
   window.__llamadartBridgeAssetsRepo = 'leehack/llama-web-bridge-assets';
-  window.__llamadartBridgeAssetsTag = 'v0.1.116';
+  window.__llamadartBridgeAssetsTag = 'v0.1.117';
 </script>
 ```
 
 That release embeds llama.cpp `v1.2.0`, matching the `hook/build.dart` native pin
 (`v1.2.0-5`, both built from upstream llama.cpp `v1.2.0@7b923e60af99239b876f33c192b736623ab573cf`)
-even though the bridge asset tag `v0.1.116` differs from the native runtime tag
-`v1.2.0-5`. Provenance for this immutable consumer artifact: release `494930936`,
-tag commit `46a0a10baa979f6514eaecc61f4b97c393fd90b3`, bridge source
-`72d7b1c5724dd5784ff272ef5f9664405a0ae6aa`, and manifest SHA-256
-`e36d7dcb60ca17fb6c2916342a1e932ea8bab5af85349ce656a0cc283dcb5c35`.
+even though the bridge asset tag `v0.1.117` differs from the native runtime tag
+`v1.2.0-5`. Provenance for this immutable consumer artifact: release `501124725`,
+tag commit `2e684ff4d2f295e6c98c86b43b968c97b03f3083`, bridge source
+`0d2a0be42787c9d214d9b9c4c73f53478c40a997`, and manifest SHA-256
+`4f69c03b333993f2c990ae40d7b2760f6dc079156b26e1db5b4b2c8b64d2a81a`.
 They expose the API-version-1 media embedding contract. State and extraction
 qualification covers wasm32 and memory64 through direct and worker runtimes. Existing decision,
 scoring, sampling, LoRA, speculative decoding and speech APIs remain available.
@@ -383,6 +383,12 @@ physical playback, intelligibility or speaker-reference fidelity.
   the model loaded if the input cannot be marshalled. The worker reports
   `WORKER_METHOD_UNSUPPORTED` when its file and the bridge module expose
   different APIs.
+- `v0.1.117+`: DFlash2 drafts run as `draft-dflash2`, which llamadart sends for
+  `draftDflash` when `loadDraftModel()` reports that strategy.
+  `getCompletionCapabilities().diffusionModel` marks diffusion language models,
+  which llamadart then refuses to generate or score; a missing or null value
+  means unknown. Lazy-grammar string triggers over 4096 UTF-8 bytes reject with
+  `CORE_INPUT_TOO_LARGE`, reported as `LlamaArgumentException`.
 
 ### Media embeddings
 
@@ -864,6 +870,9 @@ tag:
 
 `test/e2e/webgpu/generation_features_e2e_test.dart` (local-only) checks these
 gates against real assets and models; its header lists the setup.
+`test/e2e/webgpu/dflash2_diffusion_e2e_test.dart` (local-only) checks the
+`v0.1.117+` DFlash2 drafts, diffusion model refusal and trigger limit, and the
+DFlash2 refusal on older assets.
 `test/e2e/webgpu/bridge_runtime_fixes_e2e_test.dart` (local-only) checks the
 `v0.1.67+` state-file, relative-URL and reload behavior, the `v0.1.69+`
 truncated-snapshot rejection, the `v0.1.73+` string embedding rejections,
@@ -951,7 +960,8 @@ Cancellation and inference failures also surface as `LlamaInferenceException`.
 
 `CORE_INPUT_TOO_LARGE` and the text embedding equivalent
 `EMBEDDING_INPUT_TOO_LARGE` surface as `LlamaInferenceException` with advice
-to shorten the input. `WORKER_METHOD_UNSUPPORTED` surfaces as
+to shorten the input, except an oversized lazy-grammar trigger, which surfaces
+as `LlamaArgumentException`. `WORKER_METHOD_UNSUPPORTED` surfaces as
 `LlamaUnsupportedException` with asset update instructions. The media
 embedding probe treats it as unavailable so legacy text embedding can continue.
 

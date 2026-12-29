@@ -67,6 +67,7 @@ typedef _WebGpuCompletionCapabilities = ({
   bool topLogprobs,
   Set<SamplerControl> samplerControls,
   Set<SpeculativeDecodingStrategy> speculativeDecoding,
+  bool? diffusionModel,
 });
 
 const String _webTtsStreamingUnsupportedReason =
@@ -149,6 +150,7 @@ class WebGpuLlamaBackend
     topLogprobs: false,
     samplerControls: <SamplerControl>{},
     speculativeDecoding: <SpeculativeDecodingStrategy>{},
+    diffusionModel: null,
   );
   static const int _maxThinkingBudgetTokens = 0x7fffffff;
   static final Uint8List _webGpuWarmupRgbBytes = Uint8List.fromList(const <int>[
@@ -1637,6 +1639,9 @@ class WebGpuLlamaBackend
               _hasBridgeFunction(bridge, 'loadDraftModel') &&
               _hasBridgeFunction(bridge, 'unloadDraftModel'),
         ),
+        diffusionModel: capabilities.diffusionModel.isA<JSBoolean>()
+            ? (capabilities.diffusionModel as JSBoolean).toDart
+            : null,
       );
     } catch (error) {
       _emitConsoleText(
@@ -1646,6 +1651,21 @@ class WebGpuLlamaBackend
       );
       return _noCompletionCapabilities;
     }
+  }
+
+  void _ensureAutoregressiveDecoding(String capability) {
+    if (_completionCapabilities.diffusionModel != true) return;
+    final architecture = _requireBridge()
+        .getModelMetadata()
+        ?.getProperty<JSString?>('general.architecture'.toJS)
+        ?.toDart;
+    throw LlamaUnsupportedException(
+      '$capability is not supported for diffusion language models '
+      '(general.architecture=${architecture ?? 'unknown'}) on WebGPU. These '
+      'models require llama.cpp\'s diffusion sampling loop. Embeddings are '
+      'available. Diffusion decoding support is tracked at '
+      'https://github.com/leehack/llamadart-native/issues/299.',
+    );
   }
 
   LlamaWebGpuBridge _requireBridge() {
@@ -2772,6 +2792,7 @@ class WebGpuLlamaBackend
   }) {
     final activeBridge = _activeBridge;
     if (activeBridge != null) webGpuThrowIfModelUnloaded(activeBridge);
+    _ensureAutoregressiveDecoding('Text generation');
     final capabilities = _completionCapabilities;
     if (countPromptTokensInPenalties &&
         !capabilities.penaltyPromptTokensWithGrammar) {
@@ -3255,13 +3276,14 @@ class WebGpuLlamaBackend
                   capabilities.speculativeDecoding,
                 );
               }
-              await _draftModel.prepare(
+              final draftName = await _draftModel.prepare(
                 bridge,
                 draftModelUrl,
                 speculative!.draftStrategy!,
                 webSource: draftSource,
                 signal: abortController.signal,
               );
+              speculative.runDraftAs(draftName);
             } on Object {
               if (abortController.signal.aborted) return;
               rethrow;
@@ -4178,6 +4200,7 @@ class WebGpuLlamaBackend
     if (!supportsNextTokenScoring) {
       throw UnsupportedError(_nextTokenScoringUnsupportedMessage);
     }
+    _ensureAutoregressiveDecoding('Next-token scoring');
     for (final token in candidates) {
       RangeError.checkValueInInterval(token, 0, _maxInt32, 'candidates');
     }
