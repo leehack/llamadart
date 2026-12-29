@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
-import 'package:llamadart/src/backends/llama_cpp/diffusion_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/worker_messages.dart';
@@ -375,20 +374,17 @@ void main() {
       );
     });
 
-    test(
-      'generateDiffusion reports missing native exports through the worker',
-      () async {
-        expect(
-          (await engine.capabilities).supportsDiffusionGeneration,
-          isFalse,
-        );
-        await expectLater(
-          engine.generateDiffusion('ab').toList(),
-          throwsA(_unsupportedMessage(contains('llamadart-native v1.2.0-6'))),
-        );
-      },
-      skip: DiffusionNativeApi.tryLoad(isWindows: Platform.isWindows) != null,
-    );
+    test('generateDiffusion uses the bundled ABI through the worker', () async {
+      expect((await engine.capabilities).supportsDiffusionGeneration, isTrue);
+      final update = await engine
+          .generateDiffusion(
+            'ab',
+            params: const DiffusionGenerationParams(maxTokens: 2, steps: 2),
+          )
+          .last;
+      expect(update.isFinal, isTrue);
+      expect(update.totalSteps, 2);
+    });
 
     test('generateFromTokens refuses at the capability check', () async {
       await expectLater(

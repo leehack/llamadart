@@ -109,7 +109,8 @@ Key format-specific behavior and exceptions:
   fixtures. Real-model qualification is pending because weights were unavailable.
 - **Diffusion language models:** LLaDA, LLaDA-MoE, Dream and RND1 use
   [`generateDiffusion`](../guides/generation-and-streaming#diffusion-language-models)
-  with a mask token and native llama.cpp `v1.2.0-6` or newer. They also support
+  with a mask token and diffusion ABI 1, included in the default
+  llamadart-native `v1.2.0-6` bundle. They also support
   embeddings. Autoregressive generation and next-token scoring throw
   `LlamaUnsupportedException` on native llama.cpp and on WebGPU with bridge
   assets v0.1.117+.

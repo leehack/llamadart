@@ -1,4 +1,4 @@
-// Native ABI from llamadart-native v1.2.0-6, before the default pin moves.
+// Native ABI introduced in llamadart-native v1.2.0-6.
 // ignore_for_file: public_member_api_docs
 
 import 'dart:ffi';

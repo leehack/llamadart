@@ -10,8 +10,8 @@ A clean, organized CLI application demonstrating the capabilities of the `llamad
 
 For native diffusion language models, run `dart run
 bin/llamadart_diffusion_example.dart <model.gguf> <instruction>` with a local
-diffusion GGUF and llamadart-native v1.2.0-6 or newer. The example prints
-denoising progress and the final reply.
+diffusion GGUF. The default llamadart-native v1.2.0-6 bundle includes diffusion
+ABI 1. The example prints denoising progress and the final reply.
 
 For native cross-encoder reranking, run `dart run bin/llamadart_reranking_example.dart
 <path/to/reranker.gguf>`. This CPU example loads local weights, probes RANK

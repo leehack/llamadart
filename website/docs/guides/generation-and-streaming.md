@@ -99,10 +99,11 @@ repeats and result aggregation in your app.
 ## Diffusion language models
 
 Use `generateDiffusion` for native llama.cpp diffusion GGUFs such as LLaDA,
-LLaDA-MoE and Dream. It needs llamadart-native `v1.2.0-6` or newer with
-diffusion ABI 1. Check `(await engine.capabilities).supportsDiffusionGeneration`
-after loading the model. Earlier native runtimes, Web and LiteRT-LM report an
-unsupported error naming the runtime requirement.
+LLaDA-MoE and Dream. The default native bundle includes diffusion ABI 1,
+introduced in llamadart-native `v1.2.0-6`. Check
+`(await engine.capabilities).supportsDiffusionGeneration` after loading the
+model. Native runtimes without diffusion ABI 1, Web and LiteRT-LM throw
+`LlamaUnsupportedException` with the runtime requirement.
 
 ```dart
 final chat = await engine.chatTemplate([

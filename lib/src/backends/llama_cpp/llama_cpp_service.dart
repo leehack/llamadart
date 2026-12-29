@@ -371,7 +371,7 @@ class LlamaCppService {
   /// compatible with `malloc`'s free for isolate shutdown), the operating
   /// system that decides whether [ModelParams.gpuMemoryFit] applies, and the
   /// native call that fits a load. Tests can also replace the model's
-  /// diffusion capability probe.
+  /// diffusion capability probe and session ABI loader.
   LlamaCppService({
     void Function()? backendInit,
     Abi? abi,
@@ -400,6 +400,8 @@ class LlamaCppService {
     String? Function()? buildIdentity,
     String? Function(Pointer<llama_model> model)? modelArchitecture,
     bool Function(Pointer<llama_model> model)? diffusionProbe,
+    DiffusionNativeApi? Function({required bool isWindows}) diffusionApiLoader =
+        DiffusionNativeApi.tryLoad,
     String? Function()? ggmlVersion,
     Pointer<NativeType> Function(String name)? asrStreamSymbolLookup,
     Pointer<NativeType> Function(String name)? videoSymbolLookup,
@@ -439,6 +441,7 @@ class LlamaCppService {
        _readBuildIdentity = buildIdentity,
        _modelArchitectureOverride = modelArchitecture,
        _diffusionProbe = diffusionProbe ?? llama_model_is_diffusion,
+       _loadDiffusionApi = diffusionApiLoader,
        _readGgmlVersion = ggmlVersion,
        _asrStreamApi = asrStreamSymbolLookup == null
            ? null
@@ -808,7 +811,9 @@ class LlamaCppService {
   final Map<int, Set<String>> _modelToSpeculativeDraftModelKeys =
       <int, Set<String>>{};
 
-  late final DiffusionNativeApi? _diffusionApi = DiffusionNativeApi.tryLoad(
+  final DiffusionNativeApi? Function({required bool isWindows})
+  _loadDiffusionApi;
+  late final DiffusionNativeApi? _diffusionApi = _loadDiffusionApi(
     isWindows: _isWindows,
   );
 

@@ -78,8 +78,6 @@ void main() {
     });
   });
 
-  final hasApi =
-      DiffusionNativeApi.tryLoad(isWindows: Platform.isWindows) != null;
   late Directory directory;
   late _GatedService service;
   late LlamaCppObjectCalls calls;
@@ -88,6 +86,7 @@ void main() {
   late Pointer<Int8> abort;
   late List<bool> abortEvents;
   late bool forceAbort;
+  late bool diffusionExportsMissing;
 
   setUp(() {
     directory = Directory.systemTemp.createTempSync('diffusion_session_');
@@ -100,6 +99,7 @@ void main() {
     });
     abortEvents = [];
     forceAbort = false;
+    diffusionExportsMissing = false;
     calls = LlamaCppObjectCalls.tracked(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
       isWindows: Platform.isWindows,
@@ -115,7 +115,12 @@ void main() {
         );
       },
     );
-    service = _GatedService(calls);
+    service = _GatedService(
+      calls,
+      diffusionApiLoader: ({required isWindows}) => diffusionExportsMissing
+          ? null
+          : DiffusionNativeApi.tryLoad(isWindows: isWindows),
+    );
     addTearDown(() async {
       final engine = service.engine;
       if (engine == null) {
@@ -143,18 +148,23 @@ void main() {
   }
 
   test(
-    'older runtime refuses with a version requirement',
+    'missing diffusion exports reach the engine as a version requirement',
     () async {
-      final context = load('dream');
-      expect(service.supportsDiffusionGeneration(context), isFalse);
+      diffusionExportsMissing = true;
+      final engine = await service.startEngine();
+      await engine.loadModel(
+        modelFile('dream').path,
+        modelParams: _modelParams,
+      );
+      expect((await engine.capabilities).supportsDiffusionGeneration, isFalse);
       await expectLater(
-        service.generateDiffusion(context, 'ab', _params, cancel.address),
+        engine.generateDiffusion('ab', params: _params),
         emitsInOrder([
           emitsError(
             isA<LlamaUnsupportedException>().having(
               (error) => error.message,
               'message',
-              contains('v1.2.0-6'),
+              allOf(contains('v1.2.0-6'), contains('diffusion ABI 1')),
             ),
           ),
           emitsDone,
@@ -162,9 +172,6 @@ void main() {
       );
       expect(abortEvents, isEmpty);
     },
-    skip: hasApi
-        ? 'Requires the pinned runtime without diffusion ABI 1'
-        : false,
   );
 
   test(
@@ -538,7 +545,7 @@ void main() {
         isTrue,
       );
     });
-  }, skip: hasApi ? false : 'Requires a local bundle with diffusion ABI 1');
+  });
 }
 
 const _requestTimeout = Duration(seconds: 3);
@@ -548,7 +555,8 @@ class _GatedService extends LlamaCppService {
   LlamaEngine? engine;
   bool holdDiffusion = false;
 
-  _GatedService(LlamaCppObjectCalls calls) : super(objectCalls: calls) {
+  _GatedService(LlamaCppObjectCalls calls, {required super.diffusionApiLoader})
+    : super(objectCalls: calls) {
     initializeBackend();
   }
 
