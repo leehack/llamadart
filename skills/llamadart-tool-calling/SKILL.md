@@ -346,7 +346,8 @@ description: >-
 - Automatic `sendWithTools` and `completeWithTools` loops need reliable
   termination reporting. A reply cut off at `maxTokens` stops as `truncated`.
   Native LiteRT-LM supports this from litert-lm-native `v0.18.0-3`. A load
-  failure throws `LlamaBackendInitializationException`; retry after restoring it.
+  failure throws `LlamaBackendInitializationException`. Restore the runtime,
+  then retry.
   On Web, `LlamaBackend.withTextHistory()` with `@litert-lm/core@0.21.0` uses the
   context limit and token counts after a load probe. A reply ending exactly at
   `maxTokens` counts as truncated, so leave headroom. Older native runtimes,
