@@ -5,6 +5,20 @@ import 'bindings.dart';
 // GGML_BACKEND_API_VERSION of the pinned llama.cpp.
 const int _backendApiVersion = 3;
 
+/// The Windows calls around [registerLoadedBackendModule] for a module that is
+/// not loaded yet.
+abstract interface class WindowsModuleLoader {
+  /// `LoadLibraryW` with the path as UTF-16. Returns nullptr when it fails.
+  Pointer<Void> loadModule(String modulePath);
+
+  /// The address of the export [symbol] of what [loadModule] returned, or
+  /// null.
+  Pointer<Void>? moduleSymbol(Pointer<Void> module, String symbol);
+
+  /// Releases what [loadModule] returned.
+  void freeModule(Pointer<Void> module);
+}
+
 /// Registers the backend of the module Windows already loaded from
 /// [modulePath], with the checks of `ggml_backend_load`, which decodes a path
 /// with the ANSI code page and so cannot name every user's directory.

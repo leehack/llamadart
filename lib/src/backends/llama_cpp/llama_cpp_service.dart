@@ -62,6 +62,7 @@ import 'gpu_memory_fit.dart';
 import 'native_gpu_memory_fit.dart';
 import 'lazy_grammar_triggers.dart';
 import 'load_device_selection.dart';
+import 'loaded_module_registration.dart';
 import 'reranking_classifier.dart';
 import 'load_param_helpers.dart';
 import 'runtime_admission.dart';
@@ -403,8 +404,12 @@ class LlamaCppService {
     LlamaCppOpenVinoResolver? openVinoResolver,
     CudaRuntimeLoader? cudaRuntimeLoader,
     bool Function(Pointer<ggml_backend_reg> reg)? cudaModuleRegistrar,
+    WindowsModuleLoader? windowsModules,
+    bool Function(Pointer<ggml_backend_reg> reg)? backendModuleRegistrar,
   }) : _cudaRuntimeLoader = cudaRuntimeLoader,
        _cudaModuleRegistrar = cudaModuleRegistrar,
+       _windowsModules = windowsModules ?? NativeCudaWindowsHost(),
+       _backendModuleRegistrar = backendModuleRegistrar,
        _backendInit = backendInit ?? (() => llama_backend_init()),
        _abi = abi ?? Abi.current(),
        _isWindows = isWindows ?? Platform.isWindows,
@@ -609,6 +614,8 @@ class LlamaCppService {
   String? _backendModuleDirectory;
   final CudaRuntimeLoader? _cudaRuntimeLoader;
   final bool Function(Pointer<ggml_backend_reg> reg)? _cudaModuleRegistrar;
+  final WindowsModuleLoader _windowsModules;
+  final bool Function(Pointer<ggml_backend_reg> reg)? _backendModuleRegistrar;
   bool _usesDownloadedCuda = false;
   bool _warnedBundledCuda = false;
   final Set<String> _loadedBackendModules = <String>{};
@@ -1590,7 +1597,8 @@ class LlamaCppService {
   ///
   /// Resolution order:
   /// 1. Explicit environment override (`LLAMADART_NATIVE_LIB_DIR` or
-  ///    `LLAMADART_BACKEND_MODULE_DIR`)
+  ///    `LLAMADART_BACKEND_MODULE_DIR`); a relative one without a drive letter
+  ///    is made absolute against [currentDirectoryPath]
   /// 2. Directory of resolved executable (if it looks like a native bundle)
   /// 3. Standard CLI `bin/../lib` directory (if it looks like a native bundle)
   /// 4. Current working directory (if it looks like a native bundle)
@@ -1610,8 +1618,15 @@ class LlamaCppService {
       if (override.isEmpty) {
         continue;
       }
-      if (_containsWindowsNativeModules(override)) {
-        return override;
+      // Module paths under a relative directory go to ggml_backend_load. One
+      // with a drive letter stays as given: only Windows knows the current
+      // directory of that drive.
+      final directory =
+          path.isAbsolute(override) || override.startsWith(RegExp('[A-Za-z]:'))
+          ? override
+          : path.normalize(path.join(currentDirectoryPath, override));
+      if (_containsWindowsNativeModules(directory)) {
+        return directory;
       }
     }
 
@@ -3883,19 +3898,15 @@ class LlamaCppService {
         candidate,
         backend,
       );
-      final libraryPathPtr = candidate.toNativeUtf8();
       try {
-        final reg = _ggmlLoadBackendLibrary(libraryPathPtr.cast());
-        if (reg == null) return false;
-        if (reg == nullptr) {
+        final loaded = _isWindows && path.isAbsolute(candidate)
+            ? _loadWindowsBackendModule(candidate, backend)
+            : _loadBackendModuleByNarrowPath(candidate);
+        if (loaded == null) return false;
+        if (!loaded) {
           failures.add(candidate, '`ggml_backend_load` returned null');
           continue;
         }
-
-        // Best-effort compatibility call for runtimes where explicit register is
-        // required after dynamic load. We still consider the module load
-        // successful even if this symbol is unavailable.
-        _registerBackendRegBestEffort(reg);
         _loadedBackendModules.add(backend);
         _failedBackendModules.remove(backend);
         return true;
@@ -3907,7 +3918,6 @@ class LlamaCppService {
             backend,
           );
         }
-        malloc.free(libraryPathPtr);
       }
     }
 
@@ -3925,6 +3935,68 @@ class LlamaCppService {
       'Backend module `$backend` not loaded from any candidate: '
       '${failures.describe()}.$missingLoader',
     );
+    return false;
+  }
+
+  /// Whether `ggml_backend_load` loaded [modulePath], or null when the runtime
+  /// has no such symbol.
+  bool? _loadBackendModuleByNarrowPath(String modulePath) {
+    final libraryPathPtr = modulePath.toNativeUtf8();
+    try {
+      final reg = _ggmlLoadBackendLibrary(libraryPathPtr.cast());
+      if (reg == null) return null;
+      if (reg == nullptr) return false;
+      // Best-effort compatibility call for runtimes where explicit register is
+      // required after dynamic load. We still consider the module load
+      // successful even if this symbol is unavailable.
+      _registerBackendRegBestEffort(reg);
+      return true;
+    } finally {
+      malloc.free(libraryPathPtr);
+    }
+  }
+
+  /// `ggml_backend_load` for a path on Windows, where ggml would decode it with
+  /// the ANSI code page: a non-ASCII directory does not load, and bytes that
+  /// code page rejects end the process. Returns whether llama.cpp took the
+  /// backend.
+  bool _loadWindowsBackendModule(String modulePath, String backend) {
+    final module = _windowsModules.loadModule(modulePath);
+    var refusal = module == nullptr ? 'Windows could not load it' : null;
+    if (refusal == null) {
+      final register = _backendModuleRegistrar ?? _registerBackendRegBestEffort;
+      var known = false;
+      var keep = false;
+      try {
+        refusal = registerLoadedBackendModule(
+          modulePath,
+          moduleExport: (_, symbol) =>
+              _windowsModules.moduleSymbol(module, symbol),
+          register: (reg) {
+            known = _isBackendRegistered(reg);
+            return register(reg);
+          },
+        );
+        keep = refusal == null && !known;
+      } finally {
+        // Like ggml, hold one reference for each backend it has registered.
+        if (!keep) _windowsModules.freeModule(module);
+      }
+    }
+    if (refusal == null) return true;
+    LlamaLogger.instance.info(
+      'Windows backend module `$backend` not registered: $refusal.',
+    );
+    return false;
+  }
+
+  /// False also when the registry cannot be read, so that no module is
+  /// released on a guess.
+  bool _isBackendRegistered(ggml_backend_reg_t reg) {
+    final count = _ggmlBackendRegCount();
+    for (var i = 0; i < count; i++) {
+      if (_ggmlBackendRegGet(i) == reg) return true;
+    }
     return false;
   }
 

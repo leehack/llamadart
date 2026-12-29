@@ -7,6 +7,7 @@ import 'package:path/path.dart' as path;
 import '../../core/exceptions.dart';
 import '../../core/runtime/llama_cpp_cuda_runtime.dart';
 import 'cuda_driver_probe.dart';
+import 'loaded_module_registration.dart';
 
 const String _driverLibrary = 'nvcuda.dll';
 
@@ -64,8 +65,9 @@ const int _tokenQuery = 0x0008;
 const int _tokenElevationClass = 20;
 const int _maxModulePath = 32768;
 
-/// [CudaWindowsHost] over kernel32 and advapi32.
-final class NativeCudaWindowsHost implements CudaWindowsHost {
+/// [CudaWindowsHost] and [WindowsModuleLoader] over kernel32 and advapi32.
+final class NativeCudaWindowsHost
+    implements CudaWindowsHost, WindowsModuleLoader {
   /// Creates a host, with `LoadLibraryExW` replaced in tests.
   NativeCudaWindowsHost({
     @visibleForTesting bool Function(String library, int flags)? loadWithFlags,
@@ -128,16 +130,24 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
 
   @override
   Pointer<Void>? moduleExport(String module, String symbol) {
+    final handle = using(
+      (arena) => _moduleHandle(module.toNativeUtf16(allocator: arena)),
+    );
+    return handle == 0
+        ? null
+        : moduleSymbol(Pointer.fromAddress(handle), symbol);
+  }
+
+  @override
+  Pointer<Void>? moduleSymbol(Pointer<Void> module, String symbol) {
     final procAddress = _kernel32
         .lookupFunction<
-          Pointer<Void> Function(IntPtr, Pointer<Utf8>),
-          Pointer<Void> Function(int, Pointer<Utf8>)
+          Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>),
+          Pointer<Void> Function(Pointer<Void>, Pointer<Utf8>)
         >('GetProcAddress');
     return using((arena) {
-      final handle = _moduleHandle(module.toNativeUtf16(allocator: arena));
-      if (handle == 0) return null;
       final address = procAddress(
-        handle,
+        module,
         symbol.toNativeUtf8(allocator: arena),
       );
       return address == nullptr ? null : address;
@@ -169,7 +179,21 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
     return (_loadWithFlags ?? _loadLibraryEx)(library, flags);
   }
 
-  bool _loadLibraryEx(String library, int flags) {
+  @override
+  Pointer<Void> loadModule(String modulePath) =>
+      Pointer.fromAddress(_loadLibraryHandle(modulePath, 0));
+
+  @override
+  void freeModule(Pointer<Void> module) {
+    _kernel32.lookupFunction<Int32 Function(IntPtr), int Function(int)>(
+      'FreeLibrary',
+    )(module.address);
+  }
+
+  bool _loadLibraryEx(String library, int flags) =>
+      _loadLibraryHandle(library, flags) != 0;
+
+  int _loadLibraryHandle(String library, int flags) {
     final setErrorMode = _kernel32
         .lookupFunction<Uint32 Function(Uint32), int Function(int)>(
           'SetErrorMode',
@@ -184,7 +208,7 @@ final class NativeCudaWindowsHost implements CudaWindowsHost {
       final previous = setErrorMode(_semFailCriticalErrors);
       setErrorMode(previous | _semFailCriticalErrors);
       try {
-        return loadLibraryEx(name, 0, flags) != 0;
+        return loadLibraryEx(name, 0, flags);
       } finally {
         setErrorMode(previous);
       }
