@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
@@ -22,13 +23,13 @@ const liteRtLibraries = {'libLiteRtLm.so', 'libLiteRtGpuAccelerator.so'};
 const stableDiffusionLibraries = {'libstable-diffusion.so'};
 
 void main(List<String> args) async {
-  final [kind, packageRoot, serverUrl, digest, bundle] = args;
+  final [kind, packageRoot, serverUrl, digest, bundle, mode] = args;
   final records = Logger.root.onRecord.listen((record) {
     stdout.writeln(record.message);
   });
   try {
     final log = Logger('hook cache fixture');
-    final extractedDir = await hook.withRuntimeBundleHttpClientForTesting(
+    final acquire = () => hook.withRuntimeBundleHttpClientForTesting(
       () => _LocalClient(Uri.parse(serverUrl)),
       () => switch (kind) {
         'llama_cpp' => hook.acquireNativeBundleForTesting(
@@ -58,7 +59,16 @@ void main(List<String> args) async {
         _ => throw ArgumentError.value(kind),
       },
     );
+    final extractedDir = mode == 'short-wait'
+        ? await hook.withNativeCacheLockTimeoutForTesting(
+            const Duration(milliseconds: 500),
+            acquire,
+          )
+        : await acquire();
     stdout.writeln('ACQUIRED ${extractedDir.path}');
+    if (mode == 'hold-open') {
+      await stdin.transform(utf8.decoder).first;
+    }
   } finally {
     await records.cancel();
   }

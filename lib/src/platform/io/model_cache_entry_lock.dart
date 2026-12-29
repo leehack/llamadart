@@ -226,9 +226,10 @@ final class _PosixLockApi {
        _flock = flock,
        _close = close,
        _errnoLocation = errnoLocation,
-       // O_RDONLY | O_CREAT | O_CLOEXEC. flock(2) needs no write access, so a
+       // O_RDONLY | O_CLOEXEC. flock(2) needs no write access, so a
        // process that may only read another app's lock file can still lock it.
-       _openFlags = darwin ? 0x200 | 0x1000000 : 0x40 | 0x80000,
+       _openFlags = darwin ? 0x1000000 : 0x80000,
+       _createFlag = darwin ? 0x200 : 0x40,
        _eWouldBlock = darwin ? 35 : 11;
 
   static final _PosixLockApi? instance = _load();
@@ -276,13 +277,17 @@ final class _PosixLockApi {
   final _Close _close;
   final _ErrnoLocation _errnoLocation;
   final int _openFlags;
+  final int _createFlag;
   final int _eWouldBlock;
   final NativeFinalizer closeOnCollect;
 
   int openLockFile(String lockPath) {
     final nativePath = lockPath.toNativeUtf8(allocator: calloc);
     try {
-      return _open(nativePath, _openFlags, 0x1a4);
+      // Linux sticky-directory protection can reject O_CREAT on another
+      // user's existing file even when the file is readable.
+      final fd = _open(nativePath, _openFlags | _createFlag, 0x1a4);
+      return fd >= 0 ? fd : _open(nativePath, _openFlags, 0);
     } finally {
       calloc.free(nativePath);
     }

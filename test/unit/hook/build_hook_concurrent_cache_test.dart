@@ -9,6 +9,7 @@ import 'dart:math';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/src/hook/native_release_pins.dart';
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
 
@@ -39,7 +40,8 @@ void main() {
 
       test('shares an empty cache across two build processes', () async {
         final first = await bundle.startWorker();
-        await bundle.waitForPartialDownload();
+        final partial = await bundle.waitForPartialDownload();
+        expect(path.basename(partial.path), 'a');
         expect(bundle.archiveFile.existsSync(), isFalse);
         final second = await bundle.startWorker();
         await Future.any([
@@ -57,6 +59,7 @@ void main() {
           );
         }
         expect(await bundle.expectComplete(second), firstPath);
+        expect(second.output, isNot(contains('Extracted ')));
         expect(
           await bundle.expectComplete(await bundle.startWorker()),
           firstPath,
@@ -70,7 +73,9 @@ void main() {
 
       test('recovers after the writer is killed during download', () async {
         final first = await bundle.startWorker();
-        await bundle.waitForPartialDownload();
+        final abandonedStage = (await bundle.waitForPartialDownload()).parent;
+        final otherStage = await abandonedStage.parent.createTemp('.s-');
+        File(path.join(otherStage.path, 'k')).writeAsStringSync('file:other');
         final second = await bundle.startWorker();
         await second.waitingForCache.future.timeout(_workerTimeout);
         expect(first.process.kill(ProcessSignal.sigkill), isTrue);
@@ -79,6 +84,8 @@ void main() {
 
         await bundle.expectComplete(second);
         expect(bundle.downloads, 2);
+        expect(abandonedStage.existsSync(), isFalse);
+        expect(otherStage.existsSync(), isTrue);
       }, timeout: const Timeout(Duration(seconds: 90)));
 
       test('rejects corrupted bytes and leaves the cache usable', () async {
@@ -87,6 +94,8 @@ void main() {
         final corrupted = await bundle.startWorker();
         expect(await corrupted.done.timeout(_workerTimeout), isNot(0));
         expect(corrupted.output, contains('NativeArchiveDigestException'));
+        expect(corrupted.output, contains(bundle.archiveName));
+        expect(bundle.stages, isEmpty);
         expect(
           bundle.files.where(
             (file) => path.basename(file.path) == bundle.archiveName,
@@ -100,6 +109,66 @@ void main() {
       }, timeout: const Timeout(Duration(seconds: 90)));
     });
   }
+
+  group('bundle lock lifetime', () {
+    late _BundleServer bundle;
+    setUp(() async {
+      final root = await Directory.systemTemp.createTemp('hook-cache-');
+      addTearDown(() => root.delete(recursive: true));
+      bundle = await _BundleServer.start('llama_cpp', root, workerScript);
+      addTearDown(bundle.close);
+    });
+
+    test('a verified warm cache bypasses a held lock', () async {
+      bundle.finishFirstDownload.complete();
+      final extracted = await bundle.expectComplete(await bundle.startWorker());
+      final marker = File('$extracted.json');
+      final initialMarker = marker.readAsStringSync();
+      bundle.archiveFile.setLastModifiedSync(DateTime.utc(2000));
+      final lock = await acquireModelCacheEntryLock(
+        '${bundle.archiveFile.parent.path}.acquire.lock',
+        throwIfCancelled: () => fail('The fixture lock was unexpectedly held.'),
+      );
+      expect(lock, isNotNull);
+      addTearDown(lock!.release);
+
+      final warm = await bundle.startWorker(mode: 'short-wait');
+      expect(await bundle.expectComplete(warm), extracted);
+      expect(warm.output, isNot(contains('Waiting for native cache')));
+      expect(marker.readAsStringSync(), initialMarker);
+      expect(bundle.downloads, 1);
+    });
+
+    test('an active cold writer causes a bounded wait', () async {
+      final first = await bundle.startWorker();
+      final partial = await bundle.waitForPartialDownload();
+      final waiter = await bundle.startWorker(mode: 'short-wait');
+      await waiter.waitingForCache.future.timeout(_workerTimeout);
+      expect(await waiter.done.timeout(const Duration(seconds: 5)), isNot(0));
+      expect(waiter.output, contains('Timed out waiting for native cache'));
+      expect(bundle.downloads, 1);
+      expect(partial.existsSync(), isTrue);
+      bundle.finishFirstDownload.complete();
+      await bundle.expectComplete(first);
+    });
+
+    test(
+      'releases the lock while the successful writer remains alive',
+      () async {
+        bundle.finishFirstDownload.complete();
+        final writer = await bundle.startWorker(mode: 'hold-open');
+        final extracted = await writer.acquired.future.timeout(_workerTimeout);
+        File(path.join(extracted, fixture.llamaLibraries.first)).deleteSync();
+
+        final next = await bundle.startWorker(mode: 'short-wait');
+        expect(await bundle.expectComplete(next), extracted);
+        expect(bundle.downloads, 1);
+        writer.process.stdin.writeln('done');
+        await writer.process.stdin.close();
+        await bundle.expectComplete(writer);
+      },
+    );
+  });
 
   test('does not publish an incomplete LiteRT-LM extraction', () async {
     final root = await Directory.systemTemp.createTemp('hook-cache-');
@@ -116,6 +185,7 @@ void main() {
     final worker = await bundle.startWorker();
     expect(await worker.done.timeout(_workerTimeout), isNot(0));
     expect(worker.output, contains('is missing required libraries'));
+    expect(bundle.stages, isEmpty);
     expect(bundle.archiveFile.existsSync(), isTrue);
     expect(
       Directory(
@@ -241,6 +311,10 @@ class _BundleServer {
   String get alternateArchive =>
       'llamadart-native-linux-x64-${fixture.fixtureTag}.tar.gz';
   Iterable<File> get files => root.listSync(recursive: true).whereType<File>();
+  Iterable<Directory> get stages => root
+      .listSync(recursive: true, followLinks: false)
+      .whereType<Directory>()
+      .where((entry) => path.basename(entry.path).startsWith('.s-'));
   File get archiveFile => File(
     path.join(root.path, '.dart_tool', 'llamadart', switch (kind) {
       'llama_cpp' => path.join(
@@ -326,7 +400,10 @@ class _BundleServer {
     }
   }
 
-  Future<_Worker> startWorker({String target = fixture.fixtureBundle}) async {
+  Future<_Worker> startWorker({
+    String target = fixture.fixtureBundle,
+    String mode = '',
+  }) async {
     final worker = _Worker(
       await Process.start(Platform.resolvedExecutable, [
         workerScript,
@@ -335,20 +412,25 @@ class _BundleServer {
         'http://127.0.0.1:${server.port}/',
         digest,
         target,
+        mode,
       ]),
     );
     workers.add(worker);
     return worker;
   }
 
-  Future<void> waitForPartialDownload() async {
+  Future<File> waitForPartialDownload() async {
     await sentPrefix.future.timeout(_workerTimeout);
     final timer = Stopwatch()..start();
-    while (!files.any(
-      (file) =>
-          path.basename(file.path).startsWith(archiveName) &&
-          file.statSync().size > 0,
-    )) {
+    while (true) {
+      for (final file in files) {
+        final name = path.basename(file.path);
+        if ((name == 'a' && path.basename(file.parent.path).startsWith('.s-') ||
+                name.startsWith(archiveName)) &&
+            file.statSync().size > 0) {
+          return file;
+        }
+      }
       if (timer.elapsed >= _workerTimeout) {
         fail('The first build never wrote a partial $archiveName.');
       }
@@ -390,6 +472,9 @@ class _Worker {
         .transform(const LineSplitter())
         .forEach((line) {
           _output.writeln(line);
+          if (line.startsWith('ACQUIRED ')) {
+            acquired.complete(line.substring('ACQUIRED '.length));
+          }
           if (line.startsWith('Waiting for native cache') &&
               !waitingForCache.isCompleted) {
             waitingForCache.complete();
@@ -407,6 +492,7 @@ class _Worker {
   final Process process;
   final _output = StringBuffer();
   final waitingForCache = Completer<void>();
+  final acquired = Completer<String>();
   late final Future<int> done;
 
   String get output => _output.toString();

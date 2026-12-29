@@ -79,7 +79,17 @@ const _runtimeBundleDownloadRequestTimeout = Duration(seconds: 60);
 const _runtimeBundleDownloadTransferTimeout = Duration(minutes: 10);
 const _runtimeBundleDownloadRetryBaseDelay = Duration(seconds: 3);
 const _absentManifestRecheckInterval = Duration(days: 1);
-const _nativeCacheLockTimeout = Duration(minutes: 15);
+// A cold override can fetch checksums, a manifest and an archive while holding
+// the bundle lock. Each can spend up to 55 minutes in Dart and 60 in curl.
+const _nativeCacheLockTimeout = Duration(hours: 6);
+const _nativeCacheWaitLogInterval = Duration(minutes: 1);
+final _nativeCacheLockTimeoutKey = Object();
+
+/// Runs [body] with a shorter wait budget for native cache lock tests.
+Future<T> withNativeCacheLockTimeoutForTesting<T>(
+  Duration timeout,
+  Future<T> Function() body,
+) => runZoned(body, zoneValues: {_nativeCacheLockTimeoutKey: timeout});
 
 typedef RuntimeBundleDownloadFallbackForTesting =
     Future<bool> Function({
@@ -92,23 +102,28 @@ typedef RuntimeBundleDownloadFallbackForTesting =
 Future<T> _withNativeCacheLock<T>(
   String entry,
   Logger log,
-  Future<T> Function() action,
-) async {
+  Future<T> Function() action, {
+  required List<FileSystemEntity> stagedDestinations,
+}) async {
   final parent = Directory(path.dirname(entry));
   await parent.create(recursive: true);
   final lockPath = '$entry.lock';
+  final timeout =
+      Zone.current[_nativeCacheLockTimeoutKey] as Duration? ??
+      _nativeCacheLockTimeout;
   final wait = Stopwatch()..start();
-  var loggedWait = false;
+  var nextWaitLog = Duration.zero;
   void checkWait() {
-    if (!loggedWait) {
+    final elapsed = wait.elapsed;
+    if (elapsed >= nextWaitLog) {
       log.info('Waiting for native cache entry $entry held by another build.');
-      loggedWait = true;
+      nextWaitLog = elapsed + _nativeCacheWaitLogInterval;
     }
-    if (wait.elapsed >= _nativeCacheLockTimeout) {
+    if (elapsed >= timeout) {
       throw TimeoutException(
         'Timed out waiting for native cache entry $entry. '
         'Retry after the other build finishes.',
-        _nativeCacheLockTimeout,
+        timeout,
       );
     }
   }
@@ -147,10 +162,76 @@ Future<T> _withNativeCacheLock<T>(
     }
   }
   try {
+    for (final destination in stagedDestinations) {
+      await _removeAbandonedNativeStages(destination, log);
+    }
     return await action();
   } finally {
     // Unlinking the lock file can let builds lock different inodes.
     await lock.release();
+  }
+}
+
+const _nativeStagePrefix = '.s-';
+
+String _nativeStageOwner(FileSystemEntity destination) {
+  final name = path.basename(destination.path);
+  final kind = destination is Directory ? 'directory' : 'file';
+  return '$kind:${Platform.isWindows ? name.toLowerCase() : name}';
+}
+
+File _nativeStageOwnerFile(Directory stage) => File(path.join(stage.path, 'k'));
+
+Future<Directory> _createNativeStage(FileSystemEntity destination) async {
+  await destination.parent.create(recursive: true);
+  final stage = await destination.parent.createTemp(_nativeStagePrefix);
+  try {
+    // Record ownership before any large writes without lengthening Windows paths.
+    await _nativeStageOwnerFile(
+      stage,
+    ).writeAsString(_nativeStageOwner(destination));
+    return stage;
+  } on FileSystemException {
+    await stage.delete(recursive: true);
+    rethrow;
+  }
+}
+
+Future<void> _removeAbandonedNativeStages(
+  FileSystemEntity destination,
+  Logger log,
+) async {
+  final parent = destination.parent;
+  if (!await parent.exists()) return;
+  final owner = _nativeStageOwner(destination);
+  try {
+    await for (final entry in parent.list(followLinks: false)) {
+      if (entry is! Directory ||
+          !path.basename(entry.path).startsWith(_nativeStagePrefix))
+        continue;
+      final String stageOwner;
+      final marker = _nativeStageOwnerFile(entry);
+      try {
+        stageOwner = await marker.readAsString();
+      } on FileSystemException {
+        continue;
+      }
+      if (stageOwner != owner) continue;
+      try {
+        // Keep ownership recorded if an orphaned process still holds a
+        // payload open on Windows and cleanup has to try again later.
+        await for (final child in entry.list(followLinks: false)) {
+          if (child.path != marker.path) await child.delete(recursive: true);
+        }
+        await entry.delete(recursive: true);
+      } on FileSystemException catch (error) {
+        log.warning(
+          'Could not remove abandoned native cache staging ($error).',
+        );
+      }
+    }
+  } on FileSystemException catch (error) {
+    log.warning('Could not list native cache staging ($error).');
   }
 }
 
@@ -1885,7 +1966,7 @@ Future<void> _emitOpenVinoAssets({
       }
       return true;
     });
-  });
+  }, stagedDestinations: [noticeDir]);
   log.info(
     'Include ${path.joinAll(openVinoNoticesDestinationSegments)} from the '
     'consumer workspace when redistributing the OpenVINO sidecar.',
@@ -2087,7 +2168,7 @@ Future<Directory> _acquireStableDiffusionBundle({
       bundleSpec,
       log,
     );
-  });
+  }, stagedDestinations: [archiveFile, extractedDir]);
 }
 
 Future<Directory> _prepareStableDiffusionBundle(
@@ -2285,7 +2366,7 @@ Future<Directory> _acquireLiteRtLmBundle({
       return extractedDir;
     }
     return _prepareLiteRtLmBundle(archiveFile, extractedDir, bundleSpec, log);
-  });
+  }, stagedDestinations: [archiveFile, extractedDir]);
 }
 
 Future<Directory> _prepareLiteRtLmBundle(
@@ -2689,21 +2770,17 @@ Future<Directory> _acquireBundleDirectory({
       openVino: localOpenVino,
     );
   }
-  return _withNativeCacheLock(
-    '$cacheDir.acquire',
-    log,
-    () => _prepareBundleDirectory(
-      packageRoot: packageRoot,
-      nativeConfig: nativeConfig,
-      bundle: bundle,
-      cacheDir: cacheDir,
-      log: log,
-      sidecar: sidecar,
-    ),
+  return _acquireReleasedBundle(
+    packageRoot: packageRoot,
+    nativeConfig: nativeConfig,
+    bundle: bundle,
+    cacheDir: cacheDir,
+    log: log,
+    sidecar: sidecar,
   );
 }
 
-Future<Directory> _prepareBundleDirectory({
+Future<Directory> _acquireReleasedBundle({
   required String packageRoot,
   required _NativeBundleConfig nativeConfig,
   required String bundle,
@@ -2786,103 +2863,155 @@ Future<Directory> _prepareBundleDirectory({
     }
   }
 
-  final cachedLibraryPaths = _collectDynamicLibraryPaths(extractedDir);
-  if (completeCache(cachedLibraryPaths)) {
-    if (await nativeExtractionMatchesArchive(
-      extractedDir: extractedDir,
-      archive: archiveFile,
-    )) {
-      log.info('Using cached native bundle: ${extractedDir.path}');
-      return extractedDir;
-    }
-    if (!isOpenVino &&
-        !nativeExtractionMarkerFile(extractedDir).existsSync() &&
-        archiveFile.existsSync() &&
-        !_hasOfflineArchiveDigest(
-          nativeConfig: nativeConfig,
-          cacheDir: cacheDir,
-        )) {
-      // An extraction from before markers, of an override cached before the
-      // hook kept SHA256SUMS: its archive cannot be verified offline, and was
-      // as trusted as the extraction reused before, so it is re-extracted.
-      try {
-        final paths = await _extractCachedArchive(
-          archivePath: archivePath,
+  if (await _readWarmNativeCache(
+    () async =>
+        completeCache(_collectDynamicLibraryPaths(extractedDir)) &&
+        await nativeExtractionMatchesArchive(
           extractedDir: extractedDir,
-          archiveSha256: await fileSha256(archiveFile),
-          log: log,
-        );
-        if (isComplete(paths)) {
-          log.info('Re-extracted cached native bundle archive: $archivePath');
+          archive: archiveFile,
+          refreshMarker: false,
+        ),
+  )) {
+    log.info('Using cached native bundle: ${extractedDir.path}');
+    return extractedDir;
+  }
+
+  return _withNativeCacheLock(
+    '$cacheDir.acquire',
+    log,
+    () async {
+      final cachedLibraryPaths = _collectDynamicLibraryPaths(extractedDir);
+      if (completeCache(cachedLibraryPaths)) {
+        if (await nativeExtractionMatchesArchive(
+          extractedDir: extractedDir,
+          archive: archiveFile,
+        )) {
+          log.info('Using cached native bundle: ${extractedDir.path}');
           return extractedDir;
         }
-      } on Exception catch (error) {
-        log.warning('Could not re-extract $archivePath ($error).');
+        if (!isOpenVino &&
+            !nativeExtractionMarkerFile(extractedDir).existsSync() &&
+            archiveFile.existsSync() &&
+            !_hasOfflineArchiveDigest(
+              nativeConfig: nativeConfig,
+              cacheDir: cacheDir,
+            )) {
+          // An extraction from before markers, of an override cached before the
+          // hook kept SHA256SUMS: its archive cannot be verified offline, and was
+          // as trusted as the extraction reused before, so it is re-extracted.
+          try {
+            final paths = await _extractCachedArchive(
+              archivePath: archivePath,
+              extractedDir: extractedDir,
+              archiveSha256: await fileSha256(archiveFile),
+              log: log,
+            );
+            if (isComplete(paths)) {
+              log.info(
+                'Re-extracted cached native bundle archive: $archivePath',
+              );
+              return extractedDir;
+            }
+          } on Exception catch (error) {
+            log.warning('Could not re-extract $archivePath ($error).');
+          }
+        }
       }
-    }
-  }
 
-  if (cachedLibraryPaths.isNotEmpty) {
-    if (nativeExtractionMarkerFile(extractedDir).existsSync()) {
-      log.warning(
-        'Cached native bundle at ${extractedDir.path} is incomplete or does '
-        'not match its archive; refreshing: $bundle',
-      );
-    } else {
-      log.info(
-        'Cached native bundle at ${extractedDir.path} has no extraction '
-        'record; refreshing it: $bundle',
-      );
-    }
-    if (extractedDir.existsSync()) {
-      await extractedDir.delete(recursive: true);
-    }
-  }
+      if (cachedLibraryPaths.isNotEmpty) {
+        if (nativeExtractionMarkerFile(extractedDir).existsSync()) {
+          log.warning(
+            'Cached native bundle at ${extractedDir.path} is incomplete or does '
+            'not match its archive; refreshing: $bundle',
+          );
+        } else {
+          log.info(
+            'Cached native bundle at ${extractedDir.path} has no extraction '
+            'record; refreshing it: $bundle',
+          );
+        }
+        if (extractedDir.existsSync()) {
+          await extractedDir.delete(recursive: true);
+        }
+      }
 
-  if (allowLegacyLocalBundles) {
-    final localCandidates = _localBundleCandidates(
-      packageRoot: packageRoot,
-      bundle: bundle,
-    );
-    for (final candidatePath in localCandidates) {
-      final candidate = Directory(candidatePath);
-      final candidatePaths = _collectDynamicLibraryPaths(candidate);
-      if (candidatePaths.isNotEmpty && isComplete(candidatePaths)) {
-        log.info(
-          'Using legacy local native bundle directory: ${candidate.path}',
+      if (allowLegacyLocalBundles) {
+        final localCandidates = _localBundleCandidates(
+          packageRoot: packageRoot,
+          bundle: bundle,
         );
-        return candidate;
+        for (final candidatePath in localCandidates) {
+          final candidate = Directory(candidatePath);
+          final candidatePaths = _collectDynamicLibraryPaths(candidate);
+          if (candidatePaths.isNotEmpty && isComplete(candidatePaths)) {
+            log.info(
+              'Using legacy local native bundle directory: ${candidate.path}',
+            );
+            return candidate;
+          }
+        }
       }
-    }
-  }
 
-  await Directory(cacheDir).create(recursive: true);
-  final cachedArchiveSha256 = archiveFile.existsSync()
-      ? await fileSha256(archiveFile)
-      : null;
-  var expectedDigest = await _expectedNativeArchiveDigest(
-    nativeConfig: nativeConfig,
-    bundle: bundle,
-    archiveName: archiveName,
-    cacheDir: cacheDir,
-    cachedArchiveSha256: cachedArchiveSha256,
-    log: log,
-  );
-
-  var extractedLibraryPaths = const <String>[];
-  if (cachedArchiveSha256 != null) {
-    if (cachedArchiveSha256 == expectedDigest.sha256) {
-      extractedLibraryPaths = await _extractCachedArchive(
-        archivePath: archivePath,
-        extractedDir: extractedDir,
-        archiveSha256: cachedArchiveSha256,
+      await Directory(cacheDir).create(recursive: true);
+      final cachedArchiveSha256 = archiveFile.existsSync()
+          ? await fileSha256(archiveFile)
+          : null;
+      var expectedDigest = await _expectedNativeArchiveDigest(
+        nativeConfig: nativeConfig,
+        bundle: bundle,
+        archiveName: archiveName,
+        cacheDir: cacheDir,
+        cachedArchiveSha256: cachedArchiveSha256,
         log: log,
-        openVinoLayout: archiveLayout,
       );
-      if (isOpenVino || isComplete(extractedLibraryPaths)) {
-        log.info('Using cached native bundle archive: $archivePath');
-        return extractedDir;
+
+      var extractedLibraryPaths = const <String>[];
+      if (cachedArchiveSha256 != null) {
+        if (cachedArchiveSha256 == expectedDigest.sha256) {
+          extractedLibraryPaths = await _extractCachedArchive(
+            archivePath: archivePath,
+            extractedDir: extractedDir,
+            archiveSha256: cachedArchiveSha256,
+            log: log,
+            openVinoLayout: archiveLayout,
+          );
+          if (isOpenVino || isComplete(extractedLibraryPaths)) {
+            log.info('Using cached native bundle archive: $archivePath');
+            return extractedDir;
+          }
+          if (expectedDigest.cached) {
+            expectedDigest = await _expectedNativeArchiveDigest(
+              nativeConfig: nativeConfig,
+              bundle: bundle,
+              archiveName: archiveName,
+              cacheDir: cacheDir,
+              cachedArchiveSha256: null,
+              log: log,
+              cachedListMatchedArchive: true,
+            );
+          }
+          if (cachedArchiveSha256 == expectedDigest.sha256) {
+            throwIncomplete(
+              extractedLibraryPaths,
+              cachedCopyMatches: expectedDigest.source,
+            );
+          }
+          log.warning(
+            'Cached native bundle archive is stale; redownloading: $archivePath',
+          );
+        } else {
+          log.warning(
+            'Cached native bundle archive $archivePath has SHA-256 '
+            '$cachedArchiveSha256, but ${expectedDigest.source} expects '
+            '${expectedDigest.sha256}; redownloading.',
+          );
+        }
+        await archiveFile.delete();
+        if (extractedDir.existsSync()) {
+          await extractedDir.delete(recursive: true);
+        }
       }
+
       if (expectedDigest.cached) {
         expectedDigest = await _expectedNativeArchiveDigest(
           nativeConfig: nativeConfig,
@@ -2891,70 +3020,44 @@ Future<Directory> _prepareBundleDirectory({
           cacheDir: cacheDir,
           cachedArchiveSha256: null,
           log: log,
-          cachedListMatchedArchive: true,
         );
       }
-      if (cachedArchiveSha256 == expectedDigest.sha256) {
-        throwIncomplete(
-          extractedLibraryPaths,
-          cachedCopyMatches: expectedDigest.source,
+      if (nativeConfig.usesOverride) {
+        // Fails before a download whose layout this hook cannot interpret.
+        await _overrideReleaseManifest(
+          packageRoot: packageRoot,
+          nativeConfig: nativeConfig,
+          bundle: bundle,
+          log: log,
         );
       }
-      log.warning(
-        'Cached native bundle archive is stale; redownloading: $archivePath',
+      await _downloadReleaseAsset(
+        repository: nativeConfig.repository,
+        nativeTag: nativeConfig.tag,
+        assetName: archiveName,
+        destinationPath: archivePath,
+        log: log,
+        expectedSha256: expectedDigest.sha256,
+        digestSource: expectedDigest.source,
       );
-    } else {
-      log.warning(
-        'Cached native bundle archive $archivePath has SHA-256 '
-        '$cachedArchiveSha256, but ${expectedDigest.source} expects '
-        '${expectedDigest.sha256}; redownloading.',
+      extractedLibraryPaths = await _extractCachedArchive(
+        archivePath: archivePath,
+        extractedDir: extractedDir,
+        archiveSha256: expectedDigest.sha256,
+        log: log,
+        openVinoLayout: archiveLayout,
       );
-    }
-    await archiveFile.delete();
-    if (extractedDir.existsSync()) {
-      await extractedDir.delete(recursive: true);
-    }
-  }
-
-  if (expectedDigest.cached) {
-    expectedDigest = await _expectedNativeArchiveDigest(
-      nativeConfig: nativeConfig,
-      bundle: bundle,
-      archiveName: archiveName,
-      cacheDir: cacheDir,
-      cachedArchiveSha256: null,
-      log: log,
-    );
-  }
-  if (nativeConfig.usesOverride) {
-    // Fails before a download whose layout this hook cannot interpret.
-    await _overrideReleaseManifest(
-      packageRoot: packageRoot,
-      nativeConfig: nativeConfig,
-      bundle: bundle,
-      log: log,
-    );
-  }
-  await _downloadReleaseAsset(
-    repository: nativeConfig.repository,
-    nativeTag: nativeConfig.tag,
-    assetName: archiveName,
-    destinationPath: archivePath,
-    log: log,
-    expectedSha256: expectedDigest.sha256,
-    digestSource: expectedDigest.source,
+      if (!isOpenVino && !isComplete(extractedLibraryPaths)) {
+        throwIncomplete(extractedLibraryPaths);
+      }
+      return extractedDir;
+    },
+    stagedDestinations: [
+      archiveFile,
+      extractedDir,
+      File(path.join(cacheDir, 'SHA256SUMS.download')),
+    ],
   );
-  extractedLibraryPaths = await _extractCachedArchive(
-    archivePath: archivePath,
-    extractedDir: extractedDir,
-    archiveSha256: expectedDigest.sha256,
-    log: log,
-    openVinoLayout: archiveLayout,
-  );
-  if (!isOpenVino && !isComplete(extractedLibraryPaths)) {
-    throwIncomplete(extractedLibraryPaths);
-  }
-  return extractedDir;
 }
 
 final _pinnedBackendSidecarSpecs = {
@@ -3195,6 +3298,7 @@ Future<NativeReleaseManifest?> _overrideReleaseManifest({
       log: log,
       onUnreachable: onUnreachable,
     ),
+    stagedDestinations: [File('${cached.path}.download')],
   );
 }
 
@@ -3679,49 +3783,70 @@ Future<Directory> _extractLocalBundleArchive({
   required Directory extractedDir,
   required Logger log,
   required bool openVino,
-}) => _withNativeCacheLock(
-  '${extractedDir.parent.path}.acquire',
-  log,
-  () async {
-    final archive = File(archivePath);
-    if (await nativeExtractionMatchesArchive(
+}) async {
+  final archive = File(archivePath);
+  Future<bool> usable({required bool refreshMarker}) async {
+    if (!await nativeExtractionMatchesArchive(
           extractedDir: extractedDir,
           archive: archive,
-        ) &&
-        _isBundleLayoutCompatible(
+          refreshMarker: refreshMarker,
+        ) ||
+        !_isBundleLayoutCompatible(
           bundle: bundle,
           libraryPaths: _collectDynamicLibraryPaths(extractedDir),
           log: log,
         )) {
-      try {
-        if (openVino) {
-          _verifyOpenVinoDirectory(extractedDir, includesCore: true);
-        }
-        return extractedDir;
-      } on NativeHookContractException {
-        // The archive remains the source of truth for a changed cached payload.
+      return false;
+    }
+    try {
+      if (openVino) {
+        _verifyOpenVinoDirectory(extractedDir, includesCore: true);
       }
+      return true;
+    } on NativeHookContractException {
+      return false;
     }
-    final extractedLibraryPaths = await _extractCachedArchive(
-      archivePath: archivePath,
-      extractedDir: extractedDir,
-      archiveSha256: await fileSha256(archive),
-      openVinoLayout: openVino ? _OpenVinoArchiveLayout.combined : null,
-      log: log,
-    );
-    if (!_isBundleLayoutCompatible(
-      bundle: bundle,
-      libraryPaths: extractedLibraryPaths,
-      log: log,
-    )) {
-      throw Exception(
-        'Local bundle archive $archivePath is missing runtime deps.',
-      );
-    }
-    log.info('Using local native bundle archive: $archivePath');
+  }
+
+  if (await _readWarmNativeCache(() => usable(refreshMarker: false))) {
     return extractedDir;
-  },
-);
+  }
+  return _withNativeCacheLock(
+    '${extractedDir.parent.path}.acquire',
+    log,
+    () async {
+      if (await usable(refreshMarker: true)) return extractedDir;
+      final extractedLibraryPaths = await _extractCachedArchive(
+        archivePath: archivePath,
+        extractedDir: extractedDir,
+        archiveSha256: await fileSha256(archive),
+        openVinoLayout: openVino ? _OpenVinoArchiveLayout.combined : null,
+        log: log,
+      );
+      if (!_isBundleLayoutCompatible(
+        bundle: bundle,
+        libraryPaths: extractedLibraryPaths,
+        log: log,
+      )) {
+        throw Exception(
+          'Local bundle archive $archivePath is missing runtime deps.',
+        );
+      }
+      log.info('Using local native bundle archive: $archivePath');
+      return extractedDir;
+    },
+    stagedDestinations: [extractedDir],
+  );
+}
+
+Future<bool> _readWarmNativeCache(Future<bool> Function() verify) async {
+  try {
+    return await verify();
+  } on FileSystemException {
+    // A cold writer may be replacing an incomplete entry. Recheck under lock.
+    return false;
+  }
+}
 
 bool _isLegacyLocalBundleEnabled() {
   final raw = Platform.environment[_allowLegacyLocalBundleEnv];
@@ -3964,11 +4089,10 @@ Future<bool> _stageNativeExtraction(
   Directory destination,
   Future<bool> Function(Directory) populate,
 ) async {
-  await destination.parent.create(recursive: true);
-  final staging = await destination.parent.createTemp('.extract-');
+  final staging = await _createNativeStage(destination);
   // Publish a regular directory with the caller's umask, not the private
   // permissions of createTemp on POSIX.
-  final pending = Directory(path.join(staging.path, 'out'));
+  final pending = Directory(path.join(staging.path, 'o'));
   try {
     await pending.create();
     if (!await populate(pending)) return false;
@@ -4018,11 +4142,8 @@ Future<void> _downloadRuntimeBundle({
   RuntimeBundleDownloadFallbackForTesting? curlFallback,
   ({String sha256, String source})? digest,
 }) async {
-  await destination.parent.create(recursive: true);
-  final staging = await destination.parent.createTemp('.download-');
-  final pending = File(
-    path.join(staging.path, path.basename(destination.path)),
-  );
+  final staging = await _createNativeStage(destination);
+  final pending = File(path.join(staging.path, 'a'));
   try {
     await _transferRuntimeBundle(
       url: url,
@@ -4040,6 +4161,7 @@ Future<void> _downloadRuntimeBundle({
     if (digest != null) {
       await requireNativeArchiveSha256(
         archive: pending,
+        archiveName: path.basename(destination.path),
         expectedSha256: digest.sha256,
         digestSource: digest.source,
       );
