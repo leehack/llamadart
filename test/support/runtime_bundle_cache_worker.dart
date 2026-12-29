@@ -29,7 +29,7 @@ void main(List<String> args) async {
   });
   try {
     final log = Logger('hook cache fixture');
-    final acquire = () => hook.withRuntimeBundleHttpClientForTesting(
+    Future<Directory> acquire() => hook.withRuntimeBundleHttpClientForTesting(
       () => _LocalClient(Uri.parse(serverUrl)),
       () => switch (kind) {
         'llama_cpp' => hook.acquireNativeBundleForTesting(

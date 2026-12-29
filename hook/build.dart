@@ -207,8 +207,9 @@ Future<void> _removeAbandonedNativeStages(
   try {
     await for (final entry in parent.list(followLinks: false)) {
       if (entry is! Directory ||
-          !path.basename(entry.path).startsWith(_nativeStagePrefix))
+          !path.basename(entry.path).startsWith(_nativeStagePrefix)) {
         continue;
+      }
       final String stageOwner;
       final marker = _nativeStageOwnerFile(entry);
       try {
