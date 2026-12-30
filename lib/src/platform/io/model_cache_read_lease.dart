@@ -121,15 +121,8 @@ Future<bool> hasActiveCachedModelReadLease(
 }) async {
   final directory = cachedModelReadLeases(entry);
   try {
-    final type = await FileSystemEntity.type(
-      directory.path,
-      followLinks: false,
-    );
-    if (type != FileSystemEntityType.directory) {
-      // A type lookup can report notFound when access is denied.
-      if (type == FileSystemEntityType.notFound && await directory.exists()) {
-        throw _unreadableReadLeases();
-      }
+    if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
       return false;
     }
     final hostCutoff = DateTime.now().subtract(_clockProbeLifetime);
@@ -162,14 +155,27 @@ Future<bool> hasActiveCachedModelReadLease(
     return active;
   } on PathNotFoundException {
     return false;
-  } on FileSystemException {
-    throw _unreadableReadLeases();
+  } on FileSystemException catch (error) {
+    throw _ModelCacheReadLeaseException(error.osError);
   }
 }
 
-LlamaModelException _unreadableReadLeases() => LlamaModelException(
-  'Cannot inspect model cache read leases. Check the cache directory permissions.',
-);
+final class _ModelCacheReadLeaseException extends LlamaModelException
+    implements FileSystemException {
+  // Model Store uses details to distinguish an import I/O failure from a
+  // rejected download whose staged file should be discarded.
+  _ModelCacheReadLeaseException(this.osError)
+    : super(
+        'Cannot inspect model cache read leases.',
+        'Check the cache directory permissions.',
+      );
+
+  @override
+  final OSError? osError;
+
+  @override
+  String? get path => null;
+}
 
 /// Lets Windows publishers wait for readers before trying to rename the model.
 Future<void> waitForCachedModelReaders(

@@ -1874,6 +1874,53 @@ void main() {
     });
   });
 
+  for (final operation in ['prune', 'release', 'clear']) {
+    test(
+      '$operation still removes the projector when model read leases are unreadable',
+      () async {
+        final store = await open('app.a');
+        final entry = await store.ensure(pair);
+        final model = File(entry.model.filePath);
+        final projector = File(entry.projector!.filePath);
+        final leases = cachedModelReadLeases(model.parent)..createSync();
+        expect(Process.runSync('chmod', ['a-r', leases.path]).exitCode, 0);
+        addTearDown(() => Process.runSync('chmod', ['u+r', leases.path]));
+        final typedFailure = throwsA(
+          allOf(isA<FileSystemException>(), isA<LlamaModelException>()),
+        );
+
+        switch (operation) {
+          case 'prune':
+            File(
+              p.join(
+                root.path,
+                'entries',
+                entry.id,
+                'refs',
+                referenceFiles(pair).single,
+              ),
+            ).deleteSync();
+            await age(entry.model);
+            expect(
+              (await store.prune(maxBytes: 0)).map((file) => file.cacheKey),
+              [entry.projector!.cacheKey],
+            );
+          case 'release':
+            await expectLater(store.release(entry.id), typedFailure);
+          case 'clear':
+            await expectLater(store.clear(), typedFailure);
+        }
+        expect(await model.exists(), isTrue);
+        expect(await projector.exists(), isFalse);
+      },
+      skip:
+          Platform.isWindows ||
+              Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+          ? 'requires POSIX permissions without root privileges'
+          : false,
+    );
+  }
+
   group('release', () {
     test('keeps files while another app references them', () async {
       final a = await open('app.a');
