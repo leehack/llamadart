@@ -78,17 +78,17 @@ be created, written or locked, so an app can fall back to its own cache.
   the reference when any succeeds. Partial files stay for a retry to resume.
 - **Explicit refresh.** `ModelCachePolicy.refresh` can replace a shared file
   when it has neither a requested nor a recorded SHA-256 digest.
-- **Digest checks on shared files.** A pinned `ensure` hashes the whole file
-  on cache hits. For a file another app references, `ensure` honors its
-  recorded digest even when the caller omits a pin. A conflict or a cached
+- **Digest checks on shared files.** On a pinned cache hit, `ensure` hashes
+  the file once outside the store and cache entry locks, then checks the
+  file under its locks before returning it. For a file another app references,
+  `ensure` honors its recorded digest even when the caller omits a pin. A conflict or a cached
   file that fails verification throws `LlamaModelException` and preserves
   the file. Use a matching digest or another model source for a pin conflict.
   If the shared file has no recorded digest, first check yours; if it is
   correct, the file is corrupt or outdated. In that case, or if the file
   fails its recorded digest or byte-length check, release the model in the
-  other apps that use it, then load it again. A shared cache hit with a
-  recorded digest hashes the file twice per `ensure`. Every participating app
-  needs the updated store to serialize concurrent digest checks.
+  other apps that use it, then load it again. A file replaced during
+  verification is checked again before use.
 - **Deletes only unreferenced files.** `release` drops this app's reference
   and deletes files no app references. `remove` and `clear` do the same and
   throw `ModelCacheEntryInUseException` naming files they kept because
@@ -154,10 +154,10 @@ be created, written or locked, so an app can fall back to its own cache.
   concurrent call in the other is about to return. Spellings of the store
   directory through symbolic links resolve to one store.
 - The store takes a store-wide lock for reference operations and per-file
-  locks for foreground downloads and verification of already-cached pinned
-  files ([#3481](https://github.com/leehack/llamadart/issues/3481)).
-  On iOS, finish or cancel foreground downloads
-  in an App Group container before the app is suspended, or iOS terminates
-  it (`0xdead10cc`).
+  locks for foreground downloads. A pinned cache hit hashes outside file
+  locks when it can register a verification lease. When it cannot write a
+  lease, the core entry lock protects the hash if that lock can be acquired.
+  On iOS, finish or cancel operations that hold an App Group file lock before
+  suspension, or iOS terminates the app (`0xdead10cc`).
 - References from an uninstalled app stay in the store. The current API
   can release only the calling app's references.

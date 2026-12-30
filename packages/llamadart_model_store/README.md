@@ -114,12 +114,12 @@ when it cannot be created, written or locked.
 - `ensureModel` records a single-file entry, so an engine using the store as
   its download manager is protected the same way. Local files and `noCache`
   downloads pass through without a reference.
-- Credentials are never sent to a second host. A pinned `ensure` hashes the
-  full cached file, including on a cache hit. If a file another app
-  references fails verification or has a conflicting pin, `ensure` throws
-  `LlamaModelException` and preserves the shared file. An omitted pin still
-  honors the digest recorded for a shared file. A shared cache hit with a
-  recorded digest hashes the file twice per `ensure`.
+- Credentials are never sent to a second host. On a pinned cache hit,
+  `ensure` uses one hash and checks the file under its locks before returning
+  it. The hash runs outside the locks when the cache can write a lease. An omitted pin
+  still honors the digest recorded for a shared file. A shared file that
+  fails verification or has a conflicting pin stays in place, and `ensure`
+  throws `LlamaModelException`.
 - An explicit `ModelCachePolicy.refresh` can replace a shared file when it has
   neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read
@@ -170,7 +170,8 @@ With a supported executor:
   while verifying the finished file, or while staging a cross-volume copy.
   It rechecks and renames under the per-file lock, then waits for executor
   cleanup after unlocking. Verification of an already-cached pinned file
-  still holds a per-file lock ([#3481](https://github.com/leehack/llamadart/issues/3481)).
+  holds the cache entry lock during a hash only when the lock is available
+  and a verification lease cannot be written.
 - An executor's transfer records and staging belong to one process at a time.
   Sharing them can let one process adopt a rejected file or discard a newer
   transfer. Processes with separate records and staging may share the store.

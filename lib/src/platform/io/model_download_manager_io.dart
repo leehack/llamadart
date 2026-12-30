@@ -14,6 +14,8 @@ import '../../core/models/model_target_file.dart';
 import '../../core/url_redaction.dart';
 import 'mobile_app_cache_directory.dart';
 import 'model_cache_entry_lock.dart';
+import 'model_cache_read_lease.dart';
+import 'model_cache_verification.dart';
 import 'model_file_sha256.dart';
 import 'model_import_staging.dart';
 import 'windows_delete_refusal.dart';
@@ -292,6 +294,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelSource source, {
     ModelLoadOptions options = ModelLoadOptions.defaults,
     ModelDownloadProgressCallback? onProgress,
+  }) => _ensureModel(source, options, onProgress);
+
+  Future<ModelCacheEntry> _ensureModel(
+    ModelSource source,
+    ModelLoadOptions options,
+    ModelDownloadProgressCallback? onProgress, {
+    VerifiedCachedFile? verified,
+    bool deferVerification = false,
   }) async {
     if (source is WebModelSource) {
       throw LlamaUnsupportedException(
@@ -321,34 +331,49 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
 
     return _withCacheLock(_cacheLockKey(cacheDir), () async {
       // Awaiting before this queue would let a later call overtake this one.
-      await sweepAbandonedModelImports(root, bestEffort: true);
-      await checkDirectory();
-      if (options.cachePolicy == ModelCachePolicy.cacheOnly &&
-          (await FileSystemEntity.type(
-                    path.join(cacheDir.path, source.fileName),
-                    followLinks: false,
-                  ) !=
-                  FileSystemEntityType.file ||
-              !await File(
-                path.join(cacheDir.path, source.fileName),
-              ).exists())) {
-        // A miss needs no lock directory, which a read-only cache root could
-        // not hold. Checked after this isolate's earlier calls for the entry,
-        // so a download they finish counts; reading an entry that appears
-        // later without the entry lock would race its writer.
-        throw LlamaStateException(
-          'No cached model is available for ${_redactedSourceName(source)}.',
-        );
+      if (options.cachePolicy != ModelCachePolicy.cacheOnly) {
+        await sweepAbandonedModelImports(root, bestEffort: true);
       }
-      return _withEntryLock(cacheDir, options, (locked) async {
+      Future<ModelCacheEntry> attempt(VerifiedCachedFile? verification) async {
         await checkDirectory();
-        return _ensureModelUnlocked(
-          source,
-          options,
-          onProgress,
-          ownsPartFiles: locked,
-        );
-      });
+        if (options.cachePolicy == ModelCachePolicy.cacheOnly &&
+            (await FileSystemEntity.type(
+                      path.join(cacheDir.path, source.fileName),
+                      followLinks: false,
+                    ) !=
+                    FileSystemEntityType.file ||
+                !await File(
+                  path.join(cacheDir.path, source.fileName),
+                ).exists())) {
+          // A miss needs no lock directory, which a read-only cache root could
+          // not hold. Checked after this isolate's earlier calls for the entry,
+          // so a download they finish counts; reading an entry that appears
+          // later without the entry lock would race its writer.
+          throw LlamaStateException(
+            'No cached model is available for ${_redactedSourceName(source)}.',
+          );
+        }
+        return _withEntryLock(cacheDir, options, (locked) async {
+          await checkDirectory();
+          return _ensureModelUnlocked(
+            source,
+            options,
+            onProgress,
+            ownsPartFiles: locked,
+            verified: verification,
+          );
+        });
+      }
+
+      if (deferVerification) return attempt(verified);
+      // The isolate queue also gives concurrent private-cache hits a chance
+      // to reuse the marker written by the first verifier.
+      return withCachedFileVerification(
+        attempt,
+        cancelToken: options.cancelToken,
+        changedMessage:
+            'Cached model file for ${_redactedSourceName(source)} changed repeatedly during verification.',
+      );
     });
   }
 
@@ -546,6 +571,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       );
       try {
         await checkDirectory();
+        if (modelCacheWaitsForReaders && lock != null) {
+          await waitForCachedModelReaders(
+            cacheDir,
+            () => _throwIfImportCancelled(cancelToken),
+          );
+        }
         final stat = await _sameImportContents(candidate, verifiedStat);
         if (stat == null) {
           if (staged != null && await _importFileMissing(staged)) {
@@ -575,6 +606,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         // process exits between rename and writing the new marker.
         await _deleteIfExists(_verifiedMarkerFile(finalFile));
         _throwIfImportCancelled(cancelToken);
+        if (lock != null) {
+          await _beginCachedFilePublication(finalFile);
+          _throwIfImportCancelled(cancelToken);
+        }
         try {
           await _renameImportFile(
             candidate,
@@ -596,6 +631,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           throw _importIOException(error);
         }
         prepared._committed = true;
+        prepared._unregisterStagingCopy?.call();
+        prepared._unregisterStagingCopy = null;
         try {
           if (lock != null) {
             if (_usesVerifiedMarkers(options)) {
@@ -662,6 +699,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress, {
     bool ownsPartFiles = false,
+    VerifiedCachedFile? verified,
   }) async {
     _throwIfCancelled(options);
     if (source.isLocal) {
@@ -683,6 +721,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         finalFile,
         options,
         useVerifiedMarkers: useVerifiedMarkers,
+        holdsEntryLock: ownsPartFiles,
+        verified: verified,
       );
       if (cached != null) {
         return cached;
@@ -741,6 +781,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         attemptFile,
         onProgress,
         useVerifiedMarkers: useVerifiedMarkers,
+        advancesPublication: ownsPartFiles,
       );
     } catch (_) {
       await _movePartFile(attemptFile, partFile);
@@ -806,7 +847,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
 
   /// Runs [action] under the isolate lock without waiting for either lock.
   /// The callback receives whether the cross-process lock was acquired.
-  /// Returns false if another caller already holds either lock.
+  /// Returns false if another caller holds either lock or a verification lease.
   Future<bool> _tryWithEntryLocks(
     Directory cacheDir,
     Future<void> Function(bool hasCrossProcessLock) action,
@@ -828,6 +869,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         return false;
       }
       try {
+        if (await hasActiveCachedModelReadLease(cacheDir)) return false;
         await action(lock != null);
       } finally {
         await lock?.release();
@@ -1015,9 +1057,11 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// Removes the entries for [cacheKey] under [cacheDirectory].
   ///
   /// Throws [ModelCacheEntryInUseException], after removing the others, when
-  /// an entry is in use: another isolate or process downloads or verifies it
-  /// under its entry lock, or on Windows a process has its model file open or
-  /// mapped. Removals from the same cache root take turns, so overlapping
+  /// an entry is in use: another isolate or process holds its entry lock or
+  /// a verification lease, or on Windows a process has the model open or
+  /// mapped. A verifier that stops renewing its lease for a minute can lose
+  /// this protection. Read-only caches may verify without a lease.
+  /// Removals from the same cache root take turns, so overlapping
   /// [remove], [prune] and [clear] calls do not report each other's entries,
   /// except across isolates or processes on a file system without file locks.
   ///
@@ -1110,6 +1154,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     for (final entity in await root.list(followLinks: false).toList()) {
       final name = path.basename(entity.path);
       if (name == _lockDirectoryName) {
+        if (entity is Directory) await sweepAbandonedModelPublications(entity);
         continue;
       }
       if (entity is! Directory) {
@@ -1160,9 +1205,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final entries = await _listEntries(cacheDirectory: cacheDirectory);
     final removed = await _removeStaleMetadataEntries(cacheDirectory);
     final now = DateTime.now().toUtc();
-    await sweepAbandonedModelImports(
-      _rootDirectory(cacheDirectory),
-      bestEffort: true,
+    final root = _rootDirectory(cacheDirectory);
+    await sweepAbandonedModelImports(root, bestEffort: true);
+    await sweepAbandonedModelPublications(
+      Directory(path.join(root.path, _lockDirectoryName)),
     );
 
     for (final snapshot in entries) {
@@ -1415,6 +1461,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File finalFile,
     ModelLoadOptions options, {
     required bool useVerifiedMarkers,
+    required bool holdsEntryLock,
+    required VerifiedCachedFile? verified,
   }) async {
     Future<ModelCacheEntry?> recover() => _recoverMetadataEntry(
       source,
@@ -1422,6 +1470,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       finalFile,
       options,
       useVerifiedMarkers: useVerifiedMarkers,
+      holdsEntryLock: holdsEntryLock,
+      verified: verified,
     );
 
     try {
@@ -1472,6 +1522,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       entry,
       options,
       useVerifiedMarkers: useVerifiedMarkers,
+      holdsEntryLock: holdsEntryLock,
+      verified: verified,
     );
     if (!verification.isValid) {
       return null;
@@ -1514,6 +1566,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File finalFile,
     ModelLoadOptions options, {
     required bool useVerifiedMarkers,
+    required bool holdsEntryLock,
+    required VerifiedCachedFile? verified,
   }) async {
     try {
       final verifiedSha256 = await _verifyRecoveredFile(
@@ -1521,6 +1575,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         metadataFile,
         options,
         useVerifiedMarkers: useVerifiedMarkers,
+        holdsEntryLock: holdsEntryLock,
+        verified: verified,
       );
       if (options.sha256 != null && verifiedSha256 == null) {
         return null;
@@ -1549,6 +1605,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     ModelCacheEntry entry,
     ModelLoadOptions options, {
     required bool useVerifiedMarkers,
+    required bool holdsEntryLock,
+    required VerifiedCachedFile? verified,
   }) async {
     try {
       final storedSha256 = entry.sha256;
@@ -1562,7 +1620,9 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
       final actualBytes = stat?.size ?? await finalFile.length();
       final recordedBytes = entry.bytes;
-      if (recordedBytes != null && actualBytes != recordedBytes) {
+      if ((pin == null || verified == null) &&
+          recordedBytes != null &&
+          actualBytes != recordedBytes) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return (isValid: false, bytes: null, sha256: null);
       }
@@ -1575,14 +1635,32 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           await _matchesVerifiedMarker(finalFile, stat, pin)) {
         return (isValid: true, bytes: actualBytes, sha256: pin);
       }
-      final actual = await _sha256File(finalFile, options);
+      final result = await _requireCachedVerification(
+        finalFile,
+        verified,
+        holdsEntryLock: holdsEntryLock,
+        cancelToken: options.cancelToken,
+      );
+      if (result == null) {
+        return (isValid: false, bytes: null, sha256: null);
+      }
+      final current = result.snapshot.stat;
+      if (recordedBytes != null && current.size != recordedBytes) {
+        await _deleteStaleCompletedEntry(finalFile, metadataFile);
+        return (isValid: false, bytes: null, sha256: null);
+      }
+      final actual = result.sha256;
       if ((storedSha256 != null && actual != storedSha256) ||
           (expectedSha256 != null && actual != expectedSha256)) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return (isValid: false, bytes: null, sha256: null);
       }
-      await _tryWriteVerifiedMarker(finalFile, stat, actual);
-      return (isValid: true, bytes: actualBytes, sha256: actual);
+      await _tryWriteVerifiedMarker(
+        finalFile,
+        useVerifiedMarkers ? current : null,
+        actual,
+      );
+      return (isValid: true, bytes: current.size, sha256: actual);
     } on FileSystemException {
       await _deleteIfExists(metadataFile);
       return (isValid: false, bytes: null, sha256: null);
@@ -1597,19 +1675,32 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File metadataFile,
     ModelLoadOptions options, {
     required bool useVerifiedMarkers,
+    required bool holdsEntryLock,
+    required VerifiedCachedFile? verified,
   }) async {
     try {
       final expectedSha256 = options.sha256;
       if (expectedSha256 == null) {
         return null;
       }
-      final beforeHash = useVerifiedMarkers ? await finalFile.stat() : null;
-      final actual = await _sha256File(finalFile, options);
+      final result = await _requireCachedVerification(
+        finalFile,
+        verified,
+        holdsEntryLock: holdsEntryLock,
+        cancelToken: options.cancelToken,
+      );
+      if (result == null) return null;
+      final current = result.snapshot.stat;
+      final actual = result.sha256;
       if (actual != expectedSha256) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return null;
       }
-      await _tryWriteVerifiedMarker(finalFile, beforeHash, actual);
+      await _tryWriteVerifiedMarker(
+        finalFile,
+        useVerifiedMarkers ? current : null,
+        actual,
+      );
       return actual;
     } on FileSystemException {
       await _deleteIfExists(metadataFile);
@@ -1705,6 +1796,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     File? partFile,
     ModelDownloadProgressCallback? onProgress, {
     bool useVerifiedMarkers = false,
+    bool advancesPublication = false,
   }) async {
     final uri = source.resolvedUri;
     if (uri == null) {
@@ -1728,6 +1820,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           onProgress,
           attempt,
           useVerifiedMarkers: useVerifiedMarkers,
+          advancesPublication: advancesPublication,
         );
       } on LlamaModelException catch (error, stack) {
         if (!_isRetryable(error)) rethrow;
@@ -1767,6 +1860,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     _DownloadAttempt attempt, {
     int restartDepth = 0,
     required bool useVerifiedMarkers,
+    required bool advancesPublication,
   }) async {
     // Bound the restart recursion (validator-mismatch / HTTP 416 restarts) so a
     // server that keeps flapping its validator cannot drive unbounded recursion
@@ -1895,6 +1989,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
             attempt,
             restartDepth: restartDepth + 1,
             useVerifiedMarkers: useVerifiedMarkers,
+            advancesPublication: advancesPublication,
           );
         }
       } else if (rangeIgnored) {
@@ -1920,6 +2015,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           attempt,
           restartDepth: restartDepth + 1,
           useVerifiedMarkers: useVerifiedMarkers,
+          advancesPublication: advancesPublication,
         );
       } else if (statusCode != HttpStatus.ok) {
         throw LlamaModelException(
@@ -2052,6 +2148,16 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
       await _deleteIfExists(_verifiedMarkerFile(finalFile));
       _throwIfCancelled(options);
+      if (advancesPublication) {
+        if (modelCacheWaitsForReaders) {
+          await waitForCachedModelReaders(
+            finalFile.parent,
+            () => _throwIfCancelled(options),
+          );
+        }
+        await _beginCachedFilePublication(finalFile);
+        _throwIfCancelled(options);
+      }
       await _replaceFile(downloadFile, finalFile);
       await _tryWriteVerifiedMarker(
         finalFile,
@@ -2627,6 +2733,47 @@ final class _EntryBusy implements Exception {
   const _EntryBusy();
 }
 
+/// Internal access for the companion model store, which owns the outer retry.
+extension ModelCacheVerificationAccess on DefaultModelDownloadManager {
+  /// Runs one attempt so the caller can release its own locks before retrying.
+  Future<ModelCacheEntry> ensureModelWithCacheVerification(
+    ModelSource source,
+    ModelLoadOptions options,
+    VerifiedCachedFile? verified, {
+    ModelDownloadProgressCallback? onProgress,
+  }) => _ensureModel(
+    source,
+    options,
+    onProgress,
+    verified: verified,
+    deferVerification: true,
+  );
+
+  /// Captures the shared candidate while no other cooperating caller publishes.
+  Future<CachedFileVerificationRequest?> snapshotCachedFile(
+    File file,
+    ModelLoadOptions options,
+  ) => _withCacheLock(_cacheLockKey(file.parent), () async {
+    return _withEntryLock(file.parent, options, (locked) async {
+      if (await _cacheEntryDirectory(
+            file.parent,
+            _rootDirectory(options.cacheDirectory),
+          ) ==
+          null) {
+        return null;
+      }
+      final snapshot = await CachedFileSnapshot.read(file);
+      return snapshot == null
+          ? null
+          : _prepareCachedVerification(
+              snapshot,
+              holdsEntryLock: locked,
+              cancelToken: options.cancelToken,
+            );
+    });
+  });
+}
+
 /// A verified download that can be committed by the manager that prepared it.
 final class PreparedModelImport {
   PreparedModelImport._(
@@ -2646,6 +2793,7 @@ final class PreparedModelImport {
   final String? _etag;
   final String? _lastModified;
   File? _stagedFile;
+  void Function()? _unregisterStagingCopy;
   FileStat? _stagedStat;
   FileStat? _stagedOriginalStat;
   Completer<void>? _operation;
@@ -2679,6 +2827,7 @@ final class PreparedModelImport {
         _manager._rootDirectory(_options.cacheDirectory),
       );
       File? copy;
+      void Function()? unregister;
       try {
         await staging.create(recursive: true);
         if (await FileSystemEntity.type(staging.path, followLinks: false) !=
@@ -2691,6 +2840,7 @@ final class PreparedModelImport {
         final target = File(
           path.join(staging.path, '${_newAttemptId()}.import'),
         );
+        unregister = await registerActiveModelImportStaging(target);
         await target.create(exclusive: true);
         copy = target;
         final writer = await copy.open(mode: FileMode.writeOnly);
@@ -2729,13 +2879,18 @@ final class PreparedModelImport {
             ? copiedFrom
             : null;
         _stagedFile = copy;
+        _unregisterStagingCopy = unregister;
       } on FileSystemException catch (error) {
         if (!await _originalFile.exists()) throw _changedImport();
         throw _importIOException(error);
       } finally {
         if (_stagedFile == null) {
-          if (copy != null) await _deleteIfExists(copy);
-          await removeEmptyModelImportStaging(staging);
+          try {
+            if (copy != null) await _deleteIfExists(copy);
+            await removeEmptyModelImportStaging(staging);
+          } finally {
+            unregister?.call();
+          }
         }
       }
     } finally {
@@ -2757,8 +2912,13 @@ final class PreparedModelImport {
       _stagedFile = null;
       _stagedStat = null;
       _stagedOriginalStat = null;
-      await _deleteIfExists(staged);
-      await removeEmptyModelImportStaging(staged.parent);
+      try {
+        await _deleteIfExists(staged);
+        await removeEmptyModelImportStaging(staged.parent);
+      } finally {
+        _unregisterStagingCopy?.call();
+        _unregisterStagingCopy = null;
+      }
     }
   }
 
@@ -3153,6 +3313,66 @@ void _validateResumeValidator(
     throw LlamaModelException(
       'Server returned a different modification timestamp while resuming ${_redactedSourceName(source)}.',
     );
+  }
+}
+
+Future<VerifiedCachedFile?> _requireCachedVerification(
+  File file,
+  VerifiedCachedFile? verified, {
+  required bool holdsEntryLock,
+  required ModelDownloadCancelToken? cancelToken,
+}) async {
+  final current = await CachedFileSnapshot.read(file);
+  if (current == null) return null;
+  if (verified != null &&
+      verified.hasOutcome &&
+      verified.snapshot.matches(current)) {
+    return verified;
+  }
+  final request = await _prepareCachedVerification(
+    current,
+    holdsEntryLock: holdsEntryLock,
+    cancelToken: cancelToken,
+  );
+  if (request.lockedResult case final result? when result.hasOutcome) {
+    return result;
+  }
+  throw CachedFileNeedsLockFreeVerification(file, request: request);
+}
+
+Future<CachedFileVerificationRequest> _prepareCachedVerification(
+  CachedFileSnapshot snapshot, {
+  required bool holdsEntryLock,
+  required ModelDownloadCancelToken? cancelToken,
+}) async {
+  final lease = holdsEntryLock
+      ? await CachedModelReadLease.create(snapshot.file.parent)
+      : null;
+  return (
+    snapshot: snapshot,
+    lease: lease,
+    // A reader must not release its only protection if the lease cannot be
+    // written. This is the same lock-held verification as before leases.
+    lockedResult: holdsEntryLock && lease == null
+        ? await verifyCachedFile(snapshot, cancelToken: cancelToken)
+        : null,
+  );
+}
+
+Future<void> _beginCachedFilePublication(File file) async {
+  final record = cachedFilePublication(file);
+  final temporary = File('${record.path}.${_newAttemptId()}.tmp');
+  try {
+    await temporary.writeAsString(
+      '${_newAttemptId()}${_newAttemptId()}',
+      flush: true,
+    );
+    await _replaceFile(temporary, record);
+  } on FileSystemException {
+    // An existing entry lock can be usable in a read-only lock directory.
+    // In that case verification has only the file's attributes to compare.
+  } finally {
+    await _deleteIfExists(temporary);
   }
 }
 

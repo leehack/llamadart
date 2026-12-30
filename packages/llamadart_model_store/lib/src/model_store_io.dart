@@ -4,7 +4,16 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/llamadart.dart'
+    hide DefaultModelDownloadManager, PreparedModelImport;
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_cache_verification.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_download_manager_io.dart'
+    show
+        DefaultModelDownloadManager,
+        ModelCacheVerificationAccess,
+        PreparedModelImport;
 // ModelStore and core share the same on-disk import staging layout.
 // ignore: implementation_imports
 import 'package:llamadart/src/platform/io/model_import_staging.dart';
@@ -249,27 +258,43 @@ final class ModelStore implements ModelDownloadManager {
     ModelLoadOptions options,
     ModelDownloadProgressCallback? onProgress,
   ) {
-    return _withFileLock(
-      source,
-      options,
-      () async => _files.ensureModel(
+    return _withCachedFileVerification(source, options, (verified) {
+      return _withFileLock(
         source,
-        options: await _effectiveOptions(source, options),
-        onProgress: onProgress,
-      ),
-      beforeFileLock: options.cachePolicy == ModelCachePolicy.cacheOnly
-          ? () async {
-              if (await FileSystemEntity.type(
-                    _cachedFile(source).path,
-                    followLinks: false,
-                  ) !=
-                  FileSystemEntityType.file) {
-                throw LlamaStateException('No cached model is available.');
+        options,
+        () async => _files.ensureModelWithCacheVerification(
+          source,
+          await _effectiveOptions(source, options, verified),
+          verified,
+          onProgress: onProgress,
+        ),
+        beforeFileLock: options.cachePolicy == ModelCachePolicy.cacheOnly
+            ? () async {
+                if (await FileSystemEntity.type(
+                      _cachedFile(source).path,
+                      followLinks: false,
+                    ) !=
+                    FileSystemEntityType.file) {
+                  throw LlamaStateException('No cached model is available.');
+                }
               }
-            }
-          : null,
-    );
+            : null,
+      );
+    });
   }
+
+  Future<T> _withCachedFileVerification<T>(
+    ModelSource source,
+    ModelLoadOptions options,
+    Future<T> Function(VerifiedCachedFile?) attempt,
+  ) => withCachedFileVerification(
+    attempt,
+    takeSnapshot: (file) => _files.snapshotCachedFile(file, options),
+    cancelToken: options.cancelToken,
+    changedMessage:
+        'The cached file "${source.fileName}" changed repeatedly during verification. '
+        'Try again once other operations finish.',
+  );
 
   File _cachedFile(ModelSource source) => File(
     p.join(
@@ -307,6 +332,7 @@ final class ModelStore implements ModelDownloadManager {
   Future<ModelLoadOptions> _effectiveOptions(
     ModelSource source,
     ModelLoadOptions options,
+    VerifiedCachedFile? verified,
   ) async {
     final shared = await _lock.run(
       () async => (await _readEntries()).any(
@@ -317,7 +343,7 @@ final class ModelStore implements ModelDownloadManager {
       ),
     );
     return shared
-        ? _sharedFileOptions(source, _cachedFile(source), options)
+        ? _sharedFileOptions(source, _cachedFile(source), options, verified)
         : options;
   }
 
@@ -325,15 +351,17 @@ final class ModelStore implements ModelDownloadManager {
   Future<ModelCacheEntry?> _probe(
     ModelSource source,
     ModelLoadOptions options,
+    VerifiedCachedFile? verified,
   ) async {
     try {
-      return await _files.ensureModel(
+      return await _files.ensureModelWithCacheVerification(
         source,
-        options: _copyOptions(
+        _copyOptions(
           options,
           cachePolicy: ModelCachePolicy.cacheOnly,
           sha256: options.sha256,
         ),
+        verified,
       );
     } on LlamaStateException {
       _throwIfCancelled(options);
@@ -357,11 +385,17 @@ final class ModelStore implements ModelDownloadManager {
     final releases = [for (final key in releaseKeys) _releases[key] ?? 0];
     final results = [
       for (final (source, options) in files)
-        await _withFileLock(source, options, () async {
-          final effective = await _effectiveOptions(source, options);
-          return options.cachePolicy == ModelCachePolicy.refresh
-              ? null
-              : _probe(source, effective);
+        await _withCachedFileVerification(source, options, (verified) {
+          return _withFileLock(source, options, () async {
+            final effective = await _effectiveOptions(
+              source,
+              options,
+              verified,
+            );
+            return options.cachePolicy == ModelCachePolicy.refresh
+                ? null
+                : _probe(source, effective, verified);
+          });
         }),
     ];
     final requests = [
@@ -476,23 +510,26 @@ final class ModelStore implements ModelDownloadManager {
         job.importedInto.contains(directory);
 
     Future<T> underFileLock<T>(
-      Future<T> Function(void Function()) action,
-    ) async {
+      Future<T> Function(void Function(), VerifiedCachedFile?) action,
+    ) => _withCachedFileVerification(source, options, (verified) async {
       Future<void> Function()? discard;
       try {
         return await _withFileLock(
           source,
           options,
-          () => action(() => discard ??= job.deferDiscard()),
+          () => action(() => discard ??= job.deferDiscard(), verified),
         );
       } finally {
         await discard?.call();
       }
-    }
+    });
 
-    Future<ModelLoadOptions> effectiveOptions(void Function() discard) async {
+    Future<ModelLoadOptions> effectiveOptions(
+      void Function() discard,
+      VerifiedCachedFile? verified,
+    ) async {
       try {
-        return await _effectiveOptions(source, options);
+        return await _effectiveOptions(source, options, verified);
       } on LlamaModelException {
         discard();
         rethrow;
@@ -502,9 +539,10 @@ final class ModelStore implements ModelDownloadManager {
     Future<ModelCacheEntry?> probe(
       void Function() discard,
       ModelLoadOptions effective,
+      VerifiedCachedFile? verified,
     ) async {
       if (!preferCached()) return null;
-      final cached = await _probe(source, effective);
+      final cached = await _probe(source, effective, verified);
       if (cached != null) discard();
       return cached;
     }
@@ -519,7 +557,8 @@ final class ModelStore implements ModelDownloadManager {
         return null;
       }
       return underFileLock(
-        (discard) async => probe(discard, await effectiveOptions(discard)),
+        (discard, verified) async =>
+            probe(discard, await effectiveOptions(discard, verified), verified),
       );
     }
 
@@ -553,7 +592,7 @@ final class ModelStore implements ModelDownloadManager {
             if (winner != null) return winner;
             final missing = await stagedMissing();
             throwKnownRejection(pin);
-            if (missing) return null;
+            if (missing && !_isChecksumMismatch(error)) return null;
             if (error.details == null) {
               job.rejected[pin] = error;
               await job.discard();
@@ -568,9 +607,9 @@ final class ModelStore implements ModelDownloadManager {
         }
 
         final verified = prepared;
-        final result = await underFileLock((discard) async {
-          final effective = await effectiveOptions(discard);
-          final cached = await probe(discard, effective);
+        final result = await underFileLock((discard, cachedVerification) async {
+          final effective = await effectiveOptions(discard, cachedVerification);
+          final cached = await probe(discard, effective, cachedVerification);
           if (cached != null) return (entry: cached, missing: false, pin: pin);
           final requiredPin = effective.sha256;
           throwKnownRejection(requiredPin);
@@ -610,10 +649,18 @@ final class ModelStore implements ModelDownloadManager {
           await TransferJob.stageImport(
             () => verified.stageCopy(cancelToken: options.cancelToken),
           );
-        } on LlamaModelException {
+        } on LlamaModelException catch (error) {
+          final winner = await probePresentFile();
+          if (winner != null) return winner;
           final missing = await stagedMissing();
           throwKnownRejection(pin);
-          if (missing) return null;
+          final checksumMismatch = _isChecksumMismatch(error);
+          if (missing && !checksumMismatch) return null;
+          if (checksumMismatch) {
+            // The rejected copy is disposed below. A staging failure does
+            // not establish that the original transfer is bad.
+            job.rejected[pin] = error;
+          }
           rethrow;
         }
       }
@@ -625,6 +672,9 @@ final class ModelStore implements ModelDownloadManager {
       await prepared?.dispose();
     }
   }
+
+  static bool _isChecksumMismatch(LlamaModelException error) =>
+      error.details == null && error.message.startsWith('Checksum mismatch ');
 
   BackgroundTransferRequest _request(
     ModelSource source,
@@ -754,6 +804,7 @@ final class ModelStore implements ModelDownloadManager {
     ModelSource source,
     File file,
     ModelLoadOptions options,
+    VerifiedCachedFile? verified,
   ) async {
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
@@ -801,24 +852,22 @@ final class ModelStore implements ModelDownloadManager {
     final pin = stored ?? requested;
     final bytes = cached?.bytes;
     try {
-      if (bytes != null && await file.length() != bytes) {
+      if ((pin == null || verified == null) &&
+          bytes != null &&
+          await file.length() != bytes) {
         throw _corruptSharedFile(name, 'byte length');
       }
       if (pin != null) {
-        // Core verifies local paths without modifying the file or metadata.
-        try {
-          await _files.ensureModel(
-            ModelSource.path(file.path),
-            options: ModelLoadOptions(
-              sha256: pin,
-              cancelToken: options.cancelToken,
-            ),
-          );
-        } on LlamaModelException {
-          if (await FileSystemEntity.type(file.path, followLinks: false) !=
-              FileSystemEntityType.file) {
-            throw _unreadableSharedFile(name);
-          }
+        final current = verified != null && verified.hasOutcome
+            ? await verified.snapshot.unchangedStat(file)
+            : null;
+        if (current == null) {
+          throw CachedFileNeedsLockFreeVerification(file);
+        }
+        if (bytes != null && current.size != bytes) {
+          throw _corruptSharedFile(name, 'byte length');
+        }
+        if (verified!.sha256 != pin) {
           throw stored == null
               ? _unverifiedSharedPinConflict(name)
               : _corruptSharedFile(name, 'SHA-256');
@@ -834,8 +883,6 @@ final class ModelStore implements ModelDownloadManager {
         await _writeAtomically(metadata, jsonEncode(json));
       }
     } on FileSystemException {
-      throw _unreadableSharedFile(name);
-    } on LlamaUnsupportedException {
       throw _unreadableSharedFile(name);
     }
     return _withSha256(options, pin);

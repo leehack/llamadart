@@ -289,10 +289,9 @@ final class LlamaModelUnloadedException extends LlamaStateException {
 /// Exception thrown by `ModelDownloadManager.remove` and `clear` when they
 /// leave cache entries in place because another caller is using them.
 ///
-/// An entry is in use while any isolate or process downloads or verifies it
-/// under its cache entry lock, and on Windows also while a process has its
-/// model file open or mapped. Every other matching entry was removed; retry
-/// once that work finishes.
+/// An entry is in use while a caller holds its cache entry lock or a fresh
+/// verification lease. On Windows, an open or mapped model also counts.
+/// Every other matching entry was removed. Retry when the active use ends.
 class ModelCacheEntryInUseException extends LlamaStateException {
   /// Creates a new [ModelCacheEntryInUseException].
   ModelCacheEntryInUseException(
