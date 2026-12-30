@@ -345,7 +345,8 @@ For a known source, call `DefaultModelDownloadManager.removePartialDownload`
 with its `cacheKey` to abandon an interrupted download. The method checks
 ownership, skips directories with a completed model, and requires the
 cross-process entry lock. To keep recent partials, pass `maxAge`. An entry
-whose lock is busy or unavailable throws `ModelCacheEntryInUseException`.
+with a fresh verification lease or a busy or unavailable lock throws
+`ModelCacheEntryInUseException`.
 Use this method on native targets. On Web it throws
 `LlamaUnsupportedException`.
 
@@ -449,20 +450,18 @@ budget resets only when a failed attempt leaves a resumable offset beyond
 the furthest one reached so far. Restarting from byte zero does not reset
 it. Set `maxRetries: 0` to disable automatic retries and backoff.
 
-**Locking.** Stable-cache operations are serialized per cache entry across
-`DefaultModelDownloadManager` instances, isolates and processes that share a
-cache root, such as two apps using `sharedCache()`, apps granted the same
-`userSelected(...)` directory, or an iOS app and its extension in one
-`appGroup(...)` container. Each entry has an exclusive OS file lock in
-`<cache root>/.locks/`. A same-entry caller waits for the active operation;
-cache-reusing policies then re-check the cache, including the file's length
-and checksum, so a waiter reuses the finished download or downloads again.
-Different entries download in parallel.
+**Locking.** Cache writers use an exclusive OS file lock per entry in
+`<cache root>/.locks/`. This coordinates isolates and processes sharing a
+cache root, including apps using `sharedCache()` or an iOS app and extension
+in one `appGroup(...)` container. A caller for the same entry waits for its
+writer, then rechecks the cache. An already cached file is hashed outside the
+entry lock and rechecked under it. Different entries can download in parallel.
 
-`remove`, `prune` and `clear` take the same lock without waiting for it, so
-they never delete an entry another isolate or process is downloading or
-verifying, including from that download's `onProgress` callback. They do wait
-for each other: removals from one cache root take turns through
+`remove`, `prune` and `clear` treat the entry as in use while its lock is busy
+or a cached-file verifier holds a fresh lease. A verifier renews its lease
+every ten seconds. If it stops or is suspended for a minute, removers can
+treat its lease as expired. Verification can proceed without a lease when the
+lock directory cannot be written. Removals from one cache root take turns through
 `<cache root>/.locks/.removal.lock`, so two overlapping `clear` calls both
 succeed instead of reporting each other's entries in use. On Windows an entry
 whose model file a process has open or mapped, such as a loaded model, is also
@@ -475,8 +474,9 @@ counts as in use.
 `noCache` downloads take no lock, so `clear` removes one in progress and that
 download fails. `clear` keeps `<cache root>/.locks/`: deleting a lock file
 while another process waits on it would let two processes hold the same
-entry's lock. Its empty files are safe to delete only when no process uses the
-cache root.
+entry's lock. The directory also stores publication records and temporary
+verification leases. Delete its contents only when no process uses the cache
+root.
 Concurrent `refresh` calls each refresh in turn. `noCache` downloads are not
 coalesced. In the same isolate, cancelling a waiting caller takes effect after
 the active operation finishes; a caller waiting on another isolate or process
@@ -511,9 +511,9 @@ does when an iOS app update moves the app's container; the sidecar then
 records the new path. If the file is intact but the sidecar is missing,
 malformed or from an unsupported schema version, the manager rebuilds the
 sidecar without a network request, so `cacheOnly` survives metadata damage. A
-missing file or a failed length check counts as a cache miss. If a cached
-file fails its SHA-256 check, the call reports the mismatch. A later call can
-download the file again.
+missing file or a failed length or SHA-256 check counts as a cache miss.
+`preferCached` downloads a replacement and `cacheOnly` reports the miss. A
+checksum mismatch in newly downloaded or staged bytes is reported as an error.
 
 App-private caches trust a verified marker for a SHA-256-pinned file while
 holding the entry lock, if the digest, size, modification time and change time
@@ -535,6 +535,6 @@ vfat or exFAT, and Windows, where Dart's `FileStat.changed` is the creation
 time, can each hide a same-size rewrite with a restored modification time.
 The marker also cannot detect bit rot that leaves metadata intact or changes
 between verification and loading. A full cache-hit hash also runs outside the
-entry lock. The cache checks for a new publication by a cooperating writer and
-for visible file changes. An in-place edit during the hash can escape that
+entry lock. The cache checks file attributes and any publication record a
+cooperating writer could save. An in-place edit during the hash can escape that
 check if the file attributes still match.

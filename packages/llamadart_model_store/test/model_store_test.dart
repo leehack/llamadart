@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
 // ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_cache_read_lease.dart';
+// ignore: implementation_imports
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:path/path.dart' as p;
@@ -288,18 +290,15 @@ void main() {
             projectorSha256: projectorHash,
           );
 
-          await expectLater(
-            ensured,
-            throwsA(
-              isA<LlamaStateException>().having(
-                (error) => error.message,
-                'message',
-                contains('Checksum mismatch'),
-              ),
-            ),
-          );
-          expect(await projector.exists(), isFalse);
-          expect(server.requests['/mmproj.gguf'], 1);
+          if (policy == ModelCachePolicy.cacheOnly) {
+            await expectLater(ensured, throwsA(isA<LlamaStateException>()));
+            expect(await projector.exists(), isFalse);
+            expect(server.requests['/mmproj.gguf'], 1);
+          } else {
+            expect((await ensured).projector!.sha256, projectorHash);
+            expect(await projector.readAsBytes(), projectorBytes);
+            expect(server.requests['/mmproj.gguf'], 2);
+          }
           expect(server.requests['/model.gguf'], 1);
           expect(referenceFiles(pair), hasLength(1));
         },
@@ -357,6 +356,7 @@ void main() {
         expect(hashes, 2);
         expect(server.requests['/model.gguf'], 2);
       },
+      testOn: '!windows',
     );
 
     for (final shared in [false, true]) {
@@ -401,6 +401,107 @@ void main() {
         );
       }
     }
+
+    test(
+      'a Windows publisher waits for a cached reader before replacing the file',
+      () async {
+        final windows = modelCacheWaitsForReaders;
+        modelCacheWaitsForReaders = true;
+        addTearDown(() => modelCacheWaitsForReaders = windows);
+        final writer = DefaultModelDownloadManager(
+          defaultCacheDirectory: p.join(root.path, 'files'),
+        );
+        final model = single('/model.gguf');
+        final store = await open('app.a');
+        final entry = await store.ensure(
+          model,
+          options: ModelLoadOptions(sha256: modelHash),
+        );
+        final beganHash = Completer<void>();
+        final releaseHash = Completer<void>();
+        final hasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = hasher);
+        modelDownloadFileSha256 = (file, {cancelToken}) async {
+          if (file.path == entry.model.filePath && !beganHash.isCompleted) {
+            beganHash.complete();
+            await releaseHash.future;
+          }
+          return hasher(file, cancelToken: cancelToken);
+        };
+        final reading = store.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+        );
+        await beganHash.future.timeout(const Duration(seconds: 15));
+        var finished = false;
+        final writing = writer
+            .ensureModel(
+              model.source,
+              options: ModelLoadOptions(
+                cachePolicy: ModelCachePolicy.refresh,
+                maxRetries: 0,
+              ),
+            )
+            .whenComplete(() => finished = true);
+        // Listen before checking that the writer is still pending.
+        final completed = Future.wait([reading, writing]);
+        try {
+          final watch = Stopwatch()..start();
+          while (server.requests['/model.gguf'] != 2 &&
+              watch.elapsed < const Duration(seconds: 10)) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+          expect(server.requests['/model.gguf'], 2);
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          expect(finished, isFalse);
+        } finally {
+          releaseHash.complete();
+          await completed.timeout(const Duration(seconds: 20));
+        }
+        expect(finished, isTrue);
+        expect(File(entry.model.filePath).readAsBytesSync(), modelBytes);
+      },
+      timeout: const Timeout(Duration(seconds: 60)),
+    );
+
+    test(
+      'an active store reference protects a cached hash from peer cleanup',
+      () async {
+        final model = single('/model.gguf');
+        final a = await open('app.a');
+        final b = await open('app.b');
+        final existing = await a.ensure(
+          model,
+          options: ModelLoadOptions(sha256: modelHash),
+        );
+        final hasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = hasher);
+        var hashes = 0;
+        modelDownloadFileSha256 = (file, {cancelToken}) async {
+          hashes++;
+          expect(referenceFiles(model), hasLength(2));
+          await expectLater(
+            a.remove(model.source.cacheKey),
+            throwsA(isA<ModelCacheEntryInUseException>()),
+          );
+          await expectLater(
+            a.clear(),
+            throwsA(isA<ModelCacheEntryInUseException>()),
+          );
+          expect(await a.prune(maxBytes: 0), isEmpty);
+          expect(await file.exists(), isTrue);
+          return hasher(file, cancelToken: cancelToken);
+        };
+        final hit = await b.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+        );
+        expect(hit.model.filePath, existing.model.filePath);
+        expect(hit.references.map((r) => r.appId), ['app.b']);
+        expect(hashes, 1);
+        expect(server.requests['/model.gguf'], 1);
+      },
+    );
 
     for (final mutation in ['remove', 'unreadable']) {
       test(

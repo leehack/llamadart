@@ -363,8 +363,6 @@ final class ModelStore implements ModelDownloadManager {
         ),
         verified,
       );
-    } on CachedFileChecksumMismatch {
-      rethrow;
     } on LlamaStateException {
       _throwIfCancelled(options);
       return null;
@@ -544,14 +542,9 @@ final class ModelStore implements ModelDownloadManager {
       VerifiedCachedFile? verified,
     ) async {
       if (!preferCached()) return null;
-      try {
-        final cached = await _probe(source, effective, verified);
-        if (cached != null) discard();
-        return cached;
-      } on CachedFileChecksumMismatch {
-        discard();
-        rethrow;
-      }
+      final cached = await _probe(source, effective, verified);
+      if (cached != null) discard();
+      return cached;
     }
 
     Future<ModelCacheEntry?> probePresentFile() async {

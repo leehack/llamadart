@@ -1,21 +1,20 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import '../../core/exceptions.dart';
 import '../../core/models/model_load_options.dart';
+import 'model_cache_read_lease.dart';
 import 'model_file_sha256.dart';
 import 'windows_delete_refusal.dart';
 
-/// Changes before every cooperating publication, even when the filesystem
-/// reports identical timestamps for two different files.
+/// Identifies a cooperating publication even when two files have identical
+/// timestamps. Unwritable lock directories fall back to file attributes.
 File cachedFilePublication(File file) {
   final entry = path.dirname(file.path);
   // Keep this outside the entry so it cannot affect age or partial-file
   // cleanup, and use a short name even for a maximum-length model filename.
-  final key = sha256.convert(utf8.encode(path.basename(entry)));
+  final key = cacheEntryRecordKey(entry);
   return File(path.join(path.dirname(entry), '.locks', '$key.publication'));
 }
 
@@ -108,22 +107,22 @@ final class VerifiedCachedFile {
   }
 }
 
+/// A snapshot and the lease acquired with it under the entry lock.
+typedef CachedFileVerificationRequest = ({
+  CachedFileSnapshot snapshot,
+  CachedModelReadLease? lease,
+});
+
 /// Unwinds file locks so the caller can hash a pinned cache candidate.
 final class CachedFileNeedsLockFreeVerification implements Exception {
-  /// Starts another attempt, using [snapshot] when the entry lock was held.
-  CachedFileNeedsLockFreeVerification(this.file, {this.snapshot});
+  /// Starts another attempt, using [request] when the entry lock was held.
+  CachedFileNeedsLockFreeVerification(this.file, {this.request});
 
   /// The candidate that needs verification.
   final File file;
 
-  /// Starting snapshot if the caller already held the entry lock.
-  final CachedFileSnapshot? snapshot;
-}
-
-/// A rejected cached checksum that must propagate through cache-only probes.
-final class CachedFileChecksumMismatch extends LlamaStateException {
-  /// Reports the mismatch without treating it as a retryable cache miss.
-  CachedFileChecksumMismatch(super.message);
+  /// Starting snapshot and lease if core already inspected the entry.
+  final CachedFileVerificationRequest? request;
 }
 
 /// Reads only the snapshot selected under the entry lock. The caller releases
@@ -156,7 +155,7 @@ Future<VerifiedCachedFile> verifyCachedFileOutsideLock(
 /// Retries a cache operation after releasing its locks to verify a candidate.
 Future<T> withCachedFileVerification<T>(
   Future<T> Function(VerifiedCachedFile?) attempt, {
-  Future<CachedFileSnapshot?> Function(File)? takeSnapshot,
+  Future<CachedFileVerificationRequest?> Function(File)? takeSnapshot,
   ModelDownloadCancelToken? cancelToken,
   required String changedMessage,
 }) async {
@@ -170,15 +169,19 @@ Future<T> withCachedFileVerification<T>(
       return await attempt(verified);
     } on CachedFileNeedsLockFreeVerification catch (need) {
       if (round == maxVerifications) {
+        await need.request?.lease?.dispose();
         throw LlamaModelException(changedMessage);
       }
-      final snapshot = need.snapshot ?? await takeSnapshot?.call(need.file);
-      verified = snapshot == null
-          ? null
-          : await verifyCachedFileOutsideLock(
-              snapshot,
-              cancelToken: cancelToken,
-            );
+      final request = need.request ?? await takeSnapshot?.call(need.file);
+      if (request == null) {
+        verified = null;
+      } else {
+        Future<VerifiedCachedFile> verify() => verifyCachedFileOutsideLock(
+          request.snapshot,
+          cancelToken: cancelToken,
+        );
+        verified = await (request.lease?.during(verify) ?? verify());
+      }
     }
   }
 }

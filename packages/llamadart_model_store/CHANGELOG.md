@@ -21,4 +21,5 @@
 - Require `llamadart` 0.39. Verify completed background downloads, stage
   cross-volume copies and await executor cleanup outside store file locks.
 - Verify a pinned cache hit once outside the store locks. Report checksum
-  mismatches even when another caller has already consumed the download.
+  mismatches in completed downloads even when another caller has already
+  consumed the transfer.

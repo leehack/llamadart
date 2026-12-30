@@ -1027,7 +1027,7 @@ void main() {
     );
 
     test(
-      'cache hit reports a stored SHA-256 mismatch before any new download',
+      'preferCached replaces a file whose bytes no longer match its stored pin',
       () async {
         final manager = DefaultModelDownloadManager(
           defaultCacheDirectory: tempDir.path,
@@ -1043,17 +1043,6 @@ void main() {
         await File(first.filePath).writeAsString('checksum-mismatch');
 
         server.payload = utf8.encode('redownloaded-model');
-        await expectLater(
-          manager.ensureModel(source),
-          throwsA(
-            isA<LlamaStateException>().having(
-              (error) => error.message,
-              'message',
-              contains('Checksum mismatch'),
-            ),
-          ),
-        );
-        expect(server.requestCount, 1);
         final refreshed = await manager.ensureModel(source);
 
         expect(server.requestCount, 2);
@@ -1065,47 +1054,28 @@ void main() {
       },
     );
 
-    test(
-      'cache hit reports a conflict between stored and caller SHA-256',
-      () async {
-        final manager = DefaultModelDownloadManager(
-          defaultCacheDirectory: tempDir.path,
-        );
-        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
-        server.payload = utf8.encode('checksummed-model');
-        final storedSha256 = sha256.convert(server.payload).toString();
+    test('preferCached downloads the new pin at the same URL', () async {
+      final manager = DefaultModelDownloadManager(
+        defaultCacheDirectory: tempDir.path,
+      );
+      final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+      server.payload = utf8.encode('checksummed-model');
+      final storedSha256 = sha256.convert(server.payload).toString();
 
-        final first = await manager.ensureModel(
-          source,
-          options: ModelLoadOptions(sha256: storedSha256),
-        );
-        server.payload = utf8.encode('checksum-mismatch');
-        final callerSha256 = sha256.convert(server.payload).toString();
-        await File(first.filePath).writeAsString('checksum-mismatch');
+      final first = await manager.ensureModel(
+        source,
+        options: ModelLoadOptions(sha256: storedSha256),
+      );
+      server.payload = utf8.encode('checksum-mismatch');
+      final callerSha256 = sha256.convert(server.payload).toString();
+      final options = ModelLoadOptions(sha256: callerSha256);
+      final refreshed = await manager.ensureModel(source, options: options);
 
-        final options = ModelLoadOptions(sha256: callerSha256);
-        await expectLater(
-          manager.ensureModel(source, options: options),
-          throwsA(
-            isA<LlamaStateException>().having(
-              (error) => error.message,
-              'message',
-              contains('Checksum mismatch'),
-            ),
-          ),
-        );
-        expect(server.requestCount, 1);
-        final refreshed = await manager.ensureModel(source, options: options);
-
-        expect(server.requestCount, 2);
-        expect(refreshed.filePath, first.filePath);
-        expect(refreshed.sha256, callerSha256);
-        expect(
-          File(refreshed.filePath).readAsStringSync(),
-          'checksum-mismatch',
-        );
-      },
-    );
+      expect(server.requestCount, 2);
+      expect(refreshed.filePath, first.filePath);
+      expect(refreshed.sha256, callerSha256);
+      expect(File(refreshed.filePath).readAsStringSync(), 'checksum-mismatch');
+    });
 
     test('cache hit rejects metadata for a different source', () async {
       final manager = DefaultModelDownloadManager(
@@ -1370,6 +1340,96 @@ void main() {
       );
     });
 
+    for (final operation in ['prune', 'remove', 'clear']) {
+      test(
+        'a different isolate cannot $operation during a cached hash',
+        () async {
+          final manager = DefaultModelDownloadManager(
+            defaultCacheDirectory: tempDir.path,
+          );
+          final source = ModelSource.url(
+            server.modelUri,
+            fileName: 'tiny.gguf',
+          );
+          final first = await manager.ensureModel(source);
+          final hash = modelDownloadFileSha256;
+          addTearDown(() => modelDownloadFileSha256 = hash);
+          modelDownloadFileSha256 = (file, {cancelToken}) async {
+            final kept = await _tryRemoveInAnotherIsolate(
+              tempDir.path,
+              first.cacheKey,
+              operation,
+            );
+            expect(
+              kept,
+              isTrue,
+              reason: '$operation must report or skip an active verification',
+            );
+            expect(await file.exists(), isTrue);
+            return hash(file, cancelToken: cancelToken);
+          };
+          final entry = await manager.ensureModel(
+            source,
+            options: ModelLoadOptions(
+              cachePolicy: ModelCachePolicy.cacheOnly,
+              sha256: sha256.convert(server.payload).toString(),
+            ),
+          );
+          expect(entry.filePath, first.filePath);
+          expect(server.requestCount, 1);
+          // After verification the other isolate can remove the file normally.
+          expect(
+            await _tryRemoveInAnotherIsolate(
+              tempDir.path,
+              first.cacheKey,
+              operation,
+            ),
+            isFalse,
+          );
+          expect(File(first.filePath).existsSync(), isFalse);
+        },
+      );
+    }
+
+    for (final useImport in [false, true]) {
+      test(
+        'publishes with a lockable but read-only lock directory (import: $useImport)',
+        () async {
+          final manager = DefaultModelDownloadManager(
+            defaultCacheDirectory: tempDir.path,
+          );
+          final source = ModelSource.url(
+            server.modelUri,
+            fileName: 'tiny.gguf',
+          );
+          final locks = Directory(path.join(tempDir.path, '.locks'))
+            ..createSync();
+          File(
+            path.join(locks.path, '${source.cacheDirectoryName}.lock'),
+          ).createSync();
+          expect(Process.runSync('chmod', ['555', locks.path]).exitCode, 0);
+          addTearDown(() => Process.runSync('chmod', ['755', locks.path]));
+          final pin = sha256.convert(server.payload).toString();
+          final options = ModelLoadOptions(sha256: pin, maxRetries: 0);
+          final entry = useImport
+              ? await manager.importDownloadedFile(
+                  source,
+                  (File(
+                    path.join(tempDir.path, 'incoming'),
+                  )..writeAsBytesSync(server.payload)).path,
+                  options: options,
+                )
+              : await manager.ensureModel(source, options: options);
+          expect(entry.sha256, pin);
+          expect(File(entry.filePath).readAsBytesSync(), server.payload);
+          expect(server.requestCount, useImport ? 0 : 1);
+        },
+        skip:
+            Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0',
+      );
+    }
+
     for (final recover in [false, true]) {
       test(
         'hashes a pinned cached file outside the entry lock (recover: $recover)',
@@ -1419,9 +1479,13 @@ void main() {
       );
     }
 
-    for (final recover in [false, true]) {
+    for (final (recover, useDownload) in [
+      (false, false),
+      (true, false),
+      (false, true),
+    ]) {
       test(
-        'rechecks a cooperating publication despite identical FileStat (recover: $recover)',
+        'rechecks a publication after hashing before relock (recover: $recover, download: $useDownload)',
         () async {
           final manager = DefaultModelDownloadManager(
             defaultCacheDirectory: tempDir.path,
@@ -1440,21 +1504,41 @@ void main() {
             ..setLastModifiedSync(previous.modified);
           final metadata = File(path.join(cached.parent.path, 'metadata.json'));
           if (recover) await metadata.delete();
+          server.payload = utf8.encode('evil');
+
           final hasher = modelDownloadFileSha256;
-          addTearDown(() => modelDownloadFileSha256 = hasher);
+          final locker = modelCacheEntryLocker;
+          addTearDown(() {
+            modelDownloadFileSha256 = hasher;
+            modelCacheEntryLocker = locker;
+          });
           var hashes = 0;
+          var publishOnRelock = false;
+          var published = false;
           modelDownloadFileSha256 = (file, {cancelToken}) async {
             final digest = await hasher(file, cancelToken: cancelToken);
-            if (++hashes == 1) {
-              await _publishFromAnotherIsolate(
-                tempDir.path,
-                source,
-                replacement.path,
-                recover ? metadata.path : null,
-              );
-            }
+            if (++hashes == 1) publishOnRelock = true;
             return digest;
           };
+          modelCacheEntryLocker =
+              (lockPath, {required throwIfCancelled}) async {
+                if (publishOnRelock) {
+                  publishOnRelock = false;
+                  await _publishFromAnotherIsolate(
+                    tempDir.path,
+                    source,
+                    replacement.path,
+                    recover ? metadata.path : null,
+                    useDownload: useDownload,
+                  );
+                  expect(cached.readAsStringSync(), 'evil');
+                  published = true;
+                }
+                return locker(lockPath, throwIfCancelled: throwIfCancelled);
+              };
+
+          // Keep the visible file attributes fixed across publication so the
+          // new record has to distinguish the replacement on every OS.
           final system = IOOverrides.current ?? _SystemIO();
           await expectLater(
             IOOverrides.runZoned(
@@ -1468,17 +1552,12 @@ void main() {
               stat: (name) async =>
                   name == cached.path ? previous : system.stat(name),
             ),
-            throwsA(
-              isA<LlamaStateException>().having(
-                (error) => error.message,
-                'message',
-                contains('Checksum mismatch'),
-              ),
-            ),
+            throwsA(isA<LlamaStateException>()),
           );
+          expect(published, isTrue);
           expect(hashes, 2);
           expect(cached.existsSync(), isFalse);
-          expect(server.requestCount, 0);
+          expect(server.requestCount, useDownload ? 1 : 0);
         },
       );
     }
@@ -1574,7 +1653,7 @@ void main() {
                   isA<LlamaStateException>().having(
                     (error) => error.message,
                     'message',
-                    contains('Checksum mismatch'),
+                    contains('No cached model'),
                   ),
                 ),
               );
@@ -3850,14 +3929,46 @@ class _ModelHttpFixture {
   }
 }
 
+Future<bool> _tryRemoveInAnotherIsolate(
+  String root,
+  String cacheKey,
+  String operation,
+) => Isolate.run(() async {
+  final manager = DefaultModelDownloadManager(defaultCacheDirectory: root);
+  try {
+    switch (operation) {
+      case 'prune':
+        return (await manager.prune(maxBytes: 0)).isEmpty;
+      case 'remove':
+        await manager.remove(cacheKey);
+      case 'clear':
+        await manager.clear();
+    }
+    return false;
+  } on ModelCacheEntryInUseException {
+    return true;
+  }
+});
+
 Future<void> _publishFromAnotherIsolate(
   String root,
   ModelSource source,
   String replacement,
-  String? metadataToDelete,
-) => Isolate.run(() async {
+  String? metadataToDelete, {
+  required bool useDownload,
+}) => Isolate.run(() async {
   final manager = DefaultModelDownloadManager(defaultCacheDirectory: root);
-  await manager.importDownloadedFile(source, replacement);
+  if (useDownload) {
+    final entry = await manager.ensureModel(
+      source,
+      options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+    );
+    await File(
+      entry.filePath,
+    ).setLastModified(await File(replacement).lastModified());
+  } else {
+    await manager.importDownloadedFile(source, replacement);
+  }
   if (metadataToDelete != null) await File(metadataToDelete).delete();
 });
 

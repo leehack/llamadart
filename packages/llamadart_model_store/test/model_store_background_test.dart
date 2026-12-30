@@ -948,6 +948,41 @@ void main() {
   );
 
   test(
+    'background preferCached replaces an unshared cached checksum mismatch',
+    () async {
+      final store = await open();
+      final manager = DefaultModelDownloadManager(
+        defaultCacheDirectory: p.join(root.path, 'files'),
+      );
+      final incoming = File(p.join(root.path, 'incoming.gguf'))
+        ..writeAsBytesSync(bytes);
+      final pin = sha256.convert(bytes).toString();
+      await manager.importDownloadedFile(
+        model.source,
+        incoming.path,
+        options: ModelLoadOptions(sha256: pin),
+      );
+      await cachedFile().writeAsBytes(wrongBytes);
+
+      final result = store.ensure(
+        model,
+        options: ModelLoadOptions(sha256: pin),
+      );
+      final started = await soon(
+        Future.any([
+          executor.startedCount(1).then((_) => true),
+          result.then((_) => false),
+        ]),
+      );
+      expect(started, isTrue);
+      executor.complete(id, bytes);
+      expect((await soon(result)).model.sha256, pin);
+      expect(await cachedFile().readAsBytes(), bytes);
+      expect(executor.started, hasLength(1));
+    },
+  );
+
+  test(
     'reports a stage copy checksum mismatch even when the original disappears',
     () async {
       final store = await open();
