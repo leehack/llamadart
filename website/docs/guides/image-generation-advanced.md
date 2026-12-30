@@ -653,8 +653,9 @@ the final size, the task fails with `LlamaInferenceException`. Run
 ## Reference image editing
 
 FLUX.2 [klein] 4B takes one to four ordered RGB references on macOS arm64
-Metal with stable-diffusion-native v0.5.0-7. Load the distilled 4B
-transformer, Qwen3-4B text encoder and standard 32-channel FLUX.2 VAE.
+Metal. One- and two-reference edits matched the native oracle at 512×512
+with stable-diffusion-native v0.5.0-7. Load the distilled 4B transformer,
+Qwen3-4B text encoder and standard 32-channel FLUX.2 Safetensors VAE.
 The VAE encodes each reference, and the transformer attends to them in
 order at each sampling step. This recipe needs no vision encoder.
 
@@ -697,12 +698,15 @@ try {
   before creating the request. Masks are refused.
 - The request copies references in order and owns them until the native
   call ends, including after cancellation.
+- The model can drop or duplicate subjects. Reversing the blue square and
+  red circle references produced two red circles and omitted the blue square.
 - Pass `steps: 4` and `guidanceScale: 1` for distilled 4B. Omitting guidance
   uses the generic default of 7. Leave sampler and scheduler unset for
   native Euler and the FLUX.2 schedule.
 - Headers for Base 4B look the same as distilled 4B. Only distilled 4B was
-  measured for editing. The small-decoder VAE can still generate from text,
-  and reference editing requires the standard VAE with its encoder.
+  measured for editing. GGUF and small-decoder VAEs keep their text-to-image
+  loading behavior. Reference editing requires the standard Safetensors
+  VAE with its encoder.
 
 Bad reference dimensions throw `LlamaImageGenerationException`. Unqualified
 recipes and requests that combine references with image editing, ControlNet,

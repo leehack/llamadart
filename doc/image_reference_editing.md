@@ -14,9 +14,10 @@ with the native Euler sampler and FLUX.2 schedule defaults.
 The runtime encodes all references with the VAE and assigns increasing
 RoPE indices in steps of 10. No vision encoder is needed. Admission uses
 the existing header reads to verify the 4B diffusion projection, matching
-text encoder width and standard VAE with a 32-to-512-channel decoder input
-convolution and encoder tensors. Missing proof keeps text-to-image
-loading behavior. The small-decoder VAE keeps its text-to-image path.
+text encoder width and standard Safetensors VAE with a 32-to-512-channel
+decoder input convolution and encoder tensors. The runtime gate checks
+the upstream commit `da52b0f`. GGUF and small-decoder VAEs keep their
+text-to-image loading behavior and are refused for editing.
 Base 4B has the same header layout as distilled 4B. The reference-editing
 measurements cover only distilled 4B.
 
@@ -72,13 +73,16 @@ Dart and 5,387,010,048 bytes (5.02 GiB) for the C++ oracle.
 | Two references reversed | 11.469 s | | `d71dd0a8bbb6eb1cfbd7401c1427b6406b38771ae3c3779d6407346aaf8d854d` |
 | Four references | 19.591 s | | `5c865d424d78f27ca8d2ac096e611955ca1451478b24246c47163733f9bb55c4` |
 
-The one- and two-reference results matched all oracle RGB bytes. The
+At 512×512, the one- and two-reference results matched all oracle RGB bytes. The
 one-reference edit turned the circle blue (blue − red 255.0), preserved the
 bar and background (RGB mean absolute differences 2.00 and 1.10) and
 differed from the plain image by 90.98. The two-reference result placed the
 red circle left (red − blue 83.39) and blue square right (blue − red 118.72).
-Reversing the inputs changed the output by 22.73, and the two single-input
-controls differed by 22.04 and 20.64.
+Reversing the inputs changed the output by 22.73 and produced two red circles
+side by side on a white background. The blue square was absent. The two
+single-input controls differed by 22.04 and 20.64. The model can drop or
+duplicate a subject. The four-reference collage showed two red circles,
+blue rectangular areas, green stripes and a yellow diamond on light gray.
 
 Same-seed repeat, reuse after cancelling at sampling step 1, and reload
 matched the one-reference output exactly. Plain generation after editing
@@ -87,6 +91,11 @@ were refused before starting, CPU loaded with reference editing disabled,
 and Metal native load refused the decoder-only control with missing encoder
 tensors. That control retained the standard VAE's decoder weights and
 removed its encoder tensors.
+
+In the independent review's separate 1024×1024 run on an M4 Max, one
+reference took 36.6 s and four references took 127 s, with 5.6 GB peak
+memory. That run measured performance only and had no reference-program
+comparison.
 
 ## FLUX.1 Kontext on the current runtime
 

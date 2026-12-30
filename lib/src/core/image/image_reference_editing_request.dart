@@ -17,7 +17,8 @@ enum ImageReferenceEditingRecipe {
   fluxKontext,
 
   /// FLUX.2 [klein] 4B encodes one to four ordered RGB references with the
-  /// standard FLUX.2 VAE and uses increasing RoPE indices spaced by 10.
+  /// standard FLUX.2 Safetensors VAE and uses increasing RoPE indices spaced
+  /// by 10.
   /// The split model uses Qwen3-4B and needs no vision encoder.
   ///
   /// The distilled 4B model was qualified with four steps and guidance 1
@@ -107,9 +108,10 @@ String _unsupportedImageReferenceEditingRecipe(
   return switch (recipe) {
     ImageReferenceEditingRecipe.flux2Klein =>
       'FLUX.2 klein 4B reference editing requires macOS arm64 Metal and '
-          'stable-diffusion-native v0.5.0-7 with the split FLUX.2 klein 4B '
-          'transformer, Qwen3-4B text encoder and standard FLUX.2 VAE, all '
-          'on GPU. This model ($family), runtime or device recipe is not '
+          'stable-diffusion.cpp da52b0f (qualified with stable-diffusion-native '
+          'v0.5.0-7). Load the split FLUX.2 klein 4B transformer, Qwen3-4B '
+          'text encoder and standard FLUX.2 VAE in Safetensors format, all on '
+          'GPU. This model ($family), runtime or device recipe is not '
           'qualified for reference editing.',
     _ =>
       'Reference image editing was qualified on stable_diffusion v0.3.0-1 '

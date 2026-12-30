@@ -1142,8 +1142,7 @@ class ImageGenerationEngine
             assignment.roles.containsKey(ImageModelRole.checkpoint),
         verifiedReferenceEditingRecipe: switch (referenceEditingOnMetal) {
           true
-              when diffusers == null &&
-                  !driver.isMacosX64 &&
+              when !driver.isMacosX64 &&
                   _isV2RuntimeSource(runtime) &&
                   assignment.flux2KleinReferenceEditingRecipeVerified =>
             ImageReferenceEditingRecipe.flux2Klein,

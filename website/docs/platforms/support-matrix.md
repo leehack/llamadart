@@ -79,8 +79,9 @@ Euler and FLUX.2 schedule defaults. CPU, other GPU backends, mobile and 9B
 remain unqualified for this recipe.
 [FLUX.2 klein reference editing](../guides/image-generation-advanced#reference-image-editing)
 is qualified with one to four references on the distilled 4B model and the
-standard VAE with v0.5.0-7 on macOS arm64 Metal. Base 4B has the same header
-layout. Only the distilled variant was measured for editing.
+standard Safetensors VAE with v0.5.0-7 on macOS arm64 Metal. Native RGB
+parity was measured at 512×512 with one and two references. Base 4B has
+the same header layout. Only the distilled variant was measured for editing.
 [Chroma1-HD text-to-image](../maintainers/feature-validation#chroma1-hd-text-to-image)
 is qualified on macOS arm64 Metal with the Q4_K_M transformer, T5-XXL
 Q4_K_M encoder and FLUX.1 VAE. Other Chroma variants and quantizations,

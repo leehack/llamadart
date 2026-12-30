@@ -435,7 +435,7 @@ class ImageModelFileClassification {
   /// control channels).
   final bool fluxGuidanceTransformer;
 
-  /// Whether the header has the encoder and standard FLUX.2 decoder.
+  /// Whether the Safetensors header has the encoder and standard FLUX.2 decoder.
   final bool flux2StandardVae;
 
   /// Creates a classification.
@@ -688,10 +688,10 @@ ImageModelFileClassification classifyImageModelFile(
         'VAE tensor names',
         latentChannels: _vaeLatentChannels(byName, header.isGguf),
         flux2StandardVae:
+            !header.isGguf &&
             vaeHasEncoder &&
             switch (byName['decoder.conv_in.weight']?.shape) {
-              [3, 3, 32, 512] when header.isGguf => true,
-              [512, 32, 3, 3] when !header.isGguf => true,
+              [512, 32, 3, 3] => true,
               _ => false,
             },
       );
@@ -1403,7 +1403,7 @@ class ImageModelAssignment {
   final bool fluxKontextRecipeVerified;
 
   /// Header proof of a split FLUX.2 klein 4B transformer, a matching text
-  /// encoder and a standard FLUX.2 VAE with an encoder.
+  /// encoder and the standard FLUX.2 Safetensors VAE with an encoder.
   final bool flux2KleinReferenceEditingRecipeVerified;
 
   /// Creates an assignment.

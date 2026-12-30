@@ -438,7 +438,11 @@ void main() {
         });
         expect(left, greaterThan(40));
         expect(right, greaterThan(40));
-        expect(reversed, greaterThan(10));
+        expect(
+          reversed,
+          greaterThan(10),
+          reason: 'Reversing references must change RGB output.',
+        );
         expect(aMad, greaterThan(0));
         expect(bMad, greaterThan(0));
 

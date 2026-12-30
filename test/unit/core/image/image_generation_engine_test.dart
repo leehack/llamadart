@@ -4576,8 +4576,12 @@ void main() {
         'opaque encoder',
         'small decoder',
         'decoder only',
+        'GGUF VAE',
+        'checkpoint transformer',
+        'unverified transformer latent count',
       ]) {
         test('$headerCase preserves plain generation', () async {
+          var vaePath = vae;
           switch (headerCase) {
             case 'opaque encoder':
               driver.headers[qwen] = ImageModelHeaders.pickle;
@@ -4589,19 +4593,35 @@ void main() {
               driver.headers[vae] = safetensorsHeader([
                 ('decoder.conv_in.weight', [512, 32, 3, 3]),
               ]);
+            case 'GGUF VAE':
+              vaePath = '/models/flux2-vae.gguf';
+              driver.sizes[vaePath] = _gib;
+              driver.headers[vaePath] = ImageModelHeaders.flux2Vae(gguf: true);
+            case 'checkpoint transformer':
+              driver.headers[klein] = ImageModelHeaders.flux2Diffusion(
+                prefix: 'model.diffusion_model.',
+                embeddedEncoderWidth: 2560,
+              );
+            case 'unverified transformer latent count':
+              driver.headers[klein] = ImageModelHeaders.flux2Diffusion(
+                includeOutputProjection: false,
+              );
           }
           final engine = await load(
             ImageGenerationModel(
               _local(klein),
               components: [
-                ImageModelComponent.auto(_local(vae)),
+                ImageModelComponent.auto(_local(vaePath)),
                 ImageModelComponent(_local(qwen), role: ImageModelRole.llm),
               ],
             ),
           );
           expect(driver.started.single.files, {
-            'diffusionModel': klein,
-            'vae': vae,
+            (headerCase == 'checkpoint transformer'
+                    ? 'model'
+                    : 'diffusionModel'):
+                klein,
+            'vae': vaePath,
             'llm': qwen,
           });
           expect(driver.started.single.verifiedReferenceEditingRecipe, isNull);
