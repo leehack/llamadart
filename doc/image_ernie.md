@@ -96,7 +96,7 @@ Mach-O section and link data payload after the SDK rewrote and signed it.
 | macOS arm64 archive SHA-256 | `7a635ac76c881082fe3ac876a2c3ac435b680cb6c649bcb08a7f3018498bee45` |
 | Published dylib SHA-256 | `4350a653e6677a0f0a077aa817a2f9624b4bab0e853ff05df99a662aaea341dc` |
 | Published dylib Mach-O UUID | `7540CADD-DD30-32AC-AE93-D50DCE0D1700` |
-| Dart-staged dylib SHA-256 | `67fab86c68a39f333db125c4d12e5ff691e3b7036d784ca88d8d04243d101bf1` |
+| Dart-staged dylib SHA-256 (this run only; re-signing changes it) | `67fab86c68a39f333db125c4d12e5ff691e3b7036d784ca88d8d04243d101bf1` |
 | Matching Mach-O payload SHA-256 | `4b26d88984e970a24ba03d3a2e1f340aa9a9172dde6ed2533b65997e01488270` |
 
 | Size | Prompt | Direct C++ and Dart RGB SHA-256 |
