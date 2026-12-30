@@ -116,6 +116,18 @@ backend or platform support. The
 [model-free CLI example](https://github.com/leehack/llamadart/blob/main/example/basic_app/bin/llamadart_engine_lifecycle_example.dart)
 inspects unloaded text/speech engines and disposes them together.
 
+### Recovering from Vulkan device loss
+
+A Vulkan device loss during llama.cpp model loading, context creation or
+inference throws `LlamaGpuDeviceLostException`. Restart the app process to use
+the GPU again. To keep running on the CPU, load a model with
+`ModelParams(device: ComputeDevice.cpu)`.
+
+With llamadart-native `v1.2.0-7` or later, dispose existing models normally.
+An older runtime override can end the process when disposing an affected
+model after device loss. Update the runtime before relying on in-process
+recovery.
+
 ### Exiting with a model loaded
 
 On macOS Metal, ggml aborts a process that exits with a model, context,

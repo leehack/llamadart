@@ -18,7 +18,7 @@ modalities and speculative strategies before offering them.
 
 ## Guidelines
 
-- For native diffusion GGUFs (LLaDA, LLaDA-MoE, Dream, RND1), check `supportsDiffusionGeneration` and use `generateDiffusion`. The default llamadart-native v1.2.0-7 bundle includes diffusion ABI 1. Use `chatTemplate` if the prompt needs formatting. Replace displayed text on each update and check `isFinal`. Replacement requests wait for cancelled sessions to release. Autoregressive generation and next-token scoring throw `LlamaUnsupportedException`. WebGPU bridge assets v0.1.117+ refuse those operations, token prompts and infill on these models.
+- For native diffusion GGUFs (LLaDA, LLaDA-MoE, Dream, RND1), check `supportsDiffusionGeneration` and use `generateDiffusion`. Diffusion requires native ABI 1 (v1.2.0-6+). Use `chatTemplate` if the prompt needs formatting. Surface `LlamaGpuDeviceLostException` and restart the process for Vulkan or load on CPU. Replace displayed text on each update and check `isFinal`. Replacement requests wait for cancelled sessions to release. Autoregressive generation and next-token scoring throw `LlamaUnsupportedException`. WebGPU bridge assets v0.1.117+ refuse those operations, token prompts and infill on these models.
 - Android LiteRT-LM NPU streams after observed participation with turn-progress ABI 1 (`v0.20.0-2`). Older runtimes hold until completion.
   Failed admission or missing terminal participation raises `LlamaUnsupportedException`. Cancel or failure preserves emitted text.
   A Dart stop match truncates early NPU text while native generation drains to EOS or a limit for final verification.

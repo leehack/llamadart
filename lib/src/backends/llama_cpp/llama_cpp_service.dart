@@ -501,15 +501,18 @@ class LlamaCppService {
 
   Pointer<llama_model> _loadOwnedModel(
     Pointer<Char> path,
-    llama_model_params params,
-  ) {
+    llama_model_params params, {
+    required bool usesGpu,
+  }) {
     final owner = _nativeOwner;
-    if (owner == null) return _calls.loadModel(path, params);
-    final model = owner.api.loadModel(owner.token, path, params);
-    if (model == nullptr) {
+    final model = owner == null
+        ? _calls.loadModel(path, params)
+        : owner.api.loadModel(owner.token, path, params);
+    if (model == nullptr && (owner != null || _calls.exit != null)) {
       _calls.failures.throwIfCaught(
         'llama_model_load_from_file',
         LlamaModelException.new,
+        checkGpuDeviceLoss: usesGpu,
       );
     }
     return model;
@@ -517,23 +520,25 @@ class LlamaCppService {
 
   Pointer<llama_context> _createOwnedContext(
     Pointer<llama_model> model,
-    llama_context_params params,
-  ) {
+    llama_context_params params, {
+    required bool usesGpu,
+  }) {
     final owner = _nativeOwner;
-    final Pointer<llama_context> context;
-    if (owner == null) {
-      context = _calls.createContext(model, params);
-    } else {
-      context = owner.api.createContext(owner.token, model, params);
-      if (context == nullptr) {
+    final context = owner == null
+        ? _calls.createContext(model, params)
+        : owner.api.createContext(owner.token, model, params);
+    if (context == nullptr) {
+      if (owner != null || _calls.exit != null) {
         _calls.failures.throwIfCaught(
           'llama_init_from_model',
           LlamaContextException.new,
           windowsFreeOnly: [model],
+          checkGpuDeviceLoss: usesGpu,
         );
       }
+    } else {
+      _attachContextThreadpool(context);
     }
-    if (context != nullptr) _attachContextThreadpool(context);
     return context;
   }
 
@@ -825,6 +830,7 @@ class LlamaCppService {
   final Map<int, int> _modelToMtmd = {};
   final Map<int, Pointer<mtmd_context>> _mtmdContexts = {};
   final Map<int, bool> _modelToMtmdUseGpu = {};
+  final _gpuProjectors = <Pointer<mtmd_context>>{};
 
   /// `llama_model_params.devices` addresses of the loads that listed devices.
   final Map<int, List<int>> _modelListedDevices = {};
@@ -1120,6 +1126,12 @@ class LlamaCppService {
       '(https://github.com/leehack/llamadart/issues/948). Use the bundled '
       'runtime, or ComputeDevice.cpu for larger batches, media, speculation or '
       'embeddings.';
+
+  bool _modelUsesGpu(int modelHandle) =>
+      (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0 &&
+      !_modelsOnNoGpu.contains(modelHandle) &&
+      !_modelsWithoutSelectedGpu.contains(modelHandle) &&
+      _modelLoadParams[modelHandle]?.device != ComputeDevice.npu;
 
   // Context preferences cannot move tensors already loaded onto Vulkan.
   bool _modelUsesAndroidVulkan(int modelHandle) =>
@@ -2408,12 +2420,17 @@ class LlamaCppService {
         mparams.n_gpu_layers = 0;
       }
       modelPtr = descriptor == null
-          ? _loadOwnedModel(modelPathPtr!.cast(), mparams)
+          ? _loadOwnedModel(
+              modelPathPtr!.cast(),
+              mparams,
+              usesGpu: hasSelectedGpuDevice,
+            )
           : _calls.loadModelFromDescriptor(
               descriptor.fd,
               descriptor.size,
               mparams,
               owner: _nativeOwner?.token,
+              usesGpu: hasSelectedGpuDevice,
             );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
@@ -2780,6 +2797,7 @@ class LlamaCppService {
       (arena) => _loadOwnedModel(
         path.toNativeUtf8(allocator: arena).cast(),
         llama_model_default_params()..vocab_only = true,
+        usesGpu: false,
       ),
     );
     if (model == nullptr) {
@@ -3571,7 +3589,11 @@ class LlamaCppService {
       allocator: _modelLoadAllocator,
     );
     try {
-      modelPtr = _loadOwnedModel(modelPathPtr.cast(), mparams);
+      modelPtr = _loadOwnedModel(
+        modelPathPtr.cast(),
+        mparams,
+        usesGpu: draftBackend != GpuBackend.cpu && mparams.n_gpu_layers != 0,
+      );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
         _calls.modelFreeAddress,
@@ -5697,7 +5719,11 @@ class LlamaCppService {
       ctxParams.pooling_type = llama_pooling_type.LLAMA_POOLING_TYPE_RANK;
       ctxParams.embeddings = true;
     }
-    final ctxPtr = _createOwnedContext(model.pointer, ctxParams);
+    final ctxPtr = _createOwnedContext(
+      model.pointer,
+      ctxParams,
+      usesGpu: _modelUsesGpu(modelHandle),
+    );
     IsolateShutdownReleases.current.hold(
       ShutdownStage.context,
       _calls.contextFreeAddress,
@@ -7539,6 +7565,9 @@ class LlamaCppService {
             speculativeApi.initSymbol,
             LlamaInferenceException.new,
             windowsFreeOnly: [ctx.pointer],
+            checkGpuDeviceLoss:
+                speculativeConfig.hasDraftContextStrategy &&
+                _modelUsesGpu(modelHandle),
           );
           throw _speculativeInitFailure(speculativeConfig);
         }
@@ -8643,6 +8672,8 @@ class LlamaCppService {
         mediaParts,
         modelParams,
         cancelToken,
+        checkGpuDeviceLoss:
+            _gpuProjectors.contains(mmCtx) || _modelUsesGpu(modelHandle),
         chatMediaMarker: chatMediaMarker,
         videoApi: videoApi,
       );
@@ -8699,6 +8730,7 @@ class LlamaCppService {
     List<LlamaContentPart> mediaParts,
     llama_context_params modelParams,
     Pointer<Int8> cancelToken, {
+    required bool checkGpuDeviceLoss,
     required String? chatMediaMarker,
     Allocator? allocator,
     VideoApi? videoApi,
@@ -8757,13 +8789,6 @@ class LlamaCppService {
                   evaluatedTokens = (evaluatedTokens ?? 0) + tokens,
             );
             evalResult = chunkFailure?.result ?? 0;
-            if (evalResult == _nativeStatusException) {
-              _calls.failures.throwIfCaught(
-                'the mtmd chunk evaluation ($chunkFailure)',
-                LlamaInferenceException.new,
-                freeOnly: [mmCtx, ctx.pointer],
-              );
-            }
           }
           if (evalResult == 0) {
             // The tracked mtmd evaluations wait for the backend, as the
@@ -8772,6 +8797,16 @@ class LlamaCppService {
             if (exitTeardown == null) _calls.synchronize(ctx.pointer);
             initialTokens = newPast.value;
           } else {
+            if (exitTeardown != null) {
+              _calls.failures.throwIfCaught(
+                chunkFailure == null
+                    ? 'mtmd_helper_eval_chunks'
+                    : 'the mtmd chunk evaluation ($chunkFailure)',
+                LlamaInferenceException.new,
+                freeOnly: [mmCtx, ctx.pointer],
+                checkGpuDeviceLoss: checkGpuDeviceLoss,
+              );
+            }
             throw Exception(
               'Multimodal prompt evaluation failed: $evalResult'
               '${chunkFailure == null ? '' : ' ($chunkFailure)'}. '
@@ -11926,6 +11961,7 @@ class LlamaCppService {
         ctxParams.image_max_tokens = imageMaxTokens ?? -1;
       }
       mmCtx = _mtmdInitFromFile(mmProjPathPtr.cast(), model.pointer, ctxParams);
+      if (mmCtx != nullptr && ctxParams.use_gpu) _gpuProjectors.add(mmCtx);
     } finally {
       malloc.free(mmProjPathPtr);
     }
@@ -12135,6 +12171,7 @@ class LlamaCppService {
             'mtmd_init_from_file',
             LlamaModelException.new,
             windowsFreeOnly: [model],
+            checkGpuDeviceLoss: ctxParams.use_gpu,
           );
         }
         IsolateShutdownReleases.current.hold(
@@ -12179,6 +12216,7 @@ class LlamaCppService {
   }
 
   void _mtmdFree(Pointer<mtmd_context> ctx) {
+    _gpuProjectors.remove(ctx);
     IsolateShutdownReleases.current.release(ctx);
     _calls.failures.forget(ctx);
     final exitTeardown = _mtmdExitTeardown;
@@ -12429,7 +12467,7 @@ class LlamaCppService {
   ) {
     final exitTeardown = _mtmdExitTeardown;
     if (exitTeardown != null) {
-      final result = exitTeardown.mtmdHelperEvalChunks(
+      return exitTeardown.mtmdHelperEvalChunks(
         ctx,
         lctx,
         chunks,
@@ -12439,14 +12477,6 @@ class LlamaCppService {
         logitsLast,
         newNPast,
       );
-      if (result == _nativeStatusException) {
-        _calls.failures.throwIfCaught(
-          'mtmd_helper_eval_chunks',
-          LlamaInferenceException.new,
-          freeOnly: [ctx, lctx],
-        );
-      }
-      return result;
     }
     if (!_mtmdPrimarySymbolsUnavailable) {
       try {
@@ -13132,7 +13162,11 @@ class LlamaCppService {
         _applyConservativeAndroidVulkanContextConfig(ctxParams, modelHandle);
       }
 
-      context = _createOwnedContext(model.pointer, ctxParams);
+      context = _createOwnedContext(
+        model.pointer,
+        ctxParams,
+        usesGpu: _modelUsesGpu(modelHandle),
+      );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.context,
         _calls.contextFreeAddress,

@@ -175,6 +175,8 @@ class NativeLlamaBackend
     switch (response.kind) {
       case WorkerErrorKind.model:
         return LlamaModelException(response.message);
+      case WorkerErrorKind.gpuDeviceLost:
+        return LlamaGpuDeviceLostException(response.message, response.details);
       case WorkerErrorKind.gpuMemoryFit:
         return LlamaGpuMemoryFitException(
           response.message,

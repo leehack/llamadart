@@ -694,6 +694,7 @@ final class LlamaCppObjectCalls {
     int size,
     llama_model_params params, {
     Pointer<Void>? owner,
+    bool usesGpu = false,
   }) {
     final api = requireModelFd();
     final out = malloc<Pointer<llama_model>>();
@@ -703,6 +704,13 @@ final class LlamaCppObjectCalls {
           ? api.load(fd, size, params, out)
           : api.ownerLoad(owner, fd, size, params, out);
       if (status != ModelFdStatus.success.value) {
+        if (status == ModelFdStatus.loadFailed.value) {
+          failures.throwIfCaught(
+            'llama_dart_model_load_from_fd',
+            (_, [_]) => modelFdFailure(status, size: size),
+            checkGpuDeviceLoss: usesGpu,
+          );
+        }
         throw modelFdFailure(status, size: size);
       }
       final model = out.value;
@@ -1382,8 +1390,9 @@ final class LlamaCppObjectCalls {
   /// Encodes one media chunk under the native exit and exception barriers.
   void encodeEmbeddingChunk(
     Pointer<mtmd_context> projector,
-    Pointer<mtmd_input_chunk> chunk,
-  ) {
+    Pointer<mtmd_input_chunk> chunk, {
+    bool checkGpuDeviceLoss = false,
+  }) {
     final api = exit;
     if (api == null) {
       throw LlamaUnsupportedException(
@@ -1396,6 +1405,7 @@ final class LlamaCppObjectCalls {
         'mtmd_encode_chunk',
         LlamaInferenceException.new,
         freeOnly: [projector],
+        checkGpuDeviceLoss: checkGpuDeviceLoss,
       );
       throw LlamaInferenceException('Media embedding encoding failed');
     }

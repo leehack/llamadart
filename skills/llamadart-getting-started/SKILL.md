@@ -141,6 +141,7 @@ interface does not establish backend/model support; read `await engine.capabilit
   cannot initialize the speculative session. Its `strategies` identify the
   attempted strategies. Validation failures for unsupported options or a
   missing native speculative API throw `LlamaUnsupportedException`.
+- After `LlamaGpuDeviceLostException`, restart the process for Vulkan or load with `ComputeDevice.cpu`. Safe disposal of affected models requires llamadart-native v1.2.0-7+.
 - KV-state restore omits live logits and sampler/RNG state. Native llama.cpp
   re-evaluates the last token of an exact reused prompt. Batch shape can
   change scores and greedy output within numerical tolerance.

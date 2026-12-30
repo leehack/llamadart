@@ -37,6 +37,7 @@ const _symbols = [
   'llama_dart_ggml_backend_sched_synchronize',
 ];
 
+const _gpuDeviceLostSymbol = 'llama_dart_gpu_device_lost';
 const _eogSymbol = 'llama_dart_model_get_eog_tokens';
 const _drySymbol = 'llama_dart_sampler_init_dry';
 const _grammarTopKSymbol = 'llama_dart_sampler_init_grammar_top_k';
@@ -44,6 +45,7 @@ const _grammarTopKPSymbol = 'llama_dart_sampler_init_grammar_top_k_p';
 const _grammarLazyTopKPSymbol = 'llama_dart_sampler_init_grammar_lazy_top_k_p';
 const _allSymbols = [
   ..._symbols,
+  _gpuDeviceLostSymbol,
   _drySymbol,
   _eogSymbol,
   _grammarTopKSymbol,
@@ -83,6 +85,17 @@ void main() {
           reason: missing,
         );
       }
+    });
+
+    test('a runtime without the loss export keeps the barrier', () {
+      final api = NativeBarrierApi.tryResolve(
+        isWindows: true,
+        symbol: (name) => name == _gpuDeviceLostSymbol
+            ? throw ArgumentError.value(name, 'name')
+            : Pointer.fromAddress(0x1000),
+      );
+      expect(api, isNotNull);
+      expect(api!.gpuDeviceLost, isNull);
     });
 
     test('a runtime without the guarded EOG export keeps the barrier', () {
@@ -191,6 +204,7 @@ void main() {
         _grammarLazyTopKPSymbol: () =>
             api.samplerInitGrammarLazyTopKP!(nullptr, 1, 1.0, 0.0, 1),
         _drySymbol: () => api.samplerInitDry!(nullptr, 0, 0, 0, 0, nullptr, 0),
+        _gpuDeviceLostSymbol: () => expect(api.gpuDeviceLost!(), isTrue),
         _eogSymbol: () => api.modelEogTokens!(nullptr, nullptr, nullptr, 0),
         'llama_dart_tokenize': () =>
             api.tokenize(nullptr, nullptr, 0, nullptr, 0, false, false),
@@ -270,6 +284,11 @@ void main() {
     tearDown(() {
       calls.freeModel(model);
       dir.deleteSync(recursive: true);
+    });
+
+    test('the pinned runtime exposes a clear Vulkan device-loss latch', () {
+      expect(barrier.gpuDeviceLost, isNotNull);
+      expect(barrier.gpuDeviceLost!(), isFalse);
     });
 
     test('records the message of an exception llama.cpp throws, for the '
@@ -514,6 +533,94 @@ void main() {
       );
     });
 
+    test('a GPU failure with no diagnostic can use the exported loss flag', () {
+      final pinned = FakeNativeBarrier(hasGpuDeviceLost: true);
+      addTearDown(pinned.dispose);
+      final failures = NativeCallFailures(pinned.api, isWindows: false);
+
+      void project() => failures.throwIfCaught(
+        'mtmd_encode_chunk',
+        LlamaInferenceException.new,
+        freeOnly: [context],
+        checkGpuDeviceLoss: true,
+      );
+
+      project();
+      pinned.gpuDeviceLost = true;
+      expect(
+        project,
+        throwsA(
+          isA<LlamaGpuDeviceLostException>()
+              .having((e) => e.details, 'details', isNull)
+              .having(
+                (e) => e.message,
+                'message',
+                allOf(
+                  contains('Restart the app process'),
+                  contains('CPU models still work'),
+                  contains('Existing models can be disposed safely'),
+                ),
+              ),
+        ),
+      );
+      expect(
+        () => failures.ensureUsable(context, 'This projector'),
+        throwsA(isA<LlamaStateException>()),
+      );
+
+      failures.forget(context);
+      pinned.catchException('GPU allocation failed');
+      expect(
+        project,
+        throwsA(
+          isA<LlamaInferenceException>().having(
+            (e) => e.details,
+            'details',
+            'GPU allocation failed',
+          ),
+        ),
+      );
+    });
+
+    for (final message in [
+      'vk::Queue::submit: ErrorDeviceLost',
+      'ggml_vulkan: device lost on Vulkan0',
+    ]) {
+      test('reports $message without a device-loss export', () {
+        final failures = NativeCallFailures(fake.api, isWindows: true);
+        fake.catchException(message);
+
+        expect(
+          () => failures.throwIfCaught(
+            'llama_decode',
+            LlamaInferenceException.new,
+            freeOnly: [context],
+            windowsFreeOnly: [model],
+          ),
+          throwsA(
+            isA<LlamaGpuDeviceLostException>()
+                .having((e) => e.details, 'details', message)
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains('Restart the app process'),
+                    contains('CPU models still work'),
+                    contains('can end the process'),
+                    contains('v1.2.0-7'),
+                  ),
+                ),
+          ),
+        );
+        for (final object in [context, model]) {
+          expect(
+            () => failures.ensureUsable(object, 'This object'),
+            throwsA(isA<LlamaStateException>()),
+          );
+        }
+      });
+    }
+
     for (final isWindows in [false, true]) {
       test('leaves the objects of a failed call free-only '
           '(Windows rule: $isWindows)', () {
@@ -594,6 +701,10 @@ final class _RecordingExports {
   final List<String> called = <String>[];
 
   late final Map<String, NativeCallable<Function>> _functions = {
+    _gpuDeviceLostSymbol: NativeCallable<Bool Function()>.isolateLocal(
+      () => _record(_gpuDeviceLostSymbol, true),
+      exceptionalReturn: false,
+    ),
     'llama_dart_last_error':
         NativeCallable<Pointer<Char> Function()>.isolateLocal(
           () => _record('llama_dart_last_error', nullptr.cast<Char>()),

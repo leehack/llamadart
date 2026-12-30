@@ -26,6 +26,13 @@ ErrorResponse _toErrorResponse(Object error) {
   if (error is LlamaArgumentException) {
     return ErrorResponse(messageFor(error), kind: WorkerErrorKind.argument);
   }
+  if (error is LlamaGpuDeviceLostException) {
+    return ErrorResponse(
+      error.message,
+      kind: WorkerErrorKind.gpuDeviceLost,
+      details: error.details,
+    );
+  }
   if (error is LlamaGpuMemoryFitException) {
     return ErrorResponse(
       error.message,

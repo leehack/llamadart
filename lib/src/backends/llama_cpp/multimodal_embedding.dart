@@ -368,7 +368,11 @@ extension NativeContentEmbeddings on LlamaCppService {
           if (isText) {
             tokens = _calls.mixedBatch!.chunkTokens(chunk, countPtr);
           } else {
-            _calls.encodeEmbeddingChunk(projector, chunk);
+            _calls.encodeEmbeddingChunk(
+              projector,
+              chunk,
+              checkGpuDeviceLoss: _gpuProjectors.contains(projector),
+            );
             checkCancelled();
             final output = _calls.embeddingMediaOutput(projector);
             if (output == nullptr) {

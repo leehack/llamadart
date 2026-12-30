@@ -153,14 +153,11 @@ Future<void> main(List<String> arguments) async {
       );
     case 'dead-model':
     case 'dead-vocab':
-      final failuresOwner = reflect(calls.failures).type.owner as LibraryMirror;
-      final freeOnly =
-          reflect(calls.failures)
-                  .getField(MirrorSystem.getSymbol('_freeOnly', failuresOwner))
-                  .reflectee
-              as Map;
-      freeOnly[arguments.single == 'dead-model' ? 0x1000 : 0x2000] =
-          'llama_dart_tokenize';
+      calls.failures.markFreeOnly('llama_dart_tokenize', [
+        Pointer<Void>.fromAddress(
+          arguments.single == 'dead-model' ? 0x1000 : 0x2000,
+        ),
+      ]);
       try {
         service.generationCapabilities(1);
         throw StateError('An unusable model must not report capabilities.');
