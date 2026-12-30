@@ -173,6 +173,9 @@ void main() {
       final copyFile = File(copy.filePath);
       final rootPath = await root.resolveSymbolicLinks();
       final directory = Directory(await file.parent.resolveSymbolicLinks());
+      final copyDirectory = Directory(
+        await copyFile.parent.resolveSymbolicLinks(),
+      );
       final leases = cachedModelReadLeases(directory)..createSync();
       expect(copy.cacheKey, entry.cacheKey);
       final system = IOOverrides.current ?? _SystemIO();
@@ -188,7 +191,7 @@ void main() {
               return _BeforeListDirectory(
                 real,
                 () async {},
-                entries: [directory, copyFile.parent],
+                entries: [directory, copyDirectory],
               );
             }
             if (path.equals(candidate, leases.path)) {
@@ -211,7 +214,11 @@ void main() {
       expect(
         failure,
         allOf(
-          isA<LlamaModelException>(),
+          isA<LlamaModelException>().having(
+            (error) => error.toString(),
+            'description',
+            contains('$osError'),
+          ),
           isA<FileSystemException>()
               .having((error) => error.path, 'path', isNull)
               .having((error) => error.osError, 'osError', same(osError)),

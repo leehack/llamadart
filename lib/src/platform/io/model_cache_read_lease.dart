@@ -167,7 +167,8 @@ final class _ModelCacheReadLeaseException extends LlamaModelException
   _ModelCacheReadLeaseException(this.osError)
     : super(
         'Cannot inspect model cache read leases.',
-        'Check the cache directory permissions.',
+        'Check the cache directory permissions.'
+            '${osError == null ? '' : ' $osError'}',
       );
 
   @override
