@@ -3396,11 +3396,29 @@ void main() {
       });
 
       const nvidia = 'Vulkan0 (NVIDIA L4)';
+      const tesla = 'Vulkan0 (Tesla T4)';
       const amd = 'Vulkan1 (AMD Radeon RX 7900 XTX)';
       const intel = 'Vulkan1 (Intel(R) UHD Graphics)';
 
       for (final (label, names, device, autoFit, expected) in [
         ('NVIDIA only', [nvidia], ComputeDevice.auto, true, true),
+        ('Tesla T4', [tesla], ComputeDevice.auto, true, true),
+        (
+          'Quadro',
+          ['Vulkan0 (Quadro RTX 6000)'],
+          ComputeDevice.auto,
+          true,
+          true,
+        ),
+        (
+          'GeForce in lowercase',
+          ['vulkan0 (geforce RTX 2070)'],
+          ComputeDevice.auto,
+          true,
+          true,
+        ),
+        ('GRID', ['Vulkan0 (GRID K520)'], ComputeDevice.auto, true, true),
+        ('TITAN', ['Vulkan0 (TITAN Xp)'], ComputeDevice.auto, true, true),
         (
           'two NVIDIA',
           [nvidia, 'Vulkan1 (nvidia GeForce RTX 4090)'],
@@ -3425,6 +3443,34 @@ void main() {
         ),
         ('empty description', ['Vulkan0 ()'], ComputeDevice.auto, true, false),
         ('missing description', ['Vulkan0'], ComputeDevice.auto, true, false),
+        (
+          'unknown GPU',
+          ['Vulkan0 (Other GPU)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'Tesla word in the middle',
+          ['Vulkan0 (Other GPU Tesla compatible)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'Tesla prefix without a word boundary',
+          ['Vulkan0 (TeslaX GPU)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
+        (
+          'embedded Vulkan description',
+          ['Other GPU Vulkan0 (Tesla T4)'],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
         ('missing enumeration', null, ComputeDevice.auto, true, false),
         ('empty enumeration', <String>[], ComputeDevice.auto, true, false),
         (
@@ -3457,6 +3503,13 @@ void main() {
           false,
         ),
         ('NVIDIA pinned', [nvidia, amd], ComputeDevice.gpu, true, true),
+        (
+          'Tesla plus Intel iGPU',
+          [tesla, intel],
+          ComputeDevice.auto,
+          true,
+          false,
+        ),
         ('AMD pinned', [amd, nvidia], ComputeDevice.gpu, true, false),
         (
           'NVIDIA pinned with auto-fit off',

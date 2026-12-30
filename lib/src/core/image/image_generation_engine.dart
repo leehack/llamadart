@@ -2280,7 +2280,7 @@ class ImageGenerationEngine
   }
 
   static final _nvidiaVulkanDevice = RegExp(
-    r'^Vulkan[0-9]+ \(NVIDIA\b',
+    r'^Vulkan[0-9]+ \((?:NVIDIA|Tesla|Quadro|GeForce|GRID|TITAN)\b',
     caseSensitive: false,
   );
 

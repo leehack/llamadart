@@ -276,9 +276,9 @@ description: >-
   `gpu` without a GPU (Android, CPU builds) and `npu` throw
   `LlamaUnsupportedException`. `auto` uses the CPU on macOS x86_64.
   Flash attention defaults on for CPU and Metal, and on Vulkan when every
-  candidate diffusion GPU is NVIDIA. Mixed-vendor or unknown Vulkan selection
-  leaves it off. Set `flashAttention: true` to opt in. Fixed-seed NVIDIA Vulkan
-  images change. Set `flashAttention: false` for earlier output. [NVIDIA L4 measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  candidate diffusion GPU's name starts with NVIDIA, Tesla, Quadro, GeForce,
+  GRID or TITAN. Set `flashAttention: true` to opt in elsewhere. It changes
+  fixed-seed images, so set `false` for earlier output. [Measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
   Direct VAE convolutions default on except on Metal (about 7 times slower)
   or with a tiny autoencoder, whether supplied as `taesd` or embedded as in SDXS.
   Direct VAE convolutions preserve pixels on CPU and round on Metal. `vaeDirectConvolution:

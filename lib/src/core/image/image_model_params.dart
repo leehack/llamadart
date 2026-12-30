@@ -24,12 +24,12 @@ class ImageModelParams {
   /// sampling speed, peak memory and the generated pixels.
   ///
   /// With `null`, CPU and Metal use flash attention. Vulkan uses it only
-  /// when every GPU the runtime could select for diffusion reports an
-  /// NVIDIA device. It stays off for other GPUs and when the Vulkan device
-  /// cannot be identified. Pass `true`
-  /// to enable it with automatic GPU selection on a mixed-vendor Vulkan host.
-  /// Fixed-seed images change with the new NVIDIA Vulkan default. Pass
-  /// `false` to reproduce earlier output with the same model and settings.
+  /// when the first word of every candidate diffusion GPU's device name is
+  /// NVIDIA, Tesla, Quadro, GeForce, GRID or TITAN.
+  /// It stays off for other or unidentified Vulkan GPUs. Pass `true` to
+  /// enable it with automatic GPU selection on a mixed-vendor Vulkan host.
+  /// Enabling it on these GPUs changes fixed-seed images. Pass `false` to
+  /// reproduce earlier output with the same model and settings.
   ///
   /// On an M4 Max it made SD 3.5 Medium sampling 1.6
   /// times as fast and cut its compute buffer
@@ -43,7 +43,9 @@ class ImageModelParams {
   ///
   /// On an NVIDIA L4 with stable-diffusion-native v0.5.0-6, enabling it
   /// cut sampling time by 30.8–61.2% across six recipes. For SDXS at 512×512,
-  /// the mean absolute RGB channel difference was 1.70 out of 255. See the
+  /// the mean absolute RGB channel difference was 1.70 out of 255.
+  /// On a Windows Tesla T4 with v0.5.0-7, SD 1.5 at 1024×1024 took 34 s with
+  /// flash attention and 109 s without it. See the
   /// [Vulkan measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
   /// for the other models and the device limits. The runtime can fall back
   /// to regular attention for unsupported kernels.
