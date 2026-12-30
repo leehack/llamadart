@@ -1068,7 +1068,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   ///
   /// If a file operation fails, tries the remaining directories and throws
   /// the first [FileSystemException]. A read lease inspection failure also
-  /// implements [LlamaModelException]. On Windows, clears a model file's
+  /// implements [LlamaModelException]. On Windows, clear a model file's
   /// read-only attribute before removing it.
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
