@@ -8,6 +8,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:llamadart_model_store/src/store_lock.dart';
 import 'package:llamadart_model_store/src/transfer_job.dart';
@@ -95,12 +99,10 @@ void main() {
       p.join(store.directory, 'store.lock'),
       fileLock(store),
     ]) {
-      final probe = await soon(
-        Process.run(_dartExecutable(), [
-          'test/support/try_file_lock.dart',
-          lock,
-        ]),
-      );
+      final probe = await Process.run(_dartExecutable(), [
+        'test/support/try_file_lock.dart',
+        lock,
+      ]).timeout(const Duration(seconds: 25));
       expect(probe.exitCode, 0, reason: '${probe.stderr}');
       expect('${probe.stdout}'.trim(), 'locked', reason: p.basename(lock));
     }
@@ -347,6 +349,65 @@ void main() {
       }
     });
   }
+
+  test(
+    'a shared pinned cache hit hashes exactly once outside all locks',
+    () async {
+      final a = await open();
+      final pin = sha256.convert(bytes).toString();
+      final first = a.ensure(model, options: ModelLoadOptions(sha256: pin));
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      await soon(first);
+      final b = await open(appId: 'app.b');
+
+      final hasher = modelDownloadFileSha256;
+      addTearDown(() => modelDownloadFileSha256 = hasher);
+      final locks = <String>[];
+      var hashes = 0;
+      modelDownloadFileSha256 = (file, {cancelToken}) async {
+        hashes++;
+        for (final lock in [p.join(root.path, 'store.lock'), fileLock(b)]) {
+          final child = await Process.run(_dartExecutable(), [
+            'test/support/try_file_lock.dart',
+            lock,
+          ]).timeout(const Duration(seconds: 25));
+          expect(child.exitCode, 0, reason: '${child.stderr}');
+          locks.add('${child.stdout}'.trim());
+        }
+        final cacheLockBusy = StateError('busy');
+        try {
+          final lock = await acquireModelCacheEntryLock(
+            p.join(
+              root.path,
+              'files',
+              '.locks',
+              '${model.source.cacheDirectoryName}.lock',
+            ),
+            throwIfCancelled: () => throw cacheLockBusy,
+          );
+          locks.add(lock == null ? 'unavailable' : 'locked');
+          await lock?.release();
+        } on StateError catch (error) {
+          if (!identical(error, cacheLockBusy)) rethrow;
+          locks.add('busy');
+        }
+        return hasher(file, cancelToken: cancelToken);
+      };
+      final cached = await b.ensure(
+        model,
+        options: ModelLoadOptions(
+          sha256: pin,
+          cachePolicy: ModelCachePolicy.cacheOnly,
+        ),
+      );
+      expect(cached.model.sha256, pin);
+      expect(locks, ['locked', 'locked', 'locked']);
+      expect(hashes, 1);
+      expect(executor.started, hasLength(1));
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
 
   test('verifies a completed transfer without either store lock', () async {
     final store = await open();
@@ -836,6 +897,148 @@ void main() {
       },
     );
   }
+
+  test(
+    'returns a valid file that appeared during failed transfer verification',
+    () async {
+      final store = await open();
+      final paused = Completer<void>();
+      final resume = Completer<void>();
+      TransferJob.prepareImport = (_, prepare) async {
+        paused.complete();
+        await resume.future;
+        return prepare();
+      };
+      final pin = sha256.convert(bytes).toString();
+      final pending = store.ensure(
+        model,
+        options: ModelLoadOptions(sha256: pin),
+      );
+      await soon(executor.startedCount(1));
+      executor.complete(id, wrongBytes);
+      await soon(paused.future);
+
+      final server = await ModelServer.start({'/model.gguf': bytes});
+      addTearDown(server.close);
+      final peer = await ModelStore.open(directory: root.path, appId: 'app.b');
+      final installed = (await peer.ensure(
+        LlamaModel(model.source.withResolvedUri(server.url('/model.gguf'))),
+        options: ModelLoadOptions(sha256: pin),
+      )).model;
+      final original = modelDownloadFileSha256;
+      addTearDown(() => modelDownloadFileSha256 = original);
+      var cachedHashes = 0;
+      modelDownloadFileSha256 = (file, {cancelToken}) async {
+        if (file.path == installed.filePath) {
+          cachedHashes++;
+          await expectStoreLocksFree(store);
+        }
+        return original(file, cancelToken: cancelToken);
+      };
+      resume.complete();
+      final winner = await pending.timeout(const Duration(seconds: 60));
+      expect(winner.model.filePath, installed.filePath);
+      expect(winner.model.sha256, pin);
+      expect(await cachedFile().readAsBytes(), bytes);
+      expect(cachedHashes, 1);
+      expect(executor.started, hasLength(1));
+      expect(executor.discarded, [id]);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  test(
+    'reports a stage copy checksum mismatch even when the original disappears',
+    () async {
+      final store = await open();
+      late File original;
+      TransferJob.stageImport = (copy) async {
+        await copy();
+        await Process.run('chmod', ['u+w', staging.path]);
+        await original.delete();
+        throw LlamaModelException('Checksum mismatch for staged download.');
+      };
+      final result = expectLater(
+        store.ensure(
+          model,
+          options: ModelLoadOptions(sha256: sha256.convert(bytes).toString()),
+        ),
+        throwsModel('Checksum mismatch'),
+      );
+      await soon(executor.startedCount(1));
+      final status = executor.stage(id, bytes);
+      original = File(status.filePath!);
+      expect((await Process.run('chmod', ['a-w', staging.path])).exitCode, 0);
+      try {
+        executor.report(status);
+        await soon(
+          Future.any([
+            result,
+            executor.startedCount(2).then((_) {
+              executor.complete(id, wrongBytes);
+              fail(
+                'Retried a transfer after the staging copy failed its checksum.',
+              );
+            }),
+          ]),
+        );
+      } finally {
+        await Process.run('chmod', ['u+w', staging.path]);
+      }
+      expect(executor.started, hasLength(1));
+      expect(cachedFile().existsSync(), isFalse);
+    },
+    skip:
+        Platform.isWindows ||
+        Process.runSync('id', ['-u']).stdout.toString().trim() == '0',
+  );
+
+  test(
+    'reports a checksum mismatch when another directory consumes the transfer',
+    () async {
+      final firstStore = await open();
+      final peerStore = await open(directory: p.join(root.path, 'peer'));
+      final rejected = Completer<void>();
+      final resume = Completer<void>();
+      TransferJob.prepareImport = (_, prepare) async {
+        try {
+          return await prepare();
+        } on LlamaModelException {
+          rejected.complete();
+          await resume.future;
+          rethrow;
+        }
+      };
+      final pin = sha256.convert(bytes).toString();
+      final (first, firstJoined) = joining(
+        firstStore,
+        options: ModelLoadOptions(sha256: pin),
+      );
+      final firstOutcome = expectLater(first, throwsModel('Checksum mismatch'));
+      await soon(executor.startedCount(1));
+      final (peer, peerJoined) = joining(peerStore);
+      reportRunning();
+      await soon(Future.wait([firstJoined, peerJoined]));
+      executor.complete(id, wrongBytes);
+      try {
+        await soon(rejected.future);
+        expect((await soon(peer)).model.bytes, wrongBytes.length);
+        expect(cachedFile().existsSync(), isFalse);
+      } finally {
+        resume.complete();
+      }
+      await soon(
+        Future.any([
+          firstOutcome,
+          executor.startedCount(2).then((_) {
+            executor.complete(id, wrongBytes);
+            fail('Retried a transfer after a checksum mismatch.');
+          }),
+        ]),
+      );
+      expect(executor.started, hasLength(1));
+    },
+  );
 
   Future<void> pause() =>
       Future<void>.delayed(const Duration(milliseconds: 200));

@@ -9,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
+import 'package:llamadart/src/platform/io/model_import_staging.dart';
 import 'package:llamadart/src/platform/io/windows_delete_refusal.dart';
 import 'package:path/path.dart' as path;
 import 'package:test/test.dart';
@@ -66,22 +67,26 @@ void main() {
         ..writeAsBytesSync(payload)
         ..setLastModifiedSync(DateTime.now().subtract(const Duration(days: 7)));
 
-  for (final operation in ['import', 'ensure']) {
-    test('$operation reclaims an abandoned staging copy', () async {
+  for (final operation in ['import', 'ensure', 'cacheOnly']) {
+    test('$operation staging cleanup respects the cache policy', () async {
       final file = download();
-      if (operation == 'ensure') {
+      if (operation != 'import') {
         await manager.importDownloadedFile(source, file.path);
       }
       final abandoned = abandonedImport();
-      if (operation == 'ensure') {
+      if (operation != 'import') {
         await manager.ensureModel(
           source,
-          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+          options: ModelLoadOptions(
+            cachePolicy: operation == 'cacheOnly'
+                ? ModelCachePolicy.cacheOnly
+                : ModelCachePolicy.preferCached,
+          ),
         );
       } else {
         await manager.importDownloadedFile(source, file.path);
       }
-      expect(abandoned.existsSync(), isFalse);
+      expect(abandoned.existsSync(), operation == 'cacheOnly');
     });
   }
 
@@ -295,6 +300,105 @@ void main() {
       );
     });
   }
+
+  test(
+    'cancellation after moving the previous file aside restores it',
+    () async {
+      final originalPlatform = modelImportUsesWindowsRename;
+      modelImportUsesWindowsRename = true;
+      addTearDown(() => modelImportUsesWindowsRename = originalPlatform);
+      final existing = await manager.importDownloadedFile(
+        source,
+        download([1, 2]).path,
+      );
+      final destination = File(existing.filePath);
+      final incoming = download();
+      final token = ModelDownloadCancelToken();
+      final system = IOOverrides.current ?? _SystemIO();
+      var movedAside = false;
+      await IOOverrides.runZoned(
+        () async {
+          final prepared = await prepare(incoming);
+          try {
+            await expectLater(
+              manager.commitDownloadedFile(prepared, cancelToken: token),
+              stateError,
+            );
+          } finally {
+            await prepared.dispose();
+          }
+        },
+        createFile: (name) {
+          if (name == incoming.path) {
+            return _ObservedDownload(
+              incoming,
+              () async {},
+              onRename: (_) async => throw _renameError(32),
+            );
+          }
+          if (name == destination.path) {
+            return _ObservedDownload(
+              destination,
+              () async {},
+              onRename: (backup) async {
+                final moved = await destination.rename(backup);
+                movedAside = true;
+                token.cancel();
+                return moved;
+              },
+            );
+          }
+          return system.createFile(name);
+        },
+      );
+      expect(movedAside, isTrue);
+      expect(await destination.readAsBytes(), [1, 2]);
+      expect(await incoming.readAsBytes(), payload);
+      expect(entryFiles(existing), everyElement(isNot(endsWith('.bak'))));
+    },
+  );
+
+  test(
+    'a slow-volume staged copy survives a peer sweep and commits once',
+    () async {
+      final slowNow = DateTime.now().subtract(const Duration(days: 2));
+      final clock = modelImportStagingVolumeClock;
+      addTearDown(() => modelImportStagingVolumeClock = clock);
+      modelImportStagingVolumeClock = (_) async => slowNow;
+      final incoming = download();
+      final prepared = await prepare(incoming);
+      addTearDown(prepared.dispose);
+      final abandoned = abandonedImport();
+      final hasher = modelDownloadFileSha256;
+      addTearDown(() => modelDownloadFileSha256 = hasher);
+      var copies = 0;
+      modelDownloadFileSha256 = (file, {cancelToken}) async {
+        if (file.path.endsWith('.import')) {
+          copies++;
+          await sweepAbandonedModelImports(root);
+        }
+        return hasher(file, cancelToken: cancelToken);
+      };
+      final system = IOOverrides.current ?? _SystemIO();
+      final adjusted = <String>{};
+      await IOOverrides.runZoned(
+        prepared.stageCopy,
+        stat: (name) async {
+          if (name.endsWith('.import') &&
+              name != abandoned.path &&
+              adjusted.add(name)) {
+            await system.createFile(name).setLastModified(slowNow);
+          }
+          return system.stat(name);
+        },
+      );
+      expect(adjusted, hasLength(1));
+      expect(abandoned.existsSync(), isFalse);
+      final entry = await manager.commitDownloadedFile(prepared);
+      expect(await File(entry!.filePath).readAsBytes(), payload);
+      expect(copies, 1);
+    },
+  );
 
   for (final cancelDuringReplacement in [false, true]) {
     test(

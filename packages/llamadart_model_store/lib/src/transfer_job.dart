@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/llamadart.dart' hide PreparedModelImport;
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_download_manager_io.dart'
+    show PreparedModelImport;
 
 import 'background_transfer.dart';
 

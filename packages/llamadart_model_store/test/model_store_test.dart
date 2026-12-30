@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:llamadart/llamadart.dart';
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:path/path.dart' as p;
 
@@ -286,17 +288,168 @@ void main() {
             projectorSha256: projectorHash,
           );
 
-          if (policy == ModelCachePolicy.cacheOnly) {
-            await expectLater(ensured, throwsA(isA<LlamaStateException>()));
-            expect(await projector.exists(), isFalse);
-            expect(server.requests['/mmproj.gguf'], 1);
-          } else {
-            expect((await ensured).projector!.sha256, projectorHash);
-            expect(await projector.readAsBytes(), projectorBytes);
-            expect(server.requests['/mmproj.gguf'], 2);
-          }
+          await expectLater(
+            ensured,
+            throwsA(
+              isA<LlamaStateException>().having(
+                (error) => error.message,
+                'message',
+                contains('Checksum mismatch'),
+              ),
+            ),
+          );
+          expect(await projector.exists(), isFalse);
+          expect(server.requests['/mmproj.gguf'], 1);
           expect(server.requests['/model.gguf'], 1);
           expect(referenceFiles(pair), hasLength(1));
+        },
+      );
+    }
+
+    test(
+      'rechecks a cooperating store publication with identical file stats',
+      () async {
+        final model = single('/model.gguf');
+        final a = await open('app.a');
+        final b = await open('app.b');
+        final entry = await a.ensure(model);
+        final file = File(entry.model.filePath);
+        final before = await file.stat();
+        final replacement = _corrupt(modelBytes);
+        final original = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = original);
+        var hashes = 0;
+        modelDownloadFileSha256 = (candidate, {cancelToken}) async {
+          final digest = await original(candidate, cancelToken: cancelToken);
+          expect(candidate.path, file.path);
+          if (++hashes == 1) {
+            server.replace('/model.gguf', replacement);
+            await a.ensure(
+              model,
+              options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+            );
+            await file.setLastModified(before.modified);
+          }
+          return digest;
+        };
+        final system = IOOverrides.current ?? _SystemIO();
+        await expectLater(
+          IOOverrides.runZoned(
+            () => b.ensure(
+              model,
+              options: ModelLoadOptions(
+                cachePolicy: ModelCachePolicy.cacheOnly,
+                sha256: modelHash,
+              ),
+            ),
+            stat: (name) async =>
+                name == file.path ? before : system.stat(name),
+          ),
+          throwsA(
+            isA<LlamaModelException>().having(
+              (error) => error.message,
+              'message',
+              contains('differs from the shared file'),
+            ),
+          ),
+        );
+        expect(await file.readAsBytes(), replacement);
+        expect(hashes, 2);
+        expect(server.requests['/model.gguf'], 2);
+      },
+    );
+
+    for (final shared in [false, true]) {
+      for (final policy in [
+        ModelCachePolicy.cacheOnly,
+        ModelCachePolicy.preferCached,
+        ModelCachePolicy.refresh,
+      ]) {
+        test(
+          'counts cached hashes for ${policy.name} (shared: $shared)',
+          () async {
+            final model = single('/model.gguf');
+            final owner = await open('app.a');
+            final entry = await owner.ensure(
+              model,
+              options: ModelLoadOptions(sha256: modelHash),
+            );
+            final reader = shared ? await open('app.b') : owner;
+            final hasher = modelDownloadFileSha256;
+            addTearDown(() => modelDownloadFileSha256 = hasher);
+            final paths = <String>[];
+            modelDownloadFileSha256 = (file, {cancelToken}) {
+              paths.add(file.path);
+              return hasher(file, cancelToken: cancelToken);
+            };
+            final result = await reader.ensure(
+              model,
+              options: ModelLoadOptions(cachePolicy: policy, sha256: modelHash),
+            );
+            expect(result.model.sha256, modelHash);
+            if (policy == ModelCachePolicy.refresh) {
+              expect(paths, [
+                if (shared) entry.model.filePath,
+                isNot(entry.model.filePath),
+              ]);
+              expect(server.requests['/model.gguf'], 2);
+            } else {
+              expect(paths, [entry.model.filePath]);
+              expect(server.requests['/model.gguf'], 1);
+            }
+          },
+        );
+      }
+    }
+
+    for (final mutation in ['remove', 'unreadable']) {
+      test(
+        'a shared cached file handles $mutation during lock-free verification',
+        () async {
+          final model = single('/model.gguf');
+          final a = await open('app.a');
+          final b = await open('app.b');
+          final entry = await a.ensure(
+            model,
+            options: ModelLoadOptions(sha256: modelHash),
+          );
+          final file = File(entry.model.filePath);
+          final original = modelDownloadFileSha256;
+          addTearDown(() => modelDownloadFileSha256 = original);
+          var hashes = 0;
+          modelDownloadFileSha256 = (candidate, {cancelToken}) async {
+            hashes++;
+            if (mutation == 'unreadable') {
+              throw const FileSystemException(
+                'permission denied',
+                '',
+                OSError('permission denied', 13),
+              );
+            }
+            final digest = await original(candidate, cancelToken: cancelToken);
+            await candidate.delete();
+            return digest;
+          };
+          await expectLater(
+            b.ensure(
+              model,
+              options: ModelLoadOptions(
+                cachePolicy: ModelCachePolicy.cacheOnly,
+              ),
+            ),
+            mutation == 'remove'
+                ? throwsA(isA<LlamaStateException>())
+                : throwsA(
+                    isA<LlamaModelException>().having(
+                      (error) => error.message,
+                      'message',
+                      contains('Cannot verify the shared file'),
+                    ),
+                  ),
+          );
+          expect(hashes, 1);
+          expect(file.existsSync(), mutation == 'unreadable');
+          expect(server.requests['/model.gguf'], 1);
         },
       );
     }

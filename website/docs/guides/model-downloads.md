@@ -511,12 +511,15 @@ does when an iOS app update moves the app's container; the sidecar then
 records the new path. If the file is intact but the sidecar is missing,
 malformed or from an unsupported schema version, the manager rebuilds the
 sidecar without a network request, so `cacheOnly` survives metadata damage. A
-missing file or a failed length or checksum check counts as a cache miss, and
-cache-reusing policies download again.
+missing file or a failed length check counts as a cache miss. If a cached
+file fails its SHA-256 check, the call reports the mismatch. A later call can
+download the file again.
 
 App-private caches trust a verified marker for a SHA-256-pinned file while
 holding the entry lock, if the digest, size, modification time and change time
-match. A missing, invalid or outdated marker triggers a full hash.
+match. A missing, invalid or outdated marker triggers a full hash outside
+the entry lock. The manager then takes the lock to confirm that the file
+attributes and cache publication still match.
 
 Use `appPrivate()` only with a directory writable solely by your app. On
 Android, use internal storage (`filesDir` or `cacheDir`) for that isolation
@@ -531,5 +534,7 @@ Marker verification relies on trustworthy timestamps and a real change time
 vfat or exFAT, and Windows, where Dart's `FileStat.changed` is the creation
 time, can each hide a same-size rewrite with a restored modification time.
 The marker also cannot detect bit rot that leaves metadata intact or changes
-between verification and loading. Shared and user-selected roots and per-load
-cache directory overrides always hash the full file for SHA-256-pinned entries.
+between verification and loading. A full cache-hit hash also runs outside the
+entry lock. The cache checks for a new publication by a cooperating writer and
+for visible file changes. An in-place edit during the hash can escape that
+check if the file attributes still match.

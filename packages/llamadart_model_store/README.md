@@ -114,12 +114,12 @@ when it cannot be created, written or locked.
 - `ensureModel` records a single-file entry, so an engine using the store as
   its download manager is protected the same way. Local files and `noCache`
   downloads pass through without a reference.
-- Credentials are never sent to a second host. A pinned `ensure` hashes the
-  full cached file, including on a cache hit. If a file another app
-  references fails verification or has a conflicting pin, `ensure` throws
-  `LlamaModelException` and preserves the shared file. An omitted pin still
-  honors the digest recorded for a shared file. A shared cache hit with a
-  recorded digest hashes the file twice per `ensure`.
+- Credentials are never sent to a second host. On a pinned cache hit,
+  `ensure` hashes the file once outside the store and cache entry locks,
+  then checks the file under its locks before returning it. An omitted pin
+  still honors the digest recorded for a shared file. A shared file that
+  fails verification or has a conflicting pin stays in place, and `ensure`
+  throws `LlamaModelException`.
 - An explicit `ModelCachePolicy.refresh` can replace a shared file when it has
   neither a requested nor a recorded SHA-256 digest.
 - Store metadata holds cache keys, app ids and timestamps: every app can read

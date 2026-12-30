@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as path;
 
@@ -7,6 +8,46 @@ import 'windows_delete_refusal.dart';
 /// Cache-local directory for copies awaiting an import rename.
 const modelImportStagingDirectoryName = '.staging';
 final _importCopyName = RegExp(r'^[0-9a-f]{16}\.import$');
+const _importGracePeriod = Duration(days: 1);
+final _activeCopies = <String>{};
+final _clockRandom = Random.secure();
+
+/// Registers the staging name before its file is created. The resolved
+/// directory also protects an import from a sweep through another alias.
+Future<void Function()> registerActiveModelImportStaging(File file) async {
+  final key = path.join(
+    await file.parent.resolveSymbolicLinks(),
+    path.basename(file.path),
+  );
+  _activeCopies.add(key);
+  return () => _activeCopies.remove(key);
+}
+
+/// The volume clock is sampled only when the host thinks a copy is expired.
+Future<DateTime> Function(Directory) modelImportStagingVolumeClock =
+    _readVolumeClock;
+
+Future<DateTime> _readVolumeClock(Directory staging) async {
+  final suffix = List.generate(
+    16,
+    (_) => _clockRandom.nextInt(16).toRadixString(16),
+  ).join();
+  final probe = File(path.join(staging.path, '.clock-$suffix.tmp'));
+  await probe.create(exclusive: true);
+  try {
+    final stat = await probe.stat();
+    if (stat.type != FileSystemEntityType.file) {
+      throw FileSystemException('Cannot read the model import staging clock.');
+    }
+    return stat.modified;
+  } finally {
+    try {
+      await probe.delete();
+    } on PathNotFoundException {
+      // The probe no longer needs cleanup.
+    }
+  }
+}
 
 /// Finds the staging directory without creating it.
 Directory modelImportStagingDirectory(Directory root) =>
@@ -21,7 +62,9 @@ Future<void> sweepAbandonedModelImports(
   File? exceptFile,
 }) async {
   final staging = modelImportStagingDirectory(root);
-  final cutoff = DateTime.now().subtract(const Duration(days: 1));
+  final hostCutoff = DateTime.now().subtract(_importGracePeriod);
+  DateTime? volumeCutoff;
+  String? resolvedStaging;
   var removed = false;
   try {
     if (await FileSystemEntity.type(staging.path, followLinks: false) !=
@@ -31,12 +74,28 @@ Future<void> sweepAbandonedModelImports(
     await for (final entity in staging.list(followLinks: false)) {
       if (entity is! File ||
           !_importCopyName.hasMatch(path.basename(entity.path)) ||
-          !(await entity.stat()).modified.isBefore(cutoff)) {
+          !(await entity.stat()).modified.isBefore(hostCutoff)) {
         continue;
       }
       try {
+        volumeCutoff ??= (await modelImportStagingVolumeClock(
+          staging,
+        )).subtract(_importGracePeriod);
+        if (_activeCopies.isNotEmpty) {
+          resolvedStaging ??= await staging.resolveSymbolicLinks();
+          if (_activeCopies.contains(
+            path.join(resolvedStaging, path.basename(entity.path)),
+          )) {
+            continue;
+          }
+        }
         if (exceptFile != null &&
             await FileSystemEntity.identical(entity.path, exceptFile.path)) {
+          continue;
+        }
+        if (await FileSystemEntity.type(entity.path, followLinks: false) !=
+                FileSystemEntityType.file ||
+            !(await entity.stat()).modified.isBefore(volumeCutoff)) {
           continue;
         }
         await entity.delete();
