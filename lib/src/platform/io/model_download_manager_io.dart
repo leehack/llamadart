@@ -564,13 +564,14 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final entry = await _withCacheLock(_cacheLockKey(cacheDir), () async {
       _throwIfImportCancelled(cancelToken);
       await checkDirectory();
-      await _createCacheDirectory(cacheDir);
       final lock = await _lockEntry(
         cacheDir,
         throwIfBusy: () => _throwIfImportCancelled(cancelToken),
       );
       try {
         await checkDirectory();
+        // A remover can delete the entry until the cross-process lock is held.
+        await _createCacheDirectory(cacheDir);
         if (modelCacheWaitsForReaders && lock != null) {
           await waitForCachedModelReaders(
             cacheDir,
@@ -1068,6 +1069,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// If the platform refuses a deletion, tries the remaining directories and
   /// throws the first [FileSystemException]. On Windows, clear a model file's
   /// read-only attribute before removing it.
+  /// Throws [LlamaModelException] if the read leases cannot be inspected.
   @override
   Future<void> remove(String cacheKey, {String? cacheDirectory}) async {
     final inUse = <String>[];

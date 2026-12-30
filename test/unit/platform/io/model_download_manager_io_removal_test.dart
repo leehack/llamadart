@@ -53,6 +53,97 @@ void main() {
     }
   }
 
+  for (final clear in [false, true]) {
+    final operation = clear ? 'clear' : 'remove';
+
+    group('$operation with an unlistable read lease directory', () {
+      late String cacheKey;
+      late File model;
+      late Directory leases;
+
+      setUp(() async {
+        await populate(1);
+        final entry = (await manager.list()).single;
+        cacheKey = entry.cacheKey;
+        model = File(entry.filePath);
+        final directory = Directory(await model.parent.resolveSymbolicLinks());
+        final lease = (await CachedModelReadLease.create(directory))!;
+        addTearDown(lease.dispose);
+        leases = cachedModelReadLeases(directory);
+      });
+
+      Future<void> remove() =>
+          clear ? manager.clear() : manager.remove(cacheKey);
+
+      Matcher typedError() => throwsA(
+        isA<LlamaModelException>()
+            .having((error) => error.message, 'message', contains('read lease'))
+            .having(
+              (error) => error.toString(),
+              'description',
+              allOf(
+                isNot(contains(leases.path)),
+                isNot(contains('private-cache-path')),
+              ),
+            ),
+      );
+
+      test(
+        'reports a permission failure and leaves the model',
+        () async {
+          expect(Process.runSync('chmod', ['a-r', leases.path]).exitCode, 0);
+          addTearDown(() => Process.runSync('chmod', ['u+r', leases.path]));
+          await expectLater(remove(), typedError());
+          expect(await model.exists(), isTrue);
+        },
+        testOn: '!windows',
+        skip: _isRoot() ? 'root can list the directory' : null,
+      );
+
+      test(
+        'reports an injected listing failure and leaves the model',
+        () async {
+          final system = IOOverrides.current ?? _SystemIO();
+          await expectLater(
+            IOOverrides.runZoned(
+              remove,
+              createDirectory: (candidate) {
+                final directory = system.createDirectory(candidate);
+                if (!path.equals(candidate, leases.path)) return directory;
+                return _BeforeListDirectory(directory, () async {
+                  throw const FileSystemException(
+                    'permission denied',
+                    'private-cache-path',
+                  );
+                });
+              },
+            ),
+            typedError(),
+          );
+          expect(await model.exists(), isTrue);
+        },
+      );
+
+      test(
+        'leaves the model when the lease directory type is hidden',
+        () async {
+          final system = IOOverrides.current ?? _SystemIO();
+          await expectLater(
+            IOOverrides.runZoned(
+              remove,
+              fseGetType: (candidate, followLinks) async =>
+                  path.equals(candidate, leases.path)
+                  ? FileSystemEntityType.notFound
+                  : system.fseGetType(candidate, followLinks),
+            ),
+            typedError(),
+          );
+          expect(await model.exists(), isTrue);
+        },
+      );
+    });
+  }
+
   for (final clear in [true, false]) {
     test(
       'bulk removal sweeps aged cache temps and keeps fresh ones (clear: $clear)',
@@ -747,6 +838,10 @@ void main() {
     },
   );
 }
+
+bool _isRoot() =>
+    !Platform.isWindows &&
+    Process.runSync('id', ['-u']).stdout.toString().trim() == '0';
 
 final class _SystemIO extends IOOverrides {}
 

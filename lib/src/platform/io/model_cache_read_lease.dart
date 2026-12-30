@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
+import '../../core/exceptions.dart';
 import 'model_import_staging.dart';
 
 const _leaseLifetime = Duration(minutes: 1);
@@ -113,14 +114,22 @@ Future<DateTime> _readClockOrHost(
 
 /// Checks for active verification and collects expired leases. Call this
 /// under the entry lock so a new verifier cannot join during removal.
+/// Throws [LlamaModelException] if the leases cannot be inspected.
 Future<bool> hasActiveCachedModelReadLease(
   Directory entry, {
   Future<DateTime> Function(Directory) readClock = readModelCacheVolumeClock,
 }) async {
   final directory = cachedModelReadLeases(entry);
   try {
-    if (await FileSystemEntity.type(directory.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
+    final type = await FileSystemEntity.type(
+      directory.path,
+      followLinks: false,
+    );
+    if (type != FileSystemEntityType.directory) {
+      // A type lookup can report notFound when access is denied.
+      if (type == FileSystemEntityType.notFound && await directory.exists()) {
+        throw _unreadableReadLeases();
+      }
       return false;
     }
     final hostCutoff = DateTime.now().subtract(_clockProbeLifetime);
@@ -153,8 +162,14 @@ Future<bool> hasActiveCachedModelReadLease(
     return active;
   } on PathNotFoundException {
     return false;
+  } on FileSystemException {
+    throw _unreadableReadLeases();
   }
 }
+
+LlamaModelException _unreadableReadLeases() => LlamaModelException(
+  'Cannot inspect model cache read leases. Check the cache directory permissions.',
+);
 
 /// Lets Windows publishers wait for readers before trying to rename the model.
 Future<void> waitForCachedModelReaders(
