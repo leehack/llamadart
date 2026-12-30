@@ -239,8 +239,9 @@ void main() {
         final real = system.createDirectory(candidate);
         if (!path.equals(candidate, leases.path)) return real;
         return _BeforeListDirectory(real, () async {
-          if (++scans == 1)
+          if (++scans == 1) {
             throw const FileSystemException('temporary listing failure');
+          }
         });
       },
     );
