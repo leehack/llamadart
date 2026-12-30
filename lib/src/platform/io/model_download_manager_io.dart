@@ -330,6 +330,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
 
     return _withCacheLock(_cacheLockKey(cacheDir), () async {
+      // Awaiting before this queue would let a later call overtake this one.
       if (options.cachePolicy != ModelCachePolicy.cacheOnly) {
         await sweepAbandonedModelImports(root, bestEffort: true);
       }
