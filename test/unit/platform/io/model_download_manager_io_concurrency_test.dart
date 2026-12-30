@@ -514,6 +514,29 @@ void main() {
       expect(server.requestCount, 1);
     });
 
+    test('a cacheOnly call waits for an earlier download that is slow to '
+        'reach the cache', () async {
+      server.release();
+      final system = IOOverrides.current ?? _SystemIO();
+      final stalled = Completer<void>();
+      final download = IOOverrides.runZoned(
+        () => manager.ensureModel(source()),
+        fseGetType: (filePath, followLinks) async {
+          if (path.basename(filePath) == '.staging') await stalled.future;
+          return system.fseGetType(filePath, followLinks);
+        },
+      );
+      final probe = manager.ensureModel(
+        source(),
+        options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+      );
+      Timer(const Duration(milliseconds: 200), stalled.complete);
+
+      final entries = await Future.wait([download, probe]);
+      expect(await File(entries.last.filePath).readAsBytes(), server.payload);
+      expect(server.requestCount, 1);
+    });
+
     test('a cacheOnly call that finds the file only after waiting reads it '
         'under the entry lock', () async {
       Directory(path.dirname(lockPath())).createSync(recursive: true);
