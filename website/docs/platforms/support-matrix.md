@@ -97,9 +97,10 @@ and the FLUX.2 VAE. Base, CPU, other platforms and Web are unqualified.
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.
 The Metal run used 768x768 at 24 steps.
-[Qwen Image 2.1 Turbo text-to-image](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
-was measured with custom sigmas on Linux x64 at 2048×2048 on an NVIDIA L4
-(Vulkan) and once at 512×512 on CPU.
+Qwen Image 2.1 Turbo Q8_0 text-to-image was measured with custom sigmas on
+macOS arm64 Metal at 1024×1024, Linux x64 NVIDIA L4 (Vulkan) at 2048×2048,
+and once on CPU at 512×512. Width and height must be multiples of 32.
+[Pinned recipe and platform limits](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md).
 [ControlNet](../guides/image-generation-advanced#controlnet) supports SD 1.x
 on macOS CPU, and SDXL Base with one six-type Union and an explicit control
 type on macOS arm64 Metal or CPU.

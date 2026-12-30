@@ -709,6 +709,19 @@ const _ernieOptionalVariables = [
   'LLAMADART_ERNIE_WRONG_TAESD',
 ];
 
+const _qwenTurboComponentVariables = [
+  'LLAMADART_QWEN_TURBO_LLM',
+  'LLAMADART_QWEN_TURBO_VAE',
+  'LLAMADART_QWEN_TURBO_WRONG_LLM',
+];
+
+const _qwenTurboOptionalVariables = [
+  'LLAMADART_QWEN_TURBO_QWEN_LLM',
+  'LLAMADART_QWEN_TURBO_WRONG_VAE',
+  'LLAMADART_QWEN_TURBO_WRONG_TAESD',
+  'LLAMADART_QWEN_TURBO_LARGE',
+];
+
 const _nucleusComponentVariables = [
   'LLAMADART_NUCLEUS_LLM',
   'LLAMADART_NUCLEUS_VAE',
@@ -2594,6 +2607,45 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-ernie',
           },
           description: 'ERNIE-Image-Turbo text-to-image qualification',
+          inheritStdio: true,
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-qwen-turbo',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify Qwen Image 2.1 Turbo Q8_0 text-to-image on macOS arm64 Metal. '
+          '--model-path is the checkpoint. See doc/image_qwen_turbo.md for the '
+          'pinned files and negative probes.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '--reporter',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_qwen_turbo_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_QWEN_TURBO_DIFFUSION': context.modelPath!,
+            'LLAMADART_QWEN_TURBO_DEVICE':
+                context.environment['LLAMADART_QWEN_TURBO_DEVICE']!,
+            for (final name in _qwenTurboComponentVariables)
+              name: context.environment[name]!,
+            for (final name in _qwenTurboOptionalVariables)
+              name: ?context.environment[name],
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                '${context.projectRoot}/build/image-qwen-turbo',
+          },
+          description: 'Qwen Image 2.1 Turbo text-to-image qualification',
           inheritStdio: true,
         ),
       ],
@@ -6256,6 +6308,49 @@ Future<LocalE2eResult> runLocalE2e(
           stderr: '$name must not be blank for image-ernie.\n',
         );
       }
+    }
+  }
+  if (scenario.name == 'image-qwen-turbo') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath?.trim().isNotEmpty != true) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <Qwen Image 2.1 Turbo checkpoint> is required for image-qwen-turbo.\n',
+      );
+    }
+    for (final name in _qwenTurboComponentVariables) {
+      if (env[name]?.trim().isNotEmpty != true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name is required for image-qwen-turbo.\n',
+        );
+      }
+    }
+    if (env['LLAMADART_QWEN_TURBO_DEVICE'] != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'LLAMADART_QWEN_TURBO_DEVICE=gpu is required for image-qwen-turbo.\n',
+      );
+    }
+    for (final name in [
+      ..._qwenTurboOptionalVariables,
+      'LLAMADART_IMAGE_OUTPUT_DIR',
+    ]) {
+      if (env[name]?.trim().isEmpty == true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name must not be blank for image-qwen-turbo.\n',
+        );
+      }
+    }
+    if (env['LLAMADART_QWEN_TURBO_LARGE'] case final large? when large != '1') {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            'LLAMADART_QWEN_TURBO_LARGE must be 1 when set for image-qwen-turbo.\n',
+      );
     }
   }
   if (scenario.name == 'image-nucleus') {

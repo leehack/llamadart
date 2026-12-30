@@ -44,8 +44,8 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 `task.result` throws.
 
 - Width and height are multiples of 8 from 64 to 2048, and default to 512.
-  FLUX.2 klein, PixArt and ERNIE-Image require multiples of 16 and reject
-  sizes that would round up. Use the model's native size: 512x512 for SDXS and SD-Turbo,
+  FLUX.2 klein, PixArt and ERNIE-Image require multiples of 16, and Qwen
+  Image 2.1 multiples of 32. They reject sizes that would be rounded. Use the model's native size: 512x512 for SDXS and SD-Turbo,
   1024x1024 for the desktop models in the recipes. SDXS and SD-Turbo also work
   at 256.
   The runtime rounds the size up to a multiple of 64 for these models, so a
@@ -135,8 +135,8 @@ final result = await engine.generateImage(request);
 The example runs three steps. The basic image CLI accepts the same list as
 `--sigmas 12,5,1,0`. The eight-step schedule measured for Qwen Image 2.1 Turbo is
 `[1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]`.
-See the [Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
-for the tested Linux Vulkan configuration and the CPU control.
+Use Euler, guidance 1 and dimensions in multiples of 32 with Qwen Image
+2.1. [macOS arm64 Metal and Linux Vulkan measurements](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md).
 
 Custom schedules are for text-to-image generation with one sampling pass.
 The request takes no `steps`, `scheduler`, `flowShift`, editing, hires fix,

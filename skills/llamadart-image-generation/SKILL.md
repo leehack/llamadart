@@ -248,9 +248,9 @@ description: >-
   SDXL-Lightning uses `euler` and `sgmUniform`. Check the loaded engine's `supportedSamplers` and `supportedSchedulers` for
   `dpmpp2mSde`, `heun`, `resMultistep`, `ays` and `beta`. DPM++ 2M SDE requires a native SD 1.x, SD 2.x, SDXS or SDXL UNet.
   AYS requires SD 1.x (including SDXS 512-DS) or SDXL and native v0.5.0-1 or later. Web refuses all five with `LlamaUnsupportedException`.
-- Check the loaded engine's `supportsCustomSigmas` before using `CustomSigmaImageGenerationRequest` for native text-to-image.
-  Supply 2–151 finite levels in [0, 100000] decreasing to 0 at float32 precision. The list gives `length - 1` steps and cannot be combined with a scheduler, flow shift, editing, hires fix, tiling, seamless axes, previews, ControlNet, LoRA or references.
-  Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and unrecognized families refuse custom sigmas with `LlamaUnsupportedException`.
+- Check `supportsCustomSigmas` before using `CustomSigmaImageGenerationRequest` for native text-to-image. Supply 2–151 finite levels in [0, 100000] strictly decreasing to 0 at float32 precision for `length - 1` steps.
+  Custom sigmas exclude scheduler, flow shift, editing, hires fix, tiling, seamless axes, previews, ControlNet, LoRA and references. Web, SeFi-Image, PiD, MiniT2I, SenseNova U1.5, MiniMax-H3-Image and unrecognized families throw `LlamaUnsupportedException`.
+  Qwen Image 2.1 Turbo uses Euler, guidance 1 and eight custom steps. [macOS arm64 Metal and Linux Vulkan recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md).
 - `TiledImageGenerationRequest(vaeTiling: ImageVaeTiling(), prompt: ...)` decodes in overlapping tiles (output
   pixels, multiples of 64 from 64 to 2048, default 256; `overlap` 0 to 0.5,
   default 0.5) to cut the decoder's peak memory for large images or full
@@ -320,7 +320,7 @@ description: >-
   `generate`), and completes normally when `dispose()` cancels it.
 - `await engine.generate(request)` returns the running `ImageGenerationTask`;
   invalid requests throw `LlamaImageGenerationException` first. Width and
-  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein, PixArt and ERNIE-Image). Use the
+  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein, PixArt and ERNIE-Image, 32 for Qwen Image 2.1). Use the
   model's native size (512x512 for SDXS and SD-Turbo, 1024x1024 for desktop models). 256 is
   fine for SDXS and SD-Turbo; the runtime rounds up to 64, so read the size
   from `GeneratedImage`. Steps are 1 to 150, guidance 0 to 30, count 1 to 16.

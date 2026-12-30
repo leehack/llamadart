@@ -569,21 +569,30 @@ abstract final class ImageModelHeaders {
 
   /// Qwen-Image 2.1 GGUF transformer: prefixed names, and a `proj_out` that
   /// outputs one value per latent channel (64), not 2x2 patches.
-  static final Uint8List qwenImage21Diffusion = ggufHeader(
-    tensors: [
-      ('model.diffusion_model.img_in.weight', [64, 4096]),
-      ('model.diffusion_model.proj_out.weight', [4096, 64]),
-      (
-        'model.diffusion_model.time_text_embed.timestep_embedder.linear_1.weight',
-        [256, 4096],
-      ),
-      ('model.diffusion_model.txt_in.text_norm.weight', [4096]),
-      (
-        'model.diffusion_model.transformer_blocks.0.img_mlp.gate_up.weight',
-        [4096, 24576],
-      ),
-    ],
+  static final Uint8List qwenImage21Diffusion = qwenImage21DiffusionHeader(
+    prefix: 'model.diffusion_model.',
+    includeInLayer: false,
   );
+
+  /// Qwen Image 2.1 transformer, including the encoder-width projection.
+  static Uint8List qwenImage21DiffusionHeader({
+    bool gguf = true,
+    String prefix = '',
+    int textWidth = 4096,
+    int outChannels = 64,
+    int inChannels = 64,
+    String dtype = 'BF16',
+    bool includeInLayer = true,
+    int? embeddedEncoderWidth,
+  }) => _fromSafetensorsOrder(gguf, [
+    ('${prefix}img_in.weight', [4096, inChannels]),
+    ('${prefix}proj_out.weight', [outChannels, 4096]),
+    ('${prefix}time_text_embed.timestep_embedder.linear_1.weight', [4096, 256]),
+    ('${prefix}txt_in.text_norm.weight', [textWidth]),
+    if (includeInLayer) ('${prefix}txt_in.in_layer.weight', [4096, textWidth]),
+    ('${prefix}transformer_blocks.0.img_mlp.gate_up.weight', [24576, 4096]),
+    ..._embeddedEncoder(embeddedEncoderWidth),
+  ], dtype: dtype);
 
   /// `qwen_image_vae.safetensors`, also the Wan 2.1 VAE layout (16 latent
   /// channels): its first decoder convolution is 3D.
@@ -645,6 +654,12 @@ abstract final class ImageModelHeaders {
   static final Uint8List taesd = safetensorsHeader([
     ('decoder.layers.0.weight', [64, 4, 3, 3]),
     ('encoder.layers.0.weight', [64, 3, 3, 3]),
+  ]);
+
+  /// Qwen Image 2.1 tiny autoencoder (64 latent channels on decode).
+  static final Uint8List taeqi21 = safetensorsHeader([
+    ('decoder.layers.0.weight', [256, 64, 3, 3]),
+    ('encoder.layers.0.weight', [256, 16, 3, 3]),
   ]);
 
   /// TAEF1 and TAESD3 (16 latent channels).
