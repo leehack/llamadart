@@ -41,6 +41,9 @@ abstract interface class MobileSetupLibrary {
     required bool? openClBundled,
   });
 
+  /// Lists Metal facts using the admitted physical-iOS llama.cpp wrapper.
+  MobileSetupDeviceProbe probeLlamaMetal();
+
   /// Lists Metal facts using the admitted physical-iOS image wrapper.
   MobileSetupDeviceProbe probeImageMetal();
 
@@ -440,14 +443,14 @@ MobileRuntimeObservation _probe(
                   vulkanBundled: modules['vulkan'],
                   openClBundled: modules['opencl'],
                 )
+              : probeDevices && !simulator
+              ? library.probeLlamaMetal()
               : null,
           limitations: [
             if (android)
               'ANDROID_DEFAULT_CPU'
             else if (simulator)
-              'IOS_SIMULATOR_METAL_DISABLED'
-            else if (probeDevices)
-              'DEVICE_PROBE_UNSUPPORTED',
+              'IOS_SIMULATOR_METAL_DISABLED',
             if (packaging == 'apk_backed') 'ANDROID_JNILIBS_NOT_EXTRACTED',
             if (modules['opencl'] == true) 'ANDROID_OPENCL_NAMESPACE_UNKNOWN',
             if (modules['hexagon'] == true) 'ANDROID_FASTRPC_NAMESPACE_UNKNOWN',
@@ -710,6 +713,10 @@ final class _FfiLibrary implements MobileSetupLibrary {
     vulkanBundled: vulkanBundled,
     openClBundled: openClBundled,
   );
+
+  @override
+  MobileSetupDeviceProbe probeLlamaMetal() =>
+      probeMobileLlamaMetal(_deviceSymbol);
 
   @override
   MobileSetupDeviceProbe probeImageMetal() =>

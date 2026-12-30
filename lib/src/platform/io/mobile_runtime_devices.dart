@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'package:ffi/ffi.dart';
 
 import '../../backends/llama_cpp/bindings.dart' as llama;
+import '../../backends/llama_cpp/gpu_device_query_api.dart';
 import '../../backends/llama_cpp/load_device_selection.dart';
 import '../../backends/llama_cpp/vulkan_device_probe.dart';
 import '../../backends/stable_diffusion/stable_diffusion_bindings.dart' as sd;
@@ -138,6 +139,50 @@ MobileSetupDeviceProbe probeMobileVulkan(
   );
 }
 
+/// Reads llama.cpp's physical-iOS Metal facts from guarded copy-out calls.
+MobileSetupDeviceProbe probeMobileLlamaMetal(
+  Pointer<NativeType> Function(String) symbol,
+) {
+  final api = LlamaCppGpuDeviceApi.tryResolve(symbol);
+  if (api == null) return _absent('DEVICE_PROBE_UNSUPPORTED');
+  final count = api.deviceCount();
+  if (count == llama.llama_dart_gpu_status.LLAMA_DART_GPU_NO_BACKEND.value) {
+    return _absent('METAL_BACKEND_UNAVAILABLE', gpu: 'unavailable');
+  }
+  if (count == 0 ||
+      count == llama.llama_dart_gpu_status.LLAMA_DART_GPU_NO_DEVICE.value) {
+    return _absent('METAL_NO_DEVICES', gpu: 'unavailable');
+  }
+  if (count < 0 || count > 32) return _absent('DEVICE_PROBE_FAILED');
+
+  return using((arena) {
+    final out = arena<llama.llama_dart_gpu_device_info>();
+    return _probeMetalDevices(count, (index, slots) {
+      if (api.deviceInfo(index, out) !=
+          llama.llama_dart_gpu_status.LLAMA_DART_GPU_OK.value) {
+        return null;
+      }
+      final device = out.ref;
+      return _readMetalFields(
+        slots: slots,
+        name: device.name,
+        description: device.description,
+        total: device.total_bytes,
+        free: device.free_bytes,
+        type: device.type,
+        discrete: llama
+            .llama_dart_gpu_device_type
+            .LLAMA_DART_GPU_DEVICE_DISCRETE
+            .value,
+        integrated: llama
+            .llama_dart_gpu_device_type
+            .LLAMA_DART_GPU_DEVICE_INTEGRATED
+            .value,
+      );
+    });
+  });
+}
+
 /// Reads Stable Diffusion's physical-iOS Metal facts from guarded copy-out calls.
 MobileSetupDeviceProbe probeMobileImageMetal(
   Pointer<NativeType> Function(String) symbol,
@@ -154,20 +199,49 @@ MobileSetupDeviceProbe probeMobileImageMetal(
   if (count == 0) return _absent('METAL_NO_DEVICES', gpu: 'unavailable');
   if (count < 0 || count > 32) return _absent('DEVICE_PROBE_FAILED');
 
-  final slots = <String>{};
-  final observed = using((arena) {
+  return using((arena) {
     final out = arena<sd.sd_dart_gpu_device_memory_t>();
-    return [
-      for (var index = 0; index < count; index++)
-        if (api.deviceMemory(index, out) ==
-            sd.sd_dart_gpu_status.SD_DART_GPU_OK.value)
-          ?_readMetalDevice(out.ref, slots),
-    ];
+    return _probeMetalDevices(count, (index, slots) {
+      if (api.deviceMemory(index, out) !=
+          sd.sd_dart_gpu_status.SD_DART_GPU_OK.value) {
+        return null;
+      }
+      final device = out.ref;
+      return _readMetalFields(
+        slots: slots,
+        name: device.name,
+        description: device.description,
+        total: device.total_bytes,
+        free: device.free_bytes,
+        type: device.type,
+        discrete: sd.sd_dart_gpu_device_type.SD_DART_GPU_DEVICE_DISCRETE.value,
+        integrated:
+            sd.sd_dart_gpu_device_type.SD_DART_GPU_DEVICE_INTEGRATED.value,
+      );
+    });
   });
+}
+
+typedef _MetalDevice = ({
+  String slot,
+  String? name,
+  String type,
+  int? total,
+  int? free,
+});
+
+MobileSetupDeviceProbe _probeMetalDevices(
+  int count,
+  _MetalDevice? Function(int index, Set<String> slots) read,
+) {
+  final slots = <String>{};
+  final observed = [
+    for (var index = 0; index < count; index++) ?read(index, slots),
+  ];
   if (observed.isEmpty) return _absent('DEVICE_PROBE_FAILED');
   final complete = observed.length == count;
   final preferred = complete
-      ? observed.where((device) => !device.integrated).firstOrNull ??
+      ? observed.where((device) => device.type == 'gpu').firstOrNull ??
             observed.first
       : null;
   return (
@@ -178,7 +252,7 @@ MobileSetupDeviceProbe probeMobileImageMetal(
           slot: device.slot,
           backend: 'metal',
           name: device.name,
-          type: device.integrated ? 'integrated_gpu' : 'gpu',
+          type: device.type,
           usable: true,
           selectedByDefault: device == preferred,
           memoryTotalBytes: device.total,
@@ -190,25 +264,29 @@ MobileSetupDeviceProbe probeMobileImageMetal(
   );
 }
 
-({String slot, String? name, bool integrated, int? total, int? free})?
-_readMetalDevice(sd.sd_dart_gpu_device_memory_t memory, Set<String> slots) {
-  final slot = _text(memory.name, 64);
-  const integratedType =
-      sd.sd_dart_gpu_device_type.SD_DART_GPU_DEVICE_INTEGRATED;
-  const discreteType = sd.sd_dart_gpu_device_type.SD_DART_GPU_DEVICE_DISCRETE;
-  final integrated = memory.type == integratedType.value;
+_MetalDevice? _readMetalFields({
+  required Set<String> slots,
+  required Array<Char> name,
+  required Array<Char> description,
+  required int total,
+  required int free,
+  required int type,
+  required int discrete,
+  required int integrated,
+}) {
+  final slot = _text(name, 64);
   if (slot == null ||
       _metalSlot.firstMatch(slot)?.end != slot.length ||
-      (!integrated && memory.type != discreteType.value) ||
+      (type != discrete && type != integrated) ||
       !slots.add(slot)) {
     return null;
   }
   return (
     slot: slot,
-    name: sanitizeNativeDiagnosticDeviceName(_text(memory.description, 256)),
-    integrated: integrated,
-    total: nativeDiagnosticMemoryBytes(memory.total_bytes),
-    free: nativeDiagnosticMemoryBytes(memory.free_bytes),
+    name: sanitizeNativeDiagnosticDeviceName(_text(description, 256)),
+    type: type == integrated ? 'integrated_gpu' : 'gpu',
+    total: nativeDiagnosticMemoryBytes(total),
+    free: nativeDiagnosticMemoryBytes(free),
   );
 }
 

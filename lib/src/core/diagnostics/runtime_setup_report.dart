@@ -205,8 +205,9 @@ final class LlamaRuntimeSetupReport {
 /// Desktop reports contain host and publication metadata. Mobile reports
 /// check core library loading, ABI and packaging without initializing GPU
 /// drivers by default. Set [probeDevices] in a mobile app to opt into Vulkan
-/// observation on Android or Stable Diffusion Metal observation on physical
-/// iOS. This may start a GPU driver in the app process. No model is opened.
+/// observation on Android or llama.cpp and Stable Diffusion Metal observation
+/// on physical iOS. This may start a GPU driver in the app process. No model
+/// is opened.
 /// On desktop use `dart run llamadart:doctor --check --devices` instead.
 /// Throws [LlamaUnsupportedException] on Web and unsupported native hosts.
 /// A Dart build hook may prepare native assets before this function starts.

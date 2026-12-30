@@ -88,6 +88,30 @@ void main() {
     });
   });
 
+  test('resident llama.cpp Metal adapter refuses a null info export', () {
+    var countCalls = 0;
+    final count = NativeCallable<Int32 Function()>.isolateLocal(() {
+      countCalls++;
+      return 0;
+    }, exceptionalReturn: -5);
+    addTearDown(count.close);
+    final library = openResidentMobileImage(
+      'llama.framework/llama',
+      android: false,
+      open: (_, _) => Pointer<Void>.fromAddress(1),
+      lookup: (_, symbol) => switch (symbol) {
+        'llama_dart_gpu_device_count' => count.nativeFunction.cast(),
+        'llama_dart_gpu_device_get_info' => nullptr,
+        _ => throw StateError('Unexpected device export $symbol'),
+      },
+      close: (_) {},
+      process: DynamicLibrary.process(),
+    )!;
+    addTearDown(library.close);
+    expect(library.probeLlamaMetal().limitations, ['DEVICE_PROBE_UNSUPPORTED']);
+    expect(countCalls, 0);
+  });
+
   test('production wiring preserves an incomplete Android inventory', () {
     final host = createMobileSetupHost(os: 'android', abi: Abi.androidArm64);
     expect(host.androidInventoryComplete, isFalse);
@@ -561,21 +585,73 @@ void main() {
     },
   );
 
-  test('physical iOS probes only the admitted resident image runtime', () {
-    final host = _Fixture.ios();
-    expect(host.collect().runtimes.last.gpuUsability, 'unknown');
-    expect(host.deviceProbes, isEmpty);
-    final [llama, lite, image] = host.collect(probeDevices: true).runtimes;
-    expect(llama.gpuUsability, 'unknown');
-    expect(_codes(llama), ['DEVICE_PROBE_UNSUPPORTED']);
-    expect(
-      llama.issues.single.problem,
-      contains('cannot list Metal devices safely'),
-    );
-    expect(_codes(lite), ['DEVICE_PROBE_UNSUPPORTED']);
-    expect(image.gpuUsability, 'available');
-    expect(host.deviceProbes, [('metal:<process>', null, false)]);
-    expect(host.opened, isEmpty);
+  test(
+    'physical iOS probes both admitted resident Metal runtimes on opt-in',
+    () {
+      final host = _Fixture.ios();
+      final passive = host.collect();
+      expect(passive.runtimes.map((runtime) => runtime.gpuUsability), [
+        'unknown',
+        'unknown',
+        'unknown',
+      ]);
+      final checks = (passive.toJson()['runtime_checks'] as List).cast<Map>();
+      expect(checks, everyElement(isNot(contains('devices'))));
+      expect(host.deviceProbes, isEmpty);
+      final [llama, lite, image] = host.collect(probeDevices: true).runtimes;
+      expect(llama.gpuUsability, 'available');
+      expect(_codes(llama), isEmpty);
+      expect(_codes(lite), ['DEVICE_PROBE_UNSUPPORTED']);
+      expect(image.gpuUsability, 'available');
+      expect(host.deviceProbes, [
+        ('llama-metal:<process>', null, false),
+        ('metal:<process>', null, false),
+      ]);
+      expect(host.opened, isEmpty);
+    },
+  );
+
+  test('an older admitted llama.cpp wrapper lacks only the opt-in probe', () {
+    final host = _Fixture.ios()
+      ..missing = {
+        'llama_dart_gpu_device_count',
+        'llama_dart_gpu_device_get_info',
+      };
+    final passive = host.collect().runtimes.first;
+    final probed = host.collect(probeDevices: true).runtimes.first;
+    for (final runtime in [passive, probed]) {
+      expect(runtime.loadCode, 'SURFACE_OBSERVED');
+      expect(runtime.status, 'ready');
+      expect(runtime.gpuUsability, 'unknown');
+      expect(runtime.devices, isEmpty);
+    }
+    expect(_codes(passive), isEmpty);
+    expect(_codes(probed), ['DEVICE_PROBE_UNSUPPORTED']);
+  });
+
+  test('physical iOS skips Metal for absent, cold or unadmitted llama.cpp', () {
+    final absent = _Fixture.ios()..inProcess = false;
+    final cold = _Fixture.ios()
+      ..inProcess = false
+      ..inactiveFrameworks = {'llama'};
+    final foreign = _Fixture.ios()..llamaIdentity = 'other-commit';
+    final wrongAbi = _Fixture.ios()
+      ..markerOverrides = {'llama_dart_tts_api_version': 2};
+    for (final (host, code) in [
+      (absent, 'NOT_INSTALLED'),
+      (cold, 'NOT_CHECKED'),
+      (foreign, 'IDENTITY_NOT_ADMITTED'),
+      (wrongAbi, 'ABI_UNKNOWN'),
+    ]) {
+      final llama = host.collect(probeDevices: true).runtimes.first;
+      expect(llama.loadCode, code);
+      expect(llama.devices, isEmpty);
+      expect(
+        host.deviceProbes.map((probe) => probe.$1),
+        isNot(contains(startsWith('llama-metal:'))),
+      );
+      expect(host.opened, isEmpty);
+    }
   });
 
   test('both iOS simulator ABIs skip device calls', () {
@@ -608,7 +684,10 @@ void main() {
         (foreign, 'IDENTITY_NOT_ADMITTED'),
       ]) {
         expect(host.collect(probeDevices: true).runtimes.last.loadCode, code);
-        expect(host.deviceProbes, isEmpty);
+        expect(
+          host.deviceProbes,
+          host.inProcess ? [('llama-metal:<process>', null, false)] : isEmpty,
+        );
         expect(host.opened, isEmpty);
       }
     },
@@ -927,6 +1006,20 @@ final class _Library implements MobileSetupLibrary {
           limitations: const [],
           canTryAdrenoOpenCl: false,
         );
+  }
+
+  @override
+  MobileSetupDeviceProbe probeLlamaMetal() {
+    fixture.deviceProbes.add(('llama-metal:$name', null, false));
+    final hasExports =
+        hasSymbol('llama_dart_gpu_device_count') &&
+        hasSymbol('llama_dart_gpu_device_get_info');
+    return (
+      gpu: hasExports ? 'available' : 'unknown',
+      devices: const [],
+      limitations: [if (!hasExports) 'DEVICE_PROBE_UNSUPPORTED'],
+      canTryAdrenoOpenCl: false,
+    );
   }
 
   @override

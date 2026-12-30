@@ -382,10 +382,18 @@ List<LlamaRuntimeSetupIssue> _mobileIssues(
           'The Mali subgroup size can trigger llama.cpp’s conservative 8-token Vulkan prompt micro-batch.',
           'Validate the intended model and Vulkan settings on this device.',
         ),
-        'METAL_NO_DEVICES' => const LlamaRuntimeSetupIssue._(
+        'METAL_BACKEND_UNAVAILABLE' => const LlamaRuntimeSetupIssue._(
+          'METAL_BACKEND_UNAVAILABLE',
+          degrades,
+          'llama.cpp has no registered Metal GPU backend.',
+          'Use CPU or verify the Metal runtime on a supported physical iOS device.',
+        ),
+        'METAL_NO_DEVICES' => LlamaRuntimeSetupIssue._(
           'METAL_NO_DEVICES',
           degrades,
-          'The image runtime reported no Metal GPU.',
+          runtime == 'llama_cpp'
+              ? 'llama.cpp reported no Metal GPU.'
+              : 'The image runtime reported no Metal GPU.',
           'Use CPU or verify the Metal runtime on a supported physical iOS device.',
         ),
         'IOS_SIMULATOR_DEVICE_PROBE_SKIPPED' => const LlamaRuntimeSetupIssue._(

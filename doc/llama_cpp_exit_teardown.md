@@ -372,6 +372,22 @@ A runtime without the functions, a loader that cannot be queried and a device
 that cannot be matched all count as unknown: the cap stays, and no load is
 refused or narrowed.
 
+## Physical iOS Metal device facts
+
+The opt-in mobile report resolves `llama_dart_gpu_device_count` and
+`llama_dart_gpu_device_get_info` (`v1.2.0-4`) as a pair from the admitted
+resident llama.cpp wrapper. They run behind the native exception barrier
+and hold a creation guard even before the first model load. The info query
+copies names and memory sizes into a Dart-owned buffer before the guard
+releases. The default report and both iOS simulator ABIs skip the queries.
+
+The first query can initialize Metal and compile shaders away from the UI
+isolate. Cold compilation can outlast the default 5 s Apple teardown wait
+if the host calls C `exit()` during the query. Run the probe before starting
+an engine for a pre-load memory reading. Custom runtimes that register,
+load or unload backend modules dynamically must serialize those operations
+with the queries.
+
 ## Which exits are covered
 
 | Exit | What happens |

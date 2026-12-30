@@ -61,7 +61,7 @@ inventory cannot establish whether a library is present, the report can
 return `NOT_CHECKED` with unknown packaging.
 
 For GPU troubleshooting, use the [opt-in mobile device probe](../platforms/diagnose-setup#opt-in-mobile-device-probe)
-to check Android llama.cpp Vulkan or physical iOS Stable Diffusion Metal.
+to check Android llama.cpp Vulkan or physical iOS llama.cpp and Stable Diffusion Metal.
 
 On desktop, run `dart run llamadart:doctor --check` for a model-free native load check.
 Use `--runtime llama_cpp`, `--runtime litert_lm` or `--runtime stable_diffusion`
