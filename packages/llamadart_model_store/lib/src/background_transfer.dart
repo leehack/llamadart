@@ -100,8 +100,9 @@ final class BackgroundTransferStatus {
 /// file, until [discard], across restarts where the platform allows.
 ///
 /// Only one process at a time may use an executor's transfer records and
-/// staged files. Processes may share a store directory with separate executor
-/// records and staging.
+/// staged files. Otherwise one process can adopt a rejected file or discard a
+/// newer transfer owned by another process. Processes with separate executor
+/// records and staging may share a store directory.
 ///
 /// An executor follows HTTP redirects without forwarding
 /// [BackgroundTransferRequest.bearerToken] or

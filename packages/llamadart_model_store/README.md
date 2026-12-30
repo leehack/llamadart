@@ -172,7 +172,11 @@ With a supported executor:
   cleanup after unlocking. Verification of an already-cached pinned file
   still holds a per-file lock ([#3481](https://github.com/leehack/llamadart/issues/3481)).
 - An executor's transfer records and staging belong to one process at a time.
-  Processes may share a store directory with separate records and staging.
+  Sharing them can let one process adopt a rejected file or discard a newer
+  transfer. Processes with separate records and staging may share the store.
+- Imports, `prune` and `clear` reclaim cache staging copies after a day
+  without writes. If a copy vanishes before commit, the store can stage it
+  again from the executor's verified file.
 - Calling `ensure` again after a restart adopts a finished transfer or
   re-attaches to a running one. `backgroundTransfers()` lists them.
 - Calls for one file share a transfer. The cancel token, or a throwing

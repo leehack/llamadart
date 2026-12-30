@@ -8,6 +8,8 @@ import 'package:llamadart_model_store/src/transfer_job.dart';
 import 'fake_transfer_executor.dart';
 
 Future<void> main(List<String> args) async {
+  stdout.writeln('ready');
+  await stdout.flush();
   final [directory, appId, url, stagingPath, data, pin, mode] = args;
   final model = LlamaModel(ModelSource.parse(url));
   final staging = Directory(stagingPath);

@@ -380,6 +380,9 @@ Use this method on native targets. On Web it throws
   `PreparedModelImport` under the lock. If commit returns null, release your
   lock and call `stageCopy()`, then reacquire the lock, recheck and retry.
   Call `dispose()` in a `finally` block to remove unused staging files.
+  Imports, cache ensures, `clear` and `prune` sweep staging copies that have
+  gone a day without writes. If a copy expires before commit, stage it again
+  from the original download.
 - To share one copy of a model between apps that can open the same
   directory, see the separate [shared model store](./model-store) package.
 - For device-level sharing, use `userSelected(...)` on Android only after the

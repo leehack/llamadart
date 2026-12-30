@@ -5,6 +5,9 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
+// ModelStore and core share the same on-disk import staging layout.
+// ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_import_staging.dart';
 import 'package:path/path.dart' as p;
 
 import 'background_transfer.dart';
@@ -464,6 +467,10 @@ final class ModelStore implements ModelDownloadManager {
         await FileSystemEntity.type(staged, followLinks: false) ==
         FileSystemEntityType.notFound;
 
+    void throwKnownRejection(String? digest) {
+      if (job.rejected[digest] case final error?) throw error;
+    }
+
     bool preferCached() =>
         options.cachePolicy != ModelCachePolicy.refresh ||
         job.importedInto.contains(directory);
@@ -522,11 +529,13 @@ final class ModelStore implements ModelDownloadManager {
 
       for (var round = 0; round < 4; round++) {
         _throwIfCancelled(options);
-        if (job.rejected[pin] case final error?) throw error;
+        throwKnownRejection(pin);
         if (prepared == null || prepared.sha256 != pin) {
           await prepared?.dispose();
           prepared = null;
-          if (await stagedMissing()) return null;
+          final missing = await stagedMissing();
+          throwKnownRejection(pin);
+          if (missing) return null;
           try {
             prepared = await TransferJob.prepareImport(
               staged,
@@ -542,14 +551,18 @@ final class ModelStore implements ModelDownloadManager {
           } on LlamaModelException catch (error) {
             final winner = await probePresentFile();
             if (winner != null) return winner;
-            if (await stagedMissing()) return null;
+            final missing = await stagedMissing();
+            throwKnownRejection(pin);
+            if (missing) return null;
             if (error.details == null) {
               job.rejected[pin] = error;
               await job.discard();
             }
             rethrow;
           } on FileSystemException {
-            if (await stagedMissing()) return null;
+            final missing = await stagedMissing();
+            throwKnownRejection(pin);
+            if (missing) return null;
             rethrow;
           }
         }
@@ -560,7 +573,7 @@ final class ModelStore implements ModelDownloadManager {
           final cached = await probe(discard, effective);
           if (cached != null) return (entry: cached, missing: false, pin: pin);
           final requiredPin = effective.sha256;
-          if (job.rejected[requiredPin] case final error?) throw error;
+          throwKnownRejection(requiredPin);
           if (verified.sha256 != requiredPin) {
             return (entry: null, missing: false, pin: requiredPin);
           }
@@ -576,7 +589,9 @@ final class ModelStore implements ModelDownloadManager {
             return (entry: entry, missing: false, pin: pin);
           } on LlamaModelException catch (error) {
             if (error.details == null) {
-              if (await stagedMissing()) {
+              final missing = await stagedMissing();
+              throwKnownRejection(requiredPin);
+              if (missing) {
                 return (entry: null, missing: true, pin: pin);
               }
               job.rejected[requiredPin] = error;
@@ -595,12 +610,10 @@ final class ModelStore implements ModelDownloadManager {
           await TransferJob.stageImport(
             () => verified.stageCopy(cancelToken: options.cancelToken),
           );
-        } on LlamaModelException catch (error) {
-          if (error.details == null) {
-            if (await stagedMissing()) return null;
-            job.rejected[pin] = error;
-            await job.discard();
-          }
+        } on LlamaModelException {
+          final missing = await stagedMissing();
+          throwKnownRejection(pin);
+          if (missing) return null;
           rethrow;
         }
       }
@@ -1054,17 +1067,24 @@ final class ModelStore implements ModelDownloadManager {
   @override
   Future<void> clear({String? cacheDirectory}) async {
     _rejectCacheDirectory(cacheDirectory);
-    return _releasing((entryIds, cacheKeys) async {
-      final records = await _readEntries();
-      for (final record in records) {
-        entryIds.add(record.id);
-        cacheKeys.addAll(record.cacheKeys ?? const <String>[]);
-        await _dropReference(record.id);
-      }
-      await _collect(<String>{
-        for (final record in records) record.id,
-      }, clearOrphans: true);
-    });
+    try {
+      await _releasing((entryIds, cacheKeys) async {
+        final records = await _readEntries();
+        for (final record in records) {
+          entryIds.add(record.id);
+          cacheKeys.addAll(record.cacheKeys ?? const <String>[]);
+          await _dropReference(record.id);
+        }
+        await _collect(<String>{
+          for (final record in records) record.id,
+        }, clearOrphans: true);
+      });
+    } finally {
+      await sweepAbandonedModelImports(
+        Directory(_files.defaultCacheDirectory),
+        bestEffort: true,
+      );
+    }
   }
 
   /// Deletes files no app references: those last used more than [maxAge]
@@ -1090,6 +1110,10 @@ final class ModelStore implements ModelDownloadManager {
     return _lock.run(() async {
       final records = await _readEntries();
       if (records.any((record) => record.protectsUnknownFiles)) {
+        await sweepAbandonedModelImports(
+          Directory(_files.defaultCacheDirectory),
+          bestEffort: true,
+        );
         return const <ModelCacheEntry>[];
       }
       final referenced = <String>{
@@ -1185,7 +1209,10 @@ final class ModelStore implements ModelDownloadManager {
     final root = Directory(_files.defaultCacheDirectory);
     await for (final directory in root.list(followLinks: false)) {
       if (directory is! Directory ||
-          const {'.locks', '.staging'}.contains(p.basename(directory.path)) ||
+          const {
+            '.locks',
+            modelImportStagingDirectoryName,
+          }.contains(p.basename(directory.path)) ||
           _transientDirectory.hasMatch(p.basename(directory.path))) {
         continue;
       }

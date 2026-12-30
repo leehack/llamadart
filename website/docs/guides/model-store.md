@@ -142,7 +142,11 @@ be created, written or locked, so an app can fall back to its own cache.
   Android keeps credentials in memory only, so such a transfer waits after the
   process ends until `ensure` runs again.
 - An executor's transfer records and staging belong to one process at a time.
-  Processes may share a store directory with separate records and staging.
+  Sharing them can let one process adopt a rejected file or discard a newer
+  transfer. Processes with separate records and staging may share the store.
+- Imports, `prune` and `clear` reclaim cache staging copies after a day
+  without writes. A copy that vanished before commit can be staged again
+  from the executor's verified file.
 - Use a store from one isolate per process. Its lock excludes other
   processes but, on Linux, macOS, Android and iOS, not another isolate of
   the same process, and the store does not detect one: calls from two

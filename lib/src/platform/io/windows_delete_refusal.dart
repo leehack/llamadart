@@ -1,5 +1,8 @@
 import 'dart:io';
 
+/// Platform semantics for import rename errors, replaceable in tests.
+bool modelImportUsesWindowsRename = Platform.isWindows;
+
 /// `ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION` and
 /// `ERROR_USER_MAPPED_FILE`: Windows refuses an operation on a file another
 /// handle has open, locked or mapped.

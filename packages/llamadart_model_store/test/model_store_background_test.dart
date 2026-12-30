@@ -115,6 +115,80 @@ void main() {
     ),
   );
 
+  Directory cacheStaging() => Directory(p.join(root.path, 'files', '.staging'));
+
+  for (final operation in ['clear', 'prune']) {
+    test('$operation sweeps only inactive import copies', () async {
+      final store = await open();
+      final stage = cacheStaging()..createSync();
+      final abandoned = File(p.join(stage.path, '0000000000000000.import'))
+        ..writeAsBytesSync(bytes)
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(days: 7)));
+      final active = File(p.join(stage.path, '0000000000000001.import'))
+        ..writeAsBytesSync(bytes);
+      if (operation == 'clear') {
+        await store.clear();
+      } else {
+        await store.prune(maxAge: Duration.zero);
+      }
+      expect(abandoned.existsSync(), isFalse);
+      expect(active.existsSync(), isTrue);
+    });
+  }
+
+  for (final removed in [false, true]) {
+    test(
+      'fallback keeps the verified original through a staging failure (removed: $removed)',
+      () async {
+        final store = await open();
+        var copies = 0;
+        TransferJob.stageImport = (copy) async {
+          await copy();
+          if (++copies != 1) return;
+          await Process.run('chmod', ['u+w', staging.path]);
+          if (removed) {
+            await cacheStaging().listSync().single.delete();
+          } else {
+            throw LlamaModelException('Checksum mismatch for staged download.');
+          }
+        };
+        final call = store.ensure(
+          model,
+          options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+        );
+        final outcome = expectLater(
+          call,
+          removed ? completes : throwsModel('Checksum mismatch'),
+        );
+        await soon(executor.startedCount(1));
+        final status = executor.stage(id, bytes);
+        final original = File(status.filePath!);
+        expect((await Process.run('chmod', ['a-w', staging.path])).exitCode, 0);
+        try {
+          executor.report(status);
+          await soon(outcome);
+        } finally {
+          await Process.run('chmod', ['u+w', staging.path]);
+        }
+        expect(executor.started, hasLength(1));
+        if (removed) {
+          expect(copies, 2);
+          expect(await cachedFile().readAsBytes(), bytes);
+        } else {
+          expect(executor.discarded, isEmpty);
+          expect(executor.transfers[id], status);
+          expect(await original.readAsBytes(), bytes);
+          expect(cachedFile().existsSync(), isFalse);
+        }
+      },
+      skip:
+          Platform.isWindows ||
+              Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+          ? 'Requires POSIX directory permissions.'
+          : false,
+    );
+  }
+
   Future<void> installPeer({bool pinned = false}) async {
     final server = await ModelServer.start({'/model.gguf': bytes});
     addTearDown(server.close);
@@ -142,6 +216,40 @@ void main() {
     pin,
     pauseStaging ? 'pause-staging' : '',
   ];
+
+  Future<String> peerLine(StreamIterator<String> output) async {
+    expect(await soon(output.moveNext()), isTrue);
+    return output.current;
+  }
+
+  Future<T> withPeerImport<T>(
+    List<String> arguments,
+    Future<T> Function(Process, StreamIterator<String>) action,
+  ) async {
+    final child = await Process.start(_dartExecutable(), arguments);
+    final output = StreamIterator(
+      child.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+    );
+    final errors = child.stderr.transform(utf8.decoder).join();
+    var exited = false;
+    try {
+      expect(
+        await output.moveNext().timeout(const Duration(seconds: 90)),
+        isTrue,
+      );
+      expect(output.current, 'ready');
+      final result = await action(child, output);
+      final code = await soon(child.exitCode);
+      exited = true;
+      expect(code, 0, reason: await errors);
+      return result;
+    } finally {
+      await child.stdin.close();
+      if (!exited) child.kill();
+      await output.cancel();
+      await child.exitCode;
+    }
+  }
 
   test('rejects a wrong checksum before taking the file lock', () async {
     final store = await open();
@@ -459,45 +567,43 @@ void main() {
   test(
     'a separate process with its own executor respects a shared pin during discard',
     () async {
+      TransferJob.cleanupTimeout = const Duration(minutes: 4);
       final store = await open();
       final pin = '${sha256.convert(bytes)}';
       final cleanup = Completer<void>();
       executor.discardGate = cleanup.future;
-      final call = store.ensure(model, options: ModelLoadOptions(sha256: pin));
+      var settled = false;
+      final call = store
+          .ensure(model, options: ModelLoadOptions(sha256: pin))
+          .whenComplete(() => settled = true);
       await soon(executor.startedCount(1));
       executor.complete(id, bytes);
       try {
         await waitForDiscard();
         final other = Directory(p.join(staging.path, 'peer'))..createSync();
-        final rejected = await soon(
-          Process.run(
-            _dartExecutable(),
-            peerImportArguments(other, wrongBytes, pin: pin),
-          ),
+        final rejected = await withPeerImport(
+          peerImportArguments(other, wrongBytes, pin: pin),
+          (_, output) => peerLine(output),
         );
-        expect(rejected.exitCode, 0, reason: '${rejected.stderr}');
-        expect(jsonDecode(rejected.stdout as String), {
+        expect(settled, isFalse);
+        expect(jsonDecode(rejected), {
           'rejected': contains('Checksum mismatch'),
         });
         expect(cachedFile().readAsBytesSync(), bytes);
 
-        final installed = await soon(
-          Process.run(
-            _dartExecutable(),
-            peerImportArguments(other, bytes, pin: pin),
-          ),
+        final installed = await withPeerImport(
+          peerImportArguments(other, bytes, pin: pin),
+          (_, output) => peerLine(output),
         );
-        expect(installed.exitCode, 0, reason: '${installed.stderr}');
-        expect(jsonDecode(installed.stdout as String), {
-          'bytes': bytes.length,
-          'sha256': pin,
-        });
+        expect(settled, isFalse);
+        expect(jsonDecode(installed), {'bytes': bytes.length, 'sha256': pin});
         expect(cachedFile().readAsBytesSync(), bytes);
       } finally {
         cleanup.complete();
         await soon(call);
       }
     },
+    timeout: const Timeout(Duration(minutes: 4)),
   );
 
   test(
@@ -510,36 +616,25 @@ void main() {
       await soon(first);
 
       final other = Directory(p.join(staging.path, 'peer'))..createSync();
-      final child = await Process.start(
-        _dartExecutable(),
+      await withPeerImport(
         peerImportArguments(other, bytes, pauseStaging: true),
+        (child, output) async {
+          expect(await peerLine(output), 'staged');
+          expect(cachedFile().readAsBytesSync(), wrongBytes);
+          expect(await store.prune(maxAge: Duration.zero), isEmpty);
+          final stage = cacheStaging().listSync().single as File;
+          expect(stage.readAsBytesSync(), bytes);
+          child.stdin.writeln();
+          expect(jsonDecode(await peerLine(output)), {
+            'bytes': bytes.length,
+            'sha256': null,
+          });
+          expect(cachedFile().readAsBytesSync(), bytes);
+          expect(stage.existsSync(), isFalse);
+        },
       );
-      final output = StreamIterator(
-        child.stdout.transform(utf8.decoder).transform(const LineSplitter()),
-      );
-      final errors = child.stderr.transform(utf8.decoder).join();
-      try {
-        expect(await soon(output.moveNext()), isTrue);
-        expect(output.current, 'staged');
-        expect(cachedFile().readAsBytesSync(), wrongBytes);
-        final stage =
-            Directory(p.join(root.path, 'files', '.staging')).listSync().single
-                as File;
-        expect(stage.readAsBytesSync(), bytes);
-        child.stdin.writeln();
-        expect(await soon(output.moveNext()), isTrue);
-        expect(jsonDecode(output.current), {
-          'bytes': bytes.length,
-          'sha256': null,
-        });
-        expect(cachedFile().readAsBytesSync(), bytes);
-        expect(stage.existsSync(), isFalse);
-      } finally {
-        await child.stdin.close();
-        await output.cancel();
-        expect(await soon(child.exitCode), 0, reason: await errors);
-      }
     },
+    timeout: const Timeout(Duration(minutes: 2)),
     skip:
         Platform.isWindows ||
             Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
@@ -675,6 +770,72 @@ void main() {
   void reportRunning() => executor.report(
     BackgroundTransferStatus(id: id, state: BackgroundTransferState.running),
   );
+
+  for (final stagedStillExists in [false, true]) {
+    test(
+      'a rejection beats another directory importing the same pin (source exists: $stagedStillExists)',
+      () async {
+        final firstStore = await open();
+        final secondStore = await open(directory: p.join(root.path, 'second'));
+        final secondReady = Completer<void>();
+        final continueSecond = Completer<void>();
+        final discardGate = Completer<void>();
+        if (stagedStillExists) executor.discardGate = discardGate.future;
+        var entrants = 0;
+        TransferJob.prepareImport = (_, prepare) async {
+          if (++entrants == 1) {
+            await secondReady.future;
+            throw LlamaModelException('Injected checksum rejection.');
+          }
+          if (entrants > 2) return prepare();
+          if (stagedStillExists) {
+            final verified = await prepare();
+            secondReady.complete();
+            await continueSecond.future;
+            return verified;
+          }
+          secondReady.complete();
+          await continueSecond.future;
+          return prepare();
+        };
+        final options = ModelLoadOptions(sha256: '${sha256.convert(bytes)}');
+        final (first, firstJoined) = joining(firstStore, options: options);
+        final firstResult = expectLater(
+          first,
+          throwsModel('Injected checksum rejection'),
+        );
+        await soon(executor.startedCount(1));
+        final (second, secondJoined) = joining(secondStore, options: options);
+        final secondResult = expectLater(
+          second,
+          throwsModel('Injected checksum rejection'),
+        );
+        reportRunning();
+        await soon(Future.wait([firstJoined, secondJoined]));
+        executor.complete(id, bytes);
+        try {
+          if (stagedStillExists) {
+            await waitForDiscard();
+          } else {
+            await soon(firstResult);
+          }
+          continueSecond.complete();
+          await Future.any([
+            secondResult,
+            executor.startedCount(2).then((_) {
+              executor.complete(id, bytes);
+              fail('Retried a rejected download.');
+            }),
+          ]).timeout(const Duration(seconds: 3));
+        } finally {
+          if (!continueSecond.isCompleted) continueSecond.complete();
+          discardGate.complete();
+          await soon(firstResult);
+        }
+        expect(executor.started, hasLength(1));
+      },
+    );
+  }
 
   Future<void> pause() =>
       Future<void>.delayed(const Duration(milliseconds: 200));
@@ -980,6 +1141,36 @@ void main() {
     await soon(Future.wait([first, second]));
     expect(executor.started, hasLength(1));
   });
+
+  test(
+    'same-directory callers serialize verification of one completion',
+    () async {
+      final store = await open();
+      final preparing = Completer<void>();
+      final resume = Completer<void>();
+      var attempts = 0;
+      TransferJob.prepareImport = (_, prepare) async {
+        if (++attempts == 1) preparing.complete();
+        await resume.future;
+        return prepare();
+      };
+      final (first, firstJoined) = joining(store);
+      final (second, secondJoined) = joining(store);
+      await soon(executor.startedCount(1));
+      reportRunning();
+      await soon(Future.wait([firstJoined, secondJoined]));
+      executor.complete(id, bytes);
+      try {
+        await soon(preparing.future);
+        await pause();
+        expect(attempts, 1);
+      } finally {
+        resume.complete();
+        await soon(Future.wait([first, second]));
+      }
+      expect(attempts, 1);
+    },
+  );
 
   test('two stores in different directories each get the file', () async {
     final elsewhere = p.join(staging.path, 'other-store');
