@@ -232,7 +232,6 @@ void main() {
       final config = await Isolate.packageConfig;
       final run = await Process.run(Platform.resolvedExecutable, [
         if (config != null) '--packages=${config.toFilePath()}',
-        'run',
         'bin/dedicated_speech.dart',
         '--pack',
         'litert-asr',

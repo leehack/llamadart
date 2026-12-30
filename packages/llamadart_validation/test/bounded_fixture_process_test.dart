@@ -16,7 +16,7 @@ void main() {
       child,
       'exit',
     ], timeout: const Duration(seconds: 10));
-    expect(result.exitCode, 7);
+    expect(result.exitCode, 7, reason: '${result.stderr}');
     expect(result.stdout, 'fixture-out\n');
     expect(result.stderr, 'fixture-err\n');
   });
@@ -26,7 +26,7 @@ void main() {
       child,
       'stdin',
     ], timeout: const Duration(seconds: 10));
-    expect(result.exitCode, 0);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
     await expectLater(
       runBoundedFixtureProcess(
         '${Directory.systemTemp.path}/missing-fixture-executable',

@@ -229,7 +229,7 @@ void main() {
     // Dart run can rewrite the native-assets manifest while another test
     // subprocess is compiling.
     final dartRun = RegExp(
-      r'''Platform\s*\.\s*resolvedExecutable\s*,\s*(?:<String>\s*)?\[\s*(['"])run\1''',
+      r'''Platform\s*\.\s*resolvedExecutable\s*,\s*(?:<String>\s*)?\[[^\]]*?(['"])run\1''',
     );
     final offenders = <String>[];
     for (final file in Directory(
