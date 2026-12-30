@@ -810,6 +810,9 @@ void main() {
           second,
           throwsModel('Injected checksum rejection'),
         );
+        // Either store can verify first, and the first one is rejected.
+        final anyResult = Future.any([firstResult, secondResult]);
+        final bothResults = Future.wait([firstResult, secondResult]);
         reportRunning();
         await soon(Future.wait([firstJoined, secondJoined]));
         executor.complete(id, bytes);
@@ -817,11 +820,11 @@ void main() {
           if (stagedStillExists) {
             await waitForDiscard();
           } else {
-            await soon(firstResult);
+            await soon(anyResult);
           }
           continueSecond.complete();
           await Future.any([
-            secondResult,
+            stagedStillExists ? anyResult : bothResults,
             executor.startedCount(2).then((_) {
               executor.complete(id, bytes);
               fail('Retried a rejected download.');
@@ -830,7 +833,7 @@ void main() {
         } finally {
           if (!continueSecond.isCompleted) continueSecond.complete();
           discardGate.complete();
-          await soon(firstResult);
+          await soon(bothResults);
         }
         expect(executor.started, hasLength(1));
       },
