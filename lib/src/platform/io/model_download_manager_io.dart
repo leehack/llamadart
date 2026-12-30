@@ -305,7 +305,6 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
 
     final root = _rootDirectory(options.cacheDirectory);
-    await sweepAbandonedModelImports(root, bestEffort: true);
     final cacheDir = _cacheDirectory(source, options);
     Future<void> checkDirectory() async {
       final type = await FileSystemEntity.type(
@@ -321,6 +320,8 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     }
 
     return _withCacheLock(_cacheLockKey(cacheDir), () async {
+      // Awaiting before this queue would let a later call overtake this one.
+      await sweepAbandonedModelImports(root, bestEffort: true);
       await checkDirectory();
       if (options.cachePolicy == ModelCachePolicy.cacheOnly &&
           (await FileSystemEntity.type(
