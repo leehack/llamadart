@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/src/backends/isolate_shutdown_releases.dart';
 import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
+import 'package:llamadart/src/backends/llama_cpp/diffusion_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
@@ -1209,6 +1210,72 @@ void main() {
       calls.failures.forget(model);
     });
   }
+
+  test('ASR and diffusion report status-only loss after Vulkan work fails', () {
+    final exports = _RecordingExports();
+    addTearDown(exports.close);
+    final barrier = FakeNativeBarrier(hasGpuDeviceLost: true)
+      ..gpuDeviceLost = true;
+    addTearDown(barrier.dispose);
+    final calls = LlamaCppObjectCalls.tracked(
+      ExitTeardownApi.tryResolve(isWindows: false, symbol: exports.symbol)!,
+      barrier: barrier.api,
+    );
+    final model = Pointer<llama_model>.fromAddress(0x5100);
+    final context = Pointer<llama_context>.fromAddress(0x5200);
+    final projector = Pointer<mtmd_context>.fromAddress(0x5300);
+    final stream = Pointer<llama_dart_asr_stream>.fromAddress(0x5400);
+    final session = Pointer<DiffusionNativeSession>.fromAddress(0x5500);
+    using((arena) {
+      final outStatus = arena<Int>();
+      final upstream = llama_dart_asr_stream_status
+          .LLAMA_DART_ASR_STREAM_STATUS_UPSTREAM_ERROR
+          .value;
+      Pointer<llama_dart_asr_stream> initialize() => calls.asrStreamInit(
+        context: context,
+        model: model,
+        projector: projector,
+        acceptedModes: 6,
+        params: nullptr,
+        outStatus: outStatus,
+        init: (_, _, _, _, status) {
+          status.value = upstream;
+          return nullptr;
+        },
+        freeAddress: nullptr,
+      );
+      expect(initialize(), nullptr);
+      calls.failures.trackVulkan(projector);
+      final loss = throwsA(isA<LlamaGpuDeviceLostException>());
+      expect(initialize, loss);
+      calls.failures.forget(context);
+      calls.failures.forget(projector);
+      calls.failures.trackVulkan(projector);
+      expect(
+        () => calls.asrStreamStep(
+          stream: stream,
+          context: context,
+          model: model,
+          projector: projector,
+          outProgress: nullptr,
+          step: (_, _) => upstream,
+        ),
+        loss,
+      );
+      calls.failures.forget(context);
+      int diffuse(String operation) => calls.diffusionSessionCall(
+        operation,
+        model,
+        context,
+        session,
+        () => DiffusionNativeApi.upstreamError,
+      );
+      expect(diffuse('step'), DiffusionNativeApi.upstreamError);
+      calls.failures.trackVulkan(context);
+      expect(diffuse('read_tokens'), DiffusionNativeApi.upstreamError);
+      expect(() => diffuse('step'), loss);
+    });
+  });
 
   for (final isWindows in [false, true]) {
     test(

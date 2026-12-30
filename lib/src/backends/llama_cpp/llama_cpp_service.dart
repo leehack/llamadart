@@ -502,7 +502,7 @@ class LlamaCppService {
   Pointer<llama_model> _loadOwnedModel(
     Pointer<Char> path,
     llama_model_params params, {
-    required bool usesGpu,
+    required bool usesVulkan,
   }) {
     final owner = _nativeOwner;
     final model = owner == null
@@ -512,7 +512,7 @@ class LlamaCppService {
       _calls.failures.throwIfCaught(
         'llama_model_load_from_file',
         LlamaModelException.new,
-        checkGpuDeviceLoss: usesGpu,
+        checkGpuDeviceLoss: usesVulkan,
       );
     }
     return model;
@@ -521,7 +521,7 @@ class LlamaCppService {
   Pointer<llama_context> _createOwnedContext(
     Pointer<llama_model> model,
     llama_context_params params, {
-    required bool usesGpu,
+    required bool usesVulkan,
   }) {
     final owner = _nativeOwner;
     final context = owner == null
@@ -533,10 +533,11 @@ class LlamaCppService {
           'llama_init_from_model',
           LlamaContextException.new,
           windowsFreeOnly: [model],
-          checkGpuDeviceLoss: usesGpu,
+          checkGpuDeviceLoss: usesVulkan,
         );
       }
     } else {
+      if (usesVulkan) _calls.failures.trackVulkan(context);
       _attachContextThreadpool(context);
     }
     return context;
@@ -830,7 +831,6 @@ class LlamaCppService {
   final Map<int, int> _modelToMtmd = {};
   final Map<int, Pointer<mtmd_context>> _mtmdContexts = {};
   final Map<int, bool> _modelToMtmdUseGpu = {};
-  final _gpuProjectors = <Pointer<mtmd_context>>{};
 
   /// `llama_model_params.devices` addresses of the loads that listed devices.
   final Map<int, List<int>> _modelListedDevices = {};
@@ -1126,12 +1126,6 @@ class LlamaCppService {
       '(https://github.com/leehack/llamadart/issues/948). Use the bundled '
       'runtime, or ComputeDevice.cpu for larger batches, media, speculation or '
       'embeddings.';
-
-  bool _modelUsesGpu(int modelHandle) =>
-      (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0 &&
-      !_modelsOnNoGpu.contains(modelHandle) &&
-      !_modelsWithoutSelectedGpu.contains(modelHandle) &&
-      _modelLoadParams[modelHandle]?.device != ComputeDevice.npu;
 
   // Context preferences cannot move tensors already loaded onto Vulkan.
   bool _modelUsesAndroidVulkan(int modelHandle) =>
@@ -2376,6 +2370,7 @@ class LlamaCppService {
 
     Pointer<llama_model> modelPtr = nullptr;
     late final bool hasSelectedGpuDevice;
+    late final bool canUseVulkan;
     String? diagnosticBackend;
     final modelPathPtr = modelPath?.toNativeUtf8(
       allocator: _modelLoadAllocator,
@@ -2400,6 +2395,15 @@ class LlamaCppService {
         mainGpu: mparams.main_gpu,
         registryUnavailable: registryUnavailable,
       );
+      canUseVulkan =
+          !isNpu &&
+          effectiveBackend != GpuBackend.cpu &&
+          _placementCanUseVulkan(
+            effectiveBackend,
+            mparams,
+            preferredDevices,
+            registered: usesGpu ? registered : null,
+          );
       if (reportedBackend == GpuBackend.auto) {
         diagnosticBackend = selectedLoadBackendName(
           usesGpu: usesGpu,
@@ -2423,14 +2427,14 @@ class LlamaCppService {
           ? _loadOwnedModel(
               modelPathPtr!.cast(),
               mparams,
-              usesGpu: hasSelectedGpuDevice,
+              usesVulkan: canUseVulkan && gpuLayers != 0,
             )
           : _calls.loadModelFromDescriptor(
               descriptor.fd,
               descriptor.size,
               mparams,
               owner: _nativeOwner?.token,
-              usesGpu: hasSelectedGpuDevice,
+              usesVulkan: canUseVulkan && gpuLayers != 0,
             );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
@@ -2472,6 +2476,7 @@ class LlamaCppService {
       );
     }
 
+    if (canUseVulkan) _calls.failures.trackVulkan(modelPtr);
     final model = _createModelWrapper(modelPtr, sourcePath: modelPath);
     final handle = _getHandle();
     _models[handle] = model;
@@ -2797,7 +2802,7 @@ class LlamaCppService {
       (arena) => _loadOwnedModel(
         path.toNativeUtf8(allocator: arena).cast(),
         llama_model_default_params()..vocab_only = true,
-        usesGpu: false,
+        usesVulkan: false,
       ),
     );
     if (model == nullptr) {
@@ -3167,6 +3172,37 @@ class LlamaCppService {
             queryRpcProps: queryRpcProps,
           ),
     ];
+  }
+
+  bool _placementCanUseVulkan(
+    GpuBackend backend,
+    llama_model_params params,
+    Pointer<ggml_backend_dev_t>? preferredDevices, {
+    List<GgmlDeviceEntry>? registered,
+  }) {
+    if (_calls.failures.barrier?.gpuDeviceLost == null ||
+        backend == GpuBackend.cpu ||
+        preferredDevices?[0] == nullptr ||
+        selectsNoGpuDevice(
+          splitMode: params.split_modeAsInt,
+          mainGpu: params.main_gpu,
+        )) {
+      return false;
+    }
+    final devices = registered ?? _registeredDevices();
+    if (preferredDevices == null &&
+        _registeredDevicesOverride == null &&
+        _backendRegistrySymbolUnavailable) {
+      return backend == GpuBackend.auto || backend == GpuBackend.vulkan;
+    }
+    return selectModelDevices(
+      registered: devices,
+      listed: preferredDevices == null
+          ? null
+          : _listedDeviceEntries(preferredDevices, devices),
+      splitMode: params.split_modeAsInt,
+      mainGpu: params.main_gpu,
+    ).any((device) => device.isVulkan);
   }
 
   List<GgmlDeviceEntry> _listedDeviceEntries(
@@ -3592,7 +3628,9 @@ class LlamaCppService {
       modelPtr = _loadOwnedModel(
         modelPathPtr.cast(),
         mparams,
-        usesGpu: draftBackend != GpuBackend.cpu && mparams.n_gpu_layers != 0,
+        usesVulkan:
+            mparams.n_gpu_layers != 0 &&
+            _placementCanUseVulkan(draftBackend, mparams, preferredDevices),
       );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
@@ -5722,7 +5760,7 @@ class LlamaCppService {
     final ctxPtr = _createOwnedContext(
       model.pointer,
       ctxParams,
-      usesGpu: _modelUsesGpu(modelHandle),
+      usesVulkan: _calls.failures.usesVulkan(model.pointer),
     );
     IsolateShutdownReleases.current.hold(
       ShutdownStage.context,
@@ -7567,7 +7605,7 @@ class LlamaCppService {
             windowsFreeOnly: [ctx.pointer],
             checkGpuDeviceLoss:
                 speculativeConfig.hasDraftContextStrategy &&
-                _modelUsesGpu(modelHandle),
+                _calls.failures.usesVulkan(ctx.pointer),
           );
           throw _speculativeInitFailure(speculativeConfig);
         }
@@ -8673,7 +8711,8 @@ class LlamaCppService {
         modelParams,
         cancelToken,
         checkGpuDeviceLoss:
-            _gpuProjectors.contains(mmCtx) || _modelUsesGpu(modelHandle),
+            _calls.failures.usesVulkan(mmCtx) ||
+            _calls.failures.usesVulkan(ctx.pointer),
         chatMediaMarker: chatMediaMarker,
         videoApi: videoApi,
       );
@@ -11961,7 +12000,6 @@ class LlamaCppService {
         ctxParams.image_max_tokens = imageMaxTokens ?? -1;
       }
       mmCtx = _mtmdInitFromFile(mmProjPathPtr.cast(), model.pointer, ctxParams);
-      if (mmCtx != nullptr && ctxParams.use_gpu) _gpuProjectors.add(mmCtx);
     } finally {
       malloc.free(mmProjPathPtr);
     }
@@ -12153,6 +12191,26 @@ class LlamaCppService {
   NativeBarrierApi? get _mtmdBarrier =>
       _mtmdExitTeardown == null ? null : _calls.failures.barrier;
 
+  bool _projectorCanUseVulkan(mtmd_context_params params) {
+    if (!params.use_gpu || _calls.failures.barrier?.gpuDeviceLost == null) {
+      return false;
+    }
+    final devices = _registeredDevices();
+    if (params.device != nullptr) {
+      final selected = devices
+          .where((entry) => entry.device == params.device)
+          .firstOrNull;
+      return selected?.isVulkan ?? _backendRegistrySymbolUnavailable;
+    }
+    final gpu = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value;
+    final igpu = ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_IGPU.value;
+    // libmtmd tries the first discrete GPU and then the first integrated GPU.
+    final selected =
+        devices.where((entry) => entry.type == gpu).firstOrNull ??
+        devices.where((entry) => entry.type == igpu).firstOrNull;
+    return selected?.isVulkan ?? _backendRegistrySymbolUnavailable;
+  }
+
   Pointer<mtmd_context> _mtmdInitFromFile(
     Pointer<Char> mmProjPath,
     Pointer<llama_model> model,
@@ -12160,6 +12218,7 @@ class LlamaCppService {
   ) {
     final exitTeardown = _mtmdExitTeardown;
     if (exitTeardown != null) {
+      final usesVulkan = _projectorCanUseVulkan(ctxParams);
       final params = calloc<mtmd_context_params>()..ref = ctxParams;
       try {
         final owner = _nativeOwner;
@@ -12171,9 +12230,10 @@ class LlamaCppService {
             'mtmd_init_from_file',
             LlamaModelException.new,
             windowsFreeOnly: [model],
-            checkGpuDeviceLoss: ctxParams.use_gpu,
+            checkGpuDeviceLoss: usesVulkan,
           );
         }
+        if (usesVulkan) _calls.failures.trackVulkan(context);
         IsolateShutdownReleases.current.hold(
           ShutdownStage.modelUser,
           exitTeardown.freeAddress,
@@ -12216,7 +12276,6 @@ class LlamaCppService {
   }
 
   void _mtmdFree(Pointer<mtmd_context> ctx) {
-    _gpuProjectors.remove(ctx);
     IsolateShutdownReleases.current.release(ctx);
     _calls.failures.forget(ctx);
     final exitTeardown = _mtmdExitTeardown;
@@ -13165,7 +13224,7 @@ class LlamaCppService {
       context = _createOwnedContext(
         model.pointer,
         ctxParams,
-        usesGpu: _modelUsesGpu(modelHandle),
+        usesVulkan: _calls.failures.usesVulkan(model.pointer),
       );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.context,
@@ -14306,6 +14365,7 @@ class LlamaCppService {
             ? 'llama_dart_tts_start'
             : 'llama_dart_tts_start_with_voice',
         context: context.pointer,
+        projector: mtmd,
       );
       if (attachAfterStart) {
         _throwForTtsStatus(
@@ -14337,6 +14397,7 @@ class LlamaCppService {
           task: task,
           barrierCall: 'llama_dart_tts_step',
           context: context.pointer,
+          projector: mtmd,
           promptCancelFlag: abortInstalled && inPrompt ? cancelFlag : null,
         );
         framesGenerated = progress.ref.frames_generated;
@@ -14502,6 +14563,7 @@ class LlamaCppService {
     Pointer<llama_dart_tts>? task,
     String? barrierCall,
     Pointer<llama_context>? context,
+    Pointer<mtmd_context>? projector,
     Pointer<Int8>? promptCancelFlag,
   }) {
     if (status == llama_dart_tts_status.LLAMA_DART_TTS_STATUS_OK) {
@@ -14513,6 +14575,11 @@ class LlamaCppService {
         barrierCall,
         LlamaTextToSpeechException.new,
         freeOnly: [?context],
+        checkGpuDeviceLoss:
+            projector != null &&
+            (promptCancelFlag?.value ?? 0) == 0 &&
+            (_calls.failures.usesVulkan(projector) ||
+                (context != null && _calls.failures.usesVulkan(context))),
       );
       // Older wrappers report aborted prompt decoding as an upstream error.
       if (promptCancelFlag != null && promptCancelFlag.value != 0) {

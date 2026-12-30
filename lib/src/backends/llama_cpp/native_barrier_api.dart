@@ -485,6 +485,17 @@ final class NativeCallFailures {
 
   final _freeOnly = <int, ({String call, String? recovery})>{};
 
+  final _vulkanObjects = <int>{};
+
+  /// Records an object whose native work can use Vulkan.
+  void trackVulkan(Pointer<NativeType> object) {
+    if (object != nullptr) _vulkanObjects.add(object.address);
+  }
+
+  /// Whether [object] can use the Vulkan device tracked by the loss latch.
+  bool usesVulkan(Pointer<NativeType> object) =>
+      _vulkanObjects.contains(object.address);
+
   /// Throws the [error] of the barrier call [call] when that call, which has
   /// just returned on this thread, caught a C++ exception.
   ///
@@ -492,19 +503,24 @@ final class NativeCallFailures {
   /// it. [freeOnly] names the objects the failure leaves free-only on every
   /// platform, [windowsFreeOnly] the ones only the Windows rule adds.
   /// [checkGpuDeviceLoss] also checks the process-wide latch for an otherwise
-  /// unexplained failure of a GPU call that can catch the loss internally.
+  /// unexplained failure of a Vulkan call that can catch the loss internally.
+  /// [genericFailure] is a known wrapper diagnostic for a swallowed failure.
   void throwIfCaught(
     String call,
     NativeCallError error, {
     List<Pointer<NativeType>> freeOnly = const [],
     List<Pointer<NativeType>> windowsFreeOnly = const [],
     bool checkGpuDeviceLoss = false,
+    String? genericFailure,
   }) {
     final message = barrier?.caughtException();
     final probe = barrier?.gpuDeviceLost;
-    final lost = message == null
-        ? checkGpuDeviceLoss && probe?.call() == true
-        : _vulkanDeviceLost.hasMatch(message);
+    final reportedLoss = message != null && _vulkanDeviceLost.hasMatch(message);
+    final lost =
+        reportedLoss ||
+        (checkGpuDeviceLoss &&
+            (message == null || message == genericFailure) &&
+            probe?.call() == true);
     if (message == null && !lost) return;
     String? recovery;
     if (lost) {
@@ -520,7 +536,9 @@ final class NativeCallFailures {
     if (isWindows) _markFreeOnly(call, windowsFreeOnly, recovery);
     if (recovery != null) {
       throw LlamaGpuDeviceLostException(
-        'llama.cpp lost a Vulkan GPU device in $call. $recovery',
+        reportedLoss
+            ? 'llama.cpp lost a Vulkan GPU device in $call. $recovery'
+            : '$call failed after a Vulkan GPU device was lost. $recovery',
         message,
       );
     }
@@ -556,7 +574,10 @@ final class NativeCallFailures {
   }
 
   /// Forgets [object], which is about to be freed: its address may be reused.
-  void forget(Pointer<NativeType> object) => _freeOnly.remove(object.address);
+  void forget(Pointer<NativeType> object) {
+    _freeOnly.remove(object.address);
+    _vulkanObjects.remove(object.address);
+  }
 }
 
 Pointer<NativeType> _bindingsSymbol(String symbol) => switch (symbol) {

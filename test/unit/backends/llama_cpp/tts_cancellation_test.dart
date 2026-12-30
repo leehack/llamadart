@@ -44,6 +44,7 @@ class _Synthesis {
   final _error = 'fake prompt failure'.toNativeUtf8();
   late final FakeNativeBarrier barrier = FakeNativeBarrier(
     real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows),
+    hasGpuDeviceLost: true,
   );
   late final LlamaCppObjectCalls objectCalls;
   late final LlamaCppService _service;
@@ -479,6 +480,38 @@ void main() {
       ]);
     },
   );
+
+  for (final startup in [false, true]) {
+    test(
+      'Vulkan audio status-only loss during ${startup ? 'startup' : 'generation'}',
+      () async {
+        synthesis.objectCalls.failures.trackVulkan(
+          Pointer<mtmd_context>.fromAddress(_Synthesis._projector),
+        );
+        if (startup) {
+          synthesis.startStatus = _upstreamError;
+          synthesis.barrier.clear();
+          synthesis.barrier.gpuDeviceLost = true;
+        } else {
+          synthesis.generationStatus = _upstreamError;
+          synthesis.onGenerate = () {
+            synthesis.barrier.clear();
+            synthesis.barrier.gpuDeviceLost = true;
+          };
+        }
+        await expectLater(
+          synthesis.run(),
+          throwsA(
+            isA<LlamaGpuDeviceLostException>().having(
+              (error) => error.details,
+              'details',
+              isNull,
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   test(
     'reports a caught C++ exception with a raised byte and skips free-only clear',

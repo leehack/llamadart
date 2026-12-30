@@ -2120,6 +2120,26 @@ void main() {
       },
     );
 
+    test('URL model loading preserves the GPU device loss exception', () async {
+      final gate = Completer<void>();
+      final backend = MockLlamaBackend(
+        urlLoadingSupported: true,
+        modelLoadFromUrlDelay: gate.future,
+      );
+      final engine = LlamaEngine(backend);
+      addTearDown(engine.dispose);
+      final failure = LlamaGpuDeviceLostException('Vulkan GPU device lost');
+      final pending = expectLater(
+        engine.loadModelFromUrl('https://example.com/model.gguf'),
+        throwsA(same(failure)),
+      );
+      while (backend.modelLoadFromUrlCalls == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      gate.completeError(failure);
+      await pending;
+    });
+
     test('loadModelFromUrl unsupported on non-URL backend', () async {
       expect(
         () => engine.loadModelFromUrl('http://test.gguf'),

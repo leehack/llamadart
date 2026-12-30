@@ -127,14 +127,15 @@ void main() {
         );
         addTearDown(barrier.dispose);
         final fakeGpu = Pointer<ggml_backend_device>.fromAddress(0x1207);
+        final callsForRuntime = LlamaCppObjectCalls.tracked(
+          recorder.api,
+          barrier: barrier.api,
+          isWindows: Platform.isWindows,
+        );
         final runtime = LlamaCppService(
           isMacosX64: false,
           isAndroid: false,
-          objectCalls: LlamaCppObjectCalls.tracked(
-            recorder.api,
-            barrier: barrier.api,
-            isWindows: Platform.isWindows,
-          ),
+          objectCalls: callsForRuntime,
           registeredDevices: () => [
             GgmlDeviceEntry(
               name: 'Vulkan0',
@@ -229,18 +230,22 @@ void main() {
 
         recorder.fail = (name) => name == _load;
         expect(
-          () => runtime.loadModel(modelPath, _params),
+          () => runtime.loadModel(
+            modelPath,
+            _params.copyWith(device: ComputeDevice.cpu),
+          ),
           throwsA(isNot(isA<LlamaGpuDeviceLostException>())),
         );
         recorder.fail = null;
-        final cpuModel = runtime.loadModel(modelPath, _params);
+        final cpu = _params.copyWith(device: ComputeDevice.cpu);
+        final cpuModel = runtime.loadModel(modelPath, cpu);
         recorder.fail = (name) => name == _create;
         expect(
-          () => runtime.createContext(cpuModel, _params),
+          () => runtime.createContext(cpuModel, cpu),
           throwsA(isNot(isA<LlamaGpuDeviceLostException>())),
         );
         recorder.fail = null;
-        final cpuContext = runtime.createContext(cpuModel, _params);
+        final cpuContext = runtime.createContext(cpuModel, cpu);
         expect(
           await _generate(runtime, cpuContext, 'ab', _greedy),
           BackendGenerationLimit.maxTokens,
@@ -266,7 +271,10 @@ void main() {
           ),
         );
 
-        runtime.createMultimodalContext(gpuModel, projectorPath);
+        final projectorHandle = runtime.createMultimodalContext(
+          gpuModel,
+          projectorPath,
+        );
         mediaEvalStatus = 1;
         await expectLater(
           _generate(
@@ -282,11 +290,152 @@ void main() {
                 : isNot(isA<LlamaGpuDeviceLostException>()),
           ),
         );
+        expect(
+          callsForRuntime.failures.usesVulkan(RecordingExitTeardown.projector),
+          hasExport,
+        );
+        runtime.freeMultimodalContext(projectorHandle);
+        expect(
+          callsForRuntime.failures.usesVulkan(RecordingExitTeardown.projector),
+          isFalse,
+        );
         runtime.freeContext(cpuContext);
         runtime.freeModel(cpuModel);
       },
     );
   }
+
+  for (final registry in ['Vulkan', 'CUDA', 'Metal', 'OpenCL', 'RPC']) {
+    test(
+      '$registry zero-layer automatic context only attributes Vulkan loss',
+      () {
+        final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+        addTearDown(barrier.dispose);
+        final runtime = LlamaCppService(
+          isAndroid: false,
+          isMacosX64: false,
+          registeredDevices: () => [
+            GgmlDeviceEntry(
+              name: '${registry}0',
+              registry: registry,
+              type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+            ),
+          ],
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            barrier: barrier.api,
+          ),
+        )..initializeBackend();
+        addTearDown(runtime.dispose);
+        final model = runtime.loadModel('${dir.path}/model.gguf', _params);
+        barrier.gpuDeviceLost = true;
+        recorder.fail = (name) => name == _create;
+        expect(
+          () => runtime.createContext(model, _params),
+          throwsA(
+            registry == 'Vulkan'
+                ? isA<LlamaGpuDeviceLostException>()
+                : isNot(isA<LlamaGpuDeviceLostException>()),
+          ),
+        );
+      },
+    );
+  }
+
+  test('Vulkan state and LoRA sentinels consult the latch only on failure', () {
+    final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+    addTearDown(barrier.dispose);
+    final calls = LlamaCppObjectCalls.tracked(
+      recorder.api,
+      barrier: barrier.api,
+    );
+    final context = Pointer<llama_context>.fromAddress(0x7100);
+    final model = Pointer<llama_model>.fromAddress(0x7200);
+    calls.failures.trackVulkan(context);
+    calls.failures.trackVulkan(model);
+
+    for (final (symbol, call, sentinel)
+        in <(String, Object? Function(), Object?)>[
+          (
+            'llama_dart_state_save_file',
+            () => calls.stateSaveFile(context, nullptr, nullptr, 0),
+            false,
+          ),
+          (
+            'llama_dart_state_load_file',
+            () => calls.stateLoadFile(context, nullptr, nullptr, 0, nullptr),
+            false,
+          ),
+          (
+            'llama_dart_state_seq_get_size_ext',
+            () => calls.stateSeqGetSizeExt(context, 0, 0),
+            0,
+          ),
+          (
+            'llama_dart_state_seq_get_data_ext',
+            () => calls.stateSeqGetDataExt(context, nullptr, 0, 0, 0),
+            0,
+          ),
+          (
+            'llama_dart_state_seq_set_data_ext',
+            () => calls.stateSeqSetDataExt(context, nullptr, 0, 0, 0),
+            0,
+          ),
+          (
+            'llama_dart_adapter_lora_init',
+            () => calls.adapterLoraInit(model, nullptr),
+            nullptr,
+          ),
+        ]) {
+      recorder.fail = (name) => name == symbol;
+      barrier.gpuDeviceLost = false;
+      expect(call(), sentinel, reason: symbol);
+      barrier.gpuDeviceLost = true;
+      expect(
+        call,
+        throwsA(
+          isA<LlamaGpuDeviceLostException>().having(
+            (error) => error.message,
+            'message',
+            contains('failed after a Vulkan GPU device was lost'),
+          ),
+        ),
+        reason: symbol,
+      );
+    }
+    calls.failures.forget(context);
+    recorder.fail = (name) => name == 'llama_dart_state_save_file';
+    expect(calls.stateSaveFile(context, nullptr, nullptr, 0), false);
+  });
+
+  test('byte state operations keep the Vulkan loss from native file I/O', () {
+    final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+    addTearDown(barrier.dispose);
+    final calls = LlamaCppObjectCalls.tracked(
+      recorder.api,
+      barrier: barrier.api,
+    );
+    final runtime = LlamaCppService(objectCalls: calls)..initializeBackend();
+    addTearDown(runtime.dispose);
+    final model = runtime.loadModel('${dir.path}/model.gguf', _params);
+    for (final save in [true, false]) {
+      final context = runtime.createContext(model, _params);
+      final pointer = Pointer<llama_context>.fromAddress(recorder.owned.last);
+      calls.failures.trackVulkan(pointer);
+      recorder.fail = (name) =>
+          name ==
+          (save ? 'llama_dart_state_save_file' : 'llama_dart_state_load_file');
+      barrier.gpuDeviceLost = false;
+      Object call() => save
+          ? runtime.stateSaveBytes(context, [])
+          : runtime.stateLoadBytes(context, Uint8List.fromList([1]), 8);
+      expect(call, throwsA(isA<LlamaStateException>()));
+      barrier.gpuDeviceLost = true;
+      expect(call, throwsA(isA<LlamaGpuDeviceLostException>()));
+      runtime.freeContext(context);
+      expect(calls.failures.usesVulkan(pointer), isFalse);
+    }
+  });
 
   for (final call in [_decode, 'llama_dart_state_load_file']) {
     test('preserves device loss from $call and frees the context', () async {
