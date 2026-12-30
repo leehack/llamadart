@@ -94,7 +94,7 @@ removed its encoder tensors.
 
 In the independent review's separate 1024×1024 run on an M4 Max, one
 reference took 36.6 s and four references took 127 s, with 5.6 GB peak
-memory. That run measured performance only and had no reference-program
+process RSS. That run measured performance only and had no reference-program
 comparison.
 
 ## FLUX.1 Kontext on the current runtime
