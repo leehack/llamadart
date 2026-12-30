@@ -153,7 +153,7 @@ Left `null`, the engine picks them for the device it loads on:
 
 | Setting | Automatic choice | Measured |
 | --- | --- | --- |
-| `flashAttention` (diffusion model) | On for CPU and Metal, and on Vulkan when every candidate diffusion GPU is NVIDIA | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. See [Vulkan flash attention](#vulkan-flash-attention) for the L4 results |
+| `flashAttention` (diffusion model) | On for CPU and Metal, and on Vulkan when every candidate diffusion GPU is NVIDIA | M4 Max Metal: SD 3.5 Medium sampling 1.6 times as fast, compute buffer 1.8 GiB to 0.3 GiB; SDXL-Lightning about 10% and FLUX about 5% faster; SD 1.x/2.x sampling time unchanged. M4 Max CPU: SD-Turbo sampling about a fifth faster. 512x512 on phones: SD-Turbo with TAESD 12% faster on a Galaxy S24 (CPU) and 11% on an iPhone 16 Pro (Metal), same peak memory; its 3.7% gap on a Pixel 9 Pro is within run-to-run noise there (the same `auto` arm took 11.3 s, then 17.4 s a round later); SDXS unchanged on those and a Galaxy A53. See [Vulkan flash attention](#vulkan-flash-attention) for the L4 and T4 results |
 | `vaeDirectConvolution` (VAE decode) | On, except on Metal and when a tiny autoencoder decodes: a `taesd` file, or a checkpoint whose header shows an embedded one, as SDXS's does | NVIDIA L4 Vulkan, 1024x1024, stable-diffusion.cpp's native CLI: decode 23 to 56 s to about 1 s, 4 to 5 GiB less device memory. M4 Max CPU, SD-Turbo 512x512: about 5% slower end to end, peak 3.6 GiB to 2.7 GiB. Galaxy S24 and Pixel 9 Pro CPU, SD-Turbo 512x512: peak 3.7 to 4.0 GiB to 2.8 to 3.1 GiB, time unchanged within thermal noise (about 56 s per image on the S24). Metal: about 7 times slower. Identical output on the CPU; on M4 Max Metal, SD-Turbo at 256x256 and 512x512 differed by at most 2 of 255 per channel. `true` on iOS Metal throws `LlamaUnsupportedException`: on an iPhone 16 Pro every decode tripped the GPU watchdog and returned a corrupt image ([#1044](https://github.com/leehack/llamadart/issues/1044)) |
 
 The phone figures are from the chat app's settings comparison on real devices.
@@ -187,14 +187,15 @@ true` where that memory matters more.
 
 ### Vulkan flash attention
 
-Vulkan enables diffusion flash attention by default when every device the
-runtime could select for diffusion is identified as NVIDIA. Under automatic
-GPU selection, a mixed-vendor system leaves it off, including when an Intel
-integrated GPU can be selected because the discrete GPU has too little usable
-memory. Set `ImageModelParams(flashAttention: true)` to enable it explicitly.
+Vulkan enables diffusion flash attention by default when the first word of
+every candidate diffusion GPU's device name is NVIDIA, Tesla, Quadro, GeForce,
+GRID or TITAN. Under automatic GPU selection, a
+mixed-vendor system leaves it off, including when an Intel integrated GPU can
+be selected because the discrete GPU has too little usable memory.
+Set `ImageModelParams(flashAttention: true)` to enable it explicitly.
 The default is also off when the runtime cannot identify the Vulkan device.
 
-Fixed-seed images change with the new NVIDIA Vulkan default. Set
+Enabling flash attention on these GPUs changes fixed-seed images. Set
 `ImageModelParams(flashAttention: false)` to reproduce the earlier output
 with the same model and generation settings.
 
@@ -202,14 +203,18 @@ Stable Diffusion native v0.5.0-7 splits unmasked Vulkan flash attention into
 pieces of at most 128 GFLOP and cuts large graphs at 120 GFLOP of accumulated
 work. This limits submissions that could exceed the two-second Windows GPU
 watchdog. Linux has no default two-second watchdog and uses the same split.
-Masked attention, which Chroma uses by default, is unchanged. The native
-owner observed zero driver resets at 1536×1536 with SD 1.5 on an RTX 2080.
-Windows with the published v0.5.0-7 archive, iPhone, and AMD or Intel GPU
-runs are pending for this repin. [Native measurements](https://github.com/leehack/stable-diffusion-native/pull/109)
+Masked attention, which Chroma uses by default, keeps its existing path.
+Validation of the published v0.5.0-7 archive on the original Windows RTX 2080,
+iPhone, and AMD or Intel GPUs is pending. [Native measurements](https://github.com/leehack/stable-diffusion-native/pull/109)
 
 After Vulkan device loss, GPU work throws `LlamaGpuDeviceLostException`.
 Restart the app process to use the GPU again, or load an engine with
 `ComputeDevice.cpu`.
+
+On a Windows Tesla T4 with stable-diffusion-native v0.5.0-7, SD 1.5 at 1024×1024
+took 34 s with flash attention and 109 s without it. At 1536×1536, all six
+runs with it enabled rendered at a 9,936 MiB peak, and all six runs with the
+earlier default reset the driver. [T4 measurements](https://github.com/leehack/llamadart/issues/3457)
 
 On an NVIDIA L4 with Linux x64, driver 580.196.07 and stable-diffusion-native
 v0.5.0-6, enabling flash attention reduced sampling time by 30.8–61.2% across
