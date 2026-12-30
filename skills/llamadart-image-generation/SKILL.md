@@ -16,11 +16,8 @@ description: >-
   stable-diffusion.cpp through the opt-in `stable_diffusion` native runtime.
   Bounded image-to-image and binary-mask editing use `ImageEditingRequest`
   with full-VAE SD 1.x or SD 2.x on macOS CPU or Metal, or Windows and Linux x64 CPU or Vulkan.
-  ControlNet steers `ControlNetImageGenerationRequest` on macOS.
   A bounded two-pass hires fix uses `HiresFixImageGenerationRequest` on
   macOS CPU or Metal with an SD 1.x or SD 2.x full-VAE checkpoint.
-  FLUX.1 Kontext reference editing uses `ReferenceImageEditingRequest`.
-  `LoraImageGenerationRequest` applies SD 1.x LoRAs on macOS arm64 CPU/Metal and Linux or Windows x64 CPU/Vulkan.
 - The app must bundle the runtime (about 40 to 70 MB per target); it is never
   included by default. In the app's `pubspec.yaml`:
 
@@ -102,6 +99,9 @@ description: >-
   Its size sets the output size. Strength is finite in [0, 2], default 0.9.
   At 0 a Union request still needs a type. Ordinary requests leave out control.
   A ControlNet compute failure throws `LlamaInferenceException`.
+- For classic SD 1.5 IP-Adapter, load the full-VAE checkpoint, adapter and CLIP ViT-H/14 encoder on macOS arm64 CPU/Metal with v0.5.0-7+.
+  Check `supportsIpAdapter`, then pass decoded RGB through `ImageIpAdapterPixels.rgb` and `ImageIpAdapterCondition` in `IpAdapterImageGenerationRequest`.
+  Reference sides are 1–4096 pixels. Output sides must be multiples of 64. Strength 0–2 defaults to 1. See the [recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ip_adapter.md).
 - For LoRA adapters (`LoraImageGenerationRequest`), see the llamadart-lora skill.
 - For a hires fix, check `(await engine.capabilities).supportsHiresFix` and
   pass `HiresFixImageGenerationRequest(prompt: ..., width: 512, height: 512,
@@ -178,7 +178,7 @@ description: >-
 - `ImageGenerationModel(mainSource, components: [...])` accepts local paths
   (`ModelSource.path`), HTTP(S) or pinned `hf://owner/repo@sha/file` URLs. Apps supply files and settings.
   `load` reads GGUF and Safetensors headers and exposes `engine.roles` (`checkpoint`,
-  `diffusionModel`, `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm`, `controlNet`).
+  `diffusionModel`, `vae`, `taesd`, `clipL`, `clipG`, `t5xxl`, `llm`, `controlNet`, `ipAdapter`, `clipVision`).
   Pass `ImageModelComponent.auto(source)` in any order. Set `role:` on the model or component
   for unclassified files (e.g. `.ckpt`) or shared layouts (TAESD vs TAESDXL, TAESD3 vs TAEF1).
   `load` refuses LoRA, upscaler, vision-projector and `taesd_decoder.safetensors` files,

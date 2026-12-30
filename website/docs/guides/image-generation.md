@@ -55,6 +55,9 @@ Use `LoraImageGenerationRequest` with the
 [SD 1.x LoRA recipe](./image-generation-advanced#lora-adapters) on macOS arm64
 CPU or Metal, or Linux and Windows x64 CPU or Vulkan.
 
+[IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts)
+steer SD 1.5 on macOS arm64 CPU or Metal using decoded RGB references.
+
 Use `PreviewImageGenerationRequest` to see rough RGB projections while a
 supported model samples. Check `(await engine.capabilities).supportsSamplingPreviews`
 after loading the model. See the
@@ -343,6 +346,8 @@ tensor to verify its width. Each file gets one `ImageModelRole`:
 | `taesd` | A tiny autoencoder that replaces the VAE decoder | Any family with a matching one |
 | `clipL`, `clipG`, `t5xxl` | Text encoders | SDXL-style, SD 3.5, FLUX, Chroma and PixArt-Σ (use `t5xxl`) |
 | `llm` | A language-model text encoder | FLUX.2 klein, Z-Image, Qwen-Image, Nucleus-Image |
+| `ipAdapter` | Classic SD 1.5 IP-Adapter weights | [IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts) |
+| `clipVision` | CLIP ViT-H/14 image encoder paired with `ipAdapter` | [IP-Adapter image prompts](./image-generation-advanced#ip-adapter-image-prompts) |
 | `controlNet` | A ControlNet, loaded with the model | SD 1.x original or six-type SDXL Union in the [ControlNet recipes](./image-generation-advanced#controlnet) |
 
 The set needs exactly one `checkpoint` or `diffusionModel` and at most one

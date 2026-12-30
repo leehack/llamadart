@@ -2356,6 +2356,41 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'image-ip-adapter',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify classic SD 1.5 IP-Adapter on macOS arm64 CPU or Metal. '
+          'Set LLAMADART_SD15_IP_ADAPTER, LLAMADART_SD15_CLIP_VISION, '
+          'and optionally LLAMADART_IP_ADAPTER_NATIVE_RGB for direct C parity.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-t',
+            'local-only',
+            'test/image_ip_adapter_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_SD15_MODEL': context.modelPath!,
+            'LLAMADART_SD15_IP_ADAPTER':
+                context.environment['LLAMADART_SD15_IP_ADAPTER']!,
+            'LLAMADART_SD15_CLIP_VISION':
+                context.environment['LLAMADART_SD15_CLIP_VISION']!,
+            'LLAMADART_IP_ADAPTER_DEVICE': context.backend,
+            'LLAMADART_IP_ADAPTER_NATIVE_RGB':
+                ?context.environment['LLAMADART_IP_ADAPTER_NATIVE_RGB'],
+          },
+          inheritStdio: true,
+          description: 'Bounded SD 1.5 IP-Adapter qualification',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'image-lora',
       group: LocalE2eScenarioGroup.dartLocalOnly,
       description:
@@ -5999,6 +6034,21 @@ Future<LocalE2eResult> runLocalE2e(
             '--model-path <sdxl-base>, LLAMADART_SDXL_CONTROLNET_UNION, '
             'LLAMADART_CONTROLNET_UNION_CLI and --backend auto|cpu|metal are '
             'required for image-controlnet-sdxl-union; see doc/image_controlnet.md.\n',
+      );
+    }
+  }
+  if (scenario.name == 'image-ip-adapter') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        env['LLAMADART_SD15_IP_ADAPTER']?.trim().isNotEmpty != true ||
+        env['LLAMADART_SD15_CLIP_VISION']?.trim().isNotEmpty != true ||
+        !const {'cpu', 'metal'}.contains(parsed.backend)) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <sd15-checkpoint>, LLAMADART_SD15_IP_ADAPTER, '
+            'LLAMADART_SD15_CLIP_VISION and --backend cpu|metal are required '
+            'for image-ip-adapter; see doc/image_ip_adapter.md.\n',
       );
     }
   }

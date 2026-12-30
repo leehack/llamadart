@@ -152,6 +152,272 @@ _llmWidthFamilies = [
 ];
 
 void main() {
+  group('legacy component roles with adapter-like tensor names', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    Uint8List visionTower(int patch, int hidden, int projection, {int? text}) =>
+        safetensorsHeader([
+          (
+            'vision_model.embeddings.patch_embedding.weight',
+            [hidden, 3, patch, patch],
+          ),
+          ('vision_model.encoder.layers.0.layer_norm1.weight', [hidden]),
+          ('visual_projection.weight', [projection, hidden]),
+          if (text != null)
+            ('text_model.embeddings.token_embedding.weight', [49408, text]),
+        ]);
+
+    for (final (name, file, role) in [
+      (
+        'mixed ViT-L CLIP-L',
+        visionTower(14, 1024, 768, text: 768),
+        ImageModelRole.clipL,
+      ),
+      (
+        'mixed ViT-L CLIP-G',
+        visionTower(14, 1024, 768, text: 1280),
+        ImageModelRole.clipG,
+      ),
+      (
+        'mixed ViT-H CLIP-L',
+        visionTower(14, 1280, 1024, text: 768),
+        ImageModelRole.clipL,
+      ),
+      ('SigLIP', visionTower(16, 1152, 1152), ImageModelRole.llm),
+    ]) {
+      test(
+        'keeps explicit and automatic roles from the base for $name',
+        () async {
+          final detected = await _classify(file);
+          expect(detected.kind, ImageModelFileKind.visionEncoder);
+          expect(detected.signals, 'vision encoder tensor names');
+          expect((await _assign([checkpoint, (file, role)])).roles, {
+            ImageModelRole.checkpoint: 0,
+            role: 1,
+          });
+          await expectLater(
+            _assign([checkpoint, file]),
+            _modelError(
+              'Component 1 is a vision encoder or projector, used only for image '
+              'editing, which image generation does not support.',
+            ),
+          );
+        },
+      );
+    }
+
+    test(
+      'keeps the first legacy error during automatic role discovery',
+      () async {
+        await expectLater(
+          _assign([checkpoint, visionTower(14, 1024, 768), Uint8List(0)]),
+          _modelError(
+            startsWith('Component 1 is a vision encoder or projector'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'preserves LoRA, ControlNet, and diffusion classification with adapter-like keys',
+      () async {
+        const shared = [
+          ('image_proj.latents', [1, 1]),
+          ('ip_adapter.1.to_k_ip.weight', [320, 768]),
+        ];
+        final lora = safetensorsHeader([
+          ...shared,
+          ('lora_unet_down.lora_down.weight', [4, 320]),
+        ]);
+        final control = safetensorsHeader([
+          ...shared,
+          ('control_model.input_hint_block.0.weight', [16, 3, 3, 3]),
+        ]);
+        final diffusion = safetensorsHeader([
+          ...shared,
+          ('input_blocks.0.0.weight', [320, 4, 3, 3]),
+          ('out.2.weight', [4, 320, 3, 3]),
+        ]);
+        expect((await _classify(lora)).kind, ImageModelFileKind.lora);
+        expect((await _assign([checkpoint, control])).roles, {
+          ImageModelRole.checkpoint: 0,
+          ImageModelRole.controlNet: 1,
+        });
+        expect((await _assign([diffusion])).roles, {
+          ImageModelRole.diffusionModel: 0,
+        });
+      },
+    );
+  });
+
+  group('classic SD 1.5 IP-Adapter', () {
+    final checkpoint = ImageModelHeaders.sd15Checkpoint();
+    final vision = ImageModelHeaders.clipVision();
+    final adapter = ImageModelHeaders.ipAdapter();
+
+    test('assigns adapter and vision independently of file order', () async {
+      final assignment = await _assign([vision, checkpoint, adapter]);
+      expect(assignment.roles, {
+        ImageModelRole.clipVision: 0,
+        ImageModelRole.checkpoint: 1,
+        ImageModelRole.ipAdapter: 2,
+      });
+      expect(assignment.ipAdapterRecipeVerified, isTrue);
+      expect(
+        (await _classify(ImageModelHeaders.mmproj)).kind,
+        ImageModelFileKind.visionEncoder,
+      );
+    });
+
+    test(
+      'pairs an explicit adapter with an automatic vision encoder',
+      () async {
+        final assignment = await _assign([
+          checkpoint,
+          vision,
+          (adapter, ImageModelRole.ipAdapter),
+        ]);
+        expect(assignment.roles[ImageModelRole.clipVision], 1);
+        expect(assignment.ipAdapterRecipeVerified, isTrue);
+      },
+    );
+
+    test('keeps an explicit older role for adapter-like weights', () async {
+      final assignment = await _assign([
+        checkpoint,
+        (
+          ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.latents'),
+          ImageModelRole.clipL,
+        ),
+      ]);
+      expect(assignment.roles, {
+        ImageModelRole.checkpoint: 0,
+        ImageModelRole.clipL: 1,
+      });
+    });
+
+    test(
+      'reports the automatic pickle adapter error in either order',
+      () async {
+        final pickle = Uint8List.fromList([
+          ...ImageModelHeaders.pickle,
+          ...'X\x0a\x00\x00\x00image_projX\x0a\x00\x00\x00ip_adapter'.codeUnits,
+        ]);
+        final zip = Uint8List.fromList([
+          ...'PK\x03\x04some-archive/data.pkl'.codeUnits,
+          ...pickle,
+        ]);
+        for (final bytes in [pickle, zip]) {
+          for (final (components, unreadable) in [
+            ([vision, bytes], 2),
+            ([bytes, vision], 1),
+          ]) {
+            await expectLater(
+              _assign([checkpoint, ...components]),
+              _modelError(
+                startsWith(
+                  'Cannot detect the role of component $unreadable: '
+                  'it is not a GGUF or safetensors file.',
+                ),
+              ),
+            );
+          }
+        }
+        await expectLater(
+          _assign([checkpoint, vision, ImageModelHeaders.pickle]),
+          _modelError(
+            startsWith('Component 1 is a vision encoder or projector'),
+          ),
+        );
+      },
+    );
+
+    test('requires a checkpoint and both components', () async {
+      await expectLater(
+        _assign([adapter, vision]),
+        _modelError(contains('diffusion weights')),
+      );
+      await expectLater(
+        _assign([checkpoint, adapter]),
+        _modelError(contains('clipVision')),
+      );
+      await expectLater(
+        _assign([checkpoint, vision]),
+        _modelError(contains('vision encoder or projector')),
+      );
+      await expectLater(
+        _assign([checkpoint, (vision, ImageModelRole.clipVision)]),
+        _modelError(contains('ipAdapter')),
+      );
+      await expectLater(
+        _assign([checkpoint, (vision, ImageModelRole.ipAdapter), vision]),
+        _modelError(contains('ipAdapter')),
+      );
+    });
+
+    test('requires the full embedded VAE and refuses a tiny override', () async {
+      for (final decoder in [
+        <FixtureTensor>[],
+        [
+          ('first_stage_model.decoder.conv_in.weight', [512, 4, 3, 3]),
+          ('first_stage_model.decoder.layers.0.weight', [64, 4, 3, 3]),
+        ],
+      ]) {
+        final base = safetensorsHeader([
+          ('model.diffusion_model.input_blocks.0.0.weight', [320, 4, 3, 3]),
+          ('model.diffusion_model.out.2.weight', [4, 320, 3, 3]),
+          (
+            'model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight',
+            [320, 768],
+          ),
+          ...decoder,
+        ]);
+        final assignment = await _assign([base, adapter, vision]);
+        expect(assignment.ipAdapterRecipeVerified, isFalse);
+      }
+    });
+
+    test('rejects unsupported headers and extra components', () async {
+      for (final file in [
+        ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.latents'),
+        ImageModelHeaders.ipAdapter(variantTensor: 'image_proj.proj.0.weight'),
+        ImageModelHeaders.ipAdapter(width: 2048),
+        ImageModelHeaders.ipAdapter(projection: 1280),
+        ImageModelHeaders.ipAdapter(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, file, vision]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      for (final file in [
+        ImageModelHeaders.clipVision(projection: 768, hidden: 1024),
+        ImageModelHeaders.clipVision(dtype: 'I32'),
+      ]) {
+        await expectLater(
+          _assign([checkpoint, adapter, file]),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      }
+      expect(
+        (await _assign([
+          ImageModelHeaders.sdTurboCheckpoint,
+          adapter,
+          vision,
+        ])).ipAdapterRecipeVerified,
+        isFalse,
+      );
+      expect(
+        (await _assign([
+          checkpoint,
+          adapter,
+          vision,
+          ImageModelHeaders.sd15ControlNet(),
+        ])).ipAdapterRecipeVerified,
+        isFalse,
+      );
+    });
+  });
+
   group('Chroma component compatibility', () {
     final chroma = ImageModelHeaders.chromaDiffusion();
     final vae = ImageModelHeaders.fluxVae;

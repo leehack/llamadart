@@ -820,6 +820,142 @@ int? _vaeLatentChannels(Map<String, ImageModelTensor> byName, bool isGguf) {
   return last % out == 0 ? last ~/ out : null;
 }
 
+int? _imageVectorSize(ImageModelTensor? tensor) => switch (tensor?.shape) {
+  [final size] => size,
+  _ => null,
+};
+
+bool _isIpAttentionTensor(String name) =>
+    name.contains('.to_k_ip.') || name.contains('.to_v_ip.');
+
+bool _isImageFloat(ImageModelTensor tensor) =>
+    const {'F32', 'F16', 'BF16', 'F8_E4M3', 'F8_E5M2'}.contains(tensor.dtype) ||
+    const {0, 1, 30, 43, 44}.contains(tensor.ggufType);
+
+bool _isQuantizedImageTensor(ImageModelTensor tensor) =>
+    tensor.shape.length >= 2 &&
+    switch (tensor.ggufType ?? -1) {
+      2 || 3 || (>= 6 && <= 23) || 29 || 34 || 35 || (>= 39 && <= 42) => true,
+      _ => false,
+    };
+
+String? _imageAdapterProjection(
+  ImageModelFileHeader header,
+  ImageModelFileClassification classification,
+) {
+  if (classification.kind != ImageModelFileKind.unknown) return null;
+  final names = header.tensors.map((tensor) => tensor.name);
+  if (!names.any(_isIpAttentionTensor)) return null;
+  for (final prefix in ['ip_adapter.image_proj.', 'image_proj.']) {
+    if (names.any((name) => name.startsWith(prefix))) return prefix;
+  }
+  return null;
+}
+
+Future<bool> _hasPickledImageAdapterKeys(ImageModelFileReader read) async {
+  try {
+    // PyTorch stores the adapter keys in its leading pickle metadata.
+    final prefix = latin1.decode(await read(0, 64 << 10));
+    if (!prefix.startsWith('\x80') &&
+        !(prefix.startsWith('PK\x03\x04') && prefix.contains('/data.pkl'))) {
+      return false;
+    }
+    bool hasKey(String key) =>
+        prefix.contains('X\x0a\x00\x00\x00$key') ||
+        prefix.contains('\x8c\x0a$key');
+    return hasKey('image_proj') && hasKey('ip_adapter');
+  } catch (_) {
+    return false;
+  }
+}
+
+void _checkClassicIpAdapter(
+  Map<String, ImageModelTensor> tensors,
+  bool gguf,
+  String prefix,
+) {
+  if (tensors.containsKey('${prefix}latents') ||
+      tensors.containsKey('${prefix}proj.0.weight')) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter Plus and FaceID projections are unsupported. '
+      'Use a classic SD 1.5 IP-Adapter.',
+    );
+  }
+  final width = _imageVectorSize(tensors['${prefix}norm.weight']) ?? 0;
+  final projection = _linearShape(tensors['${prefix}proj.weight'], gguf);
+  if (width != 768 ||
+      projection == null ||
+      projection.$1 < width ||
+      projection.$1 % width != 0 ||
+      projection.$2 != 1024 ||
+      _imageVectorSize(tensors['${prefix}proj.bias']) != projection.$1 ||
+      _imageVectorSize(tensors['${prefix}norm.bias']) != width) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter needs a classic SD 1.5 projection with text width 768 '
+      'and CLIP ViT-H/14 input width 1024.',
+    );
+  }
+  const keySuffix = '.to_k_ip.weight';
+  const valueSuffix = '.to_v_ip.weight';
+  var hasPair = false;
+  for (final MapEntry(key: name, value: tensor) in tensors.entries) {
+    if (!name.startsWith(prefix) && !_isIpAttentionTensor(name)) continue;
+    if (!_isImageFloat(tensor)) {
+      throw LlamaUnsupportedException(
+        'IP-Adapter projection and attention weights must be floating-point.',
+      );
+    }
+    if (name.endsWith(keySuffix)) {
+      final layer = name.substring(0, name.length - keySuffix.length);
+      final key = _linearShape(tensor, gguf);
+      if (key == null ||
+          key.$1 < 1 ||
+          key.$2 != width ||
+          _linearShape(tensors['$layer$valueSuffix'], gguf) != key) {
+        throw LlamaUnsupportedException(
+          'IP-Adapter needs paired SD 1.5 attention weights with input width 768.',
+        );
+      }
+      hasPair = true;
+    }
+  }
+  if (!hasPair) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter needs paired SD 1.5 attention weights.',
+    );
+  }
+}
+
+void _checkIpAdapterVisionEncoder(
+  Map<String, ImageModelTensor> tensors,
+  bool gguf,
+) {
+  final patch =
+      tensors['vision_model.embeddings.patch_embedding.weight']!.shape;
+  final channels = gguf ? patch.reversed.toList() : patch;
+  final matchesPatch = switch (channels) {
+    [1280, 3, 14, 14] => true,
+    _ => false,
+  };
+  if (_linearShape(tensors['visual_projection.weight'], gguf) != (1024, 1280) ||
+      !matchesPatch) {
+    throw LlamaUnsupportedException(
+      'IP-Adapter needs a CLIP ViT-H/14 vision encoder with projection width 1024.',
+    );
+  }
+  for (final MapEntry(key: name, value: tensor) in tensors.entries) {
+    if ((name.startsWith('vision_model.') ||
+            name.startsWith('visual_projection.')) &&
+        !name.endsWith('.position_ids') &&
+        !_isImageFloat(tensor) &&
+        !_isQuantizedImageTensor(tensor)) {
+      throw LlamaUnsupportedException(
+        'The IP-Adapter vision encoder needs floating-point or quantized weights.',
+      );
+    }
+  }
+}
+
 /// Input width of the cross-attention key in the first attention block of a
 /// UNet whose names start with [prefix]: torch stores `[out, in]`, GGUF the
 /// reverse.
@@ -1240,6 +1376,9 @@ class ImageModelAssignment {
   /// and an original-layout SD 1.x ControlNet with a three-channel hint.
   final bool controlNetRecipeVerified;
 
+  /// Header proof of the classic checkpoint, adapter and vision encoder.
+  final bool ipAdapterRecipeVerified;
+
   /// Type count when the files are exactly an SDXL Base checkpoint and
   /// SDXL ControlNet Union.
   final int? sdxlUnionControlNetTypeCount;
@@ -1255,6 +1394,7 @@ class ImageModelAssignment {
     required this.decodesWithTinyAutoencoder,
     this.vaeTilingDecoderVerified = false,
     this.controlNetRecipeVerified = false,
+    this.ipAdapterRecipeVerified = false,
     this.sdxlUnionControlNetTypeCount,
     this.fluxKontextRecipeVerified = false,
   });
@@ -1286,14 +1426,84 @@ Future<ImageModelAssignment> assignImageModelRoles(
   var fluxGuidanceTransformer = false;
   var embeddedTinyAutoencoder = false;
   var embeddedFullVae = false;
+  final inspections =
+      <int, Future<(ImageModelFileHeader, ImageModelFileClassification)>>{};
+  Future<(ImageModelFileHeader, ImageModelFileClassification)> inspect(
+    int index,
+  ) => inspections.putIfAbsent(index, () async {
+    final header = await readImageModelFileHeader(files[index].read);
+    return (header, classifyImageModelFile(header));
+  });
+
+  LlamaModelException undetectedRole(int index) => LlamaModelException(
+    'Cannot detect the role of ${describeImageModelFile(index)}: it is not '
+    'a GGUF or safetensors file. Pass it as ImageModelComponent(source, role: ...).',
+  );
+
+  Future<bool> hasAdapterComponent() async {
+    for (final (index, file) in files.indexed) {
+      if (file.role == ImageModelRole.ipAdapter) return true;
+      if (file.role != null) continue;
+      try {
+        final (header, classification) = await inspect(index);
+        if (_imageAdapterProjection(header, classification) != null) {
+          return true;
+        }
+      } on FormatException {
+        if (await _hasPickledImageAdapterKeys(file.read)) {
+          throw undetectedRole(index);
+        }
+      } catch (_) {
+        // Assignment reports file errors in the caller's order.
+      }
+    }
+    return false;
+  }
+
+  Future<bool>? adapterSelected;
   for (final (index, file) in files.indexed) {
     final name = describeImageModelFile(index);
     final explicit = file.role;
     ImageModelFileHeader? header;
     ImageModelFileClassification? classification;
     try {
-      header = await readImageModelFileHeader(file.read);
-      classification = classifyImageModelFile(header);
+      (header, classification) = await inspect(index);
+      final projection =
+          explicit == null || explicit == ImageModelRole.ipAdapter
+          ? _imageAdapterProjection(header, classification)
+          : null;
+      if (projection != null) {
+        _checkClassicIpAdapter(
+          {for (final tensor in header.tensors) tensor.name: tensor},
+          header.isGguf,
+          projection,
+        );
+        classification = const ImageModelFileClassification._role(
+          ImageModelRole.ipAdapter,
+          'classic SD 1.5 IP-Adapter tensor names and shapes',
+        );
+      }
+      if (explicit == ImageModelRole.clipVision ||
+          (explicit == null &&
+              classification.kind == ImageModelFileKind.visionEncoder)) {
+        final tensors = {
+          for (final tensor in header.tensors) tensor.name: tensor,
+        };
+        if (tensors.containsKey(
+              'vision_model.embeddings.patch_embedding.weight',
+            ) &&
+            tensors.keys.any(
+              (name) => name.startsWith('vision_model.encoder.layers.'),
+            ) &&
+            (explicit != null ||
+                await (adapterSelected ??= hasAdapterComponent()))) {
+          _checkIpAdapterVisionEncoder(tensors, header.isGguf);
+          classification = const ImageModelFileClassification._role(
+            ImageModelRole.clipVision,
+            'CLIP ViT-H/14 vision encoder tensor names and shapes',
+          );
+        }
+      }
       if (classification.role == ImageModelRole.checkpoint &&
           (explicit == null || explicit == ImageModelRole.checkpoint)) {
         embeddedFullVae = header.tensors.any(
@@ -1302,10 +1512,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
       }
     } on FormatException {
       if (explicit == null) {
-        throw LlamaModelException(
-          'Cannot detect the role of $name: it is not a GGUF or safetensors '
-          'file. Pass it as ImageModelComponent(source, role: ...).',
-        );
+        throw undetectedRole(index);
       }
     } on LlamaException {
       rethrow;
@@ -1320,6 +1527,18 @@ Future<ImageModelAssignment> assignImageModelRoles(
       );
     }
     final role = explicit ?? _detectedRole(classification!, name);
+    if (classification?.role != role &&
+        (role == ImageModelRole.ipAdapter ||
+            role == ImageModelRole.clipVision)) {
+      if (classification == null) {
+        throw LlamaUnsupportedException(
+          'IP-Adapter requires a readable GGUF or Safetensors header for ${role.name}.',
+        );
+      }
+      throw LlamaModelException(
+        'The $name header does not identify ${role.name}.',
+      );
+    }
     final previous = roles[role];
     if (previous != null) {
       throw LlamaModelException(
@@ -1370,6 +1589,16 @@ Future<ImageModelAssignment> assignImageModelRoles(
     throw LlamaModelException(
       'None of the image model files holds diffusion weights: pass a '
       'checkpoint or diffusion model.',
+    );
+  }
+  final hasAdapter = roles.containsKey(ImageModelRole.ipAdapter);
+  final hasVision = roles.containsKey(ImageModelRole.clipVision);
+  if (hasAdapter != hasVision) {
+    final missing = hasAdapter
+        ? ImageModelRole.clipVision
+        : ImageModelRole.ipAdapter;
+    throw LlamaModelException(
+      'IP-Adapter requires its paired ${missing.name} component.',
     );
   }
   if (_llmTextProjection(headers[diffusion]) case final llm?) {
@@ -1469,6 +1698,13 @@ Future<ImageModelAssignment> assignImageModelRoles(
         contextWidths[ImageModelRole.checkpoint] == 768 &&
         contextWidths[ImageModelRole.controlNet] == 768 &&
         controlHintChannels == 3,
+    ipAdapterRecipeVerified:
+        hasAdapter &&
+        roles.length == 3 &&
+        latents[ImageModelRole.checkpoint] == 4 &&
+        embeddedFullVae &&
+        !embeddedTinyAutoencoder &&
+        contextWidths[ImageModelRole.checkpoint] == 768,
     sdxlUnionControlNetTypeCount: roles.length == 2 && sdxlBase
         ? unionTypes
         : null,

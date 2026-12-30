@@ -17,6 +17,13 @@ the app process for GPU work, or load an engine with `ComputeDevice.cpu`.
 Handlers that catch only `LlamaInferenceException` or `LlamaModelException`
 need a separate `LlamaGpuDeviceLostException` handler.
 
+## IP-Adapter image prompts
+
+Custom implementations of `ImageGenerationCapabilities` must add
+`supportsIpAdapter`. Use `false` for sessions without the loaded SD 1.5
+IP-Adapter recipe. Exhaustive switches over `ImageModelRole` also need
+`ipAdapter` and `clipVision` cases.
+
 ## `0.37.x` -> `0.38.0`: Apple companions and image APIs
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

@@ -131,6 +131,31 @@ Uint8List _uint64Bytes(int value) =>
 /// Header-only fixtures named after the files their tensor names and shapes
 /// come from.
 abstract final class ImageModelHeaders {
+  static Uint8List ipAdapter({
+    int width = 768,
+    int projection = 1024,
+    String dtype = 'F16',
+    String? variantTensor,
+  }) => safetensorsHeader([
+    ('image_proj.proj.weight', [4 * width, projection]),
+    ('image_proj.proj.bias', [4 * width]),
+    ('image_proj.norm.weight', [width]),
+    ('image_proj.norm.bias', [width]),
+    ('ip_adapter.1.to_k_ip.weight', [320, width]),
+    ('ip_adapter.1.to_v_ip.weight', [320, width]),
+    if (variantTensor != null) (variantTensor, [1, 1]),
+  ], dtype: dtype);
+
+  static Uint8List clipVision({
+    int projection = 1024,
+    int hidden = 1280,
+    String dtype = 'F16',
+  }) => safetensorsHeader([
+    ('visual_projection.weight', [projection, hidden]),
+    ('vision_model.embeddings.patch_embedding.weight', [hidden, 3, 14, 14]),
+    ('vision_model.encoder.layers.0.layer_norm1.weight', [hidden]),
+  ], dtype: dtype);
+
   /// SDXS-512 GGUF: a checkpoint whose embedded decoder is a tiny
   /// autoencoder.
   static final Uint8List sdxsCheckpoint = ggufHeader(

@@ -42,6 +42,16 @@ void main() {
     expect(api.gpuDeviceLost(), isFalse);
   });
 
+  test('forwards the compiled IP-Adapter program capability', () {
+    for (final available in [false, true]) {
+      final status = probeStableDiffusionRuntime(
+        abi: Abi.macosArm64,
+        api: _FakeApi(ipAdapterProgram: available),
+      );
+      expect(status.supportsIpAdapterProgramV1, available);
+    }
+  });
+
   test('forwards Diffusers admission from the native API', () {
     for (final admitted in [false, true]) {
       final runtime = probeStableDiffusionRuntime(
@@ -962,6 +972,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
     this.intrinsicTinyV1 = false,
     this.graphSplit = false,
     this.requiredLorasV1 = false,
+    this.ipAdapterProgram = false,
     this.supportsPreviews = false,
     this.sdxlDiffusers = false,
     this.fp16Diffusers = false,
@@ -975,6 +986,7 @@ final class _FakeApi implements StableDiffusionNativeApi {
   final bool intrinsicTinyV1;
   final bool graphSplit;
   final bool requiredLorasV1;
+  final bool ipAdapterProgram;
   final bool supportsPreviews;
   final bool sdxlDiffusers;
   final bool fp16Diffusers;
@@ -1027,6 +1039,9 @@ final class _FakeApi implements StableDiffusionNativeApi {
 
   @override
   bool supportsRequiredLorasV1() => _call(requiredLorasV1);
+
+  @override
+  bool supportsIpAdapterProgramV1() => _call(ipAdapterProgram);
 
   @override
   bool supportsSamplingPreviewsV1() => _call(supportsPreviews);

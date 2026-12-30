@@ -450,6 +450,62 @@ When the runtime reports that the ControlNet pass failed, the task fails with
 control. Run `example/basic_app/bin/image_controlnet.dart` with local files and append
 `canny` for the six-type SDXL Union recipe.
 
+## IP-Adapter image prompts
+
+Use a full-VAE SD 1.5 checkpoint, a classic SD 1.5 IP-Adapter, and a CLIP
+ViT-H/14 vision encoder on macOS arm64 CPU or Metal. The engine checks the
+three headers and the guarded program in stable-diffusion-native v0.5.0-7
+or later. Check `supportsIpAdapter` on the loaded engine.
+
+```dart
+final engine = await ImageGenerationEngine.load(
+  ImageGenerationModel(
+    ModelSource.path(checkpointPath),
+    components: [
+      ImageModelComponent.auto(ModelSource.path(adapterPath)),
+      ImageModelComponent.auto(ModelSource.path(visionEncoderPath)),
+    ],
+  ),
+);
+try {
+  if ((await engine.capabilities).supportsIpAdapter) {
+    final result = await engine.generateImage(
+      IpAdapterImageGenerationRequest(
+        prompt: 'a lighthouse',
+        ipAdapter: ImageIpAdapterCondition(
+          image: ImageIpAdapterPixels.rgb(
+            width: referenceWidth,
+            height: referenceHeight,
+            pixels: referenceRgb,
+          ),
+          strength: 0.8,
+        ),
+        seed: 42,
+      ),
+    );
+    await savePng(result.images.single.toPng());
+  }
+} finally {
+  await engine.dispose();
+}
+```
+
+Supply decoded, alpha-composited RGB. Each reference side can be 1–4096
+pixels. Native preprocessing center-crops aspect ratios beyond 4:1. Output
+sides must be multiples of 64 from 64 to 2048. Strength ranges from 0 to 2.
+Zero still validates the adapter and encoder and produces the same bytes as
+the equivalent plain request. The runtime reads the two weights on first
+conditioned generation and may keep them until disposal.
+
+Plus, FaceID, other model families or vision encoders, extra weight
+components, and nonqualified hosts throw `LlamaUnsupportedException`.
+Editing, ControlNet, LoRA, hires fix, VAE tiling, circular axes, custom
+sigmas, previews and flow shift cannot be combined with a conditioned
+request.
+
+See the [runnable example](https://github.com/leehack/llamadart/blob/main/example/basic_app/bin/image_ip_adapter.dart)
+and [qualification recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ip_adapter.md).
+
 ## LoRA adapters
 
 A LoRA adapter changes the model's weights for the requests that apply it,

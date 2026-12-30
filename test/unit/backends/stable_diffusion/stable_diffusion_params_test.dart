@@ -15,6 +15,38 @@ import 'package:test/test.dart';
 import '../../../support/fake_stable_diffusion_runtime.dart';
 
 void main() {
+  test('IP-Adapter selectors mirror plain SD 1.x defaults', () {
+    const defaults = {
+      null: ('euler_a', 'discrete', 1.0),
+      ImageGenerationSampler.euler: ('euler', 'discrete', 0.0),
+      ImageGenerationSampler.eulerAncestral: ('euler_a', 'discrete', 1.0),
+      ImageGenerationSampler.dpmpp2m: ('dpm++2m', 'discrete', 0.0),
+      ImageGenerationSampler.lcm: ('lcm', 'lcm', 0.0),
+      ImageGenerationSampler.dpmpp2mSde: ('dpm++2m_sde', 'discrete', 1.0),
+      ImageGenerationSampler.heun: ('heun', 'discrete', 0.0),
+      ImageGenerationSampler.resMultistep: ('res_multistep', 'discrete', 0.0),
+    };
+    expect(
+      defaults.keys,
+      unorderedEquals([null, ...ImageGenerationSampler.values]),
+    );
+    for (final MapEntry(key: sampler, value: (method, scheduler, eta))
+        in defaults.entries) {
+      expect(stableDiffusionIpAdapterSampling(sampler, null), (
+        method,
+        scheduler,
+        eta,
+      ));
+      expect(
+        stableDiffusionIpAdapterSampling(
+          sampler,
+          ImageGenerationScheduler.karras,
+        ),
+        (method, 'karras', eta),
+      );
+    }
+  });
+
   test('writes context paths, explicit kernel modes, and placement', () {
     final options = RecordingStableDiffusionOptions();
     applyStableDiffusionContextParams(

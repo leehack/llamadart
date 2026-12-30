@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -128,10 +129,13 @@ void applyStableDiffusionGenerationParams(
   ImageGenerationSessionRequest request,
 ) {
   options
-    ..setString('prompt', _escapePromptImageMarkers(request.prompt))
+    ..setString(
+      'prompt',
+      escapeStableDiffusionPromptImageMarkers(request.prompt),
+    )
     ..setString(
       'negative_prompt',
-      _escapePromptImageMarkers(request.negativePrompt),
+      escapeStableDiffusionPromptImageMarkers(request.negativePrompt),
     )
     ..setInt('width', request.width)
     ..setInt('height', request.height)
@@ -201,10 +205,10 @@ void applyStableDiffusionGenerationParams(
   }
 }
 
-// The runtime treats every <image: prefix as special syntax, even an empty
-// or unclosed marker. An odd number of backslashes keeps it as text and the
-// runtime removes one backslash. Leave existing escapes intact.
-String _escapePromptImageMarkers(String prompt) {
+/// Keeps every `<image:` prefix literal in the native prompt parser.
+/// An odd number of backslashes keeps it as text, and the runtime removes
+/// one backslash. Preserve existing escapes.
+String escapeStableDiffusionPromptImageMarkers(String prompt) {
   const backslash = 0x5c;
   return prompt.replaceAllMapped('<image:', (match) {
     var start = match.start;
@@ -239,6 +243,25 @@ String? stableDiffusionScheduler(ImageGenerationScheduler? scheduler) =>
       ImageGenerationScheduler.ays => 'ays',
       ImageGenerationScheduler.beta => 'beta',
     };
+
+/// Sampling inputs the program needs explicitly for plain SD 1.x parity.
+(String, String, double) stableDiffusionIpAdapterSampling(
+  ImageGenerationSampler? sampler,
+  ImageGenerationScheduler? scheduler,
+) {
+  // Mirrors the native SD 1.x generation defaults. Recheck on runtime repins.
+  final method = stableDiffusionSampleMethod(sampler) ?? 'euler_a';
+  final schedule =
+      stableDiffusionScheduler(scheduler) ??
+      (sampler == ImageGenerationSampler.lcm ? 'lcm' : 'discrete');
+  final eta = switch (sampler) {
+    null ||
+    ImageGenerationSampler.eulerAncestral ||
+    ImageGenerationSampler.dpmpp2mSde => 1.0,
+    _ => 0.0,
+  };
+  return (method, schedule, eta);
+}
 
 /// Writes opaque native options that retain their inputs independently.
 final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
@@ -347,24 +370,43 @@ final class StableDiffusionNativeOptions implements StableDiffusionOptionSink {
     _check(key, _calls.setLoras(_options, _text(key), values, loras.length));
   }
 
-  Pointer<sd.sd_tensor_t> _tensor(String key, ImageEditingPixels image) {
-    final shape = _arena<Int64>(3)
-      ..[0] = image.channels
-      ..[1] = image.width
-      ..[2] = image.height;
-    final pixels = image.pixels;
-    final data = _arena<Uint8>(pixels.length);
-    data.asTypedList(pixels.length).setAll(0, pixels);
-    final tensor = _calls.tensorCreate(
-      sd.SD_TENSOR_U8,
-      3,
-      shape,
-      data.cast(),
-      pixels.length,
-    );
-    if (tensor == nullptr) {
-      throw LlamaInferenceException('stable_diffusion could not create $key.');
-    }
-    return tensor;
+  Pointer<sd.sd_tensor_t> _tensor(String key, ImageEditingPixels image) =>
+      createStableDiffusionImageTensor(
+        _calls,
+        _arena,
+        key,
+        width: image.width,
+        height: image.height,
+        channels: image.channels,
+        pixels: image.pixels,
+      );
+}
+
+/// Copies interleaved image bytes to a native tensor owned by the caller.
+Pointer<sd.sd_tensor_t> createStableDiffusionImageTensor(
+  StableDiffusionCalls calls,
+  Allocator arena,
+  String key, {
+  required int width,
+  required int height,
+  required int channels,
+  required Uint8List pixels,
+}) {
+  final shape = arena<Int64>(3)
+    ..[0] = channels
+    ..[1] = width
+    ..[2] = height;
+  final data = arena<Uint8>(pixels.length);
+  data.asTypedList(pixels.length).setAll(0, pixels);
+  final tensor = calls.tensorCreate(
+    sd.SD_TENSOR_U8,
+    3,
+    shape,
+    data.cast(),
+    pixels.length,
+  );
+  if (tensor == nullptr) {
+    throw LlamaInferenceException('stable_diffusion could not create $key.');
   }
+  return tensor;
 }

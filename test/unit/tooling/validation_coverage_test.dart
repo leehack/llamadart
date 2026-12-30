@@ -1094,6 +1094,17 @@ void main() {
     expect(testMatrixRows.map((row) => row.id), contains(exemption['id']));
   });
 
+  test('IP-Adapter capability cites its bounded local qualification', () {
+    final exemption = exemptionFor(
+      'capability:ImageGenerationCapabilities.supportsIpAdapter',
+    );
+    expect(
+      exemption['issue'],
+      'https://github.com/leehack/llamadart/issues/1225',
+    );
+    expect(exemption['reason'], contains('image-ip-adapter'));
+  });
+
   test('tracks image memory estimator and typed refusal', () {
     final exemption = exemptionFor('api:estimateImageGenerationMemoryBytes');
     expect(exemption['id'], 'image-memory-estimation');

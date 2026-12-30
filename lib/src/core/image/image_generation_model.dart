@@ -41,6 +41,12 @@ enum ImageModelRole {
   /// loaded until disposal; requests cannot swap it. Only the bounded recipe
   /// that `ControlNetImageGenerationRequest` describes loads one.
   controlNet,
+
+  /// A CLIP ViT-H/14 vision encoder paired with [ipAdapter].
+  clipVision,
+
+  /// Classic SD 1.5 IP-Adapter weights paired with [clipVision].
+  ipAdapter,
 }
 
 /// A file of an image model besides its main file.

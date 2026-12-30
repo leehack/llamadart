@@ -107,6 +107,34 @@ external int _upscale(
   Pointer<Pointer<sd.sd_result_t>> out,
 );
 
+typedef _ProgramStatusNative = UnsignedInt Function(Int32);
+typedef _RunImageProgramNative =
+    UnsignedInt Function(
+      Pointer<sd.sd_ctx_t>,
+      Int32,
+      Pointer<sd.sd_dart_program_input_t>,
+      Size,
+      Pointer<Pointer<sd.sd_result_t>>,
+    );
+
+@Native<_ProgramStatusNative>(
+  symbol: 'sd_dart_program_status_v1',
+  assetId: _stableDiffusionAsset,
+)
+external int _programStatus(int program);
+
+@Native<_RunImageProgramNative>(
+  symbol: 'sd_dart_run_image_program_v1',
+  assetId: _stableDiffusionAsset,
+)
+external int _runImageProgram(
+  Pointer<sd.sd_ctx_t> context,
+  int program,
+  Pointer<sd.sd_dart_program_input_t> inputs,
+  int inputCount,
+  Pointer<Pointer<sd.sd_result_t>> out,
+);
+
 typedef _ExitFreeNative = Void Function(Pointer<Void>);
 typedef _GpuDeviceCountNative = Int32 Function();
 typedef _GpuDeviceLostNative = Bool Function();
@@ -130,12 +158,11 @@ typedef _LastErrorNative = Size Function(Pointer<Char>, Size);
 ///   into the VM from the generating thread aborts the process when the VM
 ///   is already shutting down.
 /// - [newContext] tracks the context in a registry inside the creating call,
-///   [generateImage] is a call that registry waits for, and on Apple
-///   platforms the library frees what is still tracked during C `exit`,
-///   before ggml-metal's static destructor, which aborts while a Metal buffer
-///   is allocated. The registry waits only for those two calls and
-///   [exitFree]: any other native call on a context that is in flight when
-///   the process exits is freed under (`doc/llama_cpp_exit_teardown.md`).
+///   [generateImage] and [imageProgram] run under the exit teardown guard.
+///   On Apple platforms the library frees what is still tracked during C
+///   `exit`, before ggml-metal's static destructor, which aborts while a
+///   Metal buffer is allocated. See `doc/llama_cpp_exit_teardown.md` for the
+///   guarded calls and wait bounds.
 ///
 /// [tryResolve] checks the runtime's source identity before binding the
 /// v2 wrapper functions from the same lookup.
@@ -198,6 +225,7 @@ final class StableDiffusionCalls {
     this.guardsAysModelFamily = false,
     this.newContextIntrinsicTinyV1,
     this.generateImageRequiredLorasV1,
+    this.imageProgram,
   });
 
   /// The owner release that introduced the opaque v2 image API.
@@ -327,6 +355,12 @@ final class StableDiffusionCalls {
     'sd_dart_generate_image_required_loras_v2' =>
       Native.addressOf<NativeFunction<_GenerateImageNative>>(
         _generateImageRequiredLorasV1,
+      ),
+    'sd_dart_program_status_v1' =>
+      Native.addressOf<NativeFunction<_ProgramStatusNative>>(_programStatus),
+    'sd_dart_run_image_program_v1' =>
+      Native.addressOf<NativeFunction<_RunImageProgramNative>>(
+        _runImageProgram,
       ),
     'sd_dart_preview_next_id' =>
       Native.addressOf<NativeFunction<_PreviewIdNative>>(
@@ -505,6 +539,22 @@ final class StableDiffusionCalls {
           'sd_dart_generate_image_required_loras_v2',
         ).asFunction(),
       ),
+      imageProgram:
+          stableDiffusionReleaseAtLeast(
+            releaseTag,
+            stableDiffusionIpAdapterProgramRelease,
+          )
+          ? optional(
+              () => StableDiffusionImageProgramCalls(
+                programStatus: function<_ProgramStatusNative>(
+                  'sd_dart_program_status_v1',
+                ).asFunction(),
+                runImageProgram: function<_RunImageProgramNative>(
+                  'sd_dart_run_image_program_v1',
+                ).asFunction(),
+              ),
+            )
+          : null,
       cancelGeneration: (context) =>
           cancelGeneration(context, sd.sd_cancel_mode_t.SD_CANCEL_ALL.value),
       exitFree: exitFree.asFunction(),
@@ -618,6 +668,15 @@ final class StableDiffusionCalls {
 
   /// Fails the generation if any requested adapter applies no tensor.
   final StableDiffusionGenerateCall? generateImageRequiredLorasV1;
+
+  /// Guarded owner-program calls, available as a pair.
+  final StableDiffusionImageProgramCalls? imageProgram;
+
+  /// Whether this runtime can compile the IP-Adapter program and report errors.
+  bool get supportsIpAdapterProgramV1 =>
+      log != null &&
+      imageProgram?.programStatus(StableDiffusionImageProgramCalls.ipAdapter) ==
+          sd.sd_status_t.SD_STATUS_OK.value;
 
   /// `sd_dart_cancel_generation` with `SD_CANCEL_ALL`: callable from any
   /// thread while another generates, and does nothing for a context that was
@@ -779,7 +838,33 @@ final class StableDiffusionCalls {
   final bool guardsAysModelFamily;
 }
 
-/// The optional native sampling preview API.
+/// The optional guarded native image-program API.
+final class StableDiffusionImageProgramCalls {
+  /// The bounded SD 1.x IP-Adapter owner program.
+  static final int ipAdapter =
+      sd.sd_dart_program_t.SD_DART_PROGRAM_IP_ADAPTER_SD1_TXT2IMG.value;
+
+  /// Binds the two program exports.
+  const StableDiffusionImageProgramCalls({
+    required this.programStatus,
+    required this.runImageProgram,
+  });
+
+  /// Compiles the named program without loading weights.
+  final int Function(int program) programStatus;
+
+  /// Runs the named program under the native exit teardown guard.
+  final int Function(
+    Pointer<sd.sd_ctx_t> context,
+    int program,
+    Pointer<sd.sd_dart_program_input_t> inputs,
+    int inputCount,
+    Pointer<Pointer<sd.sd_result_t>> out,
+  )
+  runImageProgram;
+}
+
+/// Sampling preview functions, bound together.
 final class StableDiffusionPreviewCalls {
   /// Creates the preview API from native functions.
   const StableDiffusionPreviewCalls({

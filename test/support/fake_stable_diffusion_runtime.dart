@@ -176,7 +176,10 @@ const _loadStatus = _requestStatus + 1;
 const _deviceLost = _loadStatus + 1;
 const _hideDeviceLost = _deviceLost + 1;
 const _loseDeviceOnRequest = _hideDeviceLost + 1;
-const _stateBytes = _loseDeviceOnRequest + 1;
+const _ipProgram = _loseDeviceOnRequest + 1;
+const _ipAdapterWrongWidth = _ipProgram + 1;
+const _ipAdapterWrongHeight = _ipAdapterWrongWidth + 1;
+const _stateBytes = _ipAdapterWrongHeight + 1;
 
 // sd_log_level_t.
 const _sdLogDebug = 0;
@@ -219,6 +222,16 @@ final class FakeStableDiffusionRuntime {
     }
     _port = RawReceivePort(_received, 'fake-stable-diffusion-calls');
   }
+
+  /// Publishes a program whose compile probe returns [status].
+  void enableIpAdapterProgram({int status = 0}) =>
+      _state[_ipProgram] = status + 1;
+
+  set ipAdapterWrongWidth(bool value) =>
+      _state[_ipAdapterWrongWidth] = value ? 1 : 0;
+
+  set ipAdapterWrongHeight(bool value) =>
+      _state[_ipAdapterWrongHeight] = value ? 1 : 0;
 
   /// Publishes the optional preview exports.
   set previewEnabled(bool value) => _state[_previewEnabled] = value ? 1 : 0;
@@ -1049,6 +1062,13 @@ final class _FakeCalls {
               options,
               out,
             ),
+      imageProgram: _state[_ipProgram] == 0
+          ? null
+          : StableDiffusionImageProgramCalls(
+              programStatus: (program) =>
+                  program == 1 ? _state[_ipProgram] - 1 : 1,
+              runImageProgram: _runImageProgram,
+            ),
       guardsAysModelFamily: _state[_previewEnabled] != 0,
       preview: _state[_previewEnabled] == 0
           ? null
@@ -1139,8 +1159,17 @@ final class _FakeCalls {
               (_inWorker && _state[_missingSigmaSetter] == 2)
           ? null
           : _setFloats,
-      setString: (options, key, value) =>
-          _set(options, key, value.cast<Utf8>().toDartString()),
+      setString: (options, key, value) {
+        final name = key.cast<Utf8>().toDartString();
+        if (name == 'ip_adapter_path' ||
+            name == 'clip_vision_path' ||
+            name == 'ip_vision_path') {
+          throw StateError(
+            'A program file path reached a native option setter.',
+          );
+        }
+        return _set(options, key, value.cast<Utf8>().toDartString());
+      },
       setTensor: (options, key, value) =>
           _set(options, key, _retainedImage(value)),
       setTensors: (options, key, values, count) => _set(options, key, [
@@ -1148,6 +1177,7 @@ final class _FakeCalls {
       ]),
       setLoras: (options, key, values, count) => _set(options, key, count),
       tensorCreate: (type, rank, shape, data, size) {
+        if (_state[_ipProgram] != 0) _record('sd_tensor_create');
         if (type != sd.SD_TENSOR_U8 || rank != 3) {
           throw StateError('Expected a rank-three byte tensor.');
         }
@@ -1159,6 +1189,7 @@ final class _FakeCalls {
         return tensor;
       },
       tensorFree: (tensor) {
+        if (_state[_ipProgram] != 0) _record('sd_tensor_free');
         _tensorFree(tensor);
         _ints[_liveInputTensors ~/ 4]--;
       },
@@ -1309,13 +1340,55 @@ final class _FakeCalls {
     }
   }
 
+  int _runImageProgram(
+    Pointer<sd.sd_ctx_t> context,
+    int program,
+    Pointer<sd.sd_dart_program_input_t> inputs,
+    int count,
+    Pointer<Pointer<sd.sd_result_t>> out,
+  ) {
+    final values = <String, Object>{};
+    for (var index = 0; index < count; index++) {
+      final input = inputs[index];
+      final name = input.name.cast<Utf8>().toDartString();
+      final Object value = switch (input.kind) {
+        0 => input.string.cast<Utf8>().toDartString(),
+        1 => input.integer,
+        2 => input.number,
+        3 when input.tensor_count == 1 => _programTensor(input.tensors.value),
+        _ => throw StateError('Unexpected program input kind or tensor count.'),
+      };
+      values[name] = [input.kind, value];
+    }
+    _record('IP-Adapter program:${jsonEncode([program, values])}');
+    return _generateWithValues('sd_dart_run_image_program_v1', {
+      'width':
+          ((values['width']! as List)[1] as int) + _state[_ipAdapterWrongWidth],
+      'height':
+          ((values['height']! as List)[1] as int) +
+          _state[_ipAdapterWrongHeight],
+      'sample.steps': (values['steps']! as List)[1],
+      'batch_count': 1,
+    }, out);
+  }
+
+  List<Object> _programTensor(Pointer<sd.sd_tensor_t> handle) {
+    final tensor = _tensors[handle.address]!;
+    return [tensor.shape, tensor.data.asTypedList(tensor.size)];
+  }
+
   int _generateImage(
     String call,
     Pointer<sd.sd_img_gen_opt_t> options,
     Pointer<Pointer<sd.sd_result_t>> out,
+  ) => _generateWithValues(call, _options[options.address]!, out);
+
+  int _generateWithValues(
+    String call,
+    Map<String, Object> values,
+    Pointer<Pointer<sd.sd_result_t>> out,
   ) {
     _record('$call$_held');
-    final values = _options[options.address]!;
     int integer(String key) => values[key] as int? ?? 0;
     double number(String key) => values[key] as double? ?? 0;
     final tiling = values['vae_tiling.enabled'] == true;
