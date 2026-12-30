@@ -162,8 +162,10 @@ flutter test --run-skipped -t local-only \
   integration_test/mobile_device_diagnostics_test.dart -d <device>
 ```
 
-The test prints both reports and includes their JSON snapshots in its test data.
-To exercise Metal enumeration, include the Stable Diffusion runtime in the iOS build.
+The test prints both reports and saves JSON under
+`validation/runs/mobile-device-diagnostics/report.json`. On physical iOS,
+`llamadart_llama_cpp_flutter` supplies the llama.cpp Metal probe. Include the
+Stable Diffusion runtime to exercise its Metal probe as well.
 
 ### 2. Choose and Download a Model
 1. The app opens to the chat shell. Tap **Select model** in the welcome view or

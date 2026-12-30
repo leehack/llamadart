@@ -445,7 +445,7 @@
       ],
       "exemption": {
         "id": "desktop-setup-report",
-        "reason": "Desktop setup reports publication metadata and the doctor CLI provides isolated checks. Mobile setup reports core and ABI observations and can opt into Android llama.cpp Vulkan and physical iOS Stable Diffusion Metal enumeration. VM fixtures exercise the native call boundary and GPU refusal policy. The local-only chat app integration test emits both mobile reports without a model. Host, privacy and wire contracts are covered by VM and Chrome. Physical-device qualification and safe iOS llama.cpp Metal enumeration are tracked in #124.",
+        "reason": "Desktop setup reports publication metadata and the doctor CLI provides isolated checks. Mobile setup reports core and ABI observations and can opt into Android llama.cpp Vulkan and physical iOS llama.cpp and Stable Diffusion Metal enumeration. VM fixtures exercise the guarded native call boundary, older wrappers and GPU refusal policy. The local-only chat app integration test saves the passive and opted-in reports without a model. Host, privacy and wire contracts are covered by VM and Chrome. Remaining device qualification is tracked in #124.",
         "issue": "https://github.com/leehack/llamadart/issues/124"
       }
     },

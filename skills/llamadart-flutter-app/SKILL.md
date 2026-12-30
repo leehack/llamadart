@@ -142,7 +142,7 @@ or shipping runtimes the app does not use.
   `debugPrint((await collectLlamaRuntimeSetupReport()).toText())` before loading
   a model. APK-backed Android bundles report observed modules and an unknown CPU
   variant. Use `probeDevices: true` deliberately for Android llama.cpp Vulkan or
-  physical iOS Stable Diffusion Metal. It can start a GPU driver.
+  physical iOS llama.cpp and Stable Diffusion Metal. It can start a GPU driver.
 - Platform setup:
   - iOS deployment target 16.4+ (`IPHONEOS_DEPLOYMENT_TARGET`, and
     `platform :ios, '16.4'` in a CocoaPods Podfile); macOS 14.0+

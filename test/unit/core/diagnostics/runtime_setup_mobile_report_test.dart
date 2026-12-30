@@ -100,6 +100,37 @@ void main() {
     );
   });
 
+  test('Metal availability findings name the affected runtime', () {
+    for (final (runtime, code, problem) in [
+      ('llama_cpp', 'METAL_NO_DEVICES', 'llama.cpp reported no Metal GPU.'),
+      (
+        'stable_diffusion',
+        'METAL_NO_DEVICES',
+        'The image runtime reported no Metal GPU.',
+      ),
+      (
+        'llama_cpp',
+        'METAL_BACKEND_UNAVAILABLE',
+        'llama.cpp has no registered Metal GPU backend.',
+      ),
+    ]) {
+      final report = _report(
+        'ios',
+        runtime: runtime,
+        isSimulator: false,
+        probeDevices: true,
+        limitations: [code],
+      );
+      final check = report.runtimes.single;
+      expect(check.status, 'degraded');
+      expect(check.gpuUsability, 'unavailable');
+      final issue = check.issues.single;
+      expect(issue.severity, LlamaRuntimeDiagnosticSeverity.degrades);
+      expect(issue.code, code);
+      expect(issue.problem, problem);
+    }
+  });
+
   test('Qualcomm Vulkan advice names OpenCL only for a supported Adreno', () {
     for (final eligible in [true, false]) {
       final report = _report(
@@ -125,6 +156,8 @@ void main() {
 
 LlamaRuntimeSetupReport _report(
   String os, {
+  String runtime = 'llama_cpp',
+  bool isSimulator = true,
   bool probeDevices = false,
   List<LlamaRuntimeSetupDevice> devices = const [],
   List<String> limitations = const ['IOS_SIMULATOR_METAL_DISABLED'],
@@ -135,9 +168,9 @@ LlamaRuntimeSetupReport _report(
   architecture: 'arm64',
   dartVersion: '3.13.1',
   packageVersion: '0.37.0',
-  policies: [(name: 'llama_cpp', tag: 'v1.2.0-3', publication: 'published')],
+  policies: [(name: runtime, tag: 'v1.2.0-3', publication: 'published')],
   environment: {'SIMULATOR_UDID': 'PRIVATE_UDID'},
-  isSimulator: true,
+  isSimulator: isSimulator,
   androidApiLevel: 35,
   probeDevices: probeDevices,
   mobileChecks: [

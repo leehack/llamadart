@@ -243,6 +243,104 @@ void main() {
     });
   });
 
+  group('Physical iOS llama.cpp Metal', () {
+    test('requires both exports and leaves native logging alone', () {
+      const exports = [
+        'llama_dart_gpu_device_count',
+        'llama_dart_gpu_device_get_info',
+      ];
+      for (final missing in exports) {
+        final fixture = _LlamaMetalFixture([])..missing = missing;
+        final result = fixture.probe();
+        expect(result.gpu, 'unknown');
+        expect(result.devices, isEmpty);
+        expect(result.limitations, ['DEVICE_PROBE_UNSUPPORTED']);
+        expect(fixture.calls, isEmpty);
+      }
+      final fixture = _LlamaMetalFixture([_Metal('MTL0', 'Apple A18 Pro GPU')]);
+      final result = fixture.probe();
+      expect(fixture.lookups, exports);
+      expect(fixture.calls, [-1, 0]);
+      expect(result.limitations, isEmpty);
+      expect(result.gpu, 'available');
+      expect(result.devices.single.toJson(), {
+        'slot': 'MTL0',
+        'backend': 'metal',
+        'name': 'Apple A18 Pro GPU',
+        'type': 'gpu',
+        'usable': true,
+        'selected_by_default': true,
+        'reason': null,
+        'memory_total_bytes': 8192,
+        'memory_free_bytes': 32,
+        'vulkan_api_version': null,
+        'vulkan_loader_version': null,
+      });
+    });
+
+    test('distinguishes missing backend, no GPU and query failures', () {
+      for (final (count, gpu, code) in [
+        (-1, 'unavailable', 'METAL_BACKEND_UNAVAILABLE'),
+        (-2, 'unavailable', 'METAL_NO_DEVICES'),
+        (0, 'unavailable', 'METAL_NO_DEVICES'),
+        (-3, 'unknown', 'DEVICE_PROBE_FAILED'),
+        (-4, 'unknown', 'DEVICE_PROBE_FAILED'),
+        (-5, 'unknown', 'DEVICE_PROBE_FAILED'),
+        (33, 'unknown', 'DEVICE_PROBE_FAILED'),
+      ]) {
+        final fixture = _LlamaMetalFixture([])..countValue = count;
+        final result = fixture.probe();
+        expect(result.gpu, gpu, reason: 'count=$count');
+        expect(result.limitations, [code], reason: 'count=$count');
+        expect(result.devices, isEmpty);
+        expect(fixture.calls, [-1]);
+      }
+    });
+
+    test('bounds fields and prefers a discrete GPU on a complete probe', () {
+      final result = _LlamaMetalFixture([
+        _Metal('MTL0', 'Apple A18 Pro GPU', type: 2),
+        _Metal('MTL1', 'GPU /private/path', total: 1 << 51, free: 0),
+      ]).probe();
+      expect(result.limitations, isEmpty);
+      final [integrated, discrete] = result.devices;
+      expect(integrated.type, 'integrated_gpu');
+      expect(integrated.selectedByDefault, isFalse);
+      expect(discrete.type, 'gpu');
+      expect(discrete.selectedByDefault, isTrue);
+      expect(discrete.name, isNull);
+      expect(discrete.memoryTotalBytes, isNull);
+      expect(discrete.memoryFreeBytes, isNull);
+      expect(jsonEncode(discrete.toJson()), isNot(contains('/private/path')));
+    });
+
+    test(
+      'rejects unusable rows and leaves partial results without a default',
+      () {
+        final rejected = [
+          _Metal('', 'Empty slot GPU'),
+          _Metal('Vulkan0', 'Wrong backend GPU'),
+          _Metal('MTL1', 'Invalid type GPU', type: 87),
+          _Metal('MTL2', 'Failed read GPU', status: -4),
+        ];
+        final missing = _LlamaMetalFixture(rejected).probe();
+        expect(missing.gpu, 'unknown');
+        expect(missing.devices, isEmpty);
+        expect(missing.limitations, ['DEVICE_PROBE_FAILED']);
+
+        final partial = _LlamaMetalFixture([
+          _Metal('MTL0', 'Apple A18 Pro GPU', type: 2),
+          _Metal('MTL0', 'Duplicate GPU'),
+          ...rejected,
+        ]).probe();
+        expect(partial.gpu, 'available');
+        expect(partial.limitations, ['DEVICE_PROBE_FAILED']);
+        expect(partial.devices.single.slot, 'MTL0');
+        expect(partial.devices.single.selectedByDefault, isFalse);
+      },
+    );
+  });
+
   group('Stable Diffusion Metal', () {
     test(
       'uses only guarded copy-out queries, with bounded memory and slots',
@@ -403,6 +501,56 @@ final class _Metal {
   });
   final String slot, name;
   final int type, total, free, status;
+}
+
+final class _LlamaMetalFixture {
+  _LlamaMetalFixture(this.devices);
+
+  final List<_Metal> devices;
+  final calls = <int>[];
+  final lookups = <String>[];
+  String? missing;
+  int? countValue;
+
+  MobileSetupDeviceProbe probe() {
+    final count = NativeCallable<Int32 Function()>.isolateLocal(() {
+      calls.add(-1);
+      return countValue ?? devices.length;
+    }, exceptionalReturn: -5);
+    final info =
+        NativeCallable<
+          Int32 Function(Int32, Pointer<llama.llama_dart_gpu_device_info>)
+        >.isolateLocal((
+          int index,
+          Pointer<llama.llama_dart_gpu_device_info> out,
+        ) {
+          calls.add(index);
+          if (out.ref.struct_size != 344) return -3;
+          final card = devices[index];
+          if (card.status != 0) return card.status;
+          out.ref
+            ..type = card.type
+            ..total_bytes = card.total
+            ..free_bytes = card.free;
+          _write(out.ref.name, card.slot);
+          _write(out.ref.description, card.name);
+          return 0;
+        }, exceptionalReturn: -5);
+    try {
+      return probeMobileLlamaMetal((name) {
+        lookups.add(name);
+        if (name == missing) throw ArgumentError('private symbol error');
+        return switch (name) {
+          'llama_dart_gpu_device_count' => count.nativeFunction,
+          'llama_dart_gpu_device_get_info' => info.nativeFunction,
+          _ => throw StateError('Unexpected native lookup $name'),
+        };
+      });
+    } finally {
+      info.close();
+      count.close();
+    }
+  }
 }
 
 final class _MetalFixture {

@@ -132,10 +132,15 @@ diagnostic action. It opens no model and performs no inference.
   Supported Adreno GPUs can opt into OpenCL. The OpenCL route excludes Adreno
   750, Mali and PowerVR. The probe leaves ggml Vulkan, OpenCL, Hexagon and RPC
   sidecars untouched.
-- **Physical iOS Stable Diffusion:** the installed, loaded image runtime
-  reports Metal slots and memory where available. The simulator skips this
-  query. On physical iOS, the bundled llama.cpp runtime lacks a safe Metal
-  enumeration API and reports GPU usability as unknown.
+- **Physical iOS llama.cpp and Stable Diffusion:** each resident runtime
+  reports Metal slots and memory where available. llama.cpp requires the
+  guarded device exports from `llamadart-native` v1.2.0-4 or later. A resident
+  wrapper without them reports `DEVICE_PROBE_UNSUPPORTED` with unknown GPU
+  usability. `METAL_BACKEND_UNAVAILABLE` means llama.cpp found no registered
+  Metal backend. `METAL_NO_DEVICES` means the runtime reported no Metal GPU.
+  The simulator skips both queries. The llama.cpp probe reported a usable
+  Metal GPU on iPhone 16 Pro (iOS 18.3.2), iPhone 17 Pro (iOS 26.5.1),
+  and iPhone SE 3 (iOS 26.3.1) with `llamadart-native` v1.2.0-6.
 - **LiteRT-LM:** GPU usability remains unknown. The report creates no LiteRT-LM
   engine. Android Stable Diffusion remains CPU-only.
 
