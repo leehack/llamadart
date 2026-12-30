@@ -8,6 +8,13 @@ import 'windows_delete_refusal.dart';
 /// Cache-local directory for copies awaiting an import rename.
 const modelImportStagingDirectoryName = '.staging';
 final _importCopyName = RegExp(r'^[0-9a-f]{16}\.import$');
+final _clockProbeName = RegExp(r'^\.clock-[0-9a-f]{16}\.tmp$');
+final _publicationTempName = RegExp(
+  r'^[0-9a-f]{64}\.publication\.[0-9a-f]{16}\.tmp$',
+);
+
+/// Identifies a cache-volume clock probe left by this package.
+bool isModelCacheClockProbeName(String name) => _clockProbeName.hasMatch(name);
 const _importGracePeriod = Duration(days: 1);
 final _activeCopies = <String>{};
 final _clockRandom = Random.secure();
@@ -74,7 +81,8 @@ Future<void> sweepAbandonedModelImports(
     }
     await for (final entity in staging.list(followLinks: false)) {
       if (entity is! File ||
-          !_importCopyName.hasMatch(path.basename(entity.path)) ||
+          !(_importCopyName.hasMatch(path.basename(entity.path)) ||
+              isModelCacheClockProbeName(path.basename(entity.path))) ||
           !(await entity.stat()).modified.isBefore(hostCutoff)) {
         continue;
       }
@@ -117,6 +125,38 @@ Future<void> sweepAbandonedModelImports(
     if (!bestEffort) rethrow;
   }
   if (removed) await removeEmptyModelImportStaging(staging);
+}
+
+/// Reclaims publication temp files when a bulk removal visits the locks root.
+Future<void> sweepAbandonedModelPublications(Directory locks) async {
+  final hostCutoff = DateTime.now().subtract(_importGracePeriod);
+  DateTime? volumeCutoff;
+  try {
+    if (await FileSystemEntity.type(locks.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return;
+    }
+    await for (final entity in locks.list(followLinks: false)) {
+      if (entity is! File ||
+          !(_publicationTempName.hasMatch(path.basename(entity.path)) ||
+              isModelCacheClockProbeName(path.basename(entity.path))) ||
+          !(await entity.stat()).modified.isBefore(hostCutoff)) {
+        continue;
+      }
+      volumeCutoff ??= (await readModelCacheVolumeClock(
+        locks,
+      )).subtract(_importGracePeriod);
+      try {
+        if ((await entity.stat()).modified.isBefore(volumeCutoff)) {
+          await entity.delete();
+        }
+      } on FileSystemException {
+        // Publication cleanup does not affect the model or its live record.
+      }
+    }
+  } on FileSystemException {
+    // Removal still works if the locks directory cannot be swept.
+  }
 }
 
 /// Removes an empty staging directory without disturbing a concurrent writer.

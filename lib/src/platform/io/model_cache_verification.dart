@@ -107,10 +107,11 @@ final class VerifiedCachedFile {
   }
 }
 
-/// A snapshot and the lease acquired with it under the entry lock.
+/// A snapshot with either a lease or a result computed under the entry lock.
 typedef CachedFileVerificationRequest = ({
   CachedFileSnapshot snapshot,
   CachedModelReadLease? lease,
+  VerifiedCachedFile? lockedResult,
 });
 
 /// Unwinds file locks so the caller can hash a pinned cache candidate.
@@ -125,9 +126,8 @@ final class CachedFileNeedsLockFreeVerification implements Exception {
   final CachedFileVerificationRequest? request;
 }
 
-/// Reads only the snapshot selected under the entry lock. The caller releases
-/// every file lock before hashing, then rechecks under its lock before using it.
-Future<VerifiedCachedFile> verifyCachedFileOutsideLock(
+/// Reads only the selected snapshot and checks it again after hashing.
+Future<VerifiedCachedFile> verifyCachedFile(
   CachedFileSnapshot snapshot, {
   ModelDownloadCancelToken? cancelToken,
 }) async {
@@ -160,28 +160,43 @@ Future<T> withCachedFileVerification<T>(
   required String changedMessage,
 }) async {
   VerifiedCachedFile? verified;
+  CachedModelReadLease? lease;
   const maxVerifications = 4;
-  for (var round = 0; ; round++) {
-    if (cancelToken?.isCancelled ?? false) {
-      throw LlamaStateException('Model download was cancelled.');
-    }
-    try {
-      return await attempt(verified);
-    } on CachedFileNeedsLockFreeVerification catch (need) {
-      if (round == maxVerifications) {
-        await need.request?.lease?.dispose();
-        throw LlamaModelException(changedMessage);
+  try {
+    for (var round = 0; ; round++) {
+      if (cancelToken?.isCancelled ?? false) {
+        throw LlamaStateException('Model download was cancelled.');
       }
-      final request = need.request ?? await takeSnapshot?.call(need.file);
-      if (request == null) {
-        verified = null;
-      } else {
-        Future<VerifiedCachedFile> verify() => verifyCachedFileOutsideLock(
-          request.snapshot,
-          cancelToken: cancelToken,
-        );
-        verified = await (request.lease?.during(verify) ?? verify());
+      try {
+        try {
+          return await attempt(verified);
+        } finally {
+          await lease?.dispose();
+          lease = null;
+        }
+      } on CachedFileNeedsLockFreeVerification catch (need) {
+        if (round == maxVerifications) {
+          await need.request?.lease?.dispose();
+          throw LlamaModelException(changedMessage);
+        }
+        final request = need.request ?? await takeSnapshot?.call(need.file);
+        lease = request?.lease;
+        lease?.startRenewing();
+        verified = request == null
+            ? null
+            : request.lockedResult ??
+                  await verifyCachedFile(
+                    request.snapshot,
+                    cancelToken: cancelToken,
+                  );
+        // Windows publishers hold the entry lock while waiting for readers.
+        if (modelCacheWaitsForReaders) {
+          await lease?.dispose();
+          lease = null;
+        }
       }
     }
+  } finally {
+    await lease?.dispose();
   }
 }

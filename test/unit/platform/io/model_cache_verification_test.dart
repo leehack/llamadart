@@ -22,7 +22,7 @@ void main() {
 
   test('a digest belongs to the observed path and publication', () async {
     final snapshot = (await CachedFileSnapshot.read(file))!;
-    final verified = await verifyCachedFileOutsideLock(snapshot);
+    final verified = await verifyCachedFile(snapshot);
     expect(verified.sha256, sha256.convert([1, 2]).toString());
     final other = await file.copy(p.join(root.path, 'other.gguf'));
     expect(await verified.snapshot.unchangedStat(other), isNull);
@@ -38,6 +38,6 @@ void main() {
     final target = await file.rename(p.join(root.path, 'target.gguf'));
     await Link(file.path).create(target.path);
     expect(await snapshot.unchangedStat(file), isNull);
-    expect((await verifyCachedFileOutsideLock(snapshot)).hasOutcome, isFalse);
+    expect((await verifyCachedFile(snapshot)).hasOutcome, isFalse);
   }, testOn: '!windows');
 }

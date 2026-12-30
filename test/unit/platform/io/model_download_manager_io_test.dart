@@ -17,6 +17,7 @@ import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:llamadart/src/platform/io/mobile_app_cache_directory.dart';
 import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
+import 'package:llamadart/src/platform/io/model_cache_read_lease.dart';
 import 'package:llamadart/src/platform/io/model_download_manager_io.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:path/path.dart' as path;
@@ -1340,6 +1341,94 @@ void main() {
       );
     });
 
+    test(
+      'a full volume falls back to hashing under the held entry lock',
+      () async {
+        final manager = DefaultModelDownloadManager(
+          defaultCacheDirectory: tempDir.path,
+        );
+        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        final first = await manager.ensureModel(source);
+        final hasher = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = hasher);
+        var hashes = 0;
+        modelDownloadFileSha256 = (file, {cancelToken}) async {
+          hashes++;
+          expect(
+            await _tryRemoveInAnotherIsolate(
+              tempDir.path,
+              first.cacheKey,
+              'remove',
+            ),
+            isTrue,
+          );
+          return hasher(file, cancelToken: cancelToken);
+        };
+        final system = IOOverrides.current ?? _SystemIO();
+        final hit = await IOOverrides.runZoned(
+          () => manager.ensureModel(
+            source,
+            options: ModelLoadOptions(
+              cachePolicy: ModelCachePolicy.cacheOnly,
+              sha256: sha256.convert(server.payload).toString(),
+            ),
+          ),
+          createFile: (name) => name.endsWith('.lease')
+              ? _LeaseCreateDenied()
+              : system.createFile(name),
+        );
+
+        expect(hit.filePath, first.filePath);
+        expect(hashes, 1);
+        expect(server.requestCount, 1);
+      },
+    );
+
+    test(
+      'a read lease protects the gap before the verifier retakes its lock',
+      () async {
+        final manager = DefaultModelDownloadManager(
+          defaultCacheDirectory: tempDir.path,
+        );
+        final source = ModelSource.url(server.modelUri, fileName: 'tiny.gguf');
+        final first = await manager.ensureModel(source);
+        final hasher = modelDownloadFileSha256;
+        final locker = modelCacheEntryLocker;
+        addTearDown(() {
+          modelDownloadFileSha256 = hasher;
+          modelCacheEntryLocker = locker;
+        });
+        var hashFinished = false;
+        var removalRejected = false;
+        modelDownloadFileSha256 = (file, {cancelToken}) async {
+          final result = await hasher(file, cancelToken: cancelToken);
+          hashFinished = true;
+          return result;
+        };
+        modelCacheEntryLocker = (name, {required throwIfCancelled}) async {
+          if (hashFinished && !removalRejected) {
+            removalRejected = await _tryRemoveInAnotherIsolate(
+              tempDir.path,
+              first.cacheKey,
+              'remove',
+            );
+            expect(removalRejected, isTrue);
+          }
+          return locker(name, throwIfCancelled: throwIfCancelled);
+        };
+        final hit = await manager.ensureModel(
+          source,
+          options: ModelLoadOptions(
+            cachePolicy: ModelCachePolicy.cacheOnly,
+            sha256: sha256.convert(server.payload).toString(),
+          ),
+        );
+        expect(hit.filePath, first.filePath);
+        expect(removalRejected, isTrue);
+      },
+      testOn: '!windows',
+    );
+
     for (final operation in ['prune', 'remove', 'clear']) {
       test(
         'a different isolate cannot $operation during a cached hash',
@@ -1674,6 +1763,11 @@ void main() {
                 ),
               );
               expect(hashes, 4);
+              expect(
+                cachedModelReadLeases(cached.parent).listSync(),
+                isEmpty,
+                reason: 'The retry limit must release the unused final lease',
+              );
           }
           expect(server.requestCount, 1);
         },
@@ -4196,4 +4290,17 @@ class _FakeHttpHeaders implements HttpHeaders {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+final class _LeaseCreateDenied implements File {
+  @override
+  Future<File> create({bool recursive = false, bool exclusive = false}) async =>
+      throw const FileSystemException(
+        'No space left on device',
+        '',
+        OSError('full volume', 28),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

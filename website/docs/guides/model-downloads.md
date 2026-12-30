@@ -454,14 +454,21 @@ it. Set `maxRetries: 0` to disable automatic retries and backoff.
 `<cache root>/.locks/`. This coordinates isolates and processes sharing a
 cache root, including apps using `sharedCache()` or an iOS app and extension
 in one `appGroup(...)` container. A caller for the same entry waits for its
-writer, then rechecks the cache. An already cached file is hashed outside the
-entry lock and rechecked under it. Different entries can download in parallel.
+writer, then rechecks the cache. A cached file is usually hashed outside the
+entry lock and rechecked under it. A refresh started in another isolate
+during the hash can delay that recheck. Different entries download in parallel.
 
 `remove`, `prune` and `clear` treat the entry as in use while its lock is busy
 or a cached-file verifier holds a fresh lease. A verifier renews its lease
-every ten seconds. If it stops or is suspended for a minute, removers can
-treat its lease as expired. Verification can proceed without a lease when the
-lock directory cannot be written. Removals from one cache root take turns through
+every ten seconds. After a verifier crashes or is suspended, an entry can
+report in use for up to a minute. Earlier versions of llamadart ignore leases
+so update every participant that shares the cache. When the entry lock works
+and a lease cannot be written, verification holds the lock during the hash.
+On iOS, suspension during this fallback can terminate the app if the lock
+is in an App Group container. If the entry lock is also unavailable, the
+manager verifies without either form of cross-process protection.
+
+Removals from one cache root take turns through
 `<cache root>/.locks/.removal.lock`, so two overlapping `clear` calls both
 succeed instead of reporting each other's entries in use. On Windows an entry
 whose model file a process has open or mapped, such as a loaded model, is also

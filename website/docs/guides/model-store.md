@@ -154,10 +154,10 @@ be created, written or locked, so an app can fall back to its own cache.
   concurrent call in the other is about to return. Spellings of the store
   directory through symbolic links resolve to one store.
 - The store takes a store-wide lock for reference operations and per-file
-  locks for foreground downloads and verification of already-cached pinned
-  files ([#3481](https://github.com/leehack/llamadart/issues/3481)).
-  On iOS, finish or cancel foreground downloads
-  in an App Group container before the app is suspended, or iOS terminates
-  it (`0xdead10cc`).
+  locks for foreground downloads. A pinned cache hit hashes outside file
+  locks when it can register a verification lease. When it cannot write a
+  lease, the core entry lock protects the hash if that lock can be acquired.
+  On iOS, finish or cancel operations that hold an App Group file lock before
+  suspension, or iOS terminates the app (`0xdead10cc`).
 - References from an uninstalled app stay in the store. The current API
   can release only the calling app's references.

@@ -10,6 +10,7 @@ import 'model_import_staging.dart';
 
 const _leaseLifetime = Duration(minutes: 1);
 const _renewalInterval = Duration(seconds: 10);
+const _clockProbeLifetime = Duration(days: 1);
 final _leaseName = RegExp(r'^[0-9a-f]{32}\.lease$');
 final _random = Random.secure();
 
@@ -58,30 +59,22 @@ final class CachedModelReadLease {
     return CachedModelReadLease._(file);
   }
 
-  /// Renews the lease while [verify] runs, without holding the entry lock.
-  Future<T> during<T>(
-    Future<T> Function() verify, {
+  Timer? _heartbeat;
+  Future<void>? _renewing;
+
+  /// Renews the lease until [dispose], without taking the entry lock.
+  void startRenewing({
     Duration interval = _renewalInterval,
     Future<DateTime> Function(Directory) readClock = readModelCacheVolumeClock,
-  }) async {
-    Future<void>? renewing;
-    final timer = Timer.periodic(interval, (_) {
-      renewing ??= _renew(readClock).whenComplete(() => renewing = null);
+  }) {
+    _heartbeat ??= Timer.periodic(interval, (_) {
+      _renewing ??= _renew(readClock).whenComplete(() => _renewing = null);
     });
-    try {
-      return await verify();
-    } finally {
-      timer.cancel();
-      await renewing;
-      await dispose();
-    }
   }
 
   Future<void> _renew(Future<DateTime> Function(Directory) readClock) async {
     try {
-      final now = await readClock(_file.parent);
-      final stat = await _file.stat();
-      if (!_isFresh(stat, now)) return;
+      final now = await _readClockOrHost(_file.parent, readClock);
       // setLastModified does not recreate a lease that a remover swept.
       await _file.setLastModified(now);
     } on FileSystemException {
@@ -89,8 +82,10 @@ final class CachedModelReadLease {
     }
   }
 
-  /// Drops the notice after the hash or when verification no longer needs it.
+  /// Stops renewing and drops the notice once verification no longer needs it.
   Future<void> dispose() async {
+    _heartbeat?.cancel();
+    await _renewing;
     try {
       await _file.delete();
     } on FileSystemException {
@@ -101,7 +96,20 @@ final class CachedModelReadLease {
 
 bool _isFresh(FileStat stat, DateTime now) =>
     stat.type == FileSystemEntityType.file &&
-    stat.modified.isAfter(now.subtract(_leaseLifetime));
+    stat.modified.isAfter(now.subtract(_leaseLifetime)) &&
+    !stat.modified.isAfter(now.add(_leaseLifetime));
+
+Future<DateTime> _readClockOrHost(
+  Directory directory,
+  Future<DateTime> Function(Directory) readClock,
+) async {
+  try {
+    return await readClock(directory);
+  } on FileSystemException {
+    // Probing creates a file. A full volume can still hold and renew leases.
+    return DateTime.now();
+  }
+}
 
 /// Checks for active verification and collects expired leases. Call this
 /// under the entry lock so a new verifier cannot join during removal.
@@ -115,34 +123,40 @@ Future<bool> hasActiveCachedModelReadLease(
         FileSystemEntityType.directory) {
       return false;
     }
+    final hostCutoff = DateTime.now().subtract(_clockProbeLifetime);
     DateTime? now;
     var active = false;
     await for (final entity in directory.list(followLinks: false)) {
-      if (entity is! File || !_leaseName.hasMatch(path.basename(entity.path))) {
+      if (entity is! File) continue;
+      final name = path.basename(entity.path);
+      final lease = _leaseName.hasMatch(name);
+      final clockProbe = isModelCacheClockProbeName(name);
+      if (!lease && !clockProbe) continue;
+      final stat = await entity.stat();
+      if (stat.type != FileSystemEntityType.file ||
+          (clockProbe && !stat.modified.isBefore(hostCutoff))) {
         continue;
       }
-      now ??= await readClock(directory);
-      final stat = await entity.stat();
-      if (stat.type != FileSystemEntityType.file) continue;
-      if (_isFresh(stat, now)) {
+      now ??= await _readClockOrHost(directory, readClock);
+      if (lease && _isFresh(stat, now)) {
         active = true;
-      } else {
+        continue;
+      }
+      if (lease || stat.modified.isBefore(now.subtract(_clockProbeLifetime))) {
         try {
           await entity.delete();
         } on FileSystemException {
-          // An expired lease cannot block removal.
+          // An expired lease or probe cannot block removal.
         }
       }
     }
     return active;
-  } on FileSystemException {
-    // The protection is best effort when the volume cannot be inspected.
+  } on PathNotFoundException {
     return false;
   }
 }
 
 /// Lets Windows publishers wait for readers before trying to rename the model.
-/// Readers dispose their leases before they take the lock again.
 Future<void> waitForCachedModelReaders(
   Directory entry,
   void Function() checkCancelled,

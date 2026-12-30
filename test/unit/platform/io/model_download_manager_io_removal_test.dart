@@ -53,6 +53,43 @@ void main() {
     }
   }
 
+  for (final clear in [true, false]) {
+    test(
+      'bulk removal sweeps aged cache temps and keeps fresh ones (clear: $clear)',
+      () async {
+        final locks = Directory(path.join(root.path, '.locks'))..createSync();
+        final old = DateTime.now().subtract(const Duration(days: 2));
+        final publication =
+            File(
+                path.join(
+                  locks.path,
+                  '${'a' * 64}.publication.0123456789abcdef.tmp',
+                ),
+              )
+              ..createSync()
+              ..setLastModifiedSync(old);
+        final clock = File(path.join(locks.path, '.clock-0123456789abcdef.tmp'))
+          ..createSync()
+          ..setLastModifiedSync(old);
+        final recent = File(
+          path.join(locks.path, '${'a' * 64}.publication.1111111111111111.tmp'),
+        )..createSync();
+        final unrelated = File(path.join(locks.path, 'unrelated.tmp'))
+          ..createSync()
+          ..setLastModifiedSync(old);
+        if (clear) {
+          await manager.clear();
+        } else {
+          await manager.prune();
+        }
+        expect(publication.existsSync(), isFalse);
+        expect(clock.existsSync(), isFalse);
+        expect(recent.existsSync(), isTrue);
+        expect(unrelated.existsSync(), isTrue);
+      },
+    );
+  }
+
   group('removing abandoned partials', () {
     late ModelSource source;
     late Directory directory;

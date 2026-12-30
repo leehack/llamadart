@@ -1153,6 +1153,7 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     for (final entity in await root.list(followLinks: false).toList()) {
       final name = path.basename(entity.path);
       if (name == _lockDirectoryName) {
+        if (entity is Directory) await sweepAbandonedModelPublications(entity);
         continue;
       }
       if (entity is! Directory) {
@@ -1203,9 +1204,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final entries = await _listEntries(cacheDirectory: cacheDirectory);
     final removed = await _removeStaleMetadataEntries(cacheDirectory);
     final now = DateTime.now().toUtc();
-    await sweepAbandonedModelImports(
-      _rootDirectory(cacheDirectory),
-      bestEffort: true,
+    final root = _rootDirectory(cacheDirectory);
+    await sweepAbandonedModelImports(root, bestEffort: true);
+    await sweepAbandonedModelPublications(
+      Directory(path.join(root.path, _lockDirectoryName)),
     );
 
     for (final snapshot in entries) {
@@ -1632,19 +1634,21 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
           await _matchesVerifiedMarker(finalFile, stat, pin)) {
         return (isValid: true, bytes: actualBytes, sha256: pin);
       }
-      final current = await _requireCachedVerification(
+      final result = await _requireCachedVerification(
         finalFile,
         verified,
         holdsEntryLock: holdsEntryLock,
+        cancelToken: options.cancelToken,
       );
-      if (current == null) {
+      if (result == null) {
         return (isValid: false, bytes: null, sha256: null);
       }
+      final current = result.snapshot.stat;
       if (recordedBytes != null && current.size != recordedBytes) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return (isValid: false, bytes: null, sha256: null);
       }
-      final actual = verified!.sha256;
+      final actual = result.sha256;
       if ((storedSha256 != null && actual != storedSha256) ||
           (expectedSha256 != null && actual != expectedSha256)) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
@@ -1678,13 +1682,15 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       if (expectedSha256 == null) {
         return null;
       }
-      final current = await _requireCachedVerification(
+      final result = await _requireCachedVerification(
         finalFile,
         verified,
         holdsEntryLock: holdsEntryLock,
+        cancelToken: options.cancelToken,
       );
-      if (current == null) return null;
-      final actual = verified!.sha256;
+      if (result == null) return null;
+      final current = result.snapshot.stat;
+      final actual = result.sha256;
       if (actual != expectedSha256) {
         await _deleteStaleCompletedEntry(finalFile, metadataFile);
         return null;
@@ -2758,7 +2764,11 @@ extension ModelCacheVerificationAccess on DefaultModelDownloadManager {
       final snapshot = await CachedFileSnapshot.read(file);
       return snapshot == null
           ? null
-          : _leaseCachedSnapshot(snapshot, holdsEntryLock: locked);
+          : _prepareCachedVerification(
+              snapshot,
+              holdsEntryLock: locked,
+              cancelToken: options.cancelToken,
+            );
     });
   });
 }
@@ -3305,36 +3315,48 @@ void _validateResumeValidator(
   }
 }
 
-Future<FileStat?> _requireCachedVerification(
+Future<VerifiedCachedFile?> _requireCachedVerification(
   File file,
   VerifiedCachedFile? verified, {
   required bool holdsEntryLock,
+  required ModelDownloadCancelToken? cancelToken,
 }) async {
   final current = await CachedFileSnapshot.read(file);
   if (current == null) return null;
-  if (verified == null ||
-      !verified.hasOutcome ||
-      !verified.snapshot.matches(current)) {
-    throw CachedFileNeedsLockFreeVerification(
-      file,
-      request: await _leaseCachedSnapshot(
-        current,
-        holdsEntryLock: holdsEntryLock,
-      ),
-    );
+  if (verified != null &&
+      verified.hasOutcome &&
+      verified.snapshot.matches(current)) {
+    return verified;
   }
-  return current.stat;
+  final request = await _prepareCachedVerification(
+    current,
+    holdsEntryLock: holdsEntryLock,
+    cancelToken: cancelToken,
+  );
+  if (request.lockedResult case final result? when result.hasOutcome) {
+    return result;
+  }
+  throw CachedFileNeedsLockFreeVerification(file, request: request);
 }
 
-Future<CachedFileVerificationRequest> _leaseCachedSnapshot(
+Future<CachedFileVerificationRequest> _prepareCachedVerification(
   CachedFileSnapshot snapshot, {
   required bool holdsEntryLock,
-}) async => (
-  snapshot: snapshot,
-  lease: holdsEntryLock
+  required ModelDownloadCancelToken? cancelToken,
+}) async {
+  final lease = holdsEntryLock
       ? await CachedModelReadLease.create(snapshot.file.parent)
-      : null,
-);
+      : null;
+  return (
+    snapshot: snapshot,
+    lease: lease,
+    // A reader must not release its only protection if the lease cannot be
+    // written. This is the same lock-held verification as before leases.
+    lockedResult: holdsEntryLock && lease == null
+        ? await verifyCachedFile(snapshot, cancelToken: cancelToken)
+        : null,
+  );
+}
 
 Future<void> _beginCachedFilePublication(File file) async {
   final record = cachedFilePublication(file);

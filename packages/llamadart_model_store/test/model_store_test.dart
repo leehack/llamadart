@@ -465,6 +465,41 @@ void main() {
     );
 
     test(
+      'a shared snapshot leases the file against core removal during its hash',
+      () async {
+        final model = single('/model.gguf');
+        final owner = await open('app.a');
+        final reader = await open('app.b');
+        final existing = await owner.ensure(
+          model,
+          options: ModelLoadOptions(sha256: modelHash),
+        );
+        final core = DefaultModelDownloadManager(
+          defaultCacheDirectory: p.join(root.path, 'files'),
+        );
+        final original = modelDownloadFileSha256;
+        addTearDown(() => modelDownloadFileSha256 = original);
+        var hashes = 0;
+        modelDownloadFileSha256 = (file, {cancelToken}) async {
+          expect(file.path, existing.model.filePath);
+          hashes++;
+          await expectLater(
+            core.remove(model.source.cacheKey),
+            throwsA(isA<ModelCacheEntryInUseException>()),
+          );
+          return original(file, cancelToken: cancelToken);
+        };
+        final hit = await reader.ensure(
+          model,
+          options: ModelLoadOptions(cachePolicy: ModelCachePolicy.cacheOnly),
+        );
+        expect(hit.model.sha256, modelHash);
+        expect(hashes, 1);
+        expect(server.requests['/model.gguf'], 1);
+      },
+    );
+
+    test(
       'an active store reference protects a cached hash from peer cleanup',
       () async {
         final model = single('/model.gguf');

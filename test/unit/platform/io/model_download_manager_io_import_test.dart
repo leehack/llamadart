@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
+import 'package:llamadart/src/platform/io/model_cache_read_lease.dart';
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart/src/platform/io/model_import_staging.dart';
 import 'package:llamadart/src/platform/io/windows_delete_refusal.dart';
@@ -195,6 +196,48 @@ void main() {
     expect(await file.readAsBytes(), changed);
     expect(await manager.list(), isEmpty);
   }, testOn: '!windows');
+
+  test(
+    'a Windows import waits for readers before replacing the cached model',
+    () async {
+      final windows = modelCacheWaitsForReaders;
+      modelCacheWaitsForReaders = true;
+      addTearDown(() => modelCacheWaitsForReaders = windows);
+      final old = await manager.importDownloadedFile(
+        source,
+        download([1, 2], 'old').path,
+      );
+      final destination = File(old.filePath);
+      final incoming = download();
+      final prepared = await prepare(incoming);
+      addTearDown(prepared.dispose);
+      final lease = (await CachedModelReadLease.create(destination.parent))!;
+      addTearDown(lease.dispose);
+      final acquired = Completer<void>();
+      final locker = modelCacheEntryLocker;
+      addTearDown(() => modelCacheEntryLocker = locker);
+      modelCacheEntryLocker = (name, {required throwIfCancelled}) async {
+        final lock = await locker(name, throwIfCancelled: throwIfCancelled);
+        if (lock != null && !acquired.isCompleted) acquired.complete();
+        return lock;
+      };
+      var finished = false;
+      final committing = manager
+          .commitDownloadedFile(prepared)
+          .whenComplete(() => finished = true);
+      try {
+        await acquired.future.timeout(const Duration(seconds: 10));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(finished, isFalse);
+        expect(await destination.readAsBytes(), [1, 2]);
+      } finally {
+        await lease.dispose();
+        await committing.timeout(const Duration(seconds: 10));
+      }
+      expect((await committing)!.sha256, digest);
+      expect(await destination.readAsBytes(), payload);
+    },
+  );
 
   for (final changed in [false, true]) {
     test(
