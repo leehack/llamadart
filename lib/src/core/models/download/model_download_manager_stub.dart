@@ -74,6 +74,22 @@ class DefaultModelDownloadManager extends ThrowingModelDownloadManager {
     throw unsupported('importDownloadedFile');
   }
 
+  /// Non-IO platforms cannot verify and prepare a file-backed download.
+  Future<PreparedModelImport> prepareDownloadedFile(
+    ModelSource source,
+    String filePath, {
+    ModelLoadOptions options = ModelLoadOptions.defaults,
+    int? expectedBytes,
+    String? etag,
+    String? lastModified,
+  }) async => throw unsupported('prepareDownloadedFile');
+
+  /// Non-IO platforms cannot commit a file-backed download.
+  Future<ModelCacheEntry?> commitDownloadedFile(
+    PreparedModelImport prepared, {
+    ModelDownloadCancelToken? cancelToken,
+  }) async => throw unsupported('commitDownloadedFile');
+
   /// Non-IO platforms have no file-backed partial downloads to remove.
   Future<bool> removePartialDownload(
     String cacheKey, {
@@ -85,4 +101,22 @@ class DefaultModelDownloadManager extends ThrowingModelDownloadManager {
   Object unsupported(String operation) => LlamaUnsupportedException(
     'Model download manager $operation is not supported on this platform.',
   );
+}
+
+/// A handle available only on platforms with file-backed model caches.
+abstract final class PreparedModelImport {
+  /// Source whose cache entry receives the file.
+  ModelSource get source;
+
+  /// Length in bytes at verification.
+  int get bytes;
+
+  /// Verified SHA-256 digest, if the caller supplied a pin.
+  String? get sha256;
+
+  /// Stages a file for commit on native platforms.
+  Future<void> stageCopy({ModelDownloadCancelToken? cancelToken});
+
+  /// Removes any unused staging copy on native platforms.
+  Future<void> dispose();
 }

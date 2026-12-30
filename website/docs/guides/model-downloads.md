@@ -364,15 +364,25 @@ Use this method on native targets. On Web it throws
   finished, hand the file to
   `DefaultModelDownloadManager.importDownloadedFile(source, filePath, options:
   ..., expectedBytes: ..., etag: ..., lastModified: ...)`. It verifies the
-  file (regular, non-empty, `expectedBytes`, `ModelLoadOptions.sha256`), moves
-  it into the cache entry under the entry lock, copies it when a rename is not
-  possible, and writes the metadata, so the model then loads from the cache
+  file (regular, non-empty, `expectedBytes`, `ModelLoadOptions.sha256`) and
+  stages a copy across volumes when needed, both outside the entry lock.
+  Under the lock it rejects changes detected since verification, renames the
+  file into the entry and writes the metadata, so the model loads from the cache
   like any download. A rejected file stays where it is. Bearer tokens,
   headers, resume and retries are ignored and never stored: the executor owns
   the request. It supports neither `ModelCachePolicy.noCache` nor `cacheOnly`,
   and throws `LlamaUnsupportedException` on web. Implement
   `ModelDownloadManager` yourself only when the app must replace the whole
   download path.
+- To coordinate publication with your own file lock, call
+  `prepareDownloadedFile` before taking that lock. Recheck your application's
+  cache state and call `commitDownloadedFile` with the returned
+  `PreparedModelImport` under the lock. If commit returns null, release your
+  lock and call `stageCopy()`, then reacquire the lock, recheck and retry.
+  Call `dispose()` in a `finally` block to remove unused staging files.
+  Imports, cache ensures, `clear` and `prune` sweep staging copies that have
+  gone a day without writes. If a copy expires before commit, stage it again
+  from the original download.
 - To share one copy of a model between apps that can open the same
   directory, see the separate [shared model store](./model-store) package.
 - For device-level sharing, use `userSelected(...)` on Android only after the

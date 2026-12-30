@@ -6,7 +6,7 @@ unlisted: true
 ---
 
 `llamadart_model_store` is a separate, independently versioned Flutter
-package. It is not published yet and requires `llamadart` 0.38.
+package. It is not published yet and requires `llamadart` 0.39.
 
 Its `ModelStore` keeps each `LlamaModel`, model and projector together, as one
 entry in a directory every participating app can open, and records which apps
@@ -135,10 +135,18 @@ be created, written or locked, so an app can fall back to its own cache.
   foreground, and **there is no iOS executor yet**
   ([#1499](https://github.com/leehack/llamadart/issues/1499)).
 - With an executor, `ensure` must be called while the app is visible, holds no
-  file lock while a transfer runs, imports the finished file, adopts transfers
-  from earlier runs, and refuses credentials unless `allowCredentials` is set.
+  file lock while a transfer runs, verifies the finished file and stages
+  cross-volume copies before locking to install the file. It waits for
+  executor cleanup after unlocking. It adopts transfers from earlier runs
+  and refuses credentials unless `allowCredentials` is set.
   Android keeps credentials in memory only, so such a transfer waits after the
   process ends until `ensure` runs again.
+- An executor's transfer records and staging belong to one process at a time.
+  Sharing them can let one process adopt a rejected file or discard a newer
+  transfer. Processes with separate records and staging may share the store.
+- Imports, `prune` and `clear` reclaim cache staging copies after a day
+  without writes. A copy that vanished before commit can be staged again
+  from the executor's verified file.
 - Use a store from one isolate per process. Its lock excludes other
   processes but, on Linux, macOS, Android and iOS, not another isolate of
   the same process, and the store does not detect one: calls from two
@@ -146,7 +154,9 @@ be created, written or locked, so an app can fall back to its own cache.
   concurrent call in the other is about to return. Spellings of the store
   directory through symbolic links resolve to one store.
 - The store takes a store-wide lock for reference operations and per-file
-  locks for verification and downloads. On iOS, finish or cancel downloads
+  locks for foreground downloads and verification of already-cached pinned
+  files ([#3481](https://github.com/leehack/llamadart/issues/3481)).
+  On iOS, finish or cancel foreground downloads
   in an App Group container before the app is suspended, or iOS terminates
   it (`0xdead10cc`).
 - References from an uninstalled app stay in the store. The current API

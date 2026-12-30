@@ -317,6 +317,7 @@ const _appNames = <String>{
   'NoulKey',
   'NoulQuestion',
   'PocketTtsAdapter',
+  'PreparedModelImport',
   'Qwen3AsrAdapter',
   'Qwen3TtsAdapter',
   'Qwen3WindowedAsrAdapter',

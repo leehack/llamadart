@@ -2,7 +2,9 @@
 library;
 
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/download/model_download_manager_base.dart';
 import 'package:llamadart/src/core/models/download/model_download_manager_stub.dart';
+import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:test/test.dart';
 
@@ -51,6 +53,35 @@ void main() {
         ),
       );
     });
+
+    test(
+      'exposes the prepared import API and refuses to prepare on web',
+      () async {
+        const manager = DefaultModelDownloadManager();
+        await expectLater(
+          manager.prepareDownloadedFile(
+            ModelSource.parse('https://example.com/model.gguf'),
+            '/downloads/model.gguf',
+          ),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('prepareDownloadedFile'),
+            ),
+          ),
+        );
+        expect(
+          manager.commitDownloadedFile,
+          isA<
+            Future<ModelCacheEntry?> Function(
+              PreparedModelImport, {
+              ModelDownloadCancelToken? cancelToken,
+            })
+          >(),
+        );
+      },
+    );
 
     test('keeps globalCacheDirectory but still throws', () async {
       DefaultModelDownloadManager.globalCacheDirectory = '/app/models';

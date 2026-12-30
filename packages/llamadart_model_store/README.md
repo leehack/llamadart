@@ -14,7 +14,7 @@ across apps, without one app deleting a model another still uses.
   `ModelDownloadController` and `ModelFileStore(downloadManager: store)`.
 
 This package is versioned independently of core and is not yet published. It
-requires `llamadart` 0.38.
+requires `llamadart` 0.39.
 
 ## Use the store when the app has one, else the app cache
 
@@ -166,8 +166,17 @@ final store = await ModelStore.open(
 
 With a supported executor:
 
-- `ensure` starts a transfer per file, holds no file lock while it runs, then
-  imports the finished file, verifying `sha256` when set.
+- `ensure` starts a transfer per file and holds no file lock while it runs,
+  while verifying the finished file, or while staging a cross-volume copy.
+  It rechecks and renames under the per-file lock, then waits for executor
+  cleanup after unlocking. Verification of an already-cached pinned file
+  still holds a per-file lock ([#3481](https://github.com/leehack/llamadart/issues/3481)).
+- An executor's transfer records and staging belong to one process at a time.
+  Sharing them can let one process adopt a rejected file or discard a newer
+  transfer. Processes with separate records and staging may share the store.
+- Imports, `prune` and `clear` reclaim cache staging copies after a day
+  without writes. If a copy vanishes before commit, the store can stage it
+  again from the executor's verified file.
 - Calling `ensure` again after a restart adopts a finished transfer or
   re-attaches to a running one. `backgroundTransfers()` lists them.
 - Calls for one file share a transfer. The cancel token, or a throwing
