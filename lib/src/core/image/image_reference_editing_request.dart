@@ -15,24 +15,37 @@ enum ImageReferenceEditingRecipe {
   /// it from Kontext; with it, references do not steer the output as an
   /// edit.
   fluxKontext,
+
+  /// FLUX.2 [klein] 4B encodes one to four ordered RGB references with the
+  /// standard FLUX.2 Safetensors VAE and uses increasing RoPE indices spaced
+  /// by 10.
+  /// The split model uses Qwen3-4B and needs no vision encoder.
+  ///
+  /// The distilled 4B model was qualified with four steps and guidance 1
+  /// on macOS arm64 Metal. The Base 4B model has the same header layout.
+  flux2Klein;
+
+  /// Maximum number of references in a request using this recipe.
+  int get maxReferences => switch (this) {
+    fluxKontext => 1,
+    flux2Klein => 4,
+  };
 }
 
-/// Generation that edits ordered reference images as the prompt describes,
-/// such as FLUX.1 Kontext's instruction editing.
+/// Generation that edits ordered reference images as the prompt describes.
 ///
 /// The output has the size of the first reference, and every reference must
 /// have that size, with at most [maxPixels] pixels, so the runtime encodes
 /// each one as given: crop or resize references before creating the request.
-/// The [ImageReferenceEditingRecipe.fluxKontext] recipe takes exactly one
-/// reference. References are copied on creation and stay owned until the
-/// native call has ended, including after a cancel.
+/// The recipe determines how many references it accepts. References are copied
+/// on creation and stay owned until the native call ends, including after a
+/// cancel.
 ///
-/// The bounded recipe was qualified on stable_diffusion v0.3.0-1 with
-/// macOS Metal. The pinned stable_diffusion runtime refuses it pending recipe
-/// requalification. Check
-/// `ImageGenerationCapabilities.supportsReferenceImageEditing` before use.
+/// Check `ImageGenerationCapabilities.supportedReferenceEditingRecipes`
+/// for the loaded engine.
 /// Unqualified recipes and requests that combine reference editing with
-/// image editing, ControlNet, a hires fix, VAE tiling or circular axes
+/// image editing, ControlNet, a hires fix, VAE tiling, circular axes,
+/// IP-Adapter, sampling previews, custom sigmas or LoRA
 /// throw [LlamaUnsupportedException] before a task starts.
 final class ReferenceImageEditingRequest extends ImageGenerationRequest {
   /// Largest output and reference size: 1024 by 1024 pixels. The runtime
@@ -75,6 +88,40 @@ final class ReferenceImageEditingRequest extends ImageGenerationRequest {
   }
 }
 
+/// The recipe when the runtime detects the family verified at load.
+ImageReferenceEditingRecipe? supportedImageReferenceEditingRecipe(
+  ImageGenerationSessionConfig config,
+  String modelVersion,
+) => switch ((config.verifiedReferenceEditingRecipe, modelVersion)) {
+  (ImageReferenceEditingRecipe.fluxKontext, 'Flux') =>
+    ImageReferenceEditingRecipe.fluxKontext,
+  (ImageReferenceEditingRecipe.flux2Klein, 'Flux.2 klein') =>
+    ImageReferenceEditingRecipe.flux2Klein,
+  _ => null,
+};
+
+String _unsupportedImageReferenceEditingRecipe(
+  ImageReferenceEditingRecipe? recipe,
+  String modelVersion,
+) {
+  final family = modelVersion.isEmpty ? 'no detected family' : modelVersion;
+  return switch (recipe) {
+    ImageReferenceEditingRecipe.flux2Klein =>
+      'FLUX.2 klein 4B reference editing requires macOS arm64 Metal and '
+          'stable-diffusion.cpp da52b0f (qualified with stable-diffusion-native '
+          'v0.5.0-7). Load the split FLUX.2 klein 4B transformer, Qwen3-4B '
+          'text encoder and standard FLUX.2 VAE in Safetensors format, all on '
+          'GPU. This model ($family), runtime or device recipe is not '
+          'qualified for reference editing.',
+    _ =>
+      'Reference image editing was qualified on stable_diffusion v0.3.0-1 '
+          'on macOS with Metal and exactly a FLUX.1 Kontext [dev] '
+          'transformer with the FLUX autoencoder, CLIP-L and T5-XXL. This '
+          'model ($family), runtime or device recipe is not qualified for '
+          'reference editing.',
+  };
+}
+
 /// Validates reference images and the bounded loaded-model recipe.
 void validateImageReferenceEditingRecipe(
   ImageGenerationSessionRequest request,
@@ -109,19 +156,31 @@ void validateImageReferenceEditingRecipe(
       'hires fix, VAE tiling or circular axes is not qualified.',
     );
   }
-  if (references.length != 1) {
+  if (request.ipAdapter != null ||
+      request.preview != null ||
+      request.sigmas != null ||
+      request.loras.isNotEmpty) {
     throw LlamaUnsupportedException(
-      'The FLUX.1 Kontext reference-editing recipe takes exactly one '
-      'reference image; ${references.length} were given.',
+      'Reference image editing combined with IP-Adapter, sampling previews, '
+      'custom sigmas or LoRA is not qualified.',
     );
   }
-  if (!config.referenceEditingRecipeVerified || modelVersion != 'Flux') {
+  final recipe = request.referenceRecipe;
+  if (recipe != null && references.length > recipe.maxReferences) {
+    throw LlamaUnsupportedException(switch (recipe) {
+      ImageReferenceEditingRecipe.fluxKontext =>
+        'The FLUX.1 Kontext reference-editing recipe takes exactly one '
+            'reference image; ${references.length} were given.',
+      ImageReferenceEditingRecipe.flux2Klein =>
+        'The FLUX.2 klein reference-editing recipe takes at most '
+            '${recipe.maxReferences} reference images; ${references.length} '
+            'were given.',
+    });
+  }
+  if (recipe == null ||
+      recipe != supportedImageReferenceEditingRecipe(config, modelVersion)) {
     throw LlamaUnsupportedException(
-      'Reference image editing was qualified on stable_diffusion v0.3.0-1 '
-      'on macOS with Metal and exactly a FLUX.1 Kontext [dev] '
-      'transformer with the FLUX autoencoder, CLIP-L and T5-XXL. This model '
-      '(${modelVersion.isEmpty ? 'no detected family' : modelVersion}), '
-      'runtime or device recipe is not qualified for reference editing.',
+      _unsupportedImageReferenceEditingRecipe(recipe, modelVersion),
     );
   }
 }

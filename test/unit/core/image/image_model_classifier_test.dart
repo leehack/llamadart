@@ -955,6 +955,7 @@ void main() {
           final result = await _assign([encoder, vae, diffusion]);
           expect(result.roles[ImageModelRole.llm], 0);
           expect(result.roles[ImageModelRole.diffusionModel], 2);
+          expect(result.flux2KleinReferenceEditingRecipeVerified, isTrue);
         }
       });
 
@@ -980,12 +981,44 @@ void main() {
           ImageModelHeaders.flux2Vae(smallDecoder: true),
         ]);
         expect(result.roles[ImageModelRole.vae], 2);
+        expect(result.flux2KleinReferenceEditingRecipeVerified, isFalse);
       });
     }
 
     final taef2 = safetensorsHeader([
       ('decoder.layers.0.weight', [64, 32, 3, 3]),
     ]);
+    test(
+      'reference editing requires the three qualified component roles',
+      () async {
+        final decoderOnly = safetensorsHeader([
+          ('decoder.conv_in.weight', [512, 32, 3, 3]),
+        ]);
+        for (final (name, files) in <(String, List<Uint8List>)>[
+          ('decoder only', [klein, valid, decoderOnly]),
+          ('tiny decoder', [klein, valid, taef2]),
+          ('extra component', [klein, valid, vae, ImageModelHeaders.clipL]),
+          (
+            'FLUX.2 dev',
+            [ImageModelHeaders.flux2Diffusion(dev: true), valid, vae],
+          ),
+          (
+            'SD 1.5 IP-Adapter',
+            [
+              ImageModelHeaders.sd15Checkpoint(),
+              ImageModelHeaders.ipAdapter(),
+              ImageModelHeaders.clipVision(),
+            ],
+          ),
+        ]) {
+          expect(
+            (await _assign(files)).flux2KleinReferenceEditingRecipeVerified,
+            isFalse,
+            reason: name,
+          );
+        }
+      },
+    );
     for (final dev in [false, true]) {
       final family = dev ? 'FLUX.2 dev' : 'FLUX.2 klein';
       final diffusion = ImageModelHeaders.flux2Diffusion(dev: dev);
@@ -1035,10 +1068,9 @@ void main() {
         _assign([diffusion, valid, vae]),
         _modelError(allOf(contains('2560'), contains('4096'))),
       );
-      expect(
-        (await _assign([diffusion, wider, vae])).roles[ImageModelRole.llm],
-        1,
-      );
+      final assignment = await _assign([diffusion, wider, vae]);
+      expect(assignment.roles[ImageModelRole.llm], 1);
+      expect(assignment.flux2KleinReferenceEditingRecipeVerified, isFalse);
     });
 
     test('allows encoders whose token table cannot be read', () async {
@@ -1056,8 +1088,34 @@ void main() {
           vae,
         ]);
         expect(result.roles[ImageModelRole.llm], 1);
+        expect(result.flux2KleinReferenceEditingRecipeVerified, isFalse);
       }
     });
+
+    test(
+      'optional reference proof reuses text-to-image header reads',
+      () async {
+        final reads = <(int, int, int)>[];
+        final weights = [klein, vae, ImageModelHeaders.pickle];
+        final assignment = await assignImageModelRoles([
+          for (final (index, bytes) in weights.indexed)
+            ImageModelFileInput(
+              role: index == 2 ? ImageModelRole.llm : null,
+              read: (offset, length) {
+                reads.add((index, offset, length));
+                return _reader(bytes)(offset, length);
+              },
+            ),
+        ]);
+        expect(assignment.roles, {
+          ImageModelRole.diffusionModel: 0,
+          ImageModelRole.vae: 1,
+          ImageModelRole.llm: 2,
+        });
+        expect(assignment.flux2KleinReferenceEditingRecipeVerified, isFalse);
+        expect(reads, [(0, 0, 65536), (1, 0, 65536), (2, 0, 65536)]);
+      },
+    );
 
     test(
       'allows packed transformer headers with an unproven context width',

@@ -652,68 +652,73 @@ the final size, the task fails with `LlamaInferenceException`. Run
 
 ## Reference image editing
 
-On v0.5.0 this capability stays disabled until the fixed Kontext recipe is
-requalified ([#1222](https://github.com/leehack/llamadart/issues/1222)). The
-following recipe records the earlier runtime contract.
-
-
-Reference editing changes a supplied image as the prompt describes and keeps
-the rest of it: FLUX.1 Kontext [dev] encodes the reference with its
-autoencoder and attends to it at every sampling step.
+FLUX.2 [klein] 4B takes one to four ordered RGB references on macOS arm64
+Metal. One- and two-reference edits matched the native oracle at 512×512
+with stable-diffusion-native v0.5.0-7. Load the distilled 4B transformer,
+Qwen3-4B text encoder and standard 32-channel FLUX.2 Safetensors VAE.
+The VAE encodes each reference, and the transformer attends to them in
+order at each sampling step. This recipe needs no vision encoder.
 
 ```dart
 final engine = await ImageGenerationEngine.load(
   ImageGenerationModel(
-    ModelSource.path('flux1-kontext-dev-Q4_0.gguf'),
+    ModelSource.path('flux-2-klein-4b-Q4_0.gguf'),
     components: [
-      ImageModelComponent.auto(ModelSource.path('ae.safetensors')),
-      ImageModelComponent.auto(ModelSource.path('clip_l-Q8_0.gguf')),
-      ImageModelComponent.auto(ModelSource.path('t5xxl-Q8_0.gguf')),
+      ImageModelComponent.auto(ModelSource.path('Qwen3-4B-Q4_K_M.gguf')),
+      ImageModelComponent.auto(ModelSource.path('flux2-vae.safetensors')),
     ],
   ),
-  params: const ImageModelParams(device: ComputeDevice.gpu),
+  params: const ImageModelParams(device: ComputeDevice.gpu, threads: 2),
 );
-if ((await engine.capabilities).supportsReferenceImageEditing) {
-  final result = await engine.generateImage(
-    ReferenceImageEditingRequest(
-      prompt: 'Change the red circle to blue.',
-      recipe: ImageReferenceEditingRecipe.fluxKontext,
-      references: [
-        ImageEditingPixels.rgb(width: 512, height: 512, pixels: rgb),
-      ],
-      steps: 20,
-      guidanceScale: 1,
-      seed: 42,
-    ),
-  );
-  // result.images.single is 512x512.
+try {
+  const recipe = ImageReferenceEditingRecipe.flux2Klein;
+  final caps = await engine.capabilities;
+  if (caps.supportedReferenceEditingRecipes.contains(recipe)) {
+    final result = await engine.generateImage(
+      ReferenceImageEditingRequest(
+        prompt: 'Change the red circle to blue.',
+        recipe: recipe,
+        references: [
+          ImageEditingPixels.rgb(width: 512, height: 512, pixels: rgb),
+        ],
+        steps: 4,
+        guidanceScale: 1,
+        seed: 42,
+      ),
+    );
+    // result.images.single is 512x512.
+  }
+} finally {
+  await engine.dispose();
 }
 ```
 
-- `references` are decoded RGB images in the order the model receives them;
-  the recipe takes exactly one. Masks are not references.
-- The output has the reference's size. Every side is a multiple of 64 and the
-  image has at most 1024x1024 pixels, so the runtime encodes the reference as
-  given: decode, crop and resize photos before creating the request. Nothing
-  is resized, cropped or padded during generation.
-- The references are copied when the request is created and stay owned until
-  the native call ends, including after a cancel.
-- Always pass `guidanceScale: 1`, the recommended setting: omitted, the
-  generic default of 7 applies. The transformer's own guidance embedding keeps
-  the runtime default.
+- The output and all references share one size. Each side is a multiple
+  of 64 and the area is at most 1024×1024 pixels. Decode, crop and resize
+  before creating the request. Masks are refused.
+- The request copies references in order and owns them until the native
+  call ends, including after cancellation.
+- The model can drop or duplicate subjects. Reversing the blue square and
+  red circle references produced two red circles and omitted the blue square.
+- Pass `steps: 4` and `guidanceScale: 1` for distilled 4B. Omitting guidance
+  uses the generic default of 7. Leave sampler and scheduler unset for
+  native Euler and the FLUX.2 schedule.
+- Headers for Base 4B look the same as distilled 4B. Only distilled 4B was
+  measured for editing. GGUF and small-decoder VAEs keep their text-to-image
+  loading behavior. Reference editing requires the standard Safetensors
+  VAE with its encoder.
 
-Size violations throw `LlamaImageGenerationException` before the task starts.
-The bounded recipe requires stable-diffusion-native `v0.3.0-1` (upstream
-`be48649`) on macOS with Metal, and exactly a FLUX transformer with a
-guidance embedder and 64-wide patch input, the 16-channel FLUX autoencoder,
-CLIP-L and T5-XXL, which the runtime detects as `Flux`. FLUX.1 [dev] has the
-same layout, so the headers cannot tell it from Kontext; with it, the
-reference does not steer the output as an edit. FLUX.1-schnell, Fill and
-other families, TAEF1 or extra components, the CPU, Vulkan, other platforms,
-more references and requests that combine references with image editing,
-ControlNet, a hires fix, VAE tiling or circular axes report
-`supportsReferenceImageEditing: false` or throw `LlamaUnsupportedException`.
+Bad reference dimensions throw `LlamaImageGenerationException`. Unqualified
+recipes and requests that combine references with image editing, ControlNet,
+a hires fix, VAE tiling, circular axes, IP-Adapter, previews, custom sigmas
+or LoRA throw `LlamaUnsupportedException` before generation starts.
 
-FLUX.1 Kontext [dev] is released under the FLUX.1 [dev] Non-Commercial
-License. Run `example/basic_app/bin/image_reference_editing.dart` with local
-files.
+FLUX.1 Kontext [dev] took one reference on the historical v0.3.0-1 Metal
+runtime with its guidance embedder, 64-wide patch input, 16-channel VAE,
+CLIP-L and T5-XXL. Its header looks like FLUX.1 [dev], where a reference
+does not steer the output as an edit. Kontext remains disabled on the
+current runtime pending requalification. The original fixture, the FLUX.1
+[dev] Non-Commercial License and the FLUX.2 measurements are documented in
+the [reference editing qualification](https://github.com/leehack/llamadart/blob/main/doc/image_reference_editing.md).
+Run `example/basic_app/bin/image_reference_editing.dart` with the local
+FLUX.2 klein components.

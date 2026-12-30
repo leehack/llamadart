@@ -704,6 +704,7 @@ abstract final class ImageModelHeaders {
     String prefix = '',
     String dtype = 'F16',
     int? embeddedEncoderWidth,
+    bool includeOutputProjection = true,
   }) {
     final hidden = contextWidth == 7680 ? 3072 : 4096;
     return _fromSafetensorsOrder(gguf, [
@@ -716,10 +717,11 @@ abstract final class ImageModelHeaders {
         '$prefix${diffusers ? 'context_embedder' : 'txt_in'}.weight',
         [hidden, contextWidth],
       ),
-      (
-        '$prefix${diffusers ? 'proj_out' : 'final_layer.linear'}.weight',
-        [sefi ? 144 : 128, hidden],
-      ),
+      if (includeOutputProjection)
+        (
+          '$prefix${diffusers ? 'proj_out' : 'final_layer.linear'}.weight',
+          [sefi ? 144 : 128, hidden],
+        ),
       if (dev)
         (
           '$prefix${diffusers ? 'single_transformer_blocks.47.attn.to_q' : 'single_blocks.47.linear1'}.weight',
@@ -823,10 +825,11 @@ abstract final class ImageModelHeaders {
   ], dtype: dtype);
 
   /// Standard or small-decoder FLUX.2 VAE.
-  static Uint8List flux2Vae({bool smallDecoder = false}) => safetensorsHeader([
-    ('encoder.conv_in.weight', [128, 3, 3, 3]),
-    ('decoder.conv_in.weight', [smallDecoder ? 384 : 512, 32, 3, 3]),
-  ]);
+  static Uint8List flux2Vae({bool smallDecoder = false, bool gguf = false}) =>
+      _fromSafetensorsOrder(gguf, [
+        ('encoder.conv_in.weight', [128, 3, 3, 3]),
+        ('decoder.conv_in.weight', [smallDecoder ? 384 : 512, 32, 3, 3]),
+      ]);
 
   /// `pxyllvr/qwen3vl_8b_int8_convrot` `qwen3vl_8b_int8_convrot.safetensors`:
   /// the embedding table and linear weights are `I8`.

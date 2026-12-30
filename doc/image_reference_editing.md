@@ -1,8 +1,106 @@
 # Bounded reference-image editing qualification
 
-The current stable-diffusion-native pin reports
-`supportsReferenceImageEditing == false`. A FLUX.1 Kontext reference-editing
-request throws `LlamaUnsupportedException` before generation starts. The
+## FLUX.2 klein 4B on macOS arm64 Metal
+
+With stable-diffusion-native v0.5.0-7, use
+`ReferenceImageEditingRequest(recipe: ImageReferenceEditingRecipe.flux2Klein, ...)`
+when `supportedReferenceEditingRecipes` contains `flux2Klein`. Load the
+[distilled 4B transformer, Qwen3-4B and standard FLUX.2 VAE](image_flux2_klein.md#weights)
+on `ComputeDevice.gpu`. Supply 1–4 ordered RGB references with identical
+dimensions, sides in multiples of 64 and area at most 1024×1024 pixels.
+The first reference sets the output size. Pass four steps and guidance 1
+with the native Euler sampler and FLUX.2 schedule defaults.
+
+The runtime encodes all references with the VAE and assigns increasing
+RoPE indices in steps of 10. No vision encoder is needed. Admission uses
+the existing header reads to verify the 4B diffusion projection, matching
+text encoder width and standard Safetensors VAE with a 32-to-512-channel
+decoder input convolution and encoder tensors. The runtime gate checks
+the upstream commit `da52b0f`. GGUF and small-decoder VAEs keep their
+text-to-image loading behavior and are refused for editing.
+Base 4B has the same header layout as distilled 4B. The reference-editing
+measurements cover only distilled 4B.
+
+The request throws `LlamaUnsupportedException` for unqualified recipes,
+more than four references, CPU or other GPU backends, placement of the text
+encoder or VAE on CPU, and combinations with image-to-image, ControlNet,
+hires fix, tiling, circular axes, IP-Adapter, sampling previews, custom
+sigmas or LoRA. Size errors throw `LlamaImageGenerationException`.
+
+### Reproduce the FLUX.2 qualification
+
+Use the SHA-256-pinned distilled model, encoder and standard VAE from
+[the weights table](image_flux2_klein.md#weights). Extract the published
+v0.5.0-7 macOS arm64 bundle with its `include/` and `lib/` directories.
+The scenario builds a standalone C++ oracle with that library and runs it
+before loading the Dart model. Both use synthetic 512×512 RGB references,
+seed 42 and two threads.
+
+```sh
+export LLAMADART_FLUX2_KLEIN_LLM="$llm" LLAMADART_FLUX2_KLEIN_VAE="$vae"
+export LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE="$bundle"
+dart run tool/testing/run_local_e2e.dart \
+  --scenario image-flux2-klein-reference-editing --model-path "$klein" --dry-run
+TMPDIR="$(mktemp -d)" dart run tool/testing/run_local_e2e.dart \
+  --scenario image-flux2-klein-reference-editing --model-path "$klein"
+```
+
+### FLUX.2 qualification on v0.5.0-7
+
+Apple M4 Max, 64 GiB, macOS 27.2.1 (26B131), Flutter 3.47.1, Metal
+`MTL0`. The build used stable-diffusion.cpp `da52b0f2ccd6310d0466acc3add1402bdde4d3ed`.
+
+| Input | SHA-256 |
+| --- | --- |
+| Published v0.5.0-7 macOS arm64 archive | `7a635ac76c881082fe3ac876a2c3ac435b680cb6c649bcb08a7f3018498bee45` |
+| Published and oracle dylib | `4350a653e6677a0f0a077aa817a2f9624b4bab0e853ff05df99a662aaea341dc` |
+| Dart-staged dylib | `f35d0de31305910685eef4e58cc248dfa298fdaebf7bc1bc12bcdcd71a160c93` |
+| Matching Mach-O payload | `4b26d88984e970a24ba03d3a2e1f340aa9a9172dde6ed2533b65997e01488270` |
+| Distilled 4B Q4_0 | `d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4` |
+| Qwen3-4B Q4_K_M | `f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a` |
+| Standard FLUX.2 VAE | `868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3` |
+
+Dart rewrote the staged dylib's install name and signature. The sections
+and link data between its load commands and signature matched the
+published dylib. Peak process RSS was 5,531,533,312 bytes (5.15 GiB) for
+Dart and 5,387,010,048 bytes (5.02 GiB) for the C++ oracle.
+
+| Case | Dart | C++ oracle | Dart RGB SHA-256 |
+| --- | ---: | ---: | --- |
+| Plain text-to-image | 4.704 s | | `bfc7a2d9c535172dc66c17f350f9b8b45e854f30a43550aa57d08d3277c09cae` |
+| One reference | 7.754 s | 7.305 s | `95de5b957d935ad5c3eea4966ece9de45a4df0d744c61b981de5995f117d38dd` |
+| Two references | 11.774 s | 10.651 s | `e339861447902660964f30893cb1b59a11710bd8e9d411cc2ce7566f13250bb2` |
+| Two references reversed | 11.469 s | | `d71dd0a8bbb6eb1cfbd7401c1427b6406b38771ae3c3779d6407346aaf8d854d` |
+| Four references | 19.591 s | | `5c865d424d78f27ca8d2ac096e611955ca1451478b24246c47163733f9bb55c4` |
+
+At 512×512, the one- and two-reference results matched all oracle RGB bytes. The
+one-reference edit turned the circle blue (blue − red 255.0), preserved the
+bar and background (RGB mean absolute differences 2.00 and 1.10) and
+differed from the plain image by 90.98. The two-reference result placed the
+red circle left (red − blue 83.39) and blue square right (blue − red 118.72).
+Reversing the inputs changed the output by 22.73 and produced two red circles
+side by side on a white background. The blue square was absent. The two
+single-input controls differed by 22.04 and 20.64. The model can drop or
+duplicate a subject. The four-reference collage showed two red circles,
+blue rectangular areas, green stripes and a yellow diamond on light gray.
+
+Same-seed repeat, reuse after cancelling at sampling step 1, and reload
+matched the one-reference output exactly. Plain generation after editing
+matched the initial plain output. Five references and the Kontext recipe
+were refused before starting, CPU loaded with reference editing disabled,
+and Metal native load refused the decoder-only control with missing encoder
+tensors. That control retained the standard VAE's decoder weights and
+removed its encoder tensors.
+
+In the independent review's separate 1024×1024 run on an M4 Max, one
+reference took 36.6 s and four references took 127 s, with 5.6 GB peak
+process RSS. That run measured performance only and had no reference-program
+comparison.
+
+## FLUX.1 Kontext on the current runtime
+
+A FLUX.1 Kontext reference-editing request throws
+`LlamaUnsupportedException` before generation starts. The
 owner's upstream refresh validation measured a 23-row bar for the fixed
 seed-42 recipe, below the existing 24-row minimum. Requalification remains
 open. [Owner evidence](https://github.com/leehack/stable-diffusion-native/issues/20)
@@ -43,7 +141,7 @@ encoder, so it loads with the roles llamadart already admits for FLUX.1
 (`diffusionModel`, `vae`, `clipL`, `t5xxl`), and its Q4_0 set (about 12 GB)
 fits a 64 GB Apple Silicon Mac. Qwen Image Edit needs a Qwen2.5-VL vision
 projector (`llm_vision_path`) and about 17 GB of weights; FLUX.2, Fibo 2.0
-and the other upstream presets keep their own acceptance (#1222).
+and the other upstream presets have separate acceptance gates (#1222).
 
 ## Contract
 
@@ -74,7 +172,7 @@ Size errors (`LlamaImageGenerationException`) and recipe refusals
   the `img_in` patch width and the `txt_in` width alone, so the tensor set has
   no discriminator either, and a model-name check would be a guess. With FLUX.1 [dev], references do not
   steer the output as an edit.
-- Load: `referenceEditingRecipeVerified` also needs macOS, a Metal backend
+- Load: `verifiedReferenceEditingRecipe` also needs macOS, a Metal backend
   and the pinned runtime commit (`be48649`).
   `ImageGenerationCapabilities.supportsReferenceImageEditing` also needs the
   runtime to detect `Flux` and the session to report
@@ -165,6 +263,6 @@ threshold unchanged: the original fixed window failed (mean 164.69). See the
 Record the backend, latency per image (`ImageGenerationResult.elapsed`), the
 direct-C peak memory footprint per mode and the Dart process's peak RSS.
 
-Other FLUX variants, Qwen Image Edit, FLUX.2, more than one reference,
-TAEF1, LoRA, the CPU, Vulkan, iOS/Android/Linux/Windows/Web and resized or
-cropped references remain unqualified or refused.
+Other FLUX.1 variants, Qwen Image Edit, multiple Kontext references,
+TAEF1, LoRA, CPU, Vulkan, iOS/Android/Linux/Windows/Web and in-generation
+resizing or cropping remain unqualified for the historical recipe.

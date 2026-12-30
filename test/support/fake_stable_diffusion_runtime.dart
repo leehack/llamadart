@@ -144,7 +144,7 @@ const _hiresBytes = 40;
 // height, channels, sum and position-weighted sum of the first
 // [_recordedReferences] references, all as Int64.
 const _referenceInput = _hires + _hiresBytes;
-const _recordedReferences = 2;
+const _recordedReferences = 4;
 const _referenceInputBytes = 8 + _recordedReferences * 5 * 8;
 const _badResultSize = _referenceInput + _referenceInputBytes * 2;
 const _rejectPromptOption = _badResultSize + 1;

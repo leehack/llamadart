@@ -116,16 +116,13 @@ description: >-
   `ImageHiresUpscaler.latent` (no model upscaler). Progress events carry
   `pass` 0 then 1; the second pass runs the requested `steps` on v0.5.0.
   A cancelled or failed second pass returns no images.
-- v0.5.0 reports `supportsReferenceImageEditing: false` pending Kontext
-  requalification (#1222). On the previously qualified runtime, load the FLUX.1 Kontext [dev] transformer with
-  `ae`, CLIP-L and T5-XXL on `ComputeDevice.gpu` (macOS Metal), check
-  `(await engine.capabilities).supportsReferenceImageEditing`, and pass
-  `ReferenceImageEditingRequest(prompt: 'Change the car to red.', recipe:
-  ImageReferenceEditingRecipe.fluxKontext, references: [ImageEditingPixels.rgb(...)],
-  guidanceScale: 1)`; always pass `guidanceScale: 1`, because omitted it is 7. The output takes the reference's size: exactly one RGB
-  reference, sides multiples of 64, at most 1024x1024; crop and resize it
-  first. Headers cannot tell Kontext from FLUX.1 [dev]; other models,
-  devices and platforms throw `LlamaUnsupportedException`.
+- On macOS arm64 Metal with v0.5.0-7, use `ReferenceImageEditingRequest` and `ImageReferenceEditingRecipe.flux2Klein` for 1–4 ordered RGB references. Check `(await engine.capabilities).supportedReferenceEditingRecipes`.
+  Load the distilled 4B transformer, Qwen3-4B and standard FLUX.2 Safetensors VAE. Pass `steps: 4` and `guidanceScale: 1` (omitted guidance is 7).
+  Base 4B has the same header as distilled 4B. Only distilled was measured for editing. GGUF and small-decoder VAEs keep their text-to-image loading behavior.
+  The model can drop or duplicate subjects. Reversing blue-square and red-circle references produced two red circles and omitted the blue square.
+  Output and all references share one size with sides in multiples of 64 and area ≤1024×1024 pixels. Crop and resize first. Use decoded `ImageEditingPixels.rgb`.
+  On the historical v0.3.0-1 macOS Metal runtime, `fluxKontext` used one RGB image at guidance 1 with FLUX.1 Kontext [dev], `ae`, CLIP-L and T5-XXL.
+  Headers cannot tell Kontext from FLUX.1 [dev]. The current runtime still refuses Kontext (#1222). Unqualified recipes, devices and platforms throw `LlamaUnsupportedException`.
 - Use `collectLlamaRuntimeSetupReport()` for mobile image-library setup. Physical iOS Metal visibility requires `probeDevices: true` and can start its driver. Gate image UI on `await ImageGenerationEngine.checkRuntime()` and show `unsupportedReason` when unsupported.
   `ImageGenerationEngine.load` throws `LlamaUnsupportedException` in the same cases; there is no synchronous image probe.
 - Native Linux Vulkan hosts can opt into backend SPI `probeLinuxVulkanUnavailableReason()` before runtime initialization; run it off the UI isolate.

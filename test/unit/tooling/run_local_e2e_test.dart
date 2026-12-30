@@ -4757,6 +4757,65 @@ dev_dependencies:
       },
     );
 
+    test(
+      'FLUX.2 klein reference editing requires its weights and oracle bundle',
+      () async {
+        const scenario = [
+          '--scenario',
+          'image-flux2-klein-reference-editing',
+          '--dry-run',
+        ];
+        const model = [...scenario, '--model-path', '/distilled.gguf'];
+        const environment = {
+          'LLAMADART_FLUX2_KLEIN_LLM': '/encoder.gguf',
+          'LLAMADART_FLUX2_KLEIN_VAE': '/vae.safetensors',
+          'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE': '/oracle-bundle',
+        };
+        for (final (arguments, env) in [
+          (scenario, environment),
+          for (final name in environment.keys)
+            (model, {...environment, name: ' '}),
+        ]) {
+          final result = await runLocalE2e(
+            arguments,
+            projectRoot: '/repo',
+            environment: env,
+          );
+          expect(result.exitCode, 64);
+          expect(
+            result.stderr,
+            contains('image-flux2-klein-reference-editing'),
+          );
+          expect(result.stderr, contains('--model-path'));
+          for (final name in environment.keys) {
+            expect(result.stderr, contains(name));
+          }
+        }
+        final result = await runLocalE2e(
+          model,
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+          environment: environment,
+        );
+        expect(result.exitCode, 0, reason: result.stderr);
+        final command = result.stdout
+            .split('\n')
+            .singleWhere(
+              (line) => line.contains(
+                'test/image_flux2_klein_reference_e2e_test.dart',
+              ),
+            );
+        expect(command, contains('test/image_generation_smoke.yaml'));
+        expect(
+          command,
+          contains('LLAMADART_FLUX2_KLEIN_MODEL=/distilled.gguf'),
+        );
+        for (final MapEntry(:key, :value) in environment.entries) {
+          expect(command, contains('$key=$value'));
+        }
+      },
+    );
+
     test('hires-fix qualification requires a checkpoint and a known recipe '
         'and device, and selects the maintained suite', () async {
       for (final (arguments, environment) in [

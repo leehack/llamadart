@@ -149,7 +149,9 @@ final class StableDiffusionImageWorker
 
   @override
   bool get supportsReferenceImageEditing =>
-      _config.referenceEditingRecipeVerified && modelVersion == 'Flux';
+      !_disposed &&
+      !_stopped &&
+      supportedImageReferenceEditingRecipe(_config, modelVersion) != null;
 
   /// Whether the load verified the LoRA recipe and the runtime can refuse an
   /// adapter that applies no tensor and say which one it was.

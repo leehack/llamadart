@@ -66,9 +66,8 @@ final class ImageGenerationSessionConfig {
   /// SD 1.x and 2.x full-VAE hires-fix recipe.
   final bool hiresFixRecipeVerified;
 
-  /// Header, runtime, host and device evidence for the macOS Metal
-  /// FLUX.1 Kontext reference-editing recipe.
-  final bool referenceEditingRecipeVerified;
+  /// Reference-editing recipe verified by headers, runtime and placement.
+  final ImageReferenceEditingRecipe? verifiedReferenceEditingRecipe;
 
   /// CPU threads; `0` uses the physical core count.
   final int threads;
@@ -109,7 +108,7 @@ final class ImageGenerationSessionConfig {
     this.controlNetRecipeVerified = false,
     this.controlNetUnionTypes = const {},
     this.hiresFixRecipeVerified = false,
-    this.referenceEditingRecipeVerified = false,
+    this.verifiedReferenceEditingRecipe,
     this.flashAttention = false,
     this.vaeDirectConvolution = false,
     this.requiresIntrinsicTinyDecoderV1 = false,

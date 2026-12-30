@@ -15,6 +15,7 @@ import 'generated_image.dart';
 import 'image_generation_driver.dart';
 import 'image_generation_model.dart';
 import 'image_generation_request.dart';
+import 'image_reference_editing_request.dart';
 
 /// Creates the driver for the browser: the page's image generation bridge
 /// (`LlamaWebGpuImageBridge`) running stable-diffusion.cpp on WebGPU in a
@@ -180,15 +181,16 @@ final class _WebImageGenerationDriver implements ImageGenerationDriver {
     }
     final bridge = await WebGpuImageBridge.obtain();
     await bridge.load(model: model, taesd: config.files['taesd']);
-    return _WebImageSession(bridge);
+    return _WebImageSession(bridge, config);
   }
 }
 
 final class _WebImageSession
     implements ImageGenerationSession, ImageRequestCheckSession {
-  _WebImageSession(this._bridge);
+  _WebImageSession(this._bridge, this._config);
 
   final WebGpuImageBridge _bridge;
+  final ImageGenerationSessionConfig _config;
   AbortController? _running;
 
   // The bridge does not report the model family.
@@ -227,6 +229,15 @@ final class _WebImageSession
         'ImageGenerationRequest.flowShift is not supported on the web: the '
         'image bridge takes no flow shift. Leave it unset.',
       );
+    }
+    if (request.references != null) {
+      if (request.referenceRecipe == ImageReferenceEditingRecipe.flux2Klein) {
+        throw LlamaUnsupportedException(
+          'FLUX.2 klein reference editing is unavailable on Web. '
+          'Use the macOS arm64 Metal runtime.',
+        );
+      }
+      validateImageReferenceEditingRecipe(request, _config, modelVersion);
     }
   }
 

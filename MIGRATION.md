@@ -24,6 +24,13 @@ Custom implementations of `ImageGenerationCapabilities` must add
 IP-Adapter recipe. Exhaustive switches over `ImageModelRole` also need
 `ipAdapter` and `clipVision` cases.
 
+## FLUX.2 klein reference editing
+
+Add `flux2Klein` to exhaustive switches over `ImageReferenceEditingRecipe`.
+Custom implementations of `ImageGenerationCapabilities` must add
+`supportedReferenceEditingRecipes`. Return the recipes accepted by the
+loaded model and runtime, or an empty set when unavailable.
+
 ## `0.37.x` -> `0.38.0`: Apple companions and image APIs
 
 - Upgrade core and any installed Apple SwiftPM companions together. The

@@ -293,7 +293,11 @@ void main() {
     expect(caps.isSupported, isTrue);
     expect(caps.supportsCancellation, isTrue);
     expect(caps.supportsImageEditing, isFalse);
-    expect(caps.supportsReferenceImageEditing, isFalse);
+    // The Base and distilled headers have the same layout.
+    expect(caps.supportsReferenceImageEditing, isTrue);
+    expect(caps.supportedReferenceEditingRecipes, {
+      ImageReferenceEditingRecipe.flux2Klein,
+    });
     expect(caps.supportsHiresFix, isFalse);
     expect(caps.supportsControlNet, isFalse);
     expect(caps.supportsLoras, isFalse);
@@ -412,6 +416,10 @@ void main() {
       if (optional['SMALL_DECODER'] case final small?) {
         final alternative = await _load(encoder, [small, transformer]);
         try {
+          expect(
+            (await alternative.capabilities).supportedReferenceEditingRecipes,
+            isEmpty,
+          );
           await render(alternative, 'small-decoder');
         } finally {
           await alternative.dispose();
