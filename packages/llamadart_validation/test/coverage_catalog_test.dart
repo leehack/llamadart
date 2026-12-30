@@ -65,9 +65,13 @@ void main() {
     for (final row in validationCoverage().where(
       (row) => row['priority'] == 'legacy-control',
     )) {
-      final profile = jsonDecode(
-        File('assets/profiles/${row['profile']}.json').readAsStringSync(),
-      ) as Map<String, dynamic>;
+      final profile =
+          jsonDecode(
+                File(
+                  'assets/profiles/${row['profile']}.json',
+                ).readAsStringSync(),
+              )
+              as Map<String, dynamic>;
       expect(profile['backend'], 'npu');
       expect(profile['model']['id'], startsWith('gemma3'));
     }
@@ -114,9 +118,9 @@ void main() {
           reason: '${row['id']}',
         );
         if (row['profile'] case final String id) {
-          final profile = jsonDecode(
-            File('assets/profiles/$id.json').readAsStringSync(),
-          ) as Map;
+          final profile =
+              jsonDecode(File('assets/profiles/$id.json').readAsStringSync())
+                  as Map;
           expect(profile['backend'], row['backend'], reason: id);
           expect((profile['model'] as Map)['kind'], 'decision', reason: id);
         }
@@ -171,8 +175,9 @@ void main() {
     final isolated = Directory.systemTemp.createTempSync('coverage-cli-');
     addTearDown(() => isolated.deleteSync(recursive: true));
     Directory('${isolated.path}/tool/testing').createSync(recursive: true);
-    File('../../tool/testing/validation.dart')
-        .copySync('${isolated.path}/tool/testing/validation.dart');
+    File(
+      '../../tool/testing/validation.dart',
+    ).copySync('${isolated.path}/tool/testing/validation.dart');
     File(
       '../../tool/testing/serve_static_with_headers.dart',
     ).copySync('${isolated.path}/tool/testing/serve_static_with_headers.dart');
