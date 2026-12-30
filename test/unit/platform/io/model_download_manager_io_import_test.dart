@@ -727,6 +727,33 @@ void main() {
   });
 
   test(
+    'imports after the cache entry directory disappears before its lock',
+    () async {
+      final previous = await manager.importDownloadedFile(
+        source,
+        download([1, 2], 'old').path,
+      );
+      final directory = File(previous.filePath).parent;
+      final incoming = download();
+      final locker = modelCacheEntryLocker;
+      addTearDown(() => modelCacheEntryLocker = locker);
+      var deleted = false;
+      modelCacheEntryLocker = (lockPath, {required throwIfCancelled}) async {
+        expect(path.basename(lockPath), '${source.cacheDirectoryName}.lock');
+        await directory.delete(recursive: true);
+        deleted = true;
+        return locker(lockPath, throwIfCancelled: throwIfCancelled);
+      };
+
+      final entry = await manager.importDownloadedFile(source, incoming.path);
+      expect(deleted, isTrue);
+      expect(await File(entry.filePath).readAsBytes(), payload);
+      expect(await incoming.exists(), isFalse);
+      expect((await manager.list()).single.cacheKey, source.cacheKey);
+    },
+  );
+
+  test(
     'rejects bytes changed after verification while taking the lock',
     () async {
       final file = download();

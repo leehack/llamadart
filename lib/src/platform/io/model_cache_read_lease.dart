@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
+import '../../core/exceptions.dart';
 import 'model_import_staging.dart';
 
 const _leaseLifetime = Duration(minutes: 1);
@@ -113,6 +114,7 @@ Future<DateTime> _readClockOrHost(
 
 /// Checks for active verification and collects expired leases. Call this
 /// under the entry lock so a new verifier cannot join during removal.
+/// Throws [LlamaModelException] if the leases cannot be inspected.
 Future<bool> hasActiveCachedModelReadLease(
   Directory entry, {
   Future<DateTime> Function(Directory) readClock = readModelCacheVolumeClock,
@@ -153,7 +155,27 @@ Future<bool> hasActiveCachedModelReadLease(
     return active;
   } on PathNotFoundException {
     return false;
+  } on FileSystemException catch (error) {
+    throw _ModelCacheReadLeaseException(error.osError);
   }
+}
+
+final class _ModelCacheReadLeaseException extends LlamaModelException
+    implements FileSystemException {
+  // Model Store uses details to distinguish an import I/O failure from a
+  // rejected download whose staged file should be discarded.
+  _ModelCacheReadLeaseException(this.osError)
+    : super(
+        'Cannot inspect model cache read leases.',
+        'Check the cache directory permissions.'
+            '${osError == null ? '' : ' $osError'}',
+      );
+
+  @override
+  final OSError? osError;
+
+  @override
+  String? get path => null;
 }
 
 /// Lets Windows publishers wait for readers before trying to rename the model.

@@ -11,6 +11,8 @@ import 'package:llamadart/llamadart.dart';
 // ignore: implementation_imports
 import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 // ignore: implementation_imports
+import 'package:llamadart/src/platform/io/model_cache_read_lease.dart';
+// ignore: implementation_imports
 import 'package:llamadart/src/platform/io/model_file_sha256.dart';
 import 'package:llamadart_model_store/llamadart_model_store.dart';
 import 'package:llamadart_model_store/src/store_lock.dart';
@@ -2460,6 +2462,39 @@ void main() {
     expect(entry.model.etag, '"v1"');
     expect(entry.model.lastModified, 'Mon, 28 Dec 2026 00:00:00 GMT');
   });
+
+  test(
+    'keeps the staged file when reading the cache leases fails',
+    () async {
+      final windows = modelCacheWaitsForReaders;
+      modelCacheWaitsForReaders = true;
+      addTearDown(() => modelCacheWaitsForReaders = windows);
+      final store = await open();
+      final leases = cachedModelReadLeases(cachedFile().parent)
+        ..createSync(recursive: true);
+      expect(Process.runSync('chmod', ['a-r', leases.path]).exitCode, 0);
+      addTearDown(() => Process.runSync('chmod', ['u+r', leases.path]));
+
+      final outcome = expectLater(
+        store.ensure(model),
+        throwsModel('read lease'),
+      );
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      await soon(outcome);
+      expect(executor.discarded, isEmpty);
+
+      expect(Process.runSync('chmod', ['u+r', leases.path]).exitCode, 0);
+      final entry = await soon(store.ensure(model));
+      expect(await File(entry.model.filePath).readAsBytes(), bytes);
+      expect(executor.started, hasLength(1));
+    },
+    skip:
+        Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+        ? 'requires POSIX permissions without root privileges'
+        : false,
+  );
 
   test('keeps the staged file when it cannot be moved', () async {
     final store = await open();

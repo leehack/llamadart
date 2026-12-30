@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:llamadart/src/core/exceptions.dart';
+import 'package:llamadart/src/core/models/model_load_options.dart';
 import 'package:llamadart/src/core/models/model_source.dart';
 import 'package:llamadart/src/platform/io/model_cache_entry_lock.dart';
 import 'package:llamadart/src/platform/io/model_cache_read_lease.dart';
@@ -52,6 +53,211 @@ void main() {
       );
     }
   }
+
+  for (final clear in [false, true]) {
+    final operation = clear ? 'clear' : 'remove';
+
+    group('$operation with an unlistable read lease directory', () {
+      late String cacheKey;
+      late File model;
+      late Directory leases;
+
+      setUp(() async {
+        await populate(1);
+        final entry = (await manager.list()).single;
+        cacheKey = entry.cacheKey;
+        model = File(entry.filePath);
+        final directory = Directory(await model.parent.resolveSymbolicLinks());
+        final lease = (await CachedModelReadLease.create(directory))!;
+        addTearDown(lease.dispose);
+        leases = cachedModelReadLeases(directory);
+      });
+
+      Future<void> remove() =>
+          clear ? manager.clear() : manager.remove(cacheKey);
+
+      Matcher typedError() => throwsA(
+        isA<LlamaModelException>()
+            .having((error) => error.message, 'message', contains('read lease'))
+            .having(
+              (error) => error.toString(),
+              'description',
+              allOf(
+                isNot(contains(leases.path)),
+                isNot(contains('private-cache-path')),
+              ),
+            ),
+      );
+
+      test(
+        'reports a permission failure and leaves the model',
+        () async {
+          expect(Process.runSync('chmod', ['a-r', leases.path]).exitCode, 0);
+          addTearDown(() => Process.runSync('chmod', ['u+r', leases.path]));
+          await expectLater(remove(), typedError());
+          expect(await model.exists(), isTrue);
+        },
+        testOn: '!windows',
+        skip: _isRoot() ? 'root can list the directory' : null,
+      );
+
+      test(
+        'reports an injected listing failure and leaves the model',
+        () async {
+          final system = IOOverrides.current ?? _SystemIO();
+          await expectLater(
+            IOOverrides.runZoned(
+              remove,
+              createDirectory: (candidate) {
+                final directory = system.createDirectory(candidate);
+                if (!path.equals(candidate, leases.path)) return directory;
+                return _BeforeListDirectory(directory, () async {
+                  throw const FileSystemException(
+                    'permission denied',
+                    'private-cache-path',
+                  );
+                });
+              },
+            ),
+            typedError(),
+          );
+          expect(await model.exists(), isTrue);
+        },
+      );
+    });
+  }
+
+  for (final operation in ['remove', 'clear', 'prune']) {
+    test(
+      '$operation still deletes completed entries with an unsearchable lock directory',
+      () async {
+        await populate(1);
+        final entry = (await manager.list()).single;
+        final file = File(entry.filePath);
+        final leases = cachedModelReadLeases(file.parent)..createSync();
+        final locks = leases.parent;
+        expect(Process.runSync('chmod', ['000', locks.path]).exitCode, 0);
+        addTearDown(() => Process.runSync('chmod', ['700', locks.path]));
+
+        switch (operation) {
+          case 'remove':
+            await manager.remove(entry.cacheKey);
+          case 'clear':
+            await manager.clear();
+          case 'prune':
+            expect(
+              (await manager.prune(maxBytes: 0)).single.cacheKey,
+              entry.cacheKey,
+            );
+        }
+        expect(await file.exists(), isFalse);
+      },
+      testOn: '!windows',
+      skip: _isRoot() ? 'root can search the directory' : null,
+    );
+  }
+
+  test(
+    'remove tries a later noCache copy after a lease listing failure',
+    () async {
+      final source = ModelSource.url(
+        Uri.parse('http://127.0.0.1:${server.port}/model.gguf'),
+        fileName: 'model.gguf',
+      );
+      final entry = await manager.ensureModel(source);
+      final copy = await manager.ensureModel(
+        source,
+        options: ModelLoadOptions(cachePolicy: ModelCachePolicy.noCache),
+      );
+      final file = File(entry.filePath);
+      final copyFile = File(copy.filePath);
+      final rootPath = await root.resolveSymbolicLinks();
+      final directory = Directory(await file.parent.resolveSymbolicLinks());
+      final copyDirectory = Directory(
+        await copyFile.parent.resolveSymbolicLinks(),
+      );
+      final leases = cachedModelReadLeases(directory)..createSync();
+      expect(copy.cacheKey, entry.cacheKey);
+      final system = IOOverrides.current ?? _SystemIO();
+      const osError = OSError('permission denied', 13);
+
+      Object? failure;
+      try {
+        await IOOverrides.runZoned(
+          () => manager.remove(entry.cacheKey),
+          createDirectory: (candidate) {
+            final real = system.createDirectory(candidate);
+            if (path.equals(candidate, rootPath)) {
+              return _BeforeListDirectory(
+                real,
+                () async {},
+                entries: [directory, copyDirectory],
+              );
+            }
+            if (path.equals(candidate, leases.path)) {
+              return _BeforeListDirectory(real, () async {
+                throw const FileSystemException(
+                  'permission denied',
+                  'private-cache-path',
+                  osError,
+                );
+              });
+            }
+            return real;
+          },
+        );
+      } catch (error) {
+        failure = error;
+      }
+      expect(await file.exists(), isTrue);
+      expect(await copyFile.exists(), isFalse);
+      expect(
+        failure,
+        allOf(
+          isA<LlamaModelException>().having(
+            (error) => error.toString(),
+            'description',
+            contains('$osError'),
+          ),
+          isA<FileSystemException>()
+              .having((error) => error.path, 'path', isNull)
+              .having((error) => error.osError, 'osError', same(osError)),
+        ),
+      );
+    },
+  );
+
+  test('publisher retries after a transient lease listing failure', () async {
+    final windows = modelCacheWaitsForReaders;
+    modelCacheWaitsForReaders = true;
+    addTearDown(() => modelCacheWaitsForReaders = windows);
+    final source = ModelSource.url(
+      Uri.parse('http://127.0.0.1:${server.port}/model.gguf'),
+      fileName: 'model.gguf',
+    );
+    final entry = Directory(path.join(root.path, source.cacheDirectoryName));
+    final leases = cachedModelReadLeases(entry)..createSync(recursive: true);
+    final system = IOOverrides.current ?? _SystemIO();
+    var scans = 0;
+    final published = await IOOverrides.runZoned(
+      () =>
+          manager.ensureModel(source, options: ModelLoadOptions(maxRetries: 1)),
+      createDirectory: (candidate) {
+        final real = system.createDirectory(candidate);
+        if (!path.equals(candidate, leases.path)) return real;
+        return _BeforeListDirectory(real, () async {
+          if (++scans == 1) {
+            throw const FileSystemException('temporary listing failure');
+          }
+        });
+      },
+    );
+    expect(scans, 2);
+    expect(
+      await File(published.filePath).readAsBytes(),
+      List<int>.filled(1024, 7),
+    );
+  });
 
   for (final clear in [true, false]) {
     test(
@@ -748,13 +954,24 @@ void main() {
   );
 }
 
+bool _isRoot() =>
+    !Platform.isWindows &&
+    Process.runSync('id', ['-u']).stdout.toString().trim() == '0';
+
 final class _SystemIO extends IOOverrides {}
 
 final class _BeforeListDirectory implements Directory {
-  _BeforeListDirectory(this.directory, this.beforeList);
+  _BeforeListDirectory(this.directory, this.beforeList, {this.entries});
 
   final Directory directory;
   final Future<void> Function() beforeList;
+  final List<Directory>? entries;
+
+  @override
+  Directory get absolute => directory.absolute;
+
+  @override
+  Future<bool> exists() => directory.exists();
 
   @override
   String get path => directory.path;
@@ -778,7 +995,12 @@ final class _BeforeListDirectory implements Directory {
     bool followLinks = true,
   }) async* {
     await beforeList();
-    yield* directory.list(recursive: recursive, followLinks: followLinks);
+    final ordered = entries;
+    if (ordered != null) {
+      yield* Stream.fromIterable(ordered);
+    } else {
+      yield* directory.list(recursive: recursive, followLinks: followLinks);
+    }
   }
 
   @override
