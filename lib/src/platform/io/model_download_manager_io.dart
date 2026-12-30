@@ -19,6 +19,8 @@ import 'windows_delete_refusal.dart';
 
 const String _metadataFileName = 'metadata.json';
 const String _lockDirectoryName = '.locks';
+const String _stagingDirectoryName = '.staging';
+final RegExp _stagedImportName = RegExp(r'^[0-9a-f]{16}\.import$');
 // Entry directory names end in `-<12 hex digits>`, so only a stray
 // `_strayRemovalDirectoryName` directory has an entry lock file by this name.
 const String _removalLockFileName = '.removal.lock';
@@ -357,9 +359,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
   /// empty, [expectedBytes] long when given, and match
   /// [ModelLoadOptions.sha256] when set. A rejected file is left where it is
   /// and the cache is not touched. Then the file is moved into the entry
-  /// under the same locks as [ensureModel]; when it cannot be renamed, such as
-  /// across volumes, it is copied and [filePath] is deleted on a best-effort
-  /// basis. The entry then reads back as a `cacheOnly` hit, replacing any
+  /// under the same locks as [ensureModel], after rechecking that it has not
+  /// changed. When the source cannot be renamed, the copy and its verification
+  /// run outside the locks and [filePath] is deleted on a best-effort basis.
+  /// The entry then reads back as a `cacheOnly` hit, replacing any
   /// earlier entry for [source] and its `.part` file.
   ///
   /// [etag] and [lastModified] are stored as the entry's validators.
@@ -381,56 +384,132 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     String? etag,
     String? lastModified,
   }) async {
+    final prepared = await prepareDownloadedFile(
+      source,
+      filePath,
+      options: options,
+      expectedBytes: expectedBytes,
+      etag: etag,
+      lastModified: lastModified,
+    );
+    try {
+      final entry = await commitDownloadedFile(prepared);
+      if (entry != null) return entry;
+      await prepared.stageCopy();
+      return (await commitDownloadedFile(prepared))!;
+    } finally {
+      await prepared.dispose();
+    }
+  }
+
+  /// Verifies a completed download without taking a cache lock or writing
+  /// into the cache. Use [commitDownloadedFile] to install it and always
+  /// [PreparedModelImport.dispose] the handle when done.
+  ///
+  /// Accepts the same source, verification options and validators as
+  /// [importDownloadedFile]. A file that changes during verification is
+  /// rejected with [LlamaModelException].
+  Future<PreparedModelImport> prepareDownloadedFile(
+    ModelSource source,
+    String filePath, {
+    ModelLoadOptions options = ModelLoadOptions.defaults,
+    int? expectedBytes,
+    String? etag,
+    String? lastModified,
+  }) async {
     _throwIfCancelled(options);
     if (source.isLocal) {
       throw LlamaArgumentException(
-        'importDownloadedFile needs a remote ModelSource.',
+        'Importing a downloaded file needs a remote ModelSource.',
         name: 'source',
       );
     }
     if (options.cachePolicy == ModelCachePolicy.noCache ||
         options.cachePolicy == ModelCachePolicy.cacheOnly) {
       throw LlamaUnsupportedException(
-        'importDownloadedFile does not support '
+        'Importing a downloaded file does not support '
         'ModelCachePolicy.${options.cachePolicy.name}.',
       );
     }
 
     final downloaded = File(path.normalize(path.absolute(filePath)));
-    if (await FileSystemEntity.type(downloaded.path, followLinks: false) !=
-        FileSystemEntityType.file) {
+    final displayName = _redactedSourceName(source);
+    if (!await _isRegularImportFile(downloaded)) {
       throw LlamaModelException(
-        'Downloaded file for ${_redactedSourceName(source)} is not a file.',
+        'Downloaded file for $displayName is not a file.',
       );
     }
-    final bytes = await downloaded.length();
-    if (bytes == 0 || (expectedBytes != null && bytes != expectedBytes)) {
+    final before = await downloaded.stat();
+    final bytes = before.size;
+    if (bytes <= 0 || (expectedBytes != null && bytes != expectedBytes)) {
       throw LlamaModelException(
-        'Downloaded file for ${_redactedSourceName(source)} has $bytes bytes'
+        'Downloaded file for $displayName has $bytes bytes'
         '${expectedBytes == null ? '' : ', expected $expectedBytes'}.',
       );
     }
-    // Hashed before any lock: a multi-gigabyte digest would otherwise hold the
-    // entry lock, which an App Group container makes a suspension risk.
-    String? verifiedSha256;
-    FileStat? beforeHash;
-    if (options.sha256 != null) {
-      if (_usesVerifiedMarkers(options)) {
-        beforeHash = await downloaded.stat();
-      }
-      final actual = await _sha256File(downloaded, options);
-      if (actual != options.sha256) {
-        throw LlamaModelException(
-          'Checksum mismatch for ${_redactedSourceName(source)}.',
-        );
-      }
-      verifiedSha256 = actual;
+    final digest = options.sha256;
+    if (digest != null && await _sha256File(downloaded, options) != digest) {
+      throw LlamaModelException('Checksum mismatch for $displayName.');
     }
     _throwIfCancelled(options);
+    if (await _unchangedImportFile(downloaded, before) == null) {
+      throw LlamaModelException(
+        'Downloaded file for $displayName changed during verification.',
+      );
+    }
+    return PreparedModelImport._(
+      this,
+      source,
+      options,
+      downloaded,
+      before,
+      etag,
+      lastModified,
+    );
+  }
 
+  /// Rechecks and atomically renames a prepared file under the cache entry
+  /// lock. A changed, missing or replaced file throws [LlamaModelException].
+  ///
+  /// A null result means the source could not be renamed directly. After
+  /// releasing any caller-held file locks, call [PreparedModelImport.stageCopy]
+  /// and retry. This method never copies or hashes the file. The handle belongs
+  /// to this manager and may only be committed successfully once.
+  Future<ModelCacheEntry?> commitDownloadedFile(
+    PreparedModelImport prepared, {
+    ModelDownloadCancelToken? cancelToken,
+  }) async {
+    if (!identical(prepared._manager, this)) {
+      throw LlamaArgumentException(
+        'The prepared file belongs to a different model download manager.',
+        name: 'prepared',
+      );
+    }
+    prepared._begin();
+    try {
+      return await _commitImport(
+        prepared,
+        cancelToken ?? prepared._options.cancelToken,
+      );
+    } finally {
+      prepared._finish();
+    }
+  }
+
+  Future<ModelCacheEntry?> _commitImport(
+    PreparedModelImport prepared,
+    ModelDownloadCancelToken? cancelToken,
+  ) async {
+    _throwIfImportCancelled(cancelToken);
+    final source = prepared.source;
+    final options = prepared._options;
     final root = _rootDirectory(options.cacheDirectory);
     final cacheDir = _cacheDirectory(source, options);
     final finalFile = File(path.join(cacheDir.path, source.fileName));
+    final staged = prepared._stagedFile;
+    final candidate = staged ?? prepared._originalFile;
+    final stagedStat = prepared._stagedStat;
+
     Future<void> checkDirectory() async {
       final type = await FileSystemEntity.type(
         cacheDir.path,
@@ -444,76 +523,112 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
       }
     }
 
-    return _withCacheLock(_cacheLockKey(cacheDir), () async {
+    final entry = await _withCacheLock(_cacheLockKey(cacheDir), () async {
+      _throwIfImportCancelled(cancelToken);
       await checkDirectory();
       await _createCacheDirectory(cacheDir);
-      return _withEntryLock(cacheDir, options, (locked) async {
+      final lock = await _lockEntry(
+        cacheDir,
+        throwIfBusy: () => _throwIfImportCancelled(cancelToken),
+      );
+      try {
         await checkDirectory();
-        final verifiedStat = locked
-            ? await _unchangedVerifiedStat(downloaded, beforeHash)
-            : null;
-        await _deleteIfExists(_verifiedMarkerFile(finalFile));
-        final renamed = await _moveIntoEntry(downloaded, finalFile, bytes);
-        if (renamed) {
-          await _tryWriteVerifiedMarker(
-            finalFile,
-            verifiedStat,
-            verifiedSha256,
-            renamed: true,
+        final stat = await _unchangedImportFile(
+          candidate,
+          stagedStat ?? prepared._verifiedStat,
+        );
+        if (stat == null) {
+          throw LlamaModelException(
+            'Downloaded file for ${_redactedSourceName(source)} changed '
+            'after verification.',
           );
         }
-        if (locked) {
-          final partFile = File('${finalFile.path}.part');
-          await _adoptOrphanedAttempts(cacheDir, finalFile, partFile);
-          await _deleteIfExists(partFile);
-          await _deleteIfExists(_partMetadataFile(partFile));
+        final destination = await FileSystemEntity.type(
+          finalFile.path,
+          followLinks: false,
+        );
+        if (destination == FileSystemEntityType.directory) {
+          throw LlamaModelException(
+            'Cannot move the downloaded file into the model cache.',
+            'The destination is a directory.',
+          );
         }
-        final entry = await _entryForFile(
-          source,
-          finalFile,
-          DateTime.now().toUtc(),
-          etag: etag,
-          lastModified: lastModified,
-          sha256Digest: verifiedSha256,
-        );
-        await _writeMetadata(
-          File(path.join(cacheDir.path, _metadataFileName)),
-          entry,
-        );
-        return entry;
-      });
+        _throwIfImportCancelled(cancelToken);
+        // Invalidate the old marker before replacement, including if the
+        // process exits between rename and writing the new marker.
+        await _deleteIfExists(_verifiedMarkerFile(finalFile));
+        _throwIfImportCancelled(cancelToken);
+        try {
+          await candidate.rename(finalFile.path);
+        } on FileSystemException catch (error) {
+          if (!await candidate.exists()) {
+            throw LlamaModelException(
+              'Downloaded file for ${_redactedSourceName(source)} disappeared '
+              'before it could be moved.',
+            );
+          }
+          final code = error.osError?.errorCode;
+          final canStage =
+              staged == null &&
+              !(Platform.isWindows && windowsFileInUseErrors.contains(code)) &&
+              (Platform.isWindows
+                  ? code == 17 || code == 5
+                  : code == 18 || code == 13 || code == 1 || code == 30);
+          if (canStage) return null;
+          throw _importIOException(error);
+        }
+        prepared._committed = true;
+        try {
+          if (lock != null) {
+            if (_usesVerifiedMarkers(options)) {
+              await _tryWriteVerifiedMarker(
+                finalFile,
+                stat,
+                prepared.sha256,
+                renamed: true,
+              );
+            }
+            final partFile = File('${finalFile.path}.part');
+            await _adoptOrphanedAttempts(cacheDir, finalFile, partFile);
+            await _deleteIfExists(partFile);
+            await _deleteIfExists(_partMetadataFile(partFile));
+          }
+          final entry = await _entryForFile(
+            source,
+            finalFile,
+            DateTime.now().toUtc(),
+            etag: prepared._etag,
+            lastModified: prepared._lastModified,
+            sha256Digest: prepared.sha256,
+          );
+          await _writeMetadata(
+            File(path.join(cacheDir.path, _metadataFileName)),
+            entry,
+          );
+          return entry;
+        } on FileSystemException catch (error) {
+          throw LlamaModelException(
+            'Cannot finish recording the imported file in the model cache.',
+            error.osError?.message ?? 'A file operation failed.',
+          );
+        }
+      } finally {
+        await lock?.release();
+      }
     });
-  }
-
-  Future<bool> _moveIntoEntry(
-    File downloaded,
-    File finalFile,
-    int bytes,
-  ) async {
-    try {
-      await _replaceFile(downloaded, finalFile);
-      return true;
-    } on FileSystemException {
-      if (!await downloaded.exists()) {
-        rethrow;
+    if (entry != null && staged != null) {
+      final original = prepared._originalFile;
+      try {
+        if (await _unchangedImportFile(original, prepared._verifiedStat) !=
+                null &&
+            !await FileSystemEntity.identical(original.path, finalFile.path)) {
+          await _deleteIfExists(original);
+        }
+      } on FileSystemException {
+        // The installed copy is valid even if the source can no longer be removed.
       }
     }
-    final staged = File('${finalFile.path}.${_newAttemptId()}.import');
-    try {
-      await downloaded.copy(staged.path);
-      if (await staged.length() != bytes) {
-        throw FileSystemException('Incomplete copy.', staged.path);
-      }
-      await _replaceFile(staged, finalFile);
-    } on FileSystemException catch (error) {
-      await _deleteIfExists(staged);
-      throw LlamaModelException(
-        'Cannot move the downloaded file into the model cache.',
-        '$error',
-      );
-    }
-    await _deleteIfExists(downloaded);
-    return false;
+    return entry;
   }
 
   /// [ownsPartFiles] is true while this call holds the entry's cross-process
@@ -981,6 +1096,10 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
         });
         continue;
       }
+      if (name == _stagingDirectoryName) {
+        await _sweepImportStaging(entity);
+        continue;
+      }
       final result = await _removeCacheDirectory(
         entity,
         cacheDirectory: cacheDirectory,
@@ -1017,6 +1136,12 @@ class DefaultModelDownloadManager implements ModelDownloadManager {
     final entries = await _listEntries(cacheDirectory: cacheDirectory);
     final removed = await _removeStaleMetadataEntries(cacheDirectory);
     final now = DateTime.now().toUtc();
+    if (maxAge != null) {
+      await _sweepImportStaging(
+        _importStagingDirectory(_rootDirectory(cacheDirectory)),
+        olderThan: now.subtract(maxAge),
+      );
+    }
 
     for (final snapshot in entries) {
       final entry = snapshot.entry;
@@ -2478,6 +2603,211 @@ bool _mayBeWindowsDeletePending(FileSystemException error) =>
 /// Thrown from a lock wait to give up instead of waiting.
 final class _EntryBusy implements Exception {
   const _EntryBusy();
+}
+
+/// A verified download that can be committed by the manager that prepared it.
+final class PreparedModelImport {
+  PreparedModelImport._(
+    this._manager,
+    this.source,
+    this._options,
+    this._originalFile,
+    this._verifiedStat,
+    this._etag,
+    this._lastModified,
+  );
+
+  final DefaultModelDownloadManager _manager;
+  final ModelLoadOptions _options;
+  final File _originalFile;
+  final FileStat _verifiedStat;
+  final String? _etag;
+  final String? _lastModified;
+  File? _stagedFile;
+  FileStat? _stagedStat;
+  Completer<void>? _operation;
+  Future<void>? _disposal;
+  bool _committed = false;
+
+  /// Remote source whose cache entry will receive the file.
+  final ModelSource source;
+
+  /// Length in bytes at verification.
+  int get bytes => _verifiedStat.size;
+
+  /// Verified SHA-256 digest, if the caller supplied a pin.
+  String? get sha256 => _options.sha256;
+
+  /// Copies the verified download to cache-local staging without file locks.
+  /// Call after [DefaultModelDownloadManager.commitDownloadedFile] returns
+  /// null and before attempting another commit. A pinned copy is rehashed.
+  Future<void> stageCopy({ModelDownloadCancelToken? cancelToken}) async {
+    _begin();
+    try {
+      final token = cancelToken ?? _options.cancelToken;
+      _throwIfImportCancelled(token);
+      if (_stagedFile != null) return;
+      if (await _unchangedImportFile(_originalFile, _verifiedStat) == null) {
+        throw _changedImport();
+      }
+      final staging = _importStagingDirectory(
+        _manager._rootDirectory(_options.cacheDirectory),
+      );
+      File? copy;
+      try {
+        await staging.create(recursive: true);
+        if (await FileSystemEntity.type(staging.path, followLinks: false) !=
+            FileSystemEntityType.directory) {
+          throw LlamaModelException(
+            'Cannot stage the downloaded file in the model cache.',
+            'The staging path must be a directory.',
+          );
+        }
+        final target = File(
+          path.join(staging.path, '${_newAttemptId()}.import'),
+        );
+        await target.create(exclusive: true);
+        copy = target;
+        final writer = await copy.open(mode: FileMode.writeOnly);
+        var copiedBytes = 0;
+        try {
+          await for (final chunk in _originalFile.openRead(0, bytes)) {
+            _throwIfImportCancelled(token);
+            await writer.writeFrom(chunk);
+            copiedBytes += chunk.length;
+          }
+        } finally {
+          await writer.close();
+        }
+        _throwIfImportCancelled(token);
+        if (copiedBytes != bytes ||
+            await _unchangedImportFile(_originalFile, _verifiedStat) == null) {
+          throw _changedImport();
+        }
+        final before = await copy.stat();
+        final expected = sha256;
+        if (expected != null &&
+            await modelDownloadFileSha256(copy, cancelToken: token) !=
+                expected) {
+          throw LlamaModelException(
+            'Checksum mismatch for staged download of ${_redactedSourceName(source)}.',
+          );
+        }
+        _throwIfImportCancelled(token);
+        final stat = await _unchangedImportFile(copy, before);
+        if (stat == null || stat.size != bytes) throw _changedImport();
+        _stagedStat = stat;
+        _stagedFile = copy;
+      } on FileSystemException catch (error) {
+        if (!await _originalFile.exists()) throw _changedImport();
+        throw _importIOException(error);
+      } finally {
+        if (_stagedFile == null) {
+          if (copy != null) await _deleteIfExists(copy);
+          await _removeEmptyImportStaging(staging);
+        }
+      }
+    } finally {
+      _finish();
+    }
+  }
+
+  /// Releases the handle and removes any unused staging copy. Safe to call
+  /// repeatedly, including after a successful commit.
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() async {
+    await _operation?.future;
+    if (_stagedFile case final staged?) {
+      await _deleteIfExists(staged);
+      await _removeEmptyImportStaging(staged.parent);
+    }
+  }
+
+  void _begin() {
+    if (_committed || _disposal != null || _operation != null) {
+      throw LlamaStateException(
+        'The prepared model import was committed, disposed or is in use.',
+      );
+    }
+    _operation = Completer<void>();
+  }
+
+  void _finish() {
+    final operation = _operation!;
+    _operation = null;
+    operation.complete();
+  }
+
+  LlamaModelException _changedImport() => LlamaModelException(
+    'Downloaded file for ${_redactedSourceName(source)} changed while staging.',
+  );
+}
+
+Directory _importStagingDirectory(Directory root) =>
+    Directory(path.join(root.path, _stagingDirectoryName));
+
+Future<void> _removeEmptyImportStaging(Directory directory) async {
+  try {
+    await directory.delete();
+  } on FileSystemException {
+    // Another importer may still have a copy here.
+  }
+}
+
+Future<void> _sweepImportStaging(
+  Directory directory, {
+  DateTime? olderThan,
+}) async {
+  if (await FileSystemEntity.type(directory.path, followLinks: false) !=
+      FileSystemEntityType.directory) {
+    return;
+  }
+  try {
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is! File ||
+          !_stagedImportName.hasMatch(path.basename(entity.path))) {
+        continue;
+      }
+      if (olderThan == null ||
+          (await entity.stat()).modified.isBefore(olderThan)) {
+        try {
+          await entity.delete();
+        } on PathNotFoundException {
+          // An importer already moved or removed the staging file.
+        } on FileSystemException catch (error) {
+          if (!Platform.isWindows ||
+              !windowsFileInUseErrors.contains(error.osError?.errorCode)) {
+            rethrow;
+          }
+        }
+      }
+    }
+  } on PathNotFoundException {
+    // A disposing importer already removed the directory.
+  }
+  await _removeEmptyImportStaging(directory);
+}
+
+Future<bool> _isRegularImportFile(File file) async =>
+    await FileSystemEntity.type(file.path, followLinks: false) ==
+    FileSystemEntityType.file;
+
+Future<FileStat?> _unchangedImportFile(File file, FileStat before) async =>
+    await _isRegularImportFile(file)
+    ? _unchangedVerifiedStat(file, before)
+    : null;
+
+LlamaModelException _importIOException(FileSystemException error) =>
+    LlamaModelException(
+      'Cannot move the downloaded file into the model cache.',
+      error.osError?.message ?? 'A file operation failed.',
+    );
+
+void _throwIfImportCancelled(ModelDownloadCancelToken? token) {
+  if (token?.isCancelled ?? false) {
+    throw LlamaStateException('Model download cancelled.');
+  }
 }
 
 final class _DownloadAttempt {

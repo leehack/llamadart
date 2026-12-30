@@ -84,7 +84,12 @@ final class TransferJob {
   static Future<LlamaException?> _cleanUp(
     String id,
     Future<LlamaException?> Function() calls,
-  ) async {
+  ) => _waitForCleanup(_enqueueCleanup(id, calls));
+
+  static Future<LlamaException?> _enqueueCleanup(
+    String id,
+    Future<LlamaException?> Function() calls,
+  ) {
     final previous = _cleanups[id];
     final result = () async {
       await previous;
@@ -97,6 +102,12 @@ final class TransferJob {
         if (identical(_cleanups[id], tail)) _cleanups.remove(id);
       }),
     );
+    return result;
+  }
+
+  static Future<LlamaException?> _waitForCleanup(
+    Future<LlamaException?> result,
+  ) async {
     try {
       return await _bounded(result);
     } on LlamaException catch (error) {
@@ -165,6 +176,68 @@ final class TransferJob {
 
   /// The store directories the finished file was imported into.
   final Set<String> importedInto = <String>{};
+
+  final Map<String, Future<void>> _importTails = <String, Future<void>>{};
+
+  /// Shares verification and import outcomes with waiters in this directory.
+  Future<T> serializeImport<T>(
+    String directory,
+    Future<T> Function() action, {
+    ModelDownloadCancelToken? cancelToken,
+  }) async {
+    final previous = _importTails[directory];
+    final done = Completer<void>();
+    final tail = done.future;
+    _importTails[directory] = tail;
+    unawaited(
+      tail.then((_) {
+        if (identical(_importTails[directory], tail)) {
+          _importTails.remove(directory);
+        }
+      }),
+    );
+    void checkCancelled() {
+      if (cancelToken?.isCancelled ?? false) {
+        throw cancelledError(_request.fileName);
+      }
+    }
+
+    try {
+      checkCancelled();
+      if (previous != null && cancelToken != null) {
+        final cancelled = Completer<void>();
+        final poll = Timer.periodic(const Duration(milliseconds: 10), (timer) {
+          if (cancelToken.isCancelled) {
+            timer.cancel();
+            cancelled.completeError(cancelledError(_request.fileName));
+          }
+        });
+        try {
+          await Future.any([previous, cancelled.future]);
+        } finally {
+          poll.cancel();
+        }
+      } else {
+        await previous;
+      }
+      checkCancelled();
+      return await action();
+    } finally {
+      // The next waiter still belongs behind the active import after a cancel.
+      done.complete(previous);
+    }
+  }
+
+  /// A test can pause or alter the source at the verification boundary.
+  static Future<PreparedModelImport> Function(
+    String filePath,
+    Future<PreparedModelImport> Function() prepare,
+  )
+  prepareImport = (_, prepare) => prepare();
+
+  /// A test can pause cache-local staging.
+  static Future<void> Function(Future<void> Function() copy) stageImport =
+      (copy) => copy();
 
   final Completer<BackgroundTransferStatus> _done =
       Completer<BackgroundTransferStatus>();
@@ -245,10 +318,23 @@ final class TransferJob {
   }
 
   /// Forgets the finished transfer and its staged file.
-  Future<void> discard() async {
-    // A newer job has taken over the transfer, and discards it itself.
-    if (!_isCurrent) return;
-    await _cleanUp(_id, () => _attempt(() => _executor.discard(_id)));
+  Future<void> discard() => deferDiscard()();
+
+  /// Reserves the cleanup slot before releasing a file lock, so a new job
+  /// cannot adopt the file during unlock. Invoke the returned function after
+  /// unlocking, including when unlocking fails.
+  Future<void> Function() deferDiscard() {
+    if (!_isCurrent) return () async {};
+    final unlocked = Completer<void>();
+    final result = _enqueueCleanup(_id, () async {
+      await unlocked.future;
+      if (!_isCurrent) return null;
+      return _attempt(() => _executor.discard(_id));
+    });
+    return () async {
+      if (!unlocked.isCompleted) unlocked.complete();
+      await _waitForCleanup(result);
+    };
   }
 
   /// Fails the waiting calls, then cancels and discards the transfer.

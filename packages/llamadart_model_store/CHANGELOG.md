@@ -18,3 +18,5 @@
 - Add `PlatformBackgroundTransferExecutor` in `platform_transfers.dart`: Android
   14+ user-initiated data transfer jobs. The package is now a Flutter plugin on
   Android. There is no iOS executor yet.
+- Require `llamadart` 0.39. Verify completed background downloads, stage
+  cross-volume copies and await executor cleanup outside store file locks.

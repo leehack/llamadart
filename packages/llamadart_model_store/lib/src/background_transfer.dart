@@ -99,6 +99,10 @@ final class BackgroundTransferStatus {
 /// app: it reports only that app's transfers, and keeps each, with its staged
 /// file, until [discard], across restarts where the platform allows.
 ///
+/// Only one process at a time may use an executor's transfer records and
+/// staged files. Processes may share a store directory with separate executor
+/// records and staging.
+///
 /// An executor follows HTTP redirects without forwarding
 /// [BackgroundTransferRequest.bearerToken] or
 /// [BackgroundTransferRequest.headers] to another origin, or refuses the

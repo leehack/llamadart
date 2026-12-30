@@ -25,6 +25,8 @@ void main() {
   final wrongBytes = List<int>.generate(4096, (i) => i % 7);
   final model = LlamaModel(ModelSource.parse('https://models.test/model.gguf'));
   final id = model.source.cacheKey;
+  final prepareImport = TransferJob.prepareImport;
+  final stageImport = TransferJob.stageImport;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('model_store_bg_');
@@ -34,6 +36,8 @@ void main() {
 
   tearDown(() async {
     TransferJob.cleanupTimeout = const Duration(seconds: 30);
+    TransferJob.prepareImport = prepareImport;
+    TransferJob.stageImport = stageImport;
     await executor.close();
     await pumpEventQueue();
     await root.delete(recursive: true);
@@ -64,6 +68,593 @@ void main() {
   Future<T> soon<T>(Future<T> future) =>
       future.timeout(const Duration(seconds: 10));
 
+  Matcher throwsModel([String? text]) => throwsA(
+    isA<LlamaModelException>().having(
+      (e) => e.toString(),
+      'message',
+      contains(text ?? ''),
+    ),
+  );
+
+  Matcher throwsState() => throwsA(isA<LlamaStateException>());
+
+  Future<void> waitForDiscard() async {
+    final elapsed = Stopwatch()..start();
+    while (executor.discarded.isEmpty &&
+        elapsed.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(executor.discarded, contains(id));
+  }
+
+  String fileLock(ModelStore store) =>
+      p.join(store.directory, 'file-locks', '$id.lock');
+
+  Future<void> expectStoreLocksFree(ModelStore store) async {
+    for (final lock in [
+      p.join(store.directory, 'store.lock'),
+      fileLock(store),
+    ]) {
+      final probe = await soon(
+        Process.run(_dartExecutable(), [
+          'test/support/try_file_lock.dart',
+          lock,
+        ]),
+      );
+      expect(probe.exitCode, 0, reason: '${probe.stderr}');
+      expect('${probe.stdout}'.trim(), 'locked', reason: p.basename(lock));
+    }
+  }
+
+  File cachedFile() => File(
+    p.join(
+      root.path,
+      'files',
+      model.source.cacheDirectoryName,
+      model.source.fileName,
+    ),
+  );
+
+  Future<void> installPeer({bool pinned = false}) async {
+    final server = await ModelServer.start({'/model.gguf': bytes});
+    addTearDown(server.close);
+    final peer = await ModelStore.open(directory: root.path, appId: 'app.b');
+    await peer.ensure(
+      LlamaModel(model.source.withResolvedUri(server.url('/model.gguf'))),
+      options: ModelLoadOptions(
+        sha256: pinned ? '${sha256.convert(bytes)}' : null,
+      ),
+    );
+  }
+
+  List<String> peerImportArguments(
+    Directory peerStaging,
+    List<int> data, {
+    String pin = '',
+    bool pauseStaging = false,
+  }) => [
+    'test/support/import_background_file.dart',
+    root.path,
+    'app.b',
+    model.source.resolvedUri!.toString(),
+    peerStaging.path,
+    base64Encode(data),
+    pin,
+    pauseStaging ? 'pause-staging' : '',
+  ];
+
+  test('rejects a wrong checksum before taking the file lock', () async {
+    final store = await open();
+    final outcome = expectLater(
+      store.ensure(
+        model,
+        options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+      ),
+      throwsModel('Checksum'),
+    );
+    await soon(executor.startedCount(1));
+    final child = await Process.start(_dartExecutable(), [
+      'test/support/hold_store_lock.dart',
+      fileLock(store),
+    ]);
+    final errors = child.stderr.transform(utf8.decoder).join();
+    try {
+      final ready = child.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .first;
+      expect(await soon(ready), 'locked');
+      executor.complete(id, wrongBytes);
+      await outcome.timeout(const Duration(seconds: 2));
+    } finally {
+      child.stdin.writeln();
+      await child.stdin.close();
+      expect(await soon(child.exitCode), 0, reason: await errors);
+      await soon(outcome);
+    }
+    await expectNoReference(store);
+  });
+
+  for (final phase in [
+    'commit',
+    'cache hit',
+    'checksum rejection',
+    'shared pin conflict',
+  ]) {
+    test('executor discard after $phase runs without store locks', () async {
+      final store = await open();
+      final gate = Completer<void>();
+      executor.discardGate = gate.future;
+      final digestBytes = phase == 'shared pin conflict' ? wrongBytes : bytes;
+      final call = store.ensure(
+        model,
+        options: ModelLoadOptions(
+          sha256: phase == 'cache hit'
+              ? null
+              : '${sha256.convert(digestBytes)}',
+        ),
+      );
+      final outcome = switch (phase) {
+        'shared pin conflict' => expectLater(
+          call,
+          throwsModel('differs from the shared file'),
+        ),
+        'checksum rejection' => expectLater(call, throwsModel('Checksum')),
+        _ => expectLater(call, completes),
+      };
+      try {
+        await soon(executor.startedCount(1));
+        if (phase == 'cache hit' || phase == 'shared pin conflict') {
+          final server = await ModelServer.start({'/model.gguf': bytes});
+          addTearDown(server.close);
+          final other = await ModelStore.open(
+            directory: root.path,
+            appId: 'app.b',
+          );
+          await other.ensure(
+            LlamaModel(model.source.withResolvedUri(server.url('/model.gguf'))),
+            options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+          );
+        }
+        executor.complete(
+          id,
+          phase == 'checksum rejection' ? wrongBytes : digestBytes,
+        );
+        await waitForDiscard();
+        if (phase == 'commit') {
+          final file = File(
+            p.join(
+              root.path,
+              'files',
+              model.source.cacheDirectoryName,
+              model.source.fileName,
+            ),
+          );
+          expect(await file.readAsBytes(), bytes);
+        }
+        await expectStoreLocksFree(store);
+      } finally {
+        gate.complete();
+        await soon(outcome);
+      }
+    });
+  }
+
+  test('verifies a completed transfer without either store lock', () async {
+    final store = await open();
+    final started = Completer<void>();
+    final resume = Completer<void>();
+    TransferJob.prepareImport = (_, prepare) async {
+      started.complete();
+      await resume.future;
+      return prepare();
+    };
+    final call = store.ensure(
+      model,
+      options: ModelLoadOptions(sha256: '${sha256.convert(bytes)}'),
+    );
+    await soon(executor.startedCount(1));
+    executor.complete(id, bytes);
+    try {
+      await soon(started.future);
+      await expectStoreLocksFree(store);
+    } finally {
+      resume.complete();
+      await soon(call);
+    }
+    expect(cachedFile().readAsBytesSync(), bytes);
+  });
+
+  for (final removed in [false, true]) {
+    test(
+      removed
+          ? 'a staged file deleted before commit starts a fresh transfer'
+          : 'a staged file changed before commit is rejected without a retry',
+      () async {
+        final store = await open();
+        var first = true;
+        TransferJob.prepareImport = (filePath, prepare) async {
+          final prepared = await prepare();
+          if (first) {
+            first = false;
+            if (removed) {
+              await File(filePath).delete();
+            } else {
+              await File(filePath).writeAsBytes([0, 1]);
+            }
+          }
+          return prepared;
+        };
+        final call = store.ensure(model);
+        final outcome = removed
+            ? expectLater(call, completes)
+            : expectLater(call, throwsModel('changed after verification'));
+        final cleanup = Completer<void>();
+        if (!removed) executor.discardGate = cleanup.future;
+        await soon(executor.startedCount(1));
+        executor.complete(id, bytes);
+        if (removed) {
+          await soon(executor.startedCount(2));
+          expect(cachedFile().existsSync(), isFalse);
+          executor.complete(id, bytes);
+        } else {
+          try {
+            await waitForDiscard();
+            await expectStoreLocksFree(store);
+          } finally {
+            cleanup.complete();
+          }
+        }
+        await soon(outcome);
+        expect(executor.started, hasLength(removed ? 2 : 1));
+        expect(cachedFile().existsSync(), removed);
+        if (!removed) {
+          expect(executor.discarded, [id]);
+          await expectNoReference(store);
+        }
+      },
+    );
+  }
+
+  test('cancelling during verification leaves no file or reference', () async {
+    final store = await open();
+    final token = ModelDownloadCancelToken();
+    TransferJob.prepareImport = (_, prepare) async {
+      final prepared = await prepare();
+      token.cancel();
+      return prepared;
+    };
+    final outcome = expectLater(
+      store.ensure(model, options: ModelLoadOptions(cancelToken: token)),
+      throwsState(),
+    );
+    await soon(executor.startedCount(1));
+    executor.complete(id, bytes);
+    await soon(outcome);
+    expect(cachedFile().existsSync(), isFalse);
+    await expectNoReference(store);
+  });
+
+  for (final peerWins in [false, true]) {
+    test(
+      peerWins
+          ? 'a cache hit during staging preserves the winner and removes the copy'
+          : 'stages a rename fallback without either store lock',
+      () async {
+        final store = await open();
+        final paused = Completer<void>();
+        final resume = Completer<void>();
+        TransferJob.stageImport = (copy) async {
+          await copy();
+          paused.complete();
+          await resume.future;
+        };
+        final call = store.ensure(model);
+        await soon(executor.startedCount(1));
+        final status = executor.stage(id, wrongBytes);
+        await Process.run('chmod', ['a-w', staging.path]);
+        try {
+          executor.report(status);
+          await soon(paused.future);
+          await expectStoreLocksFree(store);
+          if (peerWins) await installPeer();
+        } finally {
+          await Process.run('chmod', ['u+w', staging.path]);
+          resume.complete();
+          await soon(call);
+        }
+        expect(cachedFile().readAsBytesSync(), peerWins ? bytes : wrongBytes);
+        expect(
+          Directory(p.join(root.path, 'files', '.staging')).existsSync(),
+          isFalse,
+        );
+      },
+      skip:
+          Platform.isWindows ||
+              Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+          ? 'Requires POSIX directory permissions.'
+          : false,
+    );
+  }
+
+  for (final (refresh, matches) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    test(
+      refresh
+          ? 'refresh re-verifies outside the lock when a shared pin appears (matches: $matches)'
+          : 'a file installed by a peer during verification wins',
+      () async {
+        final store = await open();
+        final prepared = Completer<void>();
+        final resume = Completer<void>();
+        final digests = <String?>[];
+        var passes = 0;
+        TransferJob.prepareImport = (_, prepare) async {
+          if (++passes == 1) {
+            final verified = await prepare();
+            digests.add(verified.sha256);
+            prepared.complete();
+            await resume.future;
+            return verified;
+          }
+          await expectStoreLocksFree(store);
+          final verified = await prepare();
+          digests.add(verified.sha256);
+          return verified;
+        };
+        final call = store.ensure(
+          model,
+          options: ModelLoadOptions(
+            cachePolicy: refresh
+                ? ModelCachePolicy.refresh
+                : ModelCachePolicy.preferCached,
+          ),
+        );
+        final outcome = refresh && !matches
+            ? expectLater(call, throwsModel('Checksum'))
+            : expectLater(call, completes);
+        await soon(executor.startedCount(1));
+        executor.complete(id, matches ? bytes : wrongBytes);
+        try {
+          await soon(prepared.future);
+          await installPeer(pinned: refresh);
+        } finally {
+          resume.complete();
+          await soon(outcome);
+        }
+        expect(cachedFile().readAsBytesSync(), bytes);
+        expect(passes, refresh ? 2 : 1);
+        if (refresh && matches) {
+          expect(digests, [null, '${sha256.convert(bytes)}']);
+        }
+      },
+    );
+  }
+
+  test(
+    'a peer reads the committed file while executor discard is paused',
+    () async {
+      final store = await open();
+      final peer = await open(appId: 'app.b');
+      final cleanup = Completer<void>();
+      executor.discardGate = cleanup.future;
+      final call = store.ensure(model);
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      try {
+        await waitForDiscard();
+        final entry = await soon(peer.ensure(model));
+        expect(await File(entry.model.filePath).readAsBytes(), bytes);
+      } finally {
+        cleanup.complete();
+        await soon(call);
+      }
+      expect(executor.started, hasLength(1));
+    },
+  );
+
+  test(
+    'a separate process with its own executor respects a shared pin during discard',
+    () async {
+      final store = await open();
+      final pin = '${sha256.convert(bytes)}';
+      final cleanup = Completer<void>();
+      executor.discardGate = cleanup.future;
+      final call = store.ensure(model, options: ModelLoadOptions(sha256: pin));
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      try {
+        await waitForDiscard();
+        final other = Directory(p.join(staging.path, 'peer'))..createSync();
+        final rejected = await soon(
+          Process.run(
+            _dartExecutable(),
+            peerImportArguments(other, wrongBytes, pin: pin),
+          ),
+        );
+        expect(rejected.exitCode, 0, reason: '${rejected.stderr}');
+        expect(jsonDecode(rejected.stdout as String), {
+          'rejected': contains('Checksum mismatch'),
+        });
+        expect(cachedFile().readAsBytesSync(), bytes);
+
+        final installed = await soon(
+          Process.run(
+            _dartExecutable(),
+            peerImportArguments(other, bytes, pin: pin),
+          ),
+        );
+        expect(installed.exitCode, 0, reason: '${installed.stderr}');
+        expect(jsonDecode(installed.stdout as String), {
+          'bytes': bytes.length,
+          'sha256': pin,
+        });
+        expect(cachedFile().readAsBytesSync(), bytes);
+      } finally {
+        cleanup.complete();
+        await soon(call);
+      }
+    },
+  );
+
+  test(
+    'a separate process publishes a staged copy only at commit',
+    () async {
+      final store = await open();
+      final first = store.ensure(model);
+      await soon(executor.startedCount(1));
+      executor.complete(id, wrongBytes);
+      await soon(first);
+
+      final other = Directory(p.join(staging.path, 'peer'))..createSync();
+      final child = await Process.start(
+        _dartExecutable(),
+        peerImportArguments(other, bytes, pauseStaging: true),
+      );
+      final output = StreamIterator(
+        child.stdout.transform(utf8.decoder).transform(const LineSplitter()),
+      );
+      final errors = child.stderr.transform(utf8.decoder).join();
+      try {
+        expect(await soon(output.moveNext()), isTrue);
+        expect(output.current, 'staged');
+        expect(cachedFile().readAsBytesSync(), wrongBytes);
+        final stage =
+            Directory(p.join(root.path, 'files', '.staging')).listSync().single
+                as File;
+        expect(stage.readAsBytesSync(), bytes);
+        child.stdin.writeln();
+        expect(await soon(output.moveNext()), isTrue);
+        expect(jsonDecode(output.current), {
+          'bytes': bytes.length,
+          'sha256': null,
+        });
+        expect(cachedFile().readAsBytesSync(), bytes);
+        expect(stage.existsSync(), isFalse);
+      } finally {
+        await child.stdin.close();
+        await output.cancel();
+        expect(await soon(child.exitCode), 0, reason: await errors);
+      }
+    },
+    skip:
+        Platform.isWindows ||
+            Process.runSync('id', ['-u']).stdout.toString().trim() == '0'
+        ? 'Requires POSIX directory permissions.'
+        : false,
+  );
+
+  test(
+    'a refresh waits for discard reserved before file unlock returns',
+    () async {
+      final store = await open();
+      final other = await open(directory: p.join(root.path, 'second-store'));
+      final unlockWindow = Completer<void>();
+      final returnFromUnlock = Completer<void>();
+      final cleanup = Completer<void>();
+      executor.discardGate = cleanup.future;
+      final system = IOOverrides.current ?? _SystemIO();
+      final first = IOOverrides.runZoned(
+        () => store.ensure(model),
+        createFile: (name) {
+          final file = system.createFile(name);
+          return name == fileLock(store)
+              ? _AfterUnlockFile(file, () async {
+                  if (!unlockWindow.isCompleted && cachedFile().existsSync()) {
+                    unlockWindow.complete();
+                    await returnFromUnlock.future;
+                  }
+                })
+              : file;
+        },
+      );
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      await soon(unlockWindow.future);
+      final refresh = other.ensure(
+        model,
+        options: ModelLoadOptions(cachePolicy: ModelCachePolicy.refresh),
+      );
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(executor.discarded, isEmpty);
+        expect(executor.started, hasLength(1));
+        returnFromUnlock.complete();
+        await waitForDiscard();
+        expect(executor.started, hasLength(1));
+      } finally {
+        if (!returnFromUnlock.isCompleted) returnFromUnlock.complete();
+        cleanup.complete();
+        await soon(executor.startedCount(2));
+        executor.complete(id, wrongBytes);
+        await soon(Future.wait([first, refresh]));
+      }
+      expect(
+        await File((await refresh).model.filePath).readAsBytes(),
+        wrongBytes,
+      );
+    },
+  );
+
+  test(
+    'release during executor discard removes the new file and reference',
+    () async {
+      final store = await open();
+      final cleanup = Completer<void>();
+      executor.discardGate = cleanup.future;
+      final outcome = expectLater(store.ensure(model), throwsState());
+      await soon(executor.startedCount(1));
+      executor.complete(id, bytes);
+      await waitForDiscard();
+      final released = store.release(ModelStore.entryIdFor(model));
+      try {
+        final elapsed = Stopwatch()..start();
+        while (cachedFile().existsSync() &&
+            elapsed.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(cachedFile().existsSync(), isFalse);
+        expect(executor.cancelled, isEmpty);
+      } finally {
+        cleanup.complete();
+        await soon(released);
+        await soon(outcome);
+      }
+      expect(executor.cancelled, [id]);
+      await expectNoReference(store);
+    },
+  );
+
+  for (final hangs in [false, true]) {
+    test(
+      'a discard that ${hangs ? 'times out' : 'throws'} keeps the committed reference',
+      () async {
+        final store = await open();
+        final cleanup = Completer<void>();
+        if (hangs) {
+          TransferJob.cleanupTimeout = const Duration(milliseconds: 500);
+          executor.discardGate = cleanup.future;
+        } else {
+          executor.discardError = StateError('cleanup failure');
+        }
+        final call = store.ensure(model);
+        await soon(executor.startedCount(1));
+        executor.complete(id, bytes);
+        try {
+          final entry = await soon(call);
+          await expectStoreLocksFree(store);
+          expect(await File(entry.model.filePath).readAsBytes(), bytes);
+          expect(entry.references.single.appId, 'app.a');
+        } finally {
+          cleanup.complete();
+        }
+      },
+    );
+  }
+
   /// Calls [ensure] with a progress callback, and a future that completes
   /// once the call has joined a transfer that [reportRunning] described.
   (Future<ModelStoreEntry>, Future<void>) joining(
@@ -87,15 +678,6 @@ void main() {
 
   Future<void> pause() =>
       Future<void>.delayed(const Duration(milliseconds: 200));
-
-  Matcher throwsState() => throwsA(isA<LlamaStateException>());
-  Matcher throwsModel([String? text]) => throwsA(
-    isA<LlamaModelException>().having(
-      (e) => e.toString(),
-      'message',
-      contains(text ?? ''),
-    ),
-  );
 
   test('downloads through the executor and imports the file', () async {
     final store = await open();
@@ -921,6 +1503,30 @@ void main() {
     };
   }
 
+  test(
+    'a locked directory does not queue imports to other directories',
+    () async {
+      final store = await open();
+      final other = await open(directory: p.join(staging.path, 'other-store'));
+      final (first, firstJoined) = joining(store);
+      await soon(executor.startedCount(1));
+      reportRunning();
+      await soon(firstJoined);
+      final (second, secondJoined) = joining(other);
+      await soon(secondJoined);
+      final unlock = await holdImport(store);
+      executor.complete(id, bytes);
+      try {
+        await second.timeout(const Duration(seconds: 3));
+      } finally {
+        await unlock();
+        await soon(executor.startedCount(2));
+        executor.complete(id, bytes);
+        await soon(Future.wait([first, second]));
+      }
+    },
+  );
+
   group('a slow cancel', () {
     test('after release does not kill the next transfer', () async {
       final store = await open();
@@ -1490,6 +2096,49 @@ void main() {
     expect(transfers.single.id, id);
     expect(transfers.single.state, BackgroundTransferState.completed);
   });
+}
+
+final class _SystemIO extends IOOverrides {}
+
+final class _AfterUnlockFile implements File {
+  _AfterUnlockFile(this._file, this._afterUnlock);
+
+  final File _file;
+  final Future<void> Function() _afterUnlock;
+
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async =>
+      _AfterUnlockHandle(await _file.open(mode: mode), _afterUnlock);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _AfterUnlockHandle implements RandomAccessFile {
+  _AfterUnlockHandle(this._handle, this._afterUnlock);
+
+  final RandomAccessFile _handle;
+  final Future<void> Function() _afterUnlock;
+
+  @override
+  Future<RandomAccessFile> lock([
+    FileLock mode = FileLock.exclusive,
+    int start = 0,
+    int end = -1,
+  ]) => _handle.lock(mode, start, end);
+
+  @override
+  Future<RandomAccessFile> unlock([int start = 0, int end = -1]) async {
+    await _handle.unlock(start, end);
+    await _afterUnlock();
+    return this;
+  }
+
+  @override
+  Future<void> close() => _handle.close();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 String _dartExecutable() {

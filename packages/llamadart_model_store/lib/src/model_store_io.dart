@@ -444,62 +444,173 @@ final class ModelStore implements ModelDownloadManager {
     ModelSource source,
     BackgroundTransferStatus status,
     ModelLoadOptions options,
-  ) {
-    return _withFileLock(source, options, () async {
-      final ModelLoadOptions effective;
+  ) => job.serializeImport(
+    directory,
+    () => _importCompletedTransfer(job, source, status, options),
+    cancelToken: options.cancelToken,
+  );
+
+  Future<ModelCacheEntry?> _importCompletedTransfer(
+    TransferJob job,
+    ModelSource source,
+    BackgroundTransferStatus status,
+    ModelLoadOptions options,
+  ) async {
+    final staged = status.filePath!;
+    var pin = options.sha256;
+    PreparedModelImport? prepared;
+
+    Future<bool> stagedMissing() async =>
+        await FileSystemEntity.type(staged, followLinks: false) ==
+        FileSystemEntityType.notFound;
+
+    bool preferCached() =>
+        options.cachePolicy != ModelCachePolicy.refresh ||
+        job.importedInto.contains(directory);
+
+    Future<T> underFileLock<T>(
+      Future<T> Function(void Function()) action,
+    ) async {
+      Future<void> Function()? discard;
       try {
-        effective = await _effectiveOptions(source, options);
+        return await _withFileLock(
+          source,
+          options,
+          () => action(() => discard ??= job.deferDiscard()),
+        );
+      } finally {
+        await discard?.call();
+      }
+    }
+
+    Future<ModelLoadOptions> effectiveOptions(void Function() discard) async {
+      try {
+        return await _effectiveOptions(source, options);
       } on LlamaModelException {
-        await job.discard();
+        discard();
         rethrow;
       }
-      // A waiter of the same job may have just refreshed the file.
-      if (options.cachePolicy != ModelCachePolicy.refresh ||
-          job.importedInto.contains(directory)) {
-        final cached = await _probe(source, effective);
-        if (cached != null) {
-          await job.discard();
-          return cached;
-        }
-      }
-      if (job.rejected[effective.sha256] case final error?) {
-        throw error;
-      }
-      final staged = status.filePath!;
-      if (!await File(staged).exists()) {
+    }
+
+    Future<ModelCacheEntry?> probe(
+      void Function() discard,
+      ModelLoadOptions effective,
+    ) async {
+      if (!preferCached()) return null;
+      final cached = await _probe(source, effective);
+      if (cached != null) discard();
+      return cached;
+    }
+
+    Future<ModelCacheEntry?> probePresentFile() async {
+      if (!preferCached() ||
+          await FileSystemEntity.type(
+                _cachedFile(source).path,
+                followLinks: false,
+              ) !=
+              FileSystemEntityType.file) {
         return null;
       }
-      try {
-        final entry = await _files.importDownloadedFile(
-          source,
-          staged,
-          options: effective,
-          expectedBytes: status.totalBytes,
-          etag: status.etag,
-          lastModified: status.lastModified,
-        );
-        job.importedInto.add(directory);
-        await job.discard();
-        return entry;
-      } on FileSystemException {
-        // Another store directory moved it first.
-        if (!await File(staged).exists()) {
-          return null;
+      return underFileLock(
+        (discard) async => probe(discard, await effectiveOptions(discard)),
+      );
+    }
+
+    try {
+      final cached = await probePresentFile();
+      if (cached != null) return cached;
+
+      for (var round = 0; round < 4; round++) {
+        _throwIfCancelled(options);
+        if (job.rejected[pin] case final error?) throw error;
+        if (prepared == null || prepared.sha256 != pin) {
+          await prepared?.dispose();
+          prepared = null;
+          if (await stagedMissing()) return null;
+          try {
+            prepared = await TransferJob.prepareImport(
+              staged,
+              () => _files.prepareDownloadedFile(
+                source,
+                staged,
+                options: _withSha256(options, pin),
+                expectedBytes: status.totalBytes,
+                etag: status.etag,
+                lastModified: status.lastModified,
+              ),
+            );
+          } on LlamaModelException catch (error) {
+            final winner = await probePresentFile();
+            if (winner != null) return winner;
+            if (await stagedMissing()) return null;
+            if (error.details == null) {
+              job.rejected[pin] = error;
+              await job.discard();
+            }
+            rethrow;
+          } on FileSystemException {
+            if (await stagedMissing()) return null;
+            rethrow;
+          }
         }
-        rethrow;
-      } on LlamaModelException catch (error) {
-        if (!await File(staged).exists()) {
-          return null;
+
+        final verified = prepared;
+        final result = await underFileLock((discard) async {
+          final effective = await effectiveOptions(discard);
+          final cached = await probe(discard, effective);
+          if (cached != null) return (entry: cached, missing: false, pin: pin);
+          final requiredPin = effective.sha256;
+          if (job.rejected[requiredPin] case final error?) throw error;
+          if (verified.sha256 != requiredPin) {
+            return (entry: null, missing: false, pin: requiredPin);
+          }
+          try {
+            final entry = await _files.commitDownloadedFile(
+              verified,
+              cancelToken: options.cancelToken,
+            );
+            if (entry != null) {
+              job.importedInto.add(directory);
+              discard();
+            }
+            return (entry: entry, missing: false, pin: pin);
+          } on LlamaModelException catch (error) {
+            if (error.details == null) {
+              if (await stagedMissing()) {
+                return (entry: null, missing: true, pin: pin);
+              }
+              job.rejected[requiredPin] = error;
+              discard();
+            }
+            rethrow;
+          }
+        });
+        if (result.entry != null || result.missing) return result.entry;
+        if (result.pin != pin) {
+          pin = result.pin;
+          continue;
         }
-        // Details mean the file could not be moved, so a retry can still use
-        // it. Without them the file itself was rejected.
-        if (error.details == null) {
-          job.rejected[effective.sha256] = error;
-          await job.discard();
+
+        try {
+          await TransferJob.stageImport(
+            () => verified.stageCopy(cancelToken: options.cancelToken),
+          );
+        } on LlamaModelException catch (error) {
+          if (error.details == null) {
+            if (await stagedMissing()) return null;
+            job.rejected[pin] = error;
+            await job.discard();
+          }
+          rethrow;
         }
-        rethrow;
       }
-    });
+      throw LlamaModelException(
+        'The shared model changed repeatedly while importing "${source.fileName}". '
+        'Try again once other imports finish.',
+      );
+    } finally {
+      await prepared?.dispose();
+    }
   }
 
   BackgroundTransferRequest _request(
@@ -1074,7 +1185,7 @@ final class ModelStore implements ModelDownloadManager {
     final root = Directory(_files.defaultCacheDirectory);
     await for (final directory in root.list(followLinks: false)) {
       if (directory is! Directory ||
-          p.basename(directory.path) == '.locks' ||
+          const {'.locks', '.staging'}.contains(p.basename(directory.path)) ||
           _transientDirectory.hasMatch(p.basename(directory.path))) {
         continue;
       }

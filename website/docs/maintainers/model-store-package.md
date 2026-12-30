@@ -15,7 +15,8 @@ to core dependencies or align its version with core or the Apple companions.
 ## Versioning and publication
 
 - It starts at `0.1.0` and moves on its own semantic versions. Its
-  `llamadart` constraint names the core minor it needs, now `^0.38.0`, which supplies locked partial removal.
+  `llamadart` constraint names the core minor it needs, now `^0.39.0`, which
+  supplies the prepared import API.
 - It is not published and has no release routing: no prep branch pattern,
   tag prefix or publisher workflow. Publication needs maintainer approval and
   its own routing, modeled on the [Genkit package](./genkit-package): a
@@ -49,7 +50,7 @@ core. The selector runs it for package and guide changes, and for every core
 or shared change, which selects the full graph. Package-only changes select
 no core lane. To verify the published floor, copy the package to a temporary
 directory without `pubspec_overrides.yaml`, resolve with Flutter and run the
-same checks once `llamadart` 0.38.0 is published.
+same checks once `llamadart` 0.39.0 is published.
 
 The Linux Chrome step runs once through
 `tool/ci/supervise_chrome_test.py`, with a three-minute command deadline and
@@ -82,9 +83,13 @@ Chrome with a signal and does not wait on DevTools.
 ([#1499](https://github.com/leehack/llamadart/issues/1499)). Executors live in
 this package behind `platform_transfers.dart`, so the main library stays free
 of `package:flutter`. Android 14+ is implemented in `android/`; iOS is not.
-Android 10 to 13 stays foreground only. The store imports a finished file with
-core's `DefaultModelDownloadManager.importDownloadedFile`; native code never
-hashes or writes into `files/`.
+Android 10 to 13 stays foreground only. The store verifies completed files
+with `prepareDownloadedFile` outside file locks and stages cross-volume copies
+there too. It rechecks store state and calls `commitDownloadedFile` under the
+per-file lock. It reserves executor cleanup before unlocking and awaits it
+after unlocking. Native code leaves verification and publication to Dart.
+Verification of already-cached pinned files still takes per-file locks
+([#3481](https://github.com/leehack/llamadart/issues/3481)).
 
 ### Android checks
 

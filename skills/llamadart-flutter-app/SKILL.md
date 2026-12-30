@@ -112,16 +112,16 @@ or shipping runtimes the app does not use.
   `LlamaException` (`LlamaUnsupportedException` on Windows or an older runtime,
   `LlamaArgumentException` for a streamed provider, `LlamaModelException` for a
   split GGUF), copy the file into the app cache and `setModel` that path.
-- Do not cancel downloads on every app pause or screen lock. Downloads are
-  foreground Dart HTTP requests; a later session resumes from the `.part`
-  file when the server allows it. Progress counts bytes received, so it can
-  lead the part file on disk. Native transient failures use cancellable
-  exponential backoff. `maxRetries` limits consecutive retries without
-  advancing the retained resume offset. For background downloads, run an Android
-  or iOS platform executor and hand its finished file to
-  `DefaultModelDownloadManager.importDownloadedFile(source, filePath, ...)`,
-  which verifies it (`expectedBytes`, `ModelLoadOptions.sha256`) and moves it
-  into the cache entry; credentials are never stored.
+- Avoid cancelling on every pause or screen lock. Foreground Dart HTTP
+  downloads resume from `.part` when supported. Progress can lead disk writes.
+  Transient failures use cancellable backoff. `maxRetries` counts consecutive
+  retries without advancing the partial. For background downloads, hand the
+  executor's finished file to `DefaultModelDownloadManager.importDownloadedFile`.
+  It verifies length and pin, stages copies outside locks, and rejects detected
+  changes. The executor owns credentials. To coordinate with an app file lock,
+  call `prepareDownloadedFile` outside it, then recheck and `commitDownloadedFile`
+  under it. Null asks for `PreparedModelImport.stageCopy()` outside the lock
+  before rechecking and retrying commit. Always `dispose()` the handle.
 - Apps, isolates and extensions sharing one cache root (`sharedCache()`,
   `userSelected(...)`, `appGroup(...)`) take a cross-process file lock per
   entry, so a second caller waits and reuses the download. Processes on
