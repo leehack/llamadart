@@ -4366,6 +4366,57 @@ void main() {
       );
     });
 
+    group('ERNIE-Image split model', () {
+      const ernie = '/models/ernie-image-turbo.gguf';
+      const ministral = '/models/ministral-3-3b.gguf';
+      const qwen = '/models/qwen3-4b.gguf';
+      const vae = '/models/flux2-vae.safetensors';
+      const wrongVae = '/models/flux1-vae.safetensors';
+
+      setUp(() {
+        driver
+          ..sizes.addAll({
+            for (final path in [ernie, ministral, qwen, vae, wrongVae])
+              path: _gib,
+          })
+          ..headers.addAll({
+            ernie: ImageModelHeaders.ernieImageDiffusionHeader(),
+            ministral: ImageModelHeaders.ministral3TextEncoder(3072),
+            qwen: ImageModelHeaders.flux2TextEncoder(2560),
+            vae: ImageModelHeaders.flux2Vae(),
+            wrongVae: ImageModelHeaders.fluxVae,
+          });
+        driver.session.modelVersion = 'Ernie Image';
+      });
+
+      test('refuses a wrong encoder or decoder before native load', () async {
+        await expectLater(
+          load(split(ernie, [vae, qwen])),
+          throwsA(
+            _plainModelException(
+              contains(
+                'has width 2560, but this ERNIE-Image model requires width 3072',
+              ),
+            ),
+          ),
+        );
+        expect(driver.started, isEmpty);
+        await expectLater(
+          load(split(ernie, [wrongVae, ministral])),
+          throwsA(_plainModelException(contains('32-channel latents'))),
+        );
+        expect(driver.started, isEmpty);
+      });
+
+      test('loads matching files for text-to-image', () async {
+        final engine = await load(split(ministral, [vae, ernie]));
+        final capabilities = await engine.capabilities;
+        expect(capabilities.modelVersion, 'Ernie Image');
+        expect(capabilities.supportsImageEditing, isFalse);
+        expect(capabilities.supportedReferenceEditingRecipes, isEmpty);
+      });
+    });
+
     group('FLUX.2 klein split model', () {
       const klein = '/models/klein.gguf';
       const vae = '/models/flux2-vae.safetensors';

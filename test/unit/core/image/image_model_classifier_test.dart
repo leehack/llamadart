@@ -138,6 +138,18 @@ _llmWidthFamilies = [
           ),
     ),
   (
+    name: 'ERNIE-Image',
+    width: 3072,
+    wrong: 2560,
+    diffusion: ({gguf = true, prefix = '', dtype = 'F16', embedded}) =>
+        ImageModelHeaders.ernieImageDiffusionHeader(
+          gguf: gguf,
+          prefix: prefix,
+          dtype: dtype,
+          embeddedEncoderWidth: embedded,
+        ),
+  ),
+  (
     name: 'Nucleus-Image',
     width: 4096,
     wrong: 2560,
@@ -914,6 +926,106 @@ void main() {
         expect(assignment.roles[ImageModelRole.vae], 2);
       }
     });
+  });
+
+  group('ERNIE-Image component compatibility', () {
+    final originalVae = ImageModelHeaders.flux2Vae();
+    final diffusersVae = safetensorsHeader([
+      ('encoder.conv_in.weight', [128, 3, 3, 3]),
+      ('decoder.conv_in.weight', [512, 32, 3, 3]),
+      ('decoder.mid_block.resnets.0.conv1.weight', [512, 512, 3, 3]),
+    ]);
+    final taef2 = safetensorsHeader([
+      ('decoder.layers.0.weight', [64, 32, 3, 3]),
+    ]);
+    final standard = ImageModelHeaders.ernieImageDiffusionHeader();
+    final ministral = ImageModelHeaders.ministral3TextEncoder(3072);
+
+    for (final gguf in [true, false]) {
+      final format = gguf ? 'GGUF' : 'Safetensors';
+      final diffusion = ImageModelHeaders.ernieImageDiffusionHeader(gguf: gguf);
+      final encoder = ImageModelHeaders.ministral3TextEncoder(3072, gguf: gguf);
+
+      test('$format recognizes the matching split recipe', () async {
+        for (final vae in [originalVae, diffusersVae]) {
+          final assignment = await _assign([encoder, vae, diffusion]);
+          expect(assignment.roles, {
+            ImageModelRole.llm: 0,
+            ImageModelRole.vae: 1,
+            ImageModelRole.diffusionModel: 2,
+          });
+          expect(assignment.flux2KleinReferenceEditingRecipeVerified, isFalse);
+        }
+      });
+
+      for (final (decoder, role, channels) in [
+        (ImageModelHeaders.fluxVae, 'vae', 16),
+        (ImageModelHeaders.sdxlVae, 'vae', 4),
+        (ImageModelHeaders.taesd, 'taesd', 4),
+      ]) {
+        test('$format refuses a $channels-channel $role', () async {
+          await expectLater(
+            _assign([diffusion, encoder, decoder]),
+            _modelError(
+              allOf(
+                contains('The $role file'),
+                contains('decodes $channels-channel latents'),
+                contains('32-channel latents'),
+              ),
+            ),
+          );
+        });
+      }
+
+      test('$format leaves unproven latent sizes to the runtime', () async {
+        for (final diffusion in [
+          ImageModelHeaders.ernieImageDiffusionHeader(gguf: gguf, patchSize: 2),
+          ImageModelHeaders.ernieImageDiffusionHeader(
+            gguf: gguf,
+            outChannels: 64,
+          ),
+        ]) {
+          final assignment = await _assign([
+            diffusion,
+            encoder,
+            ImageModelHeaders.fluxVae,
+          ]);
+          expect(assignment.roles[ImageModelRole.vae], 2);
+        }
+      });
+    }
+
+    test('checks the selected TAESD in place of the VAE', () async {
+      final assignment = await _assign([
+        standard,
+        ministral,
+        ImageModelHeaders.fluxVae,
+        taef2,
+      ]);
+      expect(assignment.roles[ImageModelRole.taesd], 3);
+      await expectLater(
+        _assign([standard, ministral, originalVae, ImageModelHeaders.taesd]),
+        _modelError(
+          allOf(contains('The taesd file'), contains('32-channel latents')),
+        ),
+      );
+    });
+
+    test(
+      'uses the native patch size default when the tensor is absent',
+      () async {
+        await expectLater(
+          _assign([
+            ImageModelHeaders.ernieImageDiffusionHeader(
+              includeXEmbedder: false,
+            ),
+            ministral,
+            ImageModelHeaders.fluxVae,
+          ]),
+          _modelError(contains('32-channel latents')),
+        );
+      },
+    );
   });
 
   group('FLUX.2 component compatibility', () {

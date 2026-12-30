@@ -3,7 +3,7 @@ name: llamadart-image-generation
 description: >-
   Use for Preview ImageGenerationEngine text-to-image with SDXS, SD-Turbo (TAESD),
   SDXL-Lightning, FLUX.1-schnell, SD 3.5 Large Turbo, Z-Image-Turbo, Nucleus-Image,
-  FLUX.2 klein, Chroma or PixArt-Σ. Covers stable_diffusion setup, pinned files or local paths,
+  FLUX.2 klein, Chroma, PixArt-Σ or ERNIE-Image-Turbo. Covers stable_diffusion setup, pinned files or local paths,
   progress, cancellation, saving PNGs, and platform, memory and concurrency errors.
 ---
 
@@ -209,6 +209,9 @@ description: >-
   - PixArt-Σ XL-2 1024-MS (`diffusionModel`), T5-XXL Q4_K_M (`t5xxl`) and its VAE (Open RAIL++-M)
     qualify on macOS arm64 Metal: 1024×1024 (multiples of 16), 20 steps, guidance 4.5. PixArt-α 512
     does not work. See [pinned files](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md).
+  - ERNIE-Image-Turbo Q4_K_M, Ministral-3-3B Q4_K_M (`llm`) and 32-channel FLUX.2 VAE qualify on macOS arm64 Metal.
+    Use 8 steps and guidance 1 with native defaults. Proven encoder-width (3072) or decoder mismatches fail before load.
+    Base, CPU and other platforms are unqualified. See [pinned Apache 2.0 files](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
   - Nucleus-Image (macOS, text-to-image only) uses `stduhpf/Nucleus-Image-sdcpp`'s `Nucleus-Image-Q5_1.gguf`,
     `Qwen/Qwen3-VL-8B-Instruct-GGUF`'s `Qwen3VL-8B-Instruct-Q4_K_M.gguf`, and
     `Comfy-Org/Qwen-Image`'s `qwen_image_vae.safetensors` ([pinned weights](https://github.com/leehack/llamadart/blob/main/doc/image_nucleus.md#weights)).
@@ -317,7 +320,7 @@ description: >-
   `generate`), and completes normally when `dispose()` cancels it.
 - `await engine.generate(request)` returns the running `ImageGenerationTask`;
   invalid requests throw `LlamaImageGenerationException` first. Width and
-  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein and PixArt). Use the
+  height are 64 to 2048 in multiples of 8 (16 for FLUX.2 klein, PixArt and ERNIE-Image). Use the
   model's native size (512x512 for SDXS and SD-Turbo, 1024x1024 for desktop models). 256 is
   fine for SDXS and SD-Turbo; the runtime rounds up to 64, so read the size
   from `GeneratedImage`. Steps are 1 to 150, guidance 0 to 30, count 1 to 16.

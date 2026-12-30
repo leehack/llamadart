@@ -1061,6 +1061,28 @@ const _diffusionTensorPrefixes = [
   return null;
 }
 
+({int? latentChannels})? _ernieImageLatents(ImageModelFileHeader? header) {
+  if (header == null) return null;
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  for (final prefix in _diffusionTensorPrefixes) {
+    if (!byName.containsKey('${prefix}layers.0.adaLN_sa_ln.weight')) continue;
+    final patchShape = byName['${prefix}x_embedder.proj.weight']?.shape;
+    final unitPatch = switch ((header.isGguf, patchShape)) {
+      (_, null) || (true, [1, 1, _, _]) || (false, [_, _, 1, 1]) => true,
+      _ => false,
+    };
+    final output =
+        _linearShape(
+          byName['${prefix}final_linear.weight'],
+          header.isGguf,
+        )?.$1 ??
+        _imageVectorSize(byName['${prefix}final_linear.bias']);
+    // The FLUX.2 decoder unpacks four values per latent channel.
+    return (latentChannels: unitPatch && output == 128 ? 32 : null);
+  }
+  return null;
+}
+
 /// The family and encoder width of diffusion weights that stable-diffusion.cpp
 /// feeds one language-model encoder's states without checking their width, or
 /// `null` when the header does not prove both. Families that share a
@@ -1130,6 +1152,10 @@ const _diffusionTensorPrefixes = [
     return width == null
         ? null
         : (family: l2p ? 'Z-Image L2P' : 'Z-Image', width: width);
+  }
+  if (has('layers.0.adaLN_sa_ln.weight')) {
+    final width = input(['text_proj.weight']);
+    return width == null ? null : (family: 'ERNIE-Image', width: width);
   }
   if (!sefi && !has('double_stream_modulation_img.lin.weight')) return null;
   // These concatenate three hidden layers of the encoder.
@@ -1429,9 +1455,9 @@ class ImageModelAssignment {
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
 /// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
-/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image or Nucleus-Image,
-/// or for the single text encoder of a Chroma or PixArt model. Errors omit
-/// local paths.
+/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image, Nucleus-Image
+/// or ERNIE-Image, or for the single text encoder of a Chroma or PixArt model.
+/// Errors omit local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
 ) async {
@@ -1685,13 +1711,16 @@ Future<ImageModelAssignment> assignImageModelRoles(
     }
   }
   final flux2 = _flux2Latents(headers[diffusion]);
-  final diffusionChannels = flux2?.latentChannels ?? latents[diffusion];
+  final ernie = flux2 == null ? _ernieImageLatents(headers[diffusion]) : null;
+  final diffusionChannels =
+      flux2?.latentChannels ?? ernie?.latentChannels ?? latents[diffusion];
   if (diffusionChannels != null) {
-    // For FLUX.2 the runtime uses the TAESD path in place of the VAE path.
-    final usesFlux2Taesd =
-        flux2 != null && roles.containsKey(ImageModelRole.taesd);
+    // For FLUX.2 and ERNIE-Image, the TAESD replaces the full VAE.
+    final usesTaesd =
+        (flux2 != null || ernie != null) &&
+        roles.containsKey(ImageModelRole.taesd);
     for (final decoder in const [ImageModelRole.vae, ImageModelRole.taesd]) {
-      if (usesFlux2Taesd && decoder == ImageModelRole.vae) continue;
+      if (usesTaesd && decoder == ImageModelRole.vae) continue;
       final channels = latents[decoder];
       if (channels != null && channels != diffusionChannels) {
         throw LlamaModelException(

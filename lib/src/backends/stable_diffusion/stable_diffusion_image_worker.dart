@@ -318,6 +318,7 @@ final class StableDiffusionImageWorker
     final alignedFamily = switch (modelVersion) {
       'Flux.2 klein' => 'FLUX.2 klein',
       'PixArt' => 'PixArt',
+      'Ernie Image' => 'ERNIE-Image',
       _ => null,
     };
     if (alignedFamily != null &&
@@ -697,8 +698,8 @@ LlamaModelException stableDiffusionModelLoadFailure(
       if (!_textEncoderRoles.any(files.containsKey))
         'Standalone diffusion weights need their text encoders: clipL, '
             'clipG and t5xxl for SD 3.5, clipL and t5xxl for FLUX, t5xxl for '
-            'Chroma and PixArt, and llm for Z-Image, Qwen-Image, Nucleus-Image '
-            'and FLUX.2 klein.',
+            'Chroma and PixArt, and llm for Z-Image, Qwen-Image, Nucleus-Image, '
+            'FLUX.2 klein and ERNIE-Image.',
     ],
   ];
   final message = [

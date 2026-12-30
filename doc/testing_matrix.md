@@ -2037,6 +2037,14 @@ and the repository VAE on macOS arm64 Metal. It checks automatic roles, exact
 1040×1024 output, byte-identical output on repeat, after cancellation, and
 after reload, plus typed refusals. See [the pinned files and run command](image_pixart.md).
 
+### ERNIE-Image-Turbo text-to-image
+
+`image-ernie` checks the Turbo Q4_K_M transformer, Ministral-3-3B Q4_K_M
+encoder and FLUX.2 VAE on macOS arm64 Metal. It matches direct C++ RGB at
+512×512 and 1024×1024, checks repeat, cancellation, reuse and reload,
+and verifies incompatible component and request refusals.
+See [the pinned files and run command](image_ernie.md).
+
 ### Nucleus-Image text-to-image
 
 `image-nucleus` loads the Q5_1 transformer, Qwen3-VL text encoder and
