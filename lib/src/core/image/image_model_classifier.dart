@@ -1114,14 +1114,17 @@ int? _qwenImage21Latents(ImageModelFileHeader? header) {
   final byName = {for (final tensor in header.tensors) tensor.name: tensor};
   bool has(String name) =>
       _diffusionTensorPrefixes.any((p) => byName.containsKey('$p$name'));
-  // Packed I8 can store two input features per byte, so its stored axis does
-  // not prove the logical width.
+  // Packed types (I8, bitsandbytes U8, MLX U32) store several input features
+  // per element, so their stored axis does not prove the logical width.
   int? input(List<String> names) {
     final found = [
       for (final prefix in _diffusionTensorPrefixes)
         for (final name in names) ?byName['$prefix$name'],
     ];
-    if (found.length != 1 || found.single.dtype == 'I8') return null;
+    if (found.length != 1 ||
+        const {'I8', 'U8', 'U32'}.contains(found.single.dtype)) {
+      return null;
+    }
     final tensor = found.single;
     final width = tensor.shape.length == 1
         ? tensor.shape.single

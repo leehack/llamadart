@@ -44,8 +44,8 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 `task.result` throws.
 
 - Width and height are multiples of 8 from 64 to 2048, and default to 512.
-  FLUX.2 klein, PixArt and ERNIE-Image require multiples of 16 and reject
-  sizes that would round up. Use the model's native size: 512x512 for SDXS and SD-Turbo,
+  FLUX.2 klein, PixArt and ERNIE-Image require multiples of 16, and Qwen
+  Image 2.1 multiples of 32. They reject sizes that would be rounded. Use the model's native size: 512x512 for SDXS and SD-Turbo,
   1024x1024 for the desktop models in the recipes. SDXS and SD-Turbo also work
   at 256.
   The runtime rounds the size up to a multiple of 64 for these models, so a

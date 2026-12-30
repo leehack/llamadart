@@ -2982,6 +2982,45 @@ void main() {
         },
       );
 
+      test('checks the decoder when only the input projection is I8', () async {
+        final diffusion = safetensorsHeader(
+          [
+            ('img_in.weight', [4096, 32]),
+            ('proj_out.weight', [64, 4096]),
+            ('txt_in.text_norm.weight', [4096]),
+          ],
+          dtypes: {'img_in.weight': 'I8'},
+        );
+        await expectLater(
+          _assign([
+            (diffusion, ImageModelRole.diffusionModel),
+            ImageModelHeaders.qwenImageVae,
+          ]),
+          _modelError(contains('decodes 16-channel latents')),
+        );
+      });
+
+      for (final dtype in ['I8', 'U8', 'U32']) {
+        test(
+          'leaves a packed $dtype encoder projection to the runtime',
+          () async {
+            final diffusion = safetensorsHeader(
+              [
+                ('proj_out.weight', [64, 4096]),
+                ('txt_in.text_norm.weight', [4096]),
+                ('txt_in.in_layer.weight', [4096, 512]),
+              ],
+              dtypes: {'txt_in.in_layer.weight': dtype},
+            );
+            final assignment = await _assign([
+              (diffusion, ImageModelRole.diffusionModel),
+              ImageModelHeaders.flux2TextEncoder(4096),
+            ]);
+            expect(assignment.roles[ImageModelRole.llm], 1);
+          },
+        );
+      }
+
       test('leaves multiple Qwen Image 2.1 prefixes to the runtime', () async {
         final diffusion = safetensorsHeader([
           ('txt_in.text_norm.weight', [4096]),
