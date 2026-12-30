@@ -44,8 +44,8 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 `task.result` throws.
 
 - Width and height are multiples of 8 from 64 to 2048, and default to 512.
-  FLUX.2 klein and PixArt require multiples of 16 and reject sizes that would
-  round up. Use the model's native size: 512x512 for SDXS and SD-Turbo,
+  FLUX.2 klein, PixArt and ERNIE-Image require multiples of 16 and reject
+  sizes that would round up. Use the model's native size: 512x512 for SDXS and SD-Turbo,
   1024x1024 for the desktop models in the recipes. SDXS and SD-Turbo also work
   at 256.
   The runtime rounds the size up to a multiple of 64 for these models, so a
@@ -65,6 +65,9 @@ fails the task with `LlamaImageOutOfMemoryException`, which
 - [PixArt-Σ XL-2 1024-MS](https://github.com/leehack/llamadart/blob/main/doc/image_pixart.md)
   starts at 1024×1024, 20 steps and guidance 4.5 with the native Euler sampler
   and discrete schedule.
+- [ERNIE-Image-Turbo Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
+  uses 8 steps and guidance 1.0. Leave sampler, scheduler and flow shift
+  unset for Euler, the discrete schedule and flow shift 4.0.
 - A `null` seed picks one at random. `result.seed` reports the seed used, and
   image `i` of `count` used `seed + i`. The same seed, size, steps and model
   reproduce the same pixels.

@@ -697,6 +697,18 @@ const _pixArtOptionalVariables = [
   'LLAMADART_PIXART_MISMATCHED_DECODER',
 ];
 
+const _ernieComponentVariables = [
+  'LLAMADART_ERNIE_LLM',
+  'LLAMADART_ERNIE_VAE',
+  'LLAMADART_ERNIE_WRONG_LLM',
+];
+
+const _ernieOptionalVariables = [
+  'LLAMADART_ERNIE_QWEN_LLM',
+  'LLAMADART_ERNIE_WRONG_VAE',
+  'LLAMADART_ERNIE_WRONG_TAESD',
+];
+
 const _nucleusComponentVariables = [
   'LLAMADART_NUCLEUS_LLM',
   'LLAMADART_NUCLEUS_VAE',
@@ -2543,6 +2555,45 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
                 '${context.projectRoot}/build/image-pixart',
           },
           description: 'PixArt-Sigma text-to-image qualification',
+          inheritStdio: true,
+        ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-ernie',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify ERNIE-Image-Turbo Q4_K_M text-to-image on macOS arm64 Metal. '
+          '--model-path is the transformer. See doc/image_ernie.md for the '
+          'pinned files and negative probes.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '--reporter',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_ernie_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_ERNIE_DIFFUSION': context.modelPath!,
+            'LLAMADART_ERNIE_DEVICE':
+                context.environment['LLAMADART_ERNIE_DEVICE']!,
+            for (final name in _ernieComponentVariables)
+              name: context.environment[name]!,
+            for (final name in _ernieOptionalVariables)
+              name: ?context.environment[name],
+            'LLAMADART_IMAGE_OUTPUT_DIR':
+                context.environment['LLAMADART_IMAGE_OUTPUT_DIR'] ??
+                '${context.projectRoot}/build/image-ernie',
+          },
+          description: 'ERNIE-Image-Turbo text-to-image qualification',
           inheritStdio: true,
         ),
       ],
@@ -6168,6 +6219,41 @@ Future<LocalE2eResult> runLocalE2e(
         return LocalE2eResult(
           64,
           stderr: '$name must not be blank for image-pixart.\n',
+        );
+      }
+    }
+  }
+  if (scenario.name == 'image-ernie') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath?.trim().isNotEmpty != true) {
+      return const LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <ERNIE-Image-Turbo transformer> is required for image-ernie.\n',
+      );
+    }
+    for (final name in _ernieComponentVariables) {
+      if (env[name]?.trim().isNotEmpty != true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name is required for image-ernie.\n',
+        );
+      }
+    }
+    if (env['LLAMADART_ERNIE_DEVICE'] != 'gpu') {
+      return const LocalE2eResult(
+        64,
+        stderr: 'LLAMADART_ERNIE_DEVICE=gpu is required for image-ernie.\n',
+      );
+    }
+    for (final name in [
+      ..._ernieOptionalVariables,
+      'LLAMADART_IMAGE_OUTPUT_DIR',
+    ]) {
+      if (env[name]?.trim().isEmpty == true) {
+        return LocalE2eResult(
+          64,
+          stderr: '$name must not be blank for image-ernie.\n',
         );
       }
     }

@@ -33,14 +33,13 @@ need no network once the model is downloaded. Web support is experimental.
 | Projector image-token budget | Minimum and maximum resize budgets for supported native llama.cpp vision projectors | [Multimodal](https://llamadart.leehack.com/docs/guides/multimodal) |
 | Embeddings and reranking | Vectors for search and retrieval (RAG) | [Embeddings](https://llamadart.leehack.com/docs/guides/embeddings) |
 | Speech | Whole-file transcription with Qwen3-ASR, Voxtral and Granite Speech, plus live transcription and text to speech | [Speech to text](https://llamadart.leehack.com/docs/guides/speech-to-text), [Text to speech](https://llamadart.leehack.com/docs/guides/text-to-speech) |
-| Image generation (Preview) | Text to image (stable-diffusion-native v0.5.0-7, WebGPU), FLUX.2 klein Metal edits | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
+| Image generation (Preview) | Text-to-image (stable-diffusion-native v0.5.0-7, WebGPU). ERNIE-Image-Turbo Q4_K_M generation and FLUX.2 klein edits on macOS arm64 Metal. | [Image generation](https://llamadart.leehack.com/docs/guides/image-generation) |
 | Decision models | Laya and LFM3 d1 yes/no, choice and score answers | [Decision models](https://llamadart.leehack.com/docs/guides/decision-models) |
 | LoRA adapters | Load and switch adapters at runtime on llama.cpp | [LoRA adapters](https://llamadart.leehack.com/docs/guides/lora-adapters) |
 | Control vectors | Steer a llama.cpp context with GGUF control vectors, native only | [Control vectors](https://llamadart.leehack.com/docs/guides/lora-adapters#control-vectors) |
 
-What a loaded model supports depends on its runtime and platform. Check
-`await engine.capabilities` instead of assuming; unsupported combinations throw
-`LlamaUnsupportedException` instead of silently degrading.
+Check `await engine.capabilities` for the loaded model's runtime and platform.
+Unsupported combinations throw `LlamaUnsupportedException`.
 
 ## Platforms
 

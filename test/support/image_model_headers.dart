@@ -743,6 +743,48 @@ abstract final class ImageModelHeaders {
     ],
   ];
 
+  static Uint8List ernieImageDiffusionHeader({
+    bool gguf = true,
+    String prefix = '',
+    int textWidth = 3072,
+    int outChannels = 128,
+    int patchSize = 1,
+    String dtype = 'BF16',
+    int? embeddedEncoderWidth,
+    bool includeXEmbedder = true,
+  }) => _fromSafetensorsOrder(
+    gguf,
+    [
+      ('${prefix}layers.0.adaLN_sa_ln.weight', [4096]),
+      ('${prefix}text_proj.weight', [4096, textWidth]),
+      if (includeXEmbedder)
+        ('${prefix}x_embedder.proj.weight', [4096, 128, patchSize, patchSize]),
+      ('${prefix}final_linear.weight', [outChannels, 4096]),
+      ('${prefix}final_linear.bias', [outChannels]),
+      ..._embeddedEncoder(embeddedEncoderWidth),
+    ],
+    dtype: dtype,
+    metadata: {'general.architecture': 'wan'},
+  );
+
+  static Uint8List ministral3TextEncoder(int width, {bool gguf = true}) =>
+      _fromSafetensorsOrder(
+        gguf,
+        gguf
+            ? [
+                ('token_embd.weight', [131072, width]),
+              ]
+            : [
+                ('model.embed_tokens.weight', [131072, width]),
+                ('model.layers.0.self_attn.q_proj.weight', [4096, width]),
+              ],
+        dtype: 'BF16',
+        metadata: {
+          'general.architecture': 'mistral3',
+          'mistral3.block_count': 26,
+        },
+      );
+
   /// Z-Image or Z-Image [l2p] transformer; [llada] and [mingConnector] add
   /// the names of the families that share its caption embedder.
   static Uint8List zImageDiffusionHeader({

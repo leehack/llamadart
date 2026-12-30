@@ -1152,6 +1152,24 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_PIXART_VAE='));
   });
 
+  test('ERNIE-Image matrix matches the Turbo Metal scenario', () {
+    final row = testMatrixRows.singleWhere((row) => row.id == 'image-ernie');
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('macOS arm64 Metal'));
+    expect(row.covers, contains('512×512 and 1024×1024'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (s) => s.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-ernie --model-path'));
+    expect(row.command, contains('LLAMADART_ERNIE_DEVICE=gpu'));
+    expect(row.command, contains('LLAMADART_ERNIE_LLM='));
+    expect(row.command, contains('LLAMADART_ERNIE_VAE='));
+    expect(row.command, contains('LLAMADART_ERNIE_WRONG_LLM='));
+  });
+
   test('Nucleus matrix identifies local macOS CPU and Metal qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-nucleus');
     expect(row.tier, 'targeted');

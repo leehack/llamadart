@@ -4609,6 +4609,92 @@ dev_dependencies:
       );
     });
 
+    group('ERNIE-Image qualification', () {
+      const options = ['--scenario', 'image-ernie', '--dry-run'];
+      const withModel = [...options, '--model-path', '/turbo.gguf'];
+      const required = {
+        'LLAMADART_ERNIE_LLM': '/ministral.gguf',
+        'LLAMADART_ERNIE_VAE': '/vae.safetensors',
+        'LLAMADART_ERNIE_WRONG_LLM': '/smollm2.gguf',
+        'LLAMADART_ERNIE_DEVICE': 'gpu',
+      };
+      const optional = {
+        'LLAMADART_ERNIE_QWEN_LLM': '/qwen.gguf',
+        'LLAMADART_ERNIE_WRONG_VAE': '/flux1-vae.safetensors',
+        'LLAMADART_ERNIE_WRONG_TAESD': '/taesd.safetensors',
+        'LLAMADART_IMAGE_OUTPUT_DIR': '/evidence',
+      };
+
+      test('requires Turbo, all companions and the Metal device', () async {
+        const pathError =
+            '--model-path <ERNIE-Image-Turbo transformer> is required';
+        for (final (args, env, message) in [
+          (options, required, pathError),
+          ([...options, '--model-path', ' '], required, pathError),
+          for (final name in required.keys.where(
+            (name) => !name.endsWith('_DEVICE'),
+          )) ...[
+            (withModel, {...required}..remove(name), '$name is required'),
+            (withModel, {...required, name: ' '}, '$name is required'),
+          ],
+          (
+            withModel,
+            {...required}..remove('LLAMADART_ERNIE_DEVICE'),
+            'LLAMADART_ERNIE_DEVICE=gpu is required',
+          ),
+          (
+            withModel,
+            {...required, 'LLAMADART_ERNIE_DEVICE': 'cpu'},
+            'LLAMADART_ERNIE_DEVICE=gpu is required',
+          ),
+          for (final name in optional.keys)
+            (withModel, {...required, name: ' '}, '$name must not be blank'),
+        ]) {
+          final result = await runLocalE2e(
+            args,
+            projectRoot: '/repo',
+            environment: env,
+          );
+          expect(result.exitCode, 64);
+          expect(result.stderr, contains('$message for image-ernie.'));
+        }
+      });
+
+      test(
+        'forwards all model paths and chooses the output directory',
+        () async {
+          for (final extra in [const <String, String>{}, optional]) {
+            final env = {...required, ...extra};
+            final result = await runLocalE2e(
+              withModel,
+              projectRoot: '/repo',
+              environment: env,
+              displayShell: LocalE2eDisplayShell.posix,
+            );
+            expect(result.exitCode, 0, reason: result.stderr);
+            expect(result.stdout, contains('test/image_generation_smoke.yaml'));
+            expect(
+              result.stdout,
+              contains('-t local-only test/image_ernie_e2e_test.dart'),
+            );
+            expect(
+              result.stdout,
+              contains('LLAMADART_ERNIE_DIFFUSION=/turbo.gguf'),
+            );
+            for (final entry in env.entries) {
+              expect(result.stdout, contains('${entry.key}=${entry.value}'));
+            }
+            if (extra.isEmpty) {
+              expect(
+                result.stdout,
+                contains('LLAMADART_IMAGE_OUTPUT_DIR=/repo/build/image-ernie'),
+              );
+            }
+          }
+        },
+      );
+    });
+
     test(
       'Nucleus qualification requires its split weights and CPU or GPU',
       () async {

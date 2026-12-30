@@ -1200,6 +1200,22 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'PixArt text conditioning, size alignment, split-model diagnostics or stable-diffusion-native changes affecting the recipe. See doc/image_pixart.md.',
   ),
   TestMatrixRow(
+    id: 'image-ernie',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'ERNIE-Image-Turbo Q4_K_M text-to-image on macOS arm64 Metal: '
+        '512×512 and 1024×1024 direct-C RGB parity, automatic roles, '
+        'repeat, cancellation, reuse, reload and typed refusals',
+    command:
+        'LLAMADART_ERNIE_LLM=<ministral.gguf> LLAMADART_ERNIE_VAE=<flux2-vae.safetensors> '
+        'LLAMADART_ERNIE_WRONG_LLM=<smollm2.gguf> LLAMADART_ERNIE_DEVICE=gpu '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-ernie --model-path <turbo.gguf>',
+    useWhen:
+        'ERNIE-Image conditioning, decoder validation, size alignment or '
+        'stable-diffusion-native changes affecting the recipe. See doc/image_ernie.md.',
+  ),
+  TestMatrixRow(
     id: 'image-nucleus',
     tier: 'targeted',
     mode: 'local-only',

@@ -90,6 +90,9 @@ CPU, other platforms and Web are unqualified.
 is qualified on macOS arm64 Metal with the XL-2 1024-MS transformer, T5-XXL
 Q4_K_M encoder and repository VAE. Other PixArt checkpoints, CPU, other
 platforms and Web are unqualified.
+[ERNIE-Image-Turbo text-to-image](../maintainers/feature-validation#ernie-image-turbo-text-to-image)
+is qualified on macOS arm64 Metal with Turbo Q4_K_M, Ministral-3-3B Q4_K_M
+and the FLUX.2 VAE. Base, CPU, other platforms and Web are unqualified.
 [Nucleus-Image text-to-image](../maintainers/feature-validation#nucleus-image-text-to-image)
 is qualified on macOS arm64 CPU and Metal with the Q5_1 transformer, Qwen3-VL
 text encoder and Qwen-Image full VAE. The CPU run used 512x512 at 8 steps.

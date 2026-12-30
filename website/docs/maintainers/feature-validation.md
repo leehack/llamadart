@@ -517,6 +517,17 @@ See [the weights, procedure and measurements](https://github.com/leehack/llamada
 Other PixArt checkpoints, quantizations, decoders, CPU, non-macOS platforms,
 and Web are unqualified.
 
+### ERNIE-Image-Turbo text-to-image
+
+ERNIE-Image-Turbo Q4_K_M, Ministral-3-3B-Instruct-2512 Q4_K_M and the
+32-channel FLUX.2 VAE passed on an Apple M4 Max with macOS 27.2.1 and
+stable-diffusion-native `v0.5.0-7`. Dart matched the direct C++ RGB at
+512×512 and 1024×1024. The 512×512 PNG matched on repeat, after
+cancellation at step 1, and after reload. An incompatible text encoder
+was refused before loading, and a 520×512 request was refused before
+sampling. Base, CPU, other platforms and Web remain unqualified.
+See [the weights and run procedure](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md).
+
 ### Nucleus-Image text-to-image
 
 The split Q5_1 transformer, Qwen3-VL Q4_K_M text encoder, and Qwen-Image full

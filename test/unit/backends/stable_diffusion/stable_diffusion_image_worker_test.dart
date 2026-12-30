@@ -649,6 +649,30 @@ void main() {
     }
   });
 
+  test('ERNIE-Image requires 16-pixel dimensions', () async {
+    final runtime = FakeStableDiffusionRuntime()..modelVersion = 'Ernie Image';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    worker.checkRequest(_request(width: 512, height: 512));
+    worker.checkRequest(_request(width: 528, height: 512));
+    for (final (width, height) in [(520, 512), (512, 520)]) {
+      expect(
+        () => worker.checkRequest(_request(width: width, height: height)),
+        throwsA(
+          isA<LlamaImageGenerationException>().having(
+            (error) => error.message,
+            'message',
+            'ERNIE-Image requires width and height to be multiples of 16.',
+          ),
+        ),
+      );
+    }
+  });
+
   test('SDXL continues to accept 8-pixel dimensions', () async {
     final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SDXL';
     addTearDown(runtime.close);
@@ -4468,7 +4492,9 @@ void main() {
 
       expect(
         error.message,
-        contains('llm for Z-Image, Qwen-Image, Nucleus-Image and FLUX.2 klein'),
+        contains(
+          'llm for Z-Image, Qwen-Image, Nucleus-Image, FLUX.2 klein and ERNIE-Image',
+        ),
       );
       expect(error.message, contains('t5xxl for Chroma and PixArt'));
       expect(error.message, isNot(contains('vae or taesd')));
