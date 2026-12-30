@@ -713,6 +713,12 @@ const _flux2KleinComponentVariables = [
   'LLAMADART_FLUX2_KLEIN_WRONG_LLM',
 ];
 
+const _flux2KleinReferenceVariables = [
+  'LLAMADART_FLUX2_KLEIN_LLM',
+  'LLAMADART_FLUX2_KLEIN_VAE',
+  'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE',
+];
+
 const _flux2KleinOptionalVariables = [
   'LLAMADART_FLUX2_KLEIN_OTHER_LLM',
   'LLAMADART_FLUX2_KLEIN_WRONG_VAE',
@@ -2621,6 +2627,37 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
             description: 'FLUX.2 klein 4B $variant text-to-image qualification',
             inheritStdio: true,
           ),
+      ],
+    ),
+    LocalE2eScenario(
+      name: 'image-flux2-klein-reference-editing',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Qualify 1 to 4 FLUX.2 klein 4B references on macOS arm64 Metal '
+          'against the published native runtime. See doc/image_reference_editing.md.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: '${context.projectRoot}/example/basic_app',
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '--configuration',
+            'test/image_generation_smoke.yaml',
+            '-r',
+            'expanded',
+            '-t',
+            'local-only',
+            'test/image_flux2_klein_reference_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_FLUX2_KLEIN_MODEL': context.modelPath!,
+            for (final name in _flux2KleinReferenceVariables)
+              name: context.environment[name]!,
+          },
+          description: 'FLUX.2 klein reference editing and native RGB parity',
+          inheritStdio: true,
+        ),
       ],
     ),
     LocalE2eScenario(
@@ -6166,6 +6203,22 @@ Future<LocalE2eResult> runLocalE2e(
             'LLAMADART_FLUX2_KLEIN_BASE and '
             '${_flux2KleinComponentVariables.join(', ')} are required for '
             'image-flux2-klein. See doc/image_flux2_klein.md.\n',
+      );
+    }
+  }
+  if (scenario.name == 'image-flux2-klein-reference-editing') {
+    final env = environment ?? Platform.environment;
+    if (parsed.modelPath == null ||
+        _flux2KleinReferenceVariables.any(
+          (name) => env[name]?.trim().isNotEmpty != true,
+        )) {
+      return LocalE2eResult(
+        64,
+        stderr:
+            '--model-path <FLUX.2 klein 4B distilled transformer> and '
+            '${_flux2KleinReferenceVariables.join(', ')} are required for '
+            'image-flux2-klein-reference-editing. '
+            'See doc/image_reference_editing.md.\n',
       );
     }
   }

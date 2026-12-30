@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:llamadart/llamadart.dart';
 
 /// Run: dart run bin/image_reference_editing.dart
-/// flux1-kontext-dev.gguf ae.safetensors clip_l.gguf t5xxl.gguf output.png
+/// flux-2-klein-4b-Q4_0.gguf Qwen3-4B-Q4_K_M.gguf flux2-vae.safetensors output.png
 Future<void> main(List<String> arguments) async {
-  if (arguments.length != 5) {
+  if (arguments.length != 4) {
     stderr.writeln(
-      'Usage: image_reference_editing.dart KONTEXT_TRANSFORMER AE CLIP_L '
-      'T5XXL OUTPUT.png',
+      'Usage: image_reference_editing.dart KLEIN_TRANSFORMER QWEN3_4B '
+      'FLUX2_VAE OUTPUT.png',
     );
     exitCode = 64;
     return;
@@ -28,32 +28,35 @@ Future<void> main(List<String> arguments) async {
     ImageGenerationModel(
       ModelSource.path(arguments[0]),
       components: [
-        for (final path in arguments.sublist(1, 4))
+        for (final path in arguments.sublist(1, 3))
           ImageModelComponent.auto(ModelSource.path(path)),
       ],
     ),
-    params: const ImageModelParams(device: ComputeDevice.gpu),
+    params: const ImageModelParams(device: ComputeDevice.gpu, threads: 2),
   );
   try {
-    if (!(await engine.capabilities).supportsReferenceImageEditing) {
+    const recipe = ImageReferenceEditingRecipe.flux2Klein;
+    if (!(await engine.capabilities).supportedReferenceEditingRecipes.contains(
+      recipe,
+    )) {
       throw LlamaUnsupportedException(
-        'Use the FLUX.1 Kontext [dev] transformer with ae, CLIP-L and T5-XXL '
-        'on macOS Metal.',
+        'Use the distilled FLUX.2 klein 4B transformer with Qwen3-4B and the '
+        'standard FLUX.2 VAE on macOS arm64 Metal.',
       );
     }
     final result = await engine.generateImage(
       ReferenceImageEditingRequest(
         prompt: 'Change the red circle to blue.',
-        recipe: ImageReferenceEditingRecipe.fluxKontext,
+        recipe: recipe,
         references: [
           ImageEditingPixels.rgb(width: size, height: size, pixels: rgb),
         ],
-        steps: 20,
+        steps: 4,
         guidanceScale: 1,
         seed: 42,
       ),
     );
-    await File(arguments[4]).writeAsBytes(result.images.single.toPng());
+    await File(arguments[3]).writeAsBytes(result.images.single.toPng());
   } finally {
     await engine.dispose();
   }

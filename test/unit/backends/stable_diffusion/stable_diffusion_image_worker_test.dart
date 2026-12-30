@@ -2699,11 +2699,23 @@ void main() {
         },
         backend: 'gpu',
         threads: 1,
-        referenceEditingRecipeVerified: true,
+        verifiedReferenceEditingRecipe: ImageReferenceEditingRecipe.fluxKontext,
+      );
+      const kleinConfig = ImageGenerationSessionConfig(
+        files: {
+          'diffusionModel': '/models/klein.gguf',
+          'vae': '/models/flux2-vae.safetensors',
+          'llm': '/models/qwen3-4b.gguf',
+        },
+        backend: 'gpu',
+        threads: 1,
+        verifiedReferenceEditingRecipe: ImageReferenceEditingRecipe.flux2Klein,
       );
       ImageGenerationSessionRequest referenceRequest(
-        List<ImageEditingPixels> references,
-      ) => ImageGenerationSessionRequest(
+        List<ImageEditingPixels> references, {
+        ImageReferenceEditingRecipe recipe =
+            ImageReferenceEditingRecipe.fluxKontext,
+      }) => ImageGenerationSessionRequest(
         prompt: 'make the fox blue',
         negativePrompt: '',
         width: 64,
@@ -2713,7 +2725,7 @@ void main() {
         seed: 42,
         count: 1,
         references: references,
-        referenceRecipe: ImageReferenceEditingRecipe.fluxKontext,
+        referenceRecipe: recipe,
       );
       List<int> snapshot(Uint8List pixels) => [
         64,
@@ -2755,7 +2767,7 @@ void main() {
           height: 128,
           pixels: rgb,
         );
-        final original = [1, ...snapshot(rgb), 0, 0, 0, 0, 0];
+        final original = [1, ...snapshot(rgb), ...List.filled(15, 0)];
         runtime
           ..holdStart = true
           ..pauseAfter = 0;
@@ -2794,6 +2806,138 @@ void main() {
               .where((c) => c.startsWith('sd_dart_generate_image')),
           everyElement('sd_dart_generate_image_v2+held'),
         );
+      });
+
+      test(
+        'FLUX.2 klein keeps four ordered references through cancellation, '
+        'then accepts two references and clears them for a plain request',
+        () async {
+          runtime.modelVersion = 'Flux.2 klein';
+          final worker = await start(config: kleinConfig);
+          expect(worker.supportsReferenceImageEditing, isTrue);
+          const recipe = ImageReferenceEditingRecipe.flux2Klein;
+          ImageEditingPixels reference(int index) => ImageEditingPixels.rgb(
+            width: 64,
+            height: 128,
+            pixels: Uint8List(64 * 128 * 3)
+              ..[index] = 113
+              ..[index + 10] = 17,
+          );
+          final references = [
+            for (var index = 0; index < 4; index++) reference(index),
+          ];
+          final original = [
+            4,
+            for (final ref in references) ...snapshot(ref.pixels),
+          ];
+          runtime
+            ..holdStart = true
+            ..pauseAfter = 0;
+          final generation = worker.generate(
+            referenceRequest(references, recipe: recipe),
+            (_, _) {},
+          );
+          await runtime.imageInputHeld();
+          try {
+            expect(runtime.referenceInputSnapshot(), original);
+            for (final ref in references) {
+              ref.pixels.fillRange(0, ref.pixels.length, 255);
+            }
+          } finally {
+            worker.cancel();
+            runtime.holdStart = false;
+            await runtime.pausedIn(generation);
+            timers.poll();
+            runtime.resume();
+          }
+          expect(await generation, isNull);
+          expect(runtime.referenceInputSnapshot(afterHold: true), original);
+          expect(runtime.liveInputTensors, 0);
+
+          runtime.pauseAfter = -1;
+          final two = [reference(1), reference(0)];
+          final images = await worker.generate(
+            referenceRequest(two, recipe: recipe),
+            (_, _) {},
+          );
+          expect(images, hasLength(1));
+          expect(runtime.referenceInputSnapshot(), [
+            2,
+            for (final ref in two) ...snapshot(ref.pixels),
+            ...List.filled(10, 0),
+          ]);
+          expect(runtime.liveInputTensors, 0);
+          await worker.generate(_request(), (_, _) {});
+          expect(runtime.referenceInputSnapshot(), everyElement(0));
+          await worker.dispose();
+          expect(worker.supportsReferenceImageEditing, isFalse);
+          await expectLater(
+            worker.generate(referenceRequest(two, recipe: recipe), (_, _) {}),
+            throwsA(isA<LlamaStateException>()),
+          );
+        },
+      );
+
+      test('FLUX.2 klein exposes native out-of-memory status', () async {
+        runtime.modelVersion = 'Flux.2 klein';
+        final worker = await start(config: kleinConfig);
+        final reference = ImageEditingPixels.rgb(
+          width: 64,
+          height: 128,
+          pixels: Uint8List(64 * 128 * 3),
+        );
+        await expectOutOfMemory(
+          worker,
+          referenceRequest([
+            reference,
+            reference,
+          ], recipe: ImageReferenceEditingRecipe.flux2Klein),
+        );
+        expect(runtime.liveInputTensors, 0);
+      });
+
+      test('direct worker refuses unqualified FLUX.2 klein requests', () async {
+        final ref = ImageEditingPixels.rgb(
+          width: 64,
+          height: 128,
+          pixels: Uint8List(64 * 128 * 3),
+        );
+        const klein = ImageReferenceEditingRecipe.flux2Klein;
+        for (final (version, config, recipe, count) in [
+          ('Flux.2 klein', kleinConfig, klein, 5),
+          (
+            'Flux.2 klein',
+            kleinConfig,
+            ImageReferenceEditingRecipe.fluxKontext,
+            1,
+          ),
+          ('Flux', kleinConfig, klein, 1),
+          (
+            'Flux.2 klein',
+            const ImageGenerationSessionConfig(
+              files: {'diffusionModel': '/models/klein.gguf'},
+              backend: 'gpu',
+              threads: 1,
+            ),
+            klein,
+            1,
+          ),
+        ]) {
+          runtime.modelVersion = version;
+          final worker = await start(config: config);
+          await runtime.flush();
+          runtime.clearCalls();
+          await expectLater(
+            worker.generate(
+              referenceRequest(List.filled(count, ref), recipe: recipe),
+              (_, _) {},
+            ),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          await runtime.flush();
+          expect(runtime.calls('worker'), isEmpty);
+          await worker.dispose();
+        }
       });
 
       test('direct worker refuses references without recipe proof, for '

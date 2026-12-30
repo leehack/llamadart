@@ -21,12 +21,24 @@ const _qualified = ImageGenerationSessionConfig(
   },
   backend: 'gpu',
   threads: 0,
-  referenceEditingRecipeVerified: true,
+  verifiedReferenceEditingRecipe: ImageReferenceEditingRecipe.fluxKontext,
   flashAttention: true,
+);
+
+const _klein = ImageGenerationSessionConfig(
+  files: {
+    'diffusionModel': 'klein.gguf',
+    'llm': 'qwen3-4b.gguf',
+    'vae': 'flux2-vae.safetensors',
+  },
+  backend: 'gpu',
+  threads: 0,
+  verifiedReferenceEditingRecipe: ImageReferenceEditingRecipe.flux2Klein,
 );
 
 ImageGenerationSessionRequest _request({
   List<ImageEditingPixels>? references,
+  ImageReferenceEditingRecipe recipe = ImageReferenceEditingRecipe.fluxKontext,
   int width = 512,
   int height = 384,
   ImageEditingPixels? initialImage,
@@ -35,6 +47,10 @@ ImageGenerationSessionRequest _request({
   ImageVaeTiling? vaeTiling,
   bool circularX = false,
   bool circularY = false,
+  ImageIpAdapterCondition? ipAdapter,
+  ImagePreviewOptions? preview,
+  List<double>? sigmas,
+  List<ImageGenerationSessionLora> loras = const [],
 }) => ImageGenerationSessionRequest(
   prompt: 'make the fox blue',
   negativePrompt: '',
@@ -45,7 +61,7 @@ ImageGenerationSessionRequest _request({
   seed: 1,
   count: 1,
   references: references ?? [_rgb(width, height)],
-  referenceRecipe: ImageReferenceEditingRecipe.fluxKontext,
+  referenceRecipe: recipe,
   initialImage: initialImage,
   strength: initialImage == null ? null : 0.5,
   controlImage: controlImage,
@@ -54,6 +70,10 @@ ImageGenerationSessionRequest _request({
   vaeTiling: vaeTiling,
   circularX: circularX,
   circularY: circularY,
+  ipAdapter: ipAdapter,
+  preview: preview,
+  sigmas: sigmas,
+  loras: loras,
 );
 
 Matcher _unsupported(Object message) => throwsA(
@@ -149,6 +169,83 @@ void main() {
       ),
       _unsupported(contains('exactly one reference image; 2 were given')),
     );
+  });
+
+  test('FLUX.2 klein takes one to four references', () {
+    final reference = _rgb(512, 384);
+    for (var count = 1; count <= 4; count++) {
+      validateImageReferenceEditingRecipe(
+        _request(
+          recipe: ImageReferenceEditingRecipe.flux2Klein,
+          references: List.filled(count, reference),
+        ),
+        _klein,
+        'Flux.2 klein',
+      );
+    }
+    expect(
+      () => validateImageReferenceEditingRecipe(
+        _request(
+          recipe: ImageReferenceEditingRecipe.flux2Klein,
+          references: List.filled(5, reference),
+        ),
+        _klein,
+        'Flux.2 klein',
+      ),
+      _unsupported(contains('at most 4 reference images; 5 were given')),
+    );
+  });
+
+  test('the requested recipe must match both load evidence and family', () {
+    final klein = _request(recipe: ImageReferenceEditingRecipe.flux2Klein);
+    for (final (request, config, family, message) in [
+      (_request(), _klein, 'Flux.2 klein', 'FLUX.1 Kontext'),
+      (klein, _qualified, 'Flux', 'FLUX.2 klein 4B'),
+      (_request(), _klein, 'Flux', 'FLUX.1 Kontext'),
+      (klein, _qualified, 'Flux.2 klein', 'FLUX.2 klein 4B'),
+    ]) {
+      expect(
+        () => validateImageReferenceEditingRecipe(request, config, family),
+        _unsupported(contains(message)),
+      );
+    }
+  });
+
+  test('FLUX.2 klein refuses IP-Adapter, previews, sigmas and LoRA', () {
+    const recipe = ImageReferenceEditingRecipe.flux2Klein;
+    for (final request in [
+      _request(
+        recipe: recipe,
+        ipAdapter: ImageIpAdapterCondition(
+          image: ImageIpAdapterPixels.rgb(
+            width: 1,
+            height: 1,
+            pixels: Uint8List(3),
+          ),
+        ),
+      ),
+      _request(recipe: recipe, preview: const ImagePreviewOptions()),
+      _request(recipe: recipe, sigmas: const [1, 0]),
+      _request(
+        recipe: recipe,
+        loras: const [
+          ImageGenerationSessionLora(
+            id: 'style',
+            path: 'style.safetensors',
+            scale: 1,
+          ),
+        ],
+      ),
+    ]) {
+      expect(
+        () => validateImageReferenceEditingRecipe(
+          request,
+          _klein,
+          'Flux.2 klein',
+        ),
+        _unsupported(contains('combined with')),
+      );
+    }
   });
 
   test('references combined with another opt-in input are refused even on '

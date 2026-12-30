@@ -1175,12 +1175,13 @@
     },
     {
       "surfaces": [
+        "capability:ImageGenerationCapabilities.supportedReferenceEditingRecipes",
         "capability:ImageGenerationCapabilities.supportsReferenceImageEditing"
       ],
       "exemption": {
         "id": "bounded-image-reference-editing",
         "issue": "https://github.com/leehack/llamadart/issues/1222",
-        "reason": "The maintained image-reference-editing scenario checks typed refusal on v0.4.0 with macOS Metal. The historical v0.3.0-1 direct-C parity evidence is in doc/image_reference_editing.md. Header admission, recipe and session gates, reference validation and native parameter mapping have unit and worker tests. Requalification under #1222 remains open."
+        "reason": "The local-only image-flux2-klein-reference-editing scenario covers macOS arm64 Metal direct-C parity, bounds, refusals and lifecycle for distilled 4B. The image-reference-editing scenario checks the historical Kontext refusal. Unit and worker tests cover admission and native transport. See doc/image_reference_editing.md and #1222; a versioned validation-pack profile is not yet defined."
       }
     },
     {

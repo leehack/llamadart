@@ -1222,6 +1222,23 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'FLUX.2 klein component admission, dimension validation or stable-diffusion-native changes affecting the recipe.',
   ),
   TestMatrixRow(
+    id: 'image-flux2-klein-reference-editing',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'FLUX.2 klein distilled 4B on macOS arm64 Metal: direct C RGB parity, '
+        'multi-reference composition and order, four-reference limit, '
+        'determinism, cancellation and reuse, reload and typed refusals',
+    command:
+        'LLAMADART_FLUX2_KLEIN_LLM=<qwen3-4b.gguf> '
+        'LLAMADART_FLUX2_KLEIN_VAE=<flux2-vae.safetensors> '
+        'LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE=<macos-arm64-bundle> '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-flux2-klein-reference-editing '
+        '--model-path <distilled.gguf>',
+    useWhen:
+        'FLUX.2 klein reference admission, order, request validation or native transport changes.',
+  ),
+  TestMatrixRow(
     id: 'image-reference-editing',
     tier: 'targeted',
     mode: 'local-only',

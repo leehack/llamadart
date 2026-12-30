@@ -48,9 +48,10 @@ Windows x64 and Linux x64 CPU or Vulkan](./image-generation-advanced#image-editi
 `ControlNetImageGenerationRequest` steers SD 1.x on macOS CPU or SDXL Base
 with a six-type Union and an explicit control type on macOS arm64 CPU or
 Metal. See [ControlNet recipes](./image-generation-advanced#controlnet) for
-admission requirements. The v0.5.0 runtime reports
-`supportsReferenceImageEditing: false` pending requalification of the
-[FLUX.1 Kontext Metal recipe](./image-generation-advanced#reference-image-editing).
+admission requirements. On macOS arm64 Metal, the
+[FLUX.2 klein reference recipe](./image-generation-advanced#reference-image-editing)
+takes one to four ordered RGB images. Check
+`supportedReferenceEditingRecipes` on the loaded engine before offering editing.
 Use `LoraImageGenerationRequest` with the
 [SD 1.x LoRA recipe](./image-generation-advanced#lora-adapters) on macOS arm64
 CPU or Metal, or Linux and Windows x64 CPU or Vulkan.
@@ -533,8 +534,9 @@ See [Other image model families](../examples/basic-app#other-image-model-familie
 for the SD 3.5 Medium, FLUX.2 klein, Qwen-Image, Chroma1-HD, PixArt-Σ and
 Nucleus-Image recipes.
 The [FLUX.2 klein 4B and Base recipe](https://github.com/leehack/llamadart/blob/main/doc/image_flux2_klein.md)
-qualifies only text-to-image on macOS arm64 Metal. Nucleus-Image supports
-text-to-image only and needs a matching full VAE.
+qualifies text-to-image on macOS arm64 Metal. The distilled 4B variant also
+has [reference editing evidence](./image-generation-advanced#reference-image-editing).
+Nucleus-Image supports text-to-image only and needs a matching full VAE.
 [Chroma1-HD Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_chroma.md)
 uses a T5-XXL encoder and the FLUX.1 VAE on macOS arm64 Metal. Start at
 512×512, 20 steps and guidance 4.0 with the default Euler sampler and Flux

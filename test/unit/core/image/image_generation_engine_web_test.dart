@@ -102,6 +102,39 @@ void main() {
     },
   );
 
+  test('Web preserves Kontext request validation before refusal', () async {
+    await useBridge(defaultBridge());
+    final engine = await loadSdxs();
+    addTearDown(engine.dispose);
+    final ref = ImageEditingPixels.rgb(
+      width: 64,
+      height: 64,
+      pixels: Uint8List(64 * 64 * 3),
+    );
+    for (final (refs, message) in [
+      ([ref], 'qualified on stable_diffusion v0.3.0-1'),
+      ([ref, ref], 'exactly one reference image'),
+    ]) {
+      await expectLater(
+        engine.generate(
+          ReferenceImageEditingRequest(
+            prompt: 'edit',
+            recipe: ImageReferenceEditingRecipe.fluxKontext,
+            references: refs,
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains(message),
+          ),
+        ),
+      );
+    }
+    expect(bridge.calls, isNot(contains('generateImage')));
+  });
+
   test('sampling previews are false at runtime and refused on Web', () async {
     await useBridge(defaultBridge());
     expect(
@@ -123,6 +156,46 @@ void main() {
     );
     expect(bridge.calls, isNot(contains('generateImage')));
   });
+
+  test(
+    'FLUX.2 klein reference editing is refused before Web generation',
+    () async {
+      await useBridge(defaultBridge());
+      final engine = await loadSdxs();
+      addTearDown(engine.dispose);
+      expect(
+        (await engine.capabilities).supportsReferenceImageEditing,
+        isFalse,
+      );
+      expect(
+        (await engine.capabilities).supportedReferenceEditingRecipes,
+        isEmpty,
+      );
+      await expectLater(
+        engine.generate(
+          ReferenceImageEditingRequest(
+            prompt: 'edit',
+            recipe: ImageReferenceEditingRecipe.flux2Klein,
+            references: [
+              ImageEditingPixels.rgb(
+                width: 64,
+                height: 64,
+                pixels: Uint8List(64 * 64 * 3),
+              ),
+            ],
+          ),
+        ),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('unavailable on Web'),
+          ),
+        ),
+      );
+      expect(bridge.calls, isNot(contains('generateImage')));
+    },
+  );
 
   test(
     'Web reports only legacy selectors and refuses native options',

@@ -80,8 +80,13 @@ byte equality after reuse and reload. A verified encoder-width mismatch
 throws `LlamaModelException` during load. Files with uninspectable widths
 continue to native loading. A 520×520 request throws
 `LlamaImageGenerationException` because both dimensions must be multiples
-of 16. The recipe refuses editing, reference editing, hires fix, tiling,
-previews, seamless textures, and ControlNet, and exposes no LoRA support.
+of 16. The recipe refuses SD-style image editing, hires fix, tiling,
+previews, seamless textures and ControlNet, and exposes no LoRA support.
+With v0.5.0-7 and the standard VAE it advertises the
+[`flux2Klein` reference-editing recipe](image_reference_editing.md).
+Base 4B has the same header layout as distilled 4B. Only distilled 4B was
+measured for reference editing. The small-decoder VAE keeps text-to-image
+support and advertises no reference-editing recipe.
 
 ## Observed runs
 

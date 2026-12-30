@@ -435,6 +435,9 @@ class ImageModelFileClassification {
   /// control channels).
   final bool fluxGuidanceTransformer;
 
+  /// Whether the header has the encoder and standard FLUX.2 decoder.
+  final bool flux2StandardVae;
+
   /// Creates a classification.
   const ImageModelFileClassification(
     this.kind,
@@ -447,6 +450,7 @@ class ImageModelFileClassification {
     this.sdxlBaseCheckpoint = false,
     this.controlNetUnionTypeCount,
     this.fluxGuidanceTransformer = false,
+    this.flux2StandardVae = false,
   });
 
   const ImageModelFileClassification._role(
@@ -459,6 +463,7 @@ class ImageModelFileClassification {
     this.sdxlBaseCheckpoint = false,
     this.controlNetUnionTypeCount,
     this.fluxGuidanceTransformer = false,
+    this.flux2StandardVae = false,
   }) : kind = ImageModelFileKind.component;
 }
 
@@ -673,15 +678,24 @@ ImageModelFileClassification classifyImageModelFile(
       'decoder-only tiny autoencoder names',
     );
   }
-  if (hasPrefix('decoder.') &&
-      (hasPrefix('encoder.') ||
-          hasPrefix('post_quant_conv') ||
-          hasPrefix('decoder.conv_in'))) {
-    return ImageModelFileClassification._role(
-      ImageModelRole.vae,
-      'VAE tensor names',
-      latentChannels: _vaeLatentChannels(byName, header.isGguf),
-    );
+  if (hasPrefix('decoder.')) {
+    final vaeHasEncoder = hasPrefix('encoder.');
+    if (vaeHasEncoder ||
+        hasPrefix('post_quant_conv') ||
+        hasPrefix('decoder.conv_in')) {
+      return ImageModelFileClassification._role(
+        ImageModelRole.vae,
+        'VAE tensor names',
+        latentChannels: _vaeLatentChannels(byName, header.isGguf),
+        flux2StandardVae:
+            vaeHasEncoder &&
+            switch (byName['decoder.conv_in.weight']?.shape) {
+              [3, 3, 32, 512] when header.isGguf => true,
+              [512, 32, 3, 3] when !header.isGguf => true,
+              _ => false,
+            },
+      );
+    }
   }
 
   const diffusionPrefixes = <String>[
@@ -1388,6 +1402,10 @@ class ImageModelAssignment {
   /// Kontext [dev] loads with.
   final bool fluxKontextRecipeVerified;
 
+  /// Header proof of a split FLUX.2 klein 4B transformer, a matching text
+  /// encoder and a standard FLUX.2 VAE with an encoder.
+  final bool flux2KleinReferenceEditingRecipeVerified;
+
   /// Creates an assignment.
   const ImageModelAssignment(
     this.roles, {
@@ -1397,6 +1415,7 @@ class ImageModelAssignment {
     this.ipAdapterRecipeVerified = false,
     this.sdxlUnionControlNetTypeCount,
     this.fluxKontextRecipeVerified = false,
+    this.flux2KleinReferenceEditingRecipeVerified = false,
   });
 }
 
@@ -1424,6 +1443,7 @@ Future<ImageModelAssignment> assignImageModelRoles(
   int? unionTypes;
   var sdxlBase = false;
   var fluxGuidanceTransformer = false;
+  var flux2StandardVae = false;
   var embeddedTinyAutoencoder = false;
   var embeddedFullVae = false;
   final inspections =
@@ -1563,6 +1583,8 @@ Future<ImageModelAssignment> assignImageModelRoles(
         unionTypes = classification.controlNetUnionTypeCount;
       } else if (role == ImageModelRole.checkpoint) {
         sdxlBase = classification.sdxlBaseCheckpoint;
+      } else if (role == ImageModelRole.vae) {
+        flux2StandardVae = classification.flux2StandardVae;
       }
       fluxGuidanceTransformer |= classification.fluxGuidanceTransformer;
     }
@@ -1601,7 +1623,9 @@ Future<ImageModelAssignment> assignImageModelRoles(
       'IP-Adapter requires its paired ${missing.name} component.',
     );
   }
-  if (_llmTextProjection(headers[diffusion]) case final llm?) {
+  final llmProjection = _llmTextProjection(headers[diffusion]);
+  var llmWidthVerified = false;
+  if (llmProjection case final llm?) {
     // The runtime uses the first supplied path, even if Dart cannot inspect it.
     for (final encoder in const [
       ImageModelRole.llm,
@@ -1617,7 +1641,9 @@ Future<ImageModelAssignment> assignImageModelRoles(
         files[index].read,
         embedded: encoder == ImageModelRole.checkpoint,
       );
-      if (widths.isNotEmpty && !widths.contains(llm.width)) {
+      final matchesWidth = widths.contains(llm.width);
+      if (encoder == ImageModelRole.llm) llmWidthVerified = matchesWidth;
+      if (widths.isNotEmpty && !matchesWidth) {
         final actual = (widths.toList()..sort()).join(' and ');
         throw LlamaModelException(
           'The ${encoder.name} text encoder (${describeImageModelFile(index)}) '
@@ -1715,6 +1741,13 @@ Future<ImageModelAssignment> assignImageModelRoles(
         fluxGuidanceTransformer &&
         latents[ImageModelRole.diffusionModel] == 16 &&
         latents[ImageModelRole.vae] == 16,
+    flux2KleinReferenceEditingRecipeVerified:
+        roles.length == 3 &&
+        diffusion == ImageModelRole.diffusionModel &&
+        flux2?.latentChannels == 32 &&
+        llmProjection == (family: 'FLUX.2 klein', width: 2560) &&
+        llmWidthVerified &&
+        flux2StandardVae,
   );
 }
 

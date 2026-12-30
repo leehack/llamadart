@@ -116,6 +116,11 @@ class ImageGenerationCapabilities implements EngineCapabilities {
   /// the same layout.
   final bool supportsReferenceImageEditing;
 
+  /// Recipes accepted by the loaded model and runtime for
+  /// [ReferenceImageEditingRequest]. Empty before load, after disposal,
+  /// and when no recipe was verified.
+  final Set<ImageReferenceEditingRecipe> supportedReferenceEditingRecipes;
+
   /// Whether the model loaded with `ImageGenerationModel.loras` and a
   /// `LoraImageGenerationRequest` can apply them. False
   /// before load, for a model without adapters, and after disposal.
@@ -159,6 +164,7 @@ class ImageGenerationCapabilities implements EngineCapabilities {
     this.supportedControlNetTypes = const {},
     this.supportsHiresFix = false,
     this.supportsReferenceImageEditing = false,
+    this.supportedReferenceEditingRecipes = const {},
     this.supportsLoras = false,
     this.supportsSamplingPreviews = false,
     this.supportsCustomSigmas = false,
@@ -1076,6 +1082,11 @@ class ImageGenerationEngine
           );
     final operation = _acquireOperation();
     try {
+      final referenceEditingOnMetal =
+          driver.operatingSystem == 'macos' &&
+          _isMetal(backendName) &&
+          !placement.textEncoderOnCpu &&
+          !placement.vaeOnCpu;
       final config = ImageGenerationSessionConfig(
         files: files,
         ipAdapterFiles: loadsIpAdapter
@@ -1129,13 +1140,19 @@ class ImageGenerationEngine
             !assignment.decodesWithTinyAutoencoder &&
             assignment.roles.length == 1 &&
             assignment.roles.containsKey(ImageModelRole.checkpoint),
-        referenceEditingRecipeVerified:
-            driver.operatingSystem == 'macos' &&
-            _isMetal(backendName) &&
-            !placement.textEncoderOnCpu &&
-            !placement.vaeOnCpu &&
-            _isQualifiedKontextRuntime(runtime) &&
-            assignment.fluxKontextRecipeVerified,
+        verifiedReferenceEditingRecipe: switch (referenceEditingOnMetal) {
+          true
+              when diffusers == null &&
+                  !driver.isMacosX64 &&
+                  _isV2RuntimeSource(runtime) &&
+                  assignment.flux2KleinReferenceEditingRecipeVerified =>
+            ImageReferenceEditingRecipe.flux2Klein,
+          true
+              when _isQualifiedKontextRuntime(runtime) &&
+                  assignment.fluxKontextRecipeVerified =>
+            ImageReferenceEditingRecipe.fluxKontext,
+          _ => null,
+        },
         seamlessRecipeVerified:
             diffusers == null &&
             assignment.decodesWithTinyAutoencoder &&
@@ -1248,6 +1265,14 @@ class ImageGenerationEngine
     final supportsControlNet =
         supportsImageControlNetRecipe(_config, _session.modelVersion) &&
         _supportsControlNet(_session);
+    final referenceRecipe = supportedImageReferenceEditingRecipe(
+      _config,
+      _session.modelVersion,
+    );
+    final referenceRecipes =
+        referenceRecipe != null && _supportsReferenceImageEditing(_session)
+        ? Set.unmodifiable([referenceRecipe])
+        : const <ImageReferenceEditingRecipe>{};
     return ImageGenerationCapabilities(
       isSupported: true,
       backendName: _backendName,
@@ -1274,10 +1299,8 @@ class ImageGenerationEngine
           _config.hiresFixRecipeVerified &&
           imageHiresFixModelVersions.contains(_session.modelVersion) &&
           _supportsHiresFix(_session),
-      supportsReferenceImageEditing:
-          _config.referenceEditingRecipeVerified &&
-          _session.modelVersion == 'Flux' &&
-          _supportsReferenceImageEditing(_session),
+      supportsReferenceImageEditing: referenceRecipes.isNotEmpty,
+      supportedReferenceEditingRecipes: referenceRecipes,
       supportsLoras:
           _config.loraRecipeVerified &&
           _session.modelVersion == 'SD 1.x' &&
@@ -1527,9 +1550,13 @@ class ImageGenerationEngine
     if (resolved.references != null &&
         !_supportsReferenceImageEditing(_session)) {
       throw LlamaUnsupportedException(
-        'This image-generation backend does not report support for '
-        'reference images for the FLUX.1 Kontext macOS Metal recipe '
-        'qualified on stable_diffusion v0.3.0-1.',
+        resolved.referenceRecipe == ImageReferenceEditingRecipe.flux2Klein
+            ? 'This image-generation backend does not report support for '
+                  'reference images for the FLUX.2 klein 4B macOS arm64 Metal '
+                  'recipe qualified on stable-diffusion-native v0.5.0-7.'
+            : 'This image-generation backend does not report support for '
+                  'reference images for the FLUX.1 Kontext macOS Metal recipe '
+                  'qualified on stable_diffusion v0.3.0-1.',
       );
     }
     if (resolved.hiresFix != null && !_supportsHiresFix(_session)) {

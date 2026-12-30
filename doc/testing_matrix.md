@@ -186,6 +186,7 @@ Pick targeted rows based on the touched surface:
 | Decision engine, decision head, or safetensors reader | `decision-model-smoke`, plus `decision-model-web-smoke` for the Web decision head or bridge pin |
 | Sampling preview API or native preview ABI | `image-sampling-previews` |
 | IP-Adapter role admission, sampler defaults, or native program arguments | `image-ip-adapter` |
+| Reference-image model admission, request validation, order or lifecycle | `image-flux2-klein-reference-editing`, `image-reference-editing` |
 | ControlNet load admission, request validation, type transport or lifecycle | `image-controlnet`, `image-controlnet-sdxl-union` |
 | Image upscaling API, family admission or native upscaler lifecycle | `image-upscaling`, `image-exit-teardown` |
 | Custom sigma validation, admission or native transport | `image-custom-sigmas` |
@@ -2045,6 +2046,12 @@ editing and incomplete split weights. Supply the two negative-probe decoders
 for the full run. See [the pinned weights and run procedure](image_nucleus.md).
 
 ### Reference image editing
+
+`image-flux2-klein-reference-editing` qualifies one to four references on
+FLUX.2 klein distilled 4B on macOS arm64 Metal. It compares the one- and
+two-reference renders against an independent C++ oracle built from the
+published native bundle and checks composition, order, cancellation, reuse,
+reload and typed refusals. See [the run procedure](image_reference_editing.md#reproduce-the-flux2-qualification).
 
 `image-reference-editing` loads FLUX.1 Kontext [dev] on macOS Metal with
 v0.4.0 and checks that the capability is disabled and the fixed reference

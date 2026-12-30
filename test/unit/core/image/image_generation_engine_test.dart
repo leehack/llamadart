@@ -196,6 +196,14 @@ void main() {
           ),
         );
         await task.done;
+        expect(
+          (await engine.capabilities).supportsReferenceImageEditing,
+          isFalse,
+        );
+        expect(
+          (await engine.capabilities).supportedReferenceEditingRecipes,
+          isEmpty,
+        );
         expect(driver.session.requests.single.ipAdapter, same(condition));
         await engine.dispose();
         expect((await engine.capabilities).supportsIpAdapter, isFalse);
@@ -1331,7 +1339,10 @@ void main() {
           _fluxModel([2, 0, 1]),
           params: ImageModelParams(device: device),
         );
-        expect(driver.started.single.referenceEditingRecipeVerified, isTrue);
+        expect(
+          driver.started.single.verifiedReferenceEditingRecipe,
+          ImageReferenceEditingRecipe.fluxKontext,
+        );
         expect(
           (await engine.capabilities).supportsReferenceImageEditing,
           isTrue,
@@ -1430,8 +1441,10 @@ void main() {
             ),
           );
           expect(
-            driver.started.single.referenceEditingRecipeVerified,
-            ['family', 'legacy session', 'session probe'].contains(kind),
+            driver.started.single.verifiedReferenceEditingRecipe,
+            ['family', 'legacy session', 'session probe'].contains(kind)
+                ? ImageReferenceEditingRecipe.fluxKontext
+                : null,
             reason: kind,
           );
           expect(
@@ -1867,8 +1880,8 @@ void main() {
         driver.started.clear();
         final engine = await load(_fluxModel(), placement: placement);
         expect(
-          driver.started.single.referenceEditingRecipeVerified,
-          qualified,
+          driver.started.single.verifiedReferenceEditingRecipe,
+          qualified ? ImageReferenceEditingRecipe.fluxKontext : null,
           reason: '$placement',
         );
         await engine.dispose();
@@ -4358,6 +4371,23 @@ void main() {
       const vae = '/models/flux2-vae.safetensors';
       const wrongQwen = '/models/wrong-qwen.gguf';
       const wrongVae = '/models/flux1-vae.safetensors';
+      final red = ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3)..[0] = 100,
+      );
+      final blue = ImageEditingPixels.rgb(
+        width: 64,
+        height: 64,
+        pixels: Uint8List(64 * 64 * 3)..[2] = 200,
+      );
+
+      ReferenceImageEditingRequest edit(List<ImageEditingPixels> refs) =>
+          ReferenceImageEditingRequest(
+            prompt: 'edit',
+            recipe: ImageReferenceEditingRecipe.flux2Klein,
+            references: refs,
+          );
 
       setUp(() {
         driver
@@ -4403,7 +4433,10 @@ void main() {
           final capabilities = await engine.capabilities;
           expect(capabilities.modelVersion, 'Flux.2 klein');
           expect(capabilities.supportsImageEditing, isFalse);
-          expect(capabilities.supportsReferenceImageEditing, isFalse);
+          expect(capabilities.supportsReferenceImageEditing, isTrue);
+          expect(capabilities.supportedReferenceEditingRecipes, {
+            ImageReferenceEditingRecipe.flux2Klein,
+          });
           expect(capabilities.supportsSamplingPreviews, isFalse);
           expect(capabilities.supportsHiresFix, isFalse);
 
@@ -4435,8 +4468,158 @@ void main() {
             );
           }
           expect(driver.session.requests, isEmpty);
+          for (final refs in [
+            [red],
+            [red, blue],
+          ]) {
+            await engine.generateImage(edit(refs));
+            final request = driver.session.requests.last;
+            expect(
+              request.referenceRecipe,
+              ImageReferenceEditingRecipe.flux2Klein,
+            );
+            expect(
+              request.references!.map((ref) => ref.pixels.take(3)),
+              refs.map((ref) => ref.pixels.take(3)),
+            );
+          }
+          await engine.generateImage(
+            const ImageGenerationRequest(prompt: 'plain'),
+          );
+          expect(driver.session.requests.last.references, isNull);
+          expect(driver.session.requests.last.referenceRecipe, isNull);
+          await engine.dispose();
+          expect(
+            (await engine.capabilities).supportedReferenceEditingRecipes,
+            isEmpty,
+          );
         },
       );
+
+      for (final excluded in [
+        'macos x64',
+        'linux',
+        'windows',
+        'ios',
+        'CPU',
+        'Vulkan',
+        'be48649',
+        '3f8527a',
+        'text encoder on CPU',
+        'VAE on CPU',
+      ]) {
+        test('refuses reference editing on $excluded', () async {
+          driver
+            ..operatingSystem = switch (excluded) {
+              'linux' || 'windows' || 'ios' => excluded,
+              _ => 'macos',
+            }
+            ..isMacosX64 = excluded == 'macos x64'
+            ..status = _available(
+              excluded == 'Vulkan'
+                  ? _nvidiaDevices
+                  : 'MTL0\tTest GPU\nCPU\tHost',
+              commit: switch (excluded) {
+                'be48649' || '3f8527a' => excluded,
+                _ => 'da52b0f',
+              },
+              splitsGraphsOnMetal: true,
+            );
+          final device = excluded == 'CPU'
+              ? ComputeDevice.cpu
+              : ComputeDevice.gpu;
+          final placement = ImageModelPlacement(
+            textEncoderOnCpu: excluded == 'text encoder on CPU',
+            vaeOnCpu: excluded == 'VAE on CPU',
+          );
+          final engine = await load(
+            split(klein, [vae, qwen]),
+            params: ImageModelParams(device: device),
+            placement: placement,
+          );
+          expect(
+            (await engine.capabilities).supportsReferenceImageEditing,
+            isFalse,
+          );
+          expect(
+            (await engine.capabilities).supportedReferenceEditingRecipes,
+            isEmpty,
+          );
+          await expectLater(
+            engine.generate(edit([red])),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          expect(driver.session.requests, isEmpty);
+        });
+      }
+
+      test('requires the session reference editing interface', () async {
+        driver.sessionOverride = _LegacySession(driver.session);
+        final engine = await load(split(klein, [vae, qwen]));
+        expect(
+          (await engine.capabilities).supportedReferenceEditingRecipes,
+          isEmpty,
+        );
+        await expectLater(
+          engine.generate(edit([red])),
+          throwsA(
+            isA<LlamaUnsupportedException>().having(
+              (error) => error.message,
+              'message',
+              contains('backend does not report support'),
+            ),
+          ),
+        );
+      });
+
+      for (final headerCase in [
+        'opaque encoder',
+        'small decoder',
+        'decoder only',
+      ]) {
+        test('$headerCase preserves plain generation', () async {
+          switch (headerCase) {
+            case 'opaque encoder':
+              driver.headers[qwen] = ImageModelHeaders.pickle;
+            case 'small decoder':
+              driver.headers[vae] = ImageModelHeaders.flux2Vae(
+                smallDecoder: true,
+              );
+            case 'decoder only':
+              driver.headers[vae] = safetensorsHeader([
+                ('decoder.conv_in.weight', [512, 32, 3, 3]),
+              ]);
+          }
+          final engine = await load(
+            ImageGenerationModel(
+              _local(klein),
+              components: [
+                ImageModelComponent.auto(_local(vae)),
+                ImageModelComponent(_local(qwen), role: ImageModelRole.llm),
+              ],
+            ),
+          );
+          expect(driver.started.single.files, {
+            'diffusionModel': klein,
+            'vae': vae,
+            'llm': qwen,
+          });
+          expect(driver.started.single.verifiedReferenceEditingRecipe, isNull);
+          expect(
+            (await engine.capabilities).supportsReferenceImageEditing,
+            isFalse,
+          );
+          await expectLater(
+            engine.generate(edit([red])),
+            throwsA(isA<LlamaUnsupportedException>()),
+          );
+          final result = await engine.generateImage(
+            const ImageGenerationRequest(prompt: 'plain'),
+          );
+          expect(result.images, hasLength(1));
+          expect(driver.session.requests.single.references, isNull);
+        });
+      }
     });
 
     group('Nucleus-Image split model', () {

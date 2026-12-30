@@ -1179,6 +1179,24 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_FLUX2_KLEIN_BASE='));
     expect(row.command, contains('LLAMADART_FLUX2_KLEIN_WRONG_LLM='));
   });
+  test('FLUX.2 klein reference matrix identifies Metal and RGB parity', () {
+    final row = testMatrixRows.singleWhere(
+      (r) => r.id == 'image-flux2-klein-reference-editing',
+    );
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(
+      row.covers,
+      allOf(contains('macOS arm64 Metal'), contains('RGB parity')),
+    );
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (s) => s.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario ${row.id}'));
+    expect(row.command, contains('LLAMADART_FLUX2_KLEIN_REFERENCE_BUNDLE='));
+  });
   test('reference-editing matrix identifies the v0.4.0 Metal refusal', () {
     final row = testMatrixRows.singleWhere(
       (r) => r.id == 'image-reference-editing',
