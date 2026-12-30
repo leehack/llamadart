@@ -1216,6 +1216,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'stable-diffusion-native changes affecting the recipe. See doc/image_ernie.md.',
   ),
   TestMatrixRow(
+    id: 'image-qwen-turbo',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'Qwen Image 2.1 Turbo Q8_0 on macOS arm64 Metal: 1024×1024 direct-C RGBA parity, '
+        'custom versus ordinary schedule, repeat, cancellation, reuse, reload and typed refusals',
+    command:
+        'LLAMADART_QWEN_TURBO_LLM=<qwen3vl.gguf> LLAMADART_QWEN_TURBO_VAE=<vae.safetensors> '
+        'LLAMADART_QWEN_TURBO_WRONG_LLM=<smollm2.gguf> LLAMADART_QWEN_TURBO_DEVICE=gpu '
+        'dart run tool/testing/run_local_e2e.dart --scenario image-qwen-turbo --model-path <turbo.gguf>',
+    useWhen:
+        'Qwen Image 2.1 encoder or decoder admission, size alignment, custom sigmas or '
+        'stable-diffusion-native changes affecting the recipe. See doc/image_qwen_turbo.md.',
+  ),
+  TestMatrixRow(
     id: 'image-nucleus',
     tier: 'targeted',
     mode: 'local-only',

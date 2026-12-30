@@ -1083,6 +1083,28 @@ const _diffusionTensorPrefixes = [
   return null;
 }
 
+int? _qwenImage21Latents(ImageModelFileHeader? header) {
+  if (header == null) return null;
+  final byName = {for (final tensor in header.tensors) tensor.name: tensor};
+  final prefixes = _diffusionTensorPrefixes
+      .where((prefix) => byName.containsKey('${prefix}txt_in.text_norm.weight'))
+      .toList();
+  if (prefixes.length != 1) return null;
+
+  final prefix = prefixes.single;
+  final output = byName['${prefix}proj_out.weight'];
+  if (output?.dtype == 'I8' || _linearShape(output, header.isGguf)?.$1 != 64) {
+    return null;
+  }
+  final input = byName['${prefix}img_in.weight'];
+  if (input != null &&
+      input.dtype != 'I8' &&
+      _linearShape(input, header.isGguf)?.$2 != 64) {
+    return null;
+  }
+  return 64;
+}
+
 /// The family and encoder width of diffusion weights that stable-diffusion.cpp
 /// feeds one language-model encoder's states without checking their width, or
 /// `null` when the header does not prove both. Families that share a
@@ -1120,12 +1142,14 @@ const _diffusionTensorPrefixes = [
     final width = input(['txt_norm.weight']);
     return width == null ? null : (family: 'Nucleus-Image', width: width);
   }
+  if (has('txt_in.text_norm.weight')) {
+    final width = input(['txt_in.in_layer.weight']);
+    return width == null ? null : (family: 'Qwen Image 2.1', width: width);
+  }
   if (has('transformer_blocks.0.img_mod.1.weight')) {
-    // Qwen-Image 2.1 checks its own width; Lens and Mage-Flow take other
-    // encoders.
-    if (has('txt_in.text_norm.weight') ||
-        (has('transformer_blocks.0.attn.norm_added_q.weight') &&
-            has('transformer_blocks.0.img_mlp.w1.weight'))) {
+    // Lens and Mage-Flow take other encoders.
+    if (has('transformer_blocks.0.attn.norm_added_q.weight') &&
+        has('transformer_blocks.0.img_mlp.w1.weight')) {
       return null;
     }
     final patchInput = input(['img_in.weight']);
@@ -1455,8 +1479,9 @@ class ImageModelAssignment {
 /// weights, and for a VAE or TAESD whose latent channels differ from the
 /// diffusion model's. Throws [LlamaUnsupportedException] for a recognized
 /// eight-type SDXL ControlNet Union ProMax. Also rejects a verified encoder
-/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image, Nucleus-Image
-/// or ERNIE-Image, or for the single text encoder of a Chroma or PixArt model.
+/// width mismatch for FLUX.2, SeFi-Image, Z-Image, Qwen-Image, Qwen Image 2.1,
+/// Nucleus-Image or ERNIE-Image, or for the single text encoder of a Chroma
+/// or PixArt model.
 /// Errors omit local paths.
 Future<ImageModelAssignment> assignImageModelRoles(
   List<ImageModelFileInput> files,
@@ -1712,12 +1737,18 @@ Future<ImageModelAssignment> assignImageModelRoles(
   }
   final flux2 = _flux2Latents(headers[diffusion]);
   final ernie = flux2 == null ? _ernieImageLatents(headers[diffusion]) : null;
+  final qwen21 = flux2 == null && ernie == null
+      ? _qwenImage21Latents(headers[diffusion])
+      : null;
   final diffusionChannels =
-      flux2?.latentChannels ?? ernie?.latentChannels ?? latents[diffusion];
+      flux2?.latentChannels ??
+      ernie?.latentChannels ??
+      qwen21 ??
+      latents[diffusion];
   if (diffusionChannels != null) {
-    // For FLUX.2 and ERNIE-Image, the TAESD replaces the full VAE.
+    // For FLUX.2, ERNIE-Image and Qwen Image 2.1, the TAESD replaces the full VAE.
     final usesTaesd =
-        (flux2 != null || ernie != null) &&
+        (flux2 != null || ernie != null || qwen21 != null) &&
         roles.containsKey(ImageModelRole.taesd);
     for (final decoder in const [ImageModelRole.vae, ImageModelRole.taesd]) {
       if (usesTaesd && decoder == ImageModelRole.vae) continue;

@@ -549,6 +549,7 @@ uses a T5-XXL encoder and its own VAE on macOS arm64 Metal. Use 1024×1024,
 [ERNIE-Image-Turbo Q4_K_M](https://github.com/leehack/llamadart/blob/main/doc/image_ernie.md)
 uses Ministral-3-3B Q4_K_M and the FLUX.2 VAE on macOS arm64 Metal.
 Use 8 steps, guidance 1.0 and dimensions in multiples of 16.
-The [Qwen Image 2.1 Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
-uses an eight-step custom sigma schedule. It was measured on Linux x64
-Vulkan (NVIDIA L4) with a Q4_K_M text encoder on CPU and a full BF16 VAE.
+Qwen Image 2.1 Turbo Q8_0 uses an eight-step custom sigma schedule, a
+4096-wide text encoder and a 64-channel decoder. Use dimensions in multiples
+of 32. The recipe was measured on macOS arm64 Metal and on Linux x64 Vulkan
+(NVIDIA L4). [Pinned files and run settings](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md).

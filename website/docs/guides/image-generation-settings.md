@@ -135,8 +135,8 @@ final result = await engine.generateImage(request);
 The example runs three steps. The basic image CLI accepts the same list as
 `--sigmas 12,5,1,0`. The eight-step schedule measured for Qwen Image 2.1 Turbo is
 `[1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0.0]`.
-See the [Turbo recipe](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md)
-for the tested Linux Vulkan configuration and the CPU control.
+Use Euler, guidance 1 and dimensions in multiples of 32 with Qwen Image
+2.1. [macOS arm64 Metal and Linux Vulkan measurements](https://github.com/leehack/llamadart/blob/main/doc/image_qwen_turbo.md).
 
 Custom schedules are for text-to-image generation with one sampling pass.
 The request takes no `steps`, `scheduler`, `flowShift`, editing, hires fix,

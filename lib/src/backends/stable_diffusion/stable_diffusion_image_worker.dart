@@ -315,16 +315,19 @@ final class StableDiffusionImageWorker
 
   @override
   void checkRequest(ImageGenerationSessionRequest request) {
-    final alignedFamily = switch (modelVersion) {
-      'Flux.2 klein' => 'FLUX.2 klein',
-      'PixArt' => 'PixArt',
-      'Ernie Image' => 'ERNIE-Image',
+    final alignment = switch (modelVersion) {
+      'Flux.2 klein' => ('FLUX.2 klein', 16),
+      'PixArt' => ('PixArt', 16),
+      'Ernie Image' => ('ERNIE-Image', 16),
+      'Qwen Image 2.1' => ('Qwen Image 2.1', 32),
       _ => null,
     };
-    if (alignedFamily != null &&
-        (request.width % 16 != 0 || request.height % 16 != 0)) {
+    if (alignment case (
+      final family,
+      final multiple,
+    ) when request.width % multiple != 0 || request.height % multiple != 0) {
       throw LlamaImageGenerationException(
-        '$alignedFamily requires width and height to be multiples of 16.',
+        '$family requires width and height to be multiples of $multiple.',
       );
     }
     if (request.preview != null) _checkGenerationState();

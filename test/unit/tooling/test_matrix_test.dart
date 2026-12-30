@@ -1170,6 +1170,26 @@ with TemporaryDirectory() as directory:
     expect(row.command, contains('LLAMADART_ERNIE_WRONG_LLM='));
   });
 
+  test('Qwen Image 2.1 matrix matches the Turbo Metal scenario', () {
+    final row = testMatrixRows.singleWhere(
+      (row) => row.id == 'image-qwen-turbo',
+    );
+    expect(row.tier, 'targeted');
+    expect(row.mode, 'local-only');
+    expect(row.covers, contains('macOS arm64 Metal'));
+    expect(row.covers, contains('1024×1024 direct-C RGBA parity'));
+    final scenario = buildLocalE2eScenarios().singleWhere(
+      (s) => s.name == row.id,
+    );
+    expect(scenario.group, LocalE2eScenarioGroup.dartLocalOnly);
+    expect(scenario.requiresDevice, isFalse);
+    expect(row.command, contains('--scenario image-qwen-turbo --model-path'));
+    expect(row.command, contains('LLAMADART_QWEN_TURBO_DEVICE=gpu'));
+    expect(row.command, contains('LLAMADART_QWEN_TURBO_LLM='));
+    expect(row.command, contains('LLAMADART_QWEN_TURBO_VAE='));
+    expect(row.command, contains('LLAMADART_QWEN_TURBO_WRONG_LLM='));
+  });
+
   test('Nucleus matrix identifies local macOS CPU and Metal qualification', () {
     final row = testMatrixRows.singleWhere((r) => r.id == 'image-nucleus');
     expect(row.tier, 'targeted');

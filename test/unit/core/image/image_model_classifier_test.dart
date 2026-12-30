@@ -138,6 +138,18 @@ _llmWidthFamilies = [
           ),
     ),
   (
+    name: 'Qwen Image 2.1',
+    width: 4096,
+    wrong: 2560,
+    diffusion: ({gguf = true, prefix = '', dtype = 'BF16', embedded}) =>
+        ImageModelHeaders.qwenImage21DiffusionHeader(
+          gguf: gguf,
+          prefix: prefix,
+          dtype: dtype,
+          embeddedEncoderWidth: embedded,
+        ),
+  ),
+  (
     name: 'ERNIE-Image',
     width: 3072,
     wrong: 2560,
@@ -2845,6 +2857,143 @@ void main() {
         ImageModelRole.llm,
         ImageModelRole.vae,
       ]);
+    });
+
+    group('Qwen Image 2.1 pre-load validation', () {
+      final gguf = ImageModelHeaders.qwenImage21DiffusionHeader(
+        prefix: 'model.diffusion_model.',
+      );
+      final safetensors = ImageModelHeaders.qwenImage21DiffusionHeader(
+        gguf: false,
+      );
+      for (final (layout, diffusion, role)
+          in <(String, Object, ImageModelRole)>[
+            ('automatic GGUF', gguf, ImageModelRole.checkpoint),
+            (
+              'automatic Safetensors',
+              safetensors,
+              ImageModelRole.diffusionModel,
+            ),
+            (
+              'explicit GGUF',
+              (gguf, ImageModelRole.diffusionModel),
+              ImageModelRole.diffusionModel,
+            ),
+            (
+              'explicit Safetensors',
+              (safetensors, ImageModelRole.diffusionModel),
+              ImageModelRole.diffusionModel,
+            ),
+          ]) {
+        test('$layout accepts its 64-channel decoders', () async {
+          final full = await _assign([
+            diffusion,
+            ImageModelHeaders.qwenImage21Vae,
+          ]);
+          final tiny = await _assign([diffusion, ImageModelHeaders.taeqi21]);
+          expect(full.roles, {role: 0, ImageModelRole.vae: 1});
+          expect(tiny.roles, {role: 0, ImageModelRole.taesd: 1});
+        });
+
+        for (final (channels, decoder) in [
+          (16, ImageModelHeaders.qwenImageVae),
+          (32, ImageModelHeaders.flux2Vae()),
+          (4, ImageModelHeaders.taesd),
+        ]) {
+          test('$layout refuses a $channels-channel decoder', () async {
+            await expectLater(
+              _assign([diffusion, decoder]),
+              _modelError(
+                allOf(
+                  contains('decodes $channels-channel latents'),
+                  contains('produce 64-channel latents'),
+                ),
+              ),
+            );
+          });
+        }
+      }
+
+      test(
+        'checks only the active decoder when a TAESD replaces the VAE',
+        () async {
+          final assignment = await _assign([
+            gguf,
+            ImageModelHeaders.qwenImageVae,
+            ImageModelHeaders.taeqi21,
+          ]);
+          expect(assignment.roles[ImageModelRole.vae], 1);
+          expect(assignment.roles[ImageModelRole.taesd], 2);
+          await expectLater(
+            _assign([
+              gguf,
+              ImageModelHeaders.qwenImage21Vae,
+              ImageModelHeaders.taesd,
+            ]),
+            _modelError(
+              contains(
+                'The taesd file (component 2) decodes 4-channel latents',
+              ),
+            ),
+          );
+        },
+      );
+
+      for (final width in [576, 3584]) {
+        test('refuses a $width-wide encoder', () async {
+          await expectLater(
+            _assign([gguf, ImageModelHeaders.flux2TextEncoder(width)]),
+            _modelError(
+              contains(
+                'has width $width, but this Qwen Image 2.1 model requires width 4096',
+              ),
+            ),
+          );
+        });
+      }
+
+      test('accepts BF16 and I8 Safetensors encoder embeddings', () async {
+        for (final encoder in [
+          ImageModelHeaders.flux2TextEncoder(4096, gguf: false, dtype: 'BF16'),
+          ImageModelHeaders.qwen3Vl8bInt8Llm,
+        ]) {
+          final result = await _assign([gguf, encoder]);
+          expect(result.roles[ImageModelRole.llm], 1);
+        }
+      });
+
+      test(
+        'leaves an I8 or contradictory latent projection to the runtime',
+        () async {
+          for (final diffusion in [
+            ImageModelHeaders.qwenImage21DiffusionHeader(
+              gguf: false,
+              dtype: 'I8',
+            ),
+            ImageModelHeaders.qwenImage21DiffusionHeader(inChannels: 32),
+            ImageModelHeaders.qwenImage21DiffusionHeader(outChannels: 32),
+          ]) {
+            final result = await _assign([
+              diffusion,
+              ImageModelHeaders.qwenImageVae,
+            ]);
+            expect(result.roles[ImageModelRole.vae], 1);
+          }
+        },
+      );
+
+      test('leaves multiple Qwen Image 2.1 prefixes to the runtime', () async {
+        final diffusion = safetensorsHeader([
+          ('txt_in.text_norm.weight', [4096]),
+          ('proj_out.weight', [64, 4096]),
+          ('model.diffusion_model.txt_in.text_norm.weight', [4096]),
+        ]);
+        final assignment = await _assign([
+          (diffusion, ImageModelRole.diffusionModel),
+          ImageModelHeaders.qwenImageVae,
+        ]);
+        expect(assignment.roles[ImageModelRole.vae], 1);
+      });
     });
 
     test('checks the channels of a file whose explicit role its header '

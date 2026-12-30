@@ -673,6 +673,31 @@ void main() {
     }
   });
 
+  test('Qwen Image 2.1 requires 32-pixel dimensions', () async {
+    final runtime = FakeStableDiffusionRuntime()
+      ..modelVersion = 'Qwen Image 2.1';
+    addTearDown(runtime.close);
+    final worker = await StableDiffusionImageWorker.start(
+      _config,
+      resolveCalls: runtime.resolver,
+    );
+    addTearDown(worker.dispose);
+    worker.checkRequest(_request(width: 512, height: 512));
+    worker.checkRequest(_request(width: 544, height: 512));
+    for (final (width, height) in [(520, 512), (528, 512), (512, 528)]) {
+      expect(
+        () => worker.checkRequest(_request(width: width, height: height)),
+        throwsA(
+          isA<LlamaImageGenerationException>().having(
+            (error) => error.message,
+            'message',
+            'Qwen Image 2.1 requires width and height to be multiples of 32.',
+          ),
+        ),
+      );
+    }
+  });
+
   test('SDXL continues to accept 8-pixel dimensions', () async {
     final runtime = FakeStableDiffusionRuntime()..modelVersion = 'SDXL';
     addTearDown(runtime.close);

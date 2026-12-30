@@ -10,7 +10,8 @@ class GeneratedImage {
   /// Height in pixels.
   final int height;
 
-  /// Channels per pixel: 3 (RGB) for the stable_diffusion runtime.
+  /// Channels per pixel. The stable_diffusion runtime returns 3 (RGB) or
+  /// 4 (RGBA), depending on the model. Qwen Image 2.1 returns RGBA.
   final int channels;
 
   /// Row-major pixel bytes, `width * height * channels` long.
