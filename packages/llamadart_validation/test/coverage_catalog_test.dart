@@ -251,5 +251,6 @@ void main() {
       'nonexistent',
     ]);
     expect(bad.exitCode, isNot(0));
-  });
+    // Each run compiles the CLI from source, which is slow on a busy CI runner.
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
