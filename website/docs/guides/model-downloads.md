@@ -541,7 +541,7 @@ Marker verification relies on trustworthy timestamps and a real change time
 vfat or exFAT, and Windows, where Dart's `FileStat.changed` is the creation
 time, can each hide a same-size rewrite with a restored modification time.
 The marker also cannot detect bit rot that leaves metadata intact or changes
-between verification and loading. A full cache-hit hash also runs outside the
-entry lock. The cache checks file attributes and any publication record a
-cooperating writer could save. An in-place edit during the hash can escape that
+between verification and loading. The same timestamp limits apply when a
+full cache-hit hash runs outside the entry lock. The cache checks file
+attributes and any publication record a cooperating writer could save. An in-place edit during the hash can escape that
 check if the file attributes still match.

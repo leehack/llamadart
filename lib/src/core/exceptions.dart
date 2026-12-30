@@ -290,8 +290,8 @@ final class LlamaModelUnloadedException extends LlamaStateException {
 /// leave cache entries in place because another caller is using them.
 ///
 /// An entry is in use while a caller holds its cache entry lock or a fresh
-/// verification lease. On Windows, an open or mapped model can also be in use. Every other matching entry was removed; retry
-/// once that work finishes.
+/// verification lease. On Windows, an open or mapped model also counts.
+/// Every other matching entry was removed. Retry when the active use ends.
 class ModelCacheEntryInUseException extends LlamaStateException {
   /// Creates a new [ModelCacheEntryInUseException].
   ModelCacheEntryInUseException(
