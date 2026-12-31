@@ -2154,6 +2154,40 @@ void main() {
         );
       }
     });
+
+    test('rejects a Safetensors shape containing a string dimension', () async {
+      final json =
+          '{"weight":{"dtype":"F16","shape":[1,"4"],"data_offsets":[0,8]}}';
+      final bytes = Uint8List(8 + json.length);
+      ByteData.sublistView(bytes).setUint32(0, json.length, Endian.little);
+      bytes.setRange(8, bytes.length, json.codeUnits);
+
+      await expectLater(
+        readImageModelFileHeader(_reader(bytes)),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'Malformed safetensors header.',
+          ),
+        ),
+      );
+    });
+
+    test('rejects a GGUF tensor whose rank exceeds eight', () async {
+      final bytes = ggufHeader(tensors: [('weight', List.filled(9, 1))]);
+
+      await expectLater(
+        readImageModelFileHeader(_reader(bytes)),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            'Malformed GGUF tensor info.',
+          ),
+        ),
+      );
+    });
   });
 
   group('header bounds', () {

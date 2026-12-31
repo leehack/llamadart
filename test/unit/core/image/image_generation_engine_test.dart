@@ -3324,7 +3324,27 @@ void main() {
       }
     });
 
-    test('takes the role a component sets, and the main file role', () async {
+    test(
+      'assigns roles to extensionless GGUF and renamed Safetensors',
+      () async {
+        const checkpoint = '/models/checkpoint';
+        const decoder = '/models/decoder.gguf';
+        driver
+          ..sizes[checkpoint] = 1024
+          ..sizes[decoder] = 1024
+          ..headers[checkpoint] = ImageModelHeaders.sdTurboCheckpoint
+          ..headers[decoder] = ImageModelHeaders.taesd;
+
+        await load(_sdxs(_local(checkpoint), _local(decoder)));
+
+        expect(driver.started.single.files, {
+          'model': checkpoint,
+          'taesd': decoder,
+        });
+      },
+    );
+
+    test('forwards explicit roles and propagates a loader rejection', () async {
       const ckpt = '/models/model.ckpt';
       driver
         ..sizes[ckpt] = _gib
@@ -3341,10 +3361,17 @@ void main() {
       expect(driver.started.last.files, {'model': ckpt, 'taesd': _taesd});
 
       await engines.removeLast().dispose();
-      await load(
-        ImageGenerationModel(_local(ckpt), role: ImageModelRole.checkpoint),
+      final model = ImageGenerationModel(
+        _local(ckpt),
+        role: ImageModelRole.checkpoint,
       );
+      await load(model);
       expect(driver.started.last.files, {'model': ckpt});
+
+      await engines.removeLast().dispose();
+      final rejection = LlamaModelException('unsupported checkpoint layout');
+      driver.startError = rejection;
+      await expectLater(load(model), throwsA(same(rejection)));
     });
 
     test('a file the header check cannot classify throws naming its '
