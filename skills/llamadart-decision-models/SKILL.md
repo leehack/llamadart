@@ -35,14 +35,20 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
 - Load LFM3 d1, vLLM d3 and pplx-decider with `DecisionEngine.load(DecisionModel.gguf(source))` on
-  native llama.cpp. It reads one text question per pass, including in batch
+  native llama.cpp. Single-GGUF text decisions were validated only on macOS
+  arm64 CPU and Metal. Other native platforms are untested. The engine reads
+  one text question per pass, including in batch
   and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
   2048-token default. Check `decisions.info.family` for the model family.
   Use finite numbers in JSON state and option descriptions. The GGUF carries
   its System One template. LFM3 d1 requires the qualified text template.
   vLLM d3 requires non-causal attention and accepts a null state.
   pplx-decider requires non-null state and supports causal and non-causal
-  contexts. Both letter-code families take up to 255 single-token choice
+  contexts. Both families pass JSON instructions to the GGUF template. An
+  explicit null instruction selects the vLLM d3 default question and is
+  rejected by pplx-decider. With vLLM d3 and pplx-decider v1, filter literal
+  control-token spellings in untrusted prompt inputs. Both letter-code
+  families take up to 255 single-token choice
   labels and 2 to 10 score levels. Models with memory need guarded native
   memory clearing. See the [decision guide](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
   for the Flash v1.3 conversion requirement.

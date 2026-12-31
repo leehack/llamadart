@@ -47,7 +47,7 @@ The API keeps the names of TypeSafe's
 
 | Runtime | `DecisionEngine` |
 | --- | --- |
-| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions are validated on macOS arm64 CPU and Metal. |
+| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions were validated only on macOS arm64 CPU and Metal. Other native platforms are untested. |
 | WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. Single-GGUF decisions require the native runtime. See [Web](#web) |
 | Native LiteRT-LM / `.litertlm` | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 | LiteRT-LM Web | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
@@ -169,6 +169,17 @@ try {
   metadata. The [v1.3 conversion script](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/blob/6ff75cda62a1cbbceda5d0a24b81dab874a28b85/reproduce/convert_v13.py)
   shows how to write both.
 
+Both families pass the original JSON instructions to the GGUF template.
+The qualified templates render non-empty objects and lists as JSON text with
+Unicode characters intact. An empty list uses the default question. With
+`DecisionQuestion.fromJson`, explicit `null` instructions use the vLLM d3
+default question and raise `LlamaDecisionException` on pplx-decider.
+
+The vLLM d3 and pplx-decider v1 templates can let untrusted state, instructions
+or option text influence the prompt. Literal control-token spellings in that
+text are parsed as real control tokens. Filter those spellings before passing
+untrusted content to these templates.
+
 Both families read each question independently and clear the model's context
 memory before every pass when it has memory. A native runtime missing guarded
 memory clearing throws `LlamaUnsupportedException` at load. Choice uses the
@@ -190,13 +201,13 @@ throws `LlamaUnsupportedException`. Missing template metadata throws
 `LlamaModelException`. A null pplx-decider state or invalid option count
 throws `LlamaDecisionException`.
 
-Validated on macOS arm64 CPU and Metal with llamadart-native `v1.2.0-7`.
+Validated only on macOS arm64 CPU and Metal with llamadart-native `v1.2.0-7`. Other native platforms are untested.
 Production weights were vLLM d3 Edge Q8_0 at `e59a4bd76e00c243e08f01182f55fd1893142d95`
 and the tested community artifact `fxoz/pplx-decider-flash-v1.3-GGUF`,
 `pplx-decider-flash-v1.3-Q4_K_M.gguf` at
 `6ff75cda62a1cbbceda5d0a24b81dab874a28b85` (SHA-256
 `be71648b53548959a995f5a4404264d9edefeab775ff51d3b6a14b3b882c7600`).
-pplx-decider v1 was tested with a tiny causal fixture only. The Metal reference
+pplx-decider v1 was tested with a tiny causal fixture only. Production v1 weights were unavailable for validation. The Metal reference
 uses stock llama.cpp at `7b923e60`. On arm64 CPU, the same upstream commit
 needs llamadart-native's FP16 accumulation patches to match, and stock CPU
 scores can differ by about 0.05 on the tested cases.
@@ -334,8 +345,9 @@ maximum; noul confidence is `max(noul, 1 - noul)`. Values are unrounded
 doubles; Laya rounds its JSON to 4 decimals.
 
 The state is sent as text when it is a `String`, and as JSON text otherwise.
-Instructions are text, or a JSON-like value sent as Laya's
-`json.dumps(value, ensure_ascii=True)` text. States, criteria, levels and
+Instructions can be text or a JSON-like value. Laya and LFM3 d1 read non-string
+instructions as `json.dumps(value, ensure_ascii=True)` text. The vLLM d3 and
+pplx-decider templates receive the original value. States, criteria, levels and
 descriptions must be JSON-like: `null`, `bool`, `num`, `String`, or a `List`
 or `Map` with `String` keys of such values. A request needs at least one
 question, question ids must be non-empty, and score levels must be non-empty.

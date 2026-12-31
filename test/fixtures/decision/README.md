@@ -106,7 +106,9 @@ probabilities and confidence. The original production Metal runs matched
 unmodified upstream exactly. All eight public API comparisons matched the
 backend-specific reference within `4.45e-16`. The suite allows `1e-5`
 absolute error for floating-point comparisons and requires exact usage,
-chosen labels and legends.
+chosen labels and legends. The 104 accepted requests include instructions
+with a Unicode object, an empty list and an explicit null. Four more cases
+record an HTTP 400 for a null instruction on pplx-decider.
 
 Rebuild one server from the unmodified commit for Metal and one at the
 same commit with the four patches applied for CPU. Keep both Metal and

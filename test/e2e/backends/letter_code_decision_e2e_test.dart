@@ -98,6 +98,7 @@ void main() {
         }
       }
 
+      var rejected = 0;
       for (final MapEntry(key: name, value: entry) in cases.entries) {
         final row = entry as _Json;
         final request = row['request'] as _Json;
@@ -105,6 +106,21 @@ void main() {
           (id, question) =>
               MapEntry(id, DecisionQuestion.fromJson(question as _Json)),
         );
+        if (row['status'] == 400) {
+          await expectLater(
+            engine.systemOne(state: request['state'], questions: questions),
+            throwsA(
+              isA<LlamaDecisionException>().having(
+                (error) => error.message,
+                'message',
+                contains('instructions'),
+              ),
+            ),
+            reason: name,
+          );
+          rejected++;
+          continue;
+        }
         final result = await engine.systemOne(
           state: request['state'],
           questions: questions,
@@ -136,7 +152,8 @@ void main() {
       }
       print(
         'RESULT letter-code model=${run['id']} backend=$backend '
-        'device=${engine.info.deviceName} cases=${cases.length} maxDelta=$maxDelta',
+        'device=${engine.info.deviceName} cases=${cases.length - rejected} '
+        'rejected=$rejected maxDelta=$maxDelta',
       );
     },
     skip: path == null ? 'Set LLAMADART_LETTER_CODE_MODEL_PATH.' : false,

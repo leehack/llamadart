@@ -140,6 +140,77 @@ void main() {
         }
       });
 
+      test('renders raw object instructions as Unicode JSON', () {
+        final value = <String, Object?>{'question': '¿Se cobró dos veces?'};
+        final fromJson = DecisionQuestion.fromJson({
+          'type': 'noul',
+          'instructions': value,
+        });
+        final fromConstructor = NoulQuestion(value);
+        value['question'] = 'changed';
+        for (final question in [fromJson, fromConstructor]) {
+          expect(
+            builder.build('q', 'state', question).text,
+            contains('{"question": "¿Se cobró dos veces?"}'),
+          );
+        }
+      });
+
+      test('uses the default question for empty JSON instructions', () {
+        for (final value in [[], {}, false, 0]) {
+          final question = DecisionQuestion.fromJson({
+            'type': 'noul',
+            'instructions': value,
+          });
+          expect(
+            builder.build('q', 'state', question).text,
+            contains('Choose the best matching option.'),
+          );
+        }
+      });
+
+      test('applies the family null-instructions rule', () {
+        final question = DecisionQuestion.fromJson({
+          'type': 'noul',
+          'instructions': null,
+        });
+        if (type == 'vllm-d3') {
+          expect(
+            builder.build('q', 'state', question).text,
+            contains('Choose the best matching option.'),
+          );
+        } else {
+          expect(
+            () => builder.build('q', 'state', question),
+            throwsA(
+              isA<LlamaDecisionException>().having(
+                (e) => e.message,
+                'message',
+                contains('instructions'),
+              ),
+            ),
+          );
+        }
+      });
+
+      test('validates raw instruction JSON before rendering', () {
+        for (final value in [double.infinity, 'text\u0000suffix']) {
+          final question = NoulQuestion({
+            'question': [value],
+          });
+          expect(
+            () => builder.build('q', 'state', question),
+            throwsA(
+              isA<LlamaDecisionException>().having(
+                (e) => e.message,
+                'message',
+                contains('instructions'),
+              ),
+            ),
+          );
+        }
+      });
+
       test('validates state before rendering', () {
         if (type == 'vllm-d3') {
           expect(
@@ -278,6 +349,43 @@ void main() {
       expect(decode(pplx, question, [0, 0, 0]).confidence, 0.0);
     },
   );
+
+  test('sorts vLLM d3 legend keys by Unicode code point at every depth', () {
+    const bmp = '\uE000';
+    const supplementary = '\u{10000}';
+    final question = ScoreQuestion(
+      'Rate?',
+      levels: [
+        {
+          supplementary: true,
+          bmp: [
+            {supplementary: 2, bmp: 1},
+          ],
+        },
+        'high',
+      ],
+    );
+    final answer = decode(d3, question, [0, 1]) as ScoreAnswer;
+    expect(
+      answer.legend['0'],
+      '{"$bmp":[{"$bmp":1,"$supplementary":2}],"$supplementary":true}',
+    );
+  });
+
+  test('vLLM d3 legend numbers use the upstream exponent spelling', () {
+    final question = ScoreQuestion(
+      'Rate?',
+      levels: [
+        [1e20, 1e-7, 1e16, 1e15, 1e14, 1e-4],
+        'high',
+      ],
+    );
+    final answer = decode(d3, question, [0, 1]) as ScoreAnswer;
+    expect(
+      answer.legend['0'],
+      '[1e+20,1e-07,1e+16,1e+15,100000000000000.0,0.0001]',
+    );
+  });
 
   test(
     'selects temperature by option-count bucket before the type default',

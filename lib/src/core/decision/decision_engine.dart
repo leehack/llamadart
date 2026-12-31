@@ -579,11 +579,11 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
   /// Answers each question about [state] in one fast encoder pass per
   /// question, without generating text (Laya's `system_one`).
   ///
-  /// [state] is text, or a JSON-like value encoded as JSON text. Throws
-  /// [LlamaDecisionException] for invalid questions and for text that
-  /// contains U+0000, which the Web bridge tokenizer cuts off there; it is
-  /// rejected on every backend. JSON encoding escapes it in non-string
-  /// states. Throws [LlamaStateException] after [dispose] or once the
+  /// [state] is text or a JSON-like value. Throws [LlamaDecisionException]
+  /// for invalid questions or U+0000 in text state. Single-GGUF decision
+  /// models reject U+0000 anywhere in state, including in JSON keys and
+  /// values. Laya's JSON encoding escapes it in non-string states.
+  /// Throws [LlamaStateException] after [dispose] or once the
   /// engine's model is unloaded. A call running during an unload throws it
   /// too, unless its sequences already reached the backend; that call returns
   /// answers from the unloaded model. On Web it is also thrown once the bridge

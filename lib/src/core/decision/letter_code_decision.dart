@@ -80,11 +80,18 @@ final class LetterCodePromptBuilder {
   LetterCodePrompt build(String id, Object? state, DecisionQuestion question) {
     _family.checkQuestion(question);
     final type = _family.type;
+    final instructions = decisionInstructionValue(question);
     if (state == null && type == DecisionFamily.pplxDecider) {
       throw LlamaDecisionException(
         'pplx-decider requires a non-null state. Supply text or JSON.',
       );
     }
+    if (instructions == null && type == DecisionFamily.pplxDecider) {
+      throw LlamaDecisionException(
+        'pplx-decider requires non-null instructions. Supply a question.',
+      );
+    }
+    _validateJson(instructions, 'instructions');
     final count = question.optionCount;
     final available = _vocabulary.codes.length;
     if (question is ScoreQuestion) {
@@ -122,7 +129,7 @@ final class LetterCodePromptBuilder {
       'id': _templateText(id, 'question id'),
       'type': question.type.name,
       'state': _templateText(state, 'state'),
-      'instructions': _templateText(question.instructions, 'instructions'),
+      'instructions': instructions,
       'options': options,
       'images': <String>[],
     };
@@ -255,9 +262,7 @@ DecisionAnswer decodeLetterCodeAnswer(
     score: expected,
     legend: {
       for (final (i, level) in levels.indexed)
-        '$i': vllmD3 && level is! String
-            ? jsonEncode(_sortJsonKeys(level))
-            : level,
+        '$i': vllmD3 && level is! String ? _compactSortedJson(level) : level,
     },
     probabilities: {
       for (final (i, probability) in probabilities.indexed) '$i': probability,
@@ -278,15 +283,26 @@ double _entropyConfidence(List<double> probabilities) {
   return (1 - entropy / math.log(probabilities.length)).clamp(0.0, 1.0);
 }
 
-Object? _sortJsonKeys(Object? value) => switch (value) {
-  Map() => {
-    for (final key
-        in (value.keys.cast<String>().toList()..sort(_compareCodePoints)))
-      key: _sortJsonKeys(value[key]),
-  },
-  List() => [for (final item in value) _sortJsonKeys(item)],
-  _ => value,
-};
+String _compactSortedJson(Object? value) {
+  switch (value) {
+    case Map():
+      final keys = value.keys.cast<String>().toList()..sort(_compareCodePoints);
+      final entries = [
+        for (final key in keys)
+          '${jsonEncode(key)}:${_compactSortedJson(value[key])}',
+      ];
+      return '{${entries.join(',')}}';
+    case List():
+      return '[${value.map(_compactSortedJson).join(',')}]';
+    // llama.cpp's JSON serializer uses at most 15 digits before the decimal.
+    case double() when value.abs() >= 1e15:
+      return value.toStringAsExponential();
+    case double():
+      return pythonJsonDumps(value);
+    default:
+      return jsonEncode(value);
+  }
+}
 
 int _compareCodePoints(String first, String second) {
   final a = first.runes.iterator;

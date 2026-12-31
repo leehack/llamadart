@@ -82,10 +82,12 @@ def capture_cases(model, backend, port):
     for name, case in model["cases"].items():
         request = case["request"]
         status, response = post(port, "/v1/systemone", request)
-        if status != 200:
+        if status != case.get("status", 200):
             raise RuntimeError(f'{model["id"]}/{backend}/{name}: HTTP {status} {response}')
         response.pop("model", None)
         cases[name] = {"request": request, "response": response}
+        if status != 200:
+            cases[name]["status"] = status
 
     negative_checks = {}
     if model["family"] == "pplx-decider":

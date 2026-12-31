@@ -14,6 +14,7 @@ import 'package:test/test.dart';
 
 import '../../../support/fake_native_barrier.dart';
 import '../../../support/recording_exit_teardown.dart';
+import '../../../support/synthetic_embedding_gguf.dart';
 
 void main() {
   final context = Pointer<llama_context>.fromAddress(100);
@@ -216,6 +217,30 @@ void main() {
       );
     }
     expect(calls, isEmpty);
+  });
+
+  test('service reports the allocated context memory and causal attention', () {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/model.gguf';
+    writeSyntheticLlamaGguf(path);
+    final service = LlamaCppService(objectCalls: objectCalls())
+      ..initializeBackend();
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      device: ComputeDevice.cpu,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+      contextSize: 64,
+    );
+    final model = service.loadModel(path, params);
+    final handle = service.createContext(model, params);
+    hasMemory = true;
+    causal = true;
+    final info = service.decisionLogitsInfo(handle);
+    expect(info.isSupported, isTrue);
+    expect(info.hasMemory, isTrue);
+    expect(info.isCausal, isTrue);
   });
 
   test('service rejects a context handle that has not been loaded', () {

@@ -1684,6 +1684,26 @@ void main() {
       },
     );
 
+    test('cancels single-GGUF load between label tokenizations', () async {
+      configureFamily('vllm-d3');
+      final token = ModelDownloadCancelToken();
+      gguf.onLiteralTokenize = token.cancel;
+      await expectLater(
+        load(download: ModelLoadOptions(cancelToken: token)),
+        throwsA(
+          isA<LlamaStateException>().having(
+            (error) => error.message,
+            'message',
+            contains('cancelled'),
+          ),
+        ),
+      );
+      expect(gguf.literalTexts, ['A']);
+      expect(gguf.dispatched, isEmpty);
+      expect(gguf.modelFrees, 1);
+      expect(gguf.disposeCalls, 1);
+    });
+
     test('keeps head models on the decision head runner', () async {
       final decisions = await load(
         model: DecisionModel(
@@ -2524,6 +2544,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
   final dispatched = <(Int32List, Int32List)>[];
   final prompts = <String>[];
   final literalTexts = <String>[];
+  void Function()? onLiteralTokenize;
   final logitsStarted = Completer<void>();
   Completer<void>? resume;
 
@@ -2541,6 +2562,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
   }) async {
     expect(addSpecial, isFalse);
     literalTexts.add(text);
+    onLiteralTokenize?.call();
     return text.startsWith(' ')
         ? text.codeUnits
         : [text.codeUnits.fold(0, (id, unit) => id * 128 + unit)];

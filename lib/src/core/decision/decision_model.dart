@@ -40,6 +40,8 @@ class DecisionModel {
   /// Native llama.cpp supports text decisions for `lfm3-d1`, `vllm-d3` and
   /// `pplx-decider`. The GGUF must contain its System One template. LFM3 d1
   /// requires the template shared by the qualified text checkpoints.
+  /// These families were validated only on macOS arm64 CPU and Metal.
+  /// Other native platforms are untested.
   const DecisionModel.gguf(ModelSource model)
     : encoder = model,
       head = null,

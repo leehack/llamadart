@@ -18,15 +18,21 @@ enum DecisionQuestionType {
 /// A question with a typed answer (pick one, rate, or yes/no), asked about
 /// a state.
 ///
-/// Instructions are text, or a JSON-like value that becomes Laya's
-/// `json.dumps(value)` text with `ensure_ascii=True`. Values in criteria,
+/// Instructions are text or a JSON-like value. Laya and LFM3 d1 read
+/// [instructions] as text. The `vllm-d3` and `pplx-decider` templates receive
+/// the original value. Values in criteria,
 /// levels and noul descriptions must be JSON-like too: `null`, [bool], [num],
-/// [String], or a [List] or [Map] with [String] keys of JSON-like values. They
-/// are deep-copied into unmodifiable collections. Single-GGUF decision
-/// models read [instructions] as text.
+/// [String], or a [List] or [Map] with [String] keys of JSON-like values.
+/// JSON-like inputs are deep-copied into unmodifiable collections.
 sealed class DecisionQuestion {
-  DecisionQuestion._(Object instructions)
-    : instructions = _instructionText(instructions);
+  DecisionQuestion._(Object? instructionValue)
+    : _instructionValue = instructionValue,
+      instructions = switch (instructionValue) {
+        final String text => text,
+        final value => pythonJsonDumps(value, ensureAscii: true),
+      };
+
+  final Object? _instructionValue;
 
   /// Creates a pick-one question ([ChoiceQuestion]) over the labels of
   /// `criteria`.
@@ -54,7 +60,11 @@ sealed class DecisionQuestion {
   ///
   /// Follows Laya: a list of choice labels becomes labels without
   /// descriptions, keeping the first of any duplicates, and non-string
-  /// `instructions` become `json.dumps(value)` text with `ensure_ascii=True`.
+  /// `instructions` are exposed as `json.dumps(value)` text with
+  /// `ensure_ascii=True` through [instructions] and [toJson]. The two
+  /// letter-code families receive the original value. An explicit null
+  /// instruction selects the template's default question for `vllm-d3` and
+  /// is rejected by `pplx-decider` when answering.
   /// Stricter than Laya: score `criteria` must be a list and noul `criteria`
   /// `null` or a map, where Laya also takes other shapes, such as a map of
   /// score levels or an empty list for noul.
@@ -73,26 +83,30 @@ sealed class DecisionQuestion {
         'Decision question is missing "instructions".',
       );
     }
-    final instructions = _instructionText(json['instructions']);
+    final instructions = _frozenJson(json['instructions'], 'instructions');
     final criteria = json['criteria'];
     return switch (type) {
-      'choice' => ChoiceQuestion(
+      'choice' => ChoiceQuestion._(
+        _frozenCriteria(_choiceCriteriaFromJson(criteria)),
         instructions,
-        criteria: _choiceCriteriaFromJson(criteria),
       ),
-      'score' => ScoreQuestion(
+      'score' => ScoreQuestion._(
+        _frozenLevels(
+          criteria is List
+              ? criteria
+              : throw LlamaDecisionException(
+                  'A score question needs "criteria" as a list of levels.',
+                ),
+        ),
         instructions,
-        levels: criteria is List
-            ? criteria
-            : throw LlamaDecisionException(
-                'A score question needs "criteria" as a list of levels.',
-              ),
       ),
       _ => _noulFromJson(instructions, criteria),
     };
   }
 
-  /// The question text the model reads.
+  /// The question's text representation used by Laya, LFM3 d1 and [toJson].
+  ///
+  /// Non-string instructions are represented as ASCII-escaped JSON text.
   final String instructions;
 
   /// Kind of this question.
@@ -105,6 +119,10 @@ sealed class DecisionQuestion {
   Map<String, Object?> toJson();
 }
 
+/// Returns the frozen input for System One templates that read raw JSON.
+Object? decisionInstructionValue(DecisionQuestion question) =>
+    question._instructionValue;
+
 /// A pick-one question: the answer is the most probable label of
 /// [criteria].
 final class ChoiceQuestion extends DecisionQuestion {
@@ -114,9 +132,13 @@ final class ChoiceQuestion extends DecisionQuestion {
   /// also treat an empty string as absent.
   /// Throws [LlamaDecisionException] when [criteria] is empty, or when
   /// [instructions] or a value is not JSON-like.
-  ChoiceQuestion(super.instructions, {required Map<String, Object?> criteria})
-    : criteria = _frozenCriteria(criteria),
-      super._();
+  ChoiceQuestion(Object instructions, {required Map<String, Object?> criteria})
+    : this._(
+        _frozenCriteria(criteria),
+        _frozenJson(instructions, 'instructions'),
+      );
+
+  ChoiceQuestion._(this.criteria, super.instructionValue) : super._();
 
   /// The options ("criteria"): each label mapped to its description, in
   /// option order.
@@ -145,9 +167,10 @@ final class ScoreQuestion extends DecisionQuestion {
   ///
   /// Throws [LlamaDecisionException] when [levels] is empty, or when
   /// [instructions] or a level is not JSON-like.
-  ScoreQuestion(super.instructions, {required List<Object?> levels})
-    : levels = _frozenLevels(levels),
-      super._();
+  ScoreQuestion(Object instructions, {required List<Object?> levels})
+    : this._(_frozenLevels(levels), _frozenJson(instructions, 'instructions'));
+
+  ScoreQuestion._(this.levels, super.instructionValue) : super._();
 
   /// Level descriptions from level 0 upward, sent as `criteria`.
   final List<Object?> levels;
@@ -174,10 +197,15 @@ final class NoulQuestion extends DecisionQuestion {
   /// A `null` or empty-string description uses the template's default text. Throws
   /// [LlamaDecisionException] when [instructions] or a description is not
   /// JSON-like.
-  NoulQuestion(super.instructions, {Object? whenTrue, Object? whenFalse})
-    : whenTrue = _frozenJson(whenTrue, 'whenTrue'),
-      whenFalse = _frozenJson(whenFalse, 'whenFalse'),
-      super._();
+  NoulQuestion(Object instructions, {Object? whenTrue, Object? whenFalse})
+    : this._(
+        _frozenJson(whenTrue, 'whenTrue'),
+        _frozenJson(whenFalse, 'whenFalse'),
+        _frozenJson(instructions, 'instructions'),
+      );
+
+  NoulQuestion._(this.whenTrue, this.whenFalse, super.instructionValue)
+    : super._();
 
   /// Description of the true answer, sent as `criteria.true`.
   final Object? whenTrue;
@@ -288,28 +316,20 @@ Map<String, Object?> _choiceCriteriaFromJson(Object? criteria) {
   );
 }
 
-NoulQuestion _noulFromJson(String instructions, Object? criteria) {
-  if (criteria == null) return NoulQuestion(instructions);
+NoulQuestion _noulFromJson(Object? instructions, Object? criteria) {
+  if (criteria == null) return NoulQuestion._(null, null, instructions);
   if (criteria is! Map) {
     throw LlamaDecisionException(
       'A noul question "criteria" must be a map with optional "true" and '
       '"false" descriptions.',
     );
   }
-  return NoulQuestion(
+  return NoulQuestion._(
+    _frozenJson(criteria['true'], 'whenTrue'),
+    _frozenJson(criteria['false'], 'whenFalse'),
     instructions,
-    whenTrue: criteria['true'],
-    whenFalse: criteria['false'],
   );
 }
-
-String _instructionText(Object? instructions) => switch (instructions) {
-  final String text => text,
-  final other => pythonJsonDumps(
-    _frozenJson(other, 'instructions'),
-    ensureAscii: true,
-  ),
-};
 
 Object? _frozenJson(Object? value, String path) =>
     _freeze(value, path, Set<Object>.identity());

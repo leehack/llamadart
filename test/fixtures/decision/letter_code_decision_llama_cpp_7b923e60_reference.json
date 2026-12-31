@@ -659,6 +659,81 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.8587589587228579
+              }
+            },
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.24310817850354216
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.24310817850354216
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
         }
       },
       "negative_checks": {
@@ -1289,6 +1364,81 @@
             },
             "usage": {
               "input_tokens": 94,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.85858402843733
+              }
+            },
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.2475205082764488
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.2475205082764488
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
               "output_tokens": 0
             }
           }
@@ -1925,6 +2075,81 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5234777557788522
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5229414142173482
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5229414142173482
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
         }
       },
       "negative_checks": {
@@ -2558,6 +2783,81 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5238774899507981
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5228918827188689
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5228918827188689
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
         }
       },
       "negative_checks": {
@@ -3171,6 +3471,77 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9912214399727474
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5567598439134951
+              }
+            },
+            "usage": {
+              "input_tokens": 83,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
         }
       },
       "negative_checks": {
@@ -3785,6 +4156,77 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9913542640336965
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5680695119647448
+              }
+            },
+            "usage": {
+              "input_tokens": 83,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
         }
       },
       "negative_checks": {
@@ -4399,6 +4841,77 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5012848562435248
+              }
+            },
+            "usage": {
+              "input_tokens": 170,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5101480245209796
+              }
+            },
+            "usage": {
+              "input_tokens": 138,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
         }
       },
       "negative_checks": {
@@ -5013,6 +5526,77 @@
               "output_tokens": 0
             }
           }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5013147432988752
+              }
+            },
+            "usage": {
+              "input_tokens": 170,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.510010983224665
+              }
+            },
+            "usage": {
+              "input_tokens": 138,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
         }
       },
       "negative_checks": {

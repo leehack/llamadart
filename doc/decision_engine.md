@@ -56,7 +56,14 @@ answers on the two backends.
 
 For `vllm-d3` and `pplx-decider`, the runner caches the first 255 usable
 single-token letter codes at load and builds each prompt from the GGUF's
-System One template. The service reports context attention and memory
+System One template. The runner passes the original JSON instructions to
+Dinja, retaining object and list types, Unicode and Jinja truthiness.
+LFM3 d1 and Laya read the existing ASCII-escaped question text. The
+llama.cpp request contract allows a null instruction for vLLM d3. A
+pplx-decider question with a null instruction is rejected before scoring.
+The vLLM d3 and pplx-decider v1 templates can parse control-token spellings
+from state, instructions and option text as real control tokens. The service
+reports context attention and memory
 properties. vLLM d3 rejects causal attention, while pplx-decider accepts both
 modes. A context with memory needs the native exception barrier and is
 cleared before each decision pass. The letter-code runner normalizes the
