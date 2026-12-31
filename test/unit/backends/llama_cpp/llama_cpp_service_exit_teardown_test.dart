@@ -342,6 +342,74 @@ void main() {
     );
   }
 
+  for (final gpuLayers in [0, 1]) {
+    for (final loadState in [true, false]) {
+      final operation = loadState ? 'state load' : 'LoRA load';
+      test('$operation after Vulkan loss with $gpuLayers offloaded layers', () {
+        final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+        addTearDown(barrier.dispose);
+        final runtime = LlamaCppService(
+          isAndroid: false,
+          isMacosX64: false,
+          registeredDevices: () => [
+            GgmlDeviceEntry(
+              name: 'Vulkan0',
+              registry: 'Vulkan',
+              type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+            ),
+          ],
+          objectCalls: LlamaCppObjectCalls.tracked(
+            recorder.api,
+            barrier: barrier.api,
+          ),
+        )..initializeBackend();
+        addTearDown(runtime.dispose);
+        recorder.modelLoad = (path, params) {
+          params.devices = nullptr;
+          params.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(path, params);
+        };
+        final params = _params.copyWith(gpuLayers: gpuLayers);
+        final model = runtime.loadModel('${dir.path}/model.gguf', params);
+        final context = runtime.createContext(model, params);
+        final path = '${dir.path}/invalid.bin';
+        barrier.gpuDeviceLost = true;
+        final failedCall = loadState
+            ? 'llama_dart_state_load_file'
+            : 'llama_dart_adapter_lora_init';
+        recorder.fail = (name) => name == failedCall;
+
+        expect(
+          () => loadState
+              ? runtime.stateLoadFile(context, path, 8)
+              : runtime.handleLora(context, path, 1, 'set'),
+          throwsA(
+            gpuLayers > 0
+                ? isA<LlamaGpuDeviceLostException>()
+                : loadState
+                ? isA<LlamaStateException>().having(
+                    (error) => error.message,
+                    'message',
+                    contains('llama_state_load_file failed'),
+                  )
+                : isA<LlamaModelException>().having(
+                    (error) => error.message,
+                    'message',
+                    contains('Failed to load LoRA'),
+                  ),
+          ),
+        );
+        if (gpuLayers == 0) {
+          expect(
+            runtime.stateSaveFile(context, '${dir.path}/valid.bin', []),
+            isTrue,
+          );
+          runtime.freeContext(runtime.createContext(model, params));
+        }
+      });
+    }
+  }
+
   test('Vulkan state and LoRA sentinels consult the latch only on failure', () {
     final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
     addTearDown(barrier.dispose);
@@ -351,9 +419,6 @@ void main() {
     );
     final context = Pointer<llama_context>.fromAddress(0x7100);
     final model = Pointer<llama_model>.fromAddress(0x7200);
-    calls.failures.trackVulkan(context);
-    calls.failures.trackVulkan(model);
-
     for (final (symbol, call, sentinel)
         in <(String, Object? Function(), Object?)>[
           (
@@ -387,6 +452,8 @@ void main() {
             nullptr,
           ),
         ]) {
+      calls.failures.trackVulkan(context, offloadsLayers: true);
+      calls.failures.trackVulkan(model, offloadsLayers: true);
       recorder.fail = (name) => name == symbol;
       barrier.gpuDeviceLost = false;
       expect(call(), sentinel, reason: symbol);
@@ -402,6 +469,9 @@ void main() {
         ),
         reason: symbol,
       );
+      calls.failures.trackVulkan(context);
+      calls.failures.trackVulkan(model);
+      expect(call(), sentinel, reason: '$symbol with CPU tensors');
     }
     calls.failures.forget(context);
     recorder.fail = (name) => name == 'llama_dart_state_save_file';
@@ -421,7 +491,7 @@ void main() {
     for (final save in [true, false]) {
       final context = runtime.createContext(model, _params);
       final pointer = Pointer<llama_context>.fromAddress(recorder.owned.last);
-      calls.failures.trackVulkan(pointer);
+      calls.failures.trackVulkan(pointer, offloadsLayers: true);
       recorder.fail = (name) =>
           name ==
           (save ? 'llama_dart_state_save_file' : 'llama_dart_state_load_file');

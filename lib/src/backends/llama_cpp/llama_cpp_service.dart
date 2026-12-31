@@ -520,16 +520,17 @@ class LlamaCppService {
 
   Pointer<llama_context> _createOwnedContext(
     Pointer<llama_model> model,
-    llama_context_params params, {
-    required bool usesVulkan,
-  }) {
+    llama_context_params params,
+  ) {
     final owner = _nativeOwner;
+    final failures = _calls.failures;
+    final usesVulkan = failures.usesVulkan(model);
     final context = owner == null
         ? _calls.createContext(model, params)
         : owner.api.createContext(owner.token, model, params);
     if (context == nullptr) {
       if (owner != null || _calls.exit != null) {
-        _calls.failures.throwIfCaught(
+        failures.throwIfCaught(
           'llama_init_from_model',
           LlamaContextException.new,
           windowsFreeOnly: [model],
@@ -537,7 +538,12 @@ class LlamaCppService {
         );
       }
     } else {
-      if (usesVulkan) _calls.failures.trackVulkan(context);
+      if (usesVulkan) {
+        failures.trackVulkan(
+          context,
+          offloadsLayers: failures.offloadsVulkanLayers(model),
+        );
+      }
       _attachContextThreadpool(context);
     }
     return context;
@@ -2371,6 +2377,7 @@ class LlamaCppService {
     Pointer<llama_model> modelPtr = nullptr;
     late final bool hasSelectedGpuDevice;
     late final bool canUseVulkan;
+    late final bool offloadsVulkanLayers;
     String? diagnosticBackend;
     final modelPathPtr = modelPath?.toNativeUtf8(
       allocator: _modelLoadAllocator,
@@ -2423,18 +2430,19 @@ class LlamaCppService {
         // llama.cpp logs the requested count even when it clears the devices.
         mparams.n_gpu_layers = 0;
       }
+      offloadsVulkanLayers = canUseVulkan && mparams.n_gpu_layers != 0;
       modelPtr = descriptor == null
           ? _loadOwnedModel(
               modelPathPtr!.cast(),
               mparams,
-              usesVulkan: canUseVulkan && gpuLayers != 0,
+              usesVulkan: offloadsVulkanLayers,
             )
           : _calls.loadModelFromDescriptor(
               descriptor.fd,
               descriptor.size,
               mparams,
               owner: _nativeOwner?.token,
-              usesVulkan: canUseVulkan && gpuLayers != 0,
+              usesVulkan: offloadsVulkanLayers,
             );
       IsolateShutdownReleases.current.hold(
         ShutdownStage.model,
@@ -2476,7 +2484,13 @@ class LlamaCppService {
       );
     }
 
-    if (canUseVulkan) _calls.failures.trackVulkan(modelPtr);
+    // llama.cpp initializes the selected GPU backends even with CPU weights.
+    if (canUseVulkan) {
+      _calls.failures.trackVulkan(
+        modelPtr,
+        offloadsLayers: offloadsVulkanLayers,
+      );
+    }
     final model = _createModelWrapper(modelPtr, sourcePath: modelPath);
     final handle = _getHandle();
     _models[handle] = model;
@@ -5757,11 +5771,7 @@ class LlamaCppService {
       ctxParams.pooling_type = llama_pooling_type.LLAMA_POOLING_TYPE_RANK;
       ctxParams.embeddings = true;
     }
-    final ctxPtr = _createOwnedContext(
-      model.pointer,
-      ctxParams,
-      usesVulkan: _calls.failures.usesVulkan(model.pointer),
-    );
+    final ctxPtr = _createOwnedContext(model.pointer, ctxParams);
     IsolateShutdownReleases.current.hold(
       ShutdownStage.context,
       _calls.contextFreeAddress,
@@ -13221,11 +13231,7 @@ class LlamaCppService {
         _applyConservativeAndroidVulkanContextConfig(ctxParams, modelHandle);
       }
 
-      context = _createOwnedContext(
-        model.pointer,
-        ctxParams,
-        usesVulkan: _calls.failures.usesVulkan(model.pointer),
-      );
+      context = _createOwnedContext(model.pointer, ctxParams);
       IsolateShutdownReleases.current.hold(
         ShutdownStage.context,
         _calls.contextFreeAddress,

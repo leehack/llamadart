@@ -485,16 +485,20 @@ final class NativeCallFailures {
 
   final _freeOnly = <int, ({String call, String? recovery})>{};
 
-  final _vulkanObjects = <int>{};
+  final _vulkanObjects = <int, bool>{};
 
-  /// Records an object whose native work can use Vulkan.
-  void trackVulkan(Pointer<NativeType> object) {
-    if (object != nullptr) _vulkanObjects.add(object.address);
+  /// Records Vulkan use and whether the model or context offloads layers.
+  void trackVulkan(Pointer<NativeType> object, {bool offloadsLayers = false}) {
+    if (object != nullptr) _vulkanObjects[object.address] = offloadsLayers;
   }
 
   /// Whether [object] can use the Vulkan device tracked by the loss latch.
   bool usesVulkan(Pointer<NativeType> object) =>
-      _vulkanObjects.contains(object.address);
+      _vulkanObjects.containsKey(object.address);
+
+  /// Whether [object] can use Vulkan for layer-dependent state or LoRA I/O.
+  bool offloadsVulkanLayers(Pointer<NativeType> object) =>
+      _vulkanObjects[object.address] ?? false;
 
   /// Throws the [error] of the barrier call [call] when that call, which has
   /// just returned on this thread, caught a C++ exception.

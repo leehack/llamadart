@@ -380,6 +380,35 @@ void main() {
   }
 
   test(
+    'keeps legacy Vulkan prompt cancellation with the loss latch set',
+    () async {
+      synthesis.objectCalls.failures.trackVulkan(
+        Pointer<mtmd_context>.fromAddress(_Synthesis._projector),
+      );
+      synthesis.idleAttachStatus = _invalidState;
+      synthesis.promptStatus = _upstreamError;
+      synthesis.onPrompt = () {
+        synthesis.flag.value = 1;
+        synthesis.barrier.clear();
+        synthesis.barrier.gpuDeviceLost = true;
+      };
+
+      await expectLater(synthesis.run(), throwsA(_cancelError));
+      expect(synthesis.calls, [
+        'init',
+        'attach idle',
+        'start',
+        'attach active',
+        'install abort',
+        'prompt 1',
+        'clear abort',
+        'reset',
+        'free',
+      ]);
+    },
+  );
+
+  test(
     'keeps a prompt failure with a raised byte if no callback was installed',
     () async {
       synthesis.hasAbortCallback = false;

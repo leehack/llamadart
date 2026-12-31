@@ -118,10 +118,16 @@ inspects unloaded text/speech engines and disposes them together.
 
 ### Recovering from Vulkan device loss
 
-A Vulkan device loss during llama.cpp model loading, context creation or
-inference throws `LlamaGpuDeviceLostException`. Restart the app process to use
-the GPU again. To keep running on the CPU, load a model with
-`ModelParams(device: ComputeDevice.cpu)`.
+A Vulkan device loss during llama.cpp model loading, context creation,
+inference, state transfer or LoRA loading can throw
+`LlamaGpuDeviceLostException`. When an operation returns a failure without a
+diagnostic, some calls consult a process-wide flag. A call on a healthy GPU can
+therefore report device loss after another Vulkan GPU in the same process was
+lost. State transfers and LoRA loads on zero-layer models keep their ordinary
+errors when the flag is the only indication of device loss.
+
+Restart the app process to use the GPU again. To keep running on the CPU, load
+a model with `ModelParams(device: ComputeDevice.cpu)`.
 
 With llamadart-native `v1.2.0-7` or later, dispose existing models normally.
 An older runtime override can end the process when disposing an affected
