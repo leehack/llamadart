@@ -48,6 +48,32 @@ import 'package:test/test.dart';
 import '../../../support/slow_exiting_worker.dart';
 
 void main() {
+  test('preserves GPU device loss across the worker isolate', () async {
+    final backend = NativeLlamaBackend(
+      workerEntrypoint: _gpuDeviceLostWorkerEntry,
+    );
+    addTearDown(backend.dispose);
+    final dir = Directory.systemTemp.createTempSync('llama_gpu_device_lost_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/model.gguf')..writeAsStringSync('GGUF');
+
+    await expectLater(
+      backend.modelLoad(file.path, const ModelParams()),
+      throwsA(
+        isA<LlamaGpuDeviceLostException>()
+            .having((e) => e.message, 'message', 'GPU device lost')
+            .having((e) => e.details, 'details', 'native diagnostic'),
+      ),
+    );
+
+    final engine = LlamaEngine(backend);
+    addTearDown(engine.dispose);
+    await expectLater(
+      engine.setModel(LlamaModel(ModelSource.path(file.path))),
+      throwsA(isA<LlamaGpuDeviceLostException>()),
+    );
+  });
+
   test(
     'preserves the typed OpenVINO refusal through the worker isolate',
     () async {
@@ -3836,6 +3862,16 @@ class _ValidatingLlamaCppService extends _LoggingLlamaCppService {
     modelParams.validate();
     return 1;
   }
+}
+
+void _gpuDeviceLostWorkerEntry(SendPort initialSendPort) {
+  runLlamaWorkerForTesting(initialSendPort, _GpuDeviceLostWorkerService());
+}
+
+class _GpuDeviceLostWorkerService extends _LoggingLlamaCppService {
+  @override
+  int loadModel(String modelPath, ModelParams modelParams) =>
+      throw LlamaGpuDeviceLostException('GPU device lost', 'native diagnostic');
 }
 
 void _cudaFailureWorkerEntry(SendPort initialSendPort) {

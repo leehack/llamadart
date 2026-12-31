@@ -12,6 +12,22 @@ Otherwise nothing runs at exit. The native contract is
 
 ## Dart side
 
+### Vulkan device loss
+
+The optional `llama_dart_gpu_device_lost` export from v1.2.0-7 latches the
+loss for the life of the process and identifies builds with fixed Vulkan
+cleanup. Dart checks the latch when Vulkan work fails without an exception
+diagnostic. This covers model and context creation, projector work, speech
+and diffusion steps, LoRA loading, and state file, byte and sequence operations.
+The descriptor loader's generic GGUF refusal also allows the latch check.
+The latch says the call failed after the loss. A native loss diagnostic
+identifies the call that encountered it. Specific native Vulkan loss diagnostics
+also produce `LlamaGpuDeviceLostException` with older
+runtime overrides. The exception warns about disposal on those older builds.
+Affected objects keep their free-only restrictions. CPU models can still run
+and GPU use requires a process restart. The native fix does not cover
+multiple Vulkan GPUs in tensor split mode.
+
 ### Host shutdown precondition
 
 A native host must stop and join its native workers and shut down its Dart
@@ -102,7 +118,7 @@ for the upstream functions the service used to call directly and that throw
 memory clear, the three mtmd bitmap constructors, and the ggml device and
 backend calls of the decision head). They are calls in flight for teardown
 like the others, and are resolved all or nothing in the same way, except
-the optional sampler constructors and the guarded EOG read. When
+the optional sampler constructors, guarded EOG read and Vulkan loss probe. When
 `llama_dart_model_get_eog_tokens` resolves, `LlamaCppObjectCalls` reads all
 end-of-generation ids through it, retrying with the reported capacity when
 needed. A runtime without the export keeps the unguarded per-token read.

@@ -884,7 +884,7 @@ The extended cases compare raw and routed min-p-only, top-k 200, and adaptive-p
 chains. The default Gemma 4 run applies an explicit lazy grammar to a weather
 tool call in Gemma 4's native format. With Qwen3-0.6B Q4_K_M, set
 `LLAMADART_GRAMMAR_BENCH_QWEN3=1` to use the Qwen3 tool format. The extended
-cases require the pinned v1.2.0-6 lazy export, check exact tokens through EOG,
+cases require the pinned runtime’s lazy export, check exact tokens through EOG,
 and report median and minimum sampling times over four alternating pairs.
 The lazy case also reports times before and after its trigger.
 
@@ -2112,7 +2112,7 @@ it produces no qualification result. Before real local execution set all four:
   supported values are `v0.8.0-2`, `v0.8.0-3`, `v0.9.0`, `v1.0.0`,
   `v1.0.0-1`, `v1.0.0-2`, `v1.0.0-3`, `v1.0.0-4`, `v1.1.0`, `v1.1.0-1`,
   `v1.1.0-2`, `v1.1.0-3`, `v1.1.0-4`, `v1.1.0-5`, `v1.1.0-6`, `v1.1.1`, `v1.1.1-1`,
-  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5` and `v1.2.0-6`.
+  `v1.1.1-2`, `v1.1.1-3`, `v1.1.1-4`, `v1.1.1-5`, `v1.1.1-6`, `v1.2.0`, `v1.2.0-1`, `v1.2.0-2`, `v1.2.0-3`, `v1.2.0-5`, `v1.2.0-6` and `v1.2.0-7`.
 - `LLAMADART_DEFAULT_AOT_MODEL_PATH`: the admitted local Qwen2.5-1.5B Instruct
   Q4_K_M fixture; local execution downloads nothing through the dispatcher.
 - `LLAMADART_DEFAULT_AOT_OUTPUT_ROOT`: a fresh owned evidence directory.

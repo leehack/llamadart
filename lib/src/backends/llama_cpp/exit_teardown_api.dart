@@ -694,6 +694,7 @@ final class LlamaCppObjectCalls {
     int size,
     llama_model_params params, {
     Pointer<Void>? owner,
+    bool usesVulkan = false,
   }) {
     final api = requireModelFd();
     final out = malloc<Pointer<llama_model>>();
@@ -703,6 +704,17 @@ final class LlamaCppObjectCalls {
           ? api.load(fd, size, params, out)
           : api.ownerLoad(owner, fd, size, params, out);
       if (status != ModelFdStatus.success.value) {
+        if (status == ModelFdStatus.loadFailed.value) {
+          failures.throwIfCaught(
+            'llama_dart_model_load_from_fd',
+            (_, [_]) => modelFdFailure(status, size: size),
+            checkGpuDeviceLoss: usesVulkan,
+            genericFailure:
+                'llama.cpp could not load a GGUF model from the file descriptor '
+                '(not a GGUF, truncated, unsupported, not mappable, or cancelled); '
+                'see the llama.cpp log',
+          );
+        }
         throw modelFdFailure(status, size: size);
       }
       final model = out.value;
@@ -1014,6 +1026,8 @@ final class LlamaCppObjectCalls {
         LlamaInferenceException.new,
         freeOnly: [session, context],
         windowsFreeOnly: [model],
+        checkGpuDeviceLoss:
+            operation == 'step' && failures.offloadsVulkanLayers(context),
       );
     }
     return status;
@@ -1232,6 +1246,7 @@ final class LlamaCppObjectCalls {
         LlamaSpeechException.new,
         freeOnly: [context, projector],
         windowsFreeOnly: [model],
+        checkGpuDeviceLoss: failures.usesVulkan(projector),
       );
     }
     return nullptr;
@@ -1243,8 +1258,9 @@ final class LlamaCppObjectCalls {
     Pointer<llama_context> context,
     Pointer<llama_model> model,
     Pointer<mtmd_context> projector,
-    int Function() call,
-  ) {
+    int Function() call, {
+    bool evaluatesAudio = false,
+  }) {
     failures.ensureUsable(stream, 'This speech recognition stream');
     failures.ensureUsable(model, 'This speech recognition model');
     failures.ensureUsable(context, 'This speech recognition context');
@@ -1259,6 +1275,10 @@ final class LlamaCppObjectCalls {
         LlamaSpeechException.new,
         freeOnly: [stream, context, projector],
         windowsFreeOnly: [model],
+        checkGpuDeviceLoss:
+            evaluatesAudio &&
+            (failures.offloadsVulkanLayers(context) ||
+                failures.usesVulkan(projector)),
       );
     }
     return status;
@@ -1342,6 +1362,7 @@ final class LlamaCppObjectCalls {
     model,
     projector,
     () => step(stream, outProgress),
+    evaluatesAudio: true,
   );
 
   /// Reads available UTF-8 text bytes from [stream].
@@ -1396,6 +1417,7 @@ final class LlamaCppObjectCalls {
         'mtmd_encode_chunk',
         LlamaInferenceException.new,
         freeOnly: [projector],
+        checkGpuDeviceLoss: failures.usesVulkan(projector),
       );
       throw LlamaInferenceException('Media embedding encoding failed');
     }
@@ -1909,6 +1931,7 @@ final class LlamaCppObjectCalls {
             'llama_state_save_file',
             LlamaStateException.new,
             freeOnly: [ctx],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(ctx),
           );
         }
         return saved;
@@ -1926,6 +1949,7 @@ final class LlamaCppObjectCalls {
             'llama_state_load_file',
             LlamaStateException.new,
             freeOnly: [ctx],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(ctx),
           );
         }
         return loaded;
@@ -1937,6 +1961,7 @@ final class LlamaCppObjectCalls {
             'llama_state_seq_get_size_ext',
             LlamaStateException.new,
             freeOnly: [ctx],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(ctx),
           );
         }
         return size;
@@ -1948,6 +1973,7 @@ final class LlamaCppObjectCalls {
             'llama_state_seq_get_data_ext',
             LlamaStateException.new,
             freeOnly: [ctx],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(ctx),
           );
         }
         return written;
@@ -1959,6 +1985,7 @@ final class LlamaCppObjectCalls {
             'llama_state_seq_set_data_ext',
             LlamaStateException.new,
             freeOnly: [ctx],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(ctx),
           );
         }
         return read;
@@ -1970,6 +1997,7 @@ final class LlamaCppObjectCalls {
             'llama_adapter_lora_init',
             LlamaModelException.new,
             freeOnly: [model],
+            checkGpuDeviceLoss: failures.offloadsVulkanLayers(model),
           );
         }
         return adapter;

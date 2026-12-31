@@ -1501,6 +1501,9 @@ enum WorkerErrorKind {
   /// The GPU memory fit failed or found nothing that fits.
   gpuMemoryFit,
 
+  /// A native GPU device was lost.
+  gpuDeviceLost,
+
   /// An explicit OpenVINO NPU request was refused.
   openVinoUnsupported,
 }

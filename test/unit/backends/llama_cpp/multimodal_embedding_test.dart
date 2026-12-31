@@ -887,6 +887,25 @@ void main() {
     },
   );
 
+  test('media encoder status reports loss only for a Vulkan projector', () {
+    final barrier = FakeNativeBarrier(hasGpuDeviceLost: true)
+      ..gpuDeviceLost = true;
+    addTearDown(barrier.dispose);
+    final calls = LlamaCppObjectCalls.tracked(
+      _withFailedEncoder(
+        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      ),
+      barrier: barrier.api,
+    );
+    final projector = Pointer<mtmd_context>.fromAddress(0x1207);
+    void encode() => calls.encodeEmbeddingChunk(projector, nullptr);
+    expect(encode, throwsA(isA<LlamaInferenceException>()));
+    calls.failures.trackVulkan(projector);
+    expect(encode, throwsA(isA<LlamaGpuDeviceLostException>()));
+    calls.failures.forget(projector);
+    expect(encode, throwsA(isA<LlamaInferenceException>()));
+  });
+
   test('mixed special tokens follow string rules even when BOS equals EOS', () {
     final dir = Directory.systemTemp.createTempSync('embedding_special_');
     addTearDown(() => dir.deleteSync(recursive: true));

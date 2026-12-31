@@ -6756,6 +6756,9 @@ external int llama_dart_gpu_device_get_info(
   ffi.Pointer<llama_dart_gpu_device_info> out,
 );
 
+@ffi.Native<ffi.Bool Function()>()
+external bool llama_dart_gpu_device_lost();
+
 @ffi.Native<ffi.Uint32 Function()>()
 external int llama_dart_image_token_budget_api_version();
 

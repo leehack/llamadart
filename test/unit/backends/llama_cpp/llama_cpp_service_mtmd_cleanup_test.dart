@@ -126,7 +126,11 @@ void main() {
             Struct.create<llama_context_params>(),
             nullptr.cast<Int8>(),
           ],
-          {#chatMediaMarker: null, #allocator: allocator},
+          {
+            #checkGpuDeviceLoss: false,
+            #chatMediaMarker: null,
+            #allocator: allocator,
+          },
         ),
         throwsA(switch (failure) {
           'allocation' || 'short read' =>
