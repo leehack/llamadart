@@ -2883,6 +2883,36 @@ List<LocalE2eScenario> buildLocalE2eScenarios({String? projectRoot}) {
       ],
     ),
     LocalE2eScenario(
+      name: 'letter-code-decision-smoke',
+      group: LocalE2eScenarioGroup.dartLocalOnly,
+      description:
+          'Compare text decision logits and answers with backend-matched '
+          'llama-server references for pinned vLLM d3 and pplx-decider GGUFs.',
+      requiresDevice: false,
+      stepsBuilder: (context) => [
+        LocalE2eCommandStep(
+          workingDirectory: context.projectRoot,
+          executable: 'dart',
+          arguments: const [
+            'test',
+            '-p',
+            'vm',
+            '--run-skipped',
+            '-t',
+            'local-only',
+            'test/e2e/backends/letter_code_decision_e2e_test.dart',
+          ],
+          environment: {
+            'LLAMADART_LETTER_CODE_MODEL_PATH': context.modelPath!,
+            'LLAMADART_LETTER_CODE_BACKEND': context.backendProvided
+                ? context.backend
+                : 'cpu',
+          },
+          description: 'Letter-code decision GGUF backend parity',
+        ),
+      ],
+    ),
+    LocalE2eScenario(
       name: 'decision-model-web-smoke',
       group: LocalE2eScenarioGroup.webSmoke,
       description:
@@ -5801,18 +5831,19 @@ Future<LocalE2eResult> runLocalE2e(
           '--model-path and --head-path are required for decision-model-smoke.\n',
     );
   }
-  if (scenario.name == 'lfm3-d1-decision-smoke') {
+  if (scenario.name == 'lfm3-d1-decision-smoke' ||
+      scenario.name == 'letter-code-decision-smoke') {
     if (parsed.modelPath == null) {
-      return const LocalE2eResult(
+      return LocalE2eResult(
         64,
-        stderr: '--model-path is required for lfm3-d1-decision-smoke.\n',
+        stderr: '--model-path is required for ${scenario.name}.\n',
       );
     }
     if (parsed.backendProvided &&
         !const ['cpu', 'metal'].contains(parsed.backend)) {
-      return const LocalE2eResult(
+      return LocalE2eResult(
         64,
-        stderr: 'lfm3-d1-decision-smoke requires --backend cpu or metal.\n',
+        stderr: '${scenario.name} requires --backend cpu or metal.\n',
       );
     }
   }
@@ -6988,7 +7019,7 @@ Options:
   --config-path <path>           Optional decision head config JSON for head files without laya.config metadata.
   --model-url <url>              Model URL for real-model web smoke.
   --mmproj-url <url>             Projector URL for real-model web smoke.
-  --backend <name>               Backend for local model scenarios (default: auto; decision-model-smoke and lfm3-d1-decision-smoke: cpu;
+  --backend <name>               Backend for local model scenarios (default: auto; decision-model-smoke, lfm3-d1-decision-smoke and letter-code-decision-smoke: cpu;
                                  chat-app-web-real-model-smoke: cpu or webgpu: 99 GPU layers and isGpuActive() must be true).
   --browser <name>               LiteRT-LM Web history and Gemma 4 smoke browser: chrome (default) or safari (safaridriver);
                                  chat-app-web-real-model-smoke also accepts firefox (geckodriver, binary from FIREFOX_EXECUTABLE).

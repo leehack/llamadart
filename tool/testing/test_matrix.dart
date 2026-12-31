@@ -1340,6 +1340,21 @@ const List<TestMatrixRow> testMatrixRows = <TestMatrixRow>[
         'decision logits change.',
   ),
   TestMatrixRow(
+    id: 'letter-code-decision-smoke',
+    tier: 'targeted',
+    mode: 'local-only',
+    covers:
+        'vLLM d3 and pplx-decider decision GGUFs on macOS arm64 CPU and Metal: '
+        'exact usage, chosen labels and legends, scores and probabilities within '
+        '1e-5 of backend-matched llama-server, and memory reuse across questions',
+    command:
+        'dart run tool/testing/run_local_e2e.dart --scenario '
+        'letter-code-decision-smoke --model-path <decision.gguf> --backend <cpu|metal>',
+    useWhen:
+        'Letter-code prompts, score calibration, or guarded single-GGUF '
+        'decision context handling changes.',
+  ),
+  TestMatrixRow(
     id: 'decision-model-web-smoke',
     tier: 'targeted',
     mode: 'local-only',

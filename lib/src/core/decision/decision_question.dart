@@ -22,8 +22,8 @@ enum DecisionQuestionType {
 /// `json.dumps(value)` text with `ensure_ascii=True`. Values in criteria,
 /// levels and noul descriptions must be JSON-like too: `null`, [bool], [num],
 /// [String], or a [List] or [Map] with [String] keys of JSON-like values. They
-/// are deep-copied into unmodifiable collections. LFM3 d1 reads [instructions]
-/// as text.
+/// are deep-copied into unmodifiable collections. Single-GGUF decision
+/// models read [instructions] as text.
 sealed class DecisionQuestion {
   DecisionQuestion._(Object instructions)
     : instructions = _instructionText(instructions);
@@ -110,7 +110,8 @@ sealed class DecisionQuestion {
 final class ChoiceQuestion extends DecisionQuestion {
   /// Creates a choice question over the labels of [criteria].
   ///
-  /// A `null` or empty-string value means the label has no description.
+  /// A `null` value means the label has no description. Laya and LFM3 d1
+  /// also treat an empty string as absent.
   /// Throws [LlamaDecisionException] when [criteria] is empty, or when
   /// [instructions] or a value is not JSON-like.
   ChoiceQuestion(super.instructions, {required Map<String, Object?> criteria})
@@ -135,7 +136,10 @@ final class ChoiceQuestion extends DecisionQuestion {
   };
 }
 
-/// A rating question over ordered [levels]. LFM3 d1 takes 2 to 10 levels.
+/// A rating question over ordered [levels].
+///
+/// Single-GGUF decision models take 2 to 10 levels, bounded by the number
+/// of available label codes on `vllm-d3` and `pplx-decider`.
 final class ScoreQuestion extends DecisionQuestion {
   /// Creates a score question with [levels] from lowest to highest.
   ///
@@ -167,7 +171,7 @@ final class ScoreQuestion extends DecisionQuestion {
 final class NoulQuestion extends DecisionQuestion {
   /// Creates a yes/no question with optional descriptions of each answer.
   ///
-  /// A `null` or empty-string description uses Laya's default text. Throws
+  /// A `null` or empty-string description uses the template's default text. Throws
   /// [LlamaDecisionException] when [instructions] or a description is not
   /// JSON-like.
   NoulQuestion(super.instructions, {Object? whenTrue, Object? whenFalse})
@@ -201,7 +205,8 @@ final class DecisionRequest {
   /// Creates a request.
   ///
   /// [state] is text, or a JSON-like value sent as
-  /// `json.dumps(state, ensure_ascii=False)` text. Throws
+  /// `json.dumps(state, ensure_ascii=False)` text. The `pplx-decider`
+  /// family requires a non-null state. Throws
   /// [LlamaDecisionException] when [questions] is empty, a question id is
   /// empty, or [state] is not JSON-like.
   DecisionRequest({

@@ -360,7 +360,9 @@ without generating text. The questions are typed keys (`ChoiceKey.enumOf` over
 a `Department` enum, `ScoreKey.of` and `NoulKey.of`), and each answer is read
 with `result.answerOf(key)`. See the
 [Decision Models guide](https://llamadart.leehack.com/docs/guides/decision-models)
-for the API.
+for the API. Its
+[single-GGUF example](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
+uses the same question types with vLLM d3 or pplx-decider on native llama.cpp.
 
 ```bash
 dart run bin/llamadart_decision_example.dart

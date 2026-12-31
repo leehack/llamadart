@@ -1,6 +1,7 @@
 # Decision Engine Design
 
-`DecisionEngine` runs LFM3 d1 text decision GGUFs and Laya-style decision models: a bidirectional encoder
+`DecisionEngine` runs LFM3 d1, vLLM d3 and pplx-decider text decision GGUFs
+and Laya-style decision models: a bidirectional encoder
 (ModernBERT GGUF, run by llama.cpp) plus a small decision head (safetensors),
 answering typed questions about a state in one non-autoregressive pass. The
 request and response shapes follow Laya's `system_one` and TypeSafe's Jev API,
@@ -52,6 +53,21 @@ cannot provide single-pass logits, `DecisionEngine.load` raises
 are submitted together. The parity fixture keeps separate upstream CPU and
 Metal references. A case near a decision threshold can select different
 answers on the two backends.
+
+For `vllm-d3` and `pplx-decider`, the runner caches the first 255 usable
+single-token letter codes at load and builds each prompt from the GGUF's
+System One template. The service reports context attention and memory
+properties. vLLM d3 rejects causal attention, while pplx-decider accepts both
+modes. A context with memory needs the native exception barrier and is
+cleared before each decision pass. The letter-code runner normalizes the
+final-position logits across the question's options using the GGUF
+temperature, then decodes the expected score and family-specific confidence.
+
+The `letter-code-decision-smoke` scenario compares the public API on CPU and
+Metal with backend-matched llama-server outputs. The unit suites cover
+template rendering, calibration, invalid requests, load-time context
+checks, cancellation between questions and the partial runtime whose mixed
+batch API resolves without the memory-clear guard.
 
 ## Model assets
 

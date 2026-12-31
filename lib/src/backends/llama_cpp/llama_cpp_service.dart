@@ -13087,6 +13087,9 @@ class LlamaCppService {
       );
     }
     final info = _calls.decisionModelInfo(model.pointer);
+    final (:hasMemory, :isCausal) = _calls.decisionContextProperties(
+      context.pointer,
+    );
     final backend = (_modelResolvedGpuLayers[modelHandle] ?? 0) > 0
         ? _modelBackendNames[modelHandle] ?? _activeBackendName
         : _backendDisplayName('cpu');
@@ -13096,6 +13099,8 @@ class LlamaCppService {
       hiddenSize: info.hiddenSize,
       deviceName: backend,
       controlTokenTexts: info.controlTokenTexts,
+      hasMemory: hasMemory,
+      isCausal: isCausal,
     );
   }
 

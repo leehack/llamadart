@@ -1424,17 +1424,46 @@ final class LlamaCppObjectCalls {
   }
 
   /// Probes the guarded single-pass decision path without evaluating tokens.
-  String? decisionContextUnsupportedReason(Pointer<llama_context> context) {
+  String? decisionContextUnsupportedReason(Pointer<llama_context> context) =>
+      _decisionContextSupport(context).unsupportedReason;
+
+  ({String? unsupportedReason, llama_memory_t memory}) _decisionContextSupport(
+    Pointer<llama_context> context,
+  ) {
     failures.ensureUsable(context, 'This decision context');
     final api = mixedBatch;
     if (api == null || api.setLogitsRow == null) {
-      return 'Single-GGUF decision logits require the guarded mixed-batch API '
-          'and llama_batch_ext_set_output_logits (llamadart-native v0.8.0 or later).';
+      return (
+        unsupportedReason:
+            'Single-GGUF decision logits require the guarded mixed-batch API '
+            'and llama_batch_ext_set_output_logits (llamadart-native v0.8.0 or later).',
+        memory: nullptr,
+      );
     }
-    if (api.getMemory(context) != nullptr || api.isCausal(context)) {
-      return 'Single-GGUF decision logits require a memoryless, non-causal context.';
+    final memory = api.getMemory(context);
+    if (memory != nullptr && failures.barrier == null) {
+      return (
+        unsupportedReason:
+            'Single-GGUF decisions with context memory require guarded '
+            'memory clearing (llama_dart_memory_clear, introduced in '
+            'llamadart-native ${NativeBarrierApi.minimumNativeRelease}). '
+            'Use a complete llamadart-native v0.8.0 or later runtime.',
+        memory: nullptr,
+      );
     }
-    return null;
+    return (unsupportedReason: null, memory: memory);
+  }
+
+  /// Reads attention and memory properties after the capability probe.
+  ({bool hasMemory, bool isCausal}) decisionContextProperties(
+    Pointer<llama_context> context,
+  ) {
+    failures.ensureUsable(context, 'This decision context');
+    final api = mixedBatch!;
+    return (
+      hasMemory: api.getMemory(context) != nullptr,
+      isCausal: api.isCausal(context),
+    );
   }
 
   /// Actual token budget available for one complete decision pass.
@@ -1473,8 +1502,10 @@ final class LlamaCppObjectCalls {
     Int32List labels, {
     required int vocabSize,
   }) {
-    final reason = decisionContextUnsupportedReason(context);
-    if (reason != null) throw LlamaUnsupportedException(reason);
+    final (:unsupportedReason, :memory) = _decisionContextSupport(context);
+    if (unsupportedReason != null) {
+      throw LlamaUnsupportedException(unsupportedReason);
+    }
     final capacity = decisionContextCapacity(context);
     if (prompt.length > capacity) {
       throw LlamaContextException(
@@ -1492,6 +1523,7 @@ final class LlamaCppObjectCalls {
     }
     final api = mixedBatch!;
     final markLogits = api.setLogitsRow!;
+    if (memory != nullptr) memoryClear(context, memory, true);
     final batch = _createMixedBatch(context, 'decision');
     try {
       return using((arena) {

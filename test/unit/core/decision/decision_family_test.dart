@@ -40,14 +40,38 @@ void main() {
     );
   });
 
+  for (final type in ['vllm-d3', 'pplx-decider']) {
+    test(
+      'admits $type and applies its score bias restriction only to scores',
+      () {
+        final family = DecisionFamily.fromMetadata({
+          'general.architecture': 'qwen35',
+          'qwen35.decision.type': type,
+          'qwen35.decision.temperature.choice.3_5': '1.33029604',
+          'qwen35.decision.score_bias.2.0': '0.1',
+          'tokenizer.chat_template.systemone': '{{ instructions }}',
+        });
+        expect(family.type, type);
+        expect(family.temperatures['choice.3_5'], 1.3302960395812988);
+        family.checkQuestion(DecisionQuestion.noul('Ready?'));
+        expect(
+          () => family.checkQuestion(
+            DecisionQuestion.score('Ready?', levels: ['no', 'yes']),
+          ),
+          throwsA(isA<LlamaUnsupportedException>()),
+        );
+      },
+    );
+  }
+
   for (final type in [
     'lfm3-d1-omni',
     'lfm2-d1',
     'vllm-decision2',
-    'pplx-decider',
     'granite-switch',
     'nvidia-nemotron-decision',
     'clef',
+    'cloudflare-clef-omni',
   ]) {
     test('refuses $type', () {
       expect(
@@ -57,7 +81,12 @@ void main() {
           isA<LlamaUnsupportedException>().having(
             (e) => e.message,
             'message',
-            allOf(contains(type), contains('lfm3-d1')),
+            allOf(
+              contains(type),
+              contains('lfm3-d1'),
+              contains('vllm-d3'),
+              contains('pplx-decider'),
+            ),
           ),
         ),
       );

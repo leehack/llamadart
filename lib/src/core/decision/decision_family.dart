@@ -8,6 +8,15 @@ final class DecisionFamily {
   /// Metadata decision type admitted by the text runner.
   static const lfm3D1 = 'lfm3-d1';
 
+  /// Metadata decision type for vLLM d3.
+  static const vllmD3 = 'vllm-d3';
+
+  /// Metadata decision type for Perplexity decider.
+  static const pplxDecider = 'pplx-decider';
+
+  /// Supported text decision types.
+  static const supportedTypes = [lfm3D1, vllmD3, pplxDecider];
+
   /// Reads the family and validates the metadata needed by the runner.
   factory DecisionFamily.fromMetadata(Map<String, String> metadata) {
     final architecture = metadata['general.architecture'];
@@ -19,9 +28,10 @@ final class DecisionFamily {
         'head, use DecisionModel(encoder:, head:).',
       );
     }
-    if (type != lfm3D1) {
+    if (!supportedTypes.contains(type)) {
       throw LlamaUnsupportedException(
-        'Unsupported GGUF decision type "$type". Supported types: $lfm3D1.',
+        'Unsupported GGUF decision type "$type". '
+        'Supported types: ${supportedTypes.join(', ')}.',
       );
     }
     final template = metadata['tokenizer.chat_template.systemone'];
@@ -77,6 +87,21 @@ final class DecisionFamily {
   /// Whether score questions need an unsupported bias table.
   final bool hasScoreBias;
 
+  /// Rejects a context whose native attention or memory cannot run this family.
+  void checkContext({required bool hasMemory, required bool isCausal}) {
+    if (type == lfm3D1 && (hasMemory || isCausal)) {
+      throw LlamaUnsupportedException(
+        'Single-GGUF decision logits require a memoryless, non-causal context.',
+      );
+    }
+    if (type == vllmD3 && isCausal) {
+      throw LlamaUnsupportedException(
+        'vllm-d3 decision models require a non-causal context. '
+        'Use a vllm-d3 GGUF converted with non-causal attention.',
+      );
+    }
+  }
+
   /// Rejects score questions requiring a bias table.
   void checkQuestion(DecisionQuestion question) {
     if (hasScoreBias && question is ScoreQuestion) {
@@ -85,4 +110,29 @@ final class DecisionFamily {
       );
     }
   }
+}
+
+/// Selects a native temperature bucket and rounds it as GGUF's strtof does.
+double decisionFamilyTemperature(
+  DecisionQuestionType type,
+  int optionCount,
+  Map<String, double> temperatures,
+  String familyName,
+) {
+  final bucket = switch (optionCount) {
+    2 => '2',
+    >= 3 && <= 5 => '3_5',
+    >= 6 && <= 10 => '6_10',
+    >= 11 => '11',
+    _ => null,
+  };
+  final name = type.name;
+  final value = temperatures['$name.$bucket'] ?? temperatures[name] ?? 1.0;
+  final rounded = Float32List.fromList([value]).single;
+  if (!rounded.isFinite || rounded <= 0) {
+    throw LlamaModelException(
+      '$familyName $name temperature is outside the float32 range.',
+    );
+  }
+  return rounded;
 }

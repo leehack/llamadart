@@ -936,11 +936,11 @@
     },
     {
       "surfaces": [
-        "matrix:LFM3 d1 decision GGUFs"
+        "matrix:LFM3 d1, vLLM d3 and pplx-decider decision GGUFs"
       ],
       "exemption": {
         "id": "lfm3-d1-decision",
-        "reason": "Unit tests cover single-GGUF routing, prompt rendering and guarded logits. The local-only lfm3-d1-decision-smoke compares CPU and Metal answers against the matching native references; no validation pack covers LFM3 d1.",
+        "reason": "Unit tests cover single-GGUF routing, prompt rendering and guarded logits. The local-only lfm3-d1-decision-smoke and letter-code-decision-smoke compare CPU and Metal answers against backend-matched native references. No validation pack covers these families.",
         "issue": "https://github.com/leehack/llamadart/issues/1125"
       }
     },

@@ -37,8 +37,9 @@ class DecisionModel {
 
   /// Creates a single-GGUF decision model. Its decision type names its family.
   ///
-  /// LFM3 d1 loading requires the System One template shared by the
-  /// qualified text checkpoints.
+  /// Native llama.cpp supports text decisions for `lfm3-d1`, `vllm-d3` and
+  /// `pplx-decider`. The GGUF must contain its System One template. LFM3 d1
+  /// requires the template shared by the qualified text checkpoints.
   const DecisionModel.gguf(ModelSource model)
     : encoder = model,
       head = null,

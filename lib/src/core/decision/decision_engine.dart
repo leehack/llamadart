@@ -23,6 +23,7 @@ import 'decision_model_params.dart';
 import 'decision_question.dart';
 import 'decision_result.dart';
 import 'decision_sequence.dart';
+import 'letter_code_decision.dart';
 import 'lfm3_d1_answer.dart';
 import 'lfm3_d1_prompt.dart';
 
@@ -93,8 +94,9 @@ class DecisionModelInfo {
 
 /// Answers typed questions about a state with one model pass per question.
 ///
-/// Supports Laya's encoder and decision head and text questions on LFM3 d1
-/// via [DecisionModel.gguf] on native llama.cpp. See [DecisionModel].
+/// Supports Laya's encoder and decision head and text questions on
+/// `lfm3-d1`, `vllm-d3` and `pplx-decider` via [DecisionModel.gguf] on
+/// native llama.cpp.
 ///
 /// [load] creates the [LlamaEngine], loads the whole model and owns it:
 /// [dispose] frees everything. [attach] loads a head on an engine that
@@ -318,18 +320,24 @@ class DecisionEngine implements LlamadartEngine<DecisionCapabilities> {
                 'Single-GGUF decision logits are unavailable.',
           );
         }
+        family.checkContext(
+          hasMemory: logitsInfo.hasMemory,
+          isCausal: logitsInfo.isCausal,
+        );
         if (!engine.supportsLiteralTokenization) {
           throw LlamaUnsupportedException(
             'Single-GGUF decisions need literal tokenization for label forms.',
           );
         }
         _throwIfCancelled(download);
-        return DecisionEngine._(
+        final runner = await _GgufDecisionRunner.create(
           engine,
-          _GgufDecisionRunner(engine, family, logitsInfo),
-          modelEpoch,
-          ownsEngine: true,
+          family,
+          logitsInfo,
+          () => _throwIfCancelled(download),
         );
+        _throwIfCancelled(download);
+        return DecisionEngine._(engine, runner, modelEpoch, ownsEngine: true);
       }
       await _probe(engine, modelEpoch);
       final decisions = await _loadHead(
@@ -889,15 +897,13 @@ final class _HeadDecisionRunner implements _DecisionRunner {
 }
 
 final class _GgufDecisionRunner implements _DecisionRunner {
-  _GgufDecisionRunner(
+  _GgufDecisionRunner._(
     this._engine,
     this._family,
     BackendDecisionLogitsInfo backend,
-  ) : _promptBuilder = Lfm3D1PromptBuilder(
-        _family.template,
-        backend.controlTokenTexts,
-      ),
-      info = DecisionModelInfo(
+    this._d1,
+    this._letterCode,
+  ) : info = DecisionModelInfo(
         hiddenSize: backend.hiddenSize,
         maxTokens: backend.maxPromptTokens,
         headMaxTokens: backend.maxPromptTokens,
@@ -905,9 +911,39 @@ final class _GgufDecisionRunner implements _DecisionRunner {
         family: _family.type,
       );
 
+  static Future<_GgufDecisionRunner> create(
+    LlamaEngine engine,
+    DecisionFamily family,
+    BackendDecisionLogitsInfo backend,
+    void Function() checkpoint,
+  ) async {
+    if (family.type == DecisionFamily.lfm3D1) {
+      return _GgufDecisionRunner._(
+        engine,
+        family,
+        backend,
+        Lfm3D1PromptBuilder(family.template, backend.controlTokenTexts),
+        null,
+      );
+    }
+    final vocabulary = await LetterCodeVocabulary.load((label) {
+      checkpoint();
+      return engine.tokenize(label, addSpecial: false, parseSpecial: false);
+    });
+    checkpoint();
+    return _GgufDecisionRunner._(
+      engine,
+      family,
+      backend,
+      null,
+      LetterCodePromptBuilder(family, vocabulary),
+    );
+  }
+
   final LlamaEngine _engine;
   final DecisionFamily _family;
-  final Lfm3D1PromptBuilder _promptBuilder;
+  final Lfm3D1PromptBuilder? _d1;
+  final LetterCodePromptBuilder? _letterCode;
 
   @override
   final DecisionModelInfo info;
@@ -920,41 +956,69 @@ final class _GgufDecisionRunner implements _DecisionRunner {
     List<DecisionRequest> requests, {
     void Function()? checkpoint,
   }) async {
+    final d1 = _d1;
+    final letterCode = _letterCode;
+    final prepared = <Map<String, LetterCodePrompt>>[];
+    if (letterCode != null) {
+      for (final request in requests) {
+        final prompts = <String, LetterCodePrompt>{};
+        for (final MapEntry(key: id, value: question)
+            in request.questions.entries) {
+          checkpoint?.call();
+          prompts[id] = letterCode.build(id, request.state, question);
+        }
+        prepared.add(prompts);
+      }
+    }
     final results = <DecisionResult>[];
-    for (final request in requests) {
+    for (final (index, request) in requests.indexed) {
       final answers = <String, DecisionAnswer>{};
       var inputTokens = 0;
       for (final MapEntry(key: id, value: question)
           in request.questions.entries) {
         checkpoint?.call();
-        _family.checkQuestion(question);
-        final prompt = await _promptBuilder.build(
-          id,
-          request.state,
-          question,
-          (label) =>
-              _engine.tokenize(label, addSpecial: false, parseSpecial: false),
-        );
-        final tokens = await _engine.tokenize(prompt.text, addSpecial: false);
+        final String text;
+        final List<int> labels;
+        final List<List<int>>? groups;
+        if (d1 != null) {
+          _family.checkQuestion(question);
+          final prompt = await d1.build(
+            id,
+            request.state,
+            question,
+            (label) =>
+                _engine.tokenize(label, addSpecial: false, parseSpecial: false),
+          );
+          text = prompt.text;
+          groups = prompt.labelGroups;
+          labels = [for (final group in groups) ...group];
+        } else {
+          final prompt = prepared[index][id]!;
+          text = prompt.text;
+          groups = null;
+          labels = prompt.labelTokens;
+        }
+        final tokens = await _engine.tokenize(text, addSpecial: false);
         if (tokens.length > info.maxTokens) {
+          final name = d1 == null ? _family.type : 'LFM3 d1';
           throw LlamaContextException(
-            'LFM3 d1 needs ${tokens.length} prompt tokens in one batch; '
+            '$name needs ${tokens.length} prompt tokens in one batch; '
             'the context accepts ${info.maxTokens}. Increase maxInputTokens.',
           );
         }
         checkpoint?.call();
         final logits = await _engine.runDecisionLogitsBackend(
           Int32List.fromList(tokens),
-          Int32List.fromList([
-            for (final group in prompt.labelGroups) ...group,
-          ]),
+          Int32List.fromList(labels),
         );
-        answers[id] = decodeLfm3D1Answer(
-          question,
-          prompt.labelGroups,
-          logits,
-          _family.temperatures,
-        );
+        answers[id] = groups == null
+            ? decodeLetterCodeAnswer(_family, question, logits)
+            : decodeLfm3D1Answer(
+                question,
+                groups,
+                logits,
+                _family.temperatures,
+              );
         inputTokens += tokens.length;
       }
       results.add(

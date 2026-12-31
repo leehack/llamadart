@@ -86,3 +86,50 @@ TMPDIR="$(mktemp -d)" LLAMADART_D1_BACKEND=cpu \
   dart test -p vm --run-skipped test/e2e/backends/lfm3_d1_decision_e2e_test.dart \
     --plain-name 'matches 256 seeded JSON requests from llama-server'
 ```
+
+## vLLM d3 and pplx-decider decision GGUF reference
+
+`letter_code_decision_llama_cpp_7b923e60_reference.json` captures
+`/v1/systemone` requests and responses from llama.cpp
+`7b923e60af99239b876f33c192b736623ab573cf`. Each of the four GGUFs has a
+CPU and a Metal reference. The fixture records the model source, revision,
+full file name, SHA-256, backend flags and label token IDs. The scenarios
+cover the production vLLM d3 Edge and pplx-decider Flash v1.3 weights, with
+tiny models for additional vocabulary and causal pplx-decider v1 coverage.
+
+The macOS arm64 CPU reference applies the
+[llamadart-native v1.2.0-7 ARM64 patches](https://github.com/leehack/llamadart-native/tree/v1.2.0-7/patches/llama.cpp)
+`0005`, `0006`, `0008` and `0009` for FP16 accumulation. Compared with
+that reference, unmodified upstream CPU differs by up to 0.03081 on
+vLLM d3 Edge and 0.05121 on pplx-decider Flash v1.3 across scores,
+probabilities and confidence. The original production Metal runs matched
+unmodified upstream exactly. All eight public API comparisons matched the
+backend-specific reference within `4.45e-16`. The suite allows `1e-5`
+absolute error for floating-point comparisons and requires exact usage,
+chosen labels and legends.
+
+Rebuild one server from the unmodified commit for Metal and one at the
+same commit with the four patches applied for CPU. Keep both Metal and
+CPU backends in the builds. The script uses two threads, one slot, 4096
+tokens for context, batch and micro-batch, and disables KV offload,
+op offload and flash attention on CPU. Reproduce with Python 3.11 or later:
+
+```sh
+python3 test/fixtures/decision/letter_code_decision_ref_dump.py \
+  --cpu-server /path/to/patched/llama-server \
+  --metal-server /path/to/unmodified/llama-server \
+  --models /path/to/verified-ggufs \
+  --output /path/to/reference.json
+```
+
+The `.jinja` fixtures are unmodified GGUF
+`tokenizer.chat_template.systemone` bytes under the Apache License 2.0.
+The pinned model cards declare that license. The license and source notices
+are provided in [letter_code_decision.LICENSE](letter_code_decision.LICENSE)
+and [letter_code_decision.NOTICE](letter_code_decision.NOTICE).
+
+| Template | Origin and pinned revision | Bytes | Template SHA-256 |
+| --- | --- | --- | --- |
+| `vllm_d3_systemone.jinja` | [ggml-org/vllm-d3-edge-GGUF at `e59a4bd7`](https://huggingface.co/ggml-org/vllm-d3-edge-GGUF/tree/e59a4bd76e00c243e08f01182f55fd1893142d95) | 1140 | `2645b3dbffb2075c0270fd9416e3d6e75a4eb31f292e4ee33dd1a080ecee856e` |
+| `pplx_decider_v1_systemone.jinja` | [ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF at `cf35f15e`](https://huggingface.co/ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF/tree/cf35f15e75d05862129ed5320cb0c6fc1d61ca27) | 1096 | `a1832184638193381c6b6e3b9ad4fec861b2dc8a02430930e55e46b3f9031b04` |
+| `pplx_decider_v13_systemone.jinja` | [fxoz/pplx-decider-flash-v1.3-GGUF at `6ff75cda`](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/tree/6ff75cda62a1cbbceda5d0a24b81dab874a28b85) | 1767 | `d16ff08704d4dc2bec2d93913857e4f90e5b265cb185de07db5d382cb9f597d2` |

@@ -1524,6 +1524,166 @@ void main() {
       },
     );
 
+    void configureFamily(String type) {
+      gguf.metadata['lfm3.decision.type'] = type;
+      if (type != 'lfm3-d1') {
+        gguf.metadata['tokenizer.chat_template.systemone'] =
+            '{{ state }} {{ instructions }}';
+      }
+    }
+
+    for (final (type, hasMemory, isCausal) in [
+      ('lfm3-d1', true, false),
+      ('lfm3-d1', false, true),
+      ('vllm-d3', true, true),
+    ]) {
+      test(
+        'rejects incompatible $type context ($hasMemory, $isCausal)',
+        () async {
+          configureFamily(type);
+          gguf.logitsInfo = BackendDecisionLogitsInfo(
+            isSupported: true,
+            hasMemory: hasMemory,
+            isCausal: isCausal,
+          );
+          await expectLater(
+            load(),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('non-causal'),
+              ),
+            ),
+          );
+          expect(gguf.literalTexts, isEmpty);
+          expect(gguf.dispatched, isEmpty);
+        },
+      );
+    }
+
+    for (final (type, isCausal) in [
+      ('vllm-d3', false),
+      ('pplx-decider', false),
+      ('pplx-decider', true),
+    ]) {
+      test(
+        'loads $type and reuses labels across requests (causal: $isCausal)',
+        () async {
+          configureFamily(type);
+          gguf.logitsInfo = BackendDecisionLogitsInfo(
+            isSupported: true,
+            hasMemory: true,
+            isCausal: isCausal,
+            maxPromptTokens: 2048,
+          );
+          final decisions = await load();
+          addTearDown(decisions.dispose);
+          expect(decisions.info.family, type);
+          expect(gguf.literalTexts.take(3), ['A', 'B', 'C']);
+          final tokenizations = gguf.literalTexts.length;
+          expect(tokenizations, 255);
+
+          final route = ChoiceKey<String>(
+            'route',
+            ChoiceQuestion('Route?', criteria: {'b': null, 'a': null}),
+            value: (label) => label,
+          );
+          final rate = ScoreKey.of('rate', 'Rate?', levels: ['low', 'high']);
+          final ready = NoulKey.of('ready', 'Ready?');
+          final typed = DecisionKey.questionsOf([route, rate, ready]);
+          final results = await decisions.systemOneBatch([
+            DecisionRequest(state: 'one', questions: typed),
+            DecisionRequest(state: 'two', questions: typed),
+          ]);
+          for (final result in results) {
+            expect(result.answerOf(route).label, 'b');
+            expect(result.answerOf(rate).score, 0.5);
+            expect(result.answerOf(ready).noul, 0.5);
+          }
+          expect(gguf.dispatched, hasLength(6));
+          expect(
+            gguf.dispatched.map((call) => call.$2),
+            everyElement([65, 66]),
+          );
+          expect(gguf.literalTexts, hasLength(tokenizations));
+        },
+      );
+    }
+
+    for (final type in ['vllm-d3', 'pplx-decider']) {
+      test(
+        'a partial runtime rejects $type before tokenization or scoring',
+        () async {
+          configureFamily(type);
+          gguf.logitsInfo = const BackendDecisionLogitsInfo(
+            isSupported: false,
+            unsupportedReason:
+                'Missing guarded memory clearing (llama_dart_memory_clear).',
+            hasMemory: true,
+          );
+          await expectLater(
+            load(),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (error) => error.message,
+                'message',
+                contains('llama_dart_memory_clear'),
+              ),
+            ),
+          );
+          expect(gguf.literalTexts, isEmpty);
+          expect(gguf.dispatched, isEmpty);
+        },
+      );
+    }
+
+    test('validates all letter-code questions before scoring', () async {
+      configureFamily('pplx-decider');
+      final decisions = await load();
+      addTearDown(decisions.dispose);
+      for (final (state, question) in [
+        (null, questions['refund']!),
+        ('state', ScoreQuestion('Rate?', levels: ['only'])),
+        (
+          'state',
+          ChoiceQuestion(
+            'Pick?',
+            criteria: {for (var i = 0; i < 256; i++) '$i': null},
+          ),
+        ),
+      ]) {
+        await expectLater(
+          decisions.systemOne(
+            state: state,
+            questions: {'valid': questions['refund']!, 'invalid': question},
+          ),
+          throwsA(isA<LlamaDecisionException>()),
+        );
+      }
+      expect(gguf.dispatched, isEmpty);
+    });
+
+    test(
+      'cancels a letter-code task before dispatching the next question',
+      () async {
+        configureFamily('vllm-d3');
+        final decisions = await load();
+        addTearDown(decisions.dispose);
+        gguf.resume = Completer<void>();
+        final task = decisions.systemOneTask(
+          state: 'state',
+          questions: questions,
+        );
+        await gguf.logitsStarted.future;
+        task.cancel();
+        gguf.resume!.complete();
+        expect((await task.done).state, DecisionCompletionState.cancelled);
+        expect(gguf.dispatched, hasLength(1));
+        expect(gguf.prompts, ['state Refund?']);
+      },
+    );
+
     test('keeps head models on the decision head runner', () async {
       final decisions = await load(
         model: DecisionModel(
@@ -2363,6 +2523,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
   );
   final dispatched = <(Int32List, Int32List)>[];
   final prompts = <String>[];
+  final literalTexts = <String>[];
   final logitsStarted = Completer<void>();
   Completer<void>? resume;
 
@@ -2379,6 +2540,7 @@ final class _GgufDecisionBackend extends _DecisionBackend
     required bool addSpecial,
   }) async {
     expect(addSpecial, isFalse);
+    literalTexts.add(text);
     return text.startsWith(' ')
         ? text.codeUnits
         : [text.codeUnits.fold(0, (id, unit) => id * 128 + unit)];

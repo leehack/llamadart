@@ -733,6 +733,13 @@ dart run tool/testing/run_local_e2e.dart --scenario decision-model-smoke \
 # SharedArrayBuffer enabled; a machine without a WebGPU adapter fails the load.
 dart run tool/testing/run_local_e2e.dart --scenario decision-model-web-smoke
 
+# Match the pinned vLLM d3 and pplx-decider fixtures on macOS arm64. CPU
+# references include the runtime's ARM64 FP16 accumulation patches, and Metal
+# references use unmodified llama.cpp. The scenario checks the artifact hash,
+# input token usage, answer labels, and scores and probabilities within 1e-5.
+dart run tool/testing/run_local_e2e.dart --scenario letter-code-decision-smoke \
+  --model-path /path/to/decision.gguf --backend cpu
+
 dart run tool/testing/run_local_e2e.dart --scenario chat-app-web-mock-smoke
 
 dart run tool/testing/native_inference_benchmark.dart \

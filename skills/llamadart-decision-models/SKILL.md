@@ -3,7 +3,7 @@ name: llamadart-decision-models
 description: >-
   Use when classifying, routing or rating input with llamadart without
   generating text: loading a Laya-style decision model (ModernBERT GGUF plus a
-  .safetensors head) or an LFM3 d1 decision GGUF with DecisionEngine, asking
+  .safetensors head) or an LFM3 d1, vLLM d3 or pplx-decider GGUF with DecisionEngine, asking
   typed choice, score or yes/no
   questions with DecisionKey, gating on confidence, scoring option letters
   with engine.scoreNextToken on an instruction model, or fine-tuning and
@@ -23,10 +23,10 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
 - criteria: a question's options (labels, ordered levels, or yes/no
   descriptions).
 - choice: pick one option. score: rate on ordered levels; the answer is the
-  expected level for Laya or the median level for LFM3 d1. noul: yes/no;
+  median level for LFM3 d1 or the expected level for the other families. noul: yes/no;
   the answer is the probability of true.
 - confidence: how sure the model is, 0 to 1. actProbability: Laya's action
-  signal. It is null for LFM3 d1 and omitted from that family's JSON.
+  signal. It is null for single-GGUF models and omitted from their JSON.
 
 ## Guidelines
 
@@ -34,12 +34,18 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   per question, with no text generation. Laya needs a ModernBERT
   (`modern-bert`) encoder GGUF, such as `laya-Q8_0.gguf` from
   `fr0stbit3/laya-gguf`, plus a head file such as `laya-head.safetensors`.
-- Load LFM3 d1 with `DecisionEngine.load(DecisionModel.gguf(source))` on
+- Load LFM3 d1, vLLM d3 and pplx-decider with `DecisionEngine.load(DecisionModel.gguf(source))` on
   native llama.cpp. It reads one text question per pass, including in batch
   and task APIs. Set `DecisionModelParams.maxInputTokens` to change the
   2048-token default. Check `decisions.info.family` for the model family.
-  Use finite numbers in JSON state and option descriptions. The GGUF needs
-  the System One template shared by the qualified text checkpoints.
+  Use finite numbers in JSON state and option descriptions. The GGUF carries
+  its System One template. LFM3 d1 requires the qualified text template.
+  vLLM d3 requires non-causal attention and accepts a null state.
+  pplx-decider requires non-null state and supports causal and non-causal
+  contexts. Both letter-code families take up to 255 single-token choice
+  labels and 2 to 10 score levels. Models with memory need guarded native
+  memory clearing. See the [decision guide](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
+  for the Flash v1.3 conversion requirement.
 - Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they
   reject generation and next-token scoring with `LlamaUnsupportedException`;
   embeddings require at least two tokens per input.
@@ -94,8 +100,11 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   `DecisionQuestion.fromJson` when questions are data (Laya's wire format) and
   results leave through `toJson()`; read them with `result.choices`,
   `result.scores` and `result.nouls`.
-- Choice and score `confidence` is `1 - H(p) / ln K` (one minus normalized
-  entropy), not the top probability; noul confidence is `max(noul, 1 - noul)`.
+- Laya and vLLM d3 choice and score confidence use one minus normalized
+  entropy. LFM3 d1 uses the top probability. pplx-decider choice confidence
+  measures the top probability above uniform chance. Its score confidence
+  measures distance to the modal level relative to uniform distance.
+  Dart yes/no confidence is `max(noul, 1 - noul)`.
   Pick gate thresholds per head and option count on held-out data; the command
   bar example gates Laya at 0.3. Act only above the gate and fall back
   (ask the user, keep the previous state) below it.

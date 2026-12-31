@@ -1,13 +1,14 @@
 ---
 title: Decision models for typed answers
 sidebar_label: Decision models
-description: Answer typed choice, score, and yes/no questions about a state with Laya and single-GGUF LFM3 d1 models on llama.cpp.
+description: Answer typed choice, score, and yes/no questions about a state with Laya, LFM3 d1, vLLM d3 and pplx-decider models on llama.cpp.
 ---
 
 `DecisionEngine` answers typed questions about a state with one pass per question
 and no text generation. Load a ModernBERT encoder GGUF with a Laya safetensors
-head, or load an [LFM3 d1 decision GGUF](#load-an-lfm3-d1-gguf) on native
-llama.cpp. Both use the same question and answer types.
+head, or load an [LFM3 d1 decision GGUF](#load-an-lfm3-d1-gguf) or a
+[vLLM d3 or pplx-decider GGUF](#load-vllm-d3-and-pplx-decider-ggufs) on native
+llama.cpp. These models share the question and answer types.
 
 Use it for classification-style decisions where a chat model would be slow or
 would need output parsing: routing a ticket, rating urgency, or checking a
@@ -18,9 +19,7 @@ ticket questions below from the command line, as
 [Laya Tetris example](../examples/laya-tetris) plays real-time Tetris with it
 in a Flutter app.
 
-Clef and Clef-Omni GGUFs contain their own decision head. The
-`DecisionEngine` supports Laya and LFM3 d1.
-When Clef is loaded in `LlamaEngine`, autoregressive generation and
+Clef and Clef-Omni GGUFs contain their own decision head. When Clef is loaded in `LlamaEngine`, autoregressive generation and
 next-token scoring throw `LlamaUnsupportedException`. See
 [Embeddings](./embeddings) for Clef's two-token minimum.
 
@@ -37,19 +36,19 @@ The API keeps the names of TypeSafe's
 | instructions | The question text | `DecisionQuestion.instructions` |
 | criteria | A question's options: labels with descriptions, ordered levels, or descriptions of yes and no | `ChoiceQuestion.criteria`, `ScoreQuestion.levels`, `NoulQuestion.whenTrue`/`whenFalse` |
 | choice | Pick one option | `ChoiceQuestion`, `ChoiceAnswer.choice` |
-| score | Rate on ordered levels; Laya reports the expected level; LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
+| score | Rate on ordered levels; Laya, vLLM d3 and pplx-decider report the expected level. LFM3 d1 reports the median level | `ScoreQuestion`, `ScoreAnswer.score` |
 | legend | A score question's level descriptions, keyed `'0'`, `'1'`, ... | `ScoreAnswer.legend` |
 | noul | Yes/no; the answer is the probability that the statement is true | `NoulQuestion`, `NoulAnswer.noul` |
 | confidence | Model-family confidence, from 0 to 1 | `DecisionAnswer.confidence` |
-| act probability | Laya's action signal; null for LFM3 d1 | `DecisionAnswer.actProbability` |
+| act probability | Laya's action signal. Null for single-GGUF decision models | `DecisionAnswer.actProbability` |
 | head | The small trained network on top of the encoder that turns its output into answers | `DecisionModel.head` |
 
 ## Current support matrix
 
 | Runtime | `DecisionEngine` |
 | --- | --- |
-| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. LFM3 d1 text decisions are experimental and validated on macOS arm64 CPU and Metal. |
-| WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. LFM3 d1 requires the native runtime. See [Web](#web) |
+| Native llama.cpp / GGUF | Experimental: ModernBERT (`modern-bert`) encoder GGUF plus a Laya decision head; validated on macOS (Metal, CPU), other native platforms untested. Experimental LFM3 d1, vLLM d3 and pplx-decider text decisions are validated on macOS arm64 CPU and Metal. |
+| WebGPU / GGUF | Experimental, with pinned bridge assets (apiVersion 1); checked only in headless Chromium on macOS. Single-GGUF decisions require the native runtime. See [Web](#web) |
 | Native LiteRT-LM / `.litertlm` | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 | LiteRT-LM Web | Unsupported: `DecisionEngine.load` and `attach` throw `LlamaUnsupportedException` |
 
@@ -114,7 +113,7 @@ and choice takes at most 255 options. State may be text, JSON or null.
 JSON state and option descriptions accept finite numbers only. The GGUF must
 carry the System One template shared by the qualified text checkpoints.
 
-This path handles text only. WebGPU, LiteRT-LM, other decision families
+This path handles text only. WebGPU, LiteRT-LM, unlisted decision families
 (including `lfm3-d1-omni`), and score questions with GGUF score-bias metadata
 throw `LlamaUnsupportedException`. A different System One template also
 throws `LlamaUnsupportedException`. Use `DecisionEngine.load` for single
@@ -126,6 +125,81 @@ Validated with llamadart-native `v1.2.0-2` on macOS arm64 CPU and Metal,
 using d1-2B Q4_K_M revisions `e968f657` and `929bede7`. The local parity
 scenario compares each backend with the matching llama.cpp v1.2.0
 reference.
+
+## Load vLLM d3 and pplx-decider GGUFs
+
+Use the same `DecisionModel.gguf` constructor with text GGUFs whose metadata
+identifies `vllm-d3` or `pplx-decider`. The runtime reads the model's System One
+template and attention mode from the GGUF.
+
+```dart
+final decisions = await DecisionEngine.load(
+  DecisionModel.gguf(ModelSource.huggingFace(
+    repoId: 'ggml-org/vllm-d3-edge-GGUF',
+    revision: 'e59a4bd76e00c243e08f01182f55fd1893142d95',
+    filePath: 'vllm-d3-edge-Q8_0.gguf',
+  )),
+);
+try {
+  final result = await decisions.systemOne(
+    state: 'My parcel has not arrived.',
+    questions: {
+      'team': DecisionQuestion.choice(
+        'Which team should handle this?',
+        criteria: {'shipping': 'Deliveries', 'billing': 'Payments and refunds'},
+      ),
+    },
+  );
+  print(result.choices['team']!.choice);
+} finally {
+  await decisions.dispose();
+}
+```
+
+- **vLLM d3** requires non-causal attention and accepts a null state. See the
+  [ggml-org Edge GGUF](https://huggingface.co/ggml-org/vllm-d3-edge-GGUF)
+  and the [vLLM Semantic Router Nano GGUF](https://huggingface.co/vllm-sr/d3-nano-GGUF).
+- **pplx-decider** supports causal and non-causal contexts and requires a
+  non-null state. Convert the [official v1 checkpoint](https://huggingface.co/perplexity-ai/pplx-decider-v1-27b)
+  with llama.cpp's `python convert_hf_to_gguf.py /path/to/checkpoint --outtype f16`.
+  For [official Flash v1.3 weights](https://huggingface.co/perplexity-ai/pplx-decider-flash-v1.3),
+  the stock converter at the pinned llama.cpp commit writes the v1 prompt
+  and omits the required non-causal setting. The resulting GGUF scores with
+  the wrong prompt and attention mode, which llamadart cannot detect from its
+  metadata. The [v1.3 conversion script](https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/blob/6ff75cda62a1cbbceda5d0a24b81dab874a28b85/reproduce/convert_v13.py)
+  shows how to write both.
+
+Both families read each question independently and clear the model's context
+memory before every pass when it has memory. A native runtime missing guarded
+memory clearing throws `LlamaUnsupportedException` at load. Choice uses the
+first available single-token codes from `A` through `Z`, then `AA` through
+`ZZ`, up to 255 choices. Score takes 2 to 10 levels within that label limit
+and returns the probability-weighted level index. vLLM d3 confidence is one
+minus normalized entropy for choice and score. pplx-decider choice confidence
+normalizes the top probability above uniform chance. Its score confidence
+decreases with the probability-weighted distance to the modal level and
+reaches zero at the uniform baseline. vLLM d3 serializes non-string score
+legends as compact JSON with sorted keys. pplx-decider keeps their JSON
+values. Both omit yes/no confidence and action from JSON, and Dart exposes
+`max(noul, 1 - noul)` as yes/no confidence.
+
+These paths accept text and finite JSON. Images and other media, WebGPU and
+LiteRT-LM are outside their supported scope. A different decision family, a
+runtime missing the needed APIs or score-bias metadata on a score question
+throws `LlamaUnsupportedException`. Missing template metadata throws
+`LlamaModelException`. A null pplx-decider state or invalid option count
+throws `LlamaDecisionException`.
+
+Validated on macOS arm64 CPU and Metal with llamadart-native `v1.2.0-7`.
+Production weights were vLLM d3 Edge Q8_0 at `e59a4bd76e00c243e08f01182f55fd1893142d95`
+and the tested community artifact `fxoz/pplx-decider-flash-v1.3-GGUF`,
+`pplx-decider-flash-v1.3-Q4_K_M.gguf` at
+`6ff75cda62a1cbbceda5d0a24b81dab874a28b85` (SHA-256
+`be71648b53548959a995f5a4404264d9edefeab775ff51d3b6a14b3b882c7600`).
+pplx-decider v1 was tested with a tiny causal fixture only. The Metal reference
+uses stock llama.cpp at `7b923e60`. On arm64 CPU, the same upstream commit
+needs llamadart-native's FP16 accumulation patches to match, and stock CPU
+scores can differ by about 0.05 on the tested cases.
 
 ## Load a decision model
 
@@ -248,8 +322,8 @@ There are three question types:
 
 | Question | Options | Answer |
 | --- | --- | --- |
-| `DecisionQuestion.choice` | `criteria` maps each label to a description; `null` or `''` means no description | `ChoiceAnswer.choice` is the most probable label; `probabilities` maps every label, in option order |
-| `DecisionQuestion.score` | `levels` in order, level 0 first | `ScoreAnswer.score` is the expected level for Laya or the median level for LFM3 d1; `legend` and `probabilities` are keyed `'0'`, `'1'`, and so on |
+| `DecisionQuestion.choice` | `criteria` maps each label to a description. A `null` value omits the description | `ChoiceAnswer.choice` is the most probable label; `probabilities` maps every label, in option order |
+| `DecisionQuestion.score` | `levels` in order, level 0 first | `ScoreAnswer.score` is the median level for LFM3 d1 and the expected level for the other families. `legend` and `probabilities` are keyed `'0'`, `'1'`, and so on |
 | `DecisionQuestion.noul` | optional `whenTrue` and `whenFalse` descriptions | `NoulAnswer.noul` is the probability that the statement is true |
 
 Every answer has `confidence` from 0 to 1. For Laya, `actProbability`

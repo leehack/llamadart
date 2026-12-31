@@ -12,15 +12,18 @@ sealed class DecisionAnswer {
 
   /// How sure the model is of this answer, from 0 (unsure) to 1 (certain).
   ///
-  /// Laya uses one minus normalized entropy for choice and score, and
-  /// `max(noul, 1 - noul)` for yes/no. LFM3 d1 uses the largest option
-  /// probability.
+  /// For choice and score, Laya and `vllm-d3` use one minus normalized
+  /// entropy, and LFM3 d1 uses the largest option probability.
+  /// `pplx-decider` choice uses the top probability above uniform chance.
+  /// Its score confidence compares the probability-weighted distance to the
+  /// modal level with the distance for a uniform distribution. All families
+  /// use `max(noul, 1 - noul)` for yes/no in Dart.
   final double confidence;
 
   /// Laya's action signal (`action.act_probability`): the probability of the
   /// act head's first action.
   ///
-  /// Null for models without an act head, including LFM3 d1. Laya documents
+  /// Null for single-GGUF decision models. Laya documents
   /// that its action signal carries no usable signal yet.
   final double? actProbability;
 
@@ -74,11 +77,15 @@ final class ScoreAnswer extends DecisionAnswer {
        probabilities = Map.unmodifiable(probabilities),
        super._();
 
-  /// Laya reports the probability-weighted mean level. LFM3 d1 reports the
-  /// median level, the first whose cumulative probability reaches one half.
+  /// Laya, `vllm-d3` and `pplx-decider` report the probability-weighted mean
+  /// level. LFM3 d1 reports the median level, the first whose cumulative
+  /// probability reaches one half.
   final double score;
 
   /// The level descriptions ("legend") keyed `'0'`, `'1'`, and so on.
+  ///
+  /// `vllm-d3` serializes non-string descriptions as compact JSON with
+  /// sorted object keys.
   final Map<String, Object?> legend;
 
   /// Probability of each level, keyed like [legend].
@@ -127,8 +134,8 @@ final class NoulAnswer extends DecisionAnswer {
   /// (Jev's "noul").
   final double noul;
 
-  /// For LFM3 d1, Dart computes `max(noul, 1 - noul)`. llama.cpp's
-  /// `/v1/systemone` response omits confidence for this answer.
+  /// Dart computes `max(noul, 1 - noul)`. Single-GGUF model JSON omits
+  /// confidence for this answer, matching llama.cpp's `/v1/systemone`.
   @override
   double get confidence => super.confidence;
 
