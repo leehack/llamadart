@@ -2,35 +2,74 @@
 
 This document covers the major breaking upgrade paths.
 
-## NVIDIA Vulkan image generation
+## `0.38.x` -> `0.39.0`: Apple companions, saved state, and runtime behavior
 
-Diffusion flash attention now defaults to on when Vulkan can select only
-NVIDIA GPUs for diffusion. Fixed-seed images on those setups change. Load
-with `ImageModelParams(flashAttention: false)` to reproduce earlier output
-with the same model and settings. With automatic selection on a mixed-vendor
-Vulkan host, the default is off. Set `flashAttention: true` to opt in there.
-
-Stable Diffusion v0.5.0-8 cuts large Vulkan submissions for regular and flash
-attention, including masked flash attention, to reduce Windows watchdog
-resets. Catch `LlamaGpuDeviceLostException` from image engine loads,
-generation and upscaling after a device loss. Restart
-the app process for GPU work, or load an engine with `ComputeDevice.cpu`.
-Handlers that catch only `LlamaInferenceException` or `LlamaModelException`
-need a separate `LlamaGpuDeviceLostException` handler.
-
-## IP-Adapter image prompts
-
-Custom implementations of `ImageGenerationCapabilities` must add
-`supportsIpAdapter`. Use `false` for sessions without the loaded SD 1.5
-IP-Adapter recipe. Exhaustive switches over `ImageModelRole` also need
-`ipAdapter` and `clipVision` cases.
-
-## FLUX.2 klein reference editing
-
-Add `flux2Klein` to exhaustive switches over `ImageReferenceEditingRecipe`.
-Custom implementations of `ImageGenerationCapabilities` must add
-`supportedReferenceEditingRecipes`. Return the recipes accepted by the
-loaded model and runtime, or an empty set when unavailable.
+- Upgrade core and any installed Apple SwiftPM companions together. The
+  `0.39.0` companions require `llamadart: '>=0.39.0 <0.40.0'`.
+- Fakes, proxies and other implementations of `LlamaEngine` must add
+  `generateDiffusion`. Implementations of `LlamaEngineCapabilities` must
+  provide `supportsDiffusionGeneration`. Return `false` when the model or
+  runtime cannot generate diffusion text. Custom backends can implement
+  `BackendDiffusionGeneration` from `package:llamadart/backend.dart` to
+  advertise and stream diffusion text. Existing `LlamaBackend` implementations
+  need no new members.
+- Implementations and fakes of `ModelParams`, `LlamaCppModelParams` and
+  `LiteRtLmModelParams` must provide the `String? cudaRuntimeDir` getter.
+  Their `copyWith` implementations and subclass overrides must accept
+  `String? cudaRuntimeDir` and `bool clearCudaRuntimeDir = false`. The
+  `ModelParams` and `LlamaCppModelParams` constructors accept the optional
+  directory for Windows x64 native llama.cpp.
+- Recreate native llama.cpp prompt-cache state saved with the previous bundled
+  runtime. `LlamaStateIdentity.matches` returns false when the saved
+  `runtimeBuild` differs from the one reported by
+  `await engine.stateIdentity()`. `stateLoadFile` checks the session format
+  and KV-cache layout. The caller must compare identities before loading
+  because the file itself does not record the runtime build. On a mismatch,
+  evaluate the original prompt again and save the new state and identity.
+  Use the same check after changing a Web bridge or custom runtime.
+- Catch `LlamaGpuDeviceLostException` separately if you currently handle
+  only `LlamaInferenceException` or `LlamaModelException`. Native llama.cpp
+  can report it during loading or Vulkan work, and Stable Diffusion can
+  report it during loading, generation or upscaling. Dispose affected
+  engines normally with the bundled runtimes. Restart the app process to
+  resume GPU work, or load an engine with `GpuBackend.cpu` for llama.cpp
+  or `ComputeDevice.cpu` for images.
+- Update desktop LiteRT-LM handlers to catch
+  `LlamaBackendInitializationException` for default runtime load failures.
+  This includes media and generation capability queries and automatic tool
+  loops. The deprecated speech capability query reports the loader advice
+  in its unsupported result. Calls can retry after restoring the runtime.
+- Remove assignments to `LlamaWebSetupReport.runtimes`. It now exposes a
+  read-only getter. Copy the list before editing it.
+- With the updated [Web bridge](https://llamadart.leehack.com/docs/platforms/webgpu-bridge#what-differs-from-native),
+  limit each lazy-grammar string trigger to 4096 UTF-8 bytes to avoid
+  `LlamaArgumentException`. Built-in chat handlers are unaffected. Use DFlash and DSpark drafts with a
+  usable mask token. For a refused LiliCorr draft, handle
+  `LlamaUnsupportedException` in place of `LlamaModelException`, including
+  on older assets. Run diffusion text generation on native llama.cpp. Web
+  refuses both generation and next-token scoring for diffusion models.
+- Custom implementations of `ImageGenerationCapabilities` must add
+  `supportsIpAdapter` and `supportedReferenceEditingRecipes`. Return
+  `false` without the loaded SD 1.5 IP-Adapter recipe and an empty set when
+  reference editing is unavailable. Add `ipAdapter` and `clipVision` to
+  exhaustive switches on `ImageModelRole`, and `flux2Klein` to switches on
+  `ImageReferenceEditingRecipe`.
+- Use widths and heights that are multiples of 16 for FLUX.2 klein, PixArt
+  and ERNIE-Image, and multiples of 32 for Qwen Image 2.1. The image worker
+  rejects misaligned dimensions. Replace any component named by a new
+  encoder or decoder mismatch error with the matching model variant. This
+  includes Qwen Image 2.1 text encoders and decoders whose headers establish
+  a mismatch before native load.
+- Diffusion flash attention now defaults to on when Vulkan can select only
+  NVIDIA GPUs. Fixed-seed images can change. Set
+  `ImageModelParams(flashAttention: false)` to use the previous attention
+  path with the same model and settings. Automatic selection on a
+  mixed-vendor Vulkan host leaves it off. Use `flashAttention: true` to opt
+  in there.
+- Implementations of `DefaultModelDownloadManager` must add
+  `prepareDownloadedFile` and `commitDownloadedFile`. Dispose a
+  `PreparedModelImport` after use and do any required staging outside
+  caller-held file locks.
 
 ## `0.37.x` -> `0.38.0`: Apple companions and image APIs
 

@@ -35,7 +35,7 @@ flowchart TD
 
 | Route | Available combination | Qualification boundary |
 | --- | --- | --- |
-| Direct | Published `llamadart 0.38.0` with compatible `0.38.x` Apple companions for each selected runtime | See the [runtime support matrix](../platforms/support-matrix). Devices, models and backends have separate limits. |
+| Direct | Published `llamadart 0.39.0` with compatible `0.39.x` Apple companions for each selected runtime | See the [runtime support matrix](../platforms/support-matrix). Devices, models and backends have separate limits. |
 | Genkit | Published `genkit_llamadart 3.23.0` with Genkit 1.x, `llamadart >=0.21.0 <0.39.0` and Dart 3.12+. Use core `0.38.0` and compatible `0.38.x` Apple companions. | Adapter tests cover browser capability guards and selected native model paths. |
 | Flutter Edge AI | Published `flutter_edge_ai_llama 0.1.0` with `flutter_edge_ai ^2.6.0`. This connector version requires `llamadart >=0.17.5 <0.17.6`. | See the [Flutter Edge AI page](./flutter-edge-ai). |
 

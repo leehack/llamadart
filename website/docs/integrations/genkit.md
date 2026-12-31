@@ -13,7 +13,8 @@ and its guides are canonical for adapter behavior.
 
 This example uses **genkit_llamadart 3.23.0** and **Genkit 1.0.0** on Dart
 **3.12+**. The adapter supports `llamadart >=0.21.0 <0.39.0`.
-Use core `0.38.0` and compatible `0.38.x` Apple companions.
+Use core `0.38.0` and compatible `0.38.x` Apple companions with this adapter.
+The adapter needs its own release to support core `0.39.x`.
 
 ```bash
 dart pub add 'genkit:1.0.0' 'genkit_llamadart:3.23.0' 'llamadart:0.38.0'
