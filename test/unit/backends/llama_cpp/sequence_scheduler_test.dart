@@ -10,6 +10,7 @@ import 'package:ffi/ffi.dart';
 
 import 'package:llamadart/backend.dart';
 import 'package:llamadart/llamadart.dart';
+import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
 import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
@@ -101,6 +102,7 @@ void main() {
 void _testScheduler() {
   late RecordingExitTeardown recorder;
   late FakeNativeBarrier barrier;
+  late LlamaCppObjectCalls calls;
   late LlamaCppService service;
   late int model;
 
@@ -111,15 +113,15 @@ void _testScheduler() {
     );
     barrier = FakeNativeBarrier(
       real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows)!,
+      hasGpuDeviceLost: true,
     );
     addTearDown(barrier.dispose);
-    service = LlamaCppService(
-      objectCalls: LlamaCppObjectCalls.tracked(
-        recorder.api,
-        barrier: barrier.api,
-        isWindows: windowsRule ?? Platform.isWindows,
-      ),
-    )..initializeBackend();
+    calls = LlamaCppObjectCalls.tracked(
+      recorder.api,
+      barrier: barrier.api,
+      isWindows: windowsRule ?? Platform.isWindows,
+    );
+    service = LlamaCppService(objectCalls: calls)..initializeBackend();
     addTearDown(service.dispose);
     model = service.loadModel((await TestHelper.getTestModel()).path, _cpu);
   }
@@ -716,6 +718,192 @@ void _testScheduler() {
     },
   );
 
+  for (final cancelFirst in [false, true]) {
+    test('a co-batched compute failure flushes output for each request '
+        '(first cancelled: $cancelFirst)', () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final worker = await _Worker.start(service);
+      final buffered = _greedy.copyWith(
+        streamBatchTokenThreshold: 1000,
+        streamBatchByteThreshold: 1000,
+      );
+      final a = worker.generate(context, _prompts[0], params: buffered);
+      final b = worker.generate(context, _prompts[1], params: buffered);
+      var coBatches = 0;
+      recorder.decodeStatus = (_, batch) {
+        if (batch.n_tokens != 2 ||
+            batch.seq_id[0][0] == batch.seq_id[1][0] ||
+            ++coBatches != 3) {
+          return null;
+        }
+        if (cancelFirst) a.cancel();
+        return -3;
+      };
+
+      final [aResult, bResult] = await Future.wait([a.terminal, b.terminal]);
+      final computeError = isA<ErrorResponse>()
+          .having((e) => e.kind, 'kind', WorkerErrorKind.inference)
+          .having((e) => e.message, 'message', contains('status -3'));
+      expect(coBatches, 3);
+      if (cancelFirst) {
+        expect(
+          aResult,
+          isA<DoneResponse>().having((e) => e.generationLimit, 'limit', isNull),
+        );
+      } else {
+        expect(aResult, computeError);
+      }
+      expect(bResult, computeError);
+      expect(a.tokenChunks, 2);
+      expect(b.tokenChunks, 2);
+
+      final prompt = service.tokenize(model, _prompts[0], true);
+      final next = worker.generate(
+        context,
+        '',
+        params: _greedy.copyWith(reusePromptPrefix: true),
+        tokenIds: [...prompt, prompt.last],
+      );
+      expect((await next.done).generationUsage?.cachedPromptTokens, 0);
+      expect(next.bytes, isNotEmpty);
+    });
+  }
+
+  test(
+    'a failed scheduler decode flushes a stop prefix, usage and logprobs',
+    () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final inbox = ReceivePort();
+      final cancel = calloc<Int8>();
+      addTearDown(() {
+        inbox.close();
+        calloc.free(cancel);
+      });
+      final events = <String>[];
+      final bytes = <int>[];
+      var decodes = 0;
+      recorder.decodeStatus = (_, _) {
+        if (++decodes != 2) return null;
+        expect(events, isEmpty);
+        return -3;
+      };
+      final stream = service.generateParallel(
+        GenerateRequest(
+          context,
+          _prompts[0],
+          _greedy.copyWith(
+            grammar: 'root ::= "a" root',
+            ignoreEos: false,
+            stopSequences: ['ab'],
+            topLogprobs: 2,
+          ),
+          cancel.address,
+          inbox.sendPort,
+        ),
+        onLimit: (_) => fail('a decode failure has no limit'),
+        onTokenLogprobs: (logprobs) {
+          expect(logprobs.single.sampled.bytes, [97]);
+          events.add('logprobs');
+        },
+        onUsage: (usage) {
+          expect(usage.completionTokens, 1);
+          expect(usage.promptTokens, greaterThan(1));
+          expect(usage.cachedPromptTokens, 0);
+          events.add('usage');
+        },
+      );
+      await expectLater(
+        stream.forEach((chunk) {
+          bytes.addAll(chunk);
+          events.add('text');
+        }),
+        throwsA(isA<LlamaInferenceException>()),
+      );
+      expect(bytes, [97]);
+      expect(events, ['logprobs', 'usage', 'text']);
+    },
+  );
+
+  test(
+    'an entirely cancelled decode batch skips the Vulkan loss latch',
+    () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      calls.failures.trackVulkan(
+        Pointer.fromAddress(recorder.owned.last),
+        offloadsLayers: true,
+      );
+      final worker = await _Worker.start(service);
+      final a = worker.generate(context, _prompts[0]);
+      final b = worker.generate(context, _prompts[1]);
+      var failed = false;
+      recorder.decodeStatus = (_, batch) {
+        if (failed ||
+            batch.n_tokens != 2 ||
+            batch.seq_id[0][0] == batch.seq_id[1][0]) {
+          return null;
+        }
+        failed = true;
+        barrier.gpuDeviceLost = true;
+        a.cancel();
+        b.cancel();
+        return -3;
+      };
+      final done = await Future.wait([a.done, b.done]);
+      expect(failed, isTrue);
+      expect(
+        done.map((result) => result.generationLimit),
+        everyElement(isNull),
+      );
+      final next = worker.generate(context, _prompts[2]);
+      await next.done;
+      expect(next.bytes, isNotEmpty);
+    },
+  );
+
+  test(
+    'an unusable batch context forwards its caught error to a prefill',
+    () async {
+      final context = service.createParallelContext(
+        model,
+        _cpu.copyWith(batchSize: 8, microBatchSize: 4),
+        3,
+      );
+      final worker = await _Worker.start(service);
+      final a = worker.generate(context, 'One day');
+      final b = worker.generate(context, 'In a forest');
+      final c = worker.generate(
+        context,
+        List.filled(30, _prompts[2]).join(' '),
+      );
+      var failed = false;
+      recorder.decodeStatus = (_, batch) {
+        if (failed ||
+            batch.n_tokens != 2 ||
+            batch.seq_id[0][0] == batch.seq_id[1][0]) {
+          return null;
+        }
+        failed = true;
+        barrier.catchException('batch left context unusable');
+        return llama_dart_status.LLAMA_DART_STATUS_EXCEPTION.value;
+      };
+      final errors = await Future.wait([a.terminal, b.terminal, c.terminal]);
+      expect(failed, isTrue);
+      expect(c.bytes, isEmpty);
+      expect(
+        errors,
+        everyElement(
+          isA<ErrorResponse>()
+              .having((e) => e.kind, 'kind', WorkerErrorKind.inference)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('batch left context unusable'),
+              ),
+        ),
+      );
+    },
+  );
+
   test(
     'an exact-fit prompt reports context capacity using its final logits row',
     () async {
@@ -1129,6 +1317,7 @@ final class _Reply {
   final Pointer<Int8> _cancel;
   final bytes = <int>[];
   final logprobs = <LlamaGeneratedTokenLogprobs>[];
+  int tokenChunks = 0;
   final _first = Completer<void>();
   final _done = Completer<Object?>();
   Future<void> get firstToken =>
@@ -1200,6 +1389,7 @@ final class _Worker {
     _requests.add((inbox, cancel));
     inbox.listen((message) {
       if (message is TokenResponse) {
+        reply.tokenChunks++;
         reply.bytes.addAll(message.bytes);
         reply.logprobs.addAll(message.logprobs ?? const []);
         if (!reply._first.isCompleted) {

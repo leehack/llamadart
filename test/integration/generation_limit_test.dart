@@ -10,11 +10,13 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:llamadart/src/backends/backend.dart';
-import 'package:llamadart/src/backends/llama_cpp/bindings.dart';
 import 'package:llamadart/src/backends/llama_cpp/exit_teardown_api.dart';
 import 'package:llamadart/src/backends/llama_cpp/llama_cpp_service.dart';
+import 'package:llamadart/src/backends/llama_cpp/native_barrier_api.dart';
 import 'package:test/test.dart';
 
+import '../support/fake_native_barrier.dart';
+import '../support/recording_exit_teardown.dart';
 import '../test_helper.dart';
 
 void main() {
@@ -289,25 +291,33 @@ void main() {
     // One token short of the first prompt's natural length, the speculative
     // reply ends on an accepted draft batch, so its last token is decoded only
     // to look ahead. With maxTokens 1 it is decoded in the loop.
-    test('a failed decode of the last token reports no limit', () async {
+    test('failed decode in speculative lookahead keeps the limit', () async {
       final prompt = prompts.first;
       int? failAt;
       var failures = 0;
-      final service = LlamaCppService(
-        objectCalls: LlamaCppObjectCalls.untracked(
-          decode: (context, batch) {
-            if (batch.n_tokens == 1 && batch.pos[0] == failAt) {
-              failures++;
-              return 1;
-            }
-            return llama_decode(context, batch);
-          },
-        ),
-      )..initializeBackend();
+      final barrier = FakeNativeBarrier(
+        real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows)!,
+        hasGpuDeviceLost: true,
+      );
+      final recorder = RecordingExitTeardown(
+        ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
+      );
+      recorder.decodeStatus = (_, batch) {
+        if (batch.n_tokens != 1 || batch.pos[0] != failAt) return null;
+        failures++;
+        return 1;
+      };
+      final calls = LlamaCppObjectCalls.tracked(
+        recorder.api,
+        barrier: barrier.api,
+        isWindows: Platform.isWindows,
+      );
+      final service = LlamaCppService(objectCalls: calls)..initializeBackend();
       final cancel = calloc<Int8>();
       addTearDown(() {
         calloc.free(cancel);
         service.dispose();
+        barrier.dispose();
       });
       final model = service.loadModel(eosFile.path, eosParams);
       final context = service.createContext(model, eosParams);
@@ -345,7 +355,11 @@ void main() {
 
         failAt = promptTokens + length - 2;
         failures = 0;
-        expect(await generate(short), isEmpty, reason: '$config');
+        expect(
+          await generate(short),
+          config == null ? isEmpty : [BackendGenerationLimit.maxTokens],
+          reason: '$config',
+        );
         expect(failures, 1, reason: '$config');
 
         failAt = promptTokens;
@@ -357,6 +371,30 @@ void main() {
         );
         expect(failures, 1, reason: '$config, maxTokens: 1');
       }
+
+      const speculative = GenerationParams(
+        maxTokens: 200,
+        temp: 0,
+        seed: 1,
+        penalty: 1,
+        speculativeDecodingConfig: ngramSimple,
+      );
+      failAt = null;
+      await generate(speculative);
+      final length = service.getPerformanceContext(context)!.evalTokens;
+      final short = speculative.copyWith(maxTokens: length - 1);
+      calls.failures.trackVulkan(
+        Pointer.fromAddress(recorder.owned.last),
+        offloadsLayers: true,
+      );
+      failAt = promptTokens + length - 2;
+      failures = 0;
+      barrier.gpuDeviceLost = true;
+      await expectLater(
+        generate(short),
+        throwsA(isA<LlamaGpuDeviceLostException>()),
+      );
+      expect(failures, 1);
     });
   });
 

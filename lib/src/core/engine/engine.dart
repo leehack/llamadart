@@ -2305,6 +2305,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// projector has no encoder for throws [LlamaUnsupportedException]. A
   /// template that fails to render, by raising or through invalid syntax,
   /// throws [LlamaInferenceException] with the template's message.
+  /// If a native llama.cpp decode fails during generation, the stream delivers
+  /// available deltas and then reports [LlamaInferenceException] with the
+  /// decode status, or [LlamaGpuDeviceLostException] for detected device loss.
+  /// An errored completion has no final chunk.
   ///
   /// Example:
   /// ```dart
@@ -2987,6 +2991,10 @@ class LlamaEngine implements LlamadartEngine<LlamaEngineCapabilities> {
   /// proper template formatting, use [create] instead.
   ///
   /// Use [GenerationParams] to tune the sampling process.
+  ///
+  /// On native llama.cpp, a decode failure during generation reports a
+  /// [LlamaInferenceException] after the text generated so far. Detected GPU
+  /// device loss reports [LlamaGpuDeviceLostException].
   ///
   /// If [parts] contains media content, markers will be automatically injected
   /// into the prompt if missing.

@@ -82,6 +82,8 @@ class ChatCompletionStreamParser {
   /// the call set is not safe to execute. Otherwise parsed calls finish with
   /// `tool_calls`, and a reply without calls finishes with `stop`.
   /// The final chunk carries what [usage] returns after [tokenStream] ends.
+  /// If token generation fails, buffered reply text is classified and delivered
+  /// before the error. The failed stream has no final chunk or tool calls.
   ///
   /// A reply that ended at a limit, or that [cancelled] reports cancelled,
   /// may stop short of what a PEG parser requires, such as the tool call of
@@ -105,15 +107,27 @@ class ChatCompletionStreamParser {
     LlamaGenerationUsage? Function()? usage,
     List<LlamaCompletionChunkToolCall>? Function()? runtimeToolCalls,
   }) async* {
+    (Object, StackTrace)? failure;
+    Stream<String> readTokens() async* {
+      try {
+        await for (final token in tokenStream) {
+          yield token;
+        }
+      } catch (error, stack) {
+        if (cancelled?.call() == true) rethrow;
+        failure = (error, stack);
+      }
+    }
+
     var result = templateResult;
-    var tokens = tokenStream;
+    var tokens = readTokens();
     // The parse ends the thought a handler closed for thinking off at a
     // marker, as llama.cpp ends the thought it keeps open, so text before one
     // may be reasoning.
     if (thoughtClosedForThinkingOffOf(templateResult) &&
         !templateResult.thinkingForcedOpen) {
       final markers = closedThoughtMarkers(templateResult.format);
-      final held = StreamIterator(_heldUntilAny(tokenStream, markers));
+      final held = StreamIterator(_heldUntilAny(tokens, markers));
       if (await held.moveNext()) {
         // Such a reply that reaches a marker then parses as after the
         // forced-open prompt llama.cpp renders.
@@ -128,6 +142,7 @@ class ChatCompletionStreamParser {
     }
     yield* _parse(
       tokenStream: tokens,
+      failed: () => failure != null,
       templateResult: result,
       parseToolCallsEnabled: parseToolCallsEnabled,
       enableThinking: enableThinking,
@@ -139,10 +154,14 @@ class ChatCompletionStreamParser {
       usage: usage,
       runtimeToolCalls: runtimeToolCalls,
     );
+    if (failure case (final error, final stack)) {
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 
   static Stream<LlamaCompletionChunk> _parse({
     required Stream<String> tokenStream,
+    required bool Function() failed,
     required LlamaChatTemplateResult templateResult,
     required bool parseToolCallsEnabled,
     required bool enableThinking,
@@ -648,8 +667,9 @@ class ChatCompletionStreamParser {
     }
 
     final fullOutput = buffer.toString();
-    final endedAtLimit = stoppedAtLimit?.call() == true;
-    final wasCancelled = cancelled?.call() == true;
+    final sourceFailed = failed();
+    final endedAtLimit = !sourceFailed && stoppedAtLimit?.call() == true;
+    final wasCancelled = !sourceFailed && cancelled?.call() == true;
     ChatParseResult parseOutput({required bool isPartial}) =>
         parseRenderedOutput(
           templateResult.format,
@@ -669,11 +689,17 @@ class ChatCompletionStreamParser {
     ChatParseResult parsed;
     var parsedAsPartial = false;
     try {
-      parsed = parseOutput(isPartial: false);
-    } on LlamaInferenceException {
-      if (!endedAtLimit && !wasCancelled) rethrow;
-      parsed = parseOutput(isPartial: true);
-      parsedAsPartial = true;
+      try {
+        parsed = parseOutput(isPartial: false);
+      } on LlamaInferenceException {
+        if (!sourceFailed && !endedAtLimit && !wasCancelled) rethrow;
+        parsed = parseOutput(isPartial: true);
+        parsedAsPartial = true;
+      }
+    } catch (_) {
+      // Keep the generation error if its incomplete output cannot be parsed.
+      if (sourceFailed) return;
+      rethrow;
     }
     // Only a backend-reported limit authorizes replacing answer bytes with
     // diagnostic data. EOF/cancellation keep their established terminal policy.
@@ -681,7 +707,7 @@ class ChatCompletionStreamParser {
       final partial = parseOutput(isPartial: true);
       if (partial.partialToolCalls.isNotEmpty) parsed = partial;
     }
-    final runtimeCalls = parseToolCallsEnabled
+    final runtimeCalls = parseToolCallsEnabled && !sourceFailed
         ? runtimeToolCalls?.call() ?? const <LlamaCompletionChunkToolCall>[]
         : const <LlamaCompletionChunkToolCall>[];
     if (runtimeCalls.isNotEmpty) {
@@ -748,6 +774,8 @@ class ChatCompletionStreamParser {
         delta: LlamaCompletionChunkDelta(content: contentDelta),
       );
     }
+
+    if (sourceFailed) return;
 
     LlamaLogger.instance.debug(
       'Parsed completion: contentChars=${parsed.content.length}, '

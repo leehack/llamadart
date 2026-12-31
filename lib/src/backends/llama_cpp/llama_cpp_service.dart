@@ -7802,6 +7802,7 @@ class LlamaCppService {
         yield* _runSpeculativeInferenceLoop(
           ctx,
           batch,
+          sequence,
           vocab,
           sampler,
           params,
@@ -10123,6 +10124,7 @@ class LlamaCppService {
       onTokenLogprobs: onTokenLogprobs,
     );
     var evalMicros = 0;
+    _GenerationDecodeFailure? failure;
     while (run.canSample()) {
       final sampled = run.sample(-1);
       if (sampled == null) break;
@@ -10141,11 +10143,18 @@ class LlamaCppService {
       batch.logits[0] = 1;
 
       final evalTick = Stopwatch()..start();
-      final decodeStatus = _calls.decode(ctx.pointer, batch);
+      final decode = _decodeGenerationBatch(
+        _calls,
+        ctx.pointer,
+        batch,
+        isCancelled: () => run.cancelToken.value == 1,
+      );
       evalTick.stop();
       evalMicros += evalTick.elapsedMicroseconds;
-      if (decodeStatus != 0) {
+      if (!decode.completed) {
+        sequence.invalidatePromptCache();
         run.stopWithoutLimit();
+        failure = decode.failure;
         break;
       }
     }
@@ -10159,11 +10168,15 @@ class LlamaCppService {
     ctx.lastPerfDecodeMs = evalMicros / 1000.0;
     ctx.lastPerfEvalTokens = run.generatedTokens;
     ctx.lastPerfSampleCount = run.generatedTokens;
+    if (failure != null) {
+      Error.throwWithStackTrace(failure.error, failure.stack);
+    }
   }
 
   Stream<List<int>> _runSpeculativeInferenceLoop(
     _LlamaContextWrapper ctx,
     llama_batch batch,
+    _LlamaSequenceState sequence,
     Pointer<llama_vocab> vocab,
     Pointer<llama_sampler> sampler,
     GenerationParams params,
@@ -10203,10 +10216,12 @@ class LlamaCppService {
     var speculativeReplayTokens = 0;
     var shouldStop = false;
     var contextFull = false;
+    _GenerationDecodeFailure? failure;
 
-    // Like [_runInferenceLoop], a reply that ends exactly at a limit is not
-    // truncated, and a failed decode reports no limit. The last accepted
-    // token may not be decoded yet.
+    bool isCancelled() => cancelToken.value == 1;
+
+    // The last accepted token may still need decoding to distinguish a limit
+    // from EOG. If lookahead fails, the reply has reached its requested limit.
     bool limitStands() {
       final undecoded = pendingSampledToken;
       if (undecoded != null) {
@@ -10217,7 +10232,23 @@ class LlamaCppService {
         batch.n_seq_id[0] = 1;
         batch.seq_id[0][0] = 0;
         batch.logits[0] = 1;
-        if (_calls.decode(ctx.pointer, batch) != 0) return false;
+        final decode = _decodeGenerationBatch(
+          _calls,
+          ctx.pointer,
+          batch,
+          isCancelled: isCancelled,
+        );
+        if (!decode.completed) {
+          sequence.invalidatePromptCache();
+          if (isCancelled()) return false;
+          if (decode.failure case (
+            error: LlamaGpuDeviceLostException error,
+            :final stack,
+          )) {
+            Error.throwWithStackTrace(error, stack);
+          }
+          return true;
+        }
       } else if (currentPos == 0) {
         return true;
       }
@@ -10323,8 +10354,13 @@ class LlamaCppService {
           batch.logits[0] = 1;
 
           final evalTick = Stopwatch()..start();
-          final decodeStatus = _calls.decode(ctx.pointer, batch);
-          if (decodeStatus == 0 &&
+          final decode = _decodeGenerationBatch(
+            _calls,
+            ctx.pointer,
+            batch,
+            isCancelled: isCancelled,
+          );
+          if (decode.completed &&
               !_processSpeculativeBatch(
                 speculativeApi,
                 speculativeSession,
@@ -10336,8 +10372,10 @@ class LlamaCppService {
           }
           evalTick.stop();
           evalMicros += evalTick.elapsedMicroseconds;
-          if (decodeStatus != 0) {
+          if (!decode.completed) {
+            sequence.invalidatePromptCache();
             shouldStop = true;
+            failure = decode.failure;
             break;
           }
 
@@ -10402,8 +10440,13 @@ class LlamaCppService {
           }
 
           final evalTick = Stopwatch()..start();
-          final decodeStatus = _calls.decode(ctx.pointer, batch);
-          if (decodeStatus == 0 &&
+          final decode = _decodeGenerationBatch(
+            _calls,
+            ctx.pointer,
+            batch,
+            isCancelled: isCancelled,
+          );
+          if (decode.completed &&
               !_processSpeculativeBatch(
                 speculativeApi,
                 speculativeSession,
@@ -10413,13 +10456,15 @@ class LlamaCppService {
               )) {
             throw Exception("Speculative decode processing failed");
           }
-          if (decodeStatus == 0) {
+          if (decode.completed) {
             _calls.synchronize(ctx.pointer);
           }
           evalTick.stop();
           evalMicros += evalTick.elapsedMicroseconds;
-          if (decodeStatus != 0) {
+          if (!decode.completed) {
+            sequence.invalidatePromptCache();
             shouldStop = true;
+            failure = decode.failure;
             break;
           }
           speculativeVerifyTokens += batchTokens;
@@ -10610,6 +10655,9 @@ class LlamaCppService {
       }
       final remaining = stopBuffer.finish();
       if (remaining.isNotEmpty) yield remaining;
+      if (failure != null) {
+        Error.throwWithStackTrace(failure.error, failure.stack);
+      }
       final limit = contextFull
           ? BackendGenerationLimit.contextSize
           : !shouldStop && generatedTokens >= params.maxTokens
@@ -14759,6 +14807,41 @@ class _LlamaModelWrapper {
     IsolateShutdownReleases.current.release(pointer);
     _calls.failures.forget(llama_model_get_vocab(pointer));
     _calls.freeModel(pointer);
+  }
+}
+
+typedef _GenerationDecodeFailure = ({LlamaException error, StackTrace stack});
+
+({bool completed, _GenerationDecodeFailure? failure}) _decodeGenerationBatch(
+  LlamaCppObjectCalls calls,
+  Pointer<llama_context> context,
+  llama_batch batch, {
+  required bool Function() isCancelled,
+}) {
+  try {
+    final status = calls.decode(context, batch);
+    if (status == 0) return (completed: true, failure: null);
+    if (isCancelled()) return (completed: false, failure: null);
+    if (calls.failures.offloadsVulkanLayers(context)) {
+      calls.failures.throwIfCaught(
+        'llama_decode',
+        LlamaInferenceException.new,
+        freeOnly: [context],
+        checkGpuDeviceLoss: true,
+      );
+    }
+    // llama.cpp preserves the previous KV state when it cannot find a slot.
+    if (status == 1) return (completed: false, failure: null);
+    final reason = status == -2 ? ' Check available memory.' : '';
+    throw LlamaInferenceException(
+      'Generation stopped early because llama.cpp decode failed '
+      '(status $status).$reason',
+    );
+  } on LlamaException catch (error, stack) {
+    return (
+      completed: false,
+      failure: isCancelled() ? null : (error: error, stack: stack),
+    );
   }
 }
 

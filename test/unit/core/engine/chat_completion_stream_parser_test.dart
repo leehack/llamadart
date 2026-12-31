@@ -32,6 +32,112 @@ void main() {
   group('ChatCompletionStreamParser', () {
     _minimaxChunkBoundaryProperties();
 
+    for (final (name, format, thoughtClosed) in [
+      ('DeepSeek R1', ChatFormat.deepseekR1, true),
+      ('MiniMax M2', ChatFormat.minimaxM2, true),
+      ('Qwen3.5', ChatFormat.qwen3CoderXml, false),
+    ]) {
+      test('$name delivers pending text before a decode error', () async {
+        final failure = LlamaInferenceException('Decode failed.');
+        final template = withThoughtClosedForThinkingOff(
+          LlamaChatTemplateResult(prompt: 'prompt', format: format.index),
+          closed: thoughtClosed,
+        );
+        final output = ['Answer', ' here. '];
+        Stream<LlamaCompletionChunk> parse(Stream<String> tokens) =>
+            ChatCompletionStreamParser.parse(
+              tokenStream: tokens,
+              templateResult: template,
+              parseToolCallsEnabled: true,
+              enableThinking: false,
+              modelName: 'test-model',
+              completionId: name,
+              tools: [_weatherTool],
+            );
+        final expected = await parse(Stream.fromIterable(output)).toList();
+        final expectedText = expected.map((chunk) => chunk.text).join();
+        expect(expectedText, output.join());
+
+        Stream<String> failAfterText() async* {
+          yield* Stream.fromIterable(output);
+          throw failure;
+        }
+
+        final chunks = <LlamaCompletionChunk>[];
+        await expectLater(
+          parse(failAfterText()).forEach(chunks.add),
+          throwsA(same(failure)),
+        );
+        expect(chunks.map((chunk) => chunk.text).join(), expectedText);
+        expect(chunks.every((chunk) => chunk.finishReason == null), isTrue);
+        expect(chunks.every((chunk) => chunk.toolCalls.isEmpty), isTrue);
+      });
+    }
+
+    test('a cancelled stream error does not release a held thought', () async {
+      final failure = LlamaInferenceException('Cancelled.');
+      Stream<String> tokens() async* {
+        yield 'Held text';
+        throw failure;
+      }
+
+      final parsed = ChatCompletionStreamParser.parse(
+        tokenStream: tokens(),
+        templateResult: withThoughtClosedForThinkingOff(
+          LlamaChatTemplateResult(
+            prompt: '',
+            format: ChatFormat.deepseekR1.index,
+          ),
+          closed: true,
+        ),
+        parseToolCallsEnabled: false,
+        enableThinking: false,
+        modelName: 'test-model',
+        completionId: 'cancelled',
+        cancelled: () => true,
+      );
+      await expectLater(
+        parsed,
+        emitsInOrder([emitsError(same(failure)), emitsDone]),
+      );
+    });
+
+    test(
+      'a failed reply does not publish parsed or runtime tool calls',
+      () async {
+        final failure = LlamaInferenceException('Decode failed.');
+        Stream<String> tokens() async* {
+          yield 'Let me check. <tool_call>\n'
+              '<function=weather>\n<parameter=city>\nParis\n'
+              '</parameter>\n</function>\n</tool_call>\n<tool_call>\n<fun';
+          throw failure;
+        }
+
+        final parsed = ChatCompletionStreamParser.parse(
+          tokenStream: tokens(),
+          templateResult: LlamaChatTemplateResult(
+            prompt: '',
+            format: ChatFormat.qwen3CoderXml.index,
+          ),
+          parseToolCallsEnabled: true,
+          enableThinking: false,
+          modelName: 'test-model',
+          completionId: 'failed-tools',
+          tools: [_weatherTool],
+          runtimeToolCalls: () => fail('a failed reply has no terminal calls'),
+        );
+        final chunks = <LlamaCompletionChunk>[];
+        await expectLater(parsed.forEach(chunks.add), throwsA(same(failure)));
+        expect(
+          chunks.map((chunk) => chunk.text).join(),
+          startsWith('Let me check.'),
+        );
+        expect(chunks.every((chunk) => chunk.toolCalls.isEmpty), isTrue);
+        expect(chunks.every((chunk) => chunk.partialToolCalls.isEmpty), isTrue);
+        expect(chunks.every((chunk) => chunk.finishReason == null), isTrue);
+      },
+    );
+
     for (final (key, envelope) in [
       (
         'tool_calls',

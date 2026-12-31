@@ -564,28 +564,29 @@ void runLlamaWorkerForTesting(
                   byteThreshold: message.params.streamBatchByteThreshold,
                 );
 
-                await for (final tokens in stream) {
-                  if (tokens.isNotEmpty) {
-                    timeToFirstToken ??= stopwatch.elapsed;
+                try {
+                  await for (final tokens in stream) {
+                    if (tokens.isNotEmpty) {
+                      timeToFirstToken ??= stopwatch.elapsed;
+                    }
+                    for (final chunk in batcher.add(tokens)) {
+                      message.sendPort.send(
+                        TokenResponse(chunk, logprobs: takeLogprobs()),
+                      );
+                    }
                   }
-                  final readyChunks = batcher.add(tokens);
-                  for (final chunk in readyChunks) {
+                } finally {
+                  final finalChunk = batcher.flush();
+                  final finalLogprobs = takeLogprobs();
+                  if (finalChunk != null ||
+                      (finalLogprobs != null && finalLogprobs.isNotEmpty)) {
                     message.sendPort.send(
-                      TokenResponse(chunk, logprobs: takeLogprobs()),
+                      TokenResponse(
+                        finalChunk ?? const <int>[],
+                        logprobs: finalLogprobs,
+                      ),
                     );
                   }
-                }
-
-                final finalChunk = batcher.flush();
-                final finalLogprobs = takeLogprobs();
-                if (finalChunk != null ||
-                    (finalLogprobs != null && finalLogprobs.isNotEmpty)) {
-                  message.sendPort.send(
-                    TokenResponse(
-                      finalChunk ?? const <int>[],
-                      logprobs: finalLogprobs,
-                    ),
-                  );
                 }
 
                 final counts = parallel
