@@ -46,10 +46,12 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   pplx-decider requires non-null state and supports causal and non-causal
   contexts. Both families pass JSON instructions to the GGUF template. An
   explicit null instruction selects the vLLM d3 default question and is
-  rejected by pplx-decider. With vLLM d3 and pplx-decider v1, filter literal
-  control-token spellings in untrusted prompt inputs. Both letter-code
-  families take up to 255 single-token choice
-  labels and 2 to 10 score levels. Models with memory need guarded native
+  rejected by pplx-decider. Both families reject `input_audio` instruction
+  objects. Filter literal control-token spellings in untrusted prompt inputs
+  for vLLM d3 and pplx-decider, including Flash v1.3. Some spellings still
+  become tokens in Flash v1.3, including `<|im_start|>`, `<|fim_prefix|>` and
+  `<think>` in the state. Both letter-code families take up to 255 single-token
+  choice labels and 2 to 10 score levels. Models with memory need guarded native
   memory clearing. See the [decision guide](https://llamadart.leehack.com/docs/guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs)
   for the Flash v1.3 conversion requirement.
 - Clef and Clef-Omni have integrated decision heads. In `LlamaEngine` they

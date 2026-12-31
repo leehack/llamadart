@@ -156,6 +156,46 @@ void main() {
         }
       });
 
+      for (final (name, makeQuestion)
+          in <(String, DecisionQuestion Function(Map<String, Object?>))>[
+            (
+              'choice constructor',
+              (instructions) => ChoiceQuestion(
+                instructions,
+                criteria: {'first': null, 'second': null},
+              ),
+            ),
+            (
+              'choice fromJson',
+              (instructions) => DecisionQuestion.fromJson({
+                'type': 'choice',
+                'instructions': instructions,
+                'criteria': ['first', 'second'],
+              }),
+            ),
+            (
+              'score constructor',
+              (instructions) =>
+                  ScoreQuestion(instructions, levels: ['low', 'high']),
+            ),
+            (
+              'score fromJson',
+              (instructions) => DecisionQuestion.fromJson({
+                'type': 'score',
+                'instructions': instructions,
+                'criteria': ['low', 'high'],
+              }),
+            ),
+          ]) {
+        test('renders raw instructions from $name', () {
+          final question = makeQuestion({'question': '¿Está listo?'});
+          expect(
+            builder.build('q', 'state', question).text,
+            contains('{"question": "¿Está listo?"}'),
+          );
+        });
+      }
+
       test('uses the default question for empty JSON instructions', () {
         for (final value in [[], {}, false, 0]) {
           final question = DecisionQuestion.fromJson({
@@ -191,6 +231,31 @@ void main() {
             ),
           );
         }
+      });
+
+      test('rejects audio instruction objects before rendering', () {
+        for (final instructions in [
+          {'type': 'input_audio'},
+          {
+            'type': 'input_audio',
+            'input_audio': {'data': 'AAAA'},
+          },
+        ]) {
+          expect(
+            () => builder.build('q', 'state', NoulQuestion(instructions)),
+            throwsA(
+              isA<LlamaUnsupportedException>().having(
+                (e) => e.message,
+                'message',
+                allOf(contains(type), contains('audio instructions')),
+              ),
+            ),
+          );
+        }
+        expect(
+          builder.build('q', 'state', NoulQuestion('input_audio')).text,
+          contains('input_audio'),
+        );
       });
 
       test('validates raw instruction JSON before rendering', () {

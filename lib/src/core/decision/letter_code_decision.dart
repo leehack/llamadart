@@ -6,7 +6,7 @@ import 'package:dinja/dinja.dart';
 
 import '../exceptions.dart';
 import 'decision_family.dart';
-import 'decision_question.dart';
+import 'decision_question_impl.dart';
 import 'decision_result.dart';
 import 'python_json.dart';
 
@@ -89,6 +89,11 @@ final class LetterCodePromptBuilder {
     if (instructions == null && type == DecisionFamily.pplxDecider) {
       throw LlamaDecisionException(
         'pplx-decider requires non-null instructions. Supply a question.',
+      );
+    }
+    if (instructions is Map && instructions['type'] == 'input_audio') {
+      throw LlamaUnsupportedException(
+        '$type does not support audio instructions. Supply text or JSON.',
       );
     }
     _validateJson(instructions, 'instructions');

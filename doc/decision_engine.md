@@ -61,11 +61,14 @@ Dinja, retaining object and list types, Unicode and Jinja truthiness.
 LFM3 d1 and Laya read the existing ASCII-escaped question text. The
 llama.cpp request contract allows a null instruction for vLLM d3. A
 pplx-decider question with a null instruction is rejected before scoring.
-The vLLM d3 and pplx-decider v1 templates can parse control-token spellings
-from state, instructions and option text as real control tokens. The service
-reports context attention and memory
-properties. vLLM d3 rejects causal attention, while pplx-decider accepts both
-modes. A context with memory needs the native exception barrier and is
+Both families reject `{"type": "input_audio"}` instruction objects.
+The vLLM d3 and pplx-decider templates can parse control-token spellings from
+state, instructions and option text as real control tokens. Flash v1.3
+neutralizes some spellings, but `<|im_start|>`, `<|fim_prefix|>` and `<think>`
+in the state still become control tokens. Filter untrusted text accordingly.
+The service reports context attention and memory properties. vLLM d3 rejects
+causal attention, while pplx-decider accepts both modes. A context with memory
+needs the native exception barrier and is
 cleared before each decision pass. The letter-code runner normalizes the
 final-position logits across the question's options using the GGUF
 temperature, then decodes the expected score and family-specific confidence.
@@ -157,7 +160,7 @@ hidden states across the isolate boundary; only logits cross it.
 | File | Contents |
 | --- | --- |
 | `python_json.dart` | `json.dumps` byte parity: `, `/`: ` separators, Python float `repr`, `NaN`/`Infinity`, `ensure_ascii` |
-| `decision_question.dart` | question types, `DecisionRequest`, JSON conversion, validation |
+| `decision_question_impl.dart` | question types, `DecisionRequest`, JSON conversion, validation |
 | `decision_result.dart` | answer types, `DecisionUsage`, `DecisionResult` |
 | `decision_key.dart` | typed keys, `ChoiceOf`, the `answerOf` extension |
 | `decision_sequence.dart` | option rendering, tokenizer input texts, sequence assembly |

@@ -17,6 +17,7 @@ const Set<String> behaviorlessSources = <String>{
   'backends/webgpu/image_interop.dart',
   'backends/webgpu/interop.dart',
   'core/decision/decision_model.dart',
+  'core/decision/decision_question.dart',
   'core/engine/llamadart_engine.dart',
   'core/image/image_generation_driver.dart',
   'core/image/image_generation_model.dart',

@@ -174,11 +174,15 @@ The qualified templates render non-empty objects and lists as JSON text with
 Unicode characters intact. An empty list uses the default question. With
 `DecisionQuestion.fromJson`, explicit `null` instructions use the vLLM d3
 default question and raise `LlamaDecisionException` on pplx-decider.
+Both families reject an instruction object with `"type": "input_audio"`
+with `LlamaUnsupportedException`.
 
-The vLLM d3 and pplx-decider v1 templates can let untrusted state, instructions
-or option text influence the prompt. Literal control-token spellings in that
-text are parsed as real control tokens. Filter those spellings before passing
-untrusted content to these templates.
+The vLLM d3 and pplx-decider templates, including Flash v1.3, can parse literal
+control-token spellings in state, instructions or option text as real control
+tokens. Flash v1.3 neutralizes some spellings, but `<|im_start|>`,
+`<|fim_prefix|>` and `<think>` in the state still become control tokens.
+Filter control-token spellings before passing untrusted content to these
+templates.
 
 Both families read each question independently and clear the model's context
 memory before every pass when it has memory. A native runtime missing guarded
