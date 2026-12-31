@@ -8722,7 +8722,7 @@ class LlamaCppService {
         cancelToken,
         checkGpuDeviceLoss:
             _calls.failures.usesVulkan(mmCtx) ||
-            _calls.failures.usesVulkan(ctx.pointer),
+            _calls.failures.offloadsVulkanLayers(ctx.pointer),
         chatMediaMarker: chatMediaMarker,
         videoApi: videoApi,
       );
@@ -14585,7 +14585,8 @@ class LlamaCppService {
             projector != null &&
             (promptCancelFlag?.value ?? 0) == 0 &&
             (_calls.failures.usesVulkan(projector) ||
-                (context != null && _calls.failures.usesVulkan(context))),
+                (context != null &&
+                    _calls.failures.offloadsVulkanLayers(context))),
       );
       // Older wrappers report aborted prompt decoding as an upstream error.
       if (promptCancelFlag != null && promptCancelFlag.value != 0) {

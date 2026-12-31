@@ -496,7 +496,8 @@ final class NativeCallFailures {
   bool usesVulkan(Pointer<NativeType> object) =>
       _vulkanObjects.containsKey(object.address);
 
-  /// Whether [object] can use Vulkan for layer-dependent state or LoRA I/O.
+  /// Whether [object] keeps layers on Vulkan. Zero-layer contexts still
+  /// initialize the backend, but disable KV and operation offload.
   bool offloadsVulkanLayers(Pointer<NativeType> object) =>
       _vulkanObjects[object.address] ?? false;
 

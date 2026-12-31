@@ -542,6 +542,31 @@ void main() {
     );
   }
 
+  for (final offloadsLayers in [false, true]) {
+    test(
+      'audio failure after Vulkan loss with offloaded layers $offloadsLayers',
+      () async {
+        synthesis.objectCalls.failures.trackVulkan(
+          synthesis.contextPointer,
+          offloadsLayers: offloadsLayers,
+        );
+        synthesis.generationStatus = _upstreamError;
+        synthesis.onGenerate = () {
+          synthesis.barrier.clear();
+          synthesis.barrier.gpuDeviceLost = true;
+        };
+        await expectLater(
+          synthesis.run(),
+          throwsA(
+            offloadsLayers
+                ? isA<LlamaGpuDeviceLostException>()
+                : isA<LlamaTextToSpeechException>(),
+          ),
+        );
+      },
+    );
+  }
+
   test(
     'reports a caught C++ exception with a raised byte and skips free-only clear',
     () async {

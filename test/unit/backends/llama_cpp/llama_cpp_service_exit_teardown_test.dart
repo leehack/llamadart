@@ -343,6 +343,75 @@ void main() {
   }
 
   for (final gpuLayers in [0, 1]) {
+    test(
+      'media failure after Vulkan loss with $gpuLayers offloaded layers',
+      () async {
+        final barrier = FakeNativeBarrier(hasGpuDeviceLost: true);
+        addTearDown(barrier.dispose);
+        final calls = LlamaCppObjectCalls.tracked(
+          recorder.api,
+          barrier: barrier.api,
+        );
+        final runtime = LlamaCppService(
+          isAndroid: false,
+          isMacosX64: false,
+          registeredDevices: () => [
+            GgmlDeviceEntry(
+              name: 'Vulkan0',
+              registry: 'Vulkan',
+              type: ggml_backend_dev_type.GGML_BACKEND_DEVICE_TYPE_GPU.value,
+            ),
+          ],
+          objectCalls: calls,
+        )..initializeBackend();
+        addTearDown(runtime.dispose);
+        final media = FakeMtmd.install(runtime, tokens: const []);
+        addTearDown(media.dispose);
+        recorder.modelLoad = (path, params) {
+          params.devices = nullptr;
+          params.n_gpu_layers = 0;
+          return recorder.real.modelLoadFromFile(path, params);
+        };
+        final params = _params.copyWith(gpuLayers: gpuLayers);
+        final model = runtime.loadModel('${dir.path}/model.gguf', params);
+        final context = runtime.createContext(model, params);
+        final projectorPath = '${dir.path}/mmproj.gguf';
+        File(projectorPath).writeAsStringSync('GGUF');
+        runtime.createMultimodalContext(model, projectorPath);
+        // Leaves only the context to attribute the failure, as with a CPU projector.
+        calls.failures.forget(RecordingExitTeardown.projector);
+        mediaEvalStatus = 1;
+        barrier.gpuDeviceLost = true;
+
+        await expectLater(
+          _generate(
+            runtime,
+            context,
+            '<__media__>',
+            _greedy,
+            parts: media.parts,
+          ),
+          throwsA(
+            gpuLayers > 0
+                ? isA<LlamaGpuDeviceLostException>()
+                : isA<Exception>().having(
+                    (error) => '$error',
+                    'message',
+                    contains('Multimodal prompt evaluation failed: 1'),
+                  ),
+          ),
+        );
+        if (gpuLayers == 0) {
+          expect(
+            runtime.stateSaveFile(context, '${dir.path}/valid.bin', []),
+            isTrue,
+          );
+        }
+      },
+    );
+  }
+
+  for (final gpuLayers in [0, 1]) {
     for (final loadState in [true, false]) {
       final operation = loadState ? 'state load' : 'LoRA load';
       test('$operation after Vulkan loss with $gpuLayers offloaded layers', () {

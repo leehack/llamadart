@@ -1250,18 +1250,23 @@ void main() {
       expect(initialize, loss);
       calls.failures.forget(context);
       calls.failures.forget(projector);
-      calls.failures.trackVulkan(projector);
-      expect(
-        () => calls.asrStreamStep(
-          stream: stream,
-          context: context,
-          model: model,
-          projector: projector,
-          outProgress: nullptr,
-          step: (_, _) => upstream,
-        ),
-        loss,
+      int step() => calls.asrStreamStep(
+        stream: stream,
+        context: context,
+        model: model,
+        projector: projector,
+        outProgress: nullptr,
+        step: (_, _) => upstream,
       );
+      calls.failures.trackVulkan(context);
+      expect(step(), upstream);
+      calls.failures.trackVulkan(context, offloadsLayers: true);
+      expect(step, loss);
+      calls.failures.forget(stream);
+      calls.failures.forget(context);
+      calls.failures.forget(projector);
+      calls.failures.trackVulkan(projector);
+      expect(step, loss);
       calls.failures.forget(context);
       int diffuse(String operation) => calls.diffusionSessionCall(
         operation,
@@ -1272,6 +1277,8 @@ void main() {
       );
       expect(diffuse('step'), DiffusionNativeApi.upstreamError);
       calls.failures.trackVulkan(context);
+      expect(diffuse('step'), DiffusionNativeApi.upstreamError);
+      calls.failures.trackVulkan(context, offloadsLayers: true);
       expect(diffuse('read_tokens'), DiffusionNativeApi.upstreamError);
       expect(() => diffuse('step'), loss);
     });

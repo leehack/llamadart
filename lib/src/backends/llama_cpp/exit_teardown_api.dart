@@ -1026,7 +1026,8 @@ final class LlamaCppObjectCalls {
         LlamaInferenceException.new,
         freeOnly: [session, context],
         windowsFreeOnly: [model],
-        checkGpuDeviceLoss: operation == 'step' && failures.usesVulkan(context),
+        checkGpuDeviceLoss:
+            operation == 'step' && failures.offloadsVulkanLayers(context),
       );
     }
     return status;
@@ -1276,7 +1277,8 @@ final class LlamaCppObjectCalls {
         windowsFreeOnly: [model],
         checkGpuDeviceLoss:
             evaluatesAudio &&
-            (failures.usesVulkan(context) || failures.usesVulkan(projector)),
+            (failures.offloadsVulkanLayers(context) ||
+                failures.usesVulkan(projector)),
       );
     }
     return status;
