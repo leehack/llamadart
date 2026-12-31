@@ -124,7 +124,8 @@ inference, state transfer or LoRA loading can throw
 diagnostic, some calls consult a process-wide flag. A call on a healthy GPU can
 therefore report device loss after another Vulkan GPU in the same process was
 lost. Once a zero-layer model has a context, the flag alone does not change its
-errors, unless its projector or draft model uses Vulkan.
+errors, unless its projector or draft model uses Vulkan or it creates another
+context, for example for MTP speculation or a decision head.
 
 Restart the app process to use the GPU again. To keep running on the CPU, load
 a model with `ModelParams(device: ComputeDevice.cpu)`.
