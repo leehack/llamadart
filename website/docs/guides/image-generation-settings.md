@@ -202,13 +202,15 @@ Enabling flash attention on these GPUs changes fixed-seed images. Set
 `ImageModelParams(flashAttention: false)` to reproduce the earlier output
 with the same model and generation settings.
 
-Stable Diffusion native v0.5.0-7 splits unmasked Vulkan flash attention into
-pieces of at most 128 GFLOP and cuts large graphs at 120 GFLOP of accumulated
-work. This limits submissions that could exceed the two-second Windows GPU
-watchdog. Linux has no default two-second watchdog and uses the same split.
-Masked attention, which Chroma uses by default, keeps its existing path.
-Validation of the published v0.5.0-7 archive on the original Windows RTX 2080,
-iPhone, and AMD or Intel GPUs is pending. [Native measurements](https://github.com/leehack/stable-diffusion-native/pull/109)
+Stable Diffusion native v0.5.0-8 cuts large Vulkan submissions for regular
+and flash attention, including masked flash attention. Regular attention keeps
+the runtime's existing query pieces and mask handling. Large masked score
+matrices can still exceed a Vulkan device's buffer limit and run on the CPU.
+Flash attention avoids allocating that matrix. A large VAE matrix product
+still runs as a single operation and can exceed the Windows watchdog on a
+slower GPU. The original Windows RTX 2080, AMD and Intel GPUs and slower-GPU
+VAE decodes remain untested on v0.5.0-8.
+[Native implementation and limits](https://github.com/leehack/stable-diffusion-native/pull/113)
 
 After Vulkan device loss, GPU work throws `LlamaGpuDeviceLostException`.
 Restart the app process to use the GPU again, or load an engine with
@@ -218,6 +220,13 @@ On a Windows Tesla T4 with stable-diffusion-native v0.5.0-7, SD 1.5 at 1024×102
 took 34 s with flash attention and 109 s without it. At 1536×1536, all six
 runs with it enabled rendered at a 9,936 MiB peak, and all six runs with the
 earlier default reset the driver. [T4 measurements](https://github.com/leehack/llamadart/issues/3457)
+
+On the Windows Tesla T4 with driver 596.86 and v0.5.0-8, SD 1.5 ran 20 steps
+with flash attention off at 1536×1536 in 669 s without a driver reset. At
+1024×1024, the 20-step run took 139 s including first-use shader compilation.
+In separate instrumented runs at 1536×1536 with flash attention off, the
+longest submission fell from about 2,040 ms on v0.5.0-7 to 402 ms on v0.5.0-8.
+[Windows watchdog investigation](https://github.com/leehack/stable-diffusion-native/issues/112)
 
 On an NVIDIA L4 with Linux x64, driver 580.196.07 and stable-diffusion-native
 v0.5.0-6, enabling flash attention reduced sampling time by 30.8–61.2% across

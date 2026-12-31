@@ -1085,7 +1085,7 @@ only be shown from native code, as the tests of `stable-diffusion-native` do.
 
 ### Vulkan device loss
 
-With stable-diffusion-native v0.5.0-7, guarded image loads, generation and
+From stable-diffusion-native v0.5.0-7, guarded image loads, generation and
 upscales report a lost Vulkan device through a raw status or a process-wide
 flag. Dart maps both to `LlamaGpuDeviceLostException` and avoids GPU memory
 queries once loss is known. Native disposal through `sd_dart_exit_free` and

@@ -47,7 +47,7 @@ Future<void> main(List<String> arguments) async {
     );
     await File(arguments[2]).writeAsBytes(result.images.single.toPng());
   } on LlamaImageLoraException catch (error) {
-    stderr.writeln('LoRA ${error.loraId} applied nothing: ${error.message}');
+    stderr.writeln(error.message);
     exitCode = 1;
   } finally {
     await engine.dispose();

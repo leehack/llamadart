@@ -153,15 +153,12 @@ class LlamaImageOutOfMemoryException extends LlamaInferenceException {
   LlamaImageOutOfMemoryException(super.message);
 }
 
-/// An image generation that failed because a LoRA adapter it named applied
-/// no tensor to the model: stable-diffusion.cpp could not read the adapter,
-/// found no LoRA tensors in it, or matched none of them to a weight of the
-/// model. stable-diffusion.cpp itself would warn and generate without it.
-/// An adapter that matches some weights is applied, not refused.
+/// An image generation that failed because a requested LoRA adapter applied
+/// no tensor to the model or had an active weight with an unsupported type.
 ///
 /// No image is returned and the engine stays usable.
 class LlamaImageLoraException extends LlamaInferenceException {
-  /// The `ImageLoraAdapter.id` of the adapter that changed nothing, or `null`
+  /// The `ImageLoraAdapter.id` of the refused adapter, or `null`
   /// when the runtime did not say which.
   final String? loraId;
 

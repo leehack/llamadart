@@ -2294,11 +2294,13 @@ void main() {
           await expectLater(
             worker.generate(loraRequest([lcm, style]), (_, _) {}),
             throwsA(
-              isA<LlamaImageLoraException>().having(
-                (error) => error.loraId,
-                'loraId',
-                id,
-              ),
+              isA<LlamaImageLoraException>()
+                  .having((error) => error.loraId, 'loraId', id)
+                  .having(
+                    (error) => error.message,
+                    'message',
+                    contains('applied no tensor to the model'),
+                  ),
             ),
             reason: line,
           );
@@ -2308,6 +2310,37 @@ void main() {
           isA<GeneratedImage>(),
         ]);
       });
+
+      test(
+        'an unsupported LoRA weight reports its cause without the file path',
+        () async {
+          runtime
+            ..modelVersion = 'SD 1.x'
+            ..generationErrors =
+                "LoRA '/models/lcm.safetensors' has unsupported tensor type 'i32' (down.weight)\n"
+                "required LoRA '/models/lcm.safetensors' has a weight of an unsupported type";
+          final worker = await start(config: loraConfig);
+          await expectLater(
+            worker.generate(loraRequest([lcm]), (_, _) {}),
+            throwsA(
+              isA<LlamaImageLoraException>()
+                  .having((error) => error.loraId, 'loraId', 'lcm')
+                  .having(
+                    (error) => error.message,
+                    'message',
+                    allOf(
+                      contains('unsupported tensor type'),
+                      isNot(contains(lcm.path)),
+                    ),
+                  ),
+            ),
+          );
+          runtime.generationErrors = null;
+          expect(await worker.generate(_request(), (_, _) {}), [
+            isA<GeneratedImage>(),
+          ]);
+        },
+      );
 
       test(
         'a failure that names no LoRA stays a plain failed generation',

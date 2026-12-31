@@ -37,9 +37,10 @@ class ImageModelParams {
   /// SD 1.x and 2.x sampling time unchanged; on its CPU, SD-Turbo sampling
   /// was about a fifth faster.
   ///
-  /// Since stable-diffusion-native v0.5.0-7, Vulkan splits large unmasked
-  /// flash-attention submissions to stay within the Windows GPU watchdog.
-  /// Masked attention, such as Chroma's default, keeps its existing path.
+  /// Stable-diffusion-native v0.5.0-8 cuts large Vulkan submissions for
+  /// regular and flash attention, including masked flash attention. This
+  /// reduces Windows GPU watchdog resets. A large VAE matrix product is still
+  /// one operation and can time out on a slower GPU.
   ///
   /// On an NVIDIA L4 with stable-diffusion-native v0.5.0-6, enabling it
   /// cut sampling time by 30.8–61.2% across six recipes. For SDXS at 512×512,

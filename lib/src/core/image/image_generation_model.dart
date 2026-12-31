@@ -189,8 +189,9 @@ class ImageGenerationModel {
   /// one that applies none (it cannot be read, has no LoRA tensors, or
   /// matches no weight of the model) fails the generation with a
   /// `LlamaImageLoraException` naming its id, where stable-diffusion.cpp
-  /// would warn and generate without it. An adapter that matches only some
-  /// weights, as one made for another SD family can, applies them.
+  /// would warn and generate without it. An adapter can match only some
+  /// weights. From stable-diffusion-native v0.5.0-8, an active adapter weight
+  /// with an unsupported tensor type also fails with `LlamaImageLoraException`.
   ///
   /// With adapters the load reads several files, so `ModelLoadOptions.sha256`
   /// (one file only) cannot be set; duplicate adapter files are found by

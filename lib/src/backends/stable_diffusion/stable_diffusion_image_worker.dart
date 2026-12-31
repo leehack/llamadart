@@ -572,7 +572,10 @@ final class StableDiffusionImageWorker
         );
       }
       if (reply.loraRefused) {
-        throw stableDiffusionLoraRefused(reply.refusedLora);
+        throw stableDiffusionLoraRefused(
+          reply.refusedLora,
+          unsupportedWeight: reply.unsupportedLoraWeight,
+        );
       }
       if (reply.controlNetFailed) {
         throw LlamaInferenceException(
@@ -867,16 +870,23 @@ LlamaInferenceException stableDiffusionBackendFailure() =>
       'ImageGenerationEngine and load the model again to recover.',
     );
 
-/// The error for a generation that failed because the LoRA adapter [id]
-/// (`null` when the runtime did not say which) applied no tensor.
+/// The error for a generation that refused the LoRA adapter [id].
 LlamaImageLoraException stableDiffusionLoraRefused(
-  String? id,
-) => LlamaImageLoraException(
-  '${id == null ? 'A LoRA adapter of the request' : "The LoRA adapter '$id'"} '
-  'applied no tensor to the model, so no image was returned: '
-  'stable-diffusion.cpp could not read or apply its weights. The model stays loaded.',
-  loraId: id,
-);
+  String? id, {
+  required bool unsupportedWeight,
+}) {
+  final adapter = id == null
+      ? 'A LoRA adapter of the request'
+      : "The LoRA adapter '$id'";
+  final reason = unsupportedWeight
+      ? 'has an active weight with an unsupported tensor type, so no image was returned.'
+      : 'applied no tensor to the model, so no image was returned: '
+            'stable-diffusion.cpp could not read or apply its weights.';
+  return LlamaImageLoraException(
+    '$adapter $reason The model stays loaded.',
+    loraId: id,
+  );
+}
 
 /// The adapter of [loras] that [lastError] names as refused; `null` when it
 /// names none. The runtime ends a refusal message with the path, or quotes
@@ -984,6 +994,7 @@ final class _Generated {
   final bool controlNetFailed;
   final bool loraRefused;
   final String? refusedLora;
+  final bool unsupportedLoraWeight;
   final String? unsupportedReason;
 
   const _Generated(
@@ -994,6 +1005,7 @@ final class _Generated {
     this.controlNetFailed = false,
     this.loraRefused = false,
     this.refusedLora,
+    this.unsupportedLoraWeight = false,
     this.unsupportedReason,
   });
 }
@@ -1287,6 +1299,15 @@ _Generated _generate(
           refusedLora: loraRefused
               ? stableDiffusionRefusedLora(errors, request.loras)
               : null,
+          unsupportedLoraWeight:
+              loraRefused &&
+              errors
+                  .split('\n')
+                  .any(
+                    (line) =>
+                        line.contains('required LoRA ') &&
+                        line.contains("' has a weight of an unsupported type"),
+                  ),
           unsupportedReason: controlTypeRefused
               ? 'The stable_diffusion runtime rejected the ControlNet Union '
                     'type. Check the loaded model and its supported types.'

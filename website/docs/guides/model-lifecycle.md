@@ -124,7 +124,8 @@ inference, state transfer or LoRA loading can throw
 diagnostic, some calls consult a process-wide flag. A call on a healthy GPU can
 therefore report device loss after another Vulkan GPU in the same process was
 lost. Once a zero-layer model has a context, the flag alone does not change its
-errors, unless its projector or draft model uses Vulkan.
+errors, unless its projector or draft model uses Vulkan or it creates another
+context, for example for MTP speculation or a decision head.
 
 Restart the app process to use the GPU again. To keep running on the CPU, load
 a model with `ModelParams(device: ComputeDevice.cpu)`.
@@ -157,7 +158,7 @@ image or audio file) can crash, and an exit during a guarded call that runs
 longer than the default five-second wait (an image or audio evaluation, a
 long batch) aborts as before.
 
-Stable Diffusion v0.5.0-7 reports a lost Vulkan device as
+From stable-diffusion-native v0.5.0-7, the image engine reports a lost Vulkan device as
 `LlamaGpuDeviceLostException`. Dispose existing image engines as usual.
 Restart the app process to use the GPU again, or load an explicit CPU engine.
 
