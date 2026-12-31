@@ -2294,11 +2294,13 @@ void main() {
           await expectLater(
             worker.generate(loraRequest([lcm, style]), (_, _) {}),
             throwsA(
-              isA<LlamaImageLoraException>().having(
-                (error) => error.loraId,
-                'loraId',
-                id,
-              ),
+              isA<LlamaImageLoraException>()
+                  .having((error) => error.loraId, 'loraId', id)
+                  .having(
+                    (error) => error.message,
+                    'message',
+                    contains('applied no tensor to the model'),
+                  ),
             ),
             reason: line,
           );
