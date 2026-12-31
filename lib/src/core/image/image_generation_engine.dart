@@ -377,13 +377,12 @@ class ImageGenerationEngine
   ///
   /// The first probe in a process initializes the GPU backend. With an empty
   /// Metal shader cache that compiles ggml's Metal library: about 16 s on an
-  /// M4 Max. macOS keeps the result in its shader cache, so later launches
-  /// take under 0.5 s, and later probes in the process return at once. On
-  /// native platforms the probe runs in a short-lived isolate, so it does not
-  /// freeze a UI isolate; the calling isolate can still pause once for up to
-  /// about 0.5 s while the probe isolate loads the runtime library. Calls on
-  /// this isolate, including [load], share a probe that is still running,
-  /// and all of them get its result or its error.
+  /// M4 Max. macOS caches the compiled shaders across launches. On native
+  /// platforms the probe runs in a short-lived isolate. On macOS the calling
+  /// isolate can still pause while the probe first loads a newly copied
+  /// runtime library. The longest observed pause on an M4 Max was about
+  /// 3.5 s. Calls on this isolate, including [load], share a probe that is
+  /// still running, and all of them get its result or its error.
   static Future<ImageGenerationCapabilities> checkRuntime() async =>
       _capabilitiesOf(
         await _probeRuntime(_driver),
