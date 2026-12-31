@@ -25,6 +25,78 @@ void main() {
   final cli = Platform.environment['LLAMADART_LORA_CLI'];
   final output = Platform.environment['LLAMADART_IMAGE_OUTPUT_DIR'];
   test(
+    'SD 1.x rejects an active integer LoRA and keeps the engine usable',
+    () async {
+      final work = Directory.systemTemp.createTempSync('llamadart_lora_e2e');
+      addTearDown(() => work.deleteSync(recursive: true));
+      const target =
+          'lora_unet_input_blocks_1_1_transformer_blocks_0_attn1_to_q';
+      final adapter = File('${work.path}/integer.safetensors')
+        ..writeAsBytesSync(
+          _syntheticLora(
+            target,
+            input: 320,
+            output: 320,
+            rank: 2,
+            downType: 'I32',
+          ),
+        );
+      final engine = await ImageGenerationEngine.load(
+        ImageGenerationModel(
+          ModelSource.path(model!),
+          loras: [
+            ImageLoraAdapter(ModelSource.path(adapter.path), id: 'integer'),
+          ],
+        ),
+        params: ImageModelParams(
+          device: ComputeDevice.values.byName(device),
+          threads: 2,
+        ),
+      );
+      addTearDown(engine.dispose);
+
+      await expectLater(
+        engine.generateImage(
+          const LoraImageGenerationRequest(
+            prompt: _prompt,
+            loras: [ImageLoraWeight('integer', 1)],
+            width: _size,
+            height: _size,
+            steps: 2,
+            guidanceScale: 1,
+            seed: 42,
+          ),
+        ),
+        throwsA(
+          isA<LlamaImageLoraException>()
+              .having((error) => error.loraId, 'loraId', 'integer')
+              .having(
+                (error) => error.message,
+                'message',
+                contains('unsupported'),
+              ),
+        ),
+      );
+      final result = await engine.generateImage(
+        const ImageGenerationRequest(
+          prompt: _prompt,
+          width: _size,
+          height: _size,
+          steps: 2,
+          guidanceScale: 1,
+          seed: 42,
+        ),
+      );
+      final generated = result.images.single;
+      expect(
+        (generated.width, generated.height, generated.channels),
+        (_size, _size, 3),
+      );
+    },
+    skip: model == null ? 'Set LLAMADART_SD15_MODEL' : false,
+  );
+
+  test(
     'SD 1.x LoRA: effect, scale, no leak into later requests, two adapters, '
     'refusal, cancellation and reload',
     () async {
@@ -423,18 +495,30 @@ bool _same(GeneratedImage a, GeneratedImage b) {
 }
 
 /// A LoRA whose one up/down pair names a UNet layer SD 1.x does not have.
-List<int> _unmatchedLora() {
-  const name = 'lora_unet_no_such_block_proj';
+List<int> _unmatchedLora() => _syntheticLora(
+  'lora_unet_no_such_block_proj',
+  input: 4,
+  output: 4,
+  rank: 2,
+);
+
+List<int> _syntheticLora(
+  String name, {
+  required int input,
+  required int output,
+  required int rank,
+  String downType = 'F32',
+}) {
   final tensors = {
-    '$name.lora_up.weight': [4, 2],
-    '$name.lora_down.weight': [2, 4],
+    '$name.lora_up.weight': ('F32', [output, rank]),
+    '$name.lora_down.weight': (downType, [rank, input]),
   };
   final header = <String, Object>{};
   var offset = 0;
-  for (final MapEntry(key: tensor, value: shape) in tensors.entries) {
+  for (final MapEntry(key: tensor, value: (dtype, shape)) in tensors.entries) {
     final bytes = shape[0] * shape[1] * 4;
     header[tensor] = {
-      'dtype': 'F32',
+      'dtype': dtype,
       'shape': shape,
       'data_offsets': [offset, offset + bytes],
     };

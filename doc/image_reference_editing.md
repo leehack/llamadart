@@ -2,7 +2,7 @@
 
 ## FLUX.2 klein 4B on macOS arm64 Metal
 
-With stable-diffusion-native v0.5.0-7, use
+On the pinned stable-diffusion-native runtime, use
 `ReferenceImageEditingRequest(recipe: ImageReferenceEditingRecipe.flux2Klein, ...)`
 when `supportedReferenceEditingRecipes` contains `flux2Klein`. Load the
 [distilled 4B transformer, Qwen3-4B and standard FLUX.2 VAE](image_flux2_klein.md#weights)

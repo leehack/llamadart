@@ -47,7 +47,7 @@ description: >-
   opts the app into the runtime (about 64 MB per Apple architecture).
 - Both prompts treat `<image:...>` as text. The engine escapes native image markers.
 - Upgrade core and the Apple companion together. The core requires the
-  matching `v0.5.0-7` checksum. Apple builds have shipped precompiled Metal
+  matching `v0.5.0-8` checksum. Apple builds have shipped precompiled Metal
   shaders for macOS 14+ and iOS 17+ since stable-diffusion-native `v0.4.0-4`.
 - SD `v0.3.0-6` passed four full-VAE load/dispose cycles and eight decodes per device on iPhone 16 Pro (iOS 18.3.2) and iPhone 17 Pro (iOS 26.5.1), tested at `6b191b28`. Small nonzero residual memory remains; this single session is not proof of zero leaks (#2004).
 - Android arm64 needs Armv8.2 dot-product and fp16 (CPU only). Metal runs on
@@ -98,7 +98,7 @@ description: >-
   Supply the preprocessed RGB map in `ControlNetImageGenerationRequest`.
   Its size sets the output size. Strength is finite in [0, 2], default 0.9.
   At 0 a Union request still needs a type. Ordinary requests leave out control.
-  A ControlNet compute failure throws `LlamaInferenceException`.
+  A ControlNet compute failure throws `LlamaInferenceException`. From v0.5.0-8, unsupported active ControlNet weights fail generation and leave the engine usable. ControlNet I8 weights still work.
 - For classic SD 1.5 IP-Adapter, load the full-VAE checkpoint, adapter and CLIP ViT-H/14 encoder on macOS arm64 CPU/Metal with v0.5.0-7+.
   Check `supportsIpAdapter`, then pass decoded RGB through `ImageIpAdapterPixels.rgb` and `ImageIpAdapterCondition` in `IpAdapterImageGenerationRequest`.
   Reference sides are 1–4096 pixels. Output sides must be multiples of 64. Strength 0–2 defaults to 1. See the [recipe](https://github.com/leehack/llamadart/blob/main/doc/image_ip_adapter.md).
@@ -116,7 +116,7 @@ description: >-
   `ImageHiresUpscaler.latent` (no model upscaler). Progress events carry
   `pass` 0 then 1; the second pass runs the requested `steps` on v0.5.0.
   A cancelled or failed second pass returns no images.
-- On macOS arm64 Metal with v0.5.0-7, use `ReferenceImageEditingRequest` and `ImageReferenceEditingRecipe.flux2Klein` for 1–4 ordered RGB references. Check `(await engine.capabilities).supportedReferenceEditingRecipes`.
+- On macOS arm64 Metal with the pinned runtime, use `ReferenceImageEditingRequest` and `ImageReferenceEditingRecipe.flux2Klein` for 1–4 ordered RGB references. Check `(await engine.capabilities).supportedReferenceEditingRecipes`.
   Load the distilled 4B transformer, Qwen3-4B and standard FLUX.2 Safetensors VAE. Pass `steps: 4` and `guidanceScale: 1` (omitted guidance is 7).
   Base 4B has the same header as distilled 4B. Only distilled was measured for editing. GGUF and small-decoder VAEs keep their text-to-image loading behavior.
   The model can drop or duplicate subjects. Reversing blue-square and red-circle references produced two red circles and omitted the blue square.
@@ -265,7 +265,7 @@ description: >-
   exceeds the budget. Read `requiredBytes`, `availableBytes`, `weightBytes`
   and the display label `source`. Before downloading, use
   `estimateImageGenerationMemoryBytes` with combined file sizes. UNet F32
-  convolutions count at F16 runtime size during load. With the pinned v0.5.0-7
+  convolutions count at F16 runtime size during load. With the pinned v0.5.0-8
   runtime, auto-fit and all modules on Metal, iOS and macOS check working
   memory for refusal and warn when the resident estimate exceeds the budget.
   The native planner decides which weights can stream from disk. See [Memory check](https://llamadart.leehack.com/docs/next/guides/image-generation-memory-and-limits#memory-check)
@@ -278,14 +278,14 @@ description: >-
   Flash attention defaults on for CPU and Metal, and on Vulkan when every
   candidate diffusion GPU's name starts with NVIDIA, Tesla, Quadro, GeForce,
   GRID or TITAN. Set `flashAttention: true` to opt in elsewhere. It changes
-  fixed-seed images, so set `false` for earlier output. [Measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
+  fixed-seed images, so set `false` for earlier output. v0.5.0-8 bounds large Vulkan submissions with flash attention on or off. A single large VAE matrix product can time out on a slow GPU. [Measurements](https://llamadart.leehack.com/docs/next/guides/image-generation-settings#vulkan-flash-attention)
   Direct VAE convolutions default on except on Metal (about 7 times slower)
   or with a tiny autoencoder, whether supplied as `taesd` or embedded as in SDXS.
   Direct VAE convolutions preserve pixels on CPU and round on Metal. `vaeDirectConvolution:
   true` on iOS Metal throws `LlamaUnsupportedException` at load: every decode
   tripped the GPU watchdog and returned a corrupt image
   ([#1044](https://github.com/leehack/llamadart/issues/1044)). Full-VAE Metal
-  decoding on iOS is refused only without the graph split (pinned `v0.5.0-7`
+  decoding on iOS is refused only without the graph split (pinned `v0.5.0-8`
   has it, #1047); only SD-Turbo's embedded VAE at 512x512 is qualified, and a
   Metal command-buffer failure is an error. An older runtime needs an SDXS
   intrinsic decoder, `vaeOnCpu: true` or CPU. iOS 26: fixed in runtime `v0.3.0-5` (measured on iPhone 17 Pro; iPhone 16 Pro retained memory above baseline, #2004).

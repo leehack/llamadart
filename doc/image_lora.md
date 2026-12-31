@@ -3,9 +3,9 @@
 `ImageGenerationModel.loras` loads LoRA adapters with an image model, each
 under an id, and a `LoraImageGenerationRequest` applies the ones it names with
 a scale. An adapter containing only VAE or TAESD tensors or marked for a
-high-noise pass fails with `LlamaImageLoraException`. The bounded recipe uses
-stable-diffusion-native `v0.5.0-6` (upstream `da52b0f`) on macOS arm64 CPU or
-Metal and Linux or Windows x64 CPU or Vulkan, with exactly one SD 1.x checkpoint
+high-noise pass fails with `LlamaImageLoraException`. The recipe was qualified
+with stable-diffusion-native `v0.5.0-6` (upstream `da52b0f`) on macOS arm64 CPU
+or Metal and Linux or Windows x64 CPU or Vulkan, with exactly one SD 1.x checkpoint
 with an embedded full VAE and at most eight plain LoRA adapters. `ComputeDevice.auto`
 uses the first reported GPU or falls back to CPU. The platform and selected
 backend are checked before resolving weights. The native family check runs
@@ -26,7 +26,9 @@ different family is disposed and the load fails with `LlamaUnsupportedException`
   runtime must report `SD 1.x`, or the context is freed and the load refused.
 - Runtime: `sd_dart_generate_image_required_loras_v2` fails a generation when
   an adapter applies no tensor. The worker uses the runtime error to match
-  the path to `LlamaImageLoraException.loraId`.
+  the path to `LlamaImageLoraException.loraId`. From v0.5.0-8, an active
+  weight with an unsupported tensor type fails the generation with the same
+  exception. The engine stays usable.
 - Generation options copy the adapters in model order and set
   `is_high_noise` to false. Requests without adapters use the plain call
   with fresh options. The upstream apply mode stays `auto`.

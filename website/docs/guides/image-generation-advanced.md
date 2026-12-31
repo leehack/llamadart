@@ -416,6 +416,9 @@ if ((await engine.capabilities).supportsControlNet) {
 
 Both recipes use one checkpoint with its embedded full VAE and one ControlNet
 in Safetensors or GGUF, with the pinned stable-diffusion-native runtime.
+From v0.5.0-8, a generation that reads a ControlNet weight the runtime cannot
+multiply or convert fails without ending the process. ControlNet I8 weights
+remain supported.
 
 | Recipe | Platform | Type |
 | --- | --- | --- |
@@ -539,10 +542,10 @@ if ((await engine.capabilities).supportsLoras) {
 }
 ```
 
-The bounded recipe uses the pinned stable-diffusion-native runtime
-(`v0.5.0-7`) on macOS arm64 (CPU or Metal) and Linux or Windows x64 (CPU or
-Vulkan). The Windows Vulkan qualification used v0.5.0-6 on an NVIDIA L4.
-Windows LoRA results for v0.5.0-7 and for AMD or Intel GPUs are unverified.
+The pinned stable-diffusion-native runtime (`v0.5.0-8`) supports this recipe
+on macOS arm64 (CPU or Metal) and Linux or Windows x64 (CPU or Vulkan).
+Windows Vulkan qualification used v0.5.0-6 on an NVIDIA L4. LoRA on Windows
+with v0.5.0-8 and on AMD or Intel GPUs remains unverified.
 `ComputeDevice.auto` selects the runtime's first GPU when available, otherwise
 CPU. Pass `ComputeDevice.cpu` to select CPU explicitly.
 Use a single SD 1.x checkpoint with its embedded full VAE and at most eight
@@ -559,8 +562,15 @@ effect. A request that names an id the model did not load, or an id twice,
 throws `LlamaImageGenerationException` before a task starts. An adapter that
 applies no tensor to the model fails the task with `LlamaImageLoraException`,
 whose `loraId` names it when the runtime does; the model stays loaded. One
-that matches only some weights, as an adapter for another SD family can, is
-applied. With adapters, `ModelLoadOptions.sha256` cannot be set.
+that matches only some weights, as an adapter for another SD family can,
+applies the supported weights it matches. With adapters,
+`ModelLoadOptions.sha256` cannot be set.
+
+From v0.5.0-8, the same exception reports an active LoRA weight the runtime
+cannot multiply or convert, including integer weights, GGUF F64, `q8_1`
+and `q8_K`. The engine stays usable. The native diagnostic identifies the
+tensor and its type. Unused integer tensors and integer `alpha` or `scale`
+values remain valid.
 
 After a successful request, the runtime keeps only the merged weights for
 its adapter and scale combination. Repeating that combination reuses the

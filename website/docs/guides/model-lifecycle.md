@@ -139,7 +139,7 @@ image or audio file) can crash, and an exit during a guarded call that runs
 longer than the default five-second wait (an image or audio evaluation, a
 long batch) aborts as before.
 
-Stable Diffusion v0.5.0-7 reports a lost Vulkan device as
+From stable-diffusion-native v0.5.0-7, the image engine reports a lost Vulkan device as
 `LlamaGpuDeviceLostException`. Dispose existing image engines as usual.
 Restart the app process to use the GPU again, or load an explicit CPU engine.
 

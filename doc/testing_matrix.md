@@ -2010,7 +2010,9 @@ CPU or Metal and Linux or Windows x64 CPU or Vulkan. It covers effect and
 scale, reset, two adapters, refusal by adapter id, cancellation, reuse and reload. Set
 `LLAMADART_LORA_DEVICE=cpu` or `gpu`, and pass `LLAMADART_LORA_CLI` for five RGB
 comparisons. The Linux Vulkan and both Windows rows call C `exit()` while an
-adapter request samples. For a runtime pin that changes LoRA retention, also
+adapter request samples. A synthetic integer-weight adapter also checks the
+typed refusal and reuse with only `LLAMADART_SD15_MODEL` set. For a runtime
+pin that changes LoRA retention, also
 sample process footprint after distinct scales, a repeated scale and a request without
 adapters. See [the recipe and measurements](image_lora.md).
 

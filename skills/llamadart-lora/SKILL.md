@@ -225,8 +225,12 @@ Future<void> steer(LlamaEngine engine) async {
   1)])`; they apply in the model's order, ordinary requests apply none, an
   unknown or repeated id or a non-finite scale throws
   `LlamaImageGenerationException`. An adapter that applies no tensor fails the
-  task with `LlamaImageLoraException` (`loraId`); the model stays loaded. One
-  that matches some weights (another SD family's) is applied, not refused.
+  task with `LlamaImageLoraException` (`loraId`); the model stays loaded.
+  A partial match can apply the supported weights it matches.
+- From stable-diffusion-native v0.5.0-8, an active weight the runtime cannot
+  multiply or convert (integer, GGUF F64, `q8_1` or `q8_K`) fails with the
+  same exception. The engine stays usable. Unused integer tensors and
+  integer `alpha` or `scale` values remain valid.
 - After a successful request, the pinned runtime keeps only the current
   adapter and scale combination merged. Repeating it reuses the merge, and
   a request without LoRA releases it. Cancellation or failure can leave
