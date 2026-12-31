@@ -208,13 +208,19 @@ the runtime's existing query pieces and mask handling. Large masked score
 matrices can still exceed a Vulkan device's buffer limit and run on the CPU.
 Flash attention avoids allocating that matrix. A large VAE matrix product
 still runs as a single operation and can exceed the Windows watchdog on a
-slower GPU. The original Windows RTX 2080, AMD and Intel GPUs and slower-GPU
-VAE decodes remain untested on v0.5.0-8.
+slower GPU. AMD and Intel GPUs and slower-GPU VAE decodes remain untested on
+v0.5.0-8.
 [Native implementation and limits](https://github.com/leehack/stable-diffusion-native/pull/113)
 
 After Vulkan device loss, GPU work throws `LlamaGpuDeviceLostException`.
 Restart the app process to use the GPU again, or load an engine with
 `ComputeDevice.cpu`.
+
+On an 8 GB Windows RTX 2080 with driver 621.47 and v0.5.0-8, SD 1.5 at 1536×1536
+rendered in about 54 s in all six runs with flash attention, without a driver
+reset. At 1024×1024 it took 18 s. Without flash attention both sizes ran out of
+memory, and the engine stayed usable.
+[RTX 2080 measurements](https://github.com/leehack/llamadart/issues/3457)
 
 On a Windows Tesla T4 with stable-diffusion-native v0.5.0-7, SD 1.5 at 1024×1024
 took 34 s with flash attention and 109 s without it. At 1536×1536, all six
