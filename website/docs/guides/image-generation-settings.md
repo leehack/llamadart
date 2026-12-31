@@ -464,11 +464,13 @@ With an empty shader cache on the M4 Max, probing on the calling isolate
 stalled a 10 ms timer for the whole 16 s probe. During `checkRuntime()` the
 timer kept firing, with gaps of 13 to 31 ms in most
 runs. One pause remains: a garbage collection on the calling isolate waits
-while the probe isolate loads the runtime library (0.4 to 0.5 s), so an
-allocating UI can pause once for up to that long (179 ms in the chat
-example's macOS E2E). Calls that overlap share one probe. The compiled
-library belongs to the process, so later probes return at once. `load()`
-probes the same way and does not block the caller either.
+while the probe isolate loads the runtime library, so an allocating UI can
+pause once for that long. On macOS that is usually about 0.5 s for a newly
+installed library, 3.5 s at worst on the M4 Max, and about 15 ms once macOS
+has loaded it before. Run the first check where a short freeze is acceptable,
+such as behind a splash screen. Calls that overlap share one probe. The
+compiled library belongs to the process, so later probes return at once.
+`load()` probes the same way.
 
 ## Progress phases
 

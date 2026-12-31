@@ -59,11 +59,9 @@ void main() {
       'loop gap ${longestGap.gap.inMilliseconds} ms',
     );
     expect(longestGap.result.isSupported, isTrue);
-    // A probe on this isolate would stall it for the whole probe: about 16 s
-    // on an M4 Max run with MTL_SHADER_CACHE_SIZE=0 (no Metal shader cache).
-    // With the cache warm the probe takes about 0.45 s, too close to the
-    // pause of up to 0.5 s when a garbage collection here waits for the probe
-    // isolate to load the library, so only the cold case is caught.
+    // This limit catches a synchronous probe when the Metal shader cache is
+    // empty (about 16 s on an M4 Max). The first load of a newly copied dylib
+    // can also exceed this limit while GC waits for the probe isolate.
     expect(longestGap.gap, lessThan(const Duration(seconds: 2)));
   });
 
