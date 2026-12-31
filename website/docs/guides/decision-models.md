@@ -427,6 +427,11 @@ A list of choice labels becomes labels without descriptions, as in Laya.
 and noul `criteria` must be `null` or a map with optional `true` and `false`
 descriptions.
 
+For vLLM d3 and pplx-decider, passing a question's `toJson()` output back to
+`DecisionQuestion.fromJson()` can change its prompt and score. `toJson()`
+writes JSON instructions as text, including the string `"null"` for an
+explicit `null`.
+
 ## Batches
 
 `systemOneBatch` answers several states in one backend call. Every request is

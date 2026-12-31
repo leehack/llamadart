@@ -5497,14 +5497,18 @@ dev_dependencies:
 
     test('letter-code decision scenarios pass through CPU and Metal', () async {
       for (final backend in [null, 'metal']) {
-        final result = await runLocalE2e([
-          '--scenario',
-          'letter-code-decision-smoke',
-          '--model-path',
-          'models/decision.gguf',
-          if (backend != null) ...['--backend', backend],
-          '--dry-run',
-        ], projectRoot: '/repo');
+        final result = await runLocalE2e(
+          [
+            '--scenario',
+            'letter-code-decision-smoke',
+            '--model-path',
+            'models/decision.gguf',
+            if (backend != null) ...['--backend', backend],
+            '--dry-run',
+          ],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
         expect(result.exitCode, 0);
         expect(
           result.stdout,

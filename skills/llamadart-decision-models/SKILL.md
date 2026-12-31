@@ -108,6 +108,10 @@ Laya's `system_one` format (https://huggingface.co/convaiinnovations/laya):
   `DecisionQuestion.fromJson` when questions are data (Laya's wire format) and
   results leave through `toJson()`; read them with `result.choices`,
   `result.scores` and `result.nouls`.
+- For vLLM d3 and pplx-decider, passing a question's `toJson()` output back
+  to `DecisionQuestion.fromJson()` can change the prompt and score. `toJson()`
+  writes JSON instructions as text, including the string `"null"` for an
+  explicit `null`.
 - Laya and vLLM d3 choice and score confidence use one minus normalized
   entropy. LFM3 d1 uses the top probability. pplx-decider choice confidence
   measures the top probability above uniform chance. Its score confidence

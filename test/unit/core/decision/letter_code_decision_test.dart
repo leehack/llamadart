@@ -196,6 +196,22 @@ void main() {
         });
       }
 
+      test('copies caller-owned choice instructions before rendering', () {
+        final values = ['original'];
+        final instructions = <String, Object?>{'question': values};
+        final question = ChoiceQuestion(
+          instructions,
+          criteria: {'first': null, 'second': null},
+        );
+        values[0] = 'changed';
+        instructions['extra'] = 'changed';
+
+        expect(
+          builder.build('q', 'state', question).text,
+          contains('{"question": ["original"]}'),
+        );
+      });
+
       test('uses the default question for empty JSON instructions', () {
         for (final value in [[], {}, false, 0]) {
           final question = DecisionQuestion.fromJson({
@@ -257,6 +273,32 @@ void main() {
           contains('input_audio'),
         );
       });
+
+      for (final (name, instructions, expected) in <(String, Object, String)>[
+        ('another type', {'type': 'input_text'}, '{"type": "input_text"}'),
+        (
+          'audio nested in an object',
+          {
+            'payload': {'type': 'input_audio'},
+          },
+          '{"payload": {"type": "input_audio"}}',
+        ),
+        (
+          'audio inside a list',
+          [
+            {'type': 'input_audio'},
+          ],
+          '[{"type": "input_audio"}]',
+        ),
+      ]) {
+        test('accepts instructions with $name', () {
+          final question = NoulQuestion(instructions);
+          expect(
+            builder.build('q', 'state', question).text,
+            contains(expected),
+          );
+        });
+      }
 
       test('validates raw instruction JSON before rendering', () {
         for (final value in [double.infinity, 'text\u0000suffix']) {
