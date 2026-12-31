@@ -341,7 +341,7 @@ accelerators are unavailable.
 
 | Feature | Native llama.cpp | WebGPU | Native LiteRT-LM | LiteRT-LM Web |
 | --- | --- | --- | --- | --- |
-| LFM3 d1 decision GGUFs | Experimental text decisions with the qualified System One template on macOS arm64 CPU and Metal with native v1.2.0-2. [Loading and limits](../guides/decision-models#load-an-lfm3-d1-gguf) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
+| LFM3 d1, vLLM d3 and pplx-decider decision GGUFs | Experimental text decisions validated only on macOS arm64 CPU and Metal. Other native platforms are untested. [LFM3 d1 loading and limits](../guides/decision-models#load-an-lfm3-d1-gguf) and [vLLM d3 and pplx-decider loading and limits](../guides/decision-models#load-vllm-d3-and-pplx-decider-ggufs) | `LlamaUnsupportedException` | `LlamaUnsupportedException` | `LlamaUnsupportedException` |
 | Decision tasks (cooperative) | Preflight stop or post-dispatch answer discard; no native interruption | Same, with decision-capable bridge assets | No | No |
 | LFM2 Python tool argument types | Declared legacy ToolParam types; copied string backslashes preserved | Same Dart parser; inference requires LFM-capable assets | N/A: LFM GGUF format | N/A: LFM GGUF format |
 | LFM2 auto Python-call grammar | Lazy schema enforcement with prompt penalties preserved; legacy ToolParam declarations | Text-only; requires v0.1.82+ loaded-core `lazyGrammar` and `penaltyPromptTokensWithGrammar` probes; otherwise typed unsupported | N/A: LFM GGUF format | N/A: LFM GGUF format |

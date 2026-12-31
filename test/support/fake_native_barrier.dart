@@ -52,6 +52,8 @@ final class FakeNativeBarrier {
   /// Native names of the calls made so far, in order.
   final List<String> calls = <String>[];
 
+  final memoryClearCalls = <(llama_memory_t, bool)>[];
+
   final List<int> mtmdBufferLengths = [];
 
   /// The arguments of each `llama_dart_sampler_init_dry` call so far.
@@ -209,9 +211,11 @@ final class FakeNativeBarrier {
         ? _statusException
         : real?.tokenToPiece(vocab, token, buffer, length, lstrip, special) ??
               count,
-    memoryClear: (memory, data) =>
-        _succeeds('llama_dart_memory_clear') &&
-        (real?.memoryClear(memory, data) ?? true),
+    memoryClear: (memory, data) {
+      memoryClearCalls.add((memory, data));
+      return _succeeds('llama_dart_memory_clear') &&
+          (real?.memoryClear(memory, data) ?? true);
+    },
     mtmdBitmapInitFromAudio: (sampleCount, samples) =>
         _succeeds('llama_dart_mtmd_bitmap_init_from_audio')
         ? object.cast()

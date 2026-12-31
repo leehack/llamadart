@@ -1574,6 +1574,7 @@ with TemporaryDirectory() as directory:
       expect(ids, contains('physical-ios-speech-e2e'));
       expect(ids, contains('decision-model-smoke'));
       expect(ids, contains('lfm3-d1-decision-smoke'));
+      expect(ids, contains('letter-code-decision-smoke'));
       expect(ids, contains('decision-model-web-smoke'));
       expect(ids, contains('web-speech-task-cancel'));
       expect(ids, contains('web-model-load-cancel'));
@@ -1688,6 +1689,7 @@ with TemporaryDirectory() as directory:
       }
       expect(referenced, contains('decision-model-smoke'));
       expect(referenced, contains('lfm3-d1-decision-smoke'));
+      expect(referenced, contains('letter-code-decision-smoke'));
       expect(referenced, contains('decision-model-web-smoke'));
       expect(referenced, contains('web-speech-task-cancel'));
       expect(referenced, contains('web-model-load-cancel'));

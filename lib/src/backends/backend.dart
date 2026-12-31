@@ -1584,6 +1584,8 @@ class BackendDecisionLogitsInfo {
     this.hiddenSize = 0,
     this.deviceName = '',
     this.controlTokenTexts = const <Uint8List>[],
+    this.hasMemory = false,
+    this.isCausal = false,
   });
 
   /// Whether the context and runtime support decision logits.
@@ -1603,6 +1605,12 @@ class BackendDecisionLogitsInfo {
 
   /// UTF-8 control spellings of two or more bytes, in vocabulary order.
   final List<Uint8List> controlTokenTexts;
+
+  /// Whether the context retains attention or recurrent state between passes.
+  final bool hasMemory;
+
+  /// Whether the context uses causal attention.
+  final bool isCausal;
 }
 
 /// Optional backend capability for single-GGUF decision models.
@@ -1611,7 +1619,7 @@ abstract class BackendDecisionLogits {
   Future<BackendDecisionLogitsInfo> decisionLogitsInfo(int contextHandle);
 
   /// Runs [promptTokens] in one batch and returns last-position logits for
-  /// [labelTokens], in order.
+  /// [labelTokens], in order. Each pass starts with empty context memory.
   Future<Float32List> decisionLogits(
     int contextHandle,
     Int32List promptTokens,

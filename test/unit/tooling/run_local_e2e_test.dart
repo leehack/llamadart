@@ -5495,6 +5495,54 @@ dev_dependencies:
       }
     });
 
+    test('letter-code decision scenarios pass through CPU and Metal', () async {
+      for (final backend in [null, 'metal']) {
+        final result = await runLocalE2e(
+          [
+            '--scenario',
+            'letter-code-decision-smoke',
+            '--model-path',
+            'models/decision.gguf',
+            if (backend != null) ...['--backend', backend],
+            '--dry-run',
+          ],
+          projectRoot: '/repo',
+          displayShell: LocalE2eDisplayShell.posix,
+        );
+        expect(result.exitCode, 0);
+        expect(
+          result.stdout,
+          contains('LLAMADART_LETTER_CODE_MODEL_PATH=models/decision.gguf'),
+        );
+        expect(
+          result.stdout,
+          contains('LLAMADART_LETTER_CODE_BACKEND=${backend ?? 'cpu'}'),
+        );
+        expect(
+          result.stdout,
+          contains('test/e2e/backends/letter_code_decision_e2e_test.dart'),
+        );
+      }
+      final missingModel = await runLocalE2e([
+        '--scenario',
+        'letter-code-decision-smoke',
+        '--dry-run',
+      ], projectRoot: '/repo');
+      expect(missingModel.exitCode, 64);
+      expect(missingModel.stderr, contains('--model-path is required'));
+      final unsupportedBackend = await runLocalE2e([
+        '--scenario',
+        'letter-code-decision-smoke',
+        '--model-path',
+        'models/decision.gguf',
+        '--backend',
+        'cuda',
+        '--dry-run',
+      ], projectRoot: '/repo');
+      expect(unsupportedBackend.exitCode, 64);
+      expect(unsupportedBackend.stderr, contains('--backend cpu or metal'));
+    });
+
     test(
       'rejects a missing d1 model or a backend without a reference',
       () async {

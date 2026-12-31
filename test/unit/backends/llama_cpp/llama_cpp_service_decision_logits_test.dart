@@ -14,10 +14,14 @@ import 'package:test/test.dart';
 
 import '../../../support/fake_native_barrier.dart';
 import '../../../support/recording_exit_teardown.dart';
+import '../../../support/synthetic_embedding_gguf.dart';
 
 void main() {
   final context = Pointer<llama_context>.fromAddress(100);
   final batch = Pointer<llama_batch_ext>.fromAddress(200);
+  final memory = llama_memory_t.fromAddress(300);
+  final otherContext = Pointer<llama_context>.fromAddress(400);
+  final otherMemory = llama_memory_t.fromAddress(500);
   late Pointer<Float> logitRow;
   late FakeNativeBarrier barrier;
   late List<Object> calls;
@@ -39,16 +43,23 @@ void main() {
     barrier.dispose();
   });
 
-  LlamaCppObjectCalls objectCalls({bool hasApi = true, bool hasOutput = true}) {
+  LlamaCppObjectCalls objectCalls({
+    bool hasApi = true,
+    bool hasOutput = true,
+    bool hasBarrier = true,
+  }) {
     final exit = RecordingExitTeardown(
       ExitTeardownApi.tryResolve(isWindows: Platform.isWindows)!,
     );
     return LlamaCppObjectCalls.tracked(
       exit.api,
-      barrier: barrier.api,
+      barrier: hasBarrier ? barrier.api : null,
       mixedBatchResolver: () => hasApi
           ? LlamaCppMixedBatchApi(
               init: (ctx) {
+                if (hasMemory && hasBarrier) {
+                  expect(barrier.memoryClearCalls, [(memory, true)]);
+                }
                 calls.add(('init', ctx));
                 return batch;
               },
@@ -75,8 +86,11 @@ void main() {
                 return logitRow;
               },
               free: (owner) => calls.add(('free', owner)),
-              getMemory: (_) =>
-                  hasMemory ? llama_memory_t.fromAddress(300) : nullptr,
+              getMemory: (ctx) => ctx == otherContext
+                  ? otherMemory
+                  : hasMemory
+                  ? memory
+                  : nullptr,
               isCausal: (_) => causal,
               decisionCapacity: (_) => 3,
             )
@@ -145,40 +159,89 @@ void main() {
     },
   );
 
-  test(
-    'refuses memory, causal attention and older runtimes before dispatch',
-    () {
-      final supported = objectCalls();
-      hasMemory = true;
+  for (final causalAttention in [false, true]) {
+    test(
+      'clears only the scoring context before batching (causal: $causalAttention)',
+      () {
+        hasMemory = true;
+        causal = causalAttention;
+        final api = objectCalls();
+        expect(api.decisionContextUnsupportedReason(context), isNull);
+        expect(api.decisionContextProperties(context), (
+          hasMemory: true,
+          isCausal: causalAttention,
+        ));
+        expect(evaluate(api), [1, 0.25, 1]);
+        expect(barrier.memoryClearCalls, [(memory, true)]);
+        expect(calls.last, ('free', batch));
+      },
+    );
+  }
+
+  test('a partial wrapper still supports a memoryless context', () {
+    final api = objectCalls(hasBarrier: false);
+    expect(api.decisionContextUnsupportedReason(context), isNull);
+    expect(api.decisionContextProperties(context), (
+      hasMemory: false,
+      isCausal: false,
+    ));
+    expect(evaluate(api), [1, 0.25, 1]);
+    expect(barrier.memoryClearCalls, isEmpty);
+  });
+
+  test('a partial wrapper refuses memory before batch allocation', () {
+    final api = objectCalls(hasBarrier: false);
+    hasMemory = true;
+    expect(
+      api.decisionContextUnsupportedReason(context),
+      allOf(contains('llama_dart_memory_clear'), contains('v0.6.0-1')),
+    );
+    expect(() => evaluate(api), throwsA(isA<LlamaUnsupportedException>()));
+    expect(calls, isEmpty);
+  });
+
+  test('refuses older mixed-batch runtimes before dispatch', () {
+    for (final api in [
+      objectCalls(hasApi: false),
+      objectCalls(hasOutput: false),
+    ]) {
       expect(
-        () => evaluate(supported),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-      hasMemory = false;
-      causal = true;
-      expect(
-        () => evaluate(supported),
-        throwsA(isA<LlamaUnsupportedException>()),
-      );
-      causal = false;
-      for (final api in [
-        objectCalls(hasApi: false),
-        objectCalls(hasOutput: false),
-      ]) {
-        expect(
-          () => evaluate(api),
-          throwsA(
-            isA<LlamaUnsupportedException>().having(
-              (error) => error.message,
-              'message',
-              contains('llamadart-native v0.8.0'),
-            ),
+        () => evaluate(api),
+        throwsA(
+          isA<LlamaUnsupportedException>().having(
+            (error) => error.message,
+            'message',
+            contains('llamadart-native v0.8.0'),
           ),
-        );
-      }
-      expect(calls, isEmpty);
-    },
-  );
+        ),
+      );
+    }
+    expect(calls, isEmpty);
+  });
+
+  test('service reports the allocated context memory and causal attention', () {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final path = '${directory.path}/model.gguf';
+    writeSyntheticLlamaGguf(path);
+    final service = LlamaCppService(objectCalls: objectCalls())
+      ..initializeBackend();
+    addTearDown(service.dispose);
+    const params = ModelParams(
+      device: ComputeDevice.cpu,
+      numberOfThreads: 2,
+      numberOfThreadsBatch: 2,
+      contextSize: 64,
+    );
+    final model = service.loadModel(path, params);
+    final handle = service.createContext(model, params);
+    hasMemory = true;
+    causal = true;
+    final info = service.decisionLogitsInfo(handle);
+    expect(info.isSupported, isTrue);
+    expect(info.hasMemory, isTrue);
+    expect(info.isCausal, isTrue);
+  });
 
   test('service rejects a context handle that has not been loaded', () {
     final service = LlamaCppService();

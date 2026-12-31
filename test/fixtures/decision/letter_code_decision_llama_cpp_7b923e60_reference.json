@@ -1,0 +1,5623 @@
+{
+  "llama_cpp_commit": "7b923e60af99239b876f33c192b736623ab573cf",
+  "base_flags": [
+    "-t",
+    "2",
+    "-tb",
+    "2",
+    "-c",
+    "4096",
+    "-b",
+    "4096",
+    "-ub",
+    "4096",
+    "-np",
+    "1"
+  ],
+  "backend_flags": {
+    "cpu": [
+      "-ngl",
+      "0",
+      "--device",
+      "none",
+      "--no-kv-offload",
+      "--no-op-offload",
+      "--flash-attn",
+      "off"
+    ],
+    "metal": [
+      "-ngl",
+      "99",
+      "--device",
+      "MTL0"
+    ]
+  },
+  "runs": [
+    {
+      "id": "vllm-d3-edge-Q8_0",
+      "family": "vllm-d3",
+      "backend": "cpu",
+      "repo": "ggml-org/vllm-d3-edge-GGUF",
+      "revision": "e59a4bd76e00c243e08f01182f55fd1893142d95",
+      "file": "vllm-d3-edge-Q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/vllm-d3-edge-GGUF/resolve/e59a4bd76e00c243e08f01182f55fd1893142d95/vllm-d3-edge-Q8_0.gguf",
+      "sha256": "bdffd3a44a2535d8672d3ca7cf110c61bf1fe95788a3d249f18b3310cc0f85cd",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 5840
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 13276
+        },
+        {
+          "code": "AF",
+          "token_id": 8018
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 28946
+        },
+        {
+          "code": "AI",
+          "token_id": 15015
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.6211181785122336
+              }
+            },
+            "usage": {
+              "input_tokens": 106,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.8501816871450136
+              }
+            },
+            "usage": {
+              "input_tokens": 109,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9129509648971528,
+                  "shipping": 0.034558931616757126,
+                  "tech": 0.05249010348609016
+                },
+                "confidence": 0.6776530117631563
+              }
+            },
+            "usage": {
+              "input_tokens": 111,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_29",
+                "probabilities": {
+                  "option_0": 0.004477915648629915,
+                  "option_1": 0.0073551424931919875,
+                  "option_2": 0.010243049453906403,
+                  "option_3": 0.02199811354937826,
+                  "option_4": 0.009509360915747667,
+                  "option_5": 0.005445905536682369,
+                  "option_6": 0.019521247937562724,
+                  "option_7": 0.01838572624708321,
+                  "option_8": 0.006952545898960668,
+                  "option_9": 0.018412906476137865,
+                  "option_10": 0.0114401574611749,
+                  "option_11": 0.020285513715163482,
+                  "option_12": 0.01778500622651933,
+                  "option_13": 0.018387536721192102,
+                  "option_14": 0.011807357265814366,
+                  "option_15": 0.01493367573056917,
+                  "option_16": 0.006935500013765656,
+                  "option_17": 0.010539264914989391,
+                  "option_18": 0.0057362465531046476,
+                  "option_19": 0.01187324469595137,
+                  "option_20": 0.016389441404226015,
+                  "option_21": 0.0054992202454383745,
+                  "option_22": 0.007968792113746138,
+                  "option_23": 0.01583753884172396,
+                  "option_24": 0.008709913547186369,
+                  "option_25": 0.01104145296849176,
+                  "option_26": 0.006563037491943697,
+                  "option_27": 0.006290508828775913,
+                  "option_28": 0.010152623141831059,
+                  "option_29": 0.6595220539611114
+                },
+                "confidence": 0.4840711062885288
+              }
+            },
+            "usage": {
+              "input_tokens": 431,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.17274164603104566,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.8272583539689544,
+                  "1": 0.17274164603104566
+                },
+                "confidence": 0.3360617604297994
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.46167617616943785,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.7862372099629324,
+                  "1": 0.0767738419703192,
+                  "2": 0.026064510001126057,
+                  "3": 0.11092443806562217
+                },
+                "confidence": 0.47692784012933664
+              }
+            },
+            "usage": {
+              "input_tokens": 110,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.4280595430308725,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.2826203119080505,
+                  "1": 0.29309311460458876,
+                  "2": 0.29198887810785373,
+                  "3": 0.07044468826484425,
+                  "4": 0.027189355406493535,
+                  "5": 0.009436544892996964,
+                  "6": 0.008097348175791802,
+                  "7": 0.007385415447948006,
+                  "8": 0.004266624588194086,
+                  "9": 0.005477718603238343
+                },
+                "confidence": 0.3345547593123458
+              }
+            },
+            "usage": {
+              "input_tokens": 151,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.8814302157401626
+              }
+            },
+            "usage": {
+              "input_tokens": 129,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.1455805094224698,
+                "legend": {
+                  "0": "{\"a\":1,\"b\":2}",
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.8544194905775302,
+                  "1": 0.1455805094224698
+                },
+                "confidence": 0.4013308838207381
+              }
+            },
+            "usage": {
+              "input_tokens": 108,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9129509648971528,
+                  "shipping": 0.034558931616757126,
+                  "tech": 0.05249010348609016
+                },
+                "confidence": 0.6776530117631563
+              },
+              "urgency": {
+                "type": "score",
+                "score": 0.46167617616943785,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.7862372099629324,
+                  "1": 0.0767738419703192,
+                  "2": 0.026064510001126057,
+                  "3": 0.11092443806562217
+                },
+                "confidence": 0.47692784012933664
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.6211181785122336
+              }
+            },
+            "usage": {
+              "input_tokens": 327,
+              "output_tokens": 0
+            }
+          }
+        },
+        "null_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.3711666223952334
+              }
+            },
+            "usage": {
+              "input_tokens": 94,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.8587589587228579
+              }
+            },
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.24310817850354216
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.24310817850354216
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        }
+      },
+      "negative_checks": {
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "vllm-d3-edge-Q8_0",
+      "family": "vllm-d3",
+      "backend": "metal",
+      "repo": "ggml-org/vllm-d3-edge-GGUF",
+      "revision": "e59a4bd76e00c243e08f01182f55fd1893142d95",
+      "file": "vllm-d3-edge-Q8_0.gguf",
+      "url": "https://huggingface.co/ggml-org/vllm-d3-edge-GGUF/resolve/e59a4bd76e00c243e08f01182f55fd1893142d95/vllm-d3-edge-Q8_0.gguf",
+      "sha256": "bdffd3a44a2535d8672d3ca7cf110c61bf1fe95788a3d249f18b3310cc0f85cd",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 5840
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 13276
+        },
+        {
+          "code": "AF",
+          "token_id": 8018
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 28946
+        },
+        {
+          "code": "AI",
+          "token_id": 15015
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.6354843738383609
+              }
+            },
+            "usage": {
+              "input_tokens": 106,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.8555463889315226
+              }
+            },
+            "usage": {
+              "input_tokens": 109,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9120490904237836,
+                  "shipping": 0.034797124645155435,
+                  "tech": 0.05315378493106098
+                },
+                "confidence": 0.6752227482010962
+              }
+            },
+            "usage": {
+              "input_tokens": 111,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_29",
+                "probabilities": {
+                  "option_0": 0.0044641789811076,
+                  "option_1": 0.0073235362852783125,
+                  "option_2": 0.009509672837644555,
+                  "option_3": 0.02128350859654514,
+                  "option_4": 0.009380037083137971,
+                  "option_5": 0.005250954483065875,
+                  "option_6": 0.019213058179319367,
+                  "option_7": 0.01845462588388994,
+                  "option_8": 0.006546448010888306,
+                  "option_9": 0.017601623151166992,
+                  "option_10": 0.011390807193149163,
+                  "option_11": 0.01983735195181338,
+                  "option_12": 0.017106379510030523,
+                  "option_13": 0.01793773824743447,
+                  "option_14": 0.011949727949070753,
+                  "option_15": 0.014808873805878442,
+                  "option_16": 0.00655943732866731,
+                  "option_17": 0.010275952733082103,
+                  "option_18": 0.00566338390661442,
+                  "option_19": 0.011949819118607602,
+                  "option_20": 0.015808044261894624,
+                  "option_21": 0.0054283535783431775,
+                  "option_22": 0.007858373235638153,
+                  "option_23": 0.015683562969470186,
+                  "option_24": 0.008376454842545674,
+                  "option_25": 0.010696836697240539,
+                  "option_26": 0.006318258051379286,
+                  "option_27": 0.006426016405124074,
+                  "option_28": 0.009791648384421179,
+                  "option_29": 0.667105336337551
+                },
+                "confidence": 0.49287194086343633
+              }
+            },
+            "usage": {
+              "input_tokens": 431,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.17633036557653844,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.8236696344234615,
+                  "1": 0.17633036557653844
+                },
+                "confidence": 0.3280169103142312
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.4496242151782035,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.7927891685678783,
+                  "1": 0.07354409256812741,
+                  "2": 0.024920093981906383,
+                  "3": 0.10874664488208777
+                },
+                "confidence": 0.48833991698734625
+              }
+            },
+            "usage": {
+              "input_tokens": 110,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.4415453908991707,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.273294157934555,
+                  "1": 0.297291983901672,
+                  "2": 0.2940618003480833,
+                  "3": 0.07445679553637825,
+                  "4": 0.026820452879384907,
+                  "5": 0.009598162057112544,
+                  "6": 0.0080385369424339,
+                  "7": 0.007338382036737396,
+                  "8": 0.0040106532954548475,
+                  "9": 0.00508907506818788
+                },
+                "confidence": 0.3338070178750645
+              }
+            },
+            "usage": {
+              "input_tokens": 151,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.8807281965850795
+              }
+            },
+            "usage": {
+              "input_tokens": 129,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.1408977690710862,
+                "legend": {
+                  "0": "{\"a\":1,\"b\":2}",
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.8591022309289138,
+                  "1": 0.1408977690710862
+                },
+                "confidence": 0.4134148323865119
+              }
+            },
+            "usage": {
+              "input_tokens": 108,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9120490904237836,
+                  "shipping": 0.034797124645155435,
+                  "tech": 0.05315378493106098
+                },
+                "confidence": 0.6752227482010962
+              },
+              "urgency": {
+                "type": "score",
+                "score": 0.4496242151782035,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.7927891685678783,
+                  "1": 0.07354409256812741,
+                  "2": 0.024920093981906383,
+                  "3": 0.10874664488208777
+                },
+                "confidence": 0.48833991698734625
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.6354843738383609
+              }
+            },
+            "usage": {
+              "input_tokens": 327,
+              "output_tokens": 0
+            }
+          }
+        },
+        "null_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.37041030172789696
+              }
+            },
+            "usage": {
+              "input_tokens": 94,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.85858402843733
+              }
+            },
+            "usage": {
+              "input_tokens": 120,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.2475205082764488
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.2475205082764488
+              }
+            },
+            "usage": {
+              "input_tokens": 104,
+              "output_tokens": 0
+            }
+          }
+        }
+      },
+      "negative_checks": {
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "tiny-d3-nano",
+      "family": "vllm-d3",
+      "backend": "cpu",
+      "repo": "ggml-org-dev/tiny-d3-nano-for-testing-GGUF",
+      "revision": "3b993335d662e8e0225afdf9222aa295000b012f",
+      "file": "tiny-d3-nano-for-testing-Q4_0.gguf",
+      "url": "https://huggingface.co/ggml-org-dev/tiny-d3-nano-for-testing-GGUF/resolve/3b993335d662e8e0225afdf9222aa295000b012f/tiny-d3-nano-for-testing-Q4_0.gguf",
+      "sha256": "b5a35980829cabe7d87cd7e5448306396f41f034c4e723135f7e6694c4072f56",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 2356
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 2537
+        },
+        {
+          "code": "AF",
+          "token_id": 2416
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 2799
+        },
+        {
+          "code": "AI",
+          "token_id": 2565
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5199522466593549
+              }
+            },
+            "usage": {
+              "input_tokens": 144,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5281742965747921
+              }
+            },
+            "usage": {
+              "input_tokens": 154,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "shipping",
+                "probabilities": {
+                  "billing": 0.3172929097193718,
+                  "shipping": 0.3524273300915871,
+                  "tech": 0.3302797601890412
+                },
+                "confidence": 0.0008583870074153621
+              }
+            },
+            "usage": {
+              "input_tokens": 157,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_3",
+                "probabilities": {
+                  "option_0": 0.03343193692497973,
+                  "option_1": 0.03661262205107695,
+                  "option_2": 0.03543396244812299,
+                  "option_3": 0.04828392685836346,
+                  "option_4": 0.03593069744818023,
+                  "option_5": 0.03389819779469735,
+                  "option_6": 0.032568266840200276,
+                  "option_7": 0.03408527000288222,
+                  "option_8": 0.02733213479083726,
+                  "option_9": 0.030793935067740322,
+                  "option_10": 0.029591986929257776,
+                  "option_11": 0.04401266097530819,
+                  "option_12": 0.04107481668758331,
+                  "option_13": 0.038017272315541466,
+                  "option_14": 0.02979837441639031,
+                  "option_15": 0.03516044923329631,
+                  "option_16": 0.02631155810838361,
+                  "option_17": 0.03838611815594282,
+                  "option_18": 0.03997492244759515,
+                  "option_19": 0.03513851801522998,
+                  "option_20": 0.0251222760903474,
+                  "option_21": 0.04707477006459605,
+                  "option_22": 0.03379628422720624,
+                  "option_23": 0.03377753924792085,
+                  "option_24": 0.035027615890203014,
+                  "option_25": 0.03129223188290641,
+                  "option_26": 0.021495055127595204,
+                  "option_27": 0.02081960863966631,
+                  "option_28": 0.023835030077678655,
+                  "option_29": 0.02192196124026983
+                },
+                "confidence": 0.006331072998164489
+              }
+            },
+            "usage": {
+              "input_tokens": 557,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.5235208885617118,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.47647911143828825,
+                  "1": 0.5235208885617118
+                },
+                "confidence": 0.0015968799671783884
+              }
+            },
+            "usage": {
+              "input_tokens": 140,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.6391634998325642,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.21880065338959076,
+                  "1": 0.2371330195377058,
+                  "2": 0.23016850092325217,
+                  "3": 0.31389782614945133
+                },
+                "confidence": 0.007737057273483727
+              }
+            },
+            "usage": {
+              "input_tokens": 148,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 4.275561436931412,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.09785380744069823,
+                  "1": 0.10508103744743177,
+                  "2": 0.10197300727053014,
+                  "3": 0.13962645981786326,
+                  "4": 0.10239356249622618,
+                  "5": 0.09725470470067771,
+                  "6": 0.09168699247694945,
+                  "7": 0.09872554970709649,
+                  "8": 0.07803747859307664,
+                  "9": 0.08736740004945012
+                },
+                "confidence": 0.004788125430579382
+              }
+            },
+            "usage": {
+              "input_tokens": 217,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.5218783597909112
+              }
+            },
+            "usage": {
+              "input_tokens": 176,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.5217905734135336,
+                "legend": {
+                  "0": "{\"a\":1,\"b\":2}",
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.4782094265864665,
+                  "1": 0.5217905734135336
+                },
+                "confidence": 0.001370501174251304
+              }
+            },
+            "usage": {
+              "input_tokens": 143,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "shipping",
+                "probabilities": {
+                  "billing": 0.3172929097193718,
+                  "shipping": 0.3524273300915871,
+                  "tech": 0.3302797601890412
+                },
+                "confidence": 0.0008583870074153621
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.6391634998325642,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.21880065338959076,
+                  "1": 0.2371330195377058,
+                  "2": 0.23016850092325217,
+                  "3": 0.31389782614945133
+                },
+                "confidence": 0.007737057273483727
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5199522466593549
+              }
+            },
+            "usage": {
+              "input_tokens": 449,
+              "output_tokens": 0
+            }
+          }
+        },
+        "null_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5214191787069371
+              }
+            },
+            "usage": {
+              "input_tokens": 126,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5234777557788522
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5229414142173482
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5229414142173482
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        }
+      },
+      "negative_checks": {
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "tiny-d3-nano",
+      "family": "vllm-d3",
+      "backend": "metal",
+      "repo": "ggml-org-dev/tiny-d3-nano-for-testing-GGUF",
+      "revision": "3b993335d662e8e0225afdf9222aa295000b012f",
+      "file": "tiny-d3-nano-for-testing-Q4_0.gguf",
+      "url": "https://huggingface.co/ggml-org-dev/tiny-d3-nano-for-testing-GGUF/resolve/3b993335d662e8e0225afdf9222aa295000b012f/tiny-d3-nano-for-testing-Q4_0.gguf",
+      "sha256": "b5a35980829cabe7d87cd7e5448306396f41f034c4e723135f7e6694c4072f56",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 2356
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 2537
+        },
+        {
+          "code": "AF",
+          "token_id": 2416
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 2799
+        },
+        {
+          "code": "AI",
+          "token_id": 2565
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5203336030783358
+              }
+            },
+            "usage": {
+              "input_tokens": 144,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5281900713327665
+              }
+            },
+            "usage": {
+              "input_tokens": 154,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "shipping",
+                "probabilities": {
+                  "billing": 0.3171880960331103,
+                  "shipping": 0.3522490934838234,
+                  "tech": 0.3305628104830664
+                },
+                "confidence": 0.0008518513767449276
+              }
+            },
+            "usage": {
+              "input_tokens": 157,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_3",
+                "probabilities": {
+                  "option_0": 0.03340056747305195,
+                  "option_1": 0.03659097238996416,
+                  "option_2": 0.03537207585178072,
+                  "option_3": 0.04824639408211617,
+                  "option_4": 0.035897364245025064,
+                  "option_5": 0.033917036853542436,
+                  "option_6": 0.032541189183339626,
+                  "option_7": 0.03403385024974671,
+                  "option_8": 0.027327926139011333,
+                  "option_9": 0.030732641102650653,
+                  "option_10": 0.029601740546181792,
+                  "option_11": 0.04397197159839876,
+                  "option_12": 0.0410547591944444,
+                  "option_13": 0.038063031039118664,
+                  "option_14": 0.029791146327345062,
+                  "option_15": 0.0352391046246785,
+                  "option_16": 0.026328845434945933,
+                  "option_17": 0.03840614653700038,
+                  "option_18": 0.03998123806618871,
+                  "option_19": 0.03512033984301374,
+                  "option_20": 0.025106499025935456,
+                  "option_21": 0.04706711181300308,
+                  "option_22": 0.03383428418585755,
+                  "option_23": 0.033809399437607905,
+                  "option_24": 0.03510725893354469,
+                  "option_25": 0.031247676767543243,
+                  "option_26": 0.021517601471258578,
+                  "option_27": 0.020853680401146085,
+                  "option_28": 0.023847563990647674,
+                  "option_29": 0.021990583191911182
+                },
+                "confidence": 0.006309845406437309
+              }
+            },
+            "usage": {
+              "input_tokens": 557,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.5233160902246936,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.4766839097753063,
+                  "1": 0.5233160902246936
+                },
+                "confidence": 0.0015691826494533823
+              }
+            },
+            "usage": {
+              "input_tokens": 140,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.6400254459022299,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.21871134710202983,
+                  "1": 0.23685922478908256,
+                  "2": 0.23012206321351533,
+                  "3": 0.31430736489537225
+                },
+                "confidence": 0.00782641173978138
+              }
+            },
+            "usage": {
+              "input_tokens": 148,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 4.276366368559937,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.09790691355389872,
+                  "1": 0.10499025025747886,
+                  "2": 0.10210362745856578,
+                  "3": 0.1395553936794082,
+                  "4": 0.10211682852149553,
+                  "5": 0.09718120935793141,
+                  "6": 0.09180369008877251,
+                  "7": 0.09881683502758132,
+                  "8": 0.07813793274805156,
+                  "9": 0.08738731930681622
+                },
+                "confidence": 0.004757950419746915
+              }
+            },
+            "usage": {
+              "input_tokens": 217,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.521586789318383
+              }
+            },
+            "usage": {
+              "input_tokens": 176,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.5216879869497897,
+                "legend": {
+                  "0": "{\"a\":1,\"b\":2}",
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.4783120130502102,
+                  "1": 0.5216879869497897
+                },
+                "confidence": 0.0013576233161035622
+              }
+            },
+            "usage": {
+              "input_tokens": 143,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "shipping",
+                "probabilities": {
+                  "billing": 0.3171880960331103,
+                  "shipping": 0.3522490934838234,
+                  "tech": 0.3305628104830664
+                },
+                "confidence": 0.0008518513767449276
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.6400254459022299,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.21871134710202983,
+                  "1": 0.23685922478908256,
+                  "2": 0.23012206321351533,
+                  "3": 0.31430736489537225
+                },
+                "confidence": 0.00782641173978138
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5203336030783358
+              }
+            },
+            "usage": {
+              "input_tokens": 449,
+              "output_tokens": 0
+            }
+          }
+        },
+        "null_state": {
+          "request": {
+            "state": null,
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5212726549098913
+              }
+            },
+            "usage": {
+              "input_tokens": 126,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5238774899507981
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5228918827188689
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5228918827188689
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        }
+      },
+      "negative_checks": {
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "pplx-decider-flash-v1.3-Q4_K_M",
+      "family": "pplx-decider",
+      "backend": "cpu",
+      "repo": "fxoz/pplx-decider-flash-v1.3-GGUF",
+      "revision": "6ff75cda62a1cbbceda5d0a24b81dab874a28b85",
+      "file": "pplx-decider-flash-v1.3-Q4_K_M.gguf",
+      "url": "https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/resolve/6ff75cda62a1cbbceda5d0a24b81dab874a28b85/pplx-decider-flash-v1.3-Q4_K_M.gguf",
+      "sha256": "be71648b53548959a995f5a4404264d9edefeab775ff51d3b6a14b3b882c7600",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 5840
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 13276
+        },
+        {
+          "code": "AF",
+          "token_id": 8018
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 28946
+        },
+        {
+          "code": "AI",
+          "token_id": 15015
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5460255055015941
+              }
+            },
+            "usage": {
+              "input_tokens": 85,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.17471554634771727
+              }
+            },
+            "usage": {
+              "input_tokens": 88,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9940338535302231,
+                  "shipping": 0.0006098184200370049,
+                  "tech": 0.005356328049739869
+                },
+                "confidence": 0.9910507802953347
+              }
+            },
+            "usage": {
+              "input_tokens": 90,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_29",
+                "probabilities": {
+                  "option_0": 0.002913759549174449,
+                  "option_1": 0.0026046988058917187,
+                  "option_2": 0.0023560782950903954,
+                  "option_3": 0.0033722512041307507,
+                  "option_4": 0.0016960209925079796,
+                  "option_5": 0.0022978948391996646,
+                  "option_6": 0.0025005955974031126,
+                  "option_7": 0.0027847705793951918,
+                  "option_8": 0.0023171101787928744,
+                  "option_9": 0.003115930345477026,
+                  "option_10": 0.0026558044435192416,
+                  "option_11": 0.00237316554384545,
+                  "option_12": 0.00201101713538793,
+                  "option_13": 0.002660499839389535,
+                  "option_14": 0.0014992639807524196,
+                  "option_15": 0.0023080913363200035,
+                  "option_16": 0.00218695657329174,
+                  "option_17": 0.002729711261681598,
+                  "option_18": 0.0019420134195584986,
+                  "option_19": 0.0022447886444871374,
+                  "option_20": 0.0035072478071953347,
+                  "option_21": 0.001633173327138838,
+                  "option_22": 0.0022229707542457,
+                  "option_23": 0.0023220322857944323,
+                  "option_24": 0.002293681528867797,
+                  "option_25": 0.001515142821031048,
+                  "option_26": 0.0030976138228664737,
+                  "option_27": 0.0032467678216666013,
+                  "option_28": 0.010063569912851532,
+                  "option_29": 0.9215273773530456
+                },
+                "confidence": 0.9188214248479781
+              }
+            },
+            "usage": {
+              "input_tokens": 410,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.9270114438346608,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.0729885561653391,
+                  "1": 0.9270114438346608
+                },
+                "confidence": 0.8540228876693218
+              }
+            },
+            "usage": {
+              "input_tokens": 78,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.4273079508897983,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.02191135700967652,
+                  "1": 0.6540454402185569,
+                  "2": 0.19886709764405858,
+                  "3": 0.12517610512770805
+                },
+                "confidence": 0.5288693350908488
+              }
+            },
+            "usage": {
+              "input_tokens": 89,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 5.5464629337094555,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.009224269601787056,
+                  "1": 0.02144139982655554,
+                  "2": 0.06181035261645282,
+                  "3": 0.11573561546760301,
+                  "4": 0.12835997534084864,
+                  "5": 0.13853715152151294,
+                  "6": 0.13120313165076655,
+                  "7": 0.13963154097635433,
+                  "8": 0.20308032044592522,
+                  "9": 0.05097624255219389
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 130,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.9790084577559899
+              }
+            },
+            "usage": {
+              "input_tokens": 108,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.7662526413322237,
+                "legend": {
+                  "0": {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.23374735866777632,
+                  "1": 0.7662526413322237
+                },
+                "confidence": 0.5325052826644474
+              }
+            },
+            "usage": {
+              "input_tokens": 87,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9940338535302231,
+                  "shipping": 0.0006098184200370049,
+                  "tech": 0.005356328049739869
+                },
+                "confidence": 0.9910507802953347
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.4273079508897983,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.02191135700967652,
+                  "1": 0.6540454402185569,
+                  "2": 0.19886709764405858,
+                  "3": 0.12517610512770805
+                },
+                "confidence": 0.5288693350908488
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5460255055015941
+              }
+            },
+            "usage": {
+              "input_tokens": 264,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9912214399727474
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5567598439134951
+              }
+            },
+            "usage": {
+              "input_tokens": 83,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
+        }
+      },
+      "negative_checks": {
+        "null_state_status": 400,
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "pplx-decider-flash-v1.3-Q4_K_M",
+      "family": "pplx-decider",
+      "backend": "metal",
+      "repo": "fxoz/pplx-decider-flash-v1.3-GGUF",
+      "revision": "6ff75cda62a1cbbceda5d0a24b81dab874a28b85",
+      "file": "pplx-decider-flash-v1.3-Q4_K_M.gguf",
+      "url": "https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/resolve/6ff75cda62a1cbbceda5d0a24b81dab874a28b85/pplx-decider-flash-v1.3-Q4_K_M.gguf",
+      "sha256": "be71648b53548959a995f5a4404264d9edefeab775ff51d3b6a14b3b882c7600",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 5840
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 13276
+        },
+        {
+          "code": "AF",
+          "token_id": 8018
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 28946
+        },
+        {
+          "code": "AI",
+          "token_id": 15015
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5699434518060026
+              }
+            },
+            "usage": {
+              "input_tokens": 85,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.17049517337861037
+              }
+            },
+            "usage": {
+              "input_tokens": 88,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9945211801805934,
+                  "shipping": 0.0005532581600427779,
+                  "tech": 0.004925561659363829
+                },
+                "confidence": 0.99178177027089
+              }
+            },
+            "usage": {
+              "input_tokens": 90,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_29",
+                "probabilities": {
+                  "option_0": 0.0027534947662143437,
+                  "option_1": 0.002282308186559752,
+                  "option_2": 0.002297460027686957,
+                  "option_3": 0.0033393099882918936,
+                  "option_4": 0.0016278152030962637,
+                  "option_5": 0.00217574429629301,
+                  "option_6": 0.0023815558652775693,
+                  "option_7": 0.002747299596617968,
+                  "option_8": 0.0021966954886047515,
+                  "option_9": 0.0028873910426034633,
+                  "option_10": 0.0024386597540025272,
+                  "option_11": 0.002318625650928298,
+                  "option_12": 0.001969542752432207,
+                  "option_13": 0.002537903762958444,
+                  "option_14": 0.0014459446438650017,
+                  "option_15": 0.0022457222543737104,
+                  "option_16": 0.0021245181257363455,
+                  "option_17": 0.0026594453718910512,
+                  "option_18": 0.001843397528222596,
+                  "option_19": 0.002342947264316728,
+                  "option_20": 0.0033949383926057293,
+                  "option_21": 0.0015710645884387288,
+                  "option_22": 0.0020466267616696134,
+                  "option_23": 0.00228416271019668,
+                  "option_24": 0.002137780890331709,
+                  "option_25": 0.0015531704685824033,
+                  "option_26": 0.0031217749687065025,
+                  "option_27": 0.0031723305313044272,
+                  "option_28": 0.010274426986681203,
+                  "option_29": 0.9238279421315101
+                },
+                "confidence": 0.9212013194463897
+              }
+            },
+            "usage": {
+              "input_tokens": 410,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.9371201278395472,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.06287987216045289,
+                  "1": 0.9371201278395472
+                },
+                "confidence": 0.8742402556790942
+              }
+            },
+            "usage": {
+              "input_tokens": 78,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.4270474216939026,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.022181160614761827,
+                  "1": 0.661589393016091,
+                  "2": 0.18323031042963006,
+                  "3": 0.13299913593951723
+                },
+                "confidence": 0.5285902570765737
+              }
+            },
+            "usage": {
+              "input_tokens": 89,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 5.433821053084153,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.010148383823786173,
+                  "1": 0.022757498655084894,
+                  "2": 0.06252882202219574,
+                  "3": 0.12453771824687225,
+                  "4": 0.13933902237485035,
+                  "5": 0.14543267319971223,
+                  "6": 0.12887527622743503,
+                  "7": 0.12416749107865646,
+                  "8": 0.19446882411177105,
+                  "9": 0.04774429025963593
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 130,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.9710874109084917
+              }
+            },
+            "usage": {
+              "input_tokens": 108,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.7787925566349588,
+                "legend": {
+                  "0": {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.2212074433650411,
+                  "1": 0.7787925566349588
+                },
+                "confidence": 0.5575851132699178
+              }
+            },
+            "usage": {
+              "input_tokens": 87,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "billing",
+                "probabilities": {
+                  "billing": 0.9945211801805934,
+                  "shipping": 0.0005532581600427779,
+                  "tech": 0.004925561659363829
+                },
+                "confidence": 0.99178177027089
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.4270474216939026,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.022181160614761827,
+                  "1": 0.661589393016091,
+                  "2": 0.18323031042963006,
+                  "3": 0.13299913593951723
+                },
+                "confidence": 0.5285902570765737
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5699434518060026
+              }
+            },
+            "usage": {
+              "input_tokens": 264,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.9913542640336965
+              }
+            },
+            "usage": {
+              "input_tokens": 99,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5680695119647448
+              }
+            },
+            "usage": {
+              "input_tokens": 83,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
+        }
+      },
+      "negative_checks": {
+        "null_state_status": 400,
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "tiny-pplx-decider",
+      "family": "pplx-decider",
+      "backend": "cpu",
+      "repo": "ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF",
+      "revision": "cf35f15e75d05862129ed5320cb0c6fc1d61ca27",
+      "file": "tiny-pplx-decider-v1-27b-for-testing-Q4_0.gguf",
+      "url": "https://huggingface.co/ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF/resolve/cf35f15e75d05862129ed5320cb0c6fc1d61ca27/tiny-pplx-decider-v1-27b-for-testing-Q4_0.gguf",
+      "sha256": "daa3ec241a2743ff6f7a092dc42272f40f96b611f825224ae8c8a66aeb076d41",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 2356
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 2537
+        },
+        {
+          "code": "AF",
+          "token_id": 2416
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 2799
+        },
+        {
+          "code": "AI",
+          "token_id": 2565
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5083271386258209
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5119523841573286
+              }
+            },
+            "usage": {
+              "input_tokens": 151,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "tech",
+                "probabilities": {
+                  "billing": 0.33051732167271547,
+                  "shipping": 0.3332049762855151,
+                  "tech": 0.3362777020417693
+                },
+                "confidence": 0.00441655306265401
+              }
+            },
+            "usage": {
+              "input_tokens": 154,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_27",
+                "probabilities": {
+                  "option_0": 0.03159579149236681,
+                  "option_1": 0.03179073302983802,
+                  "option_2": 0.0330311223701899,
+                  "option_3": 0.03275489199706366,
+                  "option_4": 0.030011983834951544,
+                  "option_5": 0.033469856521151795,
+                  "option_6": 0.03247891650115968,
+                  "option_7": 0.032452545490779264,
+                  "option_8": 0.03598860384905573,
+                  "option_9": 0.033955315236708535,
+                  "option_10": 0.031173554360384166,
+                  "option_11": 0.03186934496401875,
+                  "option_12": 0.028799010258840903,
+                  "option_13": 0.033176736532262795,
+                  "option_14": 0.03300653711595613,
+                  "option_15": 0.03297153716837993,
+                  "option_16": 0.03478849244836035,
+                  "option_17": 0.03240676961852872,
+                  "option_18": 0.030749006729827527,
+                  "option_19": 0.03329708767487438,
+                  "option_20": 0.032511192785942986,
+                  "option_21": 0.03198831296359868,
+                  "option_22": 0.03416529230423886,
+                  "option_23": 0.0331336566230236,
+                  "option_24": 0.03524640621560203,
+                  "option_25": 0.034642596217208596,
+                  "option_26": 0.03484907889831076,
+                  "option_27": 0.0392502432538973,
+                  "option_28": 0.03912909737626748,
+                  "option_29": 0.0353162861672109
+                },
+                "confidence": 0.0061209412971351415
+              }
+            },
+            "usage": {
+              "input_tokens": 554,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.5081475162222506,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.4918524837777493,
+                  "1": 0.5081475162222506
+                },
+                "confidence": 0.016295032444501367
+              }
+            },
+            "usage": {
+              "input_tokens": 137,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.511789052691701,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.24396721001368118,
+                  "1": 0.25307514267018894,
+                  "2": 0.2501590319268779,
+                  "3": 0.2527986153892521
+                },
+                "confidence": 0.0002765272809367447
+              }
+            },
+            "usage": {
+              "input_tokens": 145,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 4.542944285308104,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.09587759855262534,
+                  "1": 0.10136663088554079,
+                  "2": 0.098388215962043,
+                  "3": 0.10078408256571339,
+                  "4": 0.09597211339649676,
+                  "5": 0.10528492296818337,
+                  "6": 0.09349059595503613,
+                  "7": 0.09965801202191565,
+                  "8": 0.10901420274120406,
+                  "9": 0.10016362495124158
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 214,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.5023013930550771
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.507613261387181,
+                "legend": {
+                  "0": {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.49238673861281895,
+                  "1": 0.507613261387181
+                },
+                "confidence": 0.015226522774362095
+              }
+            },
+            "usage": {
+              "input_tokens": 140,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "tech",
+                "probabilities": {
+                  "billing": 0.33051732167271547,
+                  "shipping": 0.3332049762855151,
+                  "tech": 0.3362777020417693
+                },
+                "confidence": 0.00441655306265401
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.511789052691701,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.24396721001368118,
+                  "1": 0.25307514267018894,
+                  "2": 0.2501590319268779,
+                  "3": 0.2527986153892521
+                },
+                "confidence": 0.0002765272809367447
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5083271386258209
+              }
+            },
+            "usage": {
+              "input_tokens": 440,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5012848562435248
+              }
+            },
+            "usage": {
+              "input_tokens": 170,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5101480245209796
+              }
+            },
+            "usage": {
+              "input_tokens": 138,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
+        }
+      },
+      "negative_checks": {
+        "null_state_status": 400,
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    },
+    {
+      "id": "tiny-pplx-decider",
+      "family": "pplx-decider",
+      "backend": "metal",
+      "repo": "ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF",
+      "revision": "cf35f15e75d05862129ed5320cb0c6fc1d61ca27",
+      "file": "tiny-pplx-decider-v1-27b-for-testing-Q4_0.gguf",
+      "url": "https://huggingface.co/ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF/resolve/cf35f15e75d05862129ed5320cb0c6fc1d61ca27/tiny-pplx-decider-v1-27b-for-testing-Q4_0.gguf",
+      "sha256": "daa3ec241a2743ff6f7a092dc42272f40f96b611f825224ae8c8a66aeb076d41",
+      "valid_label_count": 255,
+      "first_35_labels": [
+        {
+          "code": "A",
+          "token_id": 32
+        },
+        {
+          "code": "B",
+          "token_id": 33
+        },
+        {
+          "code": "C",
+          "token_id": 34
+        },
+        {
+          "code": "D",
+          "token_id": 35
+        },
+        {
+          "code": "E",
+          "token_id": 36
+        },
+        {
+          "code": "F",
+          "token_id": 37
+        },
+        {
+          "code": "G",
+          "token_id": 38
+        },
+        {
+          "code": "H",
+          "token_id": 39
+        },
+        {
+          "code": "I",
+          "token_id": 40
+        },
+        {
+          "code": "J",
+          "token_id": 41
+        },
+        {
+          "code": "K",
+          "token_id": 42
+        },
+        {
+          "code": "L",
+          "token_id": 43
+        },
+        {
+          "code": "M",
+          "token_id": 44
+        },
+        {
+          "code": "N",
+          "token_id": 45
+        },
+        {
+          "code": "O",
+          "token_id": 46
+        },
+        {
+          "code": "P",
+          "token_id": 47
+        },
+        {
+          "code": "Q",
+          "token_id": 48
+        },
+        {
+          "code": "R",
+          "token_id": 49
+        },
+        {
+          "code": "S",
+          "token_id": 50
+        },
+        {
+          "code": "T",
+          "token_id": 51
+        },
+        {
+          "code": "U",
+          "token_id": 52
+        },
+        {
+          "code": "V",
+          "token_id": 53
+        },
+        {
+          "code": "W",
+          "token_id": 54
+        },
+        {
+          "code": "X",
+          "token_id": 55
+        },
+        {
+          "code": "Y",
+          "token_id": 56
+        },
+        {
+          "code": "Z",
+          "token_id": 57
+        },
+        {
+          "code": "AA",
+          "token_id": 2356
+        },
+        {
+          "code": "AB",
+          "token_id": 1803
+        },
+        {
+          "code": "AC",
+          "token_id": 1646
+        },
+        {
+          "code": "AD",
+          "token_id": 1745
+        },
+        {
+          "code": "AE",
+          "token_id": 2537
+        },
+        {
+          "code": "AF",
+          "token_id": 2416
+        },
+        {
+          "code": "AG",
+          "token_id": 1825
+        },
+        {
+          "code": "AH",
+          "token_id": 2799
+        },
+        {
+          "code": "AI",
+          "token_id": 2565
+        }
+      ],
+      "cases": {
+        "noul_default": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5083200349173461
+              }
+            },
+            "usage": {
+              "input_tokens": 141,
+              "output_tokens": 0
+            }
+          }
+        },
+        "noul_criteria": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?",
+                "criteria": {
+                  "false": "Reports a charge only.",
+                  "true": "Requests money back."
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5121538892746098
+              }
+            },
+            "usage": {
+              "input_tokens": 151,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_3_desc": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "tech",
+                "probabilities": {
+                  "billing": 0.3302580354581113,
+                  "shipping": 0.3336175157523928,
+                  "tech": 0.33612444878949593
+                },
+                "confidence": 0.004186673184243927
+              }
+            },
+            "usage": {
+              "input_tokens": 154,
+              "output_tokens": 0
+            }
+          }
+        },
+        "choice_30_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "option_0": "Team 0",
+                  "option_1": "Team 1",
+                  "option_2": "Team 2",
+                  "option_3": "Team 3",
+                  "option_4": "Team 4",
+                  "option_5": "Team 5",
+                  "option_6": "Team 6",
+                  "option_7": "Team 7",
+                  "option_8": "Team 8",
+                  "option_9": "Team 9",
+                  "option_10": "Team 10",
+                  "option_11": "Team 11",
+                  "option_12": "Team 12",
+                  "option_13": "Team 13",
+                  "option_14": "Team 14",
+                  "option_15": "Team 15",
+                  "option_16": "Team 16",
+                  "option_17": "Team 17",
+                  "option_18": "Team 18",
+                  "option_19": "Team 19",
+                  "option_20": "Team 20",
+                  "option_21": "Team 21",
+                  "option_22": "Team 22",
+                  "option_23": "Team 23",
+                  "option_24": "Team 24",
+                  "option_25": "Team 25",
+                  "option_26": "Team 26",
+                  "option_27": "Team 27",
+                  "option_28": "Team 28",
+                  "option_29": "Billing and refunds"
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "option_27",
+                "probabilities": {
+                  "option_0": 0.031597182233658976,
+                  "option_1": 0.03182289939305639,
+                  "option_2": 0.032995484490745325,
+                  "option_3": 0.032811890798334756,
+                  "option_4": 0.030044816675467923,
+                  "option_5": 0.03349929562435066,
+                  "option_6": 0.03246864089660591,
+                  "option_7": 0.03249060377958403,
+                  "option_8": 0.036043268394221104,
+                  "option_9": 0.03392458691060835,
+                  "option_10": 0.03121304965114873,
+                  "option_11": 0.031929446078075845,
+                  "option_12": 0.02883510901351793,
+                  "option_13": 0.033203621793541124,
+                  "option_14": 0.03297256809120322,
+                  "option_15": 0.03297004423378082,
+                  "option_16": 0.03476394991065785,
+                  "option_17": 0.032382513974686604,
+                  "option_18": 0.030705235174955454,
+                  "option_19": 0.03328334789921828,
+                  "option_20": 0.03251059370140265,
+                  "option_21": 0.032004848957310573,
+                  "option_22": 0.03416457182064015,
+                  "option_23": 0.033073607689716344,
+                  "option_24": 0.03527871702933176,
+                  "option_25": 0.034602840576280235,
+                  "option_26": 0.03480988142143896,
+                  "option_27": 0.039210027435363344,
+                  "option_28": 0.039091074339558066,
+                  "option_29": 0.035296282011538435
+                },
+                "confidence": 0.006079338726237942
+              }
+            },
+            "usage": {
+              "input_tokens": 554,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_2_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "routine",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 0.5081880537069667,
+                "legend": {
+                  "0": "routine",
+                  "1": "urgent"
+                },
+                "probabilities": {
+                  "0": 0.49181194629303326,
+                  "1": 0.5081880537069667
+                },
+                "confidence": 0.01637610741393347
+              }
+            },
+            "usage": {
+              "input_tokens": 137,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_4_levels": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 1.51204227526466,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.24390243010598853,
+                  "1": 0.2530531828067814,
+                  "2": 0.2501440688038116,
+                  "3": 0.25290031828341847
+                },
+                "confidence": 0.00015286452336293888
+              }
+            },
+            "usage": {
+              "input_tokens": 145,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_10_edge": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "Priority 0",
+                  "Priority 1",
+                  "Priority 2",
+                  "Priority 3",
+                  "Priority 4",
+                  "Priority 5",
+                  "Priority 6",
+                  "Priority 7",
+                  "Priority 8",
+                  "Priority 9"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "urgency": {
+                "type": "score",
+                "score": 4.542630257399773,
+                "legend": {
+                  "0": "Priority 0",
+                  "1": "Priority 1",
+                  "2": "Priority 2",
+                  "3": "Priority 3",
+                  "4": "Priority 4",
+                  "5": "Priority 5",
+                  "6": "Priority 6",
+                  "7": "Priority 7",
+                  "8": "Priority 8",
+                  "9": "Priority 9"
+                },
+                "probabilities": {
+                  "0": 0.09585614935563666,
+                  "1": 0.10141177252802615,
+                  "2": 0.09835592298709614,
+                  "3": 0.10081578516178036,
+                  "4": 0.09599132552879916,
+                  "5": 0.10530423300998301,
+                  "6": 0.09348795488806327,
+                  "7": 0.09966723432104534,
+                  "8": 0.10901215330472401,
+                  "9": 0.10009746891484587
+                },
+                "confidence": 0.0
+              }
+            },
+            "usage": {
+              "input_tokens": 214,
+              "output_tokens": 0
+            }
+          }
+        },
+        "object_state_json": {
+          "request": {
+            "state": {
+              "état": "I was charged twice for my order last week and nobody has replied.",
+              "events": [
+                "charge",
+                [
+                  1,
+                  "charge"
+                ]
+              ],
+              "amount": 1.0
+            },
+            "questions": {
+              "duplicate": {
+                "type": "noul",
+                "instructions": "Was there a duplicate charge?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "duplicate": {
+                "type": "noul",
+                "noul": 0.5024938941450409
+              }
+            },
+            "usage": {
+              "input_tokens": 173,
+              "output_tokens": 0
+            }
+          }
+        },
+        "score_object_legend": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "sev": {
+                "type": "score",
+                "instructions": "Severity level?",
+                "criteria": [
+                  {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "high"
+                ]
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "sev": {
+                "type": "score",
+                "score": 0.5075917683390765,
+                "legend": {
+                  "0": {
+                    "b": 2,
+                    "a": 1
+                  },
+                  "1": "high"
+                },
+                "probabilities": {
+                  "0": 0.4924082316609235,
+                  "1": 0.5075917683390765
+                },
+                "confidence": 0.015183536678152976
+              }
+            },
+            "usage": {
+              "input_tokens": 140,
+              "output_tokens": 0
+            }
+          }
+        },
+        "multi_question_3": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "route": {
+                "type": "choice",
+                "instructions": "Which team should handle this?",
+                "criteria": {
+                  "billing": "Payments and refunds",
+                  "shipping": "Parcels",
+                  "tech": null
+                }
+              },
+              "urgency": {
+                "type": "score",
+                "instructions": "How urgent is this?",
+                "criteria": [
+                  "can wait",
+                  "this week",
+                  "today",
+                  "right now"
+                ]
+              },
+              "refund": {
+                "type": "noul",
+                "instructions": "Is the customer asking for a refund?"
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "route": {
+                "type": "choice",
+                "choice": "tech",
+                "probabilities": {
+                  "billing": 0.3302580354581113,
+                  "shipping": 0.3336175157523928,
+                  "tech": 0.33612444878949593
+                },
+                "confidence": 0.004186673184243927
+              },
+              "urgency": {
+                "type": "score",
+                "score": 1.51204227526466,
+                "legend": {
+                  "0": "can wait",
+                  "1": "this week",
+                  "2": "today",
+                  "3": "right now"
+                },
+                "probabilities": {
+                  "0": 0.24390243010598853,
+                  "1": 0.2530531828067814,
+                  "2": 0.2501440688038116,
+                  "3": 0.25290031828341847
+                },
+                "confidence": 0.00015286452336293888
+              },
+              "refund": {
+                "type": "noul",
+                "noul": 0.5083200349173461
+              }
+            },
+            "usage": {
+              "input_tokens": 440,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_unicode_object": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": {
+                  "question": "¿Se cobró dos veces?",
+                  "examples": [
+                    "répété",
+                    "東京"
+                  ]
+                }
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.5013147432988752
+              }
+            },
+            "usage": {
+              "input_tokens": 170,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_empty_list": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": []
+              }
+            }
+          },
+          "response": {
+            "answers": {
+              "refund": {
+                "type": "noul",
+                "noul": 0.510010983224665
+              }
+            },
+            "usage": {
+              "input_tokens": 138,
+              "output_tokens": 0
+            }
+          }
+        },
+        "instruction_null": {
+          "request": {
+            "state": "I was charged twice for my order last week and nobody has replied.",
+            "questions": {
+              "refund": {
+                "type": "noul",
+                "instructions": null
+              }
+            }
+          },
+          "response": {
+            "error": {
+              "code": 400,
+              "message": "questions.refund: \"instructions\" must be provided",
+              "type": "invalid_request_error"
+            }
+          },
+          "status": 400
+        }
+      },
+      "negative_checks": {
+        "null_state_status": 400,
+        "score_1_status": 400,
+        "score_11_status": 400
+      }
+    }
+  ],
+  "backend_reference": {
+    "cpu": {
+      "llamadart_native_tag": "v1.2.0-7",
+      "arm64_fp16_patches": [
+        "0005",
+        "0006",
+        "0008",
+        "0009"
+      ]
+    },
+    "metal": {
+      "arm64_fp16_patches": []
+    }
+  }
+}

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../exceptions.dart';
+import 'decision_family.dart';
 import 'decision_question.dart';
 import 'decision_result.dart';
 
@@ -9,24 +10,12 @@ import 'decision_result.dart';
 double lfm3D1Temperature(
   DecisionQuestion question,
   Map<String, double> temperatures,
-) {
-  final bucket = switch (question.optionCount) {
-    2 => '2',
-    >= 3 && <= 5 => '3_5',
-    >= 6 && <= 10 => '6_10',
-    >= 11 => '11',
-    _ => null,
-  };
-  final type = question.type.name;
-  final value = temperatures['$type.$bucket'] ?? temperatures[type] ?? 1.0;
-  final rounded = Float32List.fromList([value]).single;
-  if (!rounded.isFinite || rounded <= 0) {
-    throw LlamaModelException(
-      'LFM3 d1 $type temperature is outside the float32 range.',
-    );
-  }
-  return rounded;
-}
+) => decisionFamilyTemperature(
+  question.type,
+  question.optionCount,
+  temperatures,
+  'LFM3 d1',
+);
 
 /// Decodes label logits returned in flattened group order.
 DecisionAnswer decodeLfm3D1Answer(

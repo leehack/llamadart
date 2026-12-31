@@ -1,0 +1,31 @@
+vLLM d3 Edge
+https://huggingface.co/vllm-sr/d3-edge/blob/bee5e872f75b9c5d1405767bf244a6948b95c0af/NOTICE
+
+d3-edge (Decision 3.0)
+Copyright 2026 vLLM Semantic Router Team
+
+Built on Qwen/Qwen3.5-0.8B (Apache-2.0).
+
+pplx-decider v1
+https://huggingface.co/ggml-org-dev/tiny-pplx-decider-v1-27b-for-testing-GGUF/blob/cf35f15e75d05862129ed5320cb0c6fc1d61ca27/NOTICE
+
+AutoJev 27B curated SFT checkpoint
+
+Derived from Qwen/Qwen3.8-27B, revision
+1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0, under Apache License 2.0.
+
+Modifications: the language-generation output layer is replaced with a
+255-option decision readout; retained backbone, vision and readout weights
+were updated through supervised fine-tuning. A scalar temperature fitted
+on a separate calibration split is saved in decision_config.json.
+
+Training and serving code under source/ is separately MIT licensed.
+No affiliation with or endorsement by Qwen or TypeSafe is implied.
+
+pplx-decider Flash v1.3
+https://huggingface.co/fxoz/pplx-decider-flash-v1.3-GGUF/blob/6ff75cda62a1cbbceda5d0a24b81dab874a28b85/NOTICE
+
+pplx-decider-flash-v1.3
+
+Derived from Qwen/Qwen3.5-4B, revision
+851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a, under Apache License 2.0.
