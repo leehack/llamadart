@@ -305,6 +305,11 @@ void main() {
         expect(failed, isTrue);
         expect(bytes, isNotEmpty);
         expect(limits, isEmpty);
+        if (speculation == null) {
+          final perf = service.getPerformanceContext(context)!;
+          expect((perf.evalTokens, perf.sampleCount), (1, 1));
+          expect(perf.decodeMs, isPositive);
+        }
         expect(
           service.getAsrTestCachedPromptState(context).cachedPromptTokens,
           isNull,
@@ -319,6 +324,7 @@ void main() {
 
   for (final (label, status, vulkanLayers, cancelled) in [
     ('no KV slot', 1, false, false),
+    ('no KV slot with device loss', 1, true, false),
     ('requested abort', 2, false, true),
     ('cancelled and device lost', -3, true, true),
     ('uncancelled and device lost', -3, true, false),
@@ -335,7 +341,7 @@ void main() {
       var decode = 0;
       recorder.decodeStatus = (_, _) {
         if (++decode != 2) return null;
-        if (status == -3) barrier.gpuDeviceLost = true;
+        if (status == -3 || vulkanLayers) barrier.gpuDeviceLost = true;
         if (cancelled) cancel.value = 1;
         return status;
       };
@@ -344,7 +350,7 @@ void main() {
       final result = service
           .generate(context, 'ab', _greedy, cancel.address, onLimit: limits.add)
           .forEach(bytes.addAll);
-      if (status == 1 || cancelled) {
+      if ((status == 1 && !vulkanLayers) || cancelled) {
         await result;
       } else {
         await expectLater(
@@ -359,6 +365,87 @@ void main() {
       expect(decode, 2);
       expect(bytes, isNotEmpty);
       expect(limits, isEmpty);
+    });
+  }
+
+  test('cancellation wins over a caught native decode exception', () async {
+    start();
+    final cancel = calloc<Int8>();
+    addTearDown(() => calloc.free(cancel));
+    var decodes = 0;
+    recorder.fail = (name) {
+      if (name != _decode || ++decodes != 2) return false;
+      cancel.value = 1;
+      barrier.catchException('boom');
+      return true;
+    };
+    final limits = <BackendGenerationLimit>[];
+    final chunks = await service
+        .generate(context, 'ab', _greedy, cancel.address, onLimit: limits.add)
+        .toList();
+    expect(chunks, isNotEmpty);
+    expect(limits, isEmpty);
+    await expectLater(
+      _generate(service, context, 'ab', _greedy),
+      throwsA(_unusable('This context', 'llama_decode')),
+    );
+  });
+
+  for (final verification in [false, true]) {
+    test('a speculative failure flushes a held stop prefix '
+        '(verification: $verification)', () async {
+      start();
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      final params = _greedy.copyWith(
+        maxTokens: 24,
+        penalty: 1,
+        speculativeDecodingConfig: ngram,
+      );
+      Future<List<int>> generate({String? stop, bool abort = false}) async {
+        cancel.value = 0;
+        var decodes = 0;
+        var failed = false;
+        final bytes = <int>[];
+        final limits = <BackendGenerationLimit>[];
+        recorder.decodeStatus = (_, batch) {
+          if (++decodes == 1 ||
+              failed ||
+              (batch.n_tokens > 1) != verification) {
+            return null;
+          }
+          if (stop != null) expect(bytes, isEmpty);
+          failed = true;
+          if (abort) cancel.value = 1;
+          return -3;
+        };
+        final generation = service
+            .generate(
+              context,
+              'ab',
+              stop == null ? params : params.copyWith(stopSequences: [stop]),
+              cancel.address,
+              onLimit: limits.add,
+            )
+            .forEach(bytes.addAll);
+        if (abort) {
+          await generation;
+        } else {
+          await expectLater(
+            generation,
+            throwsA(isA<LlamaInferenceException>()),
+          );
+        }
+        expect(failed, isTrue);
+        expect(limits, isEmpty);
+        return bytes;
+      }
+
+      final expected = await generate();
+      expect(expected, isNotEmpty);
+      final stop = '${utf8.decode(expected)}!';
+      expect(await generate(stop: stop), expected);
+      expect(await generate(stop: stop, abort: true), expected);
     });
   }
 

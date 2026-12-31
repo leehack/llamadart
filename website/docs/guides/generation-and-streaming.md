@@ -62,13 +62,15 @@ budgeting applies the same check to history. Tool images go in
 
 ## Decode failures during native generation
 
-On native llama.cpp, a decode failure during a reply delivers the text produced
-so far and ends the stream with `LlamaInferenceException`. The message includes
-the native status. Status `-2` can indicate a memory allocation problem on the
-CPU or accelerator. Detected Vulkan device loss raises
-`LlamaGpuDeviceLostException`. A failed chat stream has no final chunk or finish
-reason. Handle the error from `await for`, `collect()` or `text()`, and mark any
-text you already displayed as incomplete.
+On native llama.cpp, a decode failure during a reply delivers the available
+text, including pending chat text, and ends the stream with
+`LlamaInferenceException` and the native status. Status `-2` can indicate a
+memory allocation problem on the CPU or accelerator. Detected Vulkan device
+loss raises `LlamaGpuDeviceLostException`. A failed chat stream has no final
+chunk or finish reason. Handle the error from `await for`, `collect()` or
+`text()`, and mark any text you already displayed as incomplete.
+
+Running out of KV cache slots (status `1`) normally closes the stream cleanly.
 
 Each affected parallel request receives an error on its own stream. The backend
 discards the affected prompt cache and rebuilds it on the next request if the

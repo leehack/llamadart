@@ -104,11 +104,11 @@ modalities and speculative strategies before offering them.
   `LlamaFinishReason` (`stop`, `length`, `toolCalls`) is on the final chunk only.
   Native llama.cpp delivers partial text before a decode failure raises
   `LlamaInferenceException` with the status or `LlamaGpuDeviceLostException`
-  for detected device loss. Mark the reply as incomplete. Native llama.cpp and
-  LiteRT-LM usually end a cancelled generation with `stop`. WebGPU can report
-  cancellation as an error. Track explicit cancels. `ChatSession` cancellation
-  before reply content raises `LlamaStateException` and rolls back the turn,
-  including structured JSON.
+  for detected device loss. Mark the reply as incomplete. A missing KV slot
+  (status `1`) normally ends cleanly. Cancellation usually ends with `stop` on
+  native llama.cpp and LiteRT-LM. WebGPU can report cancellation as an error. Track
+  explicit cancels. `ChatSession` cancellation before reply content raises
+  `LlamaStateException` and rolls back the turn, including structured JSON.
   On LiteRT-LM Web, after a cancel request, a `CANCELLED` code or the exact
   message `Task cancelled` ends the stream normally. Handle other
   `LlamaInferenceException` failures as errors.

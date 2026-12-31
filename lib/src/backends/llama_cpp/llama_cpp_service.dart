@@ -10220,9 +10220,8 @@ class LlamaCppService {
 
     bool isCancelled() => cancelToken.value == 1;
 
-    // Like [_runInferenceLoop], a reply that ends exactly at a limit is not
-    // truncated, and a failed decode reports no limit. The last accepted
-    // token may not be decoded yet.
+    // The last accepted token may still need decoding to distinguish a limit
+    // from EOG. If lookahead fails, the reply has reached its requested limit.
     bool limitStands() {
       final undecoded = pendingSampledToken;
       if (undecoded != null) {
@@ -10233,7 +10232,23 @@ class LlamaCppService {
         batch.n_seq_id[0] = 1;
         batch.seq_id[0][0] = 0;
         batch.logits[0] = 1;
-        if (_calls.decode(ctx.pointer, batch) != 0) return false;
+        final decode = _decodeGenerationBatch(
+          _calls,
+          ctx.pointer,
+          batch,
+          isCancelled: isCancelled,
+        );
+        if (!decode.completed) {
+          sequence.invalidatePromptCache();
+          if (isCancelled()) return false;
+          if (decode.failure case (
+            error: LlamaGpuDeviceLostException error,
+            :final stack,
+          )) {
+            Error.throwWithStackTrace(error, stack);
+          }
+          return true;
+        }
       } else if (currentPos == 0) {
         return true;
       }
