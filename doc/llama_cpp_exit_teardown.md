@@ -452,16 +452,27 @@ for `quit-linux-gpu-generating`. CUDA, AMD, Intel, arm64 GPUs and musl were
 outside these checks. The numbers are in the body of
 [PR #3456](https://github.com/leehack/llamadart/pull/3456).
 
-The wait fixes the GPU driver crash, not the Dart VM. A raw C `exit()` with a
-running isolate can still abort: the same probe, started directly while
-`nvidia-smi` polled heavily, aborted 3 of 3 times inside the VM while it was
-compiling (`handles_impl.h: 39: error: unreachable code`), not in the driver
-([llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)).
+The Dart VM can still abort when a Dart isolate calls C `exit()` via FFI.
+In Dart 3.13.1, the thread-local `OSThreadPtr` destructor frees the calling
+isolate's `dart::Thread` while the isolate still references it. Garbage
+collection on another isolate in the same group can then visit freed handles
+and abort at `runtime/vm/handles_impl.h:39`. Thread-local destructors run before
+any `atexit` or `__cxa_atexit` handler, so handler order cannot help. The
+250 ms settle interval gives garbage collection more time to hit the bug.
+Parking guarded calls still allows the abort when another isolate or the
+worker runs Dart code, and hangs hosts whose exit handlers join a parked worker.
+
+The abort was reproduced without llama.cpp on macOS arm64 with Dart 3.13.1
+in JIT and AOT. The original Linux failure matches the Dart source and the
+macOS results. The standalone reproduction was run only on macOS, outside
+Flutter.
+[llamadart-native #384](https://github.com/leehack/llamadart-native/issues/384)
+[#977](https://github.com/leehack/llamadart/issues/977).
 
 Dispose engines and join their workers before exit. The wait cannot protect
 work during driver discovery, calls outside the native guard, work that
 exceeds the deadline, or a driver exit handler registered after the wrapper's
-last registration. The Dart VM can also abort independently of GPU teardown.
+last registration.
 
 ## Creation-time owner preparation
 
@@ -1053,7 +1064,10 @@ event loop or inside a native call, aborts in the Dart VM
 (`runtime/vm/handles_impl.h: unreachable code`) when a model is loaded: with
 an image model idle on Metal and a second isolate that only decoded UTF-8 in
 a loop, 5 of 5 exits aborted, and none did without the model, where the
-exit takes no time. So the rows of the table above hold for isolates that
+exit takes no time. The [thread-local destructor race described above](#linux-gpu-exit-wait)
+can occur in both JIT and AOT on Dart 3.13.1. Dispose engines and shut down
+isolates before native host exit, or use Dart's `dart:io` `exit()` from Dart.
+The rows of the table above hold for isolates that
 are idle or inside a native call, and what reads the log during an exit can
 only be shown from native code, as the tests of `stable-diffusion-native` do.
 
