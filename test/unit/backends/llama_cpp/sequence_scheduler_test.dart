@@ -716,6 +716,57 @@ void _testScheduler() {
     },
   );
 
+  for (final cancelFirst in [false, true]) {
+    test('a co-batched compute failure flushes output for each request '
+        '(first cancelled: $cancelFirst)', () async {
+      final context = service.createParallelContext(model, _cpu, 2);
+      final worker = await _Worker.start(service);
+      final buffered = _greedy.copyWith(
+        streamBatchTokenThreshold: 1000,
+        streamBatchByteThreshold: 1000,
+      );
+      final a = worker.generate(context, _prompts[0], params: buffered);
+      final b = worker.generate(context, _prompts[1], params: buffered);
+      var coBatches = 0;
+      recorder.decodeStatus = (_, batch) {
+        if (batch.n_tokens != 2 ||
+            batch.seq_id[0][0] == batch.seq_id[1][0] ||
+            ++coBatches != 3) {
+          return null;
+        }
+        if (cancelFirst) a.cancel();
+        return -3;
+      };
+
+      final [aResult, bResult] = await Future.wait([a.terminal, b.terminal]);
+      final computeError = isA<ErrorResponse>()
+          .having((e) => e.kind, 'kind', WorkerErrorKind.inference)
+          .having((e) => e.message, 'message', contains('status -3'));
+      expect(coBatches, 3);
+      if (cancelFirst) {
+        expect(
+          aResult,
+          isA<DoneResponse>().having((e) => e.generationLimit, 'limit', isNull),
+        );
+      } else {
+        expect(aResult, computeError);
+      }
+      expect(bResult, computeError);
+      expect(a.tokenChunks, 2);
+      expect(b.tokenChunks, 2);
+
+      final prompt = service.tokenize(model, _prompts[0], true);
+      final next = worker.generate(
+        context,
+        '',
+        params: _greedy.copyWith(reusePromptPrefix: true),
+        tokenIds: [...prompt, prompt.last],
+      );
+      expect((await next.done).generationUsage?.cachedPromptTokens, 0);
+      expect(next.bytes, isNotEmpty);
+    });
+  }
+
   test(
     'an exact-fit prompt reports context capacity using its final logits row',
     () async {
@@ -1129,6 +1180,7 @@ final class _Reply {
   final Pointer<Int8> _cancel;
   final bytes = <int>[];
   final logprobs = <LlamaGeneratedTokenLogprobs>[];
+  int tokenChunks = 0;
   final _first = Completer<void>();
   final _done = Completer<Object?>();
   Future<void> get firstToken =>
@@ -1200,6 +1252,7 @@ final class _Worker {
     _requests.add((inbox, cancel));
     inbox.listen((message) {
       if (message is TokenResponse) {
+        reply.tokenChunks++;
         reply.bytes.addAll(message.bytes);
         reply.logprobs.addAll(message.logprobs ?? const []);
         if (!reply._first.isCompleted) {

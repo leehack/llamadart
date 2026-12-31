@@ -100,18 +100,18 @@ modalities and speculative strategies before offering them.
   subscription only stops observation. `done` always returns a state and
   `partialResult`. Attach an error handler when reading `result`, which throws
   on cancellation, generation failure or cleanup failure.
-- The original generation APIs return a `Stream`. Read `chunk.text` for answer text and
-  `chunk.thinking` for reasoning (empty strings when a chunk has none), and
-  render the channels separately. `chunk.finishReason` is a typed
-  `LlamaFinishReason` (`stop`, `length`, `toolCalls`) on the final chunk only.
-  On native llama.cpp and LiteRT-LM a cancelled generation usually still ends
-  with `stop`; on WebGPU `cancelGeneration()` can surface as a generation
-  error. `ChatSession` cancellation before any reply content instead throws
-  `LlamaStateException` and rolls back the turn, including structured JSON.
-  Track cancels in the code that issues them.
+- Render `chunk.text` and `chunk.thinking` separately (empty when absent).
+  `LlamaFinishReason` (`stop`, `length`, `toolCalls`) is on the final chunk only.
+  Native llama.cpp delivers partial text before a decode failure raises
+  `LlamaInferenceException` with the status or `LlamaGpuDeviceLostException`
+  for detected device loss. Mark the reply as incomplete. Native llama.cpp and
+  LiteRT-LM usually end a cancelled generation with `stop`. WebGPU can report
+  cancellation as an error. Track explicit cancels. `ChatSession` cancellation
+  before reply content raises `LlamaStateException` and rolls back the turn,
+  including structured JSON.
   On LiteRT-LM Web, after a cancel request, a `CANCELLED` code or the exact
-  message `Task cancelled` ends the stream normally. Keep its error handler
-  for other failures reported as `LlamaInferenceException`.
+  message `Task cancelled` ends the stream normally. Handle other
+  `LlamaInferenceException` failures as errors.
 - Ministral-format replies stopped inside a leading `[THINK]` block without
   `[TOOL_CALLS]` keep the unfinished thought in `thinking`, including after
   cancellation or a token limit. A normal end under `ToolChoice.required` still

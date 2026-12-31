@@ -60,6 +60,22 @@ budgeting applies the same check to history. Tool images go in
 `LlamaToolResultContent.content` instead, where the engine reports them; see
 [tool-result media](./tool-calling#tool-result-media).
 
+## Decode failures during native generation
+
+On native llama.cpp, a decode failure during a reply delivers the text produced
+so far and ends the stream with `LlamaInferenceException`. The message includes
+the native status. Status `-2` can indicate a memory allocation problem on the
+CPU or accelerator. Detected Vulkan device loss raises
+`LlamaGpuDeviceLostException`. A failed chat stream has no final chunk or finish
+reason. Handle the error from `await for`, `collect()` or `text()`, and mark any
+text you already displayed as incomplete.
+
+Each affected parallel request receives an error on its own stream. The backend
+discards the affected prompt cache and rebuilds it on the next request if the
+context is usable. `ChatSession` keeps any reply content it already delivered
+in history. Tool loops roll back the failed turn, and structured JSON helpers
+propagate the error before parsing.
+
 ## Exact token prompts
 
 Check `(await engine.capabilities).supportsTokenPromptGeneration` after load.

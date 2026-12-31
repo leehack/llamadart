@@ -1,6 +1,7 @@
 @TestOn('vm')
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:mirrors';
@@ -77,6 +78,7 @@ void main() {
   late Directory dir;
   late RecordingExitTeardown recorder;
   late FakeNativeBarrier barrier;
+  late LlamaCppObjectCalls calls;
   late LlamaCppService service;
   late int model;
   late int context;
@@ -106,13 +108,12 @@ void main() {
             }
             return failing.contains(name);
           };
-    service = LlamaCppService(
-      objectCalls: LlamaCppObjectCalls.tracked(
-        recorder.api,
-        barrier: barrier.api,
-        isWindows: isWindows,
-      ),
-    )..initializeBackend();
+    calls = LlamaCppObjectCalls.tracked(
+      recorder.api,
+      barrier: barrier.api,
+      isWindows: isWindows,
+    );
+    service = LlamaCppService(objectCalls: calls)..initializeBackend();
     model = service.loadModel('${dir.path}/model.gguf', _params);
     context = service.createContext(model, _params);
   }
@@ -125,6 +126,7 @@ void main() {
     failing.clear();
     barrier = FakeNativeBarrier(
       real: NativeBarrierApi.tryResolve(isWindows: Platform.isWindows)!,
+      hasGpuDeviceLost: true,
     );
   });
 
@@ -239,6 +241,152 @@ void main() {
     expect(
       await _generate(service, context, 'ab', _greedy),
       BackendGenerationLimit.maxTokens,
+    );
+  });
+
+  const ngram = SpeculativeDecodingConfig.ngramSimple(
+    ngramSizeN: 1,
+    ngramSizeM: 4,
+    ngramMinHits: 1,
+  );
+  for (final (path, speculation, verification, status) in [
+    ('serial invalid batch', null, false, -1),
+    ('serial allocation', null, false, -2),
+    ('serial compute', null, false, -3),
+    ('serial unexpected abort', null, false, 2),
+    ('speculative single-token decode', ngram, false, -2),
+    ('speculative verification decode', ngram, true, -3),
+  ]) {
+    test(
+      '$path delivers partial output and then a typed decode error',
+      () async {
+        start();
+        final cancel = calloc<Int8>();
+        addTearDown(() => calloc.free(cancel));
+        var failed = false;
+        var decode = 0;
+        recorder.decodeStatus = (_, batch) {
+          if (++decode == 1 || failed || (batch.n_tokens > 1) != verification) {
+            return null;
+          }
+          failed = true;
+          return status;
+        };
+        final bytes = <int>[];
+        final limits = <BackendGenerationLimit>[];
+        const prompt = 'ab';
+        await expectLater(
+          service
+              .generate(
+                context,
+                prompt,
+                _greedy.copyWith(
+                  maxTokens: 24,
+                  penalty: 1,
+                  speculativeDecodingConfig: speculation,
+                ),
+                cancel.address,
+                onLimit: limits.add,
+              )
+              .forEach(bytes.addAll),
+          throwsA(
+            isA<LlamaInferenceException>().having(
+              (e) => e.message,
+              'message',
+              allOf([
+                contains('Generation stopped early'),
+                contains('status $status'),
+                if (status == -2) contains('memory'),
+                if (status == -2) isNot(contains('GPU')),
+              ]),
+            ),
+          ),
+        );
+        expect(failed, isTrue);
+        expect(bytes, isNotEmpty);
+        expect(limits, isEmpty);
+        expect(
+          service.getAsrTestCachedPromptState(context).cachedPromptTokens,
+          isNull,
+        );
+        expect(
+          await _generate(service, context, '${prompt}c', _greedy),
+          BackendGenerationLimit.maxTokens,
+        );
+      },
+    );
+  }
+
+  for (final (label, status, vulkanLayers, cancelled) in [
+    ('no KV slot', 1, false, false),
+    ('requested abort', 2, false, true),
+    ('cancelled and device lost', -3, true, true),
+    ('uncancelled and device lost', -3, true, false),
+    ('zero GPU layers with an unrelated device loss', -3, false, false),
+  ]) {
+    test('generation handles $label', () async {
+      start();
+      final cancel = calloc<Int8>();
+      addTearDown(() => calloc.free(cancel));
+      calls.failures.trackVulkan(
+        Pointer.fromAddress(recorder.owned.last),
+        offloadsLayers: vulkanLayers,
+      );
+      var decode = 0;
+      recorder.decodeStatus = (_, _) {
+        if (++decode != 2) return null;
+        if (status == -3) barrier.gpuDeviceLost = true;
+        if (cancelled) cancel.value = 1;
+        return status;
+      };
+      final bytes = <int>[];
+      final limits = <BackendGenerationLimit>[];
+      final result = service
+          .generate(context, 'ab', _greedy, cancel.address, onLimit: limits.add)
+          .forEach(bytes.addAll);
+      if (status == 1 || cancelled) {
+        await result;
+      } else {
+        await expectLater(
+          result,
+          throwsA(
+            vulkanLayers
+                ? isA<LlamaGpuDeviceLostException>()
+                : isA<LlamaInferenceException>(),
+          ),
+        );
+      }
+      expect(decode, 2);
+      expect(bytes, isNotEmpty);
+      expect(limits, isEmpty);
+    });
+  }
+
+  test('a generation decode error flushes an unfinished stop prefix', () async {
+    start();
+    final cancel = calloc<Int8>();
+    addTearDown(() => calloc.free(cancel));
+    const prompt = 'ab';
+    final first = await service
+        .generate(context, prompt, _greedy, cancel.address)
+        .first;
+    final unfinishedStop = '${utf8.decode(first)}!';
+    var decode = 0;
+    recorder.decodeStatus = (_, _) => ++decode == 2 ? -3 : null;
+
+    final stream = service.generate(
+      context,
+      prompt,
+      _greedy.copyWith(stopSequences: [unfinishedStop]),
+      cancel.address,
+    );
+    await expectLater(
+      stream,
+      emitsInOrder([
+        first,
+        emitsError(isA<LlamaInferenceException>()),
+        emitsDone,
+      ]),
     );
   });
 

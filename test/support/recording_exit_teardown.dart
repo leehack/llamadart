@@ -51,6 +51,10 @@ final class RecordingExitTeardown {
   /// `llama_dart_synchronize` then does nothing.
   bool Function(String name)? fail;
 
+  /// Overrides a decode status without recording a caught native exception.
+  int? Function(Pointer<llama_context> context, llama_batch batch)?
+  decodeStatus;
+
   /// Replaces only the final model load, after recording its requested params.
   /// Tests with fake devices can load a CPU fixture without sending fake
   /// device pointers to llama.cpp.
@@ -273,7 +277,8 @@ final class RecordingExitTeardown {
           for (var i = 0; i < batch.n_tokens; i++) batch.seq_id[i][0],
         ]);
       }
-      return proceeds ? real.decode(ctx, batch) : _statusException;
+      if (!proceeds) return _statusException;
+      return decodeStatus?.call(ctx, batch) ?? real.decode(ctx, batch);
     },
     encode: (ctx, batch) {
       if (!_proceeds('llama_dart_encode')) return _statusException;

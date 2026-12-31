@@ -243,20 +243,36 @@ final class _SequenceScheduler {
     }
 
     final tick = Stopwatch()..start();
-    final status = _calls.decode(context.pointer, batch);
+    final decode = _decodeGenerationBatch(
+      _calls,
+      context.pointer,
+      batch,
+      isCancelled: () => _stopping || ordered.every((run) => run.cancelled),
+    );
     final elapsed = tick.elapsedMicroseconds;
     for (final (index, generation) in ordered.indexed) {
       generation.evalMicros += elapsed;
       _postProcess(generation, () {
-        if (status == 0) {
+        if (decode.completed) {
           generation.run.currentPosition++;
           _sample(generation, index);
         } else {
           generation.slot!.invalidatePromptCache();
           generation.run.stopWithoutLimit();
-          _finish(generation);
+          _finish(
+            generation,
+            failure: _stopping || generation.cancelled ? null : decode.failure,
+          );
         }
       });
+    }
+    final failure = decode.failure;
+    if (failure != null) {
+      try {
+        _calls.failures.ensureUsable(context.pointer, 'This context');
+      } on LlamaStateException {
+        Error.throwWithStackTrace(failure.error, failure.stack);
+      }
     }
   }
 
@@ -307,7 +323,10 @@ final class _SequenceScheduler {
     }
   }
 
-  void _finish(_ScheduledGeneration generation) {
+  void _finish(
+    _ScheduledGeneration generation, {
+    _GenerationDecodeFailure? failure,
+  }) {
     if (!generation.abandoned) {
       final tail = generation.run.finish();
       if (tail.isNotEmpty) generation.output.add(tail);
@@ -328,6 +347,10 @@ final class _SequenceScheduler {
       context.lastPerfSampleCount = completion;
       context.lastPerfSampleMs = generation.run.sampleMicros / 1000.0;
       context.performanceAvailable = true;
+    }
+    if (failure != null) {
+      _fail(generation, failure.error, failure.stack);
+      return;
     }
     _pending.remove(generation);
     _active.remove(generation);
